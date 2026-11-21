@@ -68,19 +68,20 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   await preparePackageChangelog(rootDir, { allowUnreleased: true });
   try {
-    console.error("[pack-cle-core] packing npm-compatible tarball...");
-    const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+    console.error("[pack-cle-core] packing npm-compatible tarball via pnpm pack (resolving workspace:* deps)...");
+    const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
     const pack = spawnSync(
-      npmCmd,
-      ["pack", "--ignore-scripts", "--pack-destination", outDir],
+      pnpmCmd,
+      ["pack", "--pack-destination", outDir],
       {
         encoding: "utf8",
         cwd: rootDir,
         shell: process.platform === "win32",
+        env: { ...process.env, npm_config_ignore_scripts: "true" },
       },
     );
     if (pack.status !== 0) {
-      throw new Error(`npm pack failed (${pack.status}): ${pack.stderr || pack.stdout}`);
+      throw new Error(`pnpm pack failed (${pack.status}): ${pack.stderr || pack.stdout}`);
     }
     const lines = (pack.stdout || "")
       .trim()
@@ -89,13 +90,20 @@ async function main() {
       .filter(Boolean);
     const packedName = lines.at(-1);
     if (!packedName) {
-      throw new Error("Could not determine packed filename from npm pack output");
+      throw new Error("Could not determine packed filename from pnpm pack output");
     }
-    const packedPath = path.join(outDir, packedName);
+    const packedPath = path.isAbsolute(packedName) ? packedName : path.join(outDir, packedName);
     const targetName = `${releaseTag}.tgz`;
     const targetPath = path.join(outDir, targetName);
     if (packedPath !== targetPath) {
       fs.renameSync(packedPath, targetPath);
+    }
+    const checkPkg = spawnSync("tar", ["-xOf", targetPath, "package/package.json"], { encoding: "utf8" });
+    if (checkPkg.status !== 0) {
+      throw new Error(`Failed to inspect packed package.json: ${checkPkg.stderr}`);
+    }
+    if (checkPkg.stdout.includes('"workspace:')) {
+      throw new Error("Packed package.json still contains unresolved workspace: protocol dependencies!");
     }
     const sha256 = createHash("sha256").update(fs.readFileSync(targetPath)).digest("hex");
     const shaPath = `${targetPath}.sha256`;
