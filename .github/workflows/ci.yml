@@ -65,6 +65,16 @@ jobs:
           fi
           cmp -s CLAUDE.md AGENTS.md
 
+      - name: Configure swap on Linux runner for tsdown dts build
+        if: matrix.label == 'linux'
+        shell: bash
+        run: |
+          sudo fallocate -l 8G /swapfile-cle
+          sudo chmod 600 /swapfile-cle
+          sudo mkswap /swapfile-cle
+          sudo swapon /swapfile-cle
+          free -h
+
       - name: Install dependencies (frozen lockfile)
         shell: bash
         run: pnpm install --frozen-lockfile
@@ -72,7 +82,8 @@ jobs:
       - name: Build C.le. Core (pnpm build)
         shell: bash
         env:
-          NODE_OPTIONS: "--max-old-space-size=8192"
+          NODE_OPTIONS: "--max-old-space-size=10240"
+          OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "10240"
         run: pnpm build
 
       - name: Run built artifact smoke tests
