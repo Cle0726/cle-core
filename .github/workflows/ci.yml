@@ -221,15 +221,26 @@ jobs:
           "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
 
-      - name: Run Pinkie visual baseline and regression suites against cle-core
+      - name: Run Pinkie visual baseline (3x determinism, <=0.1% diff) against cle-core
         shell: bash
         working-directory: ${{ runner.temp }}/super-pinkie
         env:
           PINKIE_VISUAL_REPEAT: "3"
           PINKIE_VISUAL_REPORT: "1"
+        run: node --test tests/visual-baseline.test.mjs
+
+      - name: Capture pinned main Metre baseline and run Pinkie regression suites against cle-core
+        shell: bash
+        working-directory: ${{ runner.temp }}/super-pinkie
+        env:
+          METRE_MAIN_REFERENCE: a85a7449103efa49674ed4f49725c1e93b943de0
         run: |
-          node --test tests/visual-baseline.test.mjs
-          node --test tests/*.test.cjs tests/*.test.mjs
+          git fetch --no-tags --depth=1 origin "$METRE_MAIN_REFERENCE"
+          git worktree add --detach "$RUNNER_TEMP/metre-main-reference" "$METRE_MAIN_REFERENCE"
+          PINKIE_INVENTORY_SOURCE_ROOT="$RUNNER_TEMP/metre-main-reference" \
+            node tools/metre/inject-inventory.mjs --save-baseline "$RUNNER_TEMP/metre-main.json"
+          PINKIE_METRE_MAIN_BASELINE="$RUNNER_TEMP/metre-main.json" \
+            node --test tests/*.test.cjs tests/*.test.mjs
           python -m unittest discover -s tests -p '*_test.py' -v
 
   publish-release:
