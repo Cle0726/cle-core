@@ -9,7 +9,7 @@ import { writePackageDistInventory } from "../src/infra/package-dist-inventory.t
 import { collectPreparedPrepackErrors } from "./openclaw-prepack.ts";
 import { preparePackageChangelog, restorePackageChangelog } from "./package-changelog.mjs";
 
-function parseArgs(argv: string[]): { releaseTag: string; outDir: string } {
+function parseArgs(argv) {
   let releaseTag = process.env.CLE_CORE_RELEASE_TAG?.trim() || "cle-core-v2026.7.1-2-c.1";
   let outDir = process.cwd();
   for (let i = 0; i < argv.length; i += 1) {
@@ -29,7 +29,7 @@ function parseArgs(argv: string[]): { releaseTag: string; outDir: string } {
   return { releaseTag, outDir };
 }
 
-function verifyBuiltArtifacts(rootDir: string): void {
+function verifyBuiltArtifacts(rootDir) {
   const presentFiles = ["dist/index.js", "dist/index.mjs", "dist/control-ui/index.html"].filter(
     (rel) => fs.existsSync(path.join(rootDir, rel)),
   );
@@ -46,7 +46,7 @@ function verifyBuiltArtifacts(rootDir: string): void {
   }
 }
 
-async function main(): Promise<void> {
+async function main() {
   const { releaseTag, outDir } = parseArgs(process.argv.slice(2));
   const rootDir = process.cwd();
   verifyBuiltArtifacts(rootDir);
