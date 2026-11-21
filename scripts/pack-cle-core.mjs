@@ -98,7 +98,10 @@ async function main() {
     if (packedPath !== targetPath) {
       fs.renameSync(packedPath, targetPath);
     }
-    const checkPkg = spawnSync("tar", ["-xOf", targetPath, "package/package.json"], { encoding: "utf8" });
+    const checkPkg = spawnSync("tar", ["-xOf", targetName, "package/package.json"], {
+      cwd: outDir,
+      encoding: "utf8",
+    });
     if (checkPkg.status !== 0) {
       throw new Error(`Failed to inspect packed package.json: ${checkPkg.stderr}`);
     }
