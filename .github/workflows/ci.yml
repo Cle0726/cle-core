@@ -11,8 +11,7 @@ on:
     inputs:
       release_tag:
         description: "Release tag to publish (e.g. cle-core-v2026.7.1-2-c.1)"
-        required: false
-        default: "cle-core-v2026.7.1-2-c.1"
+        required: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -87,7 +86,11 @@ jobs:
         env:
           NODE_OPTIONS: "--max-old-space-size=10240"
           OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "10240"
-        run: pnpm build
+        run: node scripts/build-cle-core.mjs
+
+      - name: Verify build identity
+        shell: bash
+        run: node --test test/scripts/cle-build-identity.node-test.mjs
 
       - name: Run built artifact smoke tests
         shell: bash
@@ -124,7 +127,7 @@ jobs:
             if [[ "${{ github.ref_name }}" == cle-core-v* ]]; then
               RELEASE_TAG="${{ github.ref_name }}"
             else
-              RELEASE_TAG="cle-core-v2026.7.1-2-c.1"
+              RELEASE_TAG="cle-core-v2026.7.1-2-c.0-ci"
             fi
           fi
           node --import tsx scripts/pack-cle-core.mjs --tag "$RELEASE_TAG" --out-dir .artifacts/release-pack
@@ -265,11 +268,7 @@ jobs:
         run: |
           RELEASE_TAG="${{ github.event.inputs.release_tag }}"
           if [ -z "$RELEASE_TAG" ]; then
-            if [[ "${{ github.ref_name }}" == cle-core-v* ]]; then
-              RELEASE_TAG="${{ github.ref_name }}"
-            else
-              RELEASE_TAG="cle-core-v2026.7.1-2-c.1"
-            fi
+            RELEASE_TAG="${{ github.ref_name }}"
           fi
           SHA_CONTENT="$(cat .artifacts/release-pack/${RELEASE_TAG}.tgz.sha256)"
           NOTES="C.le. 内核编译发布包 \`${RELEASE_TAG}\`（基于 OpenClaw \`v2026.7.1-2\`，提交 \`0790d9f593ad30c940ed93b5872a8cf6d6f3cf8c\`）。
@@ -277,10 +276,8 @@ jobs:
           - 三平台（Linux / Windows / macOS）编译与上游基线测试通过
           - SHA-256: \`${SHA_CONTENT}\`"
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" \
-              ".artifacts/release-pack/${RELEASE_TAG}.tgz" \
-              ".artifacts/release-pack/${RELEASE_TAG}.tgz.sha256" \
-              --clobber --repo "${{ github.repository }}"
+            echo "::error::$RELEASE_TAG is already published; releases are immutable, use the next c.<n>."
+            exit 1
           else
             gh release create "$RELEASE_TAG" \
               ".artifacts/release-pack/${RELEASE_TAG}.tgz" \
