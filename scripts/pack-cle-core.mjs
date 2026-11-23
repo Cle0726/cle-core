@@ -10,7 +10,7 @@ import { collectPreparedPrepackErrors } from "./openclaw-prepack.ts";
 import { preparePackageChangelog, restorePackageChangelog } from "./package-changelog.mjs";
 
 function parseArgs(argv) {
-  let releaseTag = process.env.CLE_CORE_RELEASE_TAG?.trim() || "cle-core-v2026.7.1-2-c.1";
+  let releaseTag = process.env.CLE_CORE_RELEASE_TAG?.trim() || "cle-core-v2026.7.1-2-c.0-ci";
   let outDir = process.cwd();
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -46,6 +46,30 @@ function verifyBuiltArtifacts(rootDir) {
   }
 }
 
+function pnpmPack(cwd, destination) {
+  const windows = process.platform === "win32";
+  const pack = spawnSync(
+    windows ? "pnpm.cmd" : "pnpm",
+    // Must be a CLI flag: pnpm 11 ignores npm_config_ignore_scripts, runs prepack
+    // and silently rebuilds dist without the C.le. build identity.
+    [
+      "--config.ignore-scripts=true",
+      "pack",
+      "--pack-destination",
+      windows ? `"${destination}"` : destination,
+    ],
+    { encoding: "utf8", cwd, shell: windows },
+  );
+  if (pack.status !== 0) {
+    throw new Error(`pnpm pack failed (${pack.status}): ${pack.stderr || pack.stdout}`);
+  }
+  const packedName = (pack.stdout || "").trim().split(/\r?\n/).at(-1)?.trim();
+  if (!packedName) {
+    throw new Error("Could not determine packed filename from pnpm pack output");
+  }
+  return path.isAbsolute(packedName) ? packedName : path.join(destination, packedName);
+}
+
 async function main() {
   const { releaseTag, outDir } = parseArgs(process.argv.slice(2));
   const rootDir = process.cwd();
@@ -66,33 +90,19 @@ async function main() {
   }
 
   fs.mkdirSync(outDir, { recursive: true });
+  // The installer uses this tarball in place of the registry @openclaw/ai, so
+  // the whole core comes from this repository.
+  const vendorDir = path.join(rootDir, "cle-vendor");
+  fs.rmSync(vendorDir, { recursive: true, force: true });
+  fs.mkdirSync(vendorDir);
+  const aiPack = pnpmPack(path.join(rootDir, "packages/ai"), vendorDir);
+  fs.renameSync(aiPack, path.join(vendorDir, "openclaw-ai.tgz"));
   await preparePackageChangelog(rootDir, { allowUnreleased: true });
   try {
-    console.error("[pack-cle-core] packing npm-compatible tarball via pnpm pack (resolving workspace:* deps)...");
-    const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-    const pack = spawnSync(
-      pnpmCmd,
-      ["pack", "--pack-destination", outDir],
-      {
-        encoding: "utf8",
-        cwd: rootDir,
-        shell: process.platform === "win32",
-        env: { ...process.env, npm_config_ignore_scripts: "true" },
-      },
+    console.error(
+      "[pack-cle-core] packing npm-compatible tarball via pnpm pack (resolving workspace:* deps)...",
     );
-    if (pack.status !== 0) {
-      throw new Error(`pnpm pack failed (${pack.status}): ${pack.stderr || pack.stdout}`);
-    }
-    const lines = (pack.stdout || "")
-      .trim()
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    const packedName = lines.at(-1);
-    if (!packedName) {
-      throw new Error("Could not determine packed filename from pnpm pack output");
-    }
-    const packedPath = path.isAbsolute(packedName) ? packedName : path.join(outDir, packedName);
+    const packedPath = pnpmPack(rootDir, outDir);
     const targetName = `${releaseTag}.tgz`;
     const targetPath = path.join(outDir, targetName);
     if (packedPath !== targetPath) {
@@ -106,7 +116,9 @@ async function main() {
       throw new Error(`Failed to inspect packed package.json: ${checkPkg.stderr}`);
     }
     if (checkPkg.stdout.includes('"workspace:')) {
-      throw new Error("Packed package.json still contains unresolved workspace: protocol dependencies!");
+      throw new Error(
+        "Packed package.json still contains unresolved workspace: protocol dependencies!",
+      );
     }
     const sha256 = createHash("sha256").update(fs.readFileSync(targetPath)).digest("hex");
     const shaPath = `${targetPath}.sha256`;
@@ -128,6 +140,7 @@ async function main() {
     );
   } finally {
     await restorePackageChangelog(rootDir);
+    fs.rmSync(vendorDir, { recursive: true, force: true });
   }
 }
 
