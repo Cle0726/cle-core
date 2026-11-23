@@ -15,8 +15,9 @@
   ```
 - 编译全部产物（含 SDK 声明、运行时与 Control UI 前端资源）：
   ```bash
-  pnpm build
+  node scripts/build-cle-core.mjs
   ```
+  要发布的包不能直接用 `pnpm build` 编译：版本号和提交号会嵌进界面分块，决定文件名，编错了碧琪的补丁和界面文件会对不上。
 - 生成与官方 npm 包结构一致的发布包（写入 `dist/postinstall-inventory.json`、运行产物冒烟检查并输出 `cle-core-v2026.7.1-2-c.<序号>.tgz` 与 `.sha256`）：
   ```bash
   node --import tsx scripts/pack-cle-core.mjs --version v2026.7.1-2-c.<序号>
