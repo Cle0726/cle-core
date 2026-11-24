@@ -64,8 +64,12 @@ export function buildControlUiCspHeader(opts?: {
     "frame-ancestors 'none'",
     `script-src ${scriptTokens.join(" ")}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "img-src 'self' data: blob:",
-    "media-src 'self' data: blob:",
+    // Super Pinkie patch apply-material-preview-csp: the desktop shell serves local
+    // lesson materials through its opaque `clekk-material:` scheme. Only images, media
+    // and frames may load it; no network source is added.
+    "img-src 'self' data: blob: clekk-material:",
+    "media-src 'self' data: blob: clekk-material:",
+    "frame-src 'self' data: clekk-material:",
     "font-src 'self' https://fonts.gstatic.com",
     "worker-src 'self'",
     `connect-src ${connectTokens.join(" ")}`,
