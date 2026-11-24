@@ -1047,7 +1047,7 @@ describe("createFollowupRunner reply-lane admission", () => {
         accountId: "acct-1",
         threadId: "thread-1",
         payload: expect.objectContaining({
-          text: expect.stringContaining("auto-compaction could not recover"),
+          text: expect.stringContaining("上下文压缩暂时未完成"),
         }),
       }),
     );
