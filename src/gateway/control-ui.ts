@@ -787,6 +787,37 @@ function setStaticFileHeaders(res: ServerResponse, filePath: string) {
   res.setHeader("Cache-Control", "no-cache");
 }
 
+/**
+ * Super Pinkie patch apply-control-ui-cache: keep `no-cache` (a new version is still
+ * picked up at once) but add an ETag from the file's size and mtime, and answer
+ * `304 Not Modified` without reading the file when the client already holds it.
+ */
+function respondNotModifiedForFile(req: IncomingMessage, res: ServerResponse, fd: number): boolean {
+  let stat: fs.Stats;
+  try {
+    stat = fs.fstatSync(fd);
+  } catch {
+    return false;
+  }
+  const etag = `"pk-${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
+  res.setHeader("ETag", etag);
+  const header = req.headers?.["if-none-match"];
+  if (!header) {
+    return false;
+  }
+  const matches = String(header)
+    .split(",")
+    .map((tag) => tag.trim())
+    .some((tag) => tag === "*" || tag === etag || tag === `W/${etag}`);
+  if (!matches) {
+    return false;
+  }
+  res.statusCode = 304;
+  res.setHeader("Cache-Control", "no-cache");
+  res.end();
+  return true;
+}
+
 function serveResolvedFile(res: ServerResponse, filePath: string, body: Buffer) {
   setStaticFileHeaders(res, filePath);
   res.end(body);
@@ -1146,6 +1177,9 @@ export async function handleControlUiHttpRequest(
           basePath,
           terminalEnabled,
         );
+        return true;
+      }
+      if (respondNotModifiedForFile(req, res, safeFile.fd)) {
         return true;
       }
       serveResolvedFile(res, safeFile.path, await readOpenedFile(safeFile.fd));
