@@ -7,6 +7,7 @@ import {
   normalizeTrimmedStringList,
   uniqueStrings,
 } from "@openclaw/normalization-core/string-normalization";
+import { resolveAgentWorkspaceDir } from "../../agents/agent-scope-config.js";
 import { resolveSandboxPath } from "../../agents/sandbox-paths.js";
 import { canonicalizePath } from "../../agents/utils/paths.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
@@ -882,6 +883,44 @@ function loadGeneratedPluginSkillRecords(params: {
   return loadedSkills;
 }
 
+const PINKIE_PRODUCT_SKILL_AGENT_IDS = new Set(["main", "project", "thinking", "learning"]);
+
+/**
+ * Super Pinkie product skills (patch apply-pinkie-managed-skills): returns
+ * `[PINKIE_MANAGED_SKILLS_DIR]` only when every configured agent that owns this
+ * workspace is one of main/project/thinking/learning. A workspace shared with any
+ * other agent is ambiguous and left unchanged.
+ */
+function resolvePinkieProductSkillDirs(params: {
+  config?: OpenClawConfig;
+  workspaceDir: string;
+  workspaceOnly: boolean;
+}): string[] {
+  const directory = process.env.PINKIE_MANAGED_SKILLS_DIR;
+  if (!directory || params.workspaceOnly || !params.config) {
+    return [];
+  }
+  const config = params.config;
+  const agents = Array.isArray(config.agents?.list) ? config.agents.list : [];
+  const matching = agents.filter((agent) => {
+    if (typeof agent?.id !== "string" || !agent.id.trim()) {
+      return false;
+    }
+    try {
+      return (
+        path.resolve(resolveAgentWorkspaceDir(config, agent.id)) ===
+        path.resolve(params.workspaceDir)
+      );
+    } catch {
+      return false;
+    }
+  });
+  return matching.length > 0 &&
+    matching.every((agent) => PINKIE_PRODUCT_SKILL_AGENT_IDS.has(agent.id))
+    ? [directory]
+    : [];
+}
+
 function loadSkillEntries(
   workspaceDir: string,
   opts?: {
@@ -1167,7 +1206,16 @@ function loadSkillEntries(
         config: opts?.config,
         pluginSkillsDir,
       });
-  const mergedExtraDirs = [...extraDirs, ...pluginSkillDirs];
+  // Super Pinkie patch apply-pinkie-managed-skills: the App's packaged product skills
+  // (PINKIE_MANAGED_SKILLS_DIR) join the search ahead of user extra dirs, only for a
+  // workspace owned solely by the main/project/thinking/learning agents. They are never
+  // copied into user workspaces; later sources still override them by name.
+  const pinkieProductSkillDirs = resolvePinkieProductSkillDirs({
+    config: opts?.config,
+    workspaceDir,
+    workspaceOnly,
+  });
+  const mergedExtraDirs = [...pinkieProductSkillDirs, ...extraDirs, ...pluginSkillDirs];
 
   const bundledSkills = bundledSkillsDir
     ? loadSkills({
