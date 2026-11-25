@@ -39,6 +39,11 @@ import {
   waitForEmbeddedAgentRunEnd,
 } from "../../agents/embedded-agent-runner/runs.js";
 import { compactEmbeddedAgentSession } from "../../agents/embedded-agent.js";
+import {
+  compactionBudget as pinkieContextBudget,
+  contextBreakdown as pinkieContextBreakdown,
+  sessionContextWindow as pinkieSessionContextWindow,
+} from "../../agents/pinkie-context-budget.js";
 import { resolveIngressWorkspaceOverrideForSpawnedRun } from "../../agents/spawned-context.js";
 import { insideGitCheckout } from "../../agents/worktrees/git.js";
 import { managedWorktrees } from "../../agents/worktrees/service.js";
@@ -849,9 +854,30 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             },
           },
         );
+        // Super Pinkie patch apply-context-budget: each row carries the window the selected model
+        // declares now, the compaction budget for it (one policy read per distinct window per
+        // request), and the last run's per-category context sizes. Only the response changes; the
+        // session store is not written.
+        const pinkieBudgets = new Map<number | undefined, ReturnType<typeof pinkieContextBudget>>();
         return {
           ...result,
-          sessions,
+          sessions: sessions.map((session) => {
+            const contextWindow = pinkieSessionContextWindow(
+              session,
+              cfg,
+              result.defaults?.contextTokens,
+            );
+            if (!pinkieBudgets.has(contextWindow)) {
+              pinkieBudgets.set(contextWindow, pinkieContextBudget(contextWindow));
+            }
+            return Object.assign({}, session, {
+              contextTokens: contextWindow,
+              pinkieCompactionBudget: pinkieBudgets.get(contextWindow),
+              pinkieContextBreakdown: pinkieContextBreakdown(
+                listStore[session.key]?.systemPromptReport,
+              ),
+            });
+          }),
         };
       },
       {
