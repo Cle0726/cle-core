@@ -129,6 +129,14 @@
       "pinkieCommit": "71806012",
       "source": "src/auto-reply/reply/agent-runner.ts (the active-run steer forwards the current turn's images, resolved with resolveCurrentTurnImages, for agent:main|project|thinking|learning sessions; other sessions keep the text-only steer); src/auto-reply/reply/reply-run-registry.ts (ReplyBackendQueueMessageOptions.images); src/agents/embedded-agent-runner/run/attempt.queue-message.ts (steer target type accepts images; direct, recorder and transcript-commit-wait steers pass them through). Pinkie's literal dist anchors do not match the 2026.11 source (extra debounce / transcript-recorder options), ported by intent.",
       "test": "src/agents/embedded-agent-runner/run/attempt.queue-message.test.ts > C.le. steer images reach the active session (apply-steer-images); src/auto-reply/reply/agent-runner.runreplyagent.e2e.test.ts > C.le. steer images (apply-steer-images)"
+    },
+    {
+      "name": "apply-steer-fallback-wait",
+      "file": "patch/apply-steer-fallback-wait.mjs",
+      "sha256": "f9dbfa6b1e52e0eb867983f69af996fa08d1b22343c64dab52e3ca4307d2f907",
+      "pinkieCommit": "71806012",
+      "source": "src/auto-reply/reply/agent-runner.ts (when an active-run steer is accepted and the user-turn recorder has neither persisted nor a pending wait, mark runtime persistence pending on replyRunRegistry.waitForIdle(active key ?? sessionKey, 6 h), so chat.send's persistFallback waits for the running turn instead of racing it for the session file; a rejected steer keeps the upstream path). Pinkie's literal dist anchors (optional calls, typeof checks) are rewritten for the 2026.11 source, ported by intent.",
+      "test": "src/auto-reply/reply/agent-runner.runreplyagent.e2e.test.ts > C.le. steer fallback waits for the running turn (apply-steer-fallback-wait)"
     }
   ]
 }
