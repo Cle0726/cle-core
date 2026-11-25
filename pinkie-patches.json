@@ -113,6 +113,14 @@
       "pinkieCommit": "71806012",
       "source": "src/gateway/pinkie-oversized-user-record.ts (pinkieSlimOversizedUserRecord); src/gateway/session-transcript-index.fs.ts (buildOversizedIndexedRawEntry) and src/gateway/session-utils.fs.ts (buildOversizedTranscriptRecord) keep oversized user lines without inline image data; src/gateway/server-methods/pinkie-history-image-thumbnails.ts (pinkieThumbnailOversizedImages, media under <configDir>/media) called from chat.ts handleChatHistoryRequest",
       "test": "src/gateway/server-methods/pinkie-history-image-thumbnails.test.ts; src/gateway/session-utils.fs.pinkie-history-image-thumbnails.test.ts; src/gateway/server-methods/chat-history.pinkie-history-image-thumbnails.test.ts > C.le. chat.history image thumbnails (apply-history-image-thumbnails)"
+    },
+    {
+      "name": "apply-thinking-capabilities",
+      "file": "patch/apply-thinking-capabilities.mjs",
+      "sha256": "eb63a5d717b083e85863573566210c2da564ccc4f727dc0e418bded8c64e3c55",
+      "pinkieCommit": "71806012",
+      "source": "src/auto-reply/thinking.ts (resolveThinkingProfile: explicit compat.supportedReasoningEfforts wins before provider plugins; a catalog route without reasoning metadata only offers off, checked after the provider profile (differs from Pinkie, which checks it first and also for reasoning:true routes without a declaration, demoting e.g. openai/gpt-5.4 and anthropic/claude-opus-4-6 to off); three upstream thinking.test.ts assertions moved to the explicit-declaration behaviour); packages/ai/src/model-utils.ts (getSupportedThinkingLevels keeps declared levels, thinkingLevelMap null still removes); packages/ai/src/providers/openai-completions.ts (declared native max is sent as max; off falls back to a declared none/off)",
+      "test": "src/auto-reply/thinking.test.ts > C.le. explicit thinking capabilities (apply-thinking-capabilities); src/llm/model-utils.test.ts > C.le. SDK capability clamping (apply-thinking-capabilities); packages/ai/src/providers/openai-completions.test.ts > C.le. native max and explicit none (apply-thinking-capabilities)"
     }
   ]
 }

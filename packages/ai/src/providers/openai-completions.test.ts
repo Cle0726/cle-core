@@ -1619,3 +1619,42 @@ describe("C.le. empty tool_calls keep thinking open (Super Pinkie patch apply-wo
     expect(thinkingBlocks(result.content)[0]?.thinking).toBe("Plan the call.");
   });
 });
+
+// Super Pinkie patch apply-thinking-capabilities (K3 #20): request side.
+describe("C.le. native max and explicit none (apply-thinking-capabilities)", () => {
+  async function effortFor(compat: Record<string, unknown>, reasoning?: "max"): Promise<unknown> {
+    let captured: Record<string, unknown> | undefined;
+    const stream = streamSimpleOpenAICompletions(
+      {
+        ...createModel(32_000),
+        reasoning: true,
+        compat: { supportsReasoningEffort: true, ...compat },
+      } as Model<"openai-completions">,
+      context,
+      {
+        apiKey: "sk-test",
+        ...(reasoning ? { reasoning } : {}),
+        onPayload(payload) {
+          captured = payload as Record<string, unknown>;
+          throw new Error("stop before network");
+        },
+      } as SimpleStreamOptions,
+    );
+    await stream.result();
+    return captured?.reasoning_effort;
+  }
+
+  it("sends a declared native max as max", async () => {
+    expect(await effortFor({ supportedReasoningEfforts: ["high", "xhigh", "max"] }, "max")).toBe(
+      "max",
+    );
+  });
+
+  it("sends an explicit none when thinking is off", async () => {
+    expect(await effortFor({ supportedReasoningEfforts: ["none", "low"] })).toBe("none");
+  });
+
+  it("without a declaration max is not sent as max (guard)", async () => {
+    expect(await effortFor({}, "max")).not.toBe("max");
+  });
+});
