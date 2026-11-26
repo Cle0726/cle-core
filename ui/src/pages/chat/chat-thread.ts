@@ -10,10 +10,6 @@ import type {
   ToolCard,
 } from "../../lib/chat/chat-types.ts";
 import {
-  CHAT_HISTORY_RENDER_CHAR_BUDGET,
-  CHAT_HISTORY_RENDER_LIMIT,
-} from "../../lib/chat/chat-types.ts";
-import {
   streamSegmentHasItemId,
   streamSegmentUsesAccumulatedText,
   trimAccumulatedStreamPrefix,
@@ -33,6 +29,9 @@ import {
 import { normalizeRoleForGrouping } from "../../lib/chat/message-normalizer.ts";
 import { extractToolCardsCached, extractToolPreview } from "../../lib/chat/tool-cards.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { pinkieBuildTimeline } from "./chat-timeline-project.ts";
+import { pinkieHistoryRenderOptions, pinkieSelectMessageWindow } from "./chat-timeline-view.ts";
+import { isInternalUserRow, type TimelineItem } from "./chat-timeline.ts";
 import { getOrCreateSessionCacheValue } from "./session-cache.ts";
 import { buildUserChatMessageContentBlocks } from "./user-message-content.ts";
 
@@ -48,6 +47,8 @@ export type BuildChatItemsProps = {
   searchOpen?: boolean;
   searchQuery?: string;
   historyRenderLimit?: number;
+  paneId?: string;
+  pinkieHistoryRevision?: number;
 };
 
 type CachedChatItems = {
@@ -586,7 +587,9 @@ function collapseSequentialDuplicateMessages(items: ChatItem[]): ChatItem[] {
       previous?.kind === "message" &&
       !(sourceKey && previousSourceKey && sourceKey !== previousSourceKey)
     ) {
-      previous.duplicateCount = (previous.duplicateCount ?? 1) + 1;
+      if (!isSameSendEcho(previous.message, item.message)) {
+        previous.duplicateCount = (previous.duplicateCount ?? 1) + 1;
+      }
       continue;
     }
     collapsed.push(item);
@@ -640,9 +643,45 @@ function queuedSendThreadMessage(item: ChatQueueItem): Record<string, unknown> |
   };
 }
 
+function openclawMeta(message: unknown): Record<string, unknown> | null {
+  return asRecord(asRecord(message)?.["__openclaw"]);
+}
+
+function messageIdempotencyKey(message: unknown): string {
+  const value = asRecord(message)?.idempotencyKey || openclawMeta(message)?.idempotencyKey;
+  return typeof value === "string" ? value : "";
+}
+
+function hasRecordSeq(message: unknown): boolean {
+  const seq = openclawMeta(message)?.seq;
+  return typeof seq === "number" && Number.isFinite(seq);
+}
+
+// The optimistic echo and the recorded copy of one send fold without counting
+// as a repeat: same idempotency key, or exactly one of them carries a seq.
+function isSameSendEcho(previous: unknown, next: unknown): boolean {
+  const key = messageIdempotencyKey(previous);
+  return (
+    (Boolean(key) && key === messageIdempotencyKey(next)) ||
+    hasRecordSeq(previous) !== hasRecordSeq(next)
+  );
+}
+
 function rawMessageTimestamp(message: unknown): number | null {
   const timestamp = asRecord(message)?.timestamp;
   return typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : null;
+}
+
+// A user turn sorts by when the gateway recorded it, not when the client
+// stamped it, so a slow send never lands after its own reply.
+function messageSortTimestamp(message: unknown): number | null {
+  if (String(asRecord(message)?.role ?? "").toLowerCase() === "user") {
+    const recorded = openclawMeta(message)?.recordTimestampMs;
+    if (typeof recorded === "number" && Number.isFinite(recorded)) {
+      return recorded;
+    }
+  }
+  return rawMessageTimestamp(message);
 }
 
 function chatItemTimestamp(item: ChatItem): number | null {
@@ -650,7 +689,7 @@ function chatItemTimestamp(item: ChatItem): number | null {
     case "message":
       return item.key === "chat:history:notice"
         ? Number.NEGATIVE_INFINITY
-        : rawMessageTimestamp(item.message);
+        : messageSortTimestamp(item.message);
     case "divider":
       return item.timestamp;
     case "stream":
@@ -724,145 +763,17 @@ function sortChatItemsByVisibleTime(
     .map(({ item }) => item);
 }
 
-type RawContentEstimateState = {
-  visited: WeakSet<object>;
-  nodes: number;
-};
-
-const RAW_CONTENT_ESTIMATE_MAX_DEPTH = 8;
-const RAW_CONTENT_ESTIMATE_MAX_NODES = 400;
-
-function addCapped(total: number, amount: number, limit: number): number {
-  return Math.min(limit, total + Math.max(0, amount));
-}
-
-function estimateRawContentChars(
-  value: unknown,
-  limit: number,
-  state: RawContentEstimateState,
-  depth = 0,
-): number {
-  if (limit <= 0) {
-    return 0;
-  }
-  if (typeof value === "string") {
-    return Math.min(value.length, limit);
-  }
-  if (!value || typeof value !== "object") {
-    return 0;
-  }
-  if (depth >= RAW_CONTENT_ESTIMATE_MAX_DEPTH || state.nodes >= RAW_CONTENT_ESTIMATE_MAX_NODES) {
-    return 0;
-  }
-  if (state.visited.has(value)) {
-    return 0;
-  }
-  state.visited.add(value);
-  state.nodes += 1;
-
-  if (Array.isArray(value)) {
-    let chars = 0;
-    for (const item of value) {
-      chars = addCapped(
-        chars,
-        estimateRawContentChars(item, limit - chars, state, depth + 1),
-        limit,
-      );
-      if (chars >= limit) {
-        break;
-      }
-    }
-    return chars;
-  }
-
-  const record = value as Record<string, unknown>;
-  let chars = 0;
-  for (const key of ["text", "content", "args", "arguments", "input"] as const) {
-    chars = addCapped(
-      chars,
-      estimateRawContentChars(record[key], limit - chars, state, depth + 1),
-      limit,
-    );
-    if (chars >= limit) {
-      break;
-    }
-  }
-  return chars;
-}
-
-function estimateMessageRenderChars(message: unknown, limit: number): number {
-  const record = asRecord(message);
-  if (!record) {
-    return 1;
-  }
-  const state: RawContentEstimateState = { visited: new WeakSet<object>(), nodes: 0 };
-  let chars = 0;
-  for (const key of ["content", "text", "args", "arguments", "input"] as const) {
-    chars = addCapped(chars, estimateRawContentChars(record[key], limit - chars, state), limit);
-    if (chars >= limit) {
-      break;
-    }
-  }
-  return Math.max(chars, 1);
-}
-
-function isHiddenToolMessage(message: unknown, showToolCalls: boolean): boolean {
-  if (showToolCalls) {
-    return false;
-  }
-  return safeNormalizeMessage(message)?.role.toLowerCase() === "toolresult";
-}
-
-function countVisibleHistoryMessages(messages: unknown[], showToolCalls: boolean): number {
-  let count = 0;
-  for (const message of messages) {
-    if (!isHiddenToolMessage(message, showToolCalls)) {
-      count += 1;
-    }
-  }
-  return count;
-}
-
-function resolveHistoryRenderLimit(limit: number | undefined): number {
-  if (typeof limit !== "number" || !Number.isFinite(limit)) {
-    return CHAT_HISTORY_RENDER_LIMIT;
-  }
-  return Math.max(1, Math.min(CHAT_HISTORY_RENDER_LIMIT, Math.floor(limit)));
-}
-
-function resolveHistoryStartIndex(
-  messages: unknown[],
-  showToolCalls: boolean,
-  renderLimit: number,
-): number {
-  let visibleCount = 0;
-  let renderChars = 0;
-  let startIndex = messages.length;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (isHiddenToolMessage(message, showToolCalls)) {
-      continue;
-    }
-    if (visibleCount >= renderLimit) {
-      break;
-    }
-    const remainingBudget = Math.max(1, CHAT_HISTORY_RENDER_CHAR_BUDGET - renderChars + 1);
-    const messageChars = estimateMessageRenderChars(message, remainingBudget);
-    if (visibleCount > 0 && renderChars + messageChars > CHAT_HISTORY_RENDER_CHAR_BUDGET) {
-      break;
-    }
-    renderChars += messageChars;
-    visibleCount += 1;
-    startIndex = index;
-  }
-  return startIndex;
-}
-
-export function buildChatItems(props: BuildChatItemsProps): Array<ChatItem | MessageGroup> {
+export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | MessageGroup> {
+  // The thread pages history itself: every message in the selected window
+  // renders, with no render cap, char budget or hidden-count notice.
+  const props = pinkieHistoryRenderOptions(input);
   let items: ChatItem[] = [];
-  const historyRenderLimit = resolveHistoryRenderLimit(props.historyRenderLimit);
-  const history = (Array.isArray(props.messages) ? props.messages : []).filter(
-    (message) => !isAssistantHeartbeatAckForDisplay(message),
+  const history = pinkieSelectMessageWindow(
+    (Array.isArray(props.messages) ? props.messages : []).filter(
+      (message) => !isAssistantHeartbeatAckForDisplay(message),
+    ),
+    isInternalUserRow,
+    props,
   );
   const tools = Array.isArray(props.toolMessages) ? props.toolMessages : [];
   const liftedCanvasSources = tools
@@ -872,27 +783,7 @@ export function buildChatItems(props: BuildChatItemsProps): Array<ChatItem | Mes
     text: string | null;
     timestamp: number | null;
   }>;
-  const historyStart = resolveHistoryStartIndex(history, props.showToolCalls, historyRenderLimit);
-  const hiddenHistoryCount = countVisibleHistoryMessages(
-    history.slice(0, historyStart),
-    props.showToolCalls,
-  );
-  const visibleHistoryCount = countVisibleHistoryMessages(
-    history.slice(historyStart),
-    props.showToolCalls,
-  );
-  if (hiddenHistoryCount > 0) {
-    items.push({
-      kind: "message",
-      key: "chat:history:notice",
-      message: {
-        role: "system",
-        content: `Showing last ${visibleHistoryCount} messages (${hiddenHistoryCount} hidden).`,
-        timestamp: Date.now(),
-      },
-    });
-  }
-  for (let i = historyStart; i < history.length; i++) {
+  for (let i = 0; i < history.length; i++) {
     const msg = history[i];
     const normalized = safeNormalizeMessage(msg);
     if (!normalized) {
@@ -1104,6 +995,19 @@ export function buildChatItems(props: BuildChatItemsProps): Array<ChatItem | Mes
   );
 }
 
+// The rendered thread is the timeline projection of the native grouping; the
+// native grouping stays the contract of buildChatItems.
+export function buildChatTimelineItems(
+  input: BuildChatItemsProps,
+): ReturnType<typeof buildChatItems> {
+  return pinkieBuildTimeline(
+    buildChatItems(input) as unknown as TimelineItem[],
+    extractToolCardsCached,
+    80,
+    pinkieHistoryRenderOptions(input),
+  ) as unknown as Array<ChatItem | MessageGroup>;
+}
+
 function sameChatItemsInput(previous: BuildChatItemsProps, next: BuildChatItemsProps): boolean {
   return (
     previous.sessionKey === next.sessionKey &&
@@ -1116,7 +1020,9 @@ function sameChatItemsInput(previous: BuildChatItemsProps, next: BuildChatItemsP
     previous.showToolCalls === next.showToolCalls &&
     previous.searchOpen === next.searchOpen &&
     previous.searchQuery === next.searchQuery &&
-    previous.historyRenderLimit === next.historyRenderLimit
+    previous.historyRenderLimit === next.historyRenderLimit &&
+    previous.paneId === next.paneId &&
+    previous.pinkieHistoryRevision === next.pinkieHistoryRevision
   );
 }
 
@@ -1130,7 +1036,7 @@ export function buildCachedChatItems(
   if (cached.input && sameChatItemsInput(cached.input, input)) {
     return cached.items;
   }
-  const items = buildChatItems(input);
+  const items = buildChatTimelineItems(input);
   cached.input = input;
   cached.items = items;
   return items;

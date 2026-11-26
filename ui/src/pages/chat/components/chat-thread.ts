@@ -12,7 +12,11 @@ import {
 } from "../../../components/markdown.ts";
 import "../../../components/tooltip.ts";
 import { CHAT_HISTORY_RENDER_LIMIT } from "../../../lib/chat/chat-types.ts";
-import type { ChatQueueItem, ChatStreamSegment } from "../../../lib/chat/chat-types.ts";
+import type {
+  ChatQueueItem,
+  ChatStreamSegment,
+  MessageGroup,
+} from "../../../lib/chat/chat-types.ts";
 import { extractTextCached } from "../../../lib/chat/message-extract.ts";
 import type { EmbedSandboxMode } from "../../../lib/chat/tool-display.ts";
 import {
@@ -24,17 +28,19 @@ import {
   stableBooleanMapSignature,
   syncToolCardExpansionState,
 } from "../chat-thread.ts";
+import { pinkieEarlierHistory, pinkieLegacyHistoryView } from "../chat-timeline-view.ts";
+import type { TimelineItem } from "../chat-timeline.ts";
 import { DeletedMessages } from "../deleted-messages.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import { getOrCreateSessionCacheValue } from "../session-cache.ts";
 import {
   getAssistantAttachmentAvailabilityRenderVersion,
-  renderMessageGroup,
   renderStreamGroup,
 } from "./chat-message.ts";
 import { renderRealtimeTalkConversation } from "./chat-realtime-controls.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
+import { renderTimelineGroup, renderTimelineMessageGroup } from "./chat-timeline-render.ts";
 import { renderWelcomeState, resolveAssistantDisplayAvatar } from "./chat-welcome.ts";
 
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
@@ -631,7 +637,10 @@ function renderLoadingSkeleton() {
   `;
 }
 
-export function renderChatThread(props: ChatThreadProps) {
+export function renderChatThread(input: ChatThreadProps) {
+  // Native boxed reasoning stays off (the process card streams thinking), and
+  // new tool bodies start folded; later manual clicks still toggle them.
+  const props: ChatThreadProps = { ...input, showThinking: false, autoExpandToolCalls: false };
   const state = getChatThreadState(props.paneId);
   const requestUpdate = props.onRequestUpdate ?? (() => {});
   const displayStream = props.stream ?? null;
@@ -645,6 +654,8 @@ export function renderChatThread(props: ChatThreadProps) {
   const historyRenderLimit = resolveChatHistoryRenderWindow(props);
   const deleted = getDeletedMessages(props.sessionKey);
   const chatItems = buildCachedChatItems({
+    paneId: props.paneId,
+    pinkieHistoryRevision: pinkieLegacyHistoryView(props).revision || 0,
     sessionKey: props.sessionKey,
     messages: props.messages,
     toolMessages: props.toolMessages,
@@ -698,7 +709,7 @@ export function renderChatThread(props: ChatThreadProps) {
       @contextmenu=${(event: MouseEvent) => handleChatContextMenu(event, props)}
     >
       <div class="chat-thread-inner">
-        ${showLoadingSkeleton ? renderLoadingSkeleton() : nothing}
+        ${pinkieEarlierHistory(props)} ${showLoadingSkeleton ? renderLoadingSkeleton() : nothing}
         ${isEmpty && !state.searchOpen ? renderWelcomeState(props) : nothing}
         ${isEmpty && state.searchOpen
           ? html` <div class="agent-chat__empty">No matching messages</div> `
@@ -777,47 +788,54 @@ export function renderChatThread(props: ChatThreadProps) {
                   if (deleted.has(item.key)) {
                     return nothing;
                   }
-                  return renderMessageGroup(item, {
-                    onOpenSidebar: props.onOpenSidebar,
-                    sessionKey: props.sessionKey,
-                    agentId: props.fullMessageAgentId,
-                    showReasoning,
-                    showToolCalls: props.showToolCalls,
-                    autoExpandToolCalls: Boolean(props.autoExpandToolCalls),
-                    isToolMessageExpanded: (messageId: string) => expandedToolCards.get(messageId),
-                    onToggleToolMessageExpanded: (messageId: string, expanded?: boolean) => {
-                      expandedToolCards.set(
-                        messageId,
-                        !(expanded ?? expandedToolCards.get(messageId) ?? false),
-                      );
-                      requestUpdate();
-                    },
-                    isToolExpanded: (toolCardId: string) =>
-                      expandedToolCards.get(toolCardId) ?? false,
-                    onToggleToolExpanded: toggleToolCardExpanded,
-                    onRequestUpdate: requestUpdate,
-                    onAssistantAttachmentLoaded: props.onAssistantAttachmentLoaded,
-                    assistantName: props.assistantName,
-                    assistantAvatar: assistantIdentity.avatar,
-                    userName: props.userName ?? null,
-                    userAvatar: props.userAvatar ?? null,
-                    basePath: props.basePath,
-                    localMediaPreviewRoots: props.localMediaPreviewRoots ?? [],
-                    assistantAttachmentAuthToken: props.assistantAttachmentAuthToken ?? null,
-                    canvasPluginSurfaceUrl: props.canvasPluginSurfaceUrl,
-                    embedSandboxMode: props.embedSandboxMode ?? "scripts",
-                    allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
-                    contextWindow: threadContextWindow,
-                    onDelete: () => {
-                      deleted.delete(item.key);
-                      requestUpdate();
-                    },
-                  });
+                  return renderTimelineGroup(
+                    item as unknown as TimelineItem,
+                    props.sessionKey,
+                    (group) =>
+                      renderTimelineMessageGroup(group as unknown as MessageGroup, {
+                        onOpenSidebar: props.onOpenSidebar,
+                        sessionKey: props.sessionKey,
+                        agentId: props.fullMessageAgentId,
+                        showReasoning,
+                        showToolCalls: props.showToolCalls,
+                        autoExpandToolCalls: Boolean(props.autoExpandToolCalls),
+                        isToolMessageExpanded: (messageId: string) =>
+                          expandedToolCards.get(messageId),
+                        onToggleToolMessageExpanded: (messageId: string, expanded?: boolean) => {
+                          expandedToolCards.set(
+                            messageId,
+                            !(expanded ?? expandedToolCards.get(messageId) ?? false),
+                          );
+                          requestUpdate();
+                        },
+                        isToolExpanded: (toolCardId: string) =>
+                          expandedToolCards.get(toolCardId) ?? false,
+                        onToggleToolExpanded: toggleToolCardExpanded,
+                        onRequestUpdate: requestUpdate,
+                        onAssistantAttachmentLoaded: props.onAssistantAttachmentLoaded,
+                        assistantName: props.assistantName,
+                        assistantAvatar: assistantIdentity.avatar,
+                        userName: props.userName ?? null,
+                        userAvatar: props.userAvatar ?? null,
+                        basePath: props.basePath,
+                        localMediaPreviewRoots: props.localMediaPreviewRoots ?? [],
+                        assistantAttachmentAuthToken: props.assistantAttachmentAuthToken ?? null,
+                        canvasPluginSurfaceUrl: props.canvasPluginSurfaceUrl,
+                        embedSandboxMode: props.embedSandboxMode ?? "scripts",
+                        allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
+                        contextWindow: threadContextWindow,
+                        onDelete: () => {
+                          deleted.delete(item.key);
+                          requestUpdate();
+                        },
+                      }),
+                  );
                 }
                 return nothing;
               },
             ),
         )}
+        <div class="pinkie-chat-compaction" data-pinkie-compaction=${props.sessionKey}></div>
         ${renderRealtimeTalkConversation(props)}
       </div>
     </div>

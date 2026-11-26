@@ -5,6 +5,7 @@ import { extractToolCards } from "../../lib/chat/tool-cards.ts";
 import {
   buildCachedChatItems,
   buildChatItems,
+  buildChatTimelineItems,
   getExpandedToolCards,
   resetChatThreadState,
   syncToolCardExpansionState,
@@ -899,7 +900,7 @@ describe("buildChatItems", () => {
     expect(groups).toStrictEqual([]);
   });
 
-  it("renders only the last 100 history messages and shows a hidden-count notice", () => {
+  it("renders the whole history page with its user prompt and no hidden-count notice", () => {
     const items = buildChatItems(
       createProps({
         messages: Array.from({ length: 105 }, (_, index) => ({
@@ -912,17 +913,14 @@ describe("buildChatItems", () => {
 
     const groups = items.filter((item) => item.kind === "group");
 
-    const noticeGroup = requireGroup(items[0]);
-    expect(noticeGroup.messages).toHaveLength(1);
-    const noticeMessage = messageRecord(noticeGroup);
-    expect(noticeMessage.role).toBe("system");
-    expect(noticeMessage.content).toBe("Showing last 100 messages (5 hidden).");
+    expect(items.some((item) => item.key === "chat:history:notice")).toBe(false);
     expect(groups).toHaveLength(101);
+    expect(messageRecord(groups[0]).content).toBe("message 4");
     expect(messageRecord(groups[1]).content).toBe("message 5");
     expect(messageRecord(groups[groups.length - 1]).content).toBe("message 104");
   });
 
-  it("honors a smaller history render window and preserves the hidden-count notice", () => {
+  it("ignores historyRenderLimit: paging, not a render cap, bounds the page", () => {
     const items = buildChatItems(
       createProps({
         historyRenderLimit: 30,
@@ -936,14 +934,13 @@ describe("buildChatItems", () => {
 
     const groups = items.filter((item) => item.kind === "group");
 
-    const noticeGroup = requireGroup(items[0]);
-    expect(messageRecord(noticeGroup).content).toBe("Showing last 30 messages (75 hidden).");
-    expect(groups).toHaveLength(31);
-    expect(messageRecord(groups[1]).content).toBe("message 75");
+    expect(items.some((item) => item.key === "chat:history:notice")).toBe(false);
+    expect(groups).toHaveLength(101);
+    expect(messageRecord(groups[0]).content).toBe("message 4");
     expect(messageRecord(groups[groups.length - 1]).content).toBe("message 104");
   });
 
-  it("budgets rendered history by tool-result content size", () => {
+  it("keeps large tool-result payloads on one page without a hidden-count notice", () => {
     const largeOutput = "x".repeat(100_000);
     const items = buildChatItems(
       createProps({
@@ -961,13 +958,15 @@ describe("buildChatItems", () => {
       }),
     );
 
+    // The page weighs only visible text, thinking and reasoning, as the shipped
+    // page does, so tool-result payloads never push rows off the page.
     const groups = items.filter((item) => item.kind === "group");
-    const noticeGroup = requireGroup(items[0]);
-    expect(messageRecord(noticeGroup).content).toBe("Showing last 2 messages (4 hidden).");
-    expect(groups).toHaveLength(2);
-    expect(groups[1].messages).toHaveLength(2);
-    expect(messageRecord(groups[1], 0).timestamp).toBe(4);
-    expect(messageRecord(groups[1], 1).timestamp).toBe(5);
+    expect(items.some((item) => item.key === "chat:history:notice")).toBe(false);
+    expect(
+      groups.flatMap((group) =>
+        group.messages.map((_, index) => messageRecord(group, index).timestamp),
+      ),
+    ).toStrictEqual([0, 1, 2, 3, 4, 5]);
   });
 
   it("does not crash when history contains malformed entries", () => {
@@ -1662,5 +1661,64 @@ describe("tool turn outcome annotation (#89683)", () => {
       failedTool(5),
     ]);
     expect(tools.map((group) => group.turnSucceeded)).toEqual([true, false]);
+  });
+});
+
+describe("pinkie chat timeline", () => {
+  it("sorts a user turn by its recorded time so a slow send stays above its reply", () => {
+    const groups = messageGroups({
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "slow send" }],
+          timestamp: 3_000,
+          __openclaw: { recordTimestampMs: 1_000 },
+        },
+        { role: "assistant", content: [{ type: "text", text: "reply" }], timestamp: 2_000 },
+      ],
+    });
+    expect(groups.map((group) => group.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("folds the optimistic echo and recorded copy of one send without a repeat count", () => {
+    const groups = messageGroups({
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "go" }],
+          timestamp: 1,
+          idempotencyKey: "k1",
+        },
+        {
+          role: "user",
+          content: [{ type: "text", text: "go" }],
+          timestamp: 2,
+          __openclaw: { idempotencyKey: "k1", seq: 4 },
+        },
+      ],
+    });
+    expect(groups).toHaveLength(1);
+    expect(groups[0].messages).toHaveLength(1);
+    expect(groups[0].messages[0].duplicateCount).toBeUndefined();
+  });
+
+  it("keeps native grouping in buildChatItems and projects process cards only in the timeline", () => {
+    const props = createProps({
+      messages: [
+        { role: "user", content: [{ type: "text", text: "list files" }], timestamp: 1 },
+        {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "c1", name: "exec", arguments: { cmd: "ls" } }],
+          stopReason: "toolUse",
+          timestamp: 2,
+        },
+        { role: "toolResult", toolCallId: "c1", toolName: "exec", content: "a.txt", timestamp: 3 },
+        { role: "assistant", content: [{ type: "text", text: "One file." }], timestamp: 4 },
+      ],
+    });
+    const native = buildChatItems(props) as unknown as Array<Record<string, unknown>>;
+    const timeline = buildChatTimelineItems(props) as unknown as Array<Record<string, unknown>>;
+    expect(native.some((item) => item.isProcessCard === true)).toBe(false);
+    expect(timeline.filter((item) => item.isProcessCard === true)).toHaveLength(1);
   });
 });
