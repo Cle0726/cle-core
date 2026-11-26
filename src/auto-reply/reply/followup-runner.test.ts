@@ -692,6 +692,35 @@ describe("createFollowupRunner reply-lane admission", () => {
     expect(context.text).not.toContain("Active goal:");
   });
 
+  it("forwards runtime toolsAllow to queued embedded runs", async () => {
+    runEmbeddedAgentMock.mockResolvedValueOnce({ payloads: [], meta: {} });
+    const runner = createFollowupRunner({
+      opts: { toolsAllow: ["read", "web_search"] },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "anthropic/claude",
+    });
+
+    await runner(createQueuedRun({ run: { provider: "anthropic", model: "claude" } }));
+
+    const call = requireLastMockCallArg(runEmbeddedAgentMock, "run embedded agent");
+    expect(call.toolsAllow).toEqual(["read", "web_search"]);
+  });
+
+  it("leaves queued embedded runs unrestricted without runtime toolsAllow", async () => {
+    runEmbeddedAgentMock.mockResolvedValueOnce({ payloads: [], meta: {} });
+    const runner = createFollowupRunner({
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "anthropic/claude",
+    });
+
+    await runner(createQueuedRun({ run: { provider: "anthropic", model: "claude" } }));
+
+    const call = requireLastMockCallArg(runEmbeddedAgentMock, "run embedded agent");
+    expect(call.toolsAllow).toBeUndefined();
+  });
+
   it("awaits queued-owner admission before model execution", async () => {
     const events: string[] = [];
     let releaseAdmission!: () => void;

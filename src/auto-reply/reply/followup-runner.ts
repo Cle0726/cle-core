@@ -1251,6 +1251,7 @@ export function createFollowupRunner(params: {
                     currentMessageId: followupCurrentMessageId,
                     agentAccountId: run.agentAccountId,
                     senderIsOwner: run.senderIsOwner,
+                    toolsAllow: opts?.toolsAllow,
                     disableTools: opts?.disableTools,
                     abortSignal: runAbortSignal,
                   },
@@ -1351,6 +1352,7 @@ export function createFollowupRunner(params: {
                 runTimeoutOverrideMs: run.runTimeoutOverrideMs,
                 runId,
                 isFinalFallbackAttempt: runOptions?.isFinalFallbackAttempt,
+                toolsAllow: opts?.toolsAllow,
                 abortSignal: runAbortSignal,
                 deferTerminalLifecycle: true,
                 onExecutionStarted: (info) => {
