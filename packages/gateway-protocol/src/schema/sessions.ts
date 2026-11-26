@@ -3,6 +3,19 @@ import { Type } from "typebox";
 import { PluginJsonValueSchema } from "./plugins.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
+// Mirrors src/sessions/session-tools-allow.ts; keep both limits in sync.
+const SESSION_TOOLS_ALLOW_MAX_ITEMS = 64;
+const SESSION_TOOLS_ALLOW_ENTRY_MAX_LENGTH = 128;
+
+/**
+ * Session-scoped runtime tool allow-list. Every run in the session is filtered
+ * to these tool names; an empty list means no tools. Omit to keep the default.
+ */
+export const SessionToolsAllowSchema = Type.Array(
+  Type.String({ minLength: 1, maxLength: SESSION_TOOLS_ALLOW_ENTRY_MAX_LENGTH }),
+  { maxItems: SESSION_TOOLS_ALLOW_MAX_ITEMS },
+);
+
 /**
  * Session protocol schemas.
  *
@@ -256,6 +269,7 @@ export const SessionsCreateParamsSchema = Type.Object(
     task: Type.Optional(Type.String()),
     message: Type.Optional(Type.String()),
     worktree: Type.Optional(Type.Boolean()),
+    toolsAllow: Type.Optional(SessionToolsAllowSchema),
   },
   { additionalProperties: false },
 );
@@ -370,6 +384,8 @@ export const SessionsPatchParamsSchema = Type.Object(
     ),
     inheritedToolAllow: Type.Optional(Type.Union([Type.Array(NonEmptyString), Type.Null()])),
     inheritedToolDeny: Type.Optional(Type.Union([Type.Array(NonEmptyString), Type.Null()])),
+    /** Session-scoped runtime tool allow-list; null clears it. */
+    toolsAllow: Type.Optional(Type.Union([SessionToolsAllowSchema, Type.Null()])),
     sendPolicy: Type.Optional(
       Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Null()]),
     ),

@@ -54,6 +54,7 @@ import {
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel, SESSION_LABEL_MAX_LENGTH } from "../sessions/session-label.js";
+import { parseSessionToolsAllow } from "../sessions/session-tools-allow.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
   return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, message) };
@@ -368,6 +369,20 @@ export async function projectSessionsPatchEntry(params: {
       } else {
         delete next.inheritedToolAllow;
       }
+    }
+  }
+
+  if ("toolsAllow" in patch) {
+    const raw = patch.toolsAllow;
+    if (raw === null) {
+      delete next.toolsAllow;
+    } else if (raw !== undefined) {
+      const parsed = parseSessionToolsAllow(raw);
+      if (!parsed.ok) {
+        return invalid(parsed.error);
+      }
+      // An empty list is meaningful (no tools), so it is stored rather than cleared.
+      next.toolsAllow = parsed.toolsAllow;
     }
   }
 

@@ -31,6 +31,7 @@ const SESSION_ENTRY_RESERVED_SLOT_KEY_LIST = [
   "subagentControlScope",
   "inheritedToolDeny",
   "inheritedToolAllow",
+  "toolsAllow",
   "subagentRecovery",
   "pluginOwnerId",
   "systemSent",

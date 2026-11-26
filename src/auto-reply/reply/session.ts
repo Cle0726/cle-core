@@ -446,6 +446,7 @@ async function initSessionStateAttemptLocked(
   let persistedSpawnDepth: SessionEntry["spawnDepth"];
   let persistedSubagentRole: SessionEntry["subagentRole"];
   let persistedSubagentControlScope: SessionEntry["subagentControlScope"];
+  let persistedToolsAllow: SessionEntry["toolsAllow"];
   let persistedDisplayName: SessionEntry["displayName"];
 
   const normalizedChatType = normalizeChatType(ctx.ChatType);
@@ -750,6 +751,9 @@ async function initSessionStateAttemptLocked(
       persistedResponseUsage = entry.responseUsage;
       persistedLabel = entry.label;
       persistedDisplayName = entry.displayName;
+      // A session tool restriction must survive every new-session mint (explicit
+      // /new, /reset, daily/idle rollover); dropping it would silently widen tools.
+      persistedToolsAllow = entry.toolsAllow;
     }
     // When a reset trigger (/new, /reset) starts a new session, also rotate the
     // underlying CLI conversation and carry forward spawn lineage.
@@ -888,6 +892,7 @@ async function initSessionStateAttemptLocked(
     spawnDepth: persistedSpawnDepth ?? baseEntry?.spawnDepth,
     subagentRole: persistedSubagentRole ?? baseEntry?.subagentRole,
     subagentControlScope: persistedSubagentControlScope ?? baseEntry?.subagentControlScope,
+    toolsAllow: persistedToolsAllow ?? baseEntry?.toolsAllow,
     sendPolicy: baseEntry?.sendPolicy,
     queueMode: baseEntry?.queueMode,
     queueDebounceMs: baseEntry?.queueDebounceMs,

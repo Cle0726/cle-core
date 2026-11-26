@@ -290,6 +290,11 @@ export type SessionEntry = {
   inheritedToolDeny?: string[];
   /** Session-scoped tool allow entries inherited from the caller that created this session. */
   inheritedToolAllow?: string[];
+  /**
+   * Session-scoped runtime tool allow-list set via sessions.create / sessions.patch.
+   * Every run in this session is filtered to these tools; empty means no tools.
+   */
+  toolsAllow?: string[];
   /** Plugin id that created this session through api.runtime.subagent. */
   pluginOwnerId?: string;
   systemSent?: boolean;

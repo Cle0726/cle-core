@@ -2602,6 +2602,7 @@ public struct SessionsCreateParams: Codable, Sendable {
     public let task: String?
     public let message: String?
     public let worktree: Bool?
+    public let toolsallow: [String]?
 
     public init(
         key: String?,
@@ -2613,7 +2614,8 @@ public struct SessionsCreateParams: Codable, Sendable {
         emitcommandhooks: Bool?,
         task: String?,
         message: String?,
-        worktree: Bool?)
+        worktree: Bool?,
+        toolsallow: [String]?)
     {
         self.key = key
         self.agentid = agentid
@@ -2625,6 +2627,7 @@ public struct SessionsCreateParams: Codable, Sendable {
         self.task = task
         self.message = message
         self.worktree = worktree
+        self.toolsallow = toolsallow
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -2638,6 +2641,7 @@ public struct SessionsCreateParams: Codable, Sendable {
         case task
         case message
         case worktree
+        case toolsallow = "toolsAllow"
     }
 }
 
@@ -2799,6 +2803,7 @@ public struct SessionsPatchParams: Codable, Sendable {
     public let subagentcontrolscope: AnyCodable?
     public let inheritedtoolallow: AnyCodable?
     public let inheritedtooldeny: AnyCodable?
+    public let toolsallow: AnyCodable?
     public let sendpolicy: AnyCodable?
     public let groupactivation: AnyCodable?
 
@@ -2830,6 +2835,7 @@ public struct SessionsPatchParams: Codable, Sendable {
         subagentcontrolscope: AnyCodable?,
         inheritedtoolallow: AnyCodable?,
         inheritedtooldeny: AnyCodable?,
+        toolsallow: AnyCodable?,
         sendpolicy: AnyCodable?,
         groupactivation: AnyCodable?)
     {
@@ -2860,6 +2866,7 @@ public struct SessionsPatchParams: Codable, Sendable {
         self.subagentcontrolscope = subagentcontrolscope
         self.inheritedtoolallow = inheritedtoolallow
         self.inheritedtooldeny = inheritedtooldeny
+        self.toolsallow = toolsallow
         self.sendpolicy = sendpolicy
         self.groupactivation = groupactivation
     }
@@ -2892,6 +2899,7 @@ public struct SessionsPatchParams: Codable, Sendable {
         case subagentcontrolscope = "subagentControlScope"
         case inheritedtoolallow = "inheritedToolAllow"
         case inheritedtooldeny = "inheritedToolDeny"
+        case toolsallow = "toolsAllow"
         case sendpolicy = "sendPolicy"
         case groupactivation = "groupActivation"
     }

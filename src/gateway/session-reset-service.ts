@@ -1144,6 +1144,8 @@ export async function performGatewaySessionReset(params: {
             spawnDepth: currentEntry?.spawnDepth,
             subagentRole: currentEntry?.subagentRole,
             subagentControlScope: currentEntry?.subagentControlScope,
+            // Resets must not widen a session-scoped tool restriction.
+            toolsAllow: currentEntry?.toolsAllow,
             label: currentEntry?.label,
             displayName: currentEntry?.displayName,
             channel: currentEntry?.channel,

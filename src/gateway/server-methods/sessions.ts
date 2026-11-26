@@ -1309,6 +1309,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       agentId: sessionAgentId,
       label: p.label,
       model: p.model,
+      toolsAllow: p.toolsAllow,
       parentSessionKey: p.parentSessionKey,
       spawnedCwd: sessionCwd,
       // A plain New Chat that resets an existing session must not inherit its prior worktree cwd.

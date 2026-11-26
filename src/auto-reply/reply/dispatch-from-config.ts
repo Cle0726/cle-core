@@ -96,6 +96,10 @@ import type { PluginHookReplyDispatchEvent } from "../../plugins/hook-types.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import type { SessionWorkAdmissionLease } from "../../sessions/session-lifecycle-admission.js";
+import {
+  mergeSessionToolsAllow,
+  readSessionToolsAllow,
+} from "../../sessions/session-tools-allow.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
 import { resolveSilentReplyPolicyFromPolicies } from "../../shared/silent-reply-policy.js";
 import { createTtsDirectiveTextStreamCleaner } from "../../tts/directives.js";
@@ -1213,10 +1217,10 @@ export type {
 
 /** Dispatches a reply from config, context, command handling, agent run, and delivery policy. */
 export async function dispatchReplyFromConfig(
-  params: DispatchFromConfigParams,
+  inputParams: DispatchFromConfigParams,
 ): Promise<DispatchFromConfigResult> {
-  const { ctx, cfg, dispatcher } = params;
-  if (params.replyOptions?.abortSignal?.aborted) {
+  const { ctx, cfg, dispatcher } = inputParams;
+  if (inputParams.replyOptions?.abortSignal?.aborted) {
     return {
       queuedFinal: false,
       counts: dispatcher.getQueuedCounts(),
@@ -1231,6 +1235,23 @@ export async function dispatchReplyFromConfig(
   const startTime = diagnosticsEnabled ? Date.now() : 0;
   const canTrackSession = diagnosticsEnabled && Boolean(sessionKey);
   const initialSessionStoreEntry = resolveSessionStoreLookup(ctx, cfg);
+  // A session-scoped toolsAllow (sessions.create / sessions.patch) narrows every
+  // run in the session; it flows through the same runtime toolsAllow path as a
+  // per-dispatch restriction (embedded filter, ACP/CLI fail-closed).
+  const sessionToolsAllow = readSessionToolsAllow(initialSessionStoreEntry.entry);
+  const params: DispatchFromConfigParams =
+    sessionToolsAllow === undefined
+      ? inputParams
+      : {
+          ...inputParams,
+          replyOptions: {
+            ...inputParams.replyOptions,
+            toolsAllow: mergeSessionToolsAllow(
+              inputParams.replyOptions?.toolsAllow,
+              sessionToolsAllow,
+            ),
+          },
+        };
   // resolveSessionStoreLookup is command-target-aware (it prefers
   // resolveCommandTurnTargetSessionKey), whereas the lifecycle's sessionKey is
   // source-first (ctx.SessionKey). On a native command turn that targets a

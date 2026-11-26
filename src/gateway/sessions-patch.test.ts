@@ -1067,6 +1067,60 @@ describe("gateway sessions patch", () => {
     expectPatchError(result, "inheritedToolAllow is only supported");
   });
 
+  test("stores a normalized session toolsAllow on ordinary sessions", async () => {
+    const entry = expectPatchOk(
+      await runPatch({
+        patch: { key: MAIN_SESSION_KEY, toolsAllow: ["read", "Web_Search", "read"] },
+      }),
+    );
+    expect(entry.toolsAllow).toEqual(["read", "web_search"]);
+  });
+
+  test("keeps an empty session toolsAllow as no tools", async () => {
+    const entry = expectPatchOk(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, toolsAllow: [] } }),
+    );
+    expect(entry.toolsAllow).toEqual([]);
+  });
+
+  test("clears session toolsAllow with null and leaves it untouched when omitted", async () => {
+    const cleared = expectPatchOk(
+      await runPatch({
+        store: mainStoreEntry({ toolsAllow: ["read"] }),
+        patch: { key: MAIN_SESSION_KEY, toolsAllow: null },
+      }),
+    );
+    expect(cleared.toolsAllow).toBeUndefined();
+
+    const untouched = expectPatchOk(
+      await runPatch({
+        store: mainStoreEntry({ toolsAllow: ["read"] }),
+        patch: { key: MAIN_SESSION_KEY, label: "review" },
+      }),
+    );
+    expect(untouched.toolsAllow).toEqual(["read"]);
+  });
+
+  test("rejects invalid session toolsAllow values", async () => {
+    for (const toolsAllow of [
+      "read",
+      ["read", 1],
+      [""],
+      ["x".repeat(129)],
+      Array.from({ length: 65 }, (_, i) => `tool_${i}`),
+    ]) {
+      expectPatchError(
+        await runPatch({
+          patch: {
+            key: MAIN_SESSION_KEY,
+            toolsAllow: toolsAllow as ApplySessionsPatchArgs["patch"]["toolsAllow"],
+          },
+        }),
+        "invalid toolsAllow",
+      );
+    }
+  });
+
   test("normalizes exec/send/group patches", async () => {
     const entry = expectPatchOk(
       await runPatch({

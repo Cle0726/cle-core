@@ -161,6 +161,8 @@ export async function createGatewaySession(params: {
   agentId?: string;
   label?: string;
   model?: string;
+  /** Session-scoped runtime tool allow-list stored on the created entry. */
+  toolsAllow?: string[];
   parentSessionKey?: string;
   spawnedCwd?: string;
   clearSpawnedCwd?: boolean;
@@ -398,6 +400,7 @@ export async function createGatewaySession(params: {
             key: target.canonicalKey,
             label: normalizeOptionalString(params.label),
             model: normalizeOptionalString(params.model),
+            ...(params.toolsAllow !== undefined ? { toolsAllow: params.toolsAllow } : {}),
           },
           loadGatewayModelCatalog: params.loadGatewayModelCatalog,
         });

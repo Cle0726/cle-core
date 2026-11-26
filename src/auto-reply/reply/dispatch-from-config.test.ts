@@ -1797,6 +1797,59 @@ describe("dispatchReplyFromConfig", () => {
     expect(replyResolver).toHaveBeenCalledTimes(1);
   });
 
+  describe("session-scoped toolsAllow", () => {
+    const REVIEW_TOOLS = ["read", "image", "pdf", "web_fetch", "web_search"];
+
+    async function resolvedToolsAllow(params: {
+      entryToolsAllow?: string[];
+      runtimeToolsAllow?: string[];
+    }): Promise<string[] | undefined> {
+      setNoAbort();
+      sessionStoreMocks.currentEntry = {
+        sessionId: "tools-allow-session",
+        updatedAt: Date.now(),
+        ...(params.entryToolsAllow !== undefined ? { toolsAllow: params.entryToolsAllow } : {}),
+      };
+      let seen: string[] | undefined;
+      const replyResolver = vi.fn(async (_ctx: MsgContext, opts?: GetReplyOptions) => {
+        seen = opts?.toolsAllow;
+        return { text: "hi" } satisfies ReplyPayload;
+      });
+      try {
+        await dispatchReplyFromConfig({
+          ctx: buildTestCtx({ SessionKey: "agent:main:main" }),
+          cfg: emptyConfig,
+          dispatcher: createDispatcher(),
+          replyResolver,
+          ...(params.runtimeToolsAllow !== undefined
+            ? { replyOptions: { toolsAllow: params.runtimeToolsAllow } }
+            : {}),
+        });
+      } finally {
+        sessionStoreMocks.currentEntry = undefined;
+      }
+      expect(replyResolver).toHaveBeenCalledTimes(1);
+      return seen;
+    }
+
+    it("applies the stored session toolsAllow to the run", async () => {
+      expect(await resolvedToolsAllow({ entryToolsAllow: REVIEW_TOOLS })).toEqual(REVIEW_TOOLS);
+    });
+
+    it("intersects a runtime toolsAllow with the session list instead of widening it", async () => {
+      expect(
+        await resolvedToolsAllow({
+          entryToolsAllow: REVIEW_TOOLS,
+          runtimeToolsAllow: ["read", "exec", "write"],
+        }),
+      ).toEqual(["read"]);
+    });
+
+    it("leaves runs unrestricted when the session has no toolsAllow", async () => {
+      expect(await resolvedToolsAllow({})).toBeUndefined();
+    });
+  });
+
   it("lets a different Slack DM routed thread reach reply resolution while another thread is active", async () => {
     setNoAbort();
     const sessionKey = "agent:main:slack:direct:U1";
