@@ -1721,4 +1721,26 @@ describe("pinkie chat timeline", () => {
     expect(native.some((item) => item.isProcessCard === true)).toBe(false);
     expect(timeline.filter((item) => item.isProcessCard === true)).toHaveLength(1);
   });
+
+  it("drops the optimistic user row once its durable copy of the same run arrives", () => {
+    const messages = [
+      { role: "user", content: [{ type: "text", text: "hi" }], __pinkieOptimisticRunId: "run-1" },
+      {
+        role: "user",
+        content: [{ type: "text", text: "hi" }],
+        __openclaw: { id: "m-1", idempotencyKey: "run-1:user" },
+      },
+    ];
+    const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { state?: unknown };
+    pane.state = { sessionKey: "agent:main:main", chatMessages: messages };
+    document.body.append(pane);
+    try {
+      const groups = messageGroups({ sessionKey: "agent:main:main", messages });
+      expect(groups).toHaveLength(1);
+      expect(groups[0].messages).toHaveLength(1);
+      expect(groups[0].messages[0].message).toBe(messages[1]);
+    } finally {
+      pane.remove();
+    }
+  });
 });
