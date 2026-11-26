@@ -1743,4 +1743,28 @@ describe("pinkie chat timeline", () => {
       pane.remove();
     }
   });
+
+  it("renders the media mirror in place of the native reply it copies", () => {
+    const messages = [
+      {
+        role: "assistant",
+        provider: "mm",
+        stopReason: "stop",
+        timestamp: 1000,
+        content: "成品已完成。\nMEDIA:/tmp/shot.png",
+      },
+      {
+        role: "assistant",
+        provider: "openclaw",
+        model: "gateway-injected",
+        idempotencyKey: "run:assistant-media",
+        timestamp: 2000,
+        content: [{ type: "text", text: "成品已完成。" }],
+      },
+    ];
+    const groups = messageGroups({ sessionKey: "agent:main:main", messages });
+    expect(groups.flatMap((group) => group.messages.map((entry) => entry.message))).toEqual([
+      messages[1],
+    ]);
+  });
 });

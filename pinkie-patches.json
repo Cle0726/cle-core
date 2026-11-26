@@ -209,6 +209,14 @@
       "pinkieCommit": "71806012",
       "source": "ui/src/pages/chat/chat-optimistic-user.ts (pinkieReconcileOptimisticUser: drop the optimistic user row whose __pinkieOptimisticRunId matches a durable __openclaw.idempotencyKey <run>:user row with the same text and no attachments, only for agent:main|project|thinking|learning sessions and when the pane state holds the same chatMessages array; writes back state.chatMessages) + ui/src/pages/chat/chat-send.ts (appendUserChatMessage runId tag on early echo and ack copy) + ui/src/pages/chat/chat-thread.ts (buildChatItems reconciles before the heartbeat filter) + ui/src/pages/chat/chat-timeline-view.ts (export pinkieHistoryPane)",
       "test": "ui/src/pages/chat/chat-optimistic-user.test.ts (apply-optimistic-user-reconcile); ui/src/pages/chat/chat-send.test.ts > tags the early echo and the acknowledged copy with the send run on agent sessions, does not tag the user turn with a run outside agent main/project/thinking/learning sessions (apply-optimistic-user-reconcile); ui/src/pages/chat/chat-thread.test.ts > pinkie chat timeline > drops the optimistic user row once its durable copy of the same run arrives (apply-optimistic-user-reconcile)"
+    },
+    {
+      "name": "apply-work-first-chat",
+      "file": "patch/apply-work-first-chat.mjs",
+      "sha256": "d0740c09fa89a32abaa0b5b159ee030b381e622a5cb592532aed2d10d6223282",
+      "pinkieCommit": "71806012",
+      "source": "ui/src/pages/chat/chat-work-first.ts (workFirstDeliveryMessages: in agent:main|project|thinking|learning sessions, excluding subagent/internal-session-effects/cron/heartbeat lanes, a gateway-injected openclaw :assistant-media mirror replaces the directly preceding finished (stop|end_turn) non-openclaw assistant reply with the same text, ignoring MEDIA: lines and whitespace, within 120 s; returns the input array when nothing changes) + ui/src/pages/chat/chat-thread.ts (buildChatItems applies it around pinkieReconcileOptimisticUser, before the heartbeat filter)",
+      "test": "ui/src/pages/chat/chat-work-first.test.ts (apply-work-first-chat); ui/src/pages/chat/chat-thread.test.ts > pinkie chat timeline > renders the media mirror in place of the native reply it copies (apply-work-first-chat)"
     }
   ]
 }
