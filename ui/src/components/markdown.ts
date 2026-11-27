@@ -942,6 +942,51 @@ export const md = new MarkdownIt({
 });
 const defaultCodeInlineRenderer = md.renderer.rules.code_inline!;
 
+// Super Pinkie patch apply-chat-linebreaks: CommonMark treats punctuation right inside a
+// closing/opening `**` next to a Han character as literal, so `按照**【四步法】**复盘` showed
+// the asterisks. Accept that narrow Chinese prose case as strong text; code spans/fences and
+// ordinary emphasis keep the original parser behavior. Nested text is parsed into its own
+// token array so outer emphasis delimiter indices are not disturbed.
+md.inline.ruler.before("emphasis", "pk_cjk_strong", (state, silent) => {
+  const src = state.src;
+  const start = state.pos;
+  if (src.slice(start, start + 2) !== "**") {
+    return false;
+  }
+  const end = src.indexOf("**", start + 2);
+  if (end < 0 || end >= state.posMax) {
+    return false;
+  }
+  const text = src.slice(start + 2, end);
+  if (!text || /[\r\n]/.test(text) || /^\s|\s$/.test(text) || !/\p{Script=Han}/u.test(text)) {
+    return false;
+  }
+  const before = src[start - 1] || "";
+  const after = src[end + 2] || "";
+  if (
+    !(/\p{Script=Han}/u.test(before) && /^\p{P}/u.test(text)) &&
+    !(/\p{Script=Han}/u.test(after) && /\p{P}$/u.test(text))
+  ) {
+    return false;
+  }
+  if (!silent) {
+    const open = state.push("strong_open", "strong", 1);
+    open.markup = "**";
+    const children: typeof state.tokens = [];
+    state.md.inline.parse(text, state.md, state.env, children);
+    for (const child of children) {
+      const token = state.push(child.type, child.tag, child.nesting);
+      const level = token.level;
+      Object.assign(token, child);
+      token.level = level;
+    }
+    const close = state.push("strong_close", "strong", -1);
+    close.markup = "**";
+  }
+  state.pos = end + 2;
+  return true;
+});
+
 // Enable GFM strikethrough (~~text~~) to match original marked.js behavior.
 // markdown-it uses <s> tags; we added "s" to allowedTags for DOMPurify.
 md.enable("strikethrough");
@@ -1292,8 +1337,16 @@ md.renderer.rules.html_inline = (tokens, idx) => {
   if (token.meta?.taskListPlugin === true) {
     return token.content;
   }
+  // Super Pinkie patch apply-chat-linebreaks: a lone `<br>` is a line break, not text.
+  if (isStandaloneLineBreak(token)) {
+    return "<br>";
+  }
   return escapeHtml(token.content);
 };
+
+function isStandaloneLineBreak(token: { type: string; content?: string }): boolean {
+  return token.type === "html_inline" && /^<br\s*\/?\s*>$/i.test(String(token.content || ""));
+}
 
 md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
   const rendered = defaultCodeInlineRenderer(tokens, idx, options, env, self);
@@ -1386,8 +1439,8 @@ export function toSanitizedMarkdownHtml(
   } catch (err) {
     // Fall back to escaped plain text when md.render() throws (#36213).
     console.warn("[markdown] md.render failed, falling back to plain text:", err);
-    const escaped = escapeHtml(appendMarkdownTruncationNotice(truncated));
-    rendered = `<pre class="code-block">${escaped}</pre>`;
+    // Super Pinkie patch apply-chat-linebreaks: show it as readable wrapped text.
+    rendered = toEscapedPlainTextHtml(appendMarkdownTruncationNotice(truncated));
   }
   const sanitized = DOMPurify.sanitize(rendered, sanitizeOptions);
   if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
