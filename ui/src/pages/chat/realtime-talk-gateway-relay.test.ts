@@ -433,7 +433,7 @@ describe("GatewayRelayRealtimeTalkTransport", () => {
       callId: "call-1",
       result: {
         status: "cancelled",
-        message: "Cancelled the active OpenClaw run.",
+        message: "Cancelled the active C.le. run.",
       },
     });
     transport.stop();
@@ -598,7 +598,7 @@ describe("GatewayRelayRealtimeTalkTransport", () => {
         callId: "call-1",
         result: {
           status: "cancelled",
-          message: "Cancelled the active OpenClaw run.",
+          message: "Cancelled the active C.le. run.",
         },
       }),
     );
@@ -668,7 +668,7 @@ describe("GatewayRelayRealtimeTalkTransport", () => {
       callId: "call-1",
       result: {
         status: "cancelled",
-        message: "Cancelled the active OpenClaw run.",
+        message: "Cancelled the active C.le. run.",
       },
     });
   });

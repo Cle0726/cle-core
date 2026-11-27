@@ -4,6 +4,7 @@ import {
 } from "../../../src/gateway/events.js";
 import type { GatewayEventFrame, GatewayHelloOk } from "../api/gateway.ts";
 import type { UpdateAvailable } from "../api/types.ts";
+import { BRAND_NAME } from "../lib/brand.ts";
 import {
   closeDevicePairSetup as closeDevicePairSetupState,
   openDevicePairSetup as openDevicePairSetupState,
@@ -112,8 +113,7 @@ function resolveUpdateStatusBanner(params: {
       "no-upstream": "Set an upstream branch, then retry.",
       "not-git-install":
         "Not a git checkout. Run `openclaw update` from the CLI for a global reinstall.",
-      "not-openclaw-root":
-        "Run the update from an OpenClaw checkout or use the CLI global reinstall path.",
+      "not-openclaw-root": `Run the update from a ${BRAND_NAME} checkout or use the CLI global reinstall path.`,
       "deps-install-failed": "Dependency install failed. Fix the install error and retry.",
       "build-failed": "Build failed. Fix the build error and retry.",
       "ui-build-failed": "The control UI rebuild failed. Fix the UI build error and retry.",

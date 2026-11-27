@@ -277,7 +277,7 @@ describe("renderQuickSettings", () => {
 
     render(renderQuickSettings(createProps({ onPairMobile })), container);
 
-    expectRowByLabel(container, "OpenClaw mobile");
+    expectRowByLabel(container, "C.le. mobile");
     const button = expectButtonByText(container, "Pair mobile device");
     expect(button.disabled).toBe(false);
     button.click();

@@ -3,6 +3,7 @@
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { CommandEntry } from "../../../../packages/gateway-protocol/src/index.js";
 import { buildBuiltinChatCommands } from "../../../../src/auto-reply/commands-registry.shared.js";
+import { BRAND_NAME } from "../brand.ts";
 import { normalizeLowercaseStringOrEmpty } from "../string-coerce.ts";
 
 export type SlashCommandCategory = "session" | "model" | "agents" | "tools";
@@ -147,6 +148,10 @@ const CATEGORY_OVERRIDES: Partial<Record<string, SlashCommandCategory>> = {
 
 const COMMAND_DESCRIPTION_OVERRIDES: Partial<Record<string, string>> = {
   steer: "Inject a message into the active run",
+  // C.le. (apply-brand-text): the shared registry keeps the upstream wording
+  // for the backend; only the Control UI copy shows the brand name.
+  mcp: `Show or set ${BRAND_NAME} MCP servers.`,
+  restart: `Restart ${BRAND_NAME}`,
 };
 
 const COMMAND_ARGS_OVERRIDES: Partial<Record<string, string>> = {
