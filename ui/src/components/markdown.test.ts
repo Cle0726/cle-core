@@ -898,7 +898,8 @@ PY
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
         const html = toSanitizedMarkdownHtml("test");
-        expect(html).toBe('<pre class="code-block">test</pre>');
+        // Super Pinkie patch apply-chat-linebreaks: readable wrapped text, not a code block.
+        expect(html).toBe('<div class="markdown-plain-text-fallback">test</div>');
         expect(warnSpy).toHaveBeenCalledOnce();
       } finally {
         renderSpy.mockRestore();
@@ -1067,5 +1068,57 @@ describe("renderMarkdownSidebar", () => {
     expect(container.querySelector(".sidebar-markdown-empty")?.textContent?.trim()).toBe(
       "No previewable markdown content.",
     );
+  });
+});
+
+describe("C.le. chat line breaks and Chinese strong text (Super Pinkie patch apply-chat-linebreaks)", () => {
+  it("renders a standalone <br> as a line break and never as the text true", () => {
+    expect(toSanitizedMarkdownHtml("first<br>second")).toBe("<p>first<br>second</p>\n");
+    expect(toSanitizedMarkdownHtml("第一行<br>第二行")).toBe("<p>第一行<br>第二行</p>\n");
+    expect(toSanitizedMarkdownHtml("a<br />b")).toBe("<p>a<br>b</p>\n");
+    expect(toSanitizedMarkdownHtml("a<BR/>b")).toBe("<p>a<br>b</p>\n");
+    for (const text of ["first<br>second", "a<br />b"]) {
+      expect(toSanitizedMarkdownHtml(text)).not.toContain("true");
+    }
+  });
+
+  it("keeps every other inline HTML escaped", () => {
+    expect(toSanitizedMarkdownHtml("x <span>y</span> z")).toBe(
+      "<p>x &lt;span&gt;y&lt;/span&gt; z</p>\n",
+    );
+    expect(toSanitizedMarkdownHtml("`a<br>b`")).toBe("<p><code>a&lt;br&gt;b</code></p>\n");
+  });
+
+  it("bolds Chinese text whose punctuation sits inside the ** markers", () => {
+    expect(toSanitizedMarkdownHtml("按照**【标准四步法】**复盘")).toBe(
+      "<p>按照<strong>【标准四步法】</strong>复盘</p>\n",
+    );
+    expect(toSanitizedMarkdownHtml("按**【*四*步法】**复盘")).toBe(
+      "<p>按<strong>【<em>四</em>步法】</strong>复盘</p>\n",
+    );
+    // Ordinary emphasis and code keep the original parser behavior.
+    expect(toSanitizedMarkdownHtml("plain **bold** text")).toBe(
+      "<p>plain <strong>bold</strong> text</p>\n",
+    );
+    expect(toSanitizedMarkdownHtml("`按**【四步法】**复盘`")).toBe(
+      "<p><code>按**【四步法】**复盘</code></p>\n",
+    );
+  });
+
+  it("falls back to readable plain text, not a code block, when md.render throws", () => {
+    const renderSpy = vi.spyOn(md, "render").mockImplementation(() => {
+      throw new Error("forced failure");
+    });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const html = toSanitizedMarkdownHtml("cle fallback <b>x</b>");
+      expect(html).toBe(
+        '<div class="markdown-plain-text-fallback">cle fallback &lt;b&gt;x&lt;/b&gt;</div>',
+      );
+      expect(html).not.toContain("code-block");
+    } finally {
+      renderSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 });

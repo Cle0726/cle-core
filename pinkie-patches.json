@@ -65,6 +65,14 @@
       "pinkieCommit": "71806012",
       "source": "src/agents/embedded-agent-runner/run.ts (emitOverflowCompactionEvent, runEmbeddedAgentInternal overflow retry branch)",
       "test": "src/agents/embedded-agent-runner/run.overflow-compaction.loop.test.ts > C.le. overflow compaction events"
+    },
+    {
+      "name": "apply-chat-linebreaks",
+      "file": "patch/apply-chat-linebreaks.mjs",
+      "sha256": "096e1a71de9b961127667a8a7a5f61106191d207991c1d9bc05ae667ecb3fc17",
+      "pinkieCommit": "b503b912",
+      "source": "ui/src/components/markdown.ts (pk_cjk_strong inline rule, html_inline isStandaloneLineBreak, toSanitizedMarkdownHtml render-failure fallback)",
+      "test": "ui/src/components/markdown.test.ts > C.le. chat line breaks and Chinese strong text"
     }
   ]
 }
