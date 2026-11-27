@@ -2438,6 +2438,59 @@ describe("handleSendChat", () => {
     expect(host.chatMessages).toHaveLength(1);
   });
 
+  it("tags the early echo and the acknowledged copy with the send run on agent sessions", async () => {
+    const sent = createDeferred<unknown>();
+    const request = vi.fn((method: string) => {
+      if (method === "chat.send") {
+        return sent.promise;
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatMessage: "tag my run",
+      sessionKey: "agent:main:main",
+    });
+
+    const send = handleSendChat(host);
+    await vi.waitFor(() => expect(host.chatMessages).toHaveLength(1));
+    const runId = host.chatQueue[0]?.sendRunId;
+    expect(typeof runId).toBe("string");
+    expect(requireRecord(host.chatMessages[0], "early echo")["__pinkieOptimisticRunId"]).toBe(
+      runId,
+    );
+
+    sent.resolve({ runId, status: "started" });
+    await send;
+    expect(requireRecord(host.chatMessages[0], "user message")["__pinkieOptimisticRunId"]).toBe(
+      runId,
+    );
+  });
+
+  it("does not tag the user turn with a run outside agent main/project/thinking/learning sessions", async () => {
+    const sent = createDeferred<unknown>();
+    const request = vi.fn((method: string) => {
+      if (method === "chat.send") {
+        return sent.promise;
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatMessage: "no tag here",
+      sessionKey: "agent:other:main",
+    });
+
+    const send = handleSendChat(host);
+    await vi.waitFor(() => expect(host.chatQueue[0]?.sendState).toBe("sending"));
+    sent.resolve({ runId: host.chatQueue[0]?.sendRunId, status: "started" });
+    await send;
+    expect(host.chatMessages).toHaveLength(1);
+    expect("__pinkieOptimisticRunId" in requireRecord(host.chatMessages[0], "user message")).toBe(
+      false,
+    );
+  });
+
   it("escapes reply sender labels and clears reply state after chat.send is acknowledged", async () => {
     const sent = createDeferred<unknown>();
     const request = vi.fn((method: string) => {
