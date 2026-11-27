@@ -1341,11 +1341,31 @@ function canonicalizeLocalPathForComparison(value: string): string {
   return slashNormalized;
 }
 
+// C.le.: the gateway issues tickets for ordinary user-home files, so the browser
+// preflight must not hide them behind the stale preview roots. Credentials and
+// non-workspace state stay excluded; `~` paths keep the roots-only check.
+function isHomeMediaPathAllowed(source: string): boolean {
+  const normalizedSource = normalizeLocalAttachmentPath(source);
+  if (!normalizedSource) {
+    return false;
+  }
+  const comparable = canonicalizeLocalPathForComparison(normalizedSource);
+  const lower = comparable.toLowerCase();
+  if (/(?:^|\/)\.ssh(?:\/|$)|\/library\/keychains(?:\/|$)/i.test(lower)) {
+    return false;
+  }
+  const stateDir = lower.match(/\/\.openclaw(?:\/([^/]+))?/i);
+  if (stateDir && !/^workspace(?:-[a-z0-9][a-z0-9._-]*)?$/.test(stateDir[1] || "")) {
+    return false;
+  }
+  return /^(?:\/Users\/[^/]+|\/home\/[^/]+|[a-z]:\/Users\/[^/]+)\/.+$/i.test(comparable);
+}
+
 function isLocalAttachmentPreviewAllowed(
   source: string,
   localMediaPreviewRoots: readonly string[],
 ): boolean {
-  if (isCanonicalInboundMediaSource(source)) {
+  if (isCanonicalInboundMediaSource(source) || isHomeMediaPathAllowed(source)) {
     return true;
   }
   const normalizedSource = normalizeLocalAttachmentPath(source);

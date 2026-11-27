@@ -2584,7 +2584,7 @@ describe("grouped chat rendering", () => {
       {
         id: "assistant-blocked-local-media",
         role: "assistant",
-        content: "Blocked\nMEDIA:/Users/test/Documents/private.pdf\nDone",
+        content: "Blocked\nMEDIA:/opt/test/Documents/private.pdf\nDone",
         timestamp: Date.now(),
       },
       {
@@ -3197,5 +3197,92 @@ describe("formatChatTimestampForDisplay time format", () => {
     setUiTimeFormatPreference("24");
     const display = formatChatTimestampForDisplay(timestamp);
     expect(display.label).not.toMatch(/AM|PM/i);
+  });
+});
+
+describe("C.le. control ui workspace media", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function renderLocalFile(source: string) {
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        id: `assistant-home-media-${source}`,
+        role: "assistant",
+        content: `File\nMEDIA:${source}\nDone`,
+        timestamp: Date.now(),
+      },
+      {
+        showToolCalls: false,
+        basePath: "/openclaw",
+        localMediaPreviewRoots: ["/tmp/openclaw"],
+        onRequestUpdate: () => undefined,
+      },
+    );
+    return {
+      badge: container.querySelector(".chat-assistant-attachment-badge")?.textContent?.trim(),
+      reason: container
+        .querySelector(".chat-assistant-attachment-card__reason")
+        ?.textContent?.trim(),
+    };
+  }
+
+  function stubTicketFetch() {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => mediaTicketPayload("ticket-home"),
+    }));
+    vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
+    return fetchMock;
+  }
+
+  it.each([
+    "/Users/x/proj/report.pdf",
+    "/home/x/proj/report.pdf",
+    "C:\\Users\\x\\proj\\report.pdf",
+    "file:///Users/x/proj/report%20final.pdf",
+    "/Users/x/.openclaw/workspace/report.pdf",
+    "/Users/x/.openclaw/workspace-foo/report.pdf",
+  ])("lets the gateway check ordinary user-home file %s", async (source) => {
+    resetAssistantAttachmentAvailabilityCacheForTest();
+    const fetchMock = stubTicketFetch();
+
+    const result = renderLocalFile(source);
+    await flushAssistantAttachmentAvailabilityChecks();
+
+    expect(result.reason).toBeUndefined();
+    expect(result.badge).toBe("Checking...");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [fetchUrl, fetchInit] = requireFetchCall(fetchMock);
+    expect(fetchUrl).toContain("/openclaw/__openclaw__/assistant-media?source=");
+    expect(fetchUrl).toContain("meta=1");
+    expectSameOriginGet(fetchInit);
+  });
+
+  it.each([
+    "/Users/x/.ssh/id_rsa.pdf",
+    "C:\\Users\\x\\.ssh\\id_rsa.pdf",
+    "/Users/x/Library/Keychains/login.pdf",
+    "/Users/x/.openclaw/credentials/token.pdf",
+    "/Users/x/.openclaw/openclaw.pdf",
+    "/Users/x/.openclaw/workspace_evil/report.pdf",
+    "/Users/x/.openclaw",
+    "/Users/x",
+    "/etc/passwd.pdf",
+    "~/.ssh/id_rsa.pdf",
+    "~/proj/report.pdf",
+  ])("keeps %s outside allowed folders", async (source) => {
+    resetAssistantAttachmentAvailabilityCacheForTest();
+    const fetchMock = stubTicketFetch();
+
+    const result = renderLocalFile(source);
+    await flushAssistantAttachmentAvailabilityChecks();
+
+    expect(result.reason).toBe("Outside allowed folders");
+    expect(result.badge).toBe("Unavailable");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
