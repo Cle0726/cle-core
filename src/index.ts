@@ -12,6 +12,7 @@ import {
   isBenignUncaughtExceptionError,
   isUncaughtExceptionHandled,
 } from "./infra/unhandled-rejections.js";
+import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
 
 type LegacyCliDeps = {
   runCli: (argv: string[]) => Promise<void>;
@@ -104,7 +105,7 @@ if (isMain) {
       return;
     }
     for (const line of formatCliFailureLines({
-      title: "OpenClaw hit an unexpected runtime error.",
+      title: `${PRODUCT_DISPLAY_NAME} hit an unexpected runtime error.`,
       error,
       argv: process.argv,
     })) {
