@@ -6,6 +6,7 @@ import {
   parseSessionTranscriptTreeEntry,
   scanSessionTranscriptTree,
 } from "../config/sessions/transcript-tree.js";
+import { pinkieSlimOversizedUserRecord } from "./pinkie-oversized-user-record.js";
 import {
   extractJsonNullableStringFieldPrefix,
   extractJsonNumberFieldPrefix,
@@ -118,6 +119,19 @@ function buildOversizedIndexedRawEntry(params: {
   offset: number;
   byteLength: number;
 }): IndexedRawEntry | null {
+  // C.le. (apply-history-image-thumbnails): an oversized user line keeps its words and
+  // media paths; only the inline image data is left on disk.
+  const pinkieSlim = pinkieSlimOversizedUserRecord(params.line);
+  if (pinkieSlim) {
+    const pinkieTree = parseSessionTranscriptTreeEntry(pinkieSlim);
+    return {
+      ...(typeof pinkieSlim.id === "string" ? { id: pinkieSlim.id } : {}),
+      ...(pinkieTree ? { parentId: pinkieTree.parentId } : {}),
+      offset: params.offset,
+      byteLength: params.byteLength,
+      record: pinkieSlim,
+    };
+  }
   // Oversized lines may contain huge message arrays, so recover only metadata
   // from a bounded prefix and synthesize a visible placeholder record.
   const prefix = params.line.slice(0, OVERSIZED_TRANSCRIPT_METADATA_PREFIX_CHARS);

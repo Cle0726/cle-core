@@ -24,6 +24,7 @@ import { estimateStringChars, estimateTokensFromChars } from "../utils/cjk-chars
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { extractToolCallNames, hasToolCall } from "../utils/transcript-tools.js";
 import { stripEnvelope } from "./chat-sanitize.js";
+import { pinkieSlimOversizedUserRecord } from "./pinkie-oversized-user-record.js";
 import {
   resolveSessionTranscriptCandidates,
   resolveSessionTranscriptResetArchiveCandidatesAsync,
@@ -370,6 +371,11 @@ function extractJsonStringFieldSuffix(source: string, field: string): string | u
 }
 
 function buildOversizedTranscriptRecord(line: string): TailTranscriptRecord {
+  // C.le. (apply-history-image-thumbnails): keep an oversized user line without its inline image.
+  const pinkieSlim = pinkieSlimOversizedUserRecord(line);
+  if (pinkieSlim) {
+    return { record: pinkieSlim };
+  }
   const prefix = line.slice(0, OVERSIZED_TRANSCRIPT_METADATA_PREFIX_CHARS);
   const messageMatch = /"message"\s*:/.exec(prefix);
   const recordPrefix = messageMatch ? prefix.slice(0, messageMatch.index) : prefix;

@@ -227,6 +227,7 @@ import {
   loadOptionalServerMethodModelCatalog,
   startOptionalServerMethodModelCatalogLoad,
 } from "./optional-model-catalog.js";
+import { pinkieThumbnailOversizedImages } from "./pinkie-history-image-thumbnails.js";
 import {
   hasTrackedActiveSessionRun,
   resolveVisibleActiveSessionRunState,
@@ -3214,8 +3215,9 @@ async function handleChatHistoryRequest({
     effectiveMaxChars,
     offset,
   });
-  const normalized = historyPage.messages;
   const perMessageHardCap = Math.min(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES, maxHistoryBytes);
+  // C.le. (apply-history-image-thumbnails): oversized user images become thumbnails.
+  const normalized = await pinkieThumbnailOversizedImages(historyPage.messages, perMessageHardCap);
   const replaced = replaceOversizedChatHistoryMessages({
     messages: normalized,
     maxSingleMessageBytes: perMessageHardCap,
