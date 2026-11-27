@@ -6606,3 +6606,56 @@ describe("chat.send operator UI client sender context", () => {
     expect(mockState.lastDispatchCtx?.SenderUsername).toBeUndefined();
   });
 });
+
+// Super Pinkie patch apply-work-first-media-gate (K3 #24): integration through chat.send deliver.
+describe("C.le. work-first media gate (apply-work-first-media-gate)", () => {
+  const isMirrorCall = (call: { message: unknown }) =>
+    (call.message as { __pinkieDeliveryMirror?: boolean } | null)?.__pinkieDeliveryMirror === true;
+
+  async function sendMediaFinal(params: { idempotencyKey: string; block: boolean }) {
+    await createTranscriptFixture(`openclaw-chat-send-${params.idempotencyKey}-`);
+    const transcriptDir = path.dirname(mockState.transcriptPath);
+    const audioPath = path.join(transcriptDir, "reply.mp3");
+    fs.writeFileSync(audioPath, Buffer.from([0xff, 0xfb, 0x90, 0x00]));
+    mockState.config = { agents: { defaults: { workspace: transcriptDir } } };
+    mockState.triggerAgentRunStart = true;
+    mockState.beforeMessageWriteBlock = params.block;
+    mockState.dispatchedReplies = [
+      {
+        kind: "final",
+        payload: {
+          text: "draft",
+          mediaUrl: audioPath,
+          mediaUrls: [audioPath],
+          trustedLocalMedia: true,
+        },
+      },
+    ];
+    const respond = vi.fn();
+    const context = createChatContext();
+    await runNonStreamingChatSend({
+      context,
+      respond,
+      sessionKey: "agent:main:main",
+      idempotencyKey: params.idempotencyKey,
+      expectBroadcast: false,
+      waitFor: "none",
+    });
+  }
+
+  it("a final rejected by before_message_write cannot escape through the media mirror", async () => {
+    await sendMediaFinal({ idempotencyKey: "pinkie-media-gate", block: true });
+    // deliver ran the gate: the hook saw the delivery mirror and blocked it.
+    await waitForAssertion(() => {
+      expect(mockState.beforeMessageWriteCalls.some(isMirrorCall)).toBe(true);
+    });
+    expect(findAssistantUpdateWithBlock((block) => block.type === "attachment")).toBeUndefined();
+  });
+
+  it("an allowed media final still reaches the upstream media mirror (guard)", async () => {
+    await sendMediaFinal({ idempotencyKey: "pinkie-media-gate-allowed", block: false });
+    await waitForAssertion(() => {
+      expect(findAssistantUpdateWithBlock((block) => block.type === "attachment")).toBeDefined();
+    });
+  });
+});

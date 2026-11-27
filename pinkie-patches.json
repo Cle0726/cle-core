@@ -137,6 +137,14 @@
       "pinkieCommit": "71806012",
       "source": "src/auto-reply/reply/agent-runner.ts (when an active-run steer is accepted and the user-turn recorder has neither persisted nor a pending wait, mark runtime persistence pending on replyRunRegistry.waitForIdle(active key ?? sessionKey, 6 h), so chat.send's persistFallback waits for the running turn instead of racing it for the session file; a rejected steer keeps the upstream path). Pinkie's literal dist anchors (optional calls, typeof checks) are rewritten for the 2026.11 source, ported by intent.",
       "test": "src/auto-reply/reply/agent-runner.runreplyagent.e2e.test.ts > C.le. steer fallback waits for the running turn (apply-steer-fallback-wait)"
+    },
+    {
+      "name": "apply-work-first-media-gate",
+      "file": "patch/apply-work-first-media-gate.mjs",
+      "sha256": "a1e254219f95b3e2463868a65fd61725c542cba1f8bb2ac2c25c6dd6d1b6f6e3",
+      "pinkieCommit": "71806012",
+      "source": "src/gateway/server-methods/pinkie-work-first-media-gate.ts (pinkieWorkFirstMediaPayload: final / block payloads with media for agent:main|project|thinking|learning sessions, excluding subagent / internal-session-effects / cron / heartbeat, pass a __pinkieDeliveryMirror assistant message through before_message_write first: blocked -> not delivered, rewritten -> new text with media kept, unchanged -> as is; everything else is returned untouched without calling the hook); src/gateway/server-methods/chat.ts (chat.send deliver calls it after markBlocked and before the kind switch, returning on null). Pinkie v2 (final + block); upstream wraps markBlocked in an if block, so Pinkie's literal dist anchors do not match, ported by intent.",
+      "test": "src/gateway/server-methods/pinkie-work-first-media-gate.test.ts; src/gateway/server-methods/chat.directive-tags.test.ts > C.le. work-first media gate (apply-work-first-media-gate)"
     }
   ]
 }
