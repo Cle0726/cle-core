@@ -2,7 +2,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   buildEmbeddedAgentSettingsSnapshot,
   DEFAULT_EMBEDDED_AGENT_PROJECT_SETTINGS_POLICY,
@@ -188,6 +188,12 @@ describe("createPreparedEmbeddedAgentSettingsManager", () => {
   });
 
   it("keeps compaction reserve overrides after disabling runtime retry", () => {
+    // Super Pinkie patch apply-context-budget: keep any local Pinkie context-policy.json out of
+    // this test so the built-in relative policy (85% trigger) applies.
+    vi.stubEnv("PINKIE_STATE_ROOT", path.join(os.tmpdir(), "pinkie-context-budget-no-policy"));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const settingsManager = createPreparedEmbeddedAgentSettingsManager({
       cwd: "/tmp/workspace",
       agentDir: "/tmp/agent",
@@ -205,9 +211,11 @@ describe("createPreparedEmbeddedAgentSettingsManager", () => {
     });
 
     expect(settingsManager.getRetryEnabled()).toBe(false);
+    // Super Pinkie patch apply-context-budget: the reserve is the window minus the 85% trigger
+    // (200 000 -> 30 000); the configured reserveTokensFloor no longer applies.
     expect(settingsManager.getCompactionSettings()).toEqual({
       enabled: true,
-      reserveTokens: 50_000,
+      reserveTokens: 30_000,
       keepRecentTokens: 16_000,
     });
   });

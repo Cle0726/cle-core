@@ -97,6 +97,14 @@
       "pinkieCommit": "71806012",
       "source": "src/agents/agent-hooks/compaction-safeguard.ts (estimateRecoveryEntryPressure, resolveRecoveryFirstKeptEntryId; session_before_compact branch recovery sets effectiveFirstKeptEntryId, used by all three compaction results)",
       "test": "src/agents/agent-hooks/compaction-safeguard.test.ts > C.le. compaction boundary recovery (apply-compaction-boundary-recovery)"
+    },
+    {
+      "name": "apply-context-budget",
+      "file": "patch/apply-context-budget.mjs",
+      "sha256": "584f0835550a921d92d455a83d7a6716e9ef0db87a80db6427147073f27d28b6",
+      "pinkieCommit": "71806012",
+      "source": "src/agents/pinkie-context-budget.ts (compactionBudget, sessionContextWindow, contextBreakdown; context-policy.json under PINKIE_STATE_ROOT); src/agents/agent-settings.ts (applyAgentCompactionSettingsFromConfig reserve/keepRecent from the relative budget); src/auto-reply/reply/memory-flush.ts (shouldRunMemoryFlush / shouldRunPreflightCompaction trigger at triggerRatio of the window); src/auto-reply/reply/agent-runner-memory.ts (preflight threshold); src/gateway/server-methods/sessions.ts (sessions.list rows carry window, compaction budget and context breakdown)",
+      "test": "src/agents/pinkie-context-budget.test.ts > C.le. relative context budget (apply-context-budget); src/auto-reply/reply/memory-flush.pinkie-context-budget.test.ts > C.le. relative compaction trigger (apply-context-budget)"
     }
   ]
 }

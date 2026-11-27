@@ -390,10 +390,12 @@ test("sessions.list keeps bulk rows lightweight and uses persisted model fields"
       totalTokens?: number;
       totalTokensFresh?: boolean;
       contextTokens?: number;
+      pinkieCompactionBudget?: { window: number; threshold: number; reserve: number };
       estimatedCostUsd?: number;
       modelProvider?: string;
       model?: string;
     }>;
+    defaults?: { contextTokens?: number | null };
   }>(ws, "sessions.list", {});
 
   expect(listed.ok).toBe(true);
@@ -405,7 +407,15 @@ test("sessions.list keeps bulk rows lightweight and uses persisted model fields"
   expect(child?.parentSessionKey).toBe("agent:main:main");
   expect(child?.totalTokens).toBeUndefined();
   expect(child?.totalTokensFresh).toBe(false);
-  expect(child?.contextTokens).toBeUndefined();
+  // Super Pinkie patch apply-context-budget: the row carries the window its compaction budget
+  // uses; this model has no catalog context, so that is the list default.
+  const defaultWindow = listed.payload?.defaults?.contextTokens;
+  expect(typeof defaultWindow).toBe("number");
+  expect(child?.contextTokens).toBe(defaultWindow);
+  expect(child?.pinkieCompactionBudget).toMatchObject({
+    window: defaultWindow,
+    threshold: Math.floor((defaultWindow as number) * 0.85),
+  });
   expect(child?.estimatedCostUsd).toBeUndefined();
   expect(child?.modelProvider).toBe("anthropic");
   expect(child?.model).toBe("test-model-without-catalog-context");

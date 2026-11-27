@@ -4,6 +4,7 @@ import type { AgentCompactionMode } from "../config/types.agent-defaults.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { ContextEngineInfo } from "../context-engine/types.js";
 import { MIN_PROMPT_BUDGET_RATIO, MIN_PROMPT_BUDGET_TOKENS } from "./agent-compaction-constants.js";
+import { compactionBudget as pinkieContextBudget } from "./pinkie-context-budget.js";
 import { resolveProviderEndpoint } from "./provider-attribution.js";
 
 export const DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR = 20_000;
@@ -19,22 +20,6 @@ type AgentSettingsManagerLike = {
   }) => void;
   setCompactionEnabled?: (enabled: boolean) => void;
 };
-
-/** Resolves the configured reserve-token floor for agent compaction. */
-function resolveCompactionReserveTokensFloor(cfg?: OpenClawConfig): number {
-  const raw = cfg?.agents?.defaults?.compaction?.reserveTokensFloor;
-  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
-    return Math.floor(raw);
-  }
-  return DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR;
-}
-
-function toNonNegativeInt(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    return undefined;
-  }
-  return Math.floor(value);
-}
 
 function toPositiveInt(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
@@ -57,9 +42,13 @@ export function applyAgentCompactionSettingsFromConfig(params: {
   const currentKeepRecentTokens = params.settingsManager.getCompactionKeepRecentTokens();
   const compactionCfg = params.cfg?.agents?.defaults?.compaction;
 
-  const configuredReserveTokens = toNonNegativeInt(compactionCfg?.reserveTokens);
+  // Super Pinkie patch apply-context-budget: reserve and the recent tail follow the shared
+  // relative policy (85% trigger, 60% target) instead of fixed token floors; the configured
+  // reserveTokens / reserveTokensFloor no longer apply.
+  const pinkieBudget = pinkieContextBudget(params.contextTokenBudget);
+  const configuredReserveTokens = pinkieBudget.reserve;
   const configuredKeepRecentTokens = toPositiveInt(compactionCfg?.keepRecentTokens);
-  let reserveTokensFloor = resolveCompactionReserveTokensFloor(params.cfg);
+  let reserveTokensFloor = pinkieBudget.reserve;
   let maxReserveTokens: number | undefined;
 
   // Cap the floor to a safe fraction of the context window so that
@@ -86,7 +75,10 @@ export function applyAgentCompactionSettingsFromConfig(params: {
     // undo the floor cap and make shouldCompact() true from the first token.
     targetReserveTokens = Math.min(targetReserveTokens, maxReserveTokens);
   }
-  const targetKeepRecentTokens = configuredKeepRecentTokens ?? currentKeepRecentTokens;
+  const targetKeepRecentTokens = Math.min(
+    configuredKeepRecentTokens ?? currentKeepRecentTokens,
+    pinkieBudget.keepRecent,
+  );
 
   const overrides: { reserveTokens?: number; keepRecentTokens?: number } = {};
   if (targetReserveTokens !== currentReserveTokens) {

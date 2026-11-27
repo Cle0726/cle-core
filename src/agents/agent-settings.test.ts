@@ -1,34 +1,50 @@
 /** Tests agent compaction settings and small-context auto-compaction guards. */
-import { describe, expect, it, vi } from "vitest";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyAgentAutoCompactionGuard,
   applyAgentCompactionSettingsFromConfig,
-  DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR,
   isSilentOverflowProneModel,
   resolveEffectiveCompactionMode,
 } from "./agent-settings.js";
 import { shouldCompact } from "./sessions/compaction/compaction.js";
 import { SettingsManager } from "./sessions/settings-manager.js";
 
+// Super Pinkie patch apply-context-budget: keep any local Pinkie context-policy.json out of
+// these tests, so the built-in relative policy (85% trigger, 60% target) applies.
+beforeEach(() => {
+  vi.stubEnv("PINKIE_STATE_ROOT", path.join(os.tmpdir(), "pinkie-context-budget-no-policy"));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+// Super Pinkie patch apply-context-budget: the reserve is the window minus the 85% trigger
+// (unknown window -> 1 000 000, so 150 000); configured reserveTokens / reserveTokensFloor no
+// longer apply, and keepRecentTokens is capped by the 60% target.
+const UNKNOWN_WINDOW_RESERVE = 150_000;
+
 describe("applyAgentCompactionSettingsFromConfig", () => {
-  it("bumps reserveTokens when below floor", () => {
+  it("bumps reserveTokens to the relative reserve", () => {
     const settingsManager = SettingsManager.inMemory();
     const applyOverrides = vi.spyOn(settingsManager, "applyOverrides");
 
     const result = applyAgentCompactionSettingsFromConfig({ settingsManager });
 
     expect(result.didOverride).toBe(true);
-    expect(result.compaction.reserveTokens).toBe(DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR);
+    expect(result.compaction.reserveTokens).toBe(UNKNOWN_WINDOW_RESERVE);
     expect(applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR },
+      compaction: { reserveTokens: UNKNOWN_WINDOW_RESERVE },
     });
   });
 
-  it("can restore reserveTokens after a simulated resource loader reload drops them below floor", () => {
+  it("can restore reserveTokens after a simulated resource loader reload changes them", () => {
+    // 100 000 window: trigger 85 000, reserve 15 000 (the configured floor no longer applies).
     const cfg = {
       agents: {
         defaults: {
-          compaction: { reserveTokensFloor: DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR },
+          compaction: { reserveTokensFloor: 20_000 },
         },
       },
     } as const;
@@ -49,7 +65,7 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       cfg,
       contextTokenBudget: 100_000,
     });
-    expect(first.compaction.reserveTokens).toBe(DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR);
+    expect(first.compaction.reserveTokens).toBe(15_000);
 
     reserve = 16_384;
     const second = applyAgentCompactionSettingsFromConfig({
@@ -57,13 +73,13 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       cfg,
       contextTokenBudget: 100_000,
     });
-    expect(second.compaction.reserveTokens).toBe(DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR);
-    expect(reserve).toBe(DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR);
+    expect(second.compaction.reserveTokens).toBe(15_000);
+    expect(reserve).toBe(15_000);
   });
 
-  it("does not override when already above floor and not in safeguard mode", () => {
+  it("does not override when already at the relative reserve and not in safeguard mode", () => {
     const settingsManager = {
-      getCompactionReserveTokens: () => 32_000,
+      getCompactionReserveTokens: () => UNKNOWN_WINDOW_RESERVE,
       getCompactionKeepRecentTokens: () => 20_000,
       applyOverrides: vi.fn(),
     };
@@ -74,11 +90,11 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     });
 
     expect(result.didOverride).toBe(false);
-    expect(result.compaction.reserveTokens).toBe(32_000);
+    expect(result.compaction.reserveTokens).toBe(UNKNOWN_WINDOW_RESERVE);
     expect(settingsManager.applyOverrides).not.toHaveBeenCalled();
   });
 
-  it("applies explicit reserveTokens but still enforces floor", () => {
+  it("ignores configured reserveTokens and reserveTokensFloor", () => {
     const settingsManager = {
       getCompactionReserveTokens: () => 10_000,
       getCompactionKeepRecentTokens: () => 20_000,
@@ -96,15 +112,15 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       },
     });
 
-    expect(result.compaction.reserveTokens).toBe(20_000);
+    expect(result.compaction.reserveTokens).toBe(UNKNOWN_WINDOW_RESERVE);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 20_000 },
+      compaction: { reserveTokens: UNKNOWN_WINDOW_RESERVE },
     });
   });
 
   it("applies keepRecentTokens when explicitly configured", () => {
     const settingsManager = {
-      getCompactionReserveTokens: () => 20_000,
+      getCompactionReserveTokens: () => UNKNOWN_WINDOW_RESERVE,
       getCompactionKeepRecentTokens: () => 20_000,
       applyOverrides: vi.fn(),
     };
@@ -130,7 +146,7 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
 
   it("preserves current keepRecentTokens when safeguard mode leaves it unset", () => {
     const settingsManager = {
-      getCompactionReserveTokens: () => 25_000,
+      getCompactionReserveTokens: () => UNKNOWN_WINDOW_RESERVE,
       getCompactionKeepRecentTokens: () => 20_000,
       applyOverrides: vi.fn(),
     };
@@ -146,7 +162,7 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
 
   it("treats keepRecentTokens=0 as invalid and keeps the current setting", () => {
     const settingsManager = {
-      getCompactionReserveTokens: () => 25_000,
+      getCompactionReserveTokens: () => UNKNOWN_WINDOW_RESERVE,
       getCompactionKeepRecentTokens: () => 20_000,
       applyOverrides: vi.fn(),
     };
@@ -161,8 +177,8 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
   });
 
   it("caps the effective reserve so small-context models do not compact at token one", () => {
-    // Embedded runner default reserveTokens is 16 384. With a 16 384 context window
-    // both the default reserve and floor exceed the safe maximum of 8 384.
+    // 16 384 window: trigger 13 926, reserve 2 458, recent tail 9 830 (60% target, still 4 096
+    // below the trigger). The embedded runner default of 16 384 would compact at token one.
     const settingsManager = SettingsManager.inMemory();
     const applyOverrides = vi.spyOn(settingsManager, "applyOverrides");
 
@@ -171,29 +187,30 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       contextTokenBudget: 16_384,
     });
 
-    expect(result.compaction).toEqual({ reserveTokens: 8_384, keepRecentTokens: 20_000 });
+    expect(result.compaction).toEqual({ reserveTokens: 2_458, keepRecentTokens: 9_830 });
     expect(result.didOverride).toBe(true);
     expect(applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 8_384 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
     });
     expect(settingsManager.getCompactionSettings()).toEqual({
       enabled: true,
-      reserveTokens: 8_384,
-      keepRecentTokens: 20_000,
+      reserveTokens: 2_458,
+      keepRecentTokens: 9_830,
     });
     expect(shouldCompact(1, 16_384, { enabled: true, ...result.compaction })).toBe(false);
+    expect(shouldCompact(13_926, 16_384, { enabled: true, ...result.compaction })).toBe(false);
+    expect(shouldCompact(13_927, 16_384, { enabled: true, ...result.compaction })).toBe(true);
   });
 
-  it("applies capped floor over user-configured reserveTokens when default floor exceeds context window", () => {
+  it("uses the relative reserve over user-configured reserveTokens on small-context models", () => {
     const settingsManager = {
       getCompactionReserveTokens: () => 16_384,
       getCompactionKeepRecentTokens: () => 20_000,
       applyOverrides: vi.fn(),
     };
 
-    // User sets reserveTokens=2048 but NOT reserveTokensFloor (default 20_000 applies).
-    // Pre-fix: target = max(2048, 20_000) = 20_000 → exceeds 16_384 context → infinite loop.
-    // Post-fix: floor capped to 8_384 → target = max(2048, 8_384) = 8_384 → works.
+    // User sets reserveTokens=2048; the relative reserve for 16 384 (2 458) applies instead,
+    // well inside the 8 384 cap that keeps at least the minimum prompt budget.
     const result = applyAgentCompactionSettingsFromConfig({
       settingsManager,
       cfg: {
@@ -207,16 +224,15 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     });
 
     expect(result.didOverride).toBe(true);
-    expect(result.compaction.reserveTokens).toBe(8_384); // capped floor wins over user's 2_048
+    expect(result.compaction.reserveTokens).toBe(2_458);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 8_384 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
     });
   });
 
-  it("applies capped floor when current reserve is below it on small-context models", () => {
+  it("applies the relative reserve when current reserve differs on small-context models", () => {
     // Simulate an embedded runner default of 4 096 with a 16 384 context window.
-    // minPromptBudget = min(8_000, floor(16_384 * 0.5)) = 8_000.
-    // maxReserve = 16_384 - 8_000 = 8_384.
+    // Relative reserve = 16_384 - floor(16_384 * 0.85) = 2_458.
     const settingsManager = {
       getCompactionReserveTokens: () => 4_096,
       getCompactionKeepRecentTokens: () => 20_000,
@@ -229,22 +245,20 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     });
 
     expect(result.didOverride).toBe(true);
-    expect(result.compaction.reserveTokens).toBe(8_384);
+    expect(result.compaction.reserveTokens).toBe(2_458);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 8_384 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
     });
   });
 
-  it("respects user-configured reserveTokens below capped floor for small models", () => {
+  it("ignores user-configured reserveTokens and a disabled floor for small models", () => {
     const settingsManager = {
       getCompactionReserveTokens: () => 16_384,
       getCompactionKeepRecentTokens: () => 20_000,
       applyOverrides: vi.fn(),
     };
 
-    // User explicitly sets reserveTokens=2048 and reserveTokensFloor=0.
-    // With contextTokenBudget=16384, the capped floor = min(0, 8192) = 0.
-    // targetReserveTokens = max(2048, 0) = 2048.
+    // User explicitly sets reserveTokens=2048 and reserveTokensFloor=0; neither applies any more.
     const result = applyAgentCompactionSettingsFromConfig({
       settingsManager,
       cfg: {
@@ -257,10 +271,10 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       contextTokenBudget: 16_384,
     });
 
-    expect(result.compaction.reserveTokens).toBe(2_048);
-    expect(result.compaction.keepRecentTokens).toBe(20_000);
+    expect(result.compaction.reserveTokens).toBe(2_458);
+    expect(result.compaction.keepRecentTokens).toBe(9_830);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 2_048 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
     });
   });
 
@@ -287,9 +301,10 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       contextTokenBudget: 16_000,
     });
 
-    expect(result.compaction).toEqual({ reserveTokens: 8_000, keepRecentTokens: 15_000 });
+    // 16 000 window: reserve 2 400; the configured 15 000 recent tail is capped to 9 504.
+    expect(result.compaction).toEqual({ reserveTokens: 2_400, keepRecentTokens: 9_504 });
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 8_000, keepRecentTokens: 15_000 },
+      compaction: { reserveTokens: 2_400, keepRecentTokens: 9_504 },
     });
   });
 
@@ -300,17 +315,17 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       applyOverrides: vi.fn(),
     };
 
-    // 32 768 context window → minPromptBudget = min(8_000, floor(32_768 * 0.5)) = 8_000.
-    // maxReserve = 32_768 - 8_000 = 24_768, so the 20 000 floor remains intact.
+    // 32 768 context window → maxReserve = 32_768 - 8_000 = 24_768, so the relative reserve
+    // (32_768 - 27_852 = 4_916) stays intact; the recent tail is capped to 19_660.
     const result = applyAgentCompactionSettingsFromConfig({
       settingsManager,
       contextTokenBudget: 32_768,
     });
 
-    expect(result.compaction.reserveTokens).toBe(DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR);
-    expect(result.compaction.keepRecentTokens).toBe(20_000);
+    expect(result.compaction.reserveTokens).toBe(4_916);
+    expect(result.compaction.keepRecentTokens).toBe(19_660);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR },
+      compaction: { reserveTokens: 4_916, keepRecentTokens: 19_660 },
     });
   });
 
@@ -322,15 +337,15 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     };
 
     // 200 000 context window → maxReserve = 200_000 - 8_000 = 192_000.
-    // floor (20 000) is well within that cap.
+    // The relative reserve (30 000) is well within that cap.
     const result = applyAgentCompactionSettingsFromConfig({
       settingsManager,
       contextTokenBudget: 200_000,
     });
 
-    expect(result.compaction.reserveTokens).toBe(DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR);
+    expect(result.compaction.reserveTokens).toBe(30_000);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR },
+      compaction: { reserveTokens: 30_000 },
     });
   });
 
@@ -341,10 +356,10 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       applyOverrides: vi.fn(),
     };
 
-    // No contextTokenBudget → backward-compatible behavior, floor = 20 000.
+    // No contextTokenBudget → the 1 000 000 unknown-window fallback, reserve 150 000.
     const result = applyAgentCompactionSettingsFromConfig({ settingsManager });
 
-    expect(result.compaction.reserveTokens).toBe(DEFAULT_AGENT_COMPACTION_RESERVE_TOKENS_FLOOR);
+    expect(result.compaction.reserveTokens).toBe(UNKNOWN_WINDOW_RESERVE);
   });
 });
 
@@ -552,9 +567,10 @@ describe("applyAgentAutoCompactionGuard", () => {
     });
 
     expect(result).toEqual({ supported: true, disabled: true });
+    // The configured 50 000 floor no longer applies; 200 000 window -> relative reserve 30 000.
     expect(settingsManager.getCompactionSettings()).toEqual({
       enabled: false,
-      reserveTokens: 50_000,
+      reserveTokens: 30_000,
       keepRecentTokens: 20_000,
     });
   });
