@@ -274,3 +274,66 @@ describe("embedded OpenClaw queued steering cancellation", () => {
     }
   });
 });
+
+// Super Pinkie patch apply-steer-images (K3 #22): selection side.
+describe("C.le. steer images reach the active session (apply-steer-images)", () => {
+  const images = [{ type: "image" as const, data: "aGVsbG8=", mimeType: "image/png" }];
+
+  function session(onSteer?: () => void) {
+    let listener: ((event: unknown) => void) | undefined;
+    const steer = vi.fn(async () => {
+      onSteer?.();
+    });
+    const activeSession: EmbeddedAgentActiveSessionSteerTarget = {
+      steer,
+      subscribe: (next) => {
+        listener = next;
+        return () => {
+          listener = undefined;
+        };
+      },
+    };
+    return { steer, activeSession, emit: (event: unknown) => listener?.(event) };
+  }
+
+  it("direct steer passes the images", async () => {
+    const { steer, activeSession } = session();
+    await steerActiveSessionWithOptionalDeliveryWait(activeSession, "look", { images } as never);
+    expect(steer).toHaveBeenCalledWith("look", images);
+  });
+
+  it("steer with a transcript recorder passes the images", async () => {
+    const { steer, activeSession } = session();
+    const recorder = createUserTurnTranscriptRecorder({
+      input: { text: "look", sender: { id: "user-42" } },
+      target: { transcriptPath: "/tmp/unused-session.jsonl" },
+    });
+    await steerActiveSessionWithOptionalDeliveryWait(activeSession, "look", {
+      images,
+      userTurnTranscriptRecorder: recorder,
+    } as never);
+    expect(steer).toHaveBeenCalledWith("look", images, recorder);
+  });
+
+  it("waiting for the transcript commit passes the images", async () => {
+    const { steer, activeSession, emit } = session();
+    const wait = steerActiveSessionWithOptionalDeliveryWait(activeSession, "look", {
+      images,
+      waitForTranscriptCommit: true,
+      deliveryTimeoutMs: 10_000,
+    } as never);
+    await vi.waitFor(() => expect(steer).toHaveBeenCalled());
+    emit({
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "look" }] },
+    });
+    await wait;
+    expect(steer.mock.calls[0]?.[1]).toEqual(images);
+  });
+
+  it("without images the calls are exactly upstream (guard)", async () => {
+    const { steer, activeSession } = session();
+    await steerActiveSessionWithOptionalDeliveryWait(activeSession, "plain", undefined);
+    expect(steer).toHaveBeenCalledWith("plain");
+  });
+});
