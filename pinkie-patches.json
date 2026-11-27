@@ -89,6 +89,14 @@
       "pinkieCommit": "71806012",
       "source": "src/agents/embedded-agent-runner/run/attempt.ts (isPinkieEmptyFailedAssistant; before the orphaned-user repair, a retry of the same send (same idempotencyKey) branches back before its empty failed attempt)",
       "test": "src/agents/embedded-agent-runner/run/attempt.spawn-workspace.retry-single-user.test.ts > C.le. retry writes a single user turn (apply-retry-single-user)"
+    },
+    {
+      "name": "apply-compaction-boundary-recovery",
+      "file": "patch/apply-compaction-boundary-recovery.mjs",
+      "sha256": "af8503f10445690fdba39ad7c271cf91660696f10c50b8f2d910ae725cc1bb7a",
+      "pinkieCommit": "71806012",
+      "source": "src/agents/agent-hooks/compaction-safeguard.ts (estimateRecoveryEntryPressure, resolveRecoveryFirstKeptEntryId; session_before_compact branch recovery sets effectiveFirstKeptEntryId, used by all three compaction results)",
+      "test": "src/agents/agent-hooks/compaction-safeguard.test.ts > C.le. compaction boundary recovery (apply-compaction-boundary-recovery)"
     }
   ]
 }

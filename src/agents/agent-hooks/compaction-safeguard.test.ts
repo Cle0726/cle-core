@@ -2796,3 +2796,121 @@ describe("readWorkspaceContextForSummary", () => {
     },
   );
 });
+
+// C.le. coverage for Super Pinkie patch apply-compaction-boundary-recovery (K3 #17).
+describe("C.le. compaction boundary recovery (apply-compaction-boundary-recovery)", () => {
+  const STALE_BOUNDARY = "entry-stale";
+
+  function branchEntry(id: string, role: "user" | "assistant", text: string, at: number) {
+    return {
+      type: "message",
+      id,
+      parentId: null,
+      timestamp: new Date(at).toISOString(),
+      message:
+        role === "user"
+          ? { role, content: text, timestamp: at }
+          : { role, content: [{ type: "text", text }], timestamp: at },
+    };
+  }
+
+  function conversation(turns: Array<[string, string]>) {
+    const now = Date.now();
+    return turns.flatMap(([userText, assistantText], index) => [
+      branchEntry(`user-${index + 1}`, "user", userText, now + index * 2),
+      branchEntry(`assistant-${index + 1}`, "assistant", assistantText, now + index * 2 + 1),
+    ]);
+  }
+
+  async function runRecovery(params: {
+    branch: unknown[];
+    recentTurnsPreserve?: number;
+    keepRecentTokens?: number;
+    messagesToSummarize?: AgentMessage[];
+  }) {
+    mockSummarizeInStages.mockReset();
+    mockSummarizeInStages.mockResolvedValue("recovered summary");
+    const sessionManager = {
+      ...stubSessionManager(),
+      getBranch: () => params.branch,
+    } as ExtensionContext["sessionManager"];
+    setCompactionSafeguardRuntime(sessionManager, {
+      model: createAnthropicModelFixture(),
+      ...(params.recentTurnsPreserve === undefined
+        ? {}
+        : { recentTurnsPreserve: params.recentTurnsPreserve }),
+    });
+    const { result } = await runCompactionScenario({
+      sessionManager,
+      event: {
+        preparation: {
+          messagesToSummarize: params.messagesToSummarize ?? ([] as AgentMessage[]),
+          turnPrefixMessages: [] as AgentMessage[],
+          firstKeptEntryId: STALE_BOUNDARY,
+          tokensBefore: 38085,
+          fileOps: { read: [], edited: [], written: [] },
+          settings: {
+            reserveTokens: 4000,
+            ...(params.keepRecentTokens === undefined
+              ? {}
+              : { keepRecentTokens: params.keepRecentTokens }),
+          },
+          isSplitTurn: false,
+        },
+        customInstructions: "",
+        signal: new AbortController().signal,
+      },
+      apiKey: "test-key",
+    });
+    return result;
+  }
+
+  it("keeps only the recent user turns when the summary is rebuilt from the session branch", async () => {
+    const branch = conversation([
+      ["first question", "first answer"],
+      ["second question", "second answer"],
+      ["third question", "third answer"],
+      ["fourth question", "fourth answer"],
+    ]);
+    for (const [recentTurnsPreserve, expected] of [
+      [0, "user-4"],
+      [2, "user-3"],
+      [undefined, "user-2"],
+    ] as const) {
+      const compaction = expectCompactionResult(await runRecovery({ branch, recentTurnsPreserve }));
+      expect(compaction.summary).toContain("recovered summary");
+      expect(compaction.firstKeptEntryId).toBe(expected);
+    }
+  });
+
+  it("stops the recovered tail before large entries refill the context", async () => {
+    const branch = conversation([
+      ["small question", "small answer"],
+      ["x".repeat(2500), "y".repeat(2500)],
+    ]);
+    const compaction = expectCompactionResult(
+      await runRecovery({ branch, recentTurnsPreserve: 3, keepRecentTokens: 1000 }),
+    );
+    expect(compaction.firstKeptEntryId).toBe("assistant-2");
+  });
+
+  it("keeps the prepared boundary when the branch was not used", async () => {
+    const branch = conversation([
+      ["first question", "first answer"],
+      ["second question", "second answer"],
+    ]);
+    // preparation already holds real conversation: the branch is not read
+    const normal = expectCompactionResult(
+      await runRecovery({
+        branch,
+        messagesToSummarize: [
+          { role: "user", content: "real message", timestamp: Date.now() },
+        ] as AgentMessage[],
+      }),
+    );
+    expect(normal.firstKeptEntryId).toBe(STALE_BOUNDARY);
+    // nothing real anywhere: the empty boundary keeps the prepared id
+    const empty = expectCompactionResult(await runRecovery({ branch: [] }));
+    expect(empty.firstKeptEntryId).toBe(STALE_BOUNDARY);
+  });
+});
