@@ -225,6 +225,14 @@
       "pinkieCommit": "71806012",
       "source": "ui/src/components/markdown.ts (pk_math inline rule before escape: $…$, $$…$$, \\(…\\), \\[…\\]; pk_math_block block rule before fence for $$ / \\[ on their own lines, alt paragraph/reference/blockquote/list; renderer rules pk_math / pk_math_block emit <span|div class=\"pk-math\"> with the escaped raw TeX for Pinkie's KaTeX layer; prices like $5 到 $10 stay text)",
       "test": "ui/src/components/markdown.test.ts > C.le. chat math keeps TeX for the Pinkie renderer (Super Pinkie patch apply-chat-math)"
+    },
+    {
+      "name": "apply-composer-drafts",
+      "file": "patch/apply-composer-drafts.mjs",
+      "sha256": "636b0c93ae56c86d661521d77d181ccbc5a3f15853c9f89006abc52cb77b0c79",
+      "pinkieCommit": "0af75ff2",
+      "source": "ui/src/pages/chat/composer-persistence.ts (v4 legacy 2026.7 shape: pinkieDurableComposerStore wraps the native sessionStorage store for load/persist/remove/persistQueue and mirrors draft text only (never the queue) per gateway/session to localStorage key pinkie.composerDraft.v2:<gateway key>:<session>; pinkieComposerReadOnly keeps secondary split panes (or __pinkieReadingViews reading panes) from writing; pinkieCaptureComposerInput mirrors .agent-chat__composer-combobox textarea input events once per document and ignores other inputs; writeStore bounds only queue-only sessions by MAX_STORED_SESSIONS, drafts are never evicted; ChatComposerPersistenceController.persistChangedState saves immediately, start/stop arm and disarm a capture visibilitychange flush)",
+      "test": "ui/src/pages/chat/composer-persistence.test.ts > C.le. composer drafts survive refresh and restart (Super Pinkie patch apply-composer-drafts)"
     }
   ]
 }
