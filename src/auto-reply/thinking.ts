@@ -185,6 +185,31 @@ export function resolveThinkingProfile(params: {
   agentRuntime?: string | null;
 }): ResolvedThinkingProfile {
   const context = resolveThinkingPolicyContext(params);
+  // C.le. (apply-thinking-capabilities): an explicit per-route declaration wins, even on
+  // custom providers; a configured route without reasoning metadata only offers "off".
+  const declared = context.compat?.supportedReasoningEfforts;
+  const pinkieCatalogHasRoute = params.catalog?.some(
+    (entry) => entry.id === params.model && entry.provider === params.provider,
+  );
+  if (
+    context.reasoning !== false &&
+    Array.isArray(declared) &&
+    declared.length > 0 &&
+    declared.length <= 10
+  ) {
+    const normalized = declared.map((value) =>
+      typeof value === "string" ? normalizeThinkLevel(value === "none" ? "off" : value) : undefined,
+    );
+    if (normalized.every(Boolean)) {
+      const levels = [...new Set(normalized as ThinkLevel[])]
+        .map((id) => ({ id, label: id, rank: THINKING_LEVEL_RANKS[id] }))
+        .toSorted((a, b) => a.rank - b.rank);
+      return {
+        levels,
+        defaultLevel: levels.some((level) => level.id === "medium") ? "medium" : levels[0].id,
+      };
+    }
+  }
   if (!context.normalizedProvider) {
     return buildBaseThinkingProfile();
   }
@@ -221,7 +246,11 @@ export function resolveThinkingProfile(params: {
       return normalized;
     }
   }
-  if (context.reasoning === false) {
+  // C.le.: a configured catalog route without reasoning metadata only offers "off". Pinkie checks
+  // this before provider plugins and also for reasoning:true routes without a declaration; here it
+  // runs after the provider profile and only when reasoning is absent, so built-in providers
+  // (e.g. anthropic/claude-opus-4-6) and reasoning:true routes (e.g. openai/gpt-5.4) keep their levels.
+  if (context.reasoning === false || (context.reasoning == null && pinkieCatalogHasRoute)) {
     return buildOffOnlyThinkingProfile();
   }
 

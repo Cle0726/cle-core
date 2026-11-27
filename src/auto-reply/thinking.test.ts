@@ -27,6 +27,7 @@ const {
   resolveThinkingDefaultForModel,
   resolveMessagesResponseUsageDefault,
   resolveEffectiveResponseUsage,
+  resolveThinkingProfile,
 } = await import("./thinking.js");
 
 beforeEach(() => {
@@ -397,7 +398,9 @@ describe("listThinkingLevels", () => {
     ]);
   });
 
-  it("intentionally suppresses compat-driven xhigh for non-Claude anthropic-messages rows", () => {
+  it("C.le.: an explicit compat declaration wins over the non-Claude anthropic-messages suppression", () => {
+    // C.le. (apply-thinking-capabilities): upstream suppressed the declared xhigh here; the patch
+    // makes an explicit per-route declaration authoritative, so the route offers exactly xhigh.
     // Even when the catalog explicitly advertises xhigh via compat, a non-Claude
     // model on the anthropic-messages transport stays on the Claude base set.
     // The transport itself doesn't carry a generic xhigh contract — only Claude
@@ -412,9 +415,9 @@ describe("listThinkingLevels", () => {
       },
     ];
 
-    expect(listThinkingLevels("jdcloud-anthropic", "some-non-claude-model", catalog)).not.toContain(
+    expect(listThinkingLevels("jdcloud-anthropic", "some-non-claude-model", catalog)).toEqual([
       "xhigh",
-    );
+    ]);
   });
 
   it("does not infer the Claude profile without an anthropic-messages catalog row", () => {
@@ -583,9 +586,8 @@ describe("listThinkingLevels", () => {
     ];
 
     expect(listThinkingLevels("gmn", "gpt-5.4", catalog)).toContain("xhigh");
-    expect(formatThinkingLevels("gmn", "gpt-5.4", ", ", catalog)).toBe(
-      "off, minimal, low, medium, high, xhigh",
-    );
+    // C.le. (apply-thinking-capabilities): exactly the declared efforts, no invented off/minimal.
+    expect(formatThinkingLevels("gmn", "gpt-5.4", ", ", catalog)).toBe("low, medium, high, xhigh");
     expect(
       isThinkingLevelSupported({
         provider: "gmn",
@@ -596,7 +598,9 @@ describe("listThinkingLevels", () => {
     ).toBe(true);
   });
 
-  it("does not let catalog xhigh compat override binary thinking providers", () => {
+  it("C.le.: an explicit compat declaration also wins over binary thinking providers", () => {
+    // C.le. (apply-thinking-capabilities): upstream kept the binary off/on profile; the patch
+    // checks the explicit declaration before provider plugins, so the route offers exactly xhigh.
     providerRuntimeMocks.resolveProviderBinaryThinking.mockReturnValue(true);
     const catalog = [
       {
@@ -607,8 +611,7 @@ describe("listThinkingLevels", () => {
       },
     ];
 
-    expect(listThinkingLevels("zai", "glm-4.7", catalog)).toEqual(["off", "low"]);
-    expect(listThinkingLevelLabels("zai", "glm-4.7", catalog)).toEqual(["off", "on"]);
+    expect(listThinkingLevels("zai", "glm-4.7", catalog)).toEqual(["xhigh"]);
   });
 
   it("maps stale unsupported levels to the largest profile level", () => {
@@ -914,5 +917,47 @@ describe("resolveEffectiveResponseUsage", () => {
     const cfg = "tokens" as const;
     expect(resolveEffectiveResponseUsage(undefined, cfg)).toBe("tokens"); // inherits
     expect(resolveEffectiveResponseUsage("off", cfg)).toBe("off"); // explicit off persists
+  });
+});
+
+// Super Pinkie patch apply-thinking-capabilities (K3 #20).
+describe("C.le. explicit thinking capabilities (apply-thinking-capabilities)", () => {
+  const levelsOf = (entry: Record<string, unknown>) => {
+    const profile = resolveThinkingProfile({
+      provider: "custom-relay",
+      model: "gpt-6.1",
+      catalog: [{ provider: "custom-relay", id: "gpt-6.1", ...entry }] as never,
+    });
+    return { ids: profile.levels.map((level) => level.id), defaultLevel: profile.defaultLevel };
+  };
+
+  it("custom providers follow exact explicit capabilities, keeping native max", () => {
+    expect(
+      levelsOf({
+        reasoning: true,
+        compat: { supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
+      }),
+    ).toEqual({ ids: ["low", "medium", "high", "xhigh", "max"], defaultLevel: "medium" });
+    expect(levelsOf({ reasoning: true, compat: { supportedReasoningEfforts: ["high"] } })).toEqual({
+      ids: ["high"],
+      defaultLevel: "high",
+    });
+    expect(
+      levelsOf({ reasoning: true, compat: { supportedReasoningEfforts: ["none", "low"] } }).ids[0],
+    ).toBe("off");
+  });
+
+  it("a configured route without reasoning metadata only offers off", () => {
+    expect(levelsOf({}).ids).toEqual(["off"]);
+  });
+
+  it("reasoning false and invalid declarations cannot fabricate support (guard)", () => {
+    expect(
+      levelsOf({ reasoning: false, compat: { supportedReasoningEfforts: ["high"] } }).ids,
+    ).toEqual(["off"]);
+    // An unknown effort name makes the declaration invalid: no level list built from it.
+    expect(
+      levelsOf({ reasoning: true, compat: { supportedReasoningEfforts: ["turbo"] } }).ids,
+    ).not.toContain("turbo");
   });
 });

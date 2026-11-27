@@ -65,6 +65,15 @@ import { buildBaseOptions } from "./simple-options.js";
 import { describeToolResultMediaPlaceholder, extractToolResultText } from "./tool-result-text.js";
 import { transformMessages } from "./transform-messages.js";
 
+/** C.le. (apply-thinking-capabilities): reasoning efforts a route declares explicitly. */
+function pinkieDeclaredReasoningEfforts(compat: unknown): string[] | undefined {
+  const raw = (compat as { supportedReasoningEfforts?: unknown } | undefined)
+    ?.supportedReasoningEfforts;
+  return Array.isArray(raw)
+    ? raw.filter((value): value is string => typeof value === "string")
+    : undefined;
+}
+
 /**
  * Check if conversation messages contain tool calls or tool results.
  * This is needed because Anthropic (via proxy) requires the tools param
@@ -609,7 +618,8 @@ export const streamSimpleOpenAICompletions: StreamFunction<
   const reasoningEffort =
     clampedReasoning === "off"
       ? undefined
-      : clampedReasoning === "max"
+      : // C.le. (apply-thinking-capabilities): a declared native max is sent as max.
+        clampedReasoning === "max" && !pinkieDeclaredReasoningEfforts(model.compat)?.includes("max")
         ? "xhigh"
         : clampedReasoning;
   const toolChoice = (options as OpenAICompletionsOptions | undefined)?.toolChoice;
@@ -819,7 +829,14 @@ function buildParams(
     params.reasoning_effort =
       model.thinkingLevelMap?.[options.reasoningEffort] ?? options.reasoningEffort;
   } else if (!options?.reasoningEffort && model.reasoning && compat.supportsReasoningEffort) {
-    const offValue = model.thinkingLevelMap?.off;
+    const pinkieDeclared = pinkieDeclaredReasoningEfforts(model.compat);
+    const offValue =
+      model.thinkingLevelMap?.off ??
+      (pinkieDeclared?.includes("none")
+        ? "none"
+        : pinkieDeclared?.includes("off")
+          ? "off"
+          : undefined);
     if (typeof offValue === "string") {
       params.reasoning_effort = offValue;
     }
