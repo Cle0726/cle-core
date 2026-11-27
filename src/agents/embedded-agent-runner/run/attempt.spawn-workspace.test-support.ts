@@ -100,6 +100,7 @@ type AttemptSpawnWorkspaceHoisted = {
   compactionReserveTokens: number;
   systemPromptTexts: string[];
   embeddedSystemPromptInputs: unknown[];
+  prepareSessionManagerForRunCalls: unknown[];
   sessionManager: SessionManagerMocks;
 };
 
@@ -207,6 +208,7 @@ const hoisted = vi.hoisted((): AttemptSpawnWorkspaceHoisted => {
   const compactionReserveTokens = 0;
   const systemPromptTexts: string[] = [];
   const embeddedSystemPromptInputs: unknown[] = [];
+  const prepareSessionManagerForRunCalls: unknown[] = [];
   const sessionManager = {
     getLeafEntry: vi.fn(() => null),
     branch: vi.fn(),
@@ -253,6 +255,7 @@ const hoisted = vi.hoisted((): AttemptSpawnWorkspaceHoisted => {
     compactionReserveTokens,
     systemPromptTexts,
     embeddedSystemPromptInputs,
+    prepareSessionManagerForRunCalls,
     sessionManager,
   };
 });
@@ -502,7 +505,9 @@ vi.mock("../session-manager-cache.js", () => ({
 }));
 
 vi.mock("../session-manager-init.js", () => ({
-  prepareSessionManagerForRun: async () => {},
+  prepareSessionManagerForRun: async (params: unknown) => {
+    hoisted.prepareSessionManagerForRunCalls.push(params);
+  },
 }));
 
 vi.mock("../../session-write-lock.js", () => ({
@@ -1049,6 +1054,7 @@ export function resetEmbeddedAttemptHarness(
   hoisted.compactionReserveTokens = 0;
   hoisted.systemPromptTexts.length = 0;
   hoisted.embeddedSystemPromptInputs.length = 0;
+  hoisted.prepareSessionManagerForRunCalls.length = 0;
   hoisted.sessionManager.getLeafEntry.mockReset().mockReturnValue(null);
   hoisted.sessionManager.branch.mockReset();
   hoisted.sessionManager.resetLeaf.mockReset();

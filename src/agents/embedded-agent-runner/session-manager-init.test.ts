@@ -522,4 +522,77 @@ describe("prepareSessionManagerForRun", () => {
     expect(entries[1]).toEqual(userEntry);
     expect(entries[2]?.message?.role).toBe("assistant");
   });
+
+  // Super Pinkie patch apply-retry-user-preservation.
+  it("C.le. keeps the pending real user entry when a retry asks to preserve it", async () => {
+    const sessionFile = await makeTempFile();
+    const userEntry = {
+      type: "message",
+      id: "first-user",
+      parentId: null,
+      timestamp: "2026-05-27T00:00:01.000Z",
+      message: { role: "user", content: "first real question" },
+    };
+    await fs.writeFile(
+      sessionFile,
+      [
+        JSON.stringify({
+          type: "session",
+          version: 3,
+          id: "old-session",
+          timestamp: "2026-05-27T00:00:00.000Z",
+          cwd: "/old/cwd",
+        }),
+        JSON.stringify(userEntry),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const sessionManager = SessionManager.open(sessionFile, path.dirname(sessionFile), "/old/cwd");
+
+    await prepareSessionManagerForRun({
+      sessionManager,
+      sessionFile,
+      hadSessionFile: true,
+      sessionId: "new-session",
+      cwd: "/tmp/task-repo",
+      preservePendingUser: true,
+    });
+
+    const readEntries = async () =>
+      (await fs.readFile(sessionFile, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { type: string; message?: { role?: string } });
+    const afterPrepare = await readEntries();
+    expect(afterPrepare).toHaveLength(2);
+    expect(afterPrepare[0]).toEqual(
+      expect.objectContaining({ type: "session", id: "new-session", cwd: "/tmp/task-repo" }),
+    );
+    expect(afterPrepare[1]).toEqual(userEntry);
+
+    sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "revised answer" }],
+      api: "messages",
+      provider: "anthropic",
+      model: "sonnet-4.6",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    });
+    const afterAnswer = await readEntries();
+    expect(afterAnswer.map((entry) => entry.message?.role ?? entry.type)).toEqual([
+      "session",
+      "user",
+      "assistant",
+    ]);
+    expect(afterAnswer[1]).toEqual(userEntry);
+  });
 });

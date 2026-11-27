@@ -73,6 +73,14 @@
       "pinkieCommit": "95f87e34",
       "source": "ui/src/components/markdown.ts (pk_cjk_strong inline rule, html_inline isStandaloneLineBreak, toSanitizedMarkdownHtml render-failure fallback)",
       "test": "ui/src/components/markdown.test.ts > C.le. chat line breaks and Chinese strong text"
+    },
+    {
+      "name": "apply-retry-user-preservation",
+      "file": "patch/apply-retry-user-preservation.mjs",
+      "sha256": "0595bb34973ca9ba327132defec926ad2836f0b318ca3528ec701693b5a0aa9f",
+      "pinkieCommit": "71806012",
+      "source": "src/agents/embedded-agent-runner/run/attempt.ts (isPinkieConversationSessionKey, prepareSessionManagerForRun preservePendingUser, orphan user leaf merge, finalize-revision flush); src/agents/embedded-agent-runner/session-manager-init.ts (prepareSessionManagerForRun preservePendingUser)",
+      "test": "src/agents/embedded-agent-runner/run/attempt.spawn-workspace.retry-user-preservation.test.ts > C.le. retry user preservation; src/agents/embedded-agent-runner/session-manager-init.test.ts > C.le. keeps the pending real user entry"
     }
   ]
 }
