@@ -7,6 +7,8 @@ import { normalizeMessage } from "../../../lib/chat/message-normalizer.ts";
 import { setUiTimeFormatPreference } from "../../../lib/format.ts";
 import {
   formatChatTimestampForDisplay,
+  laolaoDeliveryAttachments,
+  laolaoDeliveryPath,
   renderMessageGroup,
   renderStreamGroup,
   resetAssistantAttachmentAvailabilityCacheForTest,
@@ -2049,8 +2051,12 @@ describe("grouped chat rendering", () => {
       MediaType: "image/png",
       timestamp: Date.now(),
     });
+    // C.le. (Super Pinkie patch apply-control-ui-file-delivery): a user-home file is never loaded
+    // as an image here; it is handed to Pinkie's native delivery card, which verifies it.
     expect(container.querySelector(".chat-message-image")).toBeNull();
-    expect(container.querySelector(".chat-bubble")).toBeNull();
+    expect(
+      container.querySelector<HTMLElement>(".laolao-delivery-card")?.dataset.laolaoMaterialPath,
+    ).toBe("/Users/test/Documents/private.png");
 
     container = renderUserMedia({
       id: "user-history-document",
@@ -2622,7 +2628,13 @@ describe("grouped chat rendering", () => {
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
     const container = document.createElement("div");
 
-    const renderCase = (params: { expectedUrl: string; message: unknown; roots: string[] }) => {
+    // C.le. (Super Pinkie patch apply-control-ui-file-delivery): user-home paths are deliverables
+    // handed to Pinkie's native card, so they fetch no media ticket (expectedUrl null).
+    const renderCase = (params: {
+      expectedUrl: string | null;
+      message: unknown;
+      roots: string[];
+    }) => {
       renderAssistantMessage(container, params.message, {
         showToolCalls: false,
         basePath: "/openclaw",
@@ -2652,8 +2664,7 @@ describe("grouped chat rendering", () => {
           content: "Windows image\nMEDIA:C:\\Users\\Test\\Pictures\\test image.png",
           timestamp: Date.now(),
         },
-        expectedUrl:
-          "/openclaw/__openclaw__/assistant-media?source=C%3A%5CUsers%5CTest%5CPictures%5Ctest+image.png&meta=1",
+        expectedUrl: null,
       }),
       renderCase({
         roots: ["/Users/test/Pictures"],
@@ -2674,25 +2685,25 @@ describe("grouped chat rendering", () => {
           ],
           timestamp: Date.now(),
         }),
-        expectedUrl:
-          "/openclaw/__openclaw__/assistant-media?source=%7E%2FPictures%2Ftest+image.png&meta=1",
+        expectedUrl: null,
       }),
     ];
 
     await flushAssistantAttachmentAvailabilityChecks();
 
-    expect(fetchMock).toHaveBeenCalledTimes(cases.length);
-    for (const [index, expectedUrl] of cases.entries()) {
+    const ticketed = cases.filter((url): url is string => url !== null);
+    expect(fetchMock).toHaveBeenCalledTimes(ticketed.length);
+    for (const [index, expectedUrl] of ticketed.entries()) {
       const [fetchUrl, fetchInit] = requireFetchCall(fetchMock, index);
       expect(fetchUrl).toBe(expectedUrl);
       expectSameOriginGet(fetchInit);
     }
-    expect(
-      Array.from(container.querySelectorAll(".chat-assistant-attachment-badge")).map((badge) =>
-        badge.textContent?.trim(),
-      ),
-    ).toEqual(["Checking..."]);
+    // The last render (a ~/ home image) is a native delivery card, not a checking badge.
+    expect(container.querySelector(".chat-assistant-attachment-badge")).toBeNull();
     expect(container.querySelector(".chat-assistant-attachment-card__reason")).toBeNull();
+    const card = container.querySelector<HTMLElement>(".laolao-delivery-card");
+    expect(card?.dataset.laolaoMaterialPath).toBe("~/Pictures/test image.png");
+    expect(card?.dataset.laolaoMaterialKind).toBe("image");
     vi.unstubAllGlobals();
   });
 
@@ -3205,6 +3216,9 @@ describe("C.le. control ui workspace media", () => {
     vi.unstubAllGlobals();
   });
 
+  // Since apply-control-ui-file-delivery (#12) a user-home MEDIA attachment is handed to Pinkie's
+  // native delivery card before any preview check (as in Pinkie's ui/runtime). The home-path
+  // preview check below still guards inline image blocks, so it is exercised through one.
   function renderLocalFile(source: string) {
     const container = document.createElement("div");
     renderAssistantMessage(
@@ -3212,7 +3226,10 @@ describe("C.le. control ui workspace media", () => {
       {
         id: `assistant-home-media-${source}`,
         role: "assistant",
-        content: `File\nMEDIA:${source}\nDone`,
+        content: [
+          { type: "text", text: "File" },
+          { type: "image", url: source },
+        ],
         timestamp: Date.now(),
       },
       {
@@ -3223,10 +3240,8 @@ describe("C.le. control ui workspace media", () => {
       },
     );
     return {
-      badge: container.querySelector(".chat-assistant-attachment-badge")?.textContent?.trim(),
-      reason: container
-        .querySelector(".chat-assistant-attachment-card__reason")
-        ?.textContent?.trim(),
+      image: container.querySelector(".chat-message-image"),
+      card: container.querySelector(".laolao-delivery-card"),
     };
   }
 
@@ -3253,8 +3268,7 @@ describe("C.le. control ui workspace media", () => {
     const result = renderLocalFile(source);
     await flushAssistantAttachmentAvailabilityChecks();
 
-    expect(result.reason).toBeUndefined();
-    expect(result.badge).toBe("Checking...");
+    expect(result.card).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [fetchUrl, fetchInit] = requireFetchCall(fetchMock);
     expect(fetchUrl).toContain("/openclaw/__openclaw__/assistant-media?source=");
@@ -3281,8 +3295,154 @@ describe("C.le. control ui workspace media", () => {
     const result = renderLocalFile(source);
     await flushAssistantAttachmentAvailabilityChecks();
 
-    expect(result.reason).toBe("Outside allowed folders");
-    expect(result.badge).toBe("Unavailable");
+    expect(result.image).toBeNull();
+    expect(result.card).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("C.le. control ui file delivery (Super Pinkie patch apply-control-ui-file-delivery)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch() {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => mediaTicketPayload("ticket-delivery"),
+    }));
+    vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
+    return fetchMock;
+  }
+
+  it("recognises only user-home files as deliverables", () => {
+    expect(laolaoDeliveryPath("/Users/ada/Desktop/report.pdf")).toBe(
+      "/Users/ada/Desktop/report.pdf",
+    );
+    expect(laolaoDeliveryPath("  /home/ada/out.zip ")).toBe("/home/ada/out.zip");
+    expect(laolaoDeliveryPath("C:\\Users\\Ada\\Desktop\\a.docx")).toBe(
+      "C:\\Users\\Ada\\Desktop\\a.docx",
+    );
+    expect(laolaoDeliveryPath("~/Downloads/x.zip")).toBe("~/Downloads/x.zip");
+    expect(laolaoDeliveryPath("file:///Users/ada/Documents/a%20b.docx")).toBe(
+      "/Users/ada/Documents/a b.docx",
+    );
+    expect(laolaoDeliveryPath("file:///C:/Users/ada/a.pdf")).toBe("C:/Users/ada/a.pdf");
+    for (const value of [
+      "/Users/ada/.openclaw/media/inbound/x.png",
+      "C:\\Users\\ada\\.openclaw\\media\\inbound\\x.png",
+      "https://example.com/a.pdf",
+      "file://server/Users/ada/a.pdf",
+      "/tmp/openclaw/a.pdf",
+      "/Users/ada",
+      "/__openclaw__/media/user-upload.pdf",
+      "/Users/ada/a\u0000.pdf",
+      42,
+      null,
+    ]) {
+      expect(laolaoDeliveryPath(value), String(value)).toBeNull();
+    }
+  });
+
+  it("de-duplicates deliverables (case-insensitive on Windows), caps them at 6 and keeps the rest", () => {
+    const item = (url: string) => ({
+      type: "attachment" as const,
+      attachment: { url, kind: "document" as const, label: url },
+    });
+    const kept = laolaoDeliveryAttachments([
+      item("C:\\Users\\Ada\\a.pdf"),
+      item("c:/users/ada/A.PDF"),
+      item("https://example.com/remote.pdf"),
+      ...[1, 2, 3, 4, 5, 6, 7].map((n) => item(`/Users/ada/${n}.pdf`)),
+      item("/tmp/openclaw/native.pdf"),
+    ]).map((entry) => entry.attachment.url);
+    expect(kept).toEqual([
+      "C:\\Users\\Ada\\a.pdf",
+      "https://example.com/remote.pdf",
+      "/Users/ada/1.pdf",
+      "/Users/ada/2.pdf",
+      "/Users/ada/3.pdf",
+      "/Users/ada/4.pdf",
+      "/Users/ada/5.pdf",
+      "/tmp/openclaw/native.pdf",
+    ]);
+  });
+
+  it("renders a local deliverable as an empty native card after the reply text, without a media ticket", async () => {
+    resetAssistantAttachmentAvailabilityCacheForTest();
+    const fetchMock = stubFetch();
+    const loaded = vi.fn();
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        id: "assistant-delivery",
+        role: "assistant",
+        content:
+          "报告做好了\nMEDIA:/Users/ada/Desktop/report.pdf\nMEDIA:/Users/ada/Desktop/report.pdf",
+        timestamp: Date.now(),
+      },
+      {
+        showToolCalls: false,
+        basePath: "/openclaw",
+        localMediaPreviewRoots: ["/tmp/openclaw"],
+        onRequestUpdate: () => undefined,
+        onAssistantAttachmentLoaded: loaded,
+      },
+    );
+    await flushAssistantAttachmentAvailabilityChecks();
+
+    const cards = container.querySelectorAll<HTMLElement>(".laolao-delivery-card");
+    expect(cards).toHaveLength(1);
+    const card = cards[0];
+    expect(card.classList.contains("chat-assistant-attachment-card")).toBe(true);
+    expect(card.dataset.laolaoMaterialPath).toBe("/Users/ada/Desktop/report.pdf");
+    expect(card.dataset.laolaoMaterialKind).toBe("document");
+    expect(card.dataset.laolaoMaterialName).toBe("report.pdf");
+    expect(card.childElementCount).toBe(0);
+    expect(container.querySelector(".chat-assistant-attachment-badge")).toBeNull();
+    expect(container.querySelector(".chat-assistant-attachment-card__link")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const text = container.querySelector(".chat-text");
+    expect(text).not.toBeNull();
+    expect(
+      text!.compareDocumentPosition(container.querySelector(".chat-assistant-attachments")!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    card.dispatchEvent(new CustomEvent("laolao-delivery-ready"));
+    expect(loaded).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps native rendering for remote media and preview-root files", async () => {
+    resetAssistantAttachmentAvailabilityCacheForTest();
+    const fetchMock = stubFetch();
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        id: "assistant-native-media",
+        role: "assistant",
+        content: "Files\nMEDIA:/tmp/openclaw/native.pdf\nMEDIA:https://example.com/remote.pdf",
+        timestamp: Date.now(),
+      },
+      {
+        showToolCalls: false,
+        basePath: "/openclaw",
+        localMediaPreviewRoots: ["/tmp/openclaw"],
+        onRequestUpdate: () => undefined,
+      },
+    );
+    await flushAssistantAttachmentAvailabilityChecks();
+
+    expect(container.querySelector(".laolao-delivery-card")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(requireFetchCall(fetchMock)[0])).toContain("meta=1");
+    expect(
+      Array.from(container.querySelectorAll(".chat-assistant-attachment-card__link")).map((link) =>
+        link.textContent?.trim(),
+      ),
+    ).toContain("remote.pdf");
   });
 });
