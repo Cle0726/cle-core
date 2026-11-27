@@ -228,6 +228,7 @@ import {
   startOptionalServerMethodModelCatalogLoad,
 } from "./optional-model-catalog.js";
 import { pinkieThumbnailOversizedImages } from "./pinkie-history-image-thumbnails.js";
+import { pinkieWorkFirstMediaPayload } from "./pinkie-work-first-media-gate.js";
 import {
   hasTrackedActiveSessionRun,
   resolveVisibleActiveSessionRunState,
@@ -4732,6 +4733,19 @@ export const chatHandlers: GatewayRequestHandlers = {
           if (getReplyPayloadMetadata(payload)?.beforeAgentRunBlocked === true) {
             userTurnRecorder.markBlocked();
           }
+          // C.le. (apply-work-first-media-gate): recheck the delivery decision before a media
+          // mirror can expose a draft the before_message_write hook rejected.
+          const pinkieGatedPayload = pinkieWorkFirstMediaPayload(
+            payload,
+            info,
+            sessionKey,
+            agentId,
+            runAgentHarnessBeforeMessageWriteHook,
+          );
+          if (!pinkieGatedPayload) {
+            return;
+          }
+          payload = pinkieGatedPayload;
           switch (info.kind) {
             case "block":
             case "final":
