@@ -966,3 +966,133 @@ describe("C.le. overflow compaction events (Super Pinkie patch apply-overflow-co
     ]);
   });
 });
+
+describe("C.le. overflow compaction frame limit (Super Pinkie patch apply-overflow-compaction-events v2)", () => {
+  const FRAME_LIMIT_TEXT =
+    "这条对话一帧装不下（模型服务单条消息上限约 63KB），已停下，请开新对话或分段发送。";
+  const NATIVE_RECOVERY_TEXT =
+    "Context overflow: prompt too large for the model. " +
+    "Try /reset (or /new) to start a fresh session, or use a larger-context model.";
+  // Same wording the aws-quick gateway sends (super-pinkie tests/frame-limit-overflow.test.mjs).
+  const frameError =
+    "Error: 400 context_length_exceeded: the request does not fit Amazon Quick's 64 KB message limit (63763 bytes after shortening, over 63000)";
+  const openaiOverflow =
+    "Error: 400 This model's maximum context length is 128000 tokens. However, your messages resulted in 131072 tokens. Please reduce the length of the messages. (code: context_length_exceeded)";
+  let onAgentEvent: typeof import("../../infra/agent-events.js").onAgentEvent;
+
+  beforeAll(async () => {
+    ({ runEmbeddedAgent } = await loadRunOverflowCompactionHarness());
+    await warmRunOverflowCompactionHarness(runEmbeddedAgent);
+    ({ onAgentEvent } = await import("../../infra/agent-events.js"));
+  });
+
+  beforeEach(() => {
+    resetRunOverflowCompactionHarnessMocks();
+    mockedIsCompactionFailureError.mockReturnValue(false);
+    // Like the real classifier, a bare context_length_exceeded counts as a window overflow.
+    mockedIsLikelyContextOverflowError.mockImplementation((msg?: string) => {
+      const lower = msg?.toLowerCase() ?? "";
+      return lower.includes("request_too_large") || lower.includes("context_length_exceeded");
+    });
+    mockedCompactDirect.mockResolvedValue(
+      makeCompactionSuccess({ summary: "Compacted", firstKeptEntryId: "entry-1", tokensBefore: 1 }),
+    );
+    // Oversized tool output is present, so a native loop would also try truncation.
+    mockedSessionLikelyHasOversizedToolResults.mockReturnValue(true);
+    mockedTruncateOversizedToolResultsInSession.mockResolvedValue({
+      truncated: false,
+      truncatedCount: 0,
+      reason: "nothing to truncate",
+    });
+  });
+
+  function compactionBudgets() {
+    return mockedCompactDirect.mock.calls.map((call) => {
+      const arg = requireRecord(call[0], "compact arg");
+      const settings = requireRecord(arg.runtimeSettings, "runtime settings");
+      const limits = requireRecord(settings.limits, "runtime settings limits");
+      return [arg.tokenBudget, limits.promptTokenBudget];
+    });
+  }
+
+  it("compacts a gateway frame-limit error once, to the frame budget, then stops plainly", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValue(
+      makeAttemptResult({ promptError: makeOverflowError(frameError) }),
+    );
+    const events: unknown[] = [];
+    const stop = onAgentEvent((evt) => {
+      if (evt.stream === "compaction" && evt.runId === "run-cle-frame-stop") {
+        events.push(evt.data);
+      }
+    });
+    let result: Awaited<ReturnType<typeof runEmbeddedAgent>>;
+    try {
+      result = await runEmbeddedAgent({ ...baseParams, runId: "run-cle-frame-stop" });
+    } finally {
+      stop();
+    }
+
+    expect(compactionBudgets()).toEqual([[12000, 12000]]);
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    expect(mockedTruncateOversizedToolResultsInSession).not.toHaveBeenCalled();
+    expect(result.payloads?.[0]?.text).toBe(FRAME_LIMIT_TEXT);
+    expect(result.meta.error?.kind).toBe("context_overflow");
+    expectLogIncludes(mockedLog.warn, "[pinkie-frame-limit] request still over the gateway frame");
+    // v1 events stay as they were: one start, one retrying end.
+    expect(events).toEqual([
+      { phase: "start", reason: "overflow" },
+      { phase: "end", completed: true, willRetry: true, reason: "overflow" },
+    ]);
+  });
+
+  it("lets the run go on when the one frame-budget compaction fits", async () => {
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: makeOverflowError(frameError) }))
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+
+    const result = await runEmbeddedAgent(baseParams);
+
+    expect(compactionBudgets()).toEqual([[12000, 12000]]);
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    expect(result.meta.error).toBeUndefined();
+  });
+
+  it("catches the frame limit from the assistant error and after in-attempt compaction", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValue(
+      makeAttemptResult({
+        promptError: null,
+        compactionCount: 1,
+        lastAssistant: {
+          stopReason: "error",
+          // Gateway wording alone, without a token the generic classifier knows.
+          errorMessage: "the request does not fit Amazon Quick's 64 KB message limit",
+        } as EmbeddedRunAttemptResult["lastAssistant"],
+      }),
+    );
+
+    const result = await runEmbeddedAgent(baseParams);
+
+    expect(compactionBudgets()).toEqual([[12000, 12000]]);
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    expectLogExcludes(mockedLog.warn, "retrying prompt without additional compaction");
+    expect(result.payloads?.[0]?.text).toBe(FRAME_LIMIT_TEXT);
+  });
+
+  it("counter-example: an OpenAI-style window overflow keeps the native loop and budget", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValue(
+      makeAttemptResult({ promptError: makeOverflowError(openaiOverflow) }),
+    );
+
+    const result = await runEmbeddedAgent(baseParams);
+
+    expect(compactionBudgets()).toEqual([
+      [200000, 200000],
+      [200000, 200000],
+      [200000, 200000],
+    ]);
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(4);
+    expect(mockedTruncateOversizedToolResultsInSession).toHaveBeenCalledTimes(1);
+    expect(result.payloads?.[0]?.text).toBe(NATIVE_RECOVERY_TEXT);
+    expectLogExcludes(mockedLog.warn, "[pinkie-frame-limit]");
+  });
+});
