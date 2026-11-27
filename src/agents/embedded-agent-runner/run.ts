@@ -27,6 +27,7 @@ import {
   assertAgentRunLifecycleGenerationCurrent,
   captureAgentRunLifecycleGeneration,
   claimAgentRunContext,
+  emitAgentEvent,
   emitAgentItemEvent,
   getAgentEventLifecycleGeneration,
   getAgentRunContext,
@@ -639,6 +640,27 @@ export function runEmbeddedAgent(
       lifecycleGeneration,
     }),
   );
+}
+
+/**
+ * Super Pinkie patch apply-overflow-compaction-events: with compaction.mode "safeguard" the
+ * mid-turn precheck compacts through the context engine and only logs it, so the Control UI
+ * never heard a start or an end and the run looked like it suddenly stopped. Emit
+ * session-scoped compaction events at the three log lines of that path (start, success with
+ * willRetry, failure). Best effort: never throws into the run loop.
+ */
+function emitOverflowCompactionEvent(
+  runId: string,
+  sessionKey: string | undefined,
+  data: Record<string, unknown>,
+): void {
+  try {
+    if (sessionKey) {
+      emitAgentEvent({ runId, sessionKey, stream: "compaction", data });
+    }
+  } catch {
+    // Compaction must not depend on UI notifications.
+  }
 }
 
 async function runEmbeddedAgentInternal(
@@ -2786,6 +2808,10 @@ async function runEmbeddedAgentInternal(
               log.warn(
                 `context overflow detected (attempt ${overflowCompactionAttempts}/${MAX_OVERFLOW_COMPACTION_ATTEMPTS}); attempting auto-compaction for ${provider}/${modelId}`,
               );
+              emitOverflowCompactionEvent(params.runId, params.sessionKey, {
+                phase: "start",
+                reason: "overflow",
+              });
               let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
               let previousSessionId: string | undefined;
               await runOwnsCompactionBeforeHook("overflow recovery");
@@ -2954,6 +2980,12 @@ async function runEmbeddedAgentInternal(
                 }
                 autoCompactionCount += 1;
                 log.info(`auto-compaction succeeded for ${provider}/${modelId}; retrying prompt`);
+                emitOverflowCompactionEvent(params.runId, params.sessionKey, {
+                  phase: "end",
+                  completed: true,
+                  willRetry: true,
+                  reason: "overflow",
+                });
                 postCompactionGuard.armPostCompaction();
                 if (preflightRecovery?.source === "mid-turn") {
                   continueFromCurrentTranscript();
@@ -2972,6 +3004,12 @@ async function runEmbeddedAgentInternal(
               log.warn(
                 `auto-compaction failed for ${provider}/${modelId}: ${compactResult.reason ?? "nothing to compact"}`,
               );
+              emitOverflowCompactionEvent(params.runId, params.sessionKey, {
+                phase: "end",
+                completed: false,
+                willRetry: false,
+                reason: "overflow",
+              });
             }
             if (!toolResultTruncationAttempted) {
               const contextWindowTokens = ctxInfo.tokens;

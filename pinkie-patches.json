@@ -57,6 +57,14 @@
       "pinkieCommit": "71806012",
       "source": "src/auto-reply/reply/agent-runner-memory.ts (runPreflightCompactionIfNeeded notifyCompaction)",
       "test": "src/auto-reply/reply/agent-runner-memory.test.ts > C.le. preflight compaction events"
+    },
+    {
+      "name": "apply-overflow-compaction-events",
+      "file": "patch/apply-overflow-compaction-events.mjs",
+      "sha256": "f0ac45c85b363ea0f5b1c1077d3959c851d6d14239d7c9bf27f7505ddd2c1b17",
+      "pinkieCommit": "71806012",
+      "source": "src/agents/embedded-agent-runner/run.ts (emitOverflowCompactionEvent, runEmbeddedAgentInternal overflow retry branch)",
+      "test": "src/agents/embedded-agent-runner/run.overflow-compaction.loop.test.ts > C.le. overflow compaction events"
     }
   ]
 }
