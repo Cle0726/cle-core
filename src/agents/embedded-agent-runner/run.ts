@@ -663,6 +663,25 @@ function emitOverflowCompactionEvent(
   }
 }
 
+/**
+ * Super Pinkie patch apply-overflow-compaction-events v2 (frame limit): the aws-quick gateway
+ * takes at most ~63000 bytes per request and otherwise answers "64 KB message limit ... bytes
+ * after shortening, over N". That is a frame limit, not the model window, so compacting to the
+ * model window (or retrying without compacting) cannot fit it and the native loop compacted up
+ * to three times. Only that gateway wording counts: a bare `context_length_exceeded` is also
+ * what OpenAI-compatible providers send for a real window overflow, which keeps the native
+ * loop. A frame-limit error compacts once, straight to CLE_FRAME_TOKEN_BUDGET; if the next
+ * request is still over the limit the run stops with a plain message instead of looping.
+ */
+const CLE_FRAME_LIMIT_PATTERN = /64 ?KB message limit|bytes after shortening, over \d+/i;
+const CLE_FRAME_TOKEN_BUDGET = 12000;
+const CLE_FRAME_LIMIT_TEXT =
+  "这条对话一帧装不下（模型服务单条消息上限约 63KB），已停下，请开新对话或分段发送。";
+
+function isGatewayFrameLimitError(text: string): boolean {
+  return CLE_FRAME_LIMIT_PATTERN.test(text);
+}
+
 async function runEmbeddedAgentInternal(
   paramsInput: RunEmbeddedAgentParams,
 ): Promise<EmbeddedAgentRunResult> {
@@ -2726,14 +2745,21 @@ async function runEmbeddedAgentInternal(
             ? (() => {
                 if (promptError) {
                   const errorText = formatErrorMessage(promptError);
-                  if (isLikelyContextOverflowError(errorText)) {
+                  if (
+                    isLikelyContextOverflowError(errorText) ||
+                    isGatewayFrameLimitError(errorText)
+                  ) {
                     return { text: errorText, source: "promptError" as const };
                   }
                   // Prompt submission failed with a non-overflow error. Do not
                   // inspect prior assistant errors from history for this attempt.
                   return null;
                 }
-                if (assistantErrorText && isLikelyContextOverflowError(assistantErrorText)) {
+                if (
+                  assistantErrorText &&
+                  (isLikelyContextOverflowError(assistantErrorText) ||
+                    isGatewayFrameLimitError(assistantErrorText))
+                ) {
                   return {
                     text: assistantErrorText,
                     source: "assistantError" as const,
@@ -2746,6 +2772,7 @@ async function runEmbeddedAgentInternal(
           if (contextOverflowError) {
             const overflowDiagId = createCompactionDiagId();
             const errorText = contextOverflowError.text;
+            const cleFrameLimit = isGatewayFrameLimitError(errorText);
             const msgCount = attempt.messagesSnapshot?.length ?? 0;
             const observedOverflowTokens = extractObservedOverflowTokenCount(errorText);
             const preflightEstimatedPromptTokens =
@@ -2774,9 +2801,18 @@ async function runEmbeddedAgentInternal(
             );
             const isCompactionFailure = isCompactionFailureError(errorText);
             const hadAttemptLevelCompaction = attemptCompactionCount > 0;
+            // C.le. (apply-overflow-compaction-events v2): a gateway frame-limit error gets one
+            // compaction to the frame budget; still over the frame after it means stop.
+            const cleFrameStop = cleFrameLimit && overflowCompactionAttempts >= 1;
+            if (cleFrameStop) {
+              log.warn(
+                `[pinkie-frame-limit] request still over the gateway frame limit after ${overflowCompactionAttempts} compaction(s) for ${provider}/${modelId}; stopping`,
+              );
+            }
             // If this attempt already compacted (SDK auto-compaction), avoid immediately
             // running another explicit compaction for the same overflow trigger.
             if (
+              !cleFrameLimit &&
               !isCompactionFailure &&
               hadAttemptLevelCompaction &&
               overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
@@ -2793,8 +2829,9 @@ async function runEmbeddedAgentInternal(
             // Attempt explicit overflow compaction only when this attempt did not
             // already auto-compact.
             if (
+              !cleFrameStop &&
               !isCompactionFailure &&
-              !hadAttemptLevelCompaction &&
+              (!hadAttemptLevelCompaction || cleFrameLimit) &&
               overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
             ) {
               if (log.isEnabled("debug")) {
@@ -2812,6 +2849,9 @@ async function runEmbeddedAgentInternal(
                 phase: "start",
                 reason: "overflow",
               });
+              const overflowCompactionTokenBudget = cleFrameLimit
+                ? Math.min(ctxInfo.tokens, CLE_FRAME_TOKEN_BUDGET)
+                : ctxInfo.tokens;
               let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
               let previousSessionId: string | undefined;
               await runOwnsCompactionBeforeHook("overflow recovery");
@@ -2874,7 +2914,7 @@ async function runEmbeddedAgentInternal(
                 // surfaces as a thrown error handled by the catch below.
                 const overflowCompactionRuntimeSettings = buildEmbeddedContextEngineRuntimeSettings(
                   {
-                    tokenBudget: ctxInfo.tokens,
+                    tokenBudget: overflowCompactionTokenBudget,
                     degradedReason: "context_overflow",
                   },
                 );
@@ -2884,7 +2924,7 @@ async function runEmbeddedAgentInternal(
                     sessionId: activeSessionId,
                     sessionKey: params.sessionKey,
                     sessionFile: activeSessionFile,
-                    tokenBudget: ctxInfo.tokens,
+                    tokenBudget: overflowCompactionTokenBudget,
                     ...(overflowTokenCountForCompaction !== undefined
                       ? { currentTokenCount: overflowTokenCountForCompaction }
                       : {}),
@@ -3011,7 +3051,7 @@ async function runEmbeddedAgentInternal(
                 reason: "overflow",
               });
             }
-            if (!toolResultTruncationAttempted) {
+            if (!cleFrameStop && !toolResultTruncationAttempted) {
               const contextWindowTokens = ctxInfo.tokens;
               const toolResultMaxChars = resolveLiveToolResultMaxChars({
                 contextWindowTokens,
@@ -3068,9 +3108,10 @@ async function runEmbeddedAgentInternal(
               );
             }
             const kind = isCompactionFailure ? "compaction_failure" : "context_overflow";
-            const overflowRecoveryText =
-              "Context overflow: prompt too large for the model. " +
-              "Try /reset (or /new) to start a fresh session, or use a larger-context model.";
+            const overflowRecoveryText = cleFrameLimit
+              ? CLE_FRAME_LIMIT_TEXT
+              : "Context overflow: prompt too large for the model. " +
+                "Try /reset (or /new) to start a fresh session, or use a larger-context model.";
             log.warn(
               `[context-overflow-recovery] exhausted provider overflow recovery for ${provider}/${modelId}; ` +
                 `livenessState=blocked suggestedAction=reset_or_new kind=${kind}`,

@@ -61,10 +61,10 @@
     {
       "name": "apply-overflow-compaction-events",
       "file": "patch/apply-overflow-compaction-events.mjs",
-      "sha256": "f0ac45c85b363ea0f5b1c1077d3959c851d6d14239d7c9bf27f7505ddd2c1b17",
-      "pinkieCommit": "71806012",
-      "source": "src/agents/embedded-agent-runner/run.ts (emitOverflowCompactionEvent, runEmbeddedAgentInternal overflow retry branch)",
-      "test": "src/agents/embedded-agent-runner/run.overflow-compaction.loop.test.ts > C.le. overflow compaction events"
+      "sha256": "5396ebb540c5bebcb47404fa8904b1720714899a1baf71d4165486218759d5dc",
+      "pinkieCommit": "df00e8e2",
+      "source": "src/agents/embedded-agent-runner/run.ts (emitOverflowCompactionEvent, isGatewayFrameLimitError, runEmbeddedAgentInternal overflow retry branch)",
+      "test": "src/agents/embedded-agent-runner/run.overflow-compaction.loop.test.ts > C.le. overflow compaction events; C.le. overflow compaction frame limit"
     },
     {
       "name": "apply-chat-linebreaks",
