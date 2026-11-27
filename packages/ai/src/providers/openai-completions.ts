@@ -138,6 +138,9 @@ type ChatCompletionToolWithCacheControl = OpenAI.Chat.Completions.ChatCompletion
   cache_control?: OpenAICompatCacheControl;
 };
 
+/** 127.x.x.x, localhost or [::1] over http(s): a local model relay (Super Pinkie). */
+const LOOPBACK_BASE_URL = /^https?:\/\/(?:127(?:\.\d{1,3}){3}|localhost|\[::1\])(?::|\/|$)/i;
+
 export const streamOpenAICompletions: StreamFunction<
   "openai-completions",
   OpenAICompletionsOptions
@@ -179,7 +182,14 @@ export const streamOpenAICompletions: StreamFunction<
       const requestOptions = {
         signal: firstEventAbort.signal,
         ...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
-        ...(options?.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
+        // Super Pinkie patch apply-loopback-model-reliability: local relays own their
+        // retry/fallback policy, so the SDK must not retry the whole relay request again.
+        // An explicit maxRetries still wins; remote providers keep the SDK default.
+        ...(options?.maxRetries !== undefined
+          ? { maxRetries: options.maxRetries }
+          : LOOPBACK_BASE_URL.test(String(model.baseUrl || ""))
+            ? { maxRetries: 0 }
+            : {}),
       };
       const { data: openaiStream, response } = await client.chat.completions
         .create(

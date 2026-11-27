@@ -1519,3 +1519,44 @@ describe("openai-completions stop-reason tool-call guard", () => {
     );
   });
 });
+
+describe("C.le. loopback relay retries (Super Pinkie patch apply-loopback-model-reliability)", () => {
+  async function requestOptionsFor(baseUrl: string, maxRetries?: number) {
+    mockOpenAIOptionsRef.requests = [];
+    mockChunksRef.chunks = [makeTextChunk("ok")];
+    await streamOpenAICompletions({ ...model, baseUrl }, context, {
+      apiKey: "sk-test",
+      ...(maxRetries !== undefined ? { maxRetries } : {}),
+    }).result();
+    expect(mockOpenAIOptionsRef.requests).toHaveLength(1);
+    return mockOpenAIOptionsRef.requests[0] as { maxRetries?: number };
+  }
+
+  it("disables implicit SDK retries for loopback relays", async () => {
+    for (const baseUrl of [
+      "http://127.0.0.1:18790/v1",
+      "http://127.10.20.30/v1",
+      "http://localhost:8317/v1",
+      "https://LOCALHOST/v1",
+      "http://[::1]:9000/v1",
+    ]) {
+      expect(await requestOptionsFor(baseUrl), baseUrl).toHaveProperty("maxRetries", 0);
+    }
+  });
+
+  it("keeps the SDK default for remote providers and lookalike hosts", async () => {
+    for (const baseUrl of [
+      "https://api.openai.com/v1",
+      "http://127.0.0.1.evil.test/v1",
+      "http://localhost.evil.test/v1",
+      "http://10.0.0.5:8080/v1",
+    ]) {
+      expect(await requestOptionsFor(baseUrl), baseUrl).not.toHaveProperty("maxRetries");
+    }
+  });
+
+  it("lets an explicit maxRetries win on loopback and remote", async () => {
+    expect(await requestOptionsFor("http://127.0.0.1:18790/v1", 3)).toHaveProperty("maxRetries", 3);
+    expect(await requestOptionsFor("https://api.openai.com/v1", 1)).toHaveProperty("maxRetries", 1);
+  });
+});

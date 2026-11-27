@@ -9,6 +9,14 @@
       "pinkieCommit": "71806012",
       "source": "src/auto-reply/reply/agent-runner-execution.ts (buildPreflightCompactionFailureText, buildContextOverflowRecoveryText)",
       "test": "src/auto-reply/reply/agent-runner-execution.test.ts > C.le. same-session recovery wording"
+    },
+    {
+      "name": "apply-loopback-model-reliability",
+      "file": "patch/apply-loopback-model-reliability.mjs",
+      "sha256": "8991b4a4e222ef356be79dee56d2286ed10df260a7d2641f86dcc610bf0e5d74",
+      "pinkieCommit": "71806012",
+      "source": "packages/ai/src/providers/openai-completions.ts (streamOpenAICompletions requestOptions, LOOPBACK_BASE_URL)",
+      "test": "packages/ai/src/providers/openai-completions.test.ts > C.le. loopback relay retries"
     }
   ]
 }
