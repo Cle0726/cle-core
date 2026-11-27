@@ -891,3 +891,78 @@ describe("overflow compaction in run loop", () => {
     expect(result.meta.error).toBeUndefined();
   });
 });
+
+describe("C.le. overflow compaction events (Super Pinkie patch apply-overflow-compaction-events)", () => {
+  let onAgentEvent: typeof import("../../infra/agent-events.js").onAgentEvent;
+
+  beforeAll(async () => {
+    ({ runEmbeddedAgent } = await loadRunOverflowCompactionHarness());
+    await warmRunOverflowCompactionHarness(runEmbeddedAgent);
+    // Same module instance run.js uses after the harness reset its module graph.
+    ({ onAgentEvent } = await import("../../infra/agent-events.js"));
+  });
+
+  beforeEach(() => {
+    resetRunOverflowCompactionHarnessMocks();
+    mockedIsCompactionFailureError.mockReturnValue(false);
+    mockedIsLikelyContextOverflowError.mockImplementation((msg?: string) =>
+      Boolean(msg?.toLowerCase().includes("request_too_large")),
+    );
+  });
+
+  async function runCollectingCompactionEvents(params: typeof baseParams) {
+    const events: Array<{ runId: string; sessionKey?: string; data: unknown }> = [];
+    const stop = onAgentEvent((evt) => {
+      if (evt.stream === "compaction" && evt.runId === params.runId) {
+        events.push({ runId: evt.runId, sessionKey: evt.sessionKey, data: evt.data });
+      }
+    });
+    try {
+      const result = await runEmbeddedAgent(params);
+      return { result, events };
+    } finally {
+      stop();
+    }
+  }
+
+  it("announces start and a retrying end when overflow compaction succeeds", async () => {
+    mockOverflowRetrySuccess({
+      runEmbeddedAttempt: mockedRunEmbeddedAttempt,
+      compactDirect: mockedCompactDirect,
+    });
+
+    const { result, events } = await runCollectingCompactionEvents({
+      ...baseParams,
+      runId: "run-cle-overflow-events-ok",
+    });
+
+    expect(result.meta.error).toBeUndefined();
+    expect(events.map((event) => event.data)).toEqual([
+      { phase: "start", reason: "overflow" },
+      { phase: "end", completed: true, willRetry: true, reason: "overflow" },
+    ]);
+    expect(events.every((event) => event.sessionKey === baseParams.sessionKey)).toBe(true);
+  });
+
+  it("announces a final end when overflow compaction fails", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValue(
+      makeAttemptResult({ promptError: makeOverflowError() }),
+    );
+    mockedCompactDirect.mockResolvedValueOnce({
+      ok: false,
+      compacted: false,
+      reason: "nothing to compact",
+    });
+
+    const { result, events } = await runCollectingCompactionEvents({
+      ...baseParams,
+      runId: "run-cle-overflow-events-fail",
+    });
+
+    expect(result.meta.error?.kind).toBe("context_overflow");
+    expect(events.map((event) => event.data)).toEqual([
+      { phase: "start", reason: "overflow" },
+      { phase: "end", completed: false, willRetry: false, reason: "overflow" },
+    ]);
+  });
+});
