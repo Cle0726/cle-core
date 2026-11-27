@@ -511,7 +511,7 @@ describe("runReplyAgent runtime config", () => {
     if (!result || Array.isArray(result)) {
       throw new Error("expected a single preflight compaction failure reply payload");
     }
-    expect(result.text).toContain("auto-compaction could not recover");
+    expect(result.text).toContain("上下文压缩暂时未完成");
     expect(resetReplyRunSessionMock).not.toHaveBeenCalled();
     expect(runAgentTurnWithFallbackMock).not.toHaveBeenCalled();
   });
@@ -569,9 +569,9 @@ describe("runReplyAgent runtime config", () => {
     if (!result || Array.isArray(result)) {
       throw new Error("expected a single preflight compaction failure reply payload");
     }
-    expect(result.text).toContain("Context is too large");
-    expect(result.text).toContain("auto-compaction could not recover");
-    expect(result.text).toContain("/compact");
+    expect(result.text).toContain("当前会话已保留");
+    expect(result.text).toContain("上下文压缩暂时未完成");
+    expect(result.text).not.toContain("/compact");
     expect(result.text).toContain("/new");
     const metadata = getReplyPayloadMetadata(result);
     expect(metadata?.deliverDespiteSourceReplySuppression).toBe(true);

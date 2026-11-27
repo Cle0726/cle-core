@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "note": "Super Pinkie patch/apply-*.mjs files already moved into cle-core source (PLAN K3-2). When packaging with PINKIE_CORE=cle, a patch whose name and sha256 both match is skipped; a sha256 mismatch means Pinkie changed it later: apply it as before and record it in SYNC.md as pending.",
+  "patches": [
+    {
+      "name": "apply-same-session-recovery",
+      "file": "patch/apply-same-session-recovery.mjs",
+      "sha256": "ac9039b2886a94e322f55e9c997fbeed1b1b8ef018e9c27ecac88d598347a422",
+      "pinkieCommit": "71806012",
+      "source": "src/auto-reply/reply/agent-runner-execution.ts (buildPreflightCompactionFailureText, buildContextOverflowRecoveryText)",
+      "test": "src/auto-reply/reply/agent-runner-execution.test.ts > C.le. same-session recovery wording"
+    }
+  ]
+}
