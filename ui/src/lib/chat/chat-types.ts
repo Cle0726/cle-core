@@ -26,13 +26,26 @@ export type ChatQueueItem = {
   sendAttempts?: number;
   sendError?: string;
   sendRunId?: string;
-  sendState?: "waiting-model" | "sending" | "waiting-reconnect" | "failed";
+  sendState?: "waiting-model" | "sending" | "waiting-reconnect" | "failed" | "unconfirmed";
   sendSubmittedAtMs?: number;
   sendRequestStartedAtMs?: number;
   sessionKey?: string;
   agentId?: string;
   skillWorkshopRevision?: ChatQueueSkillWorkshopRevision;
 };
+
+// C.le.: "unconfirmed" is only meaningful on the conversation-line sessions; other
+// session keys (metre, plugins) keep the upstream queue semantics.
+const UNCONFIRMED_QUEUE_SESSION_RE = /^agent:(?:main|project|thinking|learning|unrestricted):/;
+
+export function isUnconfirmedQueueItem(
+  item: { sendState?: unknown; sessionKey?: unknown } | null | undefined,
+): boolean {
+  return (
+    item?.sendState === "unconfirmed" &&
+    UNCONFIRMED_QUEUE_SESSION_RE.test(String(item?.sessionKey ?? ""))
+  );
+}
 
 /** Union type for items in the chat thread */
 export type ChatItem =
