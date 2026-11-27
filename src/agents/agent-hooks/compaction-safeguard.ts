@@ -895,11 +895,111 @@ async function readWorkspaceContextForSummary(
   }
 }
 
+/**
+ * Super Pinkie patch apply-compaction-boundary-recovery: rough size of one branch entry, in JSON
+ * characters. Deliberately conservative so image/tool payloads count fully.
+ */
+function estimateRecoveryEntryPressure(entry: unknown): number {
+  try {
+    const record = entry as { message?: unknown } | null | undefined;
+    return Math.max(1, JSON.stringify(record?.message ?? entry ?? "").length);
+  } catch {
+    return 4096;
+  }
+}
+
+function pinkieFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * Super Pinkie patch apply-compaction-boundary-recovery: when the prepared range held no real
+ * conversation and the summary is rebuilt from the session branch, the prepared
+ * `firstKeptEntryId` is the stale boundary that kept the whole branch. Keep only a recent tail
+ * instead: walk back from the leaf, stop before the (keepTurns + 1)-th user turn or once the
+ * tail exceeds half the model window (also capped at twice keepRecentTokens), and start at the
+ * oldest kept user turn. The transcript itself is not changed.
+ */
+function resolveRecoveryFirstKeptEntryId(
+  sessionManager: unknown,
+  fallbackId: string,
+  options: {
+    recentTurnsPreserve?: number;
+    contextWindowTokens?: number;
+    keepRecentTokens?: number;
+  } = {},
+): string {
+  const getBranch = (sessionManager as { getBranch?: unknown })?.getBranch;
+  if (typeof getBranch !== "function") {
+    return fallbackId;
+  }
+  let entries: unknown;
+  try {
+    entries = getBranch.call(sessionManager);
+  } catch {
+    return fallbackId;
+  }
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return fallbackId;
+  }
+  const keepTurns = Math.max(
+    1,
+    pinkieFiniteNumber(options.recentTurnsPreserve) ? Math.floor(options.recentTurnsPreserve) : 3,
+  );
+  const contextWindowTokens = Math.max(
+    1,
+    pinkieFiniteNumber(options.contextWindowTokens) ? Math.floor(options.contextWindowTokens) : 2e5,
+  );
+  const configuredKeepTokens =
+    pinkieFiniteNumber(options.keepRecentTokens) && options.keepRecentTokens > 0
+      ? Math.floor(options.keepRecentTokens)
+      : contextWindowTokens;
+  const maxTailChars = Math.max(
+    4096,
+    Math.min(Math.floor(contextWindowTokens * 0.5), Math.floor(configuredKeepTokens * 2)),
+  );
+  let pressure = 0;
+  let keptUserTurns = 0;
+  let oldestTailId: string | undefined;
+  let oldestUserBoundaryId: string | undefined;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index] as
+      | { type?: unknown; id?: unknown; message?: { role?: unknown } }
+      | null
+      | undefined;
+    if (entry?.type !== "message" || typeof entry.id !== "string" || !entry.id) {
+      continue;
+    }
+    const isUser = entry.message?.role === "user";
+    if (isUser && keptUserTurns >= keepTurns) {
+      break;
+    }
+    const nextPressure = pressure + estimateRecoveryEntryPressure(entry);
+    if (nextPressure > maxTailChars && oldestTailId) {
+      break;
+    }
+    pressure = nextPressure;
+    oldestTailId = entry.id;
+    if (isUser) {
+      keptUserTurns += 1;
+      oldestUserBoundaryId = entry.id;
+    }
+  }
+  return oldestUserBoundaryId ?? oldestTailId ?? fallbackId;
+}
+
 /** Registers compaction hooks that summarize, preserve recent turns, and audit output quality. */
 export default function compactionSafeguardExtension(api: ExtensionAPI): void {
   api.on("session_before_compact", async (event, ctx) => {
     const { preparation, customInstructions: eventInstructions, signal } = event;
     const rawTurnPrefixMessages = preparation.turnPrefixMessages ?? [];
+    // Model resolution: ctx.model is undefined in compact.ts workflow (extensionRunner.initialize() is never called).
+    // Fall back to runtime.model which is explicitly passed when building extension paths.
+    const runtime = getCompactionSafeguardRuntime(ctx.sessionManager);
+    const recentTurnsPreserve = resolveRecentTurnsPreserve(runtime?.recentTurnsPreserve);
+    // Super Pinkie patch apply-compaction-boundary-recovery: moved only when the summary is
+    // rebuilt from the session branch below.
+    let effectiveFirstKeptEntryId = preparation.firstKeptEntryId;
     let baseMessagesToSummarize = stripRuntimeContextCustomMessages(
       preparation.messagesToSummarize,
     );
@@ -916,6 +1016,15 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         );
         baseMessagesToSummarize = branchMessages;
         baseTurnPrefixMessages = [];
+        effectiveFirstKeptEntryId = resolveRecoveryFirstKeptEntryId(
+          ctx.sessionManager,
+          preparation.firstKeptEntryId,
+          {
+            recentTurnsPreserve,
+            contextWindowTokens: runtime?.contextWindowTokens,
+            keepRecentTokens: preparation.settings?.keepRecentTokens,
+          },
+        );
         hasRealSummarizable = true;
         hasRealTurnPrefix = false;
       }
@@ -941,7 +1050,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       return {
         compaction: {
           summary: fallbackSummary,
-          firstKeptEntryId: preparation.firstKeptEntryId,
+          firstKeptEntryId: effectiveFirstKeptEntryId,
           tokensBefore: preparation.tokensBefore,
         },
       };
@@ -954,9 +1063,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     ]);
     const toolFailureSection = formatToolFailuresSection(toolFailures);
 
-    // Model resolution: ctx.model is undefined in compact.ts workflow (extensionRunner.initialize() is never called).
-    // Fall back to runtime.model which is explicitly passed when building extension paths.
-    const runtime = getCompactionSafeguardRuntime(ctx.sessionManager);
     const customInstructions = resolveCompactionInstructions(
       eventInstructions,
       runtime?.customInstructions,
@@ -968,7 +1074,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     const identifierPolicy = runtime?.identifierPolicy ?? "strict";
     const providerId = runtime?.provider;
     const turnPrefixMessages = baseTurnPrefixMessages;
-    const recentTurnsPreserve = resolveRecentTurnsPreserve(runtime?.recentTurnsPreserve);
     const { preservedMessages: providerPreservedMessages } = splitPreservedRecentTurns({
       messages: baseMessagesToSummarize,
       recentTurnsPreserve,
@@ -1019,7 +1124,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             return {
               compaction: {
                 summary,
-                firstKeptEntryId: preparation.firstKeptEntryId,
+                firstKeptEntryId: effectiveFirstKeptEntryId,
                 tokensBefore: preparation.tokensBefore,
                 details: { readFiles, modifiedFiles },
               },
@@ -1318,7 +1423,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       return {
         compaction: {
           summary,
-          firstKeptEntryId: preparation.firstKeptEntryId,
+          firstKeptEntryId: effectiveFirstKeptEntryId,
           tokensBefore: preparation.tokensBefore,
           details: { readFiles, modifiedFiles },
         },
