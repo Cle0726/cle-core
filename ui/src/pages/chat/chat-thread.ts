@@ -33,6 +33,7 @@ import { pinkieReconcileOptimisticUser } from "./chat-optimistic-user.ts";
 import { pinkieBuildTimeline } from "./chat-timeline-project.ts";
 import { pinkieHistoryRenderOptions, pinkieSelectMessageWindow } from "./chat-timeline-view.ts";
 import { isInternalUserRow, type TimelineItem } from "./chat-timeline.ts";
+import { workFirstDeliveryMessages } from "./chat-work-first.ts";
 import { getOrCreateSessionCacheValue } from "./session-cache.ts";
 import { buildUserChatMessageContentBlocks } from "./user-message-content.ts";
 
@@ -770,8 +771,8 @@ export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | Mes
   const props = pinkieHistoryRenderOptions(input);
   let items: ChatItem[] = [];
   const history = pinkieSelectMessageWindow(
-    pinkieReconcileOptimisticUser(
-      Array.isArray(props.messages) ? props.messages : [],
+    workFirstDeliveryMessages(
+      pinkieReconcileOptimisticUser(Array.isArray(props.messages) ? props.messages : [], props),
       props,
     ).filter((message) => !isAssistantHeartbeatAckForDisplay(message)),
     isInternalUserRow,
