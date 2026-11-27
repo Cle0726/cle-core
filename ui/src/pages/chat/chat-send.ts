@@ -13,6 +13,7 @@ import type {
   ChatQueueItem,
   ChatQueueSkillWorkshopRevision,
 } from "../../lib/chat/chat-types.ts";
+import { isUnconfirmedQueueItem } from "../../lib/chat/chat-types.ts";
 import { parseSlashCommand } from "../../lib/chat/commands.ts";
 import {
   scopedAgentIdForSession,
@@ -1037,6 +1038,7 @@ async function flushChatQueue(host: ChatHost) {
       item.sendState !== "sending" &&
       item.sendState !== "waiting-model" &&
       item.sendState !== "failed" &&
+      !isUnconfirmedQueueItem(item) &&
       (item.sessionKey == null || item.sessionKey === host.sessionKey),
   );
   if (nextIndex < 0) {

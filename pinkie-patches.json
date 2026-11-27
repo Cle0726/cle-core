@@ -145,6 +145,14 @@
       "pinkieCommit": "71806012",
       "source": "src/gateway/server-methods/pinkie-work-first-media-gate.ts (pinkieWorkFirstMediaPayload: final / block payloads with media for agent:main|project|thinking|learning sessions, excluding subagent / internal-session-effects / cron / heartbeat, pass a __pinkieDeliveryMirror assistant message through before_message_write first: blocked -> not delivered, rewritten -> new text with media kept, unchanged -> as is; everything else is returned untouched without calling the hook); src/gateway/server-methods/chat.ts (chat.send deliver calls it after markBlocked and before the kind switch, returning on null). Pinkie v2 (final + block); upstream wraps markBlocked in an if block, so Pinkie's literal dist anchors do not match, ported by intent.",
       "test": "src/gateway/server-methods/pinkie-work-first-media-gate.test.ts; src/gateway/server-methods/chat.directive-tags.test.ts > C.le. work-first media gate (apply-work-first-media-gate)"
+    },
+    {
+      "name": "apply-queue-unconfirmed",
+      "file": "patch/apply-queue-unconfirmed.mjs",
+      "sha256": "744ea0f6ffc7578d1551c36bf53a83ac96f827ecd293709a4cc44fd9b130aed4",
+      "pinkieCommit": "71806012",
+      "source": "ui/src/lib/chat/chat-types.ts (sendState gains \"unconfirmed\"; isUnconfirmedQueueItem: only agent:main|project|thinking|learning|unrestricted sessions); ui/src/pages/chat/composer-persistence.ts (serializeQueueItem keeps unconfirmed items across refresh even with pendingRunId, stored as kind queued; normalizeQueueItem restores the state); ui/src/pages/chat/components/chat-composer.ts (sendStateLabel shows 送达未确认, retry instead of steer when no pendingRunId); ui/src/pages/chat/chat-send.ts (flushChatQueue does not auto-resend unconfirmed items). metre / plugin sessions keep upstream semantics.",
+      "test": "ui/src/pages/chat/composer-persistence.test.ts; ui/src/pages/chat/chat-composer.test.ts; ui/src/pages/chat/chat-send.test.ts > C.le. queue unconfirmed (apply-queue-unconfirmed)"
     }
   ]
 }

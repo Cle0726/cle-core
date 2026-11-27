@@ -4,6 +4,7 @@ import type {
   ChatQueueItem,
   ChatQueueSkillWorkshopRevision,
 } from "../../lib/chat/chat-types.ts";
+import { isUnconfirmedQueueItem } from "../../lib/chat/chat-types.ts";
 import {
   DEFAULT_AGENT_ID,
   normalizeAgentId,
@@ -207,7 +208,8 @@ function serializeQueueItem(item: ChatQueueItem): ChatQueueItem | null {
   if (!id || (!text.trim() && !item.attachments?.length)) {
     return null;
   }
-  if (item.pendingRunId) {
+  const unconfirmed = isUnconfirmedQueueItem(item);
+  if (item.pendingRunId && !unconfirmed) {
     return null;
   }
   if (item.sendState === "sending") {
@@ -220,8 +222,14 @@ function serializeQueueItem(item: ChatQueueItem): ChatQueueItem | null {
   const sendState =
     item.sendState === "failed" ||
     item.sendState === "waiting-reconnect" ||
-    item.sendState === "waiting-model"
+    item.sendState === "waiting-model" ||
+    unconfirmed
       ? item.sendState
+      : undefined;
+  const kind = unconfirmed
+    ? "queued"
+    : item.kind === "queued" || item.kind === "steered"
+      ? item.kind
       : undefined;
   const skillWorkshopRevision = normalizeSkillWorkshopRevision(item.skillWorkshopRevision);
   return {
@@ -231,7 +239,7 @@ function serializeQueueItem(item: ChatQueueItem): ChatQueueItem | null {
       typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
         ? item.createdAt
         : Date.now(),
-    ...(item.kind === "queued" || item.kind === "steered" ? { kind: item.kind } : {}),
+    ...(kind ? { kind } : {}),
     ...(attachments.length ? { attachments: attachments as ChatAttachment[] } : {}),
     ...(typeof item.refreshSessions === "boolean" ? { refreshSessions: item.refreshSessions } : {}),
     ...(item.localCommandArgs ? { localCommandArgs: item.localCommandArgs } : {}),
@@ -278,8 +286,12 @@ function normalizeQueueItem(value: unknown): ChatQueueItem | null {
   if (refreshSessions !== undefined) {
     item.refreshSessions = refreshSessions;
   }
-  if (entry.sendState === "failed" || entry.sendState === "waiting-reconnect") {
-    item.sendState = entry.sendState;
+  if (
+    entry.sendState === "failed" ||
+    entry.sendState === "waiting-reconnect" ||
+    isUnconfirmedQueueItem(entry)
+  ) {
+    item.sendState = entry.sendState as NonNullable<ChatQueueItem["sendState"]>;
   } else if (entry.sendState === "waiting-model") {
     item.sendState = "failed";
     item.sendError = INTERRUPTED_MODEL_WAIT_ERROR;

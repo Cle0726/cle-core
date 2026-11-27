@@ -14,6 +14,7 @@ import {
 import "../../../components/tooltip.ts";
 import { t } from "../../../i18n/index.ts";
 import type { ChatAttachment, ChatQueueItem } from "../../../lib/chat/chat-types.ts";
+import { isUnconfirmedQueueItem } from "../../../lib/chat/chat-types.ts";
 import {
   CATEGORY_LABELS,
   SLASH_COMMANDS,
@@ -916,6 +917,8 @@ function sendStateLabel(item: ChatQueueItem): string | null {
       return "Waiting for reconnect";
     case "failed":
       return "Failed";
+    case "unconfirmed":
+      return isUnconfirmedQueueItem(item) ? "送达未确认" : null;
     default:
       return null;
   }
@@ -950,7 +953,9 @@ export function renderChatQueue(props: ChatQueueProps) {
                   : nothing}
               </div>
               <div class="chat-queue__actions">
-                ${item.sendState === "failed" && props.onQueueRetry
+                ${(item.sendState === "failed" ||
+                  (isUnconfirmedQueueItem(item) && !item.pendingRunId)) &&
+                props.onQueueRetry
                   ? html`
                       <button
                         class="btn chat-queue__retry"

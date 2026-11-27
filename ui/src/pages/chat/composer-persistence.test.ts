@@ -307,3 +307,96 @@ describe("chat composer persistence", () => {
     ).toBeNull();
   });
 });
+
+describe("C.le. queue unconfirmed", () => {
+  const scope = { settings: { gatewayUrl: "ws://gateway.test/control" } };
+
+  it("keeps unconfirmed conversation-line items across refresh even with a pending run", () => {
+    persistChatComposerState(
+      createState({
+        sessionKey: "agent:main:main",
+        chatQueue: [
+          {
+            id: "unconfirmed-1",
+            text: "did this arrive?",
+            createdAt: 1,
+            kind: "steered",
+            pendingRunId: "run-before-refresh",
+            sessionKey: "agent:main:main",
+            sendState: "unconfirmed",
+          },
+        ],
+      }),
+    );
+
+    expect(loadChatComposerSnapshot(scope, "agent:main:main")?.queue).toEqual([
+      {
+        id: "unconfirmed-1",
+        text: "did this arrive?",
+        createdAt: 1,
+        kind: "queued",
+        sessionKey: "agent:main:main",
+        sendState: "unconfirmed",
+      },
+    ]);
+  });
+
+  it.each([
+    "agent:main:main",
+    "agent:project:main",
+    "agent:thinking:main",
+    "agent:learning:main",
+    "agent:unrestricted:main",
+  ])("restores the unconfirmed state for %s", (sessionKey) => {
+    persistChatComposerState(
+      createState({
+        sessionKey,
+        chatQueue: [
+          {
+            id: "unconfirmed-1",
+            text: "did this arrive?",
+            createdAt: 1,
+            sessionKey,
+            sendState: "unconfirmed",
+          },
+        ],
+      }),
+    );
+
+    const restored = createState({ sessionKey });
+    expect(restoreChatComposerState(restored)).toBe(true);
+    expect(restored.chatQueue.map((item) => item.sendState)).toEqual(["unconfirmed"]);
+  });
+
+  it.each(["agent:metre:main", "agent:other:main", "agent:lily:main"])(
+    "keeps upstream queue semantics for %s",
+    (sessionKey) => {
+      persistChatComposerState(
+        createState({
+          sessionKey,
+          chatQueue: [
+            {
+              id: "pending-1",
+              text: "tied to a run",
+              createdAt: 1,
+              pendingRunId: "run-before-refresh",
+              sessionKey,
+              sendState: "unconfirmed",
+            },
+            {
+              id: "idle-1",
+              text: "not tied to a run",
+              createdAt: 2,
+              sessionKey,
+              sendState: "unconfirmed",
+            },
+          ],
+        }),
+      );
+
+      const queue = loadChatComposerSnapshot(scope, sessionKey)?.queue ?? [];
+      expect(queue.map((item) => item.id)).toEqual(["idle-1"]);
+      expect(queue[0]?.sendState).toBeUndefined();
+    },
+  );
+});
