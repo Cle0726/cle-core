@@ -233,6 +233,14 @@
       "pinkieCommit": "0af75ff2",
       "source": "ui/src/pages/chat/composer-persistence.ts (v4 legacy 2026.7 shape: pinkieDurableComposerStore wraps the native sessionStorage store for load/persist/remove/persistQueue and mirrors draft text only (never the queue) per gateway/session to localStorage key pinkie.composerDraft.v2:<gateway key>:<session>; pinkieComposerReadOnly keeps secondary split panes (or __pinkieReadingViews reading panes) from writing; pinkieCaptureComposerInput mirrors .agent-chat__composer-combobox textarea input events once per document and ignores other inputs; writeStore bounds only queue-only sessions by MAX_STORED_SESSIONS, drafts are never evicted; ChatComposerPersistenceController.persistChangedState saves immediately, start/stop arm and disarm a capture visibilitychange flush)",
       "test": "ui/src/pages/chat/composer-persistence.test.ts > C.le. composer drafts survive refresh and restart (Super Pinkie patch apply-composer-drafts)"
+    },
+    {
+      "name": "apply-control-ui-file-delivery",
+      "file": "patch/apply-control-ui-file-delivery.mjs",
+      "sha256": "73e4adbd8bdfce1a68b659cbc9a8744164130be4fa72655044b26aa924232b51",
+      "pinkieCommit": "71806012",
+      "source": "ui/src/pages/chat/components/chat-message.ts (ported from the v1 chunk baked into Pinkie's ui/runtime/chat-page-DrPkxqJK.js, not the patch's legacy anchors: laolaoDeliveryPath recognises user-home files (/Users/<u>/, /home/<u>/, C:\\Users\\<u>\\, ~/, local file:// URLs; never .openclaw/media/inbound or remote URLs); laolaoDeliveryAttachments de-duplicates deliverables (case-insensitive on Windows) and caps them at 6; renderAssistantAttachments renders a deliverable as an empty laolao-delivery-card with data-laolao-material-path/kind/name and @laolao-delivery-ready before any availability check, so it fetches no media ticket; extractTranscriptAttachments keeps a local image MediaPath as an image card and renderGroupedMessage drops that image from the inline images; the normal message template renders attachments after tool cards, as the runtime does). Two upstream assertions move to the card behaviour (user-history private.png, platform preview-root attachments) and the #29 home-path preview tests now go through inline image blocks, which still use isHomeMediaPathAllowed",
+      "test": "ui/src/pages/chat/components/chat-message.test.ts > C.le. control ui file delivery (Super Pinkie patch apply-control-ui-file-delivery)"
     }
   ]
 }
