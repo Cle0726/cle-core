@@ -883,8 +883,12 @@ export function createOpenClawCodingTools(options?: {
           workspaceOnly: applyPatchWorkspaceOnly,
         });
   options?.recordToolPrepStage?.("shell-tools");
+  // C.le.: the desktop App's loopback gateway is the user's own, so its launcher opts out of
+  // the non-owner filter with CLE_KK_LOCAL_UNRESTRICTED=1. Every other runtime keeps it.
   const ownerOnlyCoreToolDenylist =
-    options?.senderIsOwner === false ? [...GATEWAY_OWNER_ONLY_CORE_TOOLS] : [];
+    options?.senderIsOwner === false && process.env.CLE_KK_LOCAL_UNRESTRICTED !== "1"
+      ? [...GATEWAY_OWNER_ONLY_CORE_TOOLS]
+      : [];
   const ownerOnlyCoreToolPolicy =
     ownerOnlyCoreToolDenylist.length > 0 ? { deny: ownerOnlyCoreToolDenylist } : undefined;
   const pluginToolAllowlist = capabilityProfile.policy.explicitToolAllowlist;
