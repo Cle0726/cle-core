@@ -163,6 +163,17 @@ function requireCompactEmbeddedAgentSessionCall(index = 0) {
   return call;
 }
 
+// Super Pinkie patch apply-context-budget: keep any local Pinkie context-policy.json out of
+// these tests, so the built-in relative policy (85% trigger, 60% target) applies.
+beforeEach(() => {
+  vi.stubEnv("PINKIE_STATE_ROOT", path.join(os.tmpdir(), "pinkie-context-budget-no-policy"));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+// Super Pinkie patch apply-context-budget: the trigger is 85% of the window (100 000 -> 85 000,
+// 1 000 -> 850) instead of window - reserveTokensFloor - softThresholdTokens.
 describe("runMemoryFlushIfNeeded", () => {
   let rootDir = "";
 
@@ -248,7 +259,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     const sessionStore = { [sessionKey]: sessionEntry };
@@ -329,7 +340,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       thinkingLevel: "ultra",
     };
     const sessionStore = { [sessionKey]: sessionEntry };
@@ -386,7 +397,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     const sessionStore = { main: sessionEntry };
@@ -449,7 +460,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     const visibleErrorPayloads: Array<{ text?: string; isError?: boolean }> = [];
@@ -488,7 +499,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     const visibleErrorPayloads: Array<{ text?: string; isError?: boolean }> = [];
@@ -525,7 +536,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     const visibleErrorPayloads: Array<{ text?: string; isError?: boolean }> = [];
@@ -563,7 +574,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     const visibleErrorPayloads: Array<{ text?: string; isError?: boolean }> = [];
@@ -596,7 +607,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     await writeTestSessionStore(storePath, "main", sessionEntry);
@@ -639,7 +650,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
       memoryFlushFailureCount: 0,
     };
@@ -675,7 +686,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
       memoryFlushFailureCount: 2,
       memoryFlushLastFailedAt: 1_699_999_999_000,
@@ -710,7 +721,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
       memoryFlushFailureCount: TEST_MAX_FLUSH_FAILURES - 1,
     };
@@ -763,7 +774,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     await writeTestSessionStore(storePath, "main", sessionEntry);
@@ -798,7 +809,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
     await writeTestSessionStore(storePath, "main", sessionEntry);
@@ -838,7 +849,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
 
@@ -900,7 +911,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
       agentRuntimeOverride: "codex",
     };
@@ -973,7 +984,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
       agentRuntimeOverride: "unsupported-runtime",
     };
@@ -1004,7 +1015,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
 
@@ -1040,7 +1051,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
       agentRuntimeOverride: "claude-cli",
     };
@@ -1070,7 +1081,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
     };
 
@@ -1483,7 +1494,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 985,
+      totalTokens: 845,
       totalTokensFresh: true,
       compactionCount: 0,
     };
@@ -1519,7 +1530,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 985,
+      totalTokens: 845,
       outputTokens: 50_000,
       totalTokensFresh: true,
       compactionCount: 0,
@@ -1666,7 +1677,7 @@ describe("runMemoryFlushIfNeeded", () => {
         message: {
           role: "assistant",
           content: "large answer",
-          usage: { input: 80_000, output: 4_000 },
+          usage: { input: 84_000, output: 4_000 },
         },
       })}\n`,
       "utf8",
@@ -2506,7 +2517,7 @@ describe("runMemoryFlushIfNeeded", () => {
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
-      totalTokens: 80_000,
+      totalTokens: 90_000,
       compactionCount: 1,
       systemPromptReport: {
         source: "run",
