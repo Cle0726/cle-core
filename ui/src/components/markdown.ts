@@ -942,6 +942,160 @@ export const md = new MarkdownIt({
 });
 const defaultCodeInlineRenderer = md.renderer.rules.code_inline!;
 
+// Super Pinkie patch apply-chat-math: plain markdown eats TeX (`\\` -> `\`, `\{` -> `{`,
+// `\(` -> `(`). An inline rule ($…$, $$…$$, \(…\), \[…\]) runs before markdown-it's escape
+// rule and a block rule takes $$ … $$ / \[ … \] on their own lines. Matches render as
+// <span|div class="pk-math"> holding the raw TeX as text; Pinkie's laolao-rich.js typesets
+// them with KaTeX. Prices such as "$5 到 $10" stay text (no space after the opening $, none
+// before the closing $, no digit right after it).
+function pkMathEscape(value: string): string {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+md.inline.ruler.before("escape", "pk_math", (state, silent) => {
+  const src = state.src;
+  const pos = state.pos;
+  const max = state.posMax;
+  const ch = src.charCodeAt(pos);
+  let open: string;
+  let close: string;
+  let start: number;
+  if (ch === 36) {
+    const dbl = src.charCodeAt(pos + 1) === 36;
+    open = dbl ? "$$" : "$";
+    close = open;
+    start = pos + open.length;
+    if (start >= max) {
+      return false;
+    }
+    const c = src.charCodeAt(start);
+    if (!dbl && (c === 32 || c === 9 || c === 10)) {
+      return false;
+    }
+  } else if (ch === 92 && (src.charCodeAt(pos + 1) === 40 || src.charCodeAt(pos + 1) === 91)) {
+    open = src.slice(pos, pos + 2);
+    close = open === "\\(" ? "\\)" : "\\]";
+    start = pos + 2;
+  } else {
+    return false;
+  }
+  let end = start;
+  for (;;) {
+    end = src.indexOf(close, end);
+    if (end === -1 || end >= max) {
+      return false;
+    }
+    let k = end - 1;
+    let backslashes = 0;
+    while (k >= start && src.charCodeAt(k) === 92) {
+      backslashes++;
+      k--;
+    }
+    if (close === "$" || close === "$$") {
+      if (backslashes % 2 === 0) {
+        break;
+      }
+    } else {
+      break;
+    }
+    end += 1;
+  }
+  if (end === start) {
+    return false;
+  }
+  if (close === "$") {
+    const pc = src.charCodeAt(end - 1);
+    const nc = src.charCodeAt(end + 1);
+    if (pc === 32 || pc === 9 || pc === 10) {
+      return false;
+    }
+    if (nc >= 48 && nc <= 57) {
+      return false;
+    }
+  }
+  if (!silent) {
+    const token = state.push("pk_math", "", 0);
+    token.content = src.slice(start, end);
+    token.markup = open;
+    token.info = open === "$$" || open === "\\[" ? "display" : "";
+  }
+  state.pos = end + close.length;
+  return true;
+});
+
+md.block.ruler.before(
+  "fence",
+  "pk_math_block",
+  (state, startLine, endLine, silent) => {
+    if (state.sCount[startLine] - state.blkIndent >= 4) {
+      return false;
+    }
+    const first = state.src.slice(
+      state.bMarks[startLine] + state.tShift[startLine],
+      state.eMarks[startLine],
+    );
+    let open: string;
+    let close: string;
+    if (first.startsWith("$$")) {
+      open = "$$";
+      close = "$$";
+    } else if (first.startsWith("\\[")) {
+      open = "\\[";
+      close = "\\]";
+    } else {
+      return false;
+    }
+    const rest = first.slice(open.length);
+    let line = startLine;
+    let body: string | null = null;
+    const sameLine = rest.indexOf(close);
+    if (sameLine !== -1) {
+      if (rest.slice(sameLine + close.length).trim() !== "") {
+        return false;
+      }
+      body = rest.slice(0, sameLine);
+    } else {
+      const parts = [rest];
+      for (line = startLine + 1; line < endLine; line++) {
+        const text = state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
+        const at = text.indexOf(close);
+        if (at !== -1) {
+          if (text.slice(at + close.length).trim() !== "") {
+            return false;
+          }
+          parts.push(text.slice(0, at));
+          body = parts.join("\n");
+          break;
+        }
+        parts.push(text);
+      }
+      if (body === null) {
+        return false;
+      }
+    }
+    if (silent) {
+      return true;
+    }
+    state.line = line + 1;
+    const token = state.push("pk_math_block", "", 0);
+    token.block = true;
+    token.content = body.trim();
+    token.map = [startLine, state.line];
+    token.markup = open;
+    return true;
+  },
+  { alt: ["paragraph", "reference", "blockquote", "list"] },
+);
+
+md.renderer.rules.pk_math = (tokens, idx) =>
+  `<span class="pk-math${tokens[idx].info ? " pk-math--display" : ""}">${pkMathEscape(tokens[idx].content)}</span>`;
+md.renderer.rules.pk_math_block = (tokens, idx) =>
+  `<div class="pk-math pk-math--block">${pkMathEscape(tokens[idx].content)}</div>\n`;
+
 // Super Pinkie patch apply-chat-linebreaks: CommonMark treats punctuation right inside a
 // closing/opening `**` next to a Han character as literal, so `按照**【四步法】**复盘` showed
 // the asterisks. Accept that narrow Chinese prose case as strong text; code spans/fences and
