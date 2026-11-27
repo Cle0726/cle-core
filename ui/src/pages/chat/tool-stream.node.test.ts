@@ -320,6 +320,31 @@ describe("app-tool-stream fallback lifecycle handling", () => {
     vi.useRealTimers();
   });
 
+  it("asks the host to re-render after a tool stream sync lands", () => {
+    useToolStreamFakeTimers();
+    const requestUpdate = vi.fn();
+    const host = createHost({ chatRunId: "run-1", requestUpdate });
+
+    handleAgentEvent(
+      host,
+      agentEvent("run-1", 1, "tool", { phase: "start", name: "exec", toolCallId: "call_1" }),
+    );
+    handleAgentEvent(
+      host,
+      agentEvent("run-1", 2, "tool", {
+        phase: "update",
+        name: "exec",
+        toolCallId: "call_1",
+        partialResult: "partial",
+      }),
+    );
+    vi.advanceTimersByTime(1_000);
+
+    expect(host.toolStreamSyncTimer).toBeNull();
+    expect(requestUpdate).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it("stores keyed preamble item progress as stream segments", () => {
     useToolStreamFakeTimers();
     const host = createHost({ chatRunId: "run-1" });

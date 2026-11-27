@@ -617,6 +617,27 @@ async function sendQueuedChatMessage(
       clearRunStatus: true,
     });
   }
+  // Echo the user turn before the ack on agent sessions so the thread does not
+  // sit empty while chat.send is in flight; the ack path appends the durable copy.
+  const chatState = host as unknown as ChatState;
+  let earlyEcho =
+    isVisibleSession() &&
+    !prepared.skillWorkshopRevision &&
+    /^agent:(?:main|project|thinking|learning):/.test(String(sessionKey))
+      ? appendUserChatMessage(
+          chatState,
+          message,
+          hasAttachments ? attachments : undefined,
+          startedAt,
+        )
+      : null;
+  const dropEarlyEcho = () => {
+    if (earlyEcho) {
+      const echo = earlyEcho;
+      chatState.chatMessages = chatState.chatMessages.filter((entry) => entry !== echo);
+      earlyEcho = null;
+    }
+  };
 
   try {
     const ack = prepared.skillWorkshopRevision
@@ -637,6 +658,7 @@ async function sendQueuedChatMessage(
           sessionKey,
           agentId: prepared.agentId,
         });
+    dropEarlyEcho();
     updateChatSendAckTiming(host, runId, ack, sendingItem, requestStartedAtMs);
     recordChatSendTiming(host, sendingItem, "ack", sendingItem.sendSubmittedAtMs, {
       ackStatus: ack.status,
@@ -744,6 +766,7 @@ async function sendQueuedChatMessage(
     discardChatAttachmentDataUrls(excludeComposerAttachments(host, attachments));
     return "sent";
   } catch (err) {
+    dropEarlyEcho();
     const error = formatConnectError(err);
     if (isRecoverableChatSendError(err, error)) {
       updateQueuedMessageForSession(host, sessionKey, id, (item) => ({

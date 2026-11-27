@@ -126,13 +126,13 @@ export function scheduleChatScroll(
         }
         const latestDistanceFromBottom =
           latest.scrollHeight - latest.scrollTop - latest.clientHeight;
+        // The delayed follow re-reads the user's latest scroll: once they have
+        // scrolled away, neither "always" nor the initial force pulls them back.
         const shouldStickRetry =
           manualScroll ||
-          autoScrollMode === "always" ||
-          (autoScrollMode === "near-bottom" &&
-            (effectiveForce ||
-              (!host.chatFollowLocked &&
-                (host.chatUserNearBottom || latestDistanceFromBottom < NEAR_BOTTOM_THRESHOLD))));
+          (autoScrollMode !== "off" &&
+            !host.chatFollowLocked &&
+            (host.chatUserNearBottom || latestDistanceFromBottom < NEAR_BOTTOM_THRESHOLD));
         if (!shouldStickRetry) {
           return;
         }

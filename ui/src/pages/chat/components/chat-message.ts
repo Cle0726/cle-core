@@ -612,7 +612,7 @@ export function renderStreamGroup(parts: StreamGroupPart[], opts: StreamGroupOpt
   `;
 }
 
-type RenderMessageGroupOptions = {
+export type RenderMessageGroupOptions = {
   onOpenSidebar?: (content: SidebarContent) => void;
   sessionKey?: string;
   agentId?: string;
@@ -641,7 +641,7 @@ type RenderMessageGroupOptions = {
 
 type GroupedMessageRenderOptions = Parameters<typeof renderGroupedMessage>[2];
 
-function buildGroupedMessageRenderOptions(
+export function buildGroupedMessageRenderOptions(
   group: MessageGroup,
   item: MessageGroup["messages"][number],
   index: number,
@@ -1988,7 +1988,7 @@ function renderMessageActionButtons(
   `;
 }
 
-function renderGroupedMessage(
+export function renderGroupedMessage(
   message: unknown,
   messageKey: string,
   opts: {

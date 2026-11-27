@@ -2364,6 +2364,80 @@ describe("handleSendChat", () => {
     expect(userMessage.role).toBe("user");
   });
 
+  it("echoes the user turn on agent sessions before chat.send is acknowledged", async () => {
+    const sent = createDeferred<unknown>();
+    const request = vi.fn((method: string) => {
+      if (method === "chat.send") {
+        return sent.promise;
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatMessage: "show me right away",
+      sessionKey: "agent:main:main",
+    });
+
+    const send = handleSendChat(host);
+    await vi.waitFor(() => expect(host.chatMessages).toHaveLength(1));
+    const echo = requireRecord(host.chatMessages[0], "early echo");
+    expect(echo.role).toBe("user");
+    expect(JSON.stringify(echo.content)).toContain("show me right away");
+
+    sent.resolve({ runId: host.chatQueue[0]?.sendRunId, status: "started" });
+    await send;
+
+    expect(host.chatMessages).toHaveLength(1);
+    expect(host.chatMessages[0]).not.toBe(echo);
+    expect(requireRecord(host.chatMessages[0], "user message").role).toBe("user");
+  });
+
+  it("removes the early echo when chat.send fails", async () => {
+    const sent = createDeferred<unknown>();
+    const request = vi.fn((method: string) => {
+      if (method === "chat.send") {
+        return sent.promise;
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatMessage: "this one fails",
+      sessionKey: "agent:main:main",
+    });
+
+    const send = handleSendChat(host);
+    await vi.waitFor(() => expect(host.chatMessages).toHaveLength(1));
+
+    sent.reject(new Error("boom"));
+    await send;
+
+    expect(host.chatMessages).toStrictEqual([]);
+  });
+
+  it("does not echo early outside agent main/project/thinking/learning sessions", async () => {
+    const sent = createDeferred<unknown>();
+    const request = vi.fn((method: string) => {
+      if (method === "chat.send") {
+        return sent.promise;
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatMessage: "no echo here",
+      sessionKey: "agent:other:main",
+    });
+
+    const send = handleSendChat(host);
+    await vi.waitFor(() => expect(host.chatQueue[0]?.sendState).toBe("sending"));
+    expect(host.chatMessages).toStrictEqual([]);
+
+    sent.resolve({ runId: host.chatQueue[0]?.sendRunId, status: "started" });
+    await send;
+    expect(host.chatMessages).toHaveLength(1);
+  });
+
   it("escapes reply sender labels and clears reply state after chat.send is acknowledged", async () => {
     const sent = createDeferred<unknown>();
     const request = vi.fn((method: string) => {

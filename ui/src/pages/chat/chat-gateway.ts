@@ -14,6 +14,7 @@ import {
   type ChatState,
 } from "./chat-history.ts";
 import { clearPendingQueueItemsForRun } from "./chat-queue.ts";
+import { pinkieAcceptFinalMessage } from "./chat-timeline-live.ts";
 import { reconcileChatRunLifecycle } from "./run-lifecycle.ts";
 import { appendChatMessageToCache } from "./session-message-cache.ts";
 import {
@@ -220,7 +221,11 @@ export function handleChatEvent(state: ChatState, payload?: ChatEventPayload) {
       state.chatStream = next;
     }
   } else if (payload.state === "final") {
-    const finalMessage = normalizeFinalAssistantMessage(payload.message);
+    const finalMessage = pinkieAcceptFinalMessage(
+      state,
+      payload,
+      normalizeFinalAssistantMessage(payload.message),
+    ) as Record<string, unknown> | null;
     if (finalMessage && !shouldHideAssistantChatMessage(finalMessage)) {
       if (
         hasVisibleStreamParts(state, {

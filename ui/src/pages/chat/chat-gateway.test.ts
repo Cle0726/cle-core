@@ -137,6 +137,16 @@ function createOtherRunNoReplyFinalPayload(): ChatEventPayload {
   return createOtherRunSilentFinalPayload("NO_REPLY");
 }
 
+// An accepted final carries a default stop reason and the received-final
+// receipt that the timeline uses to reconcile a later durable session.message.
+function receivedFinal(message: unknown, runId = "run-1"): Record<string, unknown> {
+  return {
+    ...(message as Record<string, unknown>),
+    stopReason: "stop",
+    __pinkieReceivedFinal: { sessionKey: "main", sessionId: "", runId },
+  };
+}
+
 describe("chat side result gateway events", () => {
   it("stores BTW side results for the active session", () => {
     const state = createState();
@@ -659,7 +669,7 @@ describe("handleChatEvent", () => {
     };
 
     expect(handleChatEvent(state, payload)).toBe("final");
-    expect(state.chatMessages).toEqual([payload.message]);
+    expect(state.chatMessages).toEqual([receivedFinal(payload.message)]);
     expect(state.chatRunId).toBe(null);
     expect(state.chatStream).toBe(null);
     expect(state.chatStreamStartedAt).toBe(null);
@@ -682,7 +692,9 @@ describe("handleChatEvent", () => {
     };
 
     expect(handleChatEvent(state, payload)).toBe("final");
-    expect(state.chatMessages).toEqual([payload.message]);
+    expect(state.chatMessages).toEqual([
+      { ...receivedFinal(payload.message), content: [{ type: "text", text: "Live reply" }] },
+    ]);
     expect(state.chatRunId).toBe(null);
     expect(state.chatStream).toBe(null);
     expect(state.chatStreamStartedAt).toBe(null);
@@ -1132,7 +1144,7 @@ describe("handleChatEvent", () => {
       message: finalMsg,
     };
     expect(handleChatEvent(state, payload)).toBe("final");
-    expect(state.chatMessages).toEqual([finalMsg]);
+    expect(state.chatMessages).toEqual([receivedFinal(finalMsg)]);
     expect(state.chatStream).toBe(null);
   });
 
@@ -1170,7 +1182,12 @@ describe("handleChatEvent", () => {
     };
 
     expect(handleChatEvent(state, payload)).toBe("final");
-    expect(state.chatMessages).toEqual([firstUser, firstAssistant, secondUser, secondAssistant]);
+    expect(state.chatMessages).toEqual([
+      firstUser,
+      firstAssistant,
+      secondUser,
+      receivedFinal(secondAssistant, "run-2"),
+    ]);
   });
 
   it("keeps repeated assistant final text within the same turn", () => {
@@ -1205,7 +1222,7 @@ describe("handleChatEvent", () => {
     };
 
     expect(handleChatEvent(state, payload)).toBe("final");
-    expect(state.chatMessages).toEqual([user, firstAssistant, secondAssistant]);
+    expect(state.chatMessages).toEqual([user, firstAssistant, receivedFinal(secondAssistant)]);
   });
 
   it("appends final payload message from own run before clearing stream state", () => {
@@ -1229,7 +1246,7 @@ describe("handleChatEvent", () => {
 
     expect(handleChatEvent(state, payload)).toBe("final");
     expect(assignments).toMatchObject([{ chatRunId: "run-1", chatStream: "Reply" }]);
-    expect(state.chatMessages).toEqual([payload.message]);
+    expect(state.chatMessages).toEqual([receivedFinal(payload.message)]);
     expect(state.chatRunId).toBe(null);
     expect(state.chatStream).toBe(null);
     expect(state.chatStreamStartedAt).toBe(null);
@@ -1257,7 +1274,7 @@ describe("handleChatEvent", () => {
     expect(handleChatEvent(state, payload)).toBe("final");
     expect(state.chatMessages).toHaveLength(2);
     expectTextChatMessage(state.chatMessages[0], "assistant", "before tool");
-    expect(state.chatMessages[1]).toEqual(payload.message);
+    expect(state.chatMessages[1]).toEqual(receivedFinal(payload.message));
     expect(state.chatRunId).toBe(null);
     expect(state.chatStream).toBe(null);
     expect(state.chatStreamSegments).toEqual([]);
@@ -1675,7 +1692,7 @@ describe("handleChatEvent", () => {
       };
 
       expect(handleChatEvent(state, payload)).toBe("final");
-      expect(state.chatMessages).toEqual([payload.message]);
+      expect(state.chatMessages).toEqual([receivedFinal(payload.message)]);
       expect(state.chatRunId).toBe(null);
       expect(state.chatStream).toBe(null);
     },

@@ -402,6 +402,44 @@ describe("scheduleChatScroll", () => {
 
     expect(container.scrollTop).toBe(container.scrollHeight);
   });
+
+  it("does not pull the user back on the delayed retry in always mode once they scrolled away", async () => {
+    const { host, container } = createScrollHost({
+      scrollHeight: 2000,
+      scrollTop: 1600,
+      clientHeight: 400,
+      chatAutoScroll: "always",
+    });
+
+    scheduleChatScroll(host);
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(container.scrollHeight);
+
+    container.scrollTop = 500;
+    host.chatUserNearBottom = false;
+    vi.advanceTimersByTime(200);
+
+    expect(container.scrollTop).toBe(500);
+  });
+
+  it("does not pull the user back on the delayed retry after the initial forced scroll", async () => {
+    const { host, container } = createScrollHost({
+      scrollHeight: 2000,
+      scrollTop: 500,
+      clientHeight: 400,
+    });
+    host.chatUserNearBottom = false;
+
+    scheduleChatScroll(host, true);
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(container.scrollHeight);
+
+    container.scrollTop = 500;
+    host.chatUserNearBottom = false;
+    vi.advanceTimersByTime(200);
+
+    expect(container.scrollTop).toBe(500);
+  });
 });
 
 /* ------------------------------------------------------------------ */

@@ -193,6 +193,14 @@
       "pinkieCommit": "71806012",
       "source": "src/gateway/pinkie-metre-lock.ts (pinkieMetreLockBlock: live gate on Symbol.for(pinkie.metreLock.v1), release fallback via build-info.json / guard-build.json) + src/gateway/server-methods.ts (handleGatewayRequest refuses with INVALID_REQUEST after authorization)",
       "test": "src/gateway/pinkie-metre-lock.test.ts > C.le. Metre lock gate (apply-metre-lock); src/gateway/server-methods.authorization.test.ts > C.le. Metre lock at the gateway entry (apply-metre-lock)"
+    },
+    {
+      "name": "apply-chat-timeline",
+      "file": "patch/apply-chat-timeline.mjs",
+      "sha256": "e5b121200a452019845a204240e4d3e47d1374bb7e86ad0cbb084b88a3785135",
+      "pinkieCommit": "71806012",
+      "source": "ui/src/pages/chat/chat-timeline.ts + chat-timeline-rows.ts + chat-timeline-project.ts + chat-timeline-view.ts + chat-timeline-live.ts (pinkieBuildTimeline, collapseTimelineRows, overflow key pinkie:timeline:overflow:<owner>, receipt/durable reconcile) + ui/src/pages/chat/components/chat-timeline-render.ts (renderTimelineStep, renderTimelineMessageGroup) + ui/src/lib/chat/inbound-display-text.ts (media caption) + ui/src/pages/chat/chat-thread.ts (buildChatTimelineItems, messageSortTimestamp via __openclaw.recordTimestampMs, isSameSendEcho fold) + ui/src/pages/chat/components/chat-thread.ts (timeline render hook) + ui/src/pages/chat/chat-send.ts (early echo for agent:main|project|thinking|learning sessions) + ui/src/pages/chat/chat-gateway.ts + chat-state.ts (receivedFinal / final accept) + ui/src/pages/chat/scroll.ts (sticky retry respects chatFollowLocked) + ui/src/pages/chat/tool-stream.ts (flushToolStreamSync requestUpdate) + ui/src/lib/chat/message-normalizer.ts + message-extract.ts",
+      "test": "ui/src/pages/chat/chat-timeline.test.ts (apply-chat-timeline); ui/src/pages/chat/components/chat-timeline-render.test.ts > renderTimelineStep, renderTimelineMessageGroup (apply-chat-timeline); ui/src/pages/chat/chat-thread.test.ts > pinkie chat timeline (apply-chat-timeline); ui/src/pages/chat/scroll.test.ts (sticky retry, apply-chat-timeline); ui/src/pages/chat/tool-stream.node.test.ts (requestUpdate, apply-chat-timeline); ui/src/pages/chat/chat-send.test.ts (early echo, apply-chat-timeline)"
     }
   ]
 }
