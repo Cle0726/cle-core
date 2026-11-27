@@ -282,7 +282,7 @@ export function pinkieHistoryRenderOptions<T extends object>(options: T): T {
     : options;
 }
 
-function pinkieHistoryPane(options: HistoryOptions = {}): HistoryPane | null {
+export function pinkieHistoryPane(options: HistoryOptions = {}): HistoryPane | null {
   const panes = Array.from(
     globalThis.document?.querySelectorAll?.("openclaw-chat-pane") || [],
   ) as unknown as HistoryPane[];
