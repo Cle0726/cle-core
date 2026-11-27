@@ -1131,6 +1131,9 @@ function refreshSessionEntryFromStore(params: {
   }
 }
 
+/** C.le. (apply-steer-fallback-wait): long tasks fit; on timeout the fallback writes as upstream. */
+const PINKIE_STEER_FALLBACK_WAIT_MS = 6 * 60 * 60 * 1000;
+
 export async function runReplyAgent(params: {
   commandBody: string;
   transcriptCommandBody?: string;
@@ -1297,6 +1300,26 @@ export async function runReplyAgent(params: {
       },
     );
     if (steerOutcome.queued) {
+      // C.le. (apply-steer-fallback-wait): the running turn persists this user message under its
+      // session lock. Make the chat.send fallback wait for that turn to go idle instead of writing
+      // the message a second time while the lock is released (session takeover / duplicate turn).
+      // After the timeout the fallback writes as upstream does.
+      const pinkieSteerRecorder = followupRun.userTurnTranscriptRecorder;
+      if (
+        pinkieSteerRecorder &&
+        !pinkieSteerRecorder.hasPersisted() &&
+        !pinkieSteerRecorder.hasRuntimePersistencePending()
+      ) {
+        const pinkieSteerRunKey = activeReplyOperation?.key ?? sessionKey;
+        if (pinkieSteerRunKey) {
+          pinkieSteerRecorder.markRuntimePersistencePending(
+            replyRunRegistry.waitForIdle(pinkieSteerRunKey, PINKIE_STEER_FALLBACK_WAIT_MS).then(
+              () => undefined,
+              () => undefined,
+            ),
+          );
+        }
+      }
       try {
         await opts?.onTurnAdopted?.();
       } catch (error) {

@@ -3132,3 +3132,69 @@ describe("C.le. steer images (apply-steer-images)", () => {
     expect(options).not.toHaveProperty("images");
   });
 });
+
+// Super Pinkie patch apply-steer-fallback-wait (K3 #23).
+describe("C.le. steer fallback waits for the running turn (apply-steer-fallback-wait)", () => {
+  function recorder() {
+    return createUserTurnTranscriptRecorder({
+      input: { text: "follow-up while running", sender: { id: "user-42" } },
+      target: { transcriptPath: "/tmp/unused-session.jsonl" },
+    });
+  }
+
+  it("an accepted steer makes the fallback wait until the running turn is idle", async () => {
+    const active = createReplyOperation({
+      sessionKey: "main",
+      sessionId: "session",
+      resetTriggered: false,
+    });
+    state.queueEmbeddedAgentMessageMock.mockReturnValueOnce(true);
+    const { followupRun, run } = createMinimalRun({
+      isActive: true,
+      isStreaming: true,
+      shouldSteer: true,
+      resolvedQueueMode: "steer",
+    });
+    const userTurn = recorder();
+    followupRun.userTurnTranscriptRecorder = userTurn;
+
+    await run();
+
+    expect(userTurn.hasRuntimePersistencePending()).toBe(true);
+    let settled = false;
+    const waiting = userTurn.waitForRuntimePersistence().then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    active.complete();
+    await waiting;
+    expect(settled).toBe(true);
+  });
+
+  it("a rejected steer does not hold the fallback (guard)", async () => {
+    const active = createReplyOperation({
+      sessionKey: "main",
+      sessionId: "session",
+      resetTriggered: false,
+    });
+    state.queueEmbeddedAgentMessageMock.mockReturnValueOnce(false);
+    const { followupRun, run } = createMinimalRun({
+      isActive: true,
+      isStreaming: true,
+      shouldSteer: true,
+      resolvedQueueMode: "steer",
+    });
+    const userTurn = recorder();
+    followupRun.userTurnTranscriptRecorder = userTurn;
+
+    // A rejected steer queues behind the active operation, so release it before awaiting the run.
+    const running = run().catch(() => undefined);
+    await vi.waitFor(() => expect(state.queueEmbeddedAgentMessageMock).toHaveBeenCalled());
+    expect(userTurn.hasRuntimePersistencePending()).toBe(false);
+    active.complete();
+    await running;
+    expect(userTurn.hasRuntimePersistencePending()).toBe(false);
+  });
+});
