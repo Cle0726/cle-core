@@ -1,5 +1,7 @@
 // Local media access helpers validate workspace-local media path access.
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { isInboundPathAllowed } from "@openclaw/media-core/inbound-path-policy";
 import { assertNoWindowsNetworkPath } from "../infra/local-file-access.js";
@@ -58,6 +60,95 @@ export async function resolveLocalMediaRoots(
   );
 }
 
+// C.le.: the control UI must be able to show files from the user's usual folders, the
+// exact ~/.openclaw/workspace* directories, and project roots the user bound. The state
+// dir itself (settings, credentials) and home / filesystem roots never become roots.
+const STATIC_MEDIA_DIRS = ["Desktop", "Downloads", "Documents", ".workbuddy", "WorkBuddy"];
+const WORKSPACE_DIR_RE = /^workspace(?:-[a-z0-9][a-z0-9._-]*)?$/i;
+
+let staticMediaRootsCache: readonly string[] | undefined;
+let projectRootsCache: { file: string; mtime: number; roots: readonly string[] } | undefined;
+
+function resolveHome(): string {
+  return os.homedir() || process.env.HOME || process.env.USERPROFILE || "";
+}
+
+function resolveWorkspaceMediaRoots(home: string): string[] {
+  const stateDir = path.resolve(path.join(home, ".openclaw"));
+  let entries: fsSync.Dirent[] = [];
+  try {
+    entries = fsSync.readdirSync(stateDir, { withFileTypes: true });
+  } catch {}
+  return entries.flatMap((entry) =>
+    entry.isDirectory() && WORKSPACE_DIR_RE.test(entry.name)
+      ? [path.resolve(stateDir, entry.name)]
+      : [],
+  );
+}
+
+function resolveStaticMediaRoots(): readonly string[] {
+  if (staticMediaRootsCache) {
+    return staticMediaRootsCache;
+  }
+  const home = resolveHome();
+  const list: string[] = [];
+  for (const dir of STATIC_MEDIA_DIRS) {
+    const abs = path.resolve(path.join(home, dir));
+    if (abs !== path.parse(abs).root) {
+      list.push(abs);
+    }
+  }
+  staticMediaRootsCache = [...new Set([...list, ...resolveWorkspaceMediaRoots(home)])];
+  return staticMediaRootsCache;
+}
+
+// Bindings change while the gateway runs, so they are re-read whenever the file's mtime moves.
+function resolveProjectMediaRoots(): readonly string[] {
+  const home = resolveHome();
+  const stateRoot =
+    process.env.PINKIE_STATE_ROOT || path.join(home, "Library/Application Support/SuperPinkie");
+  const file = path.join(stateRoot, "project-scope", "bindings.json");
+  let mtime: number;
+  try {
+    mtime = fsSync.statSync(file).mtimeMs;
+  } catch {
+    return [];
+  }
+  if (projectRootsCache && projectRootsCache.file === file && projectRootsCache.mtime === mtime) {
+    return projectRootsCache.roots;
+  }
+  let roots: string[] = [];
+  try {
+    const data = JSON.parse(fsSync.readFileSync(file, "utf8")) as Record<string, unknown> | null;
+    roots = Object.values(data || {}).flatMap((entry) => {
+      const rawRoot = (entry as { root?: unknown } | null)?.root;
+      const root = typeof rawRoot === "string" ? path.resolve(rawRoot) : "";
+      if (!root || root === path.parse(root).root || root === path.resolve(home)) {
+        return [];
+      }
+      return [root];
+    });
+  } catch {}
+  projectRootsCache = { file, mtime, roots: [...new Set(roots)] };
+  return projectRootsCache.roots;
+}
+
+function isPathUnderExtraMediaRoots(mediaPath: string): boolean {
+  if (!mediaPath) {
+    return false;
+  }
+  const resolved = path.resolve(mediaPath);
+  return [...resolveStaticMediaRoots(), ...resolveProjectMediaRoots()].some(
+    (root) => resolved === root || resolved.startsWith(root + path.sep),
+  );
+}
+
+/** Test-only: forget cached extra media roots so a new temp HOME takes effect. */
+export function resetExtraMediaRootsCacheForTest(): void {
+  staticMediaRootsCache = undefined;
+  projectRootsCache = undefined;
+}
+
 /** Verifies that a local media path is managed inbound media or lives under allowed roots. */
 export async function assertLocalMediaAllowed(
   mediaPath: string,
@@ -73,6 +164,9 @@ export async function assertLocalMediaAllowed(
   }
   const inboundReference = await resolveInboundMediaReference(mediaPath).catch(() => null);
   if (inboundReference) {
+    return;
+  }
+  if (isPathUnderExtraMediaRoots(mediaPath)) {
     return;
   }
   try {

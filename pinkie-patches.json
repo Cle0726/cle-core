@@ -161,6 +161,14 @@
       "pinkieCommit": "71806012",
       "source": "ui/src/pages/chat/components/chat-message.ts (isHomeMediaPathAllowed: isLocalAttachmentPreviewAllowed also lets ordinary absolute user-home files through to the gateway ticket check; excludes .ssh, Library/Keychains and .openclaw outside workspace*; ~ paths keep the preview-roots check). The gateway still validates every file independently.",
       "test": "ui/src/pages/chat/components/chat-message.test.ts > C.le. control ui workspace media (apply-control-ui-workspace-media)"
+    },
+    {
+      "name": "apply-image-access",
+      "file": "patch/apply-image-access.mjs",
+      "sha256": "ab65b0cc7957cd22a42c4bc910cd717f37baad223a3fc37792e6d22ff4ad1e43",
+      "pinkieCommit": "71806012",
+      "source": "src/media/local-media-access.ts (isPathUnderExtraMediaRoots: assertLocalMediaAllowed returns early, right after the inbound-reference check, for paths under ~/Desktop, Downloads, Documents, .workbuddy, WorkBuddy, existing ~/.openclaw/workspace[-<name>] directories and project roots from $PINKIE_STATE_ROOT/project-scope/bindings.json; uses path.resolve without realpath like the patch; home, filesystem roots and the state dir itself never become roots).",
+      "test": "src/media/local-media-access.test.ts > C.le. image access extra media roots (apply-image-access)"
     }
   ]
 }
