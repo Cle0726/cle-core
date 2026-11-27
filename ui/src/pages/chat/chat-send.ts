@@ -743,11 +743,20 @@ async function sendQueuedChatMessage(
       } else if (isNonTerminalAgentRunStatus(ack.status)) {
         const hasAlreadyAdoptedRunStream =
           host.chatRunId === ack.runId && typeof host.chatStream === "string";
+        // Super Pinkie patch apply-stream-survive-steer: a follow-up sent while a previous run
+        // is still streaming acknowledges a different run id. Keep the visible half-written
+        // reply (and its start time) instead of blanking it; the new run's first delta
+        // replaces it through the normal delta path, so nothing stale stays behind.
+        const keepPreviousStream =
+          !hasAlreadyAdoptedRunStream &&
+          typeof host.chatStream === "string" &&
+          host.chatStream.trim().length > 0 &&
+          host.chatRunId !== null;
         host.chatRunId = ack.runId;
         // Gateway can deliver the first delta before the chat.send ACK resolves.
         // Preserve that adopted stream; resetting here makes first replies vanish
         // until a later delta or final event arrives.
-        if (!hasAlreadyAdoptedRunStream) {
+        if (!hasAlreadyAdoptedRunStream && !keepPreviousStream) {
           host.chatStream = "";
           (host as ChatHost & { chatStreamStartedAt?: number | null }).chatStreamStartedAt =
             startedAt;
