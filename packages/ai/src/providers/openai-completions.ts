@@ -485,7 +485,9 @@ export const streamOpenAICompletions: StreamFunction<
             appendPartitionedContent(refusalText, Boolean(foundReasoningField));
           }
 
-          if (choiceDelta.tool_calls) {
+          // Super Pinkie patch apply-work-thinking: an empty tool_calls array is
+          // heartbeat metadata from some relays, not a boundary in the thinking text.
+          if (Array.isArray(choiceDelta.tool_calls) && choiceDelta.tool_calls.length > 0) {
             flushPartitionedContent();
             // The tool-call lane is also a reasoning boundary; seal the thought
             // before toolcall_start so thinking_end never trails the action.
