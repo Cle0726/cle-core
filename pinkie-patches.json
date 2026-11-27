@@ -25,6 +25,14 @@
       "pinkieCommit": "71806012",
       "source": "packages/ai/src/providers/openai-completions.ts (streamOpenAICompletions tool_calls delta branch)",
       "test": "packages/ai/src/providers/openai-completions.test.ts > C.le. empty tool_calls keep thinking open"
+    },
+    {
+      "name": "apply-control-ui-cache",
+      "file": "patch/apply-control-ui-cache.mjs",
+      "sha256": "e8f75e4f924dfeab057af240ba85aefa7aa5ab4de11359009fee1acd8580d554",
+      "pinkieCommit": "71806012",
+      "source": "src/gateway/control-ui.ts (respondNotModifiedForFile, handleControlUiHttpRequest static file branch)",
+      "test": "src/gateway/control-ui.http.test.ts > C.le. static file validators"
     }
   ]
 }
