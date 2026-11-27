@@ -17,6 +17,14 @@
       "pinkieCommit": "71806012",
       "source": "packages/ai/src/providers/openai-completions.ts (streamOpenAICompletions requestOptions, LOOPBACK_BASE_URL)",
       "test": "packages/ai/src/providers/openai-completions.test.ts > C.le. loopback relay retries"
+    },
+    {
+      "name": "apply-work-thinking",
+      "file": "patch/apply-work-thinking.mjs",
+      "sha256": "547f1a0265ad0a47ab95a7f065f107e9f9ac0caa78fb81a0608742c31461ddb2",
+      "pinkieCommit": "71806012",
+      "source": "packages/ai/src/providers/openai-completions.ts (streamOpenAICompletions tool_calls delta branch)",
+      "test": "packages/ai/src/providers/openai-completions.test.ts > C.le. empty tool_calls keep thinking open"
     }
   ]
 }

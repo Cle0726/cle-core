@@ -1560,3 +1560,62 @@ describe("C.le. loopback relay retries (Super Pinkie patch apply-loopback-model-
     expect(await requestOptionsFor("https://api.openai.com/v1", 1)).toHaveProperty("maxRetries", 1);
   });
 });
+
+describe("C.le. empty tool_calls keep thinking open (Super Pinkie patch apply-work-thinking)", () => {
+  function reasoningChunk(
+    reasoning: string,
+    extra: Record<string, unknown> = {},
+  ): OpenAICompatibleChatCompletionChunk {
+    return {
+      id: "chatcmpl-test",
+      choices: [{ index: 0, delta: { reasoning_content: reasoning, ...extra } as never }],
+    };
+  }
+
+  function thinkingBlocks(content: Array<{ type: string }>) {
+    return content.filter(
+      (block): block is { type: "thinking"; thinking: string } => block.type === "thinking",
+    );
+  }
+
+  it("does not split the thinking block on an empty tool_calls heartbeat", async () => {
+    mockChunksRef.chunks = [
+      reasoningChunk("First half, "),
+      // The heartbeat arrives as its own chunk between two reasoning deltas.
+      {
+        id: "chatcmpl-test",
+        choices: [{ index: 0, delta: { tool_calls: [] } as never }],
+      },
+      reasoningChunk("second half."),
+      makeTextChunk("Answer."),
+      makeFinishChunk("stop"),
+    ];
+    const result = await streamOpenAICompletions(reasoningModel, context, {
+      apiKey: "sk-test",
+      reasoningEffort: "medium",
+    }).result();
+
+    const thinking = thinkingBlocks(result.content);
+    expect(thinking).toHaveLength(1);
+    expect(thinking[0]?.thinking).toBe("First half, second half.");
+    expect(result.content.filter((block) => block.type === "toolCall")).toHaveLength(0);
+    expect(result.stopReason).toBe("stop");
+  });
+
+  it("still seals thinking before a real tool call", async () => {
+    mockChunksRef.chunks = [
+      reasoningChunk("Plan the call."),
+      makeToolCallChunk("call_1", "read", '{"path":"a.txt"}'),
+      makeFinishChunk("tool_calls"),
+    ];
+    const result = await streamOpenAICompletions(reasoningModel, context, {
+      apiKey: "sk-test",
+      reasoningEffort: "medium",
+    }).result();
+
+    const types = result.content.map((block) => block.type);
+    expect(types.indexOf("thinking")).toBeGreaterThanOrEqual(0);
+    expect(types.indexOf("toolCall")).toBeGreaterThan(types.indexOf("thinking"));
+    expect(thinkingBlocks(result.content)[0]?.thinking).toBe("Plan the call.");
+  });
+});
