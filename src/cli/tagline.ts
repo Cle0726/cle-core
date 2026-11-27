@@ -1,7 +1,8 @@
 // CLI tagline selection helpers, including deterministic random/default/holiday modes.
 import { parseStrictNonNegativeInteger } from "../infra/parse-finite-number.js";
+import { PRODUCT_DISPLAY_NAME } from "../product-display-name.js";
 
-const DEFAULT_TAGLINE = "All your chats, one OpenClaw.";
+const DEFAULT_TAGLINE = `All your chats, one ${PRODUCT_DISPLAY_NAME}`;
 export type TaglineMode = "random" | "default" | "off";
 
 const HOLIDAY_TAGLINES = {

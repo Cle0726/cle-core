@@ -1,6 +1,7 @@
 // Friendly parse-error formatter for Commander errors and root CLI recovery hints.
 import { formatDocsLink } from "../../../packages/terminal-core/src/links.js";
 import { theme } from "../../../packages/terminal-core/src/theme.js";
+import { PRODUCT_DISPLAY_NAME } from "../../product-display-name.js";
 import { getCommandPathWithRootOptions } from "../argv.js";
 import { formatCliCommand } from "../command-format.js";
 import { formatCliCommandSuggestions } from "./command-suggestions.js";
@@ -53,7 +54,7 @@ export function formatCliParseErrorOutput(
   if (unknownCommand) {
     const command = unknownCommand[1] ?? "";
     return lines(
-      theme.error(`OpenClaw does not know the command ${quote(command)}.`),
+      theme.error(`${PRODUCT_DISPLAY_NAME} does not know the command ${quote(command)}.`),
       formatCliCommandSuggestions(command),
       formatHelpHint(options.argv, { root: true }),
       `${theme.muted("Plugin command?")} ${theme.command(formatCliCommand("openclaw plugins list"))}`,
@@ -65,7 +66,7 @@ export function formatCliParseErrorOutput(
   if (unknownOption) {
     const option = unknownOption[1] ?? "";
     return lines(
-      theme.error(`OpenClaw does not recognize option ${quote(option)}.`),
+      theme.error(`${PRODUCT_DISPLAY_NAME} does not recognize option ${quote(option)}.`),
       formatHelpHint(options.argv),
     );
   }
@@ -93,7 +94,7 @@ export function formatCliParseErrorOutput(
   }
 
   return lines(
-    theme.error(`OpenClaw could not parse this command: ${message}`),
+    theme.error(`${PRODUCT_DISPLAY_NAME} could not parse this command: ${message}`),
     formatHelpHint(options.argv),
   );
 }
