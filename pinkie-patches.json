@@ -249,6 +249,14 @@
       "pinkieCommit": "71806012",
       "source": "ui/src/pages/chat/chat-send.ts (sendChatMessageWithGeneratedRunId / sendSteerChatMessage take an optional requestedRunId and use it as the chat.send idempotencyKey when it matches /^[\\w-]{8,100}$/, otherwise a fresh UUID; steerQueuedChatMessage passes the queued item's reserved sendRunId only for agent:main|project|thinking|learning sessions, other sessions keep a fresh steer id)",
       "test": "ui/src/pages/chat/chat-send.test.ts > C.le. steer identity (Super Pinkie patch apply-steer-identity)"
+    },
+    {
+      "name": "apply-stream-survive-steer",
+      "file": "patch/apply-stream-survive-steer.mjs",
+      "sha256": "e5bc3dd6952c61e88e73d7fdeeb2e541138f8e3f973510800e4c1e62c6bc3f7e",
+      "pinkieCommit": "71806012",
+      "source": "ui/src/pages/chat/chat-send.ts (sendQueuedChatMessage non-terminal ack branch: when the ack carries a different run id while a previous run still shows non-blank chatStream text (chatRunId not null), keepPreviousStream leaves chatStream and chatStreamStartedAt in place instead of blanking them; the new run's first delta replaces the text through the normal delta path; chat-gateway.ts handleChatEvent unchanged)",
+      "test": "ui/src/pages/chat/chat-send.test.ts > C.le. stream survives steer (Super Pinkie patch apply-stream-survive-steer)"
     }
   ]
 }
