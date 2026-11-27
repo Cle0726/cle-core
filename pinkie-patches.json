@@ -185,6 +185,14 @@
       "pinkieCommit": "71806012",
       "source": "packages/net-policy/src/ip.ts (Ipv6SpecialUseBlockOptions.allowBenchmarkingRange, isBlockedSpecialUseIpv6Address) + src/infra/net/ssrf.ts (resolveIpv6SpecialUseBlockOptions ties it to allowRfc2544BenchmarkRange)",
       "test": "packages/net-policy/src/ip.test.ts > C.le. IPv6 benchmarking exemption (apply-fake-ip-benchmark-v6); src/infra/net/ssrf.test.ts > isBlockedHostnameOrIp > applies C.le. IPv6 benchmarking policy"
+    },
+    {
+      "name": "apply-metre-lock",
+      "file": "patch/apply-metre-lock.mjs",
+      "sha256": "f8d4fd3afbfc510db3d3f08d2cdcd524977215820986716c453a5f7c30ec34ec",
+      "pinkieCommit": "71806012",
+      "source": "src/gateway/pinkie-metre-lock.ts (pinkieMetreLockBlock: live gate on Symbol.for(pinkie.metreLock.v1), release fallback via build-info.json / guard-build.json) + src/gateway/server-methods.ts (handleGatewayRequest refuses with INVALID_REQUEST after authorization)",
+      "test": "src/gateway/pinkie-metre-lock.test.ts > C.le. Metre lock gate (apply-metre-lock); src/gateway/server-methods.authorization.test.ts > C.le. Metre lock at the gateway entry (apply-metre-lock)"
     }
   ]
 }

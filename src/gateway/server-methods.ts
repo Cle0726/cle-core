@@ -23,6 +23,7 @@ import {
   type GatewayMethodRegistry,
 } from "./methods/registry.js";
 import { isOperatorScope } from "./operator-scopes.js";
+import { pinkieMetreLockBlock } from "./pinkie-metre-lock.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import type {
   GatewayRequestHandler,
@@ -734,6 +735,11 @@ export async function handleGatewayRequest(
   const authError = authorizeGatewayMethod(req.method, client, req.params, methodRegistry);
   if (authError) {
     respond(false, undefined, authError);
+    return;
+  }
+  const metreBlock = pinkieMetreLockBlock(req.method, req.params);
+  if (metreBlock) {
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, metreBlock));
     return;
   }
   if (context.unavailableGatewayMethods?.has(req.method)) {
