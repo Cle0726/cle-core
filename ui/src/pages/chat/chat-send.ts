@@ -357,10 +357,17 @@ function appendUserChatMessage(
   return entry;
 }
 
+// Super Pinkie patch apply-steer-identity: a steer reuses the queued item's reserved send id as
+// its idempotency key, so a durable receipt identifies this exact message even when two user
+// messages carry identical text. Only well-formed ids are accepted; anything else gets a fresh one.
+const PINKIE_STEER_RUN_ID_RE = /^[\w-]{8,100}$/;
+const PINKIE_STEER_IDENTITY_SESSION_RE = /^agent:(?:main|project|thinking|learning):/;
+
 async function sendChatMessageWithGeneratedRunId(
   state: ChatState,
   message: string,
   attachments?: ChatAttachment[],
+  requestedRunId?: string,
 ): Promise<ChatSendAck | null> {
   if (!state.client || !state.connected) {
     return null;
@@ -371,7 +378,10 @@ async function sendChatMessageWithGeneratedRunId(
     return null;
   }
   setChatError(state, null);
-  const runId = generateUUID();
+  const runId =
+    typeof requestedRunId === "string" && PINKIE_STEER_RUN_ID_RE.test(requestedRunId)
+      ? requestedRunId
+      : generateUUID();
   try {
     return await requestChatSend(state, { message: msg, attachments, runId });
   } catch (err) {
@@ -392,8 +402,9 @@ export async function sendSteerChatMessage(
   state: ChatState,
   message: string,
   attachments?: ChatAttachment[],
+  requestedRunId?: string,
 ): Promise<ChatSendAck | null> {
-  return sendChatMessageWithGeneratedRunId(state, message, attachments);
+  return sendChatMessageWithGeneratedRunId(state, message, attachments, requestedRunId);
 }
 
 export {
@@ -1035,10 +1046,15 @@ export async function steerQueuedChatMessage(host: ChatHost, id: string) {
   host.chatQueue = host.chatQueue.map((entry) =>
     entry.id === id ? { ...entry, kind: "steered", pendingRunId: activeRunId } : entry,
   );
+  // Super Pinkie patch apply-steer-identity: conversation-line sessions reuse the queued item's
+  // reserved sendRunId; other sessions keep a freshly generated steer id.
   const ack = await sendSteerChatMessage(
     host as unknown as ChatState,
     message,
     hasAttachments ? attachments : undefined,
+    PINKIE_STEER_IDENTITY_SESSION_RE.test(String(host.sessionKey || ""))
+      ? item.sendRunId
+      : undefined,
   );
   if (!ack || isTerminalFailureChatSendAck(ack)) {
     host.chatQueue = host.chatQueue.map((entry) => (entry.id === id ? item : entry));

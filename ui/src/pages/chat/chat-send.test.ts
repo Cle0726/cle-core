@@ -3437,3 +3437,100 @@ describe("C.le. queue unconfirmed", () => {
     expect(sentMessages(request)).toEqual(["did this arrive?"]);
   });
 });
+
+describe("C.le. steer identity (Super Pinkie patch apply-steer-identity)", () => {
+  function makeSteerHost(sessionKey: string, chatQueue: TestChatHost["chatQueue"]) {
+    const request = vi.fn(async (method: string, payload?: Record<string, unknown>) => {
+      if (method === "chat.send") {
+        return { status: "started", runId: String(payload?.idempotencyKey) };
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatRunId: "run-1",
+      chatStream: "Working...",
+      chatQueue,
+      sessionKey,
+    });
+    return { host, request };
+  }
+
+  function steerIdempotencyKeys(request: { mock: { calls: unknown[][] } }) {
+    return request.mock.calls
+      .filter(([method]) => method === "chat.send")
+      .map(([, payload]) => (payload as Record<string, unknown>).idempotencyKey);
+  }
+
+  it("reuses the queued item's reserved send id as the steer idempotency key on conversation lines", async () => {
+    for (const sessionKey of [
+      "agent:main:main",
+      "agent:project:p-1",
+      "agent:thinking:main",
+      "agent:learning:main",
+    ]) {
+      const { host, request } = makeSteerHost(sessionKey, [
+        {
+          id: "queued-1",
+          text: "tighten the plan",
+          createdAt: 1,
+          sessionKey,
+          sendRunId: "reserved-run-0001",
+        },
+      ]);
+
+      await steerQueuedChatMessage(host, "queued-1");
+
+      expect(steerIdempotencyKeys(request), sessionKey).toEqual(["reserved-run-0001"]);
+      expect(host.chatRunId).toBe("run-1");
+      expect(host.chatStream).toBe("Working...");
+      expect(host.chatQueue[0]?.kind).toBe("steered");
+      expect(host.chatQueue[0]?.pendingRunId).toBe("run-1");
+    }
+  });
+
+  it("keeps two identical-text steers apart by their own reserved send ids", async () => {
+    const { host, request } = makeSteerHost("agent:main:main", [
+      {
+        id: "queued-1",
+        text: "same words",
+        createdAt: 1,
+        sessionKey: "agent:main:main",
+        sendRunId: "reserved-run-aaaa",
+      },
+      {
+        id: "queued-2",
+        text: "same words",
+        createdAt: 2,
+        sessionKey: "agent:main:main",
+        sendRunId: "reserved-run-bbbb",
+      },
+    ]);
+
+    await steerQueuedChatMessage(host, "queued-1");
+    await steerQueuedChatMessage(host, "queued-2");
+
+    expect(steerIdempotencyKeys(request)).toEqual(["reserved-run-aaaa", "reserved-run-bbbb"]);
+  });
+
+  it("generates a fresh steer id for malformed reserved ids and non conversation-line sessions", async () => {
+    for (const [sessionKey, sendRunId] of [
+      ["agent:main:main", "short"],
+      ["agent:main:main", "has space in id"],
+      ["agent:main:main", "x".repeat(101)],
+      ["agent:metre:main", "reserved-run-0001"],
+      ["agent:lily:main", "reserved-run-0001"],
+    ]) {
+      const { host, request } = makeSteerHost(sessionKey, [
+        { id: "queued-1", text: "tighten the plan", createdAt: 1, sessionKey, sendRunId },
+      ]);
+
+      await steerQueuedChatMessage(host, "queued-1");
+
+      const keys = steerIdempotencyKeys(request);
+      expect(keys, `${sessionKey} ${sendRunId}`).toHaveLength(1);
+      expect(keys[0]).not.toBe(sendRunId);
+      expect(uuidPattern.test(String(keys[0]))).toBe(true);
+    }
+  });
+});
