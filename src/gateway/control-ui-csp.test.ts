@@ -141,3 +141,36 @@ describe("computeInlineScriptHashes", () => {
     expect(computeInlineScriptHashes("<script></script>")).toStrictEqual([]);
   });
 });
+
+describe("C.le. local material preview CSP (Super Pinkie patch apply-material-preview-csp)", () => {
+  const directives = (csp: string) => csp.split("; ");
+
+  it("lets images, media and frames load the shell's clekk-material: scheme", () => {
+    const csp = buildControlUiCspHeader();
+    expect(directives(csp)).toContain("img-src 'self' data: blob: clekk-material:");
+    expect(directives(csp)).toContain("media-src 'self' data: blob: clekk-material:");
+    expect(directives(csp)).toContain("frame-src 'self' data: clekk-material:");
+  });
+
+  it("keeps every other directive exactly as before and adds no network source", () => {
+    expect(directives(buildControlUiCspHeader())).toEqual([
+      "default-src 'self'",
+      "base-uri 'none'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' data: blob: clekk-material:",
+      "media-src 'self' data: blob: clekk-material:",
+      "frame-src 'self' data: clekk-material:",
+      "font-src 'self' https://fonts.gstatic.com",
+      "worker-src 'self'",
+      "connect-src 'self' ws: wss: https://api.openai.com https://tweakcn.com",
+    ]);
+    for (const directive of directives(buildControlUiCspHeader({ allowWasm: true }))) {
+      if (directive.includes("clekk-material:")) {
+        expect(directive).not.toMatch(/\shttps?:(\s|$)/);
+      }
+    }
+  });
+});

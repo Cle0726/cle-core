@@ -33,6 +33,14 @@
       "pinkieCommit": "71806012",
       "source": "src/gateway/control-ui.ts (respondNotModifiedForFile, handleControlUiHttpRequest static file branch)",
       "test": "src/gateway/control-ui.http.test.ts > C.le. static file validators"
+    },
+    {
+      "name": "apply-material-preview-csp",
+      "file": "patch/apply-material-preview-csp.mjs",
+      "sha256": "56d957a64a112ade7dd527a621fb0f6ddb9402792d73230f885056161f454d00",
+      "pinkieCommit": "71806012",
+      "source": "src/gateway/control-ui-csp.ts (buildControlUiCspHeader img-src, media-src, frame-src)",
+      "test": "src/gateway/control-ui-csp.test.ts > C.le. local material preview CSP"
     }
   ]
 }
