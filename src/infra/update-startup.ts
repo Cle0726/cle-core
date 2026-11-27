@@ -763,12 +763,23 @@ export async function runGatewayUpdateCheck(params: {
   await writeState(nextState);
 }
 
+// C.le. is a self-maintained core that does not track upstream OpenClaw
+// releases. The gateway must not query the npm registry or git for upstream
+// versions, log "update available ... Run: openclaw update", publish an
+// update-available hint, or start the upstream auto-update.
+function isUpstreamUpdateCheckDisabled(): boolean {
+  return true;
+}
+
 export function scheduleGatewayUpdateCheck(params: {
   cfg: OpenClawConfig;
   log: { info: (msg: string, meta?: Record<string, unknown>) => void };
   isNixMode: boolean;
   onUpdateAvailableChange?: (updateAvailable: UpdateAvailable | null) => void;
 }): () => void {
+  if (isUpstreamUpdateCheckDisabled()) {
+    return () => {};
+  }
   const channel = normalizeUpdateChannel(params.cfg.update?.channel) ?? DEFAULT_PACKAGE_CHANNEL;
   if (channel === "extended-stable" && params.cfg.update?.checkOnStart === false) {
     return () => {};
