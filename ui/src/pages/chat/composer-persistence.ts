@@ -127,7 +127,7 @@ export function pinkieComposerReadOnly(state: unknown): boolean {
   const doc = globalThis.document as Document | undefined;
   const panes = Array.from(
     doc?.querySelectorAll?.("openclaw-chat-pane") ?? [],
-  ) as PinkieChatPaneElement[];
+  ) as unknown as PinkieChatPaneElement[];
   const own = panes.find((pane) => pane.state === state);
   const readingViews = (
     globalThis as { __pinkieReadingViews?: { isReading: (pane: Element) => unknown } }
