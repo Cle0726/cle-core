@@ -153,6 +153,14 @@
       "pinkieCommit": "71806012",
       "source": "ui/src/lib/chat/chat-types.ts (sendState gains \"unconfirmed\"; isUnconfirmedQueueItem: only agent:main|project|thinking|learning|unrestricted sessions); ui/src/pages/chat/composer-persistence.ts (serializeQueueItem keeps unconfirmed items across refresh even with pendingRunId, stored as kind queued; normalizeQueueItem restores the state); ui/src/pages/chat/components/chat-composer.ts (sendStateLabel shows 送达未确认, retry instead of steer when no pendingRunId); ui/src/pages/chat/chat-send.ts (flushChatQueue does not auto-resend unconfirmed items). metre / plugin sessions keep upstream semantics.",
       "test": "ui/src/pages/chat/composer-persistence.test.ts; ui/src/pages/chat/chat-composer.test.ts; ui/src/pages/chat/chat-send.test.ts > C.le. queue unconfirmed (apply-queue-unconfirmed)"
+    },
+    {
+      "name": "apply-control-ui-workspace-media",
+      "file": "patch/apply-control-ui-workspace-media.mjs",
+      "sha256": "a04b5a63701eea7e479d6d68b258006b68930b9c15d5870e7bfd23209d58bca7",
+      "pinkieCommit": "71806012",
+      "source": "ui/src/pages/chat/components/chat-message.ts (isHomeMediaPathAllowed: isLocalAttachmentPreviewAllowed also lets ordinary absolute user-home files through to the gateway ticket check; excludes .ssh, Library/Keychains and .openclaw outside workspace*; ~ paths keep the preview-roots check). The gateway still validates every file independently.",
+      "test": "ui/src/pages/chat/components/chat-message.test.ts > C.le. control ui workspace media (apply-control-ui-workspace-media)"
     }
   ]
 }
