@@ -27,6 +27,7 @@ import "./theme-mode-toggle.ts";
 import "./tooltip.ts";
 import type { ThemeMode } from "../app/theme.ts";
 import { t } from "../i18n/index.ts";
+import { BRAND_NAME } from "../lib/brand.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
@@ -299,7 +300,9 @@ class AppSidebar extends LitElement {
             alt=""
             aria-hidden="true"
           />
-          ${this.collapsed ? nothing : html`<span class="sidebar-brand__title">OpenClaw</span>`}
+          ${this.collapsed
+            ? nothing
+            : html`<span class="sidebar-brand__title">${BRAND_NAME}</span>`}
         </div>
         <div class="sidebar-brand__actions">
           ${this.renderSearch()}
@@ -1655,7 +1658,7 @@ class AppSidebar extends LitElement {
         <img
           class="sidebar-native-brand"
           src="${controlUiPublicAssetPath("favicon.svg", this.basePath)}"
-          alt="OpenClaw"
+          alt=${BRAND_NAME}
         />
         <div class="sidebar-shell">
           ${this.renderBrand()}

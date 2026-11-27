@@ -13,6 +13,7 @@ import {
 } from "../../../components/provider-quota-pill.ts";
 import "../../../components/tooltip.ts";
 import { t } from "../../../i18n/index.ts";
+import { BRAND_NAME } from "../../../lib/brand.ts";
 import type { ChatAttachment, ChatQueueItem } from "../../../lib/chat/chat-types.ts";
 import { isUnconfirmedQueueItem } from "../../../lib/chat/chat-types.ts";
 import {
@@ -1932,7 +1933,7 @@ export function renderChatComposer(props: ChatComposerProps) {
     },
   );
   const composerControls = props.composerControls ?? nothing;
-  const assistantName = props.assistantName || "OpenClaw";
+  const assistantName = props.assistantName || BRAND_NAME;
   const inProgressLabel =
     submittedProgress?.sendState === "waiting-model"
       ? "Preparing model..."
@@ -2298,7 +2299,7 @@ export function renderChatComposer(props: ChatComposerProps) {
                 <span class="agent-chat__talk-status-text">
                   ${props.realtimeTalkDetail ??
                   (props.realtimeTalkStatus === "thinking"
-                    ? "Asking OpenClaw..."
+                    ? `Asking ${BRAND_NAME}...`
                     : props.realtimeTalkStatus === "connecting"
                       ? "Connecting voice input..."
                       : "Listening...")}

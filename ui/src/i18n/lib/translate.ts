@@ -1,4 +1,5 @@
 // Control UI i18n module implements translate behavior.
+import { brandText } from "../../lib/brand.ts";
 import { getSafeLocalStorage } from "../../local-storage.ts";
 import { en } from "../locales/en.ts";
 import {
@@ -139,11 +140,15 @@ class I18nManager {
       return key;
     }
 
+    // C.le. (apply-brand-text): locale bundles are generated, so the brand name
+    // is swapped here, before params, leaving user data in params untouched.
+    const text = brandText(value);
+
     if (params) {
-      return value.replace(/\{(\w+)\}/g, (_, k) => params[k] || `{${k}}`);
+      return text.replace(/\{(\w+)\}/g, (_, k) => params[k] || `{${k}}`);
     }
 
-    return value;
+    return text;
   }
 }
 

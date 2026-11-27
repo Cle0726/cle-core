@@ -265,6 +265,14 @@
       "pinkieCommit": "aa9c0016",
       "source": "src/agents/sessions/tools/edit.ts (all-no-op edits and the EditNoChangeError branch return the plain textResult without terminate: true); src/agents/sessions/tools/write.ts (identical-content precheck returns the plain textResult without terminate: true). The \"No changes made ...\" text is unchanged; real writes and errors never carried terminate. An all-terminate tool batch no longer ends the agent loop (packages/agent-core shouldTerminateToolBatch), so the model sends its final reply instead of leaving an empty toolUse turn.",
       "test": "src/agents/sessions/tools/edit.test.ts > C.le. noop write continue (Super Pinkie patch apply-noop-write-continue); src/agents/sessions/tools/write.test.ts > C.le. noop write continue (Super Pinkie patch apply-noop-write-continue)"
+    },
+    {
+      "name": "apply-brand-text",
+      "file": "patch/apply-brand-text.mjs",
+      "sha256": "bd550d111d951eaab8b98a108d95f34d653f772e7f2c44550657410735ba0184",
+      "pinkieCommit": "dd20fab7",
+      "source": "ui/src/lib/brand.ts (BRAND_NAME = \"C.le.\", brandText replaces standalone OpenClaw words, hyphen compounds allowed, identifiers such as OpenClawKit kept); ui/src/i18n/lib/translate.ts (t() brands the looked-up string before params, so generated locale bundles stay untouched and user data in params is not rewritten); brand title / logo alt / aria-label in ui/src/components/app-sidebar.ts, app-topbar.ts, login-gate.ts, dashboard-header.ts (breadcrumb link and span); ui/src/lib/workboard/index.ts (Workboard card prompt); ui/src/app/overlays.ts (not-openclaw-root guidance); ui/src/pages/config/quick.ts (context profiles intro); ui/src/pages/chat/components/chat-composer.ts (assistantName fallback, Asking ...); ui/src/pages/chat/realtime-talk-shared.ts (tool call failed / timed out / aborted, finished with no text, missing run id, UI cancel result passed explicitly to buildRealtimeVoiceAgentCancelProviderResult); ui/src/lib/chat/commands.ts (COMMAND_DESCRIPTION_OVERRIDES for mcp / restart, the shared src/auto-reply registry keeps the upstream wording); ui/public/sw.js (header comment and notification titles). Not changed, like the patch: custom element names, config / localStorage keys, commands, file names, model-facing voice instructions, index.html and manifest.webmanifest. Eight upstream UI assertions move to the C.le. wording (realtime-talk-consult x2, realtime-talk-gateway-relay x3, config/quick x1, workboard/data x2).",
+      "test": "ui/src/lib/brand.test.ts > C.le. brand text (Super Pinkie patch apply-brand-text)"
     }
   ]
 }

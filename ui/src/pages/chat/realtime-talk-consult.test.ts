@@ -375,7 +375,7 @@ describe("RealtimeTalkSession consult handoff", () => {
       timeoutMs: 120_000,
     });
     expect(submit).toHaveBeenCalledWith("call-1", {
-      result: "OpenClaw finished with no text.",
+      result: "C.le. finished with no text.",
     });
   });
 
@@ -555,7 +555,7 @@ describe("RealtimeTalkSession consult handoff", () => {
 
     expect(submit).toHaveBeenCalledWith("call-1", {
       status: "cancelled",
-      message: "Cancelled the active OpenClaw run.",
+      message: "Cancelled the active C.le. run.",
     });
   });
 

@@ -10,6 +10,7 @@ import {
 import type { RealtimeVoiceAgentControlMode } from "../../../../src/talk/agent-run-control-shared.js";
 import type { TalkEvent } from "../../../../src/talk/talk-events.js";
 import type { GatewayBrowserClient, GatewayEventFrame } from "../../api/gateway.ts";
+import { BRAND_NAME } from "../../lib/brand.ts";
 
 export type RealtimeTalkStatus = "idle" | "connecting" | "listening" | "thinking" | "error";
 export type RealtimeTalkEvent = TalkEvent;
@@ -241,7 +242,7 @@ function getTerminalAgentWaitError(result: AgentWaitResult | undefined): Error |
   }
   const message = result.error?.trim();
   if (result.status === "error") {
-    return new Error(message || "OpenClaw tool call failed");
+    return new Error(message || `${BRAND_NAME} tool call failed`);
   }
   if (result.status !== "timeout" || result.pendingError) {
     return undefined;
@@ -261,7 +262,7 @@ function getTerminalAgentWaitError(result: AgentWaitResult | undefined): Error |
     timeoutPhase === "post_turn" ||
     result.providerStarted === true;
   if (hasTerminalTimeoutMetadata) {
-    return new Error(message || "OpenClaw tool call timed out");
+    return new Error(message || `${BRAND_NAME} tool call timed out`);
   }
   return undefined;
 }
@@ -275,17 +276,17 @@ function waitForChatResult(params: {
 }): Promise<string> {
   return new Promise((resolve, reject) => {
     if (params.signal?.aborted) {
-      reject(new DOMException("OpenClaw tool call aborted", "AbortError"));
+      reject(new DOMException(`${BRAND_NAME} tool call aborted`, "AbortError"));
       return;
     }
     const timer = window.setTimeout(() => {
-      settleReject(new Error("OpenClaw tool call timed out"));
+      settleReject(new Error(`${BRAND_NAME} tool call timed out`));
     }, params.timeoutMs);
     let settled = false;
     let emptyFinalWaitStarted = false;
     let emptyFinalFallbackTimer: number | undefined;
     const onAbort = () => {
-      settleReject(new DOMException("OpenClaw tool call aborted", "AbortError"));
+      settleReject(new DOMException(`${BRAND_NAME} tool call aborted`, "AbortError"));
     };
     params.signal?.addEventListener("abort", onAbort, { once: true });
     let unsubscribe: () => void = () => undefined;
@@ -328,7 +329,7 @@ function waitForChatResult(params: {
             return;
           }
           emptyFinalFallbackTimer = window.setTimeout(() => {
-            settleResolve("OpenClaw finished with no text.");
+            settleResolve(`${BRAND_NAME} finished with no text.`);
           }, EMPTY_FINAL_FALLBACK_GRACE_MS);
         })
         .catch((error: unknown) => {
@@ -353,10 +354,10 @@ function waitForChatResult(params: {
         waitForEmptyFinalFallback();
       } else if (payload.state === "aborted") {
         settleReject(
-          new DOMException(payload.errorMessage ?? "OpenClaw tool call aborted", "AbortError"),
+          new DOMException(payload.errorMessage ?? `${BRAND_NAME} tool call aborted`, "AbortError"),
         );
       } else if (payload.state === "error") {
-        settleReject(new Error(payload.errorMessage ?? "OpenClaw tool call failed"));
+        settleReject(new Error(payload.errorMessage ?? `${BRAND_NAME} tool call failed`));
       }
     });
     function cleanup() {
@@ -543,7 +544,10 @@ export async function submitRealtimeTalkConsult(params: {
   };
   const submitAbortResult = () => {
     if (params.submitAbortResult !== false) {
-      submitOnce(buildRealtimeVoiceAgentCancelProviderResult());
+      // C.le. (apply-brand-text): the shared backend default keeps the upstream name.
+      submitOnce(
+        buildRealtimeVoiceAgentCancelProviderResult(`Cancelled the active ${BRAND_NAME} run.`),
+      );
     }
   };
   const abortRun = () => {
@@ -572,7 +576,7 @@ export async function submitRealtimeTalkConsult(params: {
     );
     runId = response.runId ?? response.idempotencyKey;
     if (!runId) {
-      throw new Error("OpenClaw realtime tool call did not return a run id");
+      throw new Error(`${BRAND_NAME} realtime tool call did not return a run id`);
     }
     if (params.signal?.aborted) {
       abortRun();
