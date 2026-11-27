@@ -442,14 +442,13 @@ export function createEditToolDefinition(
           const noOpEdits = editSets.noOpEdits;
           realEdits = editSets.realEdits;
           validateNoOpEditTargets(normalizedContent, noOpEdits, realEdits, path);
+          // C.le. (apply-noop-write-continue): a no-op is not terminal. An all-terminate
+          // tool batch ends the agent loop with no final text, so the model keeps going.
           if (realEdits.length === 0) {
-            return {
-              ...textResult(
-                `No changes made to ${path}. The replacement text is identical to the original.`,
-                undefined,
-              ),
-              terminate: true,
-            };
+            return textResult(
+              `No changes made to ${path}. The replacement text is identical to the original.`,
+              undefined,
+            );
           }
           const { baseContent, newContent } = applyEditsToNormalizedContent(
             normalizedContent,
@@ -503,15 +502,13 @@ export function createEditToolDefinition(
           if (normalizedError.message.includes(EDIT_MISMATCH_MESSAGE)) {
             throw appendMismatchHint(normalizedError, currentContent);
           }
-          // Terminal no-op: the edit matched but produced identical content.
+          // No-op: the edit matched but produced identical content. Not terminal
+          // (C.le. apply-noop-write-continue), so the model still answers.
           if (normalizedError instanceof EditNoChangeError) {
-            return {
-              ...textResult(
-                `No changes made to ${path}. The replacement produced identical content.`,
-                undefined,
-              ),
-              terminate: true,
-            };
+            return textResult(
+              `No changes made to ${path}. The replacement produced identical content.`,
+              undefined,
+            );
           }
           throw normalizedError;
         }
