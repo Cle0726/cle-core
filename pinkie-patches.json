@@ -49,6 +49,14 @@
       "pinkieCommit": "71806012",
       "source": "src/skills/loading/workspace.ts (resolvePinkieProductSkillDirs, loadSkillEntries mergedExtraDirs)",
       "test": "src/skills/loading/workspace-load.test.ts > C.le. packaged product skills"
+    },
+    {
+      "name": "apply-preflight-compaction-events",
+      "file": "patch/apply-preflight-compaction-events.mjs",
+      "sha256": "8633b52aec96329ded0b4b86d8833199f41e94912b57170f0b7e782e3b61605f",
+      "pinkieCommit": "71806012",
+      "source": "src/auto-reply/reply/agent-runner-memory.ts (runPreflightCompactionIfNeeded notifyCompaction)",
+      "test": "src/auto-reply/reply/agent-runner-memory.test.ts > C.le. preflight compaction events"
     }
   ]
 }
