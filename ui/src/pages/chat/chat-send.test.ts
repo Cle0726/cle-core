@@ -3239,3 +3239,74 @@ describe("handleAbortChat", () => {
     expect(host.chatMessage).toBe("draft");
   });
 });
+
+describe("C.le. queue unconfirmed", () => {
+  beforeAll(async () => {
+    await loadChatHelpers();
+  });
+
+  function makeRequest() {
+    return vi.fn(async (method: string) => {
+      if (method === "chat.send") {
+        return { runId: "run-next", status: "started" };
+      }
+      return {};
+    });
+  }
+
+  function sentMessages(request: ReturnType<typeof makeRequest>) {
+    return Array.from(request.mock.calls as unknown as Array<[string, Record<string, unknown>]>)
+      .filter(([method]) => method === "chat.send")
+      .map(([, payload]) => payload?.message);
+  }
+
+  it("skips unconfirmed conversation-line items when draining the queue", async () => {
+    const request = makeRequest();
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      sessionKey: "agent:main:main",
+      chatQueue: [
+        {
+          id: "u1",
+          text: "did this arrive?",
+          createdAt: 1,
+          sessionKey: "agent:main:main",
+          sendState: "unconfirmed",
+        },
+        { id: "q2", text: "next", createdAt: 2 },
+      ],
+    });
+
+    await retryReconnectableQueuedChatSends(host);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(sentMessages(request)).toEqual(["next"]);
+    expect(host.chatQueue.map((item) => item.id)).toContain("u1");
+  });
+
+  it("keeps upstream draining for non conversation-line sessions", async () => {
+    const request = makeRequest();
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      sessionKey: "agent:metre:main",
+      chatQueue: [
+        {
+          id: "u1",
+          text: "did this arrive?",
+          createdAt: 1,
+          sessionKey: "agent:metre:main",
+          sendState: "unconfirmed",
+        },
+      ],
+    });
+
+    await retryReconnectableQueuedChatSends(host);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(sentMessages(request)).toEqual(["did this arrive?"]);
+  });
+});

@@ -7,6 +7,7 @@ import { renderProviderQuotaPill } from "../../components/provider-quota-pill.ts
 import { i18n, t } from "../../i18n/index.ts";
 import {
   getContextNoticeViewModel,
+  renderChatQueue,
   renderChatRunControls,
   renderChatRunStatusIndicator,
   renderCompactionIndicator,
@@ -707,4 +708,71 @@ describe("side result render", () => {
     expect(errorResult).toBeInstanceOf(HTMLElement);
     expect([...errorResult!.classList]).toEqual(["chat-side-result", "chat-side-result--error"]);
   });
+});
+
+describe("C.le. queue unconfirmed", () => {
+  function renderQueue(item: Parameters<typeof renderChatQueue>[0]["queue"][number]) {
+    const container = document.createElement("div");
+    render(
+      renderChatQueue({
+        queue: [item],
+        canAbort: true,
+        onQueueRetry: () => undefined,
+        onQueueSteer: () => undefined,
+        onQueueRemove: () => undefined,
+      }),
+      container,
+    );
+    return container;
+  }
+
+  function badges(container: Element) {
+    return [...container.querySelectorAll(".chat-queue__badge")].map((el) =>
+      el.textContent?.trim(),
+    );
+  }
+
+  it("labels unconfirmed conversation-line items and offers retry instead of steer", () => {
+    const container = renderQueue({
+      id: "unconfirmed-1",
+      text: "did this arrive?",
+      createdAt: 1,
+      sessionKey: "agent:main:main",
+      sendState: "unconfirmed",
+    });
+
+    expect(badges(container)).toEqual(["送达未确认"]);
+    expect(container.querySelector(".chat-queue__retry")).toBeInstanceOf(HTMLButtonElement);
+    expect(container.querySelector(".chat-queue__steer")).toBeNull();
+  });
+
+  it("hides retry while the unconfirmed item is still tied to a run", () => {
+    const container = renderQueue({
+      id: "unconfirmed-1",
+      text: "did this arrive?",
+      createdAt: 1,
+      pendingRunId: "run-1",
+      sessionKey: "agent:project:main",
+      sendState: "unconfirmed",
+    });
+
+    expect(badges(container)).toEqual(["送达未确认"]);
+    expect(container.querySelector(".chat-queue__retry")).toBeNull();
+  });
+
+  it.each(["agent:metre:main", "agent:other:main"])(
+    "keeps upstream rendering for %s",
+    (sessionKey) => {
+      const container = renderQueue({
+        id: "unconfirmed-1",
+        text: "did this arrive?",
+        createdAt: 1,
+        sessionKey,
+        sendState: "unconfirmed",
+      });
+
+      expect(badges(container)).toEqual([]);
+      expect(container.querySelector(".chat-queue__retry")).toBeNull();
+    },
+  );
 });
