@@ -2561,4 +2561,106 @@ describe("runMemoryFlushIfNeeded", () => {
     expect(flushCall.bootstrapPromptWarningSignaturesSeen).toEqual(["sig-a", "sig-b"]);
     expect(flushCall.bootstrapPromptWarningSignature).toBe("sig-b");
   });
+
+  describe("C.le. preflight compaction events (Super Pinkie patch apply-preflight-compaction-events)", () => {
+    function compactionEvents() {
+      return emitAgentEventMock.mock.calls
+        .map(
+          ([event]) =>
+            event as { runId?: string; sessionKey?: string; stream?: string; data?: unknown },
+        )
+        .filter((event) => event?.stream === "compaction");
+    }
+
+    async function writeOversizedSession() {
+      const sessionFile = path.join(rootDir, "session.jsonl");
+      await fs.writeFile(
+        sessionFile,
+        `${JSON.stringify({ message: { role: "user", content: "x".repeat(5_000) } })}\n`,
+        "utf8",
+      );
+      registerMemoryFlushPlanResolverForTest(() => ({
+        softThresholdTokens: 1,
+        forceFlushTranscriptBytes: 1_000_000_000,
+        reserveTokensFloor: 0,
+        prompt: "Pre-compaction memory flush.\nNO_REPLY",
+        systemPrompt: "Write memory to memory/YYYY-MM-DD.md.",
+        relativePath: "memory/2023-11-14.md",
+      }));
+      return sessionFile;
+    }
+
+    async function runPreflight(sessionFile: string) {
+      const sessionEntry: SessionEntry = {
+        sessionId: "session",
+        sessionFile,
+        updatedAt: Date.now(),
+        totalTokens: 120,
+        totalTokensFresh: true,
+      };
+      return runPreflightCompactionIfNeeded({
+        cfg: { agents: { defaults: { compaction: { memoryFlush: {} } } } },
+        followupRun: createTestFollowupRun({
+          sessionId: "session",
+          sessionFile,
+          sessionKey: "agent:main:main",
+        }),
+        defaultModel: "anthropic/claude-opus-4-6",
+        agentCfgContextTokens: 100,
+        sessionEntry,
+        sessionStore: { "agent:main:main": sessionEntry },
+        sessionKey: "agent:main:main",
+        storePath: path.join(rootDir, "sessions.json"),
+        isHeartbeat: false,
+        replyOperation: createReplyOperation(),
+      });
+    }
+
+    it("emits a session-scoped start/end pair when preflight compaction is skipped", async () => {
+      const sessionFile = await writeOversizedSession();
+      compactEmbeddedAgentSessionMock.mockResolvedValueOnce({
+        ok: true,
+        compacted: false,
+        reason: "already under target",
+      });
+
+      await runPreflight(sessionFile);
+
+      const events = compactionEvents();
+      expect(events).toHaveLength(2);
+      expect(events[0]).toMatchObject({
+        sessionKey: "agent:main:main",
+        stream: "compaction",
+        data: { phase: "start", preflight: true },
+      });
+      expect(events[1]).toMatchObject({
+        sessionKey: "agent:main:main",
+        data: { phase: "end", completed: false, skipped: true, preflight: true },
+      });
+      expect(events[0]?.runId).toMatch(/^pinkie-preflight-compaction:/);
+      expect(events[1]?.runId).toBe(events[0]?.runId);
+    });
+
+    it("marks the end event completed when preflight compaction compacts", async () => {
+      const sessionFile = await writeOversizedSession();
+      compactEmbeddedAgentSessionMock.mockResolvedValueOnce({
+        ok: true,
+        compacted: true,
+        result: {
+          tokensAfter: 42,
+          sessionId: "session-rotated",
+          sessionFile: path.join(rootDir, "session-rotated.jsonl"),
+        },
+      });
+
+      await runPreflight(sessionFile);
+
+      const events = compactionEvents();
+      expect(events.map((event) => event.data)).toEqual([
+        { phase: "start", preflight: true },
+        { phase: "end", completed: true, preflight: true },
+      ]);
+      expect(events[1]?.runId).toBe(events[0]?.runId);
+    });
+  });
 });

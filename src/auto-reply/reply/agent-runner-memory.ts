@@ -903,7 +903,31 @@ export async function runPreflightCompactionIfNeeded(params: {
   );
 
   params.replyOperation.setPhase("preflight_compacting");
+  // Super Pinkie patch apply-preflight-compaction-events: tell the Control UI when a
+  // pre-send compaction starts and ends. Only mid-run overflow compaction emitted
+  // `stream: "compaction"` events, so the divider/animation never appeared here.
+  const preflightCompactionRunId = `pinkie-preflight-compaction:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
   const notifyCompaction = async (phase: CompactionNoticePhase) => {
+    try {
+      if (params.sessionKey) {
+        memoryDeps.emitAgentEvent({
+          runId: preflightCompactionRunId,
+          sessionKey: params.sessionKey,
+          stream: "compaction",
+          data:
+            phase === "start"
+              ? { phase: "start", preflight: true }
+              : {
+                  phase: "end",
+                  completed: phase === "end",
+                  ...(phase === "skipped" ? { skipped: true } : {}),
+                  preflight: true,
+                },
+        });
+      }
+    } catch (err) {
+      logVerbose(`preflightCompaction event failed: ${String(err)}`);
+    }
     try {
       await params.onCompactionNotice?.(phase);
     } catch (err) {
