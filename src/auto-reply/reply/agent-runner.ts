@@ -92,7 +92,10 @@ import {
 } from "./agent-runner-reminder-guard.js";
 import { resetReplyRunSession } from "./agent-runner-session-reset.js";
 import { appendUsageLine, resolveResponseUsageLine } from "./agent-runner-usage-line.js";
-import { resolveQueuedReplyExecutionConfig } from "./agent-runner-utils.js";
+import {
+  resolveQueuedReplyExecutionConfig,
+  resolveQueuedReplyRuntimeConfig,
+} from "./agent-runner-utils.js";
 import { createAudioAsVoiceBuffer, createBlockReplyPipeline } from "./block-reply-pipeline.js";
 import { resolveEffectiveBlockStreamingConfig } from "./block-streaming.js";
 import {
@@ -100,6 +103,7 @@ import {
   shouldNotifyUserAboutCompaction,
   type CompactionNoticePhase,
 } from "./compaction-notice.js";
+import { resolveCurrentTurnImages } from "./current-turn-images.js";
 import { resolveEffectiveReplyRoute } from "./effective-reply-route.js";
 import { createFollowupRunner } from "./followup-runner.js";
 import { REPLY_RUN_STILL_SHUTTING_DOWN_TEXT } from "./get-reply-run-queue.js";
@@ -1265,11 +1269,26 @@ export async function runReplyAgent(params: {
     const activeReplyOperation =
       providedReplyOperation ?? (sessionKey ? replyRunRegistry.get(sessionKey) : undefined);
     const steerSessionId = activeReplyOperation?.sessionId ?? followupRun.run.sessionId;
+    // C.le. (apply-steer-images): forward the current turn's images with the steer for
+    // main / project / thinking / learning sessions; other sessions keep the text-only steer.
+    const pinkieSteerImages = /^agent:(?:main|project|thinking|learning):/.test(
+      String(sessionKey ?? followupRun.run.sessionKey ?? ""),
+    )
+      ? (
+          await resolveCurrentTurnImages({
+            ctx: sessionCtx,
+            cfg: resolveQueuedReplyRuntimeConfig(followupRun.run.config),
+            images: followupRun.images ?? opts?.images,
+            imageOrder: followupRun.imageOrder ?? opts?.imageOrder,
+          })
+        ).images
+      : undefined;
     const steerOutcome = await queueEmbeddedAgentMessageWithOutcomeAsync(
       steerSessionId,
       followupRun.prompt,
       {
         steeringMode: "all",
+        ...(pinkieSteerImages?.length ? { images: pinkieSteerImages } : {}),
         ...(opts?.onTurnAdopted ? { waitForTranscriptCommit: true } : {}),
         ...(resolvedQueue.debounceMs !== undefined ? { debounceMs: resolvedQueue.debounceMs } : {}),
         ...(followupRun.userTurnTranscriptRecorder

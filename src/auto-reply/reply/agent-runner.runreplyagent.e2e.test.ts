@@ -3094,3 +3094,41 @@ describe("runReplyAgent typing (heartbeat)", () => {
 });
 
 import type { ReplyPayload } from "../types.js";
+
+// Super Pinkie patch apply-steer-images (K3 #22): runner side.
+describe("C.le. steer images (apply-steer-images)", () => {
+  const image = { type: "image" as const, data: "aGVsbG8=", mimeType: "image/png" };
+
+  async function steerWith(sessionKey: string) {
+    state.queueEmbeddedAgentMessageMock.mockReturnValueOnce(true);
+    const { run } = createMinimalRun({
+      opts: { images: [image] } as never,
+      sessionKey,
+      isActive: true,
+      isStreaming: true,
+      shouldSteer: true,
+      resolvedQueueMode: "steer",
+    });
+    await run();
+    const call = state.queueEmbeddedAgentMessageMock.mock.calls.at(-1);
+    return requireRecord(call?.[2], "embedded queue options");
+  }
+
+  it("forwards the current turn's images when steering a main session", async () => {
+    const options = await steerWith("agent:main:main");
+    expect(options.images).toEqual([expect.objectContaining({ type: "image", data: image.data })]);
+    expect(options.steeringMode).toBe("all");
+  });
+
+  it("forwards images for project, thinking and learning sessions too", async () => {
+    for (const kind of ["project", "thinking", "learning"]) {
+      const options = await steerWith(`agent:${kind}:x`);
+      expect(options.images, kind).toHaveLength(1);
+    }
+  });
+
+  it("other session kinds keep the upstream text-only steer (guard)", async () => {
+    const options = await steerWith("agent:cron:job-1");
+    expect(options).not.toHaveProperty("images");
+  });
+});

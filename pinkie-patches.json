@@ -121,6 +121,14 @@
       "pinkieCommit": "71806012",
       "source": "src/auto-reply/thinking.ts (resolveThinkingProfile: explicit compat.supportedReasoningEfforts wins before provider plugins; a catalog route without reasoning metadata only offers off, checked after the provider profile (differs from Pinkie, which checks it first and also for reasoning:true routes without a declaration, demoting e.g. openai/gpt-5.4 and anthropic/claude-opus-4-6 to off); three upstream thinking.test.ts assertions moved to the explicit-declaration behaviour); packages/ai/src/model-utils.ts (getSupportedThinkingLevels keeps declared levels, thinkingLevelMap null still removes); packages/ai/src/providers/openai-completions.ts (declared native max is sent as max; off falls back to a declared none/off)",
       "test": "src/auto-reply/thinking.test.ts > C.le. explicit thinking capabilities (apply-thinking-capabilities); src/llm/model-utils.test.ts > C.le. SDK capability clamping (apply-thinking-capabilities); packages/ai/src/providers/openai-completions.test.ts > C.le. native max and explicit none (apply-thinking-capabilities)"
+    },
+    {
+      "name": "apply-steer-images",
+      "file": "patch/apply-steer-images.mjs",
+      "sha256": "73ff7b486fc269c14d941770b01826ae270aff8595079bead6ec8e085a329557",
+      "pinkieCommit": "71806012",
+      "source": "src/auto-reply/reply/agent-runner.ts (the active-run steer forwards the current turn's images, resolved with resolveCurrentTurnImages, for agent:main|project|thinking|learning sessions; other sessions keep the text-only steer); src/auto-reply/reply/reply-run-registry.ts (ReplyBackendQueueMessageOptions.images); src/agents/embedded-agent-runner/run/attempt.queue-message.ts (steer target type accepts images; direct, recorder and transcript-commit-wait steers pass them through). Pinkie's literal dist anchors do not match the 2026.11 source (extra debounce / transcript-recorder options), ported by intent.",
+      "test": "src/agents/embedded-agent-runner/run/attempt.queue-message.test.ts > C.le. steer images reach the active session (apply-steer-images); src/auto-reply/reply/agent-runner.runreplyagent.e2e.test.ts > C.le. steer images (apply-steer-images)"
     }
   ]
 }

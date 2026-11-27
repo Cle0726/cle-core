@@ -5,6 +5,7 @@ import {
   isAgentRunRestartAbortReason,
 } from "../../agents/run-termination.js";
 import { createAbortError } from "../../infra/abort-signal.js";
+import type { ImageContent } from "../../llm/types.js";
 import {
   markDiagnosticEmbeddedRunEnded,
   markDiagnosticEmbeddedRunStarted,
@@ -29,6 +30,8 @@ export type ReplyBackendQueueMessageOptions = {
   sourceReplyDeliveryMode?: SourceReplyDeliveryMode;
   /** Prepared channel turn to merge only at transcript persistence. */
   userTurnTranscriptRecorder?: UserTurnTranscriptRecorder;
+  /** C.le. (apply-steer-images): current-turn images forwarded with a steer. */
+  images?: ImageContent[];
 };
 
 export type ReplyBackendHandle = {
