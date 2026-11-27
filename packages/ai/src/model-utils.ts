@@ -5,6 +5,15 @@ import {
 } from "@openclaw/llm-core";
 import type { Api, Model, ModelThinkingLevel, Usage } from "./types.js";
 
+/** C.le. (apply-thinking-capabilities): reasoning efforts a route declares explicitly. */
+function pinkieDeclaredReasoningEfforts(compat: unknown): string[] | undefined {
+  const raw = (compat as { supportedReasoningEfforts?: unknown } | undefined)
+    ?.supportedReasoningEfforts;
+  return Array.isArray(raw)
+    ? raw.filter((value): value is string => typeof value === "string")
+    : undefined;
+}
+
 /** Calculates and stores model cost fields from token usage and per-million pricing. */
 export function calculateCost<TApi extends Api>(model: Model<TApi>, usage: Usage): Usage["cost"] {
   usage.cost.input = (model.cost.input / 1000000) * usage.input;
@@ -51,6 +60,17 @@ export function getSupportedThinkingLevels<TApi extends Api>(
     return ["off"];
   }
   const thinkingLevelMap = resolveThinkingLevelMap(model);
+  // C.le. (apply-thinking-capabilities): keep exactly the explicitly declared efforts.
+  const declared = pinkieDeclaredReasoningEfforts(model.compat);
+  if (declared && declared.length > 0) {
+    const levels = new Set(declared.map((level) => (level === "none" ? "off" : level)));
+    const supported = EXTENDED_THINKING_LEVELS.filter(
+      (level) => levels.has(level) && thinkingLevelMap?.[level] !== null,
+    );
+    if (supported.length > 0) {
+      return supported;
+    }
+  }
 
   return EXTENDED_THINKING_LEVELS.filter((level) => {
     const mapped = thinkingLevelMap?.[level];

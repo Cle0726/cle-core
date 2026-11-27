@@ -44,3 +44,45 @@ describe("clampThinkingLevel", () => {
     expect(clampThinkingLevel(model, "max")).toBe("max");
   });
 });
+
+// Super Pinkie patch apply-thinking-capabilities (K3 #20): SDK-side clamping.
+describe("C.le. SDK capability clamping (apply-thinking-capabilities)", () => {
+  const base = {
+    id: "gpt-6.1",
+    name: "GPT 6.1",
+    api: "openai-completions",
+    provider: "custom-relay",
+    baseUrl: "https://relay.test/v1",
+    reasoning: true,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 200_000,
+    maxTokens: 32_000,
+  } as unknown as Model<"openai-completions">;
+
+  it("keeps explicitly declared xhigh and max", () => {
+    expect(
+      getSupportedThinkingLevels({
+        ...base,
+        compat: { supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
+      } as unknown as Model<"openai-completions">),
+    ).toEqual(["low", "medium", "high", "xhigh", "max"]);
+  });
+
+  it("a thinkingLevelMap null still removes a declared level", () => {
+    expect(
+      getSupportedThinkingLevels({
+        ...base,
+        compat: { supportedReasoningEfforts: ["none", "low", "xhigh"] },
+        thinkingLevelMap: { xhigh: null },
+      } as unknown as Model<"openai-completions">),
+    ).toEqual(["off", "low"]);
+  });
+
+  it("without a declaration the upstream levels are unchanged (guard)", () => {
+    expect(getSupportedThinkingLevels(base)).toEqual(
+      getSupportedThinkingLevels({ ...base, compat: {} } as unknown as Model<"openai-completions">),
+    );
+    expect(getSupportedThinkingLevels(base)).not.toContain("max");
+  });
+});
