@@ -1122,3 +1122,81 @@ describe("C.le. chat line breaks and Chinese strong text (Super Pinkie patch app
     }
   });
 });
+
+describe("C.le. chat math keeps TeX for the Pinkie renderer (Super Pinkie patch apply-chat-math)", () => {
+  const span = (tex: string, display = false) =>
+    `<span class="pk-math${display ? " pk-math--display" : ""}">${tex}</span>`;
+  const block = (tex: string) => `<div class="pk-math pk-math--block">${tex}</div>\n`;
+  const render = (text: string) => md.render(text);
+
+  it("renders inline $…$, $$…$$, \\(…\\) and \\[…\\] as pk-math spans", () => {
+    expect(render("$x^2$")).toBe(`<p>${span("x^2")}</p>\n`);
+    expect(render("$$a+b$$ 行内")).toBe(`<p>${span("a+b", true)} 行内</p>\n`);
+    expect(render("\\(a\\) 与 \\[b\\]")).toBe(`<p>${span("a")} 与 ${span("b", true)}</p>\n`);
+    expect(render("$a$x")).toBe(`<p>${span("a")}x</p>\n`);
+    expect(render("$$\nx\n$$ 尾巴")).toBe(`<p>${span("\nx\n", true)} 尾巴</p>\n`);
+  });
+
+  it("leaves prices and unpaired dollars as text", () => {
+    for (const text of [
+      "$5 到 $10",
+      "价格 $5",
+      "从$5到$10",
+      "$ a$",
+      "$a $",
+      "$a$1",
+      "$x",
+      "$\n$",
+      "$$\n未闭合",
+    ]) {
+      expect(render(text), text).not.toContain("pk-math");
+    }
+    expect(render("$5 到 $10")).toBe("<p>$5 到 $10</p>\n");
+    expect(render("$$\n未闭合")).toBe("<p>$$<br>\n未闭合</p>\n");
+  });
+
+  it("keeps backslashes in TeX and escapes HTML-special characters", () => {
+    expect(render("$a\\$b$")).toBe(`<p>${span("a\\$b")}</p>\n`);
+    expect(render("$a\\\\$b$")).toBe(`<p>${span("a\\\\")}b$</p>\n`);
+    expect(render("$\\{a\\}\\\\b$")).toBe(`<p>${span("\\{a\\}\\\\b")}</p>\n`);
+    expect(render('$a<b & "c"$')).toBe(`<p>${span("a&lt;b &amp; &quot;c&quot;")}</p>\n`);
+    expect(render("\\$x\\$")).not.toContain("pk-math");
+    expect(render("`$x$`")).toBe("<p><code>$x$</code></p>\n");
+  });
+
+  it("renders $$ and \\[ blocks on their own lines as pk-math blocks", () => {
+    expect(render("$$\na\\\\b\n$$")).toBe(block("a\\\\b"));
+    expect(render("\\[\nx\n\\]")).toBe(block("x"));
+    expect(render("$$ a $$")).toBe(block("a"));
+    expect(render("$$\nx<y\n$$")).toBe(block("x&lt;y"));
+    expect(render("$$x$$\n\n段落")).toBe(block("x") + "<p>段落</p>\n");
+    expect(render("- 列表\n  $$\n  y\n  $$")).toBe(`<ul>\n<li>列表${block("y")}</li>\n</ul>\n`);
+    expect(render("> $$\n> q\n> $$")).toBe(`<blockquote>\n${block("q")}</blockquote>\n`);
+    // An indented code block stays code (cle-core's code_block renderer), never math.
+    const indented = render("    $$a$$");
+    expect(indented).toContain("<pre><code>$$a$$\n</code></pre>");
+    expect(indented).not.toContain("pk-math");
+  });
+
+  it("gives block tokens a line map and markup", () => {
+    const tokens = md.parse("前\n\n$$\nx\n$$\n后", {});
+    const math = tokens.find((token) => token.type === "pk_math_block");
+    expect([math?.map, math?.markup, math?.content, math?.block]).toEqual([
+      [2, 5],
+      "$$",
+      "x",
+      true,
+    ]);
+    const inline = md.parseInline("\\[b\\]", {})[0].children?.[0];
+    expect([inline?.type, inline?.markup, inline?.info]).toEqual(["pk_math", "\\[", "display"]);
+  });
+
+  it("survives sanitizing, so the chat bubble DOM carries the raw TeX", () => {
+    expect(toSanitizedMarkdownHtml("面积 $\\pi r^2$ 平方米")).toBe(
+      `<p>面积 ${span("\\pi r^2")} 平方米</p>\n`,
+    );
+    const container = htmlFragment(toSanitizedMarkdownHtml("$$\n\\frac{a}{b}\n$$"));
+    const node = container.querySelector(".pk-math.pk-math--block");
+    expect(node?.textContent).toBe("\\frac{a}{b}");
+  });
+});
