@@ -69,8 +69,8 @@
     {
       "name": "apply-chat-linebreaks",
       "file": "patch/apply-chat-linebreaks.mjs",
-      "sha256": "096e1a71de9b961127667a8a7a5f61106191d207991c1d9bc05ae667ecb3fc17",
-      "pinkieCommit": "b503b912",
+      "sha256": "bd90bae9e40caa3826051641a25504fd7b135ffee0d66e333e1eb4b9b4fe88ba",
+      "pinkieCommit": "95f87e34",
       "source": "ui/src/components/markdown.ts (pk_cjk_strong inline rule, html_inline isStandaloneLineBreak, toSanitizedMarkdownHtml render-failure fallback)",
       "test": "ui/src/components/markdown.test.ts > C.le. chat line breaks and Chinese strong text"
     }
