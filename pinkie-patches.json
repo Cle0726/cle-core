@@ -217,6 +217,14 @@
       "pinkieCommit": "71806012",
       "source": "ui/src/pages/chat/chat-work-first.ts (workFirstDeliveryMessages: in agent:main|project|thinking|learning sessions, excluding subagent/internal-session-effects/cron/heartbeat lanes, a gateway-injected openclaw :assistant-media mirror replaces the directly preceding finished (stop|end_turn) non-openclaw assistant reply with the same text, ignoring MEDIA: lines and whitespace, within 120 s; returns the input array when nothing changes) + ui/src/pages/chat/chat-thread.ts (buildChatItems applies it around pinkieReconcileOptimisticUser, before the heartbeat filter)",
       "test": "ui/src/pages/chat/chat-work-first.test.ts (apply-work-first-chat); ui/src/pages/chat/chat-thread.test.ts > pinkie chat timeline > renders the media mirror in place of the native reply it copies (apply-work-first-chat)"
+    },
+    {
+      "name": "apply-chat-math",
+      "file": "patch/apply-chat-math.mjs",
+      "sha256": "5a5b50b7a0727f5391c16492cef8e65b5fb348214507562f54912df133fd4afb",
+      "pinkieCommit": "71806012",
+      "source": "ui/src/components/markdown.ts (pk_math inline rule before escape: $…$, $$…$$, \\(…\\), \\[…\\]; pk_math_block block rule before fence for $$ / \\[ on their own lines, alt paragraph/reference/blockquote/list; renderer rules pk_math / pk_math_block emit <span|div class=\"pk-math\"> with the escaped raw TeX for Pinkie's KaTeX layer; prices like $5 到 $10 stay text)",
+      "test": "ui/src/components/markdown.test.ts > C.le. chat math keeps TeX for the Pinkie renderer (Super Pinkie patch apply-chat-math)"
     }
   ]
 }
