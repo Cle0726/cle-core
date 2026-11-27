@@ -186,3 +186,36 @@ describe("shared ip helpers", () => {
     }
   });
 });
+
+describe("C.le. IPv6 benchmarking exemption (apply-fake-ip-benchmark-v6)", () => {
+  function ipv6(raw: string) {
+    const parsed = parseCanonicalIpAddress(raw);
+    if (!parsed || !isIpv6Address(parsed)) {
+      throw new Error(`expected ipv6 fixture: ${raw}`);
+    }
+    return parsed;
+  }
+
+  it.each(["2001:2::1", "2001:2:0:ffff::1"])("exempts %s only on opt-in", (raw) => {
+    const address = ipv6(raw);
+    expect(isBlockedSpecialUseIpv6Address(address)).toBe(true);
+    expect(isBlockedSpecialUseIpv6Address(address, { allowBenchmarkingRange: false })).toBe(true);
+    expect(isBlockedSpecialUseIpv6Address(address, { allowUniqueLocalRange: true })).toBe(true);
+    expect(isBlockedSpecialUseIpv6Address(address, { allowBenchmarkingRange: true })).toBe(false);
+  });
+
+  it.each([
+    "::1",
+    "::",
+    "fe80::1",
+    "fc00::1",
+    "ff02::1",
+    "fec0::1",
+    "100::1",
+    "2001:2:1::1",
+    "2001:20::1",
+    "2001:db8::1",
+  ])("keeps %s blocked with the benchmarking opt-in", (raw) => {
+    expect(isBlockedSpecialUseIpv6Address(ipv6(raw), { allowBenchmarkingRange: true })).toBe(true);
+  });
+});

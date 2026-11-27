@@ -322,6 +322,23 @@ describe("isBlockedHostnameOrIp", () => {
     expect(isBlockedHostnameOrIp(value, policy)).toBe(expected);
   });
 
+  // C.le. apply-fake-ip-benchmark-v6: Clash / mihomo fake-ip answers with 198.18.0.0/15
+  // and 2001:2::/48 together, so the RFC2544 opt-in opens both halves and nothing more.
+  it.each([
+    ["2001:2::1", undefined, true],
+    ["2001:2::1", { allowIpv6UniqueLocalRange: true }, true],
+    ["2001:2::1", { allowRfc2544BenchmarkRange: true }, false],
+    ["2001:2:0:ffff::1", { allowRfc2544BenchmarkRange: true }, false],
+    ["2001:2:1::1", { allowRfc2544BenchmarkRange: true }, true],
+    ["2001:20::1", { allowRfc2544BenchmarkRange: true }, true],
+    ["2001:db8::1", { allowRfc2544BenchmarkRange: true }, true],
+    ["::1", { allowRfc2544BenchmarkRange: true }, true],
+    ["fe80::1", { allowRfc2544BenchmarkRange: true }, true],
+    ["fd00:ec2::254", { allowRfc2544BenchmarkRange: true }, true],
+  ] as const)("applies C.le. IPv6 benchmarking policy for %s", (value, policy, expected) => {
+    expect(isBlockedHostnameOrIp(value, policy)).toBe(expected);
+  });
+
   it.each(["0177.0.0.1", "8.8.2056", "127.1", "2130706433"])(
     "blocks legacy IPv4 literal %s",
     (address) => {

@@ -177,6 +177,14 @@
       "pinkieCommit": "71806012",
       "source": "src/agents/agent-tools.ts (createOpenClawCodingTools: ownerOnlyCoreToolDenylist stays empty for non-owner senders when process.env.CLE_KK_LOCAL_UNRESTRICTED is exactly \"1\", so cron/gateway/nodes are no longer stripped; every other value keeps the upstream non-owner filter and other sender policies are unchanged).",
       "test": "src/agents/agent-tools-agent-config.test.ts > C.le. local unrestricted policy (CLE_KK_LOCAL_UNRESTRICTED)"
+    },
+    {
+      "name": "apply-fake-ip-benchmark-v6",
+      "file": "patch/apply-fake-ip-benchmark-v6.mjs",
+      "sha256": "a16124e5c16e9e37f1c3d13391df70d46005ee127d2f6ed20defb4c423cc0f95",
+      "pinkieCommit": "71806012",
+      "source": "packages/net-policy/src/ip.ts (Ipv6SpecialUseBlockOptions.allowBenchmarkingRange, isBlockedSpecialUseIpv6Address) + src/infra/net/ssrf.ts (resolveIpv6SpecialUseBlockOptions ties it to allowRfc2544BenchmarkRange)",
+      "test": "packages/net-policy/src/ip.test.ts > C.le. IPv6 benchmarking exemption (apply-fake-ip-benchmark-v6); src/infra/net/ssrf.test.ts > isBlockedHostnameOrIp > applies C.le. IPv6 benchmarking policy"
     }
   ]
 }

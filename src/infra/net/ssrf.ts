@@ -264,6 +264,9 @@ function resolveIpv4SpecialUseBlockOptions(policy?: SsrFPolicy): Ipv4SpecialUseB
 function resolveIpv6SpecialUseBlockOptions(policy?: SsrFPolicy): Ipv6SpecialUseBlockOptions {
   return {
     allowUniqueLocalRange: policy?.allowIpv6UniqueLocalRange === true,
+    // C.le.: Clash / mihomo fake-ip pairs 198.18.0.0/15 with 2001:2::/48, so the IPv4
+    // benchmark opt-in also opens the IPv6 benchmarking block.
+    allowBenchmarkingRange: policy?.allowRfc2544BenchmarkRange === true,
   };
 }
 
