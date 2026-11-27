@@ -881,10 +881,12 @@ export function buildPreflightCompactionFailureText(
   )
     .trim()
     .replace(/\s+/gu, " ");
-  const reasonSuffix = options?.includeDetails && reason ? ` Reason: ${reason}.` : "";
+  // C.le. (Super Pinkie patch apply-same-session-recovery): the turn stays on
+  // the current session, so do not lead with /new.
+  const reasonSuffix = options?.includeDetails && reason ? ` 原因：${reason}。` : "";
   return (
-    "⚠️ Context is too large and auto-compaction could not recover this turn." +
-    `${reasonSuffix} Try again, use /compact, or use /new to start a fresh session.`
+    "⚠️ 当前会话已保留。上下文压缩暂时未完成，系统会在当前会话内继续恢复；请稍后重试，通常不需要使用 /new。" +
+    reasonSuffix
   );
 }
 
@@ -1471,11 +1473,12 @@ export function buildContextOverflowRecoveryText(params: {
   runtimeModel?: string;
   activeSessionEntry?: SessionEntry;
 }): string {
+  // C.le. (Super Pinkie patch apply-same-session-recovery): same-session wording.
   const prefix = params.preserveSessionMapping
-    ? "⚠️ Auto-compaction could not recover this turn. I kept this conversation mapped to the current session. Please try again, use /compact, or use /new to start a fresh session."
+    ? "⚠️ 当前会话已保留。上下文压缩暂时未完成，系统会在当前会话内继续恢复；请稍后重试，通常不需要使用 /new。"
     : params.duringCompaction
-      ? "⚠️ Context limit exceeded during compaction. I've reset our conversation to start fresh - please try again."
-      : "⚠️ Context limit exceeded. I've reset our conversation to start fresh - please try again.";
+      ? "⚠️ 上下文压缩暂时未完成，当前会话仍已保留；请稍后在本会话重试。"
+      : "⚠️ 上下文超过当前模型容量，当前会话仍已保留；系统将优先尝试在本会话内恢复。";
   const primaryContextWindow = resolveContextWindowForCompactionHint({
     cfg: params.cfg,
     primaryProvider: params.primaryProvider,

@@ -28,6 +28,7 @@ import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import {
   buildEmptyInteractiveReplyPayload,
   buildContextOverflowRecoveryText,
+  buildPreflightCompactionFailureText,
   computeContextAwareReserveTokensFloor,
   MAX_LIVE_SWITCH_RETRIES,
   resolveRunAfterAutoFallbackPrimaryProbeRecheck,
@@ -709,6 +710,40 @@ describe("buildEmptyInteractiveReplyPayload", () => {
   });
 });
 
+describe("C.le. same-session recovery wording (Super Pinkie patch apply-same-session-recovery)", () => {
+  const OLD = [
+    "/compact",
+    "reset our conversation",
+    "start fresh",
+    "start a fresh session",
+    "could not recover this turn",
+  ];
+
+  it("keeps every overflow recovery prefix on the current session", () => {
+    for (const flags of [{ preserveSessionMapping: true }, { duringCompaction: true }, {}]) {
+      const text = buildContextOverflowRecoveryText({ cfg: {}, ...flags });
+      expect(text).toMatch(/^⚠️ /u);
+      expect(text).toContain("当前会话");
+      for (const phrase of OLD) expect(text).not.toContain(phrase);
+    }
+    expect(buildContextOverflowRecoveryText({ cfg: {}, preserveSessionMapping: true })).toContain(
+      "⚠️ 当前会话已保留。上下文压缩暂时未完成，系统会在当前会话内继续恢复；请稍后重试，通常不需要使用 /new。",
+    );
+  });
+
+  it("words preflight compaction failures for the current session and keeps the reason", () => {
+    const message = "Preflight compaction required but failed: auth profile mismatch";
+    const plain = buildPreflightCompactionFailureText(message);
+    expect(plain).toBe(
+      "⚠️ 当前会话已保留。上下文压缩暂时未完成，系统会在当前会话内继续恢复；请稍后重试，通常不需要使用 /new。",
+    );
+    const detailed = buildPreflightCompactionFailureText(message, { includeDetails: true });
+    expect(detailed).toBe(plain + " 原因：auth profile mismatch。");
+    for (const phrase of OLD) expect(detailed).not.toContain(phrase);
+    expect(buildPreflightCompactionFailureText("some other error")).toBeNull();
+  });
+});
+
 describe("buildContextOverflowRecoveryText", () => {
   it("keeps the generic compaction-buffer hint without heartbeat model evidence", () => {
     const text = buildContextOverflowRecoveryText({
@@ -861,7 +896,7 @@ describe("buildContextOverflowRecoveryText", () => {
       primaryModel: "qwen3.6-plus",
     });
 
-    expect(text).toContain("kept this conversation mapped to the current session");
+    expect(text).toContain("当前会话已保留");
     expect(text).toContain("reserveTokensFloor");
     expect(text).not.toContain("reset our conversation");
   });
@@ -7481,7 +7516,7 @@ describe("runAgentTurnWithFallback", () => {
 
     expect(result.kind).toBe("final");
     if (result.kind === "final") {
-      expect(result.payload.text).toContain("kept this conversation mapped to the current session");
+      expect(result.payload.text).toContain("当前会话已保留");
       expect(result.payload.text).toContain("reserveTokensFloor");
       expectRecordFields(requireRecord(getReplyPayloadMetadata(result.payload), "reply metadata"), {
         deliverDespiteSourceReplySuppression: true,
@@ -7524,7 +7559,7 @@ describe("runAgentTurnWithFallback", () => {
 
     expect(result.kind).toBe("final");
     if (result.kind === "final") {
-      expect(result.payload.text).toContain("kept this conversation mapped to the current session");
+      expect(result.payload.text).toContain("当前会话已保留");
       expect(result.payload.text).toContain("reserveTokensFloor");
       expectRecordFields(requireRecord(getReplyPayloadMetadata(result.payload), "reply metadata"), {
         deliverDespiteSourceReplySuppression: true,
