@@ -64,6 +64,7 @@ let clearPendingQueueItemsForRun: typeof import("./chat-queue.ts").clearPendingQ
 let removeQueuedMessage: typeof import("./chat-queue.ts").removeQueuedMessage;
 let markQueuedChatSendsWaitingForReconnect: typeof import("./chat-queue.ts").markQueuedChatSendsWaitingForReconnect;
 let retryReconnectableQueuedChatSends: typeof import("./chat-send.ts").retryReconnectableQueuedChatSends;
+let retryQueuedChatMessage: typeof import("./chat-send.ts").retryQueuedChatMessage;
 let recordChatSendServerTiming: typeof import("./chat-send-timing.ts").recordChatSendServerTiming;
 let recordFirstAssistantChatTiming: typeof import("./chat-send-timing.ts").recordFirstAssistantChatTiming;
 
@@ -73,6 +74,7 @@ async function loadChatHelpers(): Promise<void> {
     steerQueuedChatMessage,
     navigateChatInputHistory,
     retryReconnectableQueuedChatSends,
+    retryQueuedChatMessage,
   } = await import("./chat-send.ts"));
   ({ recordChatSendServerTiming, recordFirstAssistantChatTiming } =
     await import("./chat-send-timing.ts"));
@@ -3531,6 +3533,67 @@ describe("C.le. steer identity (Super Pinkie patch apply-steer-identity)", () =>
       expect(keys, `${sessionKey} ${sendRunId}`).toHaveLength(1);
       expect(keys[0]).not.toBe(sendRunId);
       expect(uuidPattern.test(String(keys[0]))).toBe(true);
+    }
+  });
+});
+
+describe("C.le. stream survives steer (Super Pinkie patch apply-stream-survive-steer)", () => {
+  type StreamHost = TestChatHost & { chatStreamStartedAt?: number | null };
+
+  function makeFollowUpHost(overrides: Partial<TestChatHost>) {
+    const request = vi.fn(async (method: string, payload?: Record<string, unknown>) => {
+      if (method === "chat.send") {
+        return { status: "started", runId: String(payload?.idempotencyKey) };
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      sessionKey: "agent:main:main",
+      chatQueue: [
+        {
+          id: "follow-up",
+          text: "one more thing",
+          createdAt: 1,
+          sessionKey: "agent:main:main",
+          sendRunId: "follow-up-run-0001",
+        },
+      ],
+      ...overrides,
+    }) as StreamHost;
+    host.chatStreamStartedAt = 111;
+    return { host, request };
+  }
+
+  it("keeps the half-written reply and its start time when a follow-up acknowledges a new run", async () => {
+    const { host, request } = makeFollowUpHost({
+      chatRunId: "run-previous",
+      chatStream: "half-written answer",
+    });
+
+    await retryQueuedChatMessage(host, "follow-up");
+
+    expect(request).toHaveBeenCalledWith("chat.send", expect.anything());
+    expect(host.chatRunId).toBe("follow-up-run-0001");
+    expect(host.chatStream).toBe("half-written answer");
+    expect(host.chatStreamStartedAt).toBe(111);
+  });
+
+  it("still resets the stream when there is no visible previous reply to keep", async () => {
+    for (const overrides of [
+      { chatRunId: "run-previous", chatStream: "   \n" },
+      { chatRunId: "run-previous", chatStream: "" },
+      { chatRunId: null, chatStream: "stale text without a run" },
+    ] satisfies Array<Partial<TestChatHost>>) {
+      const { host } = makeFollowUpHost(overrides);
+
+      await retryQueuedChatMessage(host, "follow-up");
+
+      const label = JSON.stringify(overrides);
+      expect(host.chatRunId, label).toBe("follow-up-run-0001");
+      expect(host.chatStream, label).toBe("");
+      expect(host.chatStreamStartedAt, label).not.toBe(111);
+      expect(typeof host.chatStreamStartedAt, label).toBe("number");
     }
   });
 });
