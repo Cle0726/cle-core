@@ -81,6 +81,14 @@
       "pinkieCommit": "71806012",
       "source": "src/agents/embedded-agent-runner/run/attempt.ts (isPinkieConversationSessionKey, prepareSessionManagerForRun preservePendingUser, orphan user leaf merge, finalize-revision flush); src/agents/embedded-agent-runner/session-manager-init.ts (prepareSessionManagerForRun preservePendingUser)",
       "test": "src/agents/embedded-agent-runner/run/attempt.spawn-workspace.retry-user-preservation.test.ts > C.le. retry user preservation; src/agents/embedded-agent-runner/session-manager-init.test.ts > C.le. keeps the pending real user entry"
+    },
+    {
+      "name": "apply-retry-single-user",
+      "file": "patch/apply-retry-single-user.mjs",
+      "sha256": "df034cfae41aebb7f74aedd2ff6e14f10249584949fd63c96f96c7af85daa142",
+      "pinkieCommit": "71806012",
+      "source": "src/agents/embedded-agent-runner/run/attempt.ts (isPinkieEmptyFailedAssistant; before the orphaned-user repair, a retry of the same send (same idempotencyKey) branches back before its empty failed attempt)",
+      "test": "src/agents/embedded-agent-runner/run/attempt.spawn-workspace.retry-single-user.test.ts > C.le. retry writes a single user turn (apply-retry-single-user)"
     }
   ]
 }

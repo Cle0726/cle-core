@@ -218,6 +218,7 @@ import { acquireSessionWriteLock } from "../../session-write-lock.js";
 import { createAgentSession, SessionManager } from "../../sessions/index.js";
 import { wrapToolDefinition } from "../../sessions/tools/tool-definition-wrapper.js";
 import { detectRuntimeShell } from "../../shell-utils.js";
+import { STREAM_ERROR_FALLBACK_TEXT } from "../../stream-message-shared.js";
 import { buildActiveSubagentSystemPromptAddition } from "../../subagent-active-context.js";
 import {
   ackPendingAgentSteeringItems,
@@ -676,6 +677,38 @@ function sessionMessagesContainIdempotencyKey(
  */
 function isPinkieConversationSessionKey(sessionKey: string | undefined): boolean {
   return /^agent:(?:main|project|thinking|learning):/.test(String(sessionKey || ""));
+}
+
+/**
+ * Super Pinkie patch apply-retry-single-user: an assistant reply that failed before producing
+ * anything (stopReason "error"; only blank text/thinking or OpenClaw's own placeholder text).
+ */
+function isPinkieEmptyFailedAssistant(message: unknown): boolean {
+  if (!message || typeof message !== "object") {
+    return false;
+  }
+  const failed = message as { role?: unknown; stopReason?: unknown; content?: unknown };
+  if (failed.role !== "assistant" || failed.stopReason !== "error") {
+    return false;
+  }
+  const parts: unknown[] = Array.isArray(failed.content)
+    ? failed.content
+    : typeof failed.content === "string"
+      ? [{ type: "text", text: failed.content }]
+      : [];
+  return parts.every((part) => {
+    if (!part || typeof part !== "object") {
+      return false;
+    }
+    const block = part as { type?: unknown; text?: unknown; thinking?: unknown };
+    if (block.type === "text") {
+      return !String(block.text || "").trim() || block.text === STREAM_ERROR_FALLBACK_TEXT;
+    }
+    if (block.type === "thinking") {
+      return !String(block.thinking || "").trim();
+    }
+    return false;
+  });
 }
 
 function flushSessionManagerFile(sessionManager: ReturnType<typeof guardSessionManager>): void {
@@ -4255,6 +4288,48 @@ export async function runEmbeddedAttempt(
           params.transcriptPrompt === undefined ? undefined : params.transcriptPrompt;
         let transcriptPromptForRuntimeSplit = effectiveTranscriptPrompt;
         let promptForRuntimeContextSplit = promptBeforePromptBuildHooks;
+        // Super Pinkie patch apply-retry-single-user: when OpenClaw retries a send that failed
+        // before producing content, the earlier attempt already wrote this user turn plus an empty
+        // failed reply. If the leaf is that failed reply and its parent is the user turn with the
+        // same idempotencyKey, branch back before it so the retry writes the only copy. Skipped
+        // when this attempt does not write its user turn, or the failed reply carries content.
+        if (!isRawModelRun && params.suppressNextUserMessagePersistence !== true) {
+          try {
+            const retryKey = (preparedUserTurnMessage as { idempotencyKey?: unknown } | undefined)
+              ?.idempotencyKey;
+            const failedLeaf =
+              typeof retryKey === "string" && retryKey ? sessionManager.getLeafEntry() : undefined;
+            const failedUser =
+              failedLeaf?.type === "message" &&
+              isPinkieEmptyFailedAssistant(failedLeaf.message) &&
+              failedLeaf.parentId
+                ? sessionManager.getEntry(failedLeaf.parentId)
+                : undefined;
+            if (
+              failedUser?.type === "message" &&
+              failedUser.message.role === "user" &&
+              (failedUser.message as { idempotencyKey?: unknown }).idempotencyKey === retryKey
+            ) {
+              if (failedUser.parentId) {
+                sessionManager.branch(failedUser.parentId);
+              } else {
+                sessionManager.resetLeaf();
+              }
+              activeSession.agent.state.messages = sessionManager.buildSessionContext().messages;
+              log.warn(
+                `pinkie: retry of the same send replaces its failed attempt (no duplicate user turn) ` +
+                  `runId=${params.runId} sessionId=${params.sessionId}`,
+              );
+            }
+          } catch (pinkieRetryError) {
+            log.warn(
+              `pinkie: failed-attempt cleanup skipped: ${String(
+                (pinkieRetryError as { message?: unknown } | undefined)?.message ||
+                  pinkieRetryError,
+              )}`,
+            );
+          }
+        }
         // Repair orphaned trailing user messages so new prompts don't violate role ordering.
         const leafEntry = isRawModelRun ? null : sessionManager.getLeafEntry();
         if (leafEntry?.type === "message" && leafEntry.message.role === "user") {
