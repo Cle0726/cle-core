@@ -40,6 +40,7 @@ import {
   shouldQueueLocalSlashCommand,
 } from "./chat-commands.ts";
 import { loadChatHistory, type ChatState } from "./chat-history.ts";
+import { OPTIMISTIC_RUN_ID, PINKIE_ECHO_SESSION } from "./chat-optimistic-user.ts";
 import {
   enqueueChatMessage,
   excludeComposerAttachments,
@@ -342,12 +343,16 @@ function appendUserChatMessage(
   message: string,
   attachments?: ChatAttachment[],
   timestamp = Date.now(),
+  runId?: string,
 ) {
-  const entry = {
+  const entry: Record<string, unknown> = {
     role: "user" as const,
     content: buildUserChatMessageContentBlocks(message, attachments),
     timestamp,
   };
+  if (PINKIE_ECHO_SESSION.test(String(state.sessionKey || "")) && typeof runId === "string") {
+    entry[OPTIMISTIC_RUN_ID] = runId;
+  }
   state.chatMessages = [...state.chatMessages, entry];
   return entry;
 }
@@ -629,6 +634,7 @@ async function sendQueuedChatMessage(
           message,
           hasAttachments ? attachments : undefined,
           startedAt,
+          runId,
         )
       : null;
   const dropEarlyEcho = () => {
@@ -704,6 +710,7 @@ async function sendQueuedChatMessage(
         message,
         hasAttachments ? attachments : undefined,
         startedAt,
+        ack.runId,
       );
       if (ack.status === "ok") {
         reconcileChatRunLifecycle(
