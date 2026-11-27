@@ -61,6 +61,7 @@ type ToolStreamHost = {
   chatToolMessages: Record<string, unknown>[];
   toolStreamSyncTimer: number | null;
   sessions: Pick<SessionCapability, "setModelOverride">;
+  requestUpdate?: () => void;
 };
 
 type SessionDefaultsSnapshot = {
@@ -287,6 +288,8 @@ function flushToolStreamSync(host: ToolStreamHost) {
     host.toolStreamSyncTimer = null;
   }
   syncToolStreamMessages(host);
+  // A throttled flush lands outside any render pass; ask for one.
+  host.requestUpdate?.();
 }
 
 function scheduleToolStreamSync(host: ToolStreamHost, force = false) {
