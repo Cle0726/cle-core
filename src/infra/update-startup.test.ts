@@ -1145,31 +1145,48 @@ describe("update-startup", () => {
     stop();
   });
 
-  it("schedules an initial and recurring 24-hour extended-stable hint check with cleanup", async () => {
-    mockPackageUpdateStatus("extended-stable", "2.0.0");
-    const previousNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
-    const stop = scheduleGatewayUpdateCheck({
-      cfg: { update: { channel: "extended-stable" } },
-      log: { info: vi.fn() },
-      isNixMode: false,
-    });
+  it.each(["stable", "beta", "extended-stable"] as const)(
+    "C.le. never queries upstream, logs an update hint, or auto-updates on the %s channel",
+    async (channel) => {
+      mockPackageUpdateStatus(
+        channel === "extended-stable" ? "extended-stable" : "latest",
+        "2.0.0",
+      );
+      const previousNodeEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      const log = { info: vi.fn() };
+      const onUpdateAvailableChange = vi.fn();
+      const stop = scheduleGatewayUpdateCheck({
+        cfg: {
+          update: {
+            channel,
+            auto: { enabled: true, stableDelayHours: 0, stableJitterHours: 0 },
+          },
+        },
+        log,
+        isNixMode: false,
+        onUpdateAvailableChange,
+      });
 
-    try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(resolveNpmChannelTag).toHaveBeenCalledTimes(1);
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(48 * 60 * 60 * 1000);
 
-      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
-      expect(resolveNpmChannelTag).toHaveBeenCalledTimes(2);
-
-      stop();
-      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
-      expect(resolveNpmChannelTag).toHaveBeenCalledTimes(2);
-    } finally {
-      stop();
-      process.env.NODE_ENV = previousNodeEnv;
-    }
-  });
+        expect(resolveOpenClawPackageRoot).not.toHaveBeenCalled();
+        expect(checkUpdateStatus).not.toHaveBeenCalled();
+        expect(resolveNpmChannelTag).not.toHaveBeenCalled();
+        expect(runCommandWithTimeout).not.toHaveBeenCalled();
+        expect(startManagedServiceUpdateHandoffMock).not.toHaveBeenCalled();
+        expect(log.info).not.toHaveBeenCalled();
+        expect(onUpdateAvailableChange).not.toHaveBeenCalled();
+        expect(getUpdateAvailable()).toBeNull();
+        expect(readPersistedUpdateCheckState()).toBeNull();
+      } finally {
+        stop();
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+    },
+  );
 
   it("does not schedule extended-stable polling when checkOnStart is false", async () => {
     const stop = scheduleGatewayUpdateCheck({
