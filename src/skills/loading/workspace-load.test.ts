@@ -1339,4 +1339,100 @@ describe("loadWorkspaceSkillEntries", () => {
       ]);
     });
   });
+
+  describe("C.le. packaged product skills (Super Pinkie patch apply-pinkie-managed-skills)", () => {
+    async function setupProductSkills() {
+      const workspaceDir = await createTempWorkspaceDir();
+      const productDir = path.join(workspaceDir, ".pinkie-product-skills");
+      const userExtraDir = path.join(workspaceDir, ".user-extra");
+      await writeSkill({
+        dir: path.join(productDir, "pinkie-study"),
+        name: "pinkie-study",
+        description: "Product version",
+      });
+      await writeSkill({
+        dir: path.join(productDir, "pinkie-shared"),
+        name: "pinkie-shared",
+        description: "Product version",
+      });
+      await writeSkill({
+        dir: path.join(userExtraDir, "pinkie-shared"),
+        name: "pinkie-shared",
+        description: "User extra version",
+      });
+      return { workspaceDir, productDir, userExtraDir };
+    }
+
+    function configFor(workspaceDir: string, agentIds: string[], extraDirs: string[] = []) {
+      return {
+        agents: { list: agentIds.map((id) => ({ id, workspace: workspaceDir })) },
+        ...(extraDirs.length ? { skills: { load: { extraDirs } } } : {}),
+      } as OpenClawConfig;
+    }
+
+    function loadWithProductDir(
+      productDir: string | undefined,
+      workspaceDir: string,
+      opts: Parameters<typeof loadWorkspaceSkillEntries>[1],
+    ) {
+      vi.stubEnv("PINKIE_MANAGED_SKILLS_DIR", productDir ?? "");
+      try {
+        return loadTestWorkspaceSkillEntries(workspaceDir, opts);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+
+    const names = (entries: ReturnType<typeof loadWorkspaceSkillEntries>) =>
+      entries.map((entry) => entry.skill.name);
+
+    it("searches product skills for a workspace owned only by product agents", async () => {
+      const { workspaceDir, productDir } = await setupProductSkills();
+      for (const agents of [["main"], ["main", "project", "thinking", "learning"]]) {
+        const entries = loadWithProductDir(productDir, workspaceDir, {
+          config: configFor(workspaceDir, agents),
+        });
+        expect(names(entries), agents.join(",")).toContain("pinkie-study");
+      }
+      // Never copied into the user's workspace.
+      expect(fsSync.existsSync(path.join(workspaceDir, "skills", "pinkie-study"))).toBe(false);
+    });
+
+    it("leaves other workspaces, shared workspaces and workspace-only loads unchanged", async () => {
+      const { workspaceDir, productDir } = await setupProductSkills();
+      const otherWorkspace = await createTempWorkspaceDir();
+      const cases: Array<
+        [string, string | undefined, Parameters<typeof loadWorkspaceSkillEntries>[1]]
+      > = [
+        ["no env", undefined, { config: configFor(workspaceDir, ["main"]) }],
+        [
+          "shared with another agent",
+          productDir,
+          { config: configFor(workspaceDir, ["main", "custom"]) },
+        ],
+        ["only another agent", productDir, { config: configFor(workspaceDir, ["custom"]) }],
+        ["no owning agent", productDir, { config: configFor(otherWorkspace, ["main"]) }],
+        [
+          "workspace only",
+          productDir,
+          { config: configFor(workspaceDir, ["main"]), workspaceOnly: true },
+        ],
+      ];
+      for (const [label, dir, opts] of cases) {
+        const entries = loadWithProductDir(dir, workspaceDir, opts);
+        expect(names(entries), label).not.toContain("pinkie-study");
+      }
+    });
+
+    it("lets a user extra directory override a product skill with the same name", async () => {
+      const { workspaceDir, productDir, userExtraDir } = await setupProductSkills();
+      const entries = loadWithProductDir(productDir, workspaceDir, {
+        config: configFor(workspaceDir, ["main"], [userExtraDir]),
+      });
+      const shared = entries.filter((entry) => entry.skill.name === "pinkie-shared");
+      expect(shared).toHaveLength(1);
+      expect(shared[0]?.skill.description).toBe("User extra version");
+      expect(names(entries)).toContain("pinkie-study");
+    });
+  });
 });

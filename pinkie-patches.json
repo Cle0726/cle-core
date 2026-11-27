@@ -41,6 +41,14 @@
       "pinkieCommit": "71806012",
       "source": "src/gateway/control-ui-csp.ts (buildControlUiCspHeader img-src, media-src, frame-src)",
       "test": "src/gateway/control-ui-csp.test.ts > C.le. local material preview CSP"
+    },
+    {
+      "name": "apply-pinkie-managed-skills",
+      "file": "patch/apply-pinkie-managed-skills.mjs",
+      "sha256": "3224303ec0e72c0d9742a3fe022875e8f246a4fe89cd9c36b4591150a0074d9d",
+      "pinkieCommit": "71806012",
+      "source": "src/skills/loading/workspace.ts (resolvePinkieProductSkillDirs, loadSkillEntries mergedExtraDirs)",
+      "test": "src/skills/loading/workspace-load.test.ts > C.le. packaged product skills"
     }
   ]
 }
