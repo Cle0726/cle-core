@@ -2,6 +2,7 @@
 import { LitElement, html, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { titleForRoute, type NavigationRouteId } from "../app-navigation.ts";
+import { BRAND_NAME } from "../lib/brand.ts";
 
 class DashboardHeader extends LitElement {
   override createRenderRoot() {
@@ -46,10 +47,10 @@ class DashboardHeader extends LitElement {
                   href=${this.overviewHref}
                   @click=${this.handleOverviewClick}
                 >
-                  OpenClaw
+                  ${BRAND_NAME}
                 </a>
               `
-            : html`<span class="dashboard-header__breadcrumb-link">OpenClaw</span>`}
+            : html`<span class="dashboard-header__breadcrumb-link">${BRAND_NAME}</span>`}
           ${agentLabel
             ? html`
                 <span class="dashboard-header__breadcrumb-segment">

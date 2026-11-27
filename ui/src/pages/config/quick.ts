@@ -22,6 +22,7 @@ import { icons } from "../../components/icons.ts";
 import { t } from "../../i18n/index.ts";
 import { formatBytes } from "../../lib/agents/display.ts";
 import { resolveAssistantTextAvatar, resolveChatAvatarRenderUrl } from "../../lib/avatar.ts";
+import { BRAND_NAME } from "../../lib/brand.ts";
 import { formatDurationHuman } from "../../lib/format.ts";
 import { normalizeOptionalString } from "../../lib/string-coerce.ts";
 import {
@@ -939,8 +940,9 @@ function renderPresetsCard(props: QuickSettingsProps) {
       )}
       <div class="qs-card__body qs-profiles">
         <p class="qs-profiles__intro">
-          Choose how much workspace context OpenClaw injects into each run. Profiles only change
-          bootstrap size and follow-up reinjection — never your model, tools, channels, or theme.
+          Choose how much workspace context ${BRAND_NAME} injects into each run. Profiles only
+          change bootstrap size and follow-up reinjection — never your model, tools, channels, or
+          theme.
         </p>
         <div class="qs-presets-grid">
           ${CONFIG_PRESETS.map((preset) => {
