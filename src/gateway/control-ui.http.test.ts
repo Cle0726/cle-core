@@ -1713,4 +1713,71 @@ describe("handleControlUiHttpRequest", () => {
       },
     });
   });
+
+  describe("C.le. static file validators (Super Pinkie patch apply-control-ui-cache)", () => {
+    async function getAsset(tmp: string, ifNoneMatch?: string) {
+      const { res, end, setHeader } = makeMockHttpResponse();
+      const handled = await handleControlUiHttpRequest(
+        {
+          url: "/app.js",
+          method: "GET",
+          headers: ifNoneMatch === undefined ? {} : { "if-none-match": ifNoneMatch },
+        } as IncomingMessage,
+        res,
+        { root: { kind: "resolved", path: tmp } },
+      );
+      const etag = setHeader.mock.calls.findLast(([name]) => name === "ETag")?.[1] as
+        | string
+        | undefined;
+      return { res, end, setHeader, handled, etag };
+    }
+
+    it("adds an ETag and still serves the file with no-cache", async () => {
+      await withControlUiRoot({
+        fn: async (tmp) => {
+          await fs.writeFile(path.join(tmp, "app.js"), "console.log('v1');");
+          const first = await getAsset(tmp);
+          expect(first.handled).toBe(true);
+          expect(first.res.statusCode).toBe(200);
+          expect(first.etag).toMatch(/^"pk-[0-9a-z]+-[0-9a-z]+"$/);
+          expect(first.setHeader).toHaveBeenCalledWith("Cache-Control", "no-cache");
+          expect(responseBody(first.end)).toBe("console.log('v1');");
+        },
+      });
+    });
+
+    it("answers 304 without a body when the client already holds that file", async () => {
+      await withControlUiRoot({
+        fn: async (tmp) => {
+          await fs.writeFile(path.join(tmp, "app.js"), "console.log('v1');");
+          const { etag } = await getAsset(tmp);
+          expect(etag).toBeTruthy();
+          for (const header of [etag!, `W/${etag}`, `"other", ${etag}`, "*"]) {
+            const again = await getAsset(tmp, header);
+            expect(again.handled, header).toBe(true);
+            expect(again.res.statusCode, header).toBe(304);
+            expect(firstEndCallLength(again.end), header).toBe(0);
+            expect(again.setHeader).toHaveBeenCalledWith("Cache-Control", "no-cache");
+          }
+        },
+      });
+    });
+
+    it("serves the new file when the validator no longer matches", async () => {
+      await withControlUiRoot({
+        fn: async (tmp) => {
+          await fs.writeFile(path.join(tmp, "app.js"), "console.log('v1');");
+          const { etag } = await getAsset(tmp);
+          await fs.writeFile(path.join(tmp, "app.js"), "console.log('version 2');");
+          const next = await getAsset(tmp, etag);
+          expect(next.res.statusCode).toBe(200);
+          expect(next.etag).not.toBe(etag);
+          expect(responseBody(next.end)).toBe("console.log('version 2');");
+          const stale = await getAsset(tmp, '"pk-0-0"');
+          expect(stale.res.statusCode).toBe(200);
+          expect(responseBody(stale.end)).toBe("console.log('version 2');");
+        },
+      });
+    });
+  });
 });
