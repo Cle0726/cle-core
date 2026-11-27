@@ -7,6 +7,7 @@ import {
 } from "../../../packages/normalization-core/src/string-coerce.js";
 import { stripPlainTextToolCallBlocks } from "../../../packages/tool-call-repair/src/index.js";
 import { stripInboundMetadata } from "../../auto-reply/reply/strip-inbound-meta.js";
+import { PRODUCT_DISPLAY_NAME } from "../../product-display-name.js";
 import {
   extractLeadingHttpStatus,
   formatRawAssistantErrorForUi,
@@ -219,7 +220,7 @@ export function formatDiskSpaceErrorCopy(raw: string): string | undefined {
     lower.includes("disk full")
   ) {
     return (
-      "OpenClaw could not write local session data because the disk is full. " +
+      `${PRODUCT_DISPLAY_NAME} could not write local session data because the disk is full. ` +
       "Free some disk space and try again."
     );
   }

@@ -258,7 +258,7 @@ describe("openclaw launcher", () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain(
-      "the Bun runtime is unsupported because OpenClaw requires node:sqlite",
+      "the Bun runtime is unsupported because C.le. requires node:sqlite",
     );
   });
 
@@ -322,7 +322,7 @@ describe("openclaw launcher", () => {
     );
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe("OpenClaw 1.2.3-test (abcdef0)\n");
+    expect(result.stdout).toBe("C.le. 1.2.3-test (abcdef0)\n");
     expect(result.stderr).toBe("");
   });
 
@@ -440,7 +440,7 @@ describe("openclaw launcher", () => {
       expect(result.status).toBe(1);
       expect(result.stdout).toBe("");
       expect(result.stderr).toContain(
-        "the Bun runtime is unsupported because OpenClaw requires node:sqlite",
+        "the Bun runtime is unsupported because C.le. requires node:sqlite",
       );
     },
   );

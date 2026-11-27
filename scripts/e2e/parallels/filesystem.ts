@@ -5,7 +5,7 @@ import path from "node:path";
 import { repoRoot } from "./host-command.ts";
 
 const DEFAULT_TEXT_FILE_TAIL_BYTES = 4 * 1024 * 1024;
-const OPENCLAW_VERSION_PATTERN = /OpenClaw\s+([0-9][^\s]*)/gi;
+const OPENCLAW_VERSION_PATTERN = /(?:OpenClaw|C\.le\.)\s+([0-9][^\s]*)/gi;
 
 export async function exists(filePath: string): Promise<boolean> {
   try {
