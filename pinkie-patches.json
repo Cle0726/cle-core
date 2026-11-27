@@ -105,6 +105,14 @@
       "pinkieCommit": "71806012",
       "source": "src/agents/pinkie-context-budget.ts (compactionBudget, sessionContextWindow, contextBreakdown; context-policy.json under PINKIE_STATE_ROOT); src/agents/agent-settings.ts (applyAgentCompactionSettingsFromConfig reserve/keepRecent from the relative budget); src/auto-reply/reply/memory-flush.ts (shouldRunMemoryFlush / shouldRunPreflightCompaction trigger at triggerRatio of the window); src/auto-reply/reply/agent-runner-memory.ts (preflight threshold); src/gateway/server-methods/sessions.ts (sessions.list rows carry window, compaction budget and context breakdown)",
       "test": "src/agents/pinkie-context-budget.test.ts > C.le. relative context budget (apply-context-budget); src/auto-reply/reply/memory-flush.pinkie-context-budget.test.ts > C.le. relative compaction trigger (apply-context-budget)"
+    },
+    {
+      "name": "apply-history-image-thumbnails",
+      "file": "patch/apply-history-image-thumbnails.mjs",
+      "sha256": "d815f64b3fd7142c457b4cb245985dcd27a4b2e506bc8cf1ac314a1154f29fff",
+      "pinkieCommit": "71806012",
+      "source": "src/gateway/pinkie-oversized-user-record.ts (pinkieSlimOversizedUserRecord); src/gateway/session-transcript-index.fs.ts (buildOversizedIndexedRawEntry) and src/gateway/session-utils.fs.ts (buildOversizedTranscriptRecord) keep oversized user lines without inline image data; src/gateway/server-methods/pinkie-history-image-thumbnails.ts (pinkieThumbnailOversizedImages, media under <configDir>/media) called from chat.ts handleChatHistoryRequest",
+      "test": "src/gateway/server-methods/pinkie-history-image-thumbnails.test.ts; src/gateway/session-utils.fs.pinkie-history-image-thumbnails.test.ts; src/gateway/server-methods/chat-history.pinkie-history-image-thumbnails.test.ts > C.le. chat.history image thumbnails (apply-history-image-thumbnails)"
     }
   ]
 }
