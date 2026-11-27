@@ -7,6 +7,7 @@ import { applyPatch } from "diff";
 import { Value } from "typebox/value";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Theme } from "../../modes/interactive/theme/theme.js";
+import { EditNoChangeError } from "./edit-diff.js";
 import {
   createEditTool,
   createEditToolDefinition,
@@ -375,7 +376,8 @@ describe("edit tool", () => {
 
     const tc0 = result.content[0];
     expect("text" in tc0 ? tc0.text : "").toContain("No changes made");
-    expect((result as any).terminate).toBe(true);
+    // C.le. apply-noop-write-continue: the no-op result no longer ends the tool batch.
+    expect((result as any).terminate).toBeUndefined();
     await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("unchanged content\n");
   });
 
@@ -503,7 +505,7 @@ describe("edit tool", () => {
       undefined,
     );
 
-    expect((result as any).terminate).toBe(true);
+    expect((result as any).terminate).toBeUndefined();
     await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("foo\n");
   });
 
@@ -621,5 +623,54 @@ describe("edit tool", () => {
     const tc1 = result.content[0];
     expect("text" in tc1 ? tc1.text : "").toContain("Successfully replaced");
     await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("new content\n");
+  });
+
+  describe("C.le. noop write continue (Super Pinkie patch apply-noop-write-continue)", () => {
+    // An all-terminate tool batch ends the agent loop before the next model
+    // request, leaving a toolUse turn with no final text (empty reply).
+    it("keeps the batch going when every edit is a no-op", async () => {
+      const filePath = await createTempFile("unchanged content\n");
+      const tool = createEditTool(tmpDir);
+
+      const result = await tool.execute(
+        "call-1",
+        { path: filePath, edits: [{ oldText: "unchanged", newText: "unchanged" }] },
+        undefined,
+      );
+
+      const text = result.content[0];
+      expect("text" in text ? text.text : "").toContain(
+        "The replacement text is identical to the original.",
+      );
+      expect("terminate" in result).toBe(false);
+      await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("unchanged content\n");
+    });
+
+    it("keeps the batch going when the edit produced identical content", async () => {
+      const filePath = await createTempFile("old content\n");
+      const operations: EditOperations = {
+        access: async (absolutePath) => {
+          await fs.access(absolutePath);
+        },
+        readFile: (absolutePath) => fs.readFile(absolutePath),
+        writeFile: async () => {
+          throw new EditNoChangeError("identical content");
+        },
+      };
+      const tool = createEditTool(tmpDir, { operations });
+
+      const result = await tool.execute(
+        "call-1",
+        { path: filePath, edits: [{ oldText: "old", newText: "new" }] },
+        undefined,
+      );
+
+      const text = result.content[0];
+      expect("text" in text ? text.text : "").toContain(
+        "The replacement produced identical content.",
+      );
+      expect("terminate" in result).toBe(false);
+      await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("old content\n");
+    });
   });
 });

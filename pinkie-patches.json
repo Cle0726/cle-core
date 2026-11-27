@@ -257,6 +257,14 @@
       "pinkieCommit": "71806012",
       "source": "ui/src/pages/chat/chat-send.ts (sendQueuedChatMessage non-terminal ack branch: when the ack carries a different run id while a previous run still shows non-blank chatStream text (chatRunId not null), keepPreviousStream leaves chatStream and chatStreamStartedAt in place instead of blanking them; the new run's first delta replaces the text through the normal delta path; chat-gateway.ts handleChatEvent unchanged)",
       "test": "ui/src/pages/chat/chat-send.test.ts > C.le. stream survives steer (Super Pinkie patch apply-stream-survive-steer)"
+    },
+    {
+      "name": "apply-noop-write-continue",
+      "file": "patch/apply-noop-write-continue.mjs",
+      "sha256": "cf7ba164ce629d86a02255b2bc4fbbf2ecccafed174db4d68284c4f8b36c2388",
+      "pinkieCommit": "aa9c0016",
+      "source": "src/agents/sessions/tools/edit.ts (all-no-op edits and the EditNoChangeError branch return the plain textResult without terminate: true); src/agents/sessions/tools/write.ts (identical-content precheck returns the plain textResult without terminate: true). The \"No changes made ...\" text is unchanged; real writes and errors never carried terminate. An all-terminate tool batch no longer ends the agent loop (packages/agent-core shouldTerminateToolBatch), so the model sends its final reply instead of leaving an empty toolUse turn.",
+      "test": "src/agents/sessions/tools/edit.test.ts > C.le. noop write continue (Super Pinkie patch apply-noop-write-continue); src/agents/sessions/tools/write.test.ts > C.le. noop write continue (Super Pinkie patch apply-noop-write-continue)"
     }
   ]
 }
