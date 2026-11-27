@@ -105,6 +105,8 @@ export async function prepareSessionManagerForRun(params: {
   hadSessionFile: boolean;
   sessionId: string;
   cwd: string;
+  /** Super Pinkie patch apply-retry-user-preservation: keep a pending user-only transcript. */
+  preservePendingUser?: boolean;
 }): Promise<void> {
   const sm = params.sessionManager as {
     sessionId: string;
@@ -136,7 +138,14 @@ export async function prepareSessionManagerForRun(params: {
   if (params.hadSessionFile && header && !hasAssistant) {
     const preservesForkedBranch =
       typeof header.parentSession === "string" && header.parentSession.length > 0;
-    if (sm.wasRecoveredFromCorruptHeader?.() || preservesForkedBranch) {
+    // Super Pinkie patch apply-retry-user-preservation: a retry after a rejected first answer
+    // must not wipe the real user entry that was already persisted.
+    const preservesPendingUser =
+      params.preservePendingUser === true &&
+      sm.fileEntries.some(
+        (e) => e.type === "message" && (e as SessionMessageEntry).message?.role === "user",
+      );
+    if (sm.wasRecoveredFromCorruptHeader?.() || preservesForkedBranch || preservesPendingUser) {
       // Fork transcripts can intentionally select a user-only or empty branch.
       // Keep their copied tree so the first run appends at the preserved cursor.
       header.id = params.sessionId;

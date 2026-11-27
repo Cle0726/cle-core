@@ -670,6 +670,14 @@ function sessionMessagesContainIdempotencyKey(
   );
 }
 
+/**
+ * Super Pinkie patch apply-retry-user-preservation: the four conversation lanes whose first
+ * user message must survive a finalize-revision retry.
+ */
+function isPinkieConversationSessionKey(sessionKey: string | undefined): boolean {
+  return /^agent:(?:main|project|thinking|learning):/.test(String(sessionKey || ""));
+}
+
 function flushSessionManagerFile(sessionManager: ReturnType<typeof guardSessionManager>): void {
   (sessionManager as unknown as { rewriteFile?: () => void }).rewriteFile?.();
 }
@@ -2344,6 +2352,10 @@ export async function runEmbeddedAttempt(
           hadSessionFile,
           sessionId: params.sessionId,
           cwd: effectiveCwd,
+          // Super Pinkie patch apply-retry-user-preservation.
+          preservePendingUser:
+            params.suppressNextUserMessagePersistence === true &&
+            isPinkieConversationSessionKey(params.sessionKey),
         });
       });
 
@@ -4271,13 +4283,25 @@ export async function runEmbeddedAttempt(
             transcriptPromptForRuntimeSplit = transcriptPromptMerge.prompt;
           }
           if (orphanPromptMerge.removeLeaf) {
-            if (leafEntry.parentId) {
-              sessionManager.branch(leafEntry.parentId);
+            // Super Pinkie patch apply-retry-user-preservation: a retry that suppresses its own
+            // user message keeps the persisted user leaf on disk.
+            const preserveUserLeaf =
+              params.suppressNextUserMessagePersistence === true &&
+              isPinkieConversationSessionKey(params.sessionKey);
+            const current = preserveUserLeaf ? sessionManager.buildSessionContext().messages : null;
+            if (preserveUserLeaf && current?.at(-1)?.role === "user") {
+              // The retry prompt already merges this user turn. Omit the old in-memory copy
+              // from this model call, but keep its durable leaf.
+              activeSession.agent.state.messages = current.slice(0, -1);
             } else {
-              sessionManager.resetLeaf();
+              if (leafEntry.parentId) {
+                sessionManager.branch(leafEntry.parentId);
+              } else {
+                sessionManager.resetLeaf();
+              }
+              const sessionContext = sessionManager.buildSessionContext();
+              activeSession.agent.state.messages = sessionContext.messages;
             }
-            const sessionContext = sessionManager.buildSessionContext();
-            activeSession.agent.state.messages = sessionContext.messages;
           }
           const orphanRepairMessage =
             `${
@@ -5411,6 +5435,19 @@ export async function runEmbeddedAttempt(
           if (activeContextEngine && !beforeAgentFinalizeRevisionReason) {
             // Context-engine afterTurn hooks may reconcile against the jsonl, so
             // materialize the active turn before finalization reads from disk.
+            flushSessionManagerFile(activeSessionManager);
+          } else if (
+            beforeAgentFinalizeRevisionReason &&
+            isPinkieConversationSessionKey(params.sessionKey) &&
+            (activeSessionManager as { flushed?: boolean }).flushed === false &&
+            activeSessionManager
+              .getEntries?.()
+              .some((entry) => entry?.type === "message" && entry.message?.role === "user")
+          ) {
+            // Super Pinkie patch apply-retry-user-preservation: the SessionManager defers a new
+            // transcript until an assistant entry exists. A rejected first answer starts a new
+            // attempt before that flush and the retry suppresses its synthetic user input, so
+            // persist the pending real user entry now, under the held session write lock.
             flushSessionManagerFile(activeSessionManager);
           }
         });
