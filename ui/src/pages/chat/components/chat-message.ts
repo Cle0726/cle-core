@@ -528,17 +528,78 @@ function schedulePairingQrExpiryRefresh(
   pairingQrExpiryRefreshTimers.set(messageKey, { expiresAtMs, onRequestUpdate, timer });
 }
 
+// Super Pinkie patch apply-control-ui-file-delivery (v1, as baked into Pinkie's ui/runtime): a
+// local file under the user's home (`/Users/<u>/`, `/home/<u>/`, `C:\Users\<u>\`, `~/`, or a
+// file:// URL to one) is a deliverable. It renders as an empty `laolao-delivery-card` element
+// carrying the path, kind and name; Pinkie's native layer fills it in and verifies the file.
+// Inbound uploads under .openclaw/media/inbound and remote URLs keep the native rendering.
+const LAOLAO_DELIVERY_MAX_CARDS = 6;
+
+export function laolaoDeliveryPath(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  let path = value.trim();
+  if (path.startsWith("file://")) {
+    try {
+      const url = new URL(path);
+      if (url.host && url.host !== "localhost") {
+        return null;
+      }
+      path = decodeURIComponent(url.pathname);
+      if (/^\/[a-z]:\//i.test(path)) {
+        path = path.slice(1);
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (/\/\.openclaw\/media\/inbound(?:\/|$)/i.test(path.replace(/\\/g, "/"))) {
+    return null;
+  }
+  if (
+    /^(?:\/Users\/[^/]+\/|\/home\/[^/]+\/|[a-z]:[\\/]Users[\\/][^\\/]+[\\/]|~[\\/])/i.test(path) &&
+    !path.includes("\0")
+  ) {
+    return path;
+  }
+  return null;
+}
+
+/** Keeps every non-deliverable; deliverables are de-duplicated (case-insensitive on Windows) and capped. */
+export function laolaoDeliveryAttachments(attachments: AttachmentItem[]): AttachmentItem[] {
+  const seen = new Set<string>();
+  let cards = 0;
+  return attachments.filter((item) => {
+    const path = laolaoDeliveryPath(item.attachment?.url);
+    if (!path) {
+      return true;
+    }
+    const key = /^[a-z]:/i.test(path) ? path.replace(/\\/g, "/").toLowerCase() : path;
+    if (seen.has(key) || cards >= LAOLAO_DELIVERY_MAX_CARDS) {
+      return false;
+    }
+    seen.add(key);
+    cards++;
+    return true;
+  });
+}
+
 function extractTranscriptAttachments(message: unknown): AttachmentItem[] {
   const attachments: AttachmentItem[] = [];
   for (const { path: mediaPath, mediaType } of extractTranscriptMediaEntries(message)) {
-    if (isImageTranscriptMediaPath(mediaPath, mediaType)) {
+    const isImage = isImageTranscriptMediaPath(mediaPath, mediaType);
+    // Super Pinkie patch apply-control-ui-file-delivery: a local image deliverable is a card too.
+    if (isImage && !laolaoDeliveryPath(mediaPath)) {
       continue;
     }
-    const kind = isAudioTranscriptMediaPath(mediaPath, mediaType)
-      ? "audio"
-      : isVideoTranscriptMediaPath(mediaPath, mediaType)
-        ? "video"
-        : "document";
+    const kind = isImage
+      ? "image"
+      : isAudioTranscriptMediaPath(mediaPath, mediaType)
+        ? "audio"
+        : isVideoTranscriptMediaPath(mediaPath, mediaType)
+          ? "video"
+          : "document";
     attachments.push({
       type: "attachment",
       attachment: {
@@ -1681,7 +1742,19 @@ function renderAssistantAttachments(
   }
   return html`
     <div class="chat-assistant-attachments">
-      ${attachments.map(({ attachment }) => {
+      ${laolaoDeliveryAttachments(attachments).map(({ attachment }) => {
+        // Super Pinkie patch apply-control-ui-file-delivery: a local deliverable is handed to
+        // Pinkie's native card before any availability check; it never fetches a media ticket.
+        const deliveryPath = laolaoDeliveryPath(attachment.url);
+        if (deliveryPath) {
+          return html`<div
+            class="chat-assistant-attachment-card laolao-delivery-card"
+            data-laolao-material-path=${deliveryPath}
+            data-laolao-material-kind=${attachment.kind}
+            data-laolao-material-name=${attachment.label}
+            @laolao-delivery-ready=${() => onAssistantAttachmentLoaded?.()}
+          ></div>`;
+        }
         const availability = resolveAssistantAttachmentAvailability(
           attachment.url,
           localMediaPreviewRoots,
@@ -2032,7 +2105,18 @@ export function renderGroupedMessage(
     onRequestUpdate: opts.onRequestUpdate,
   };
   schedulePairingQrExpiryRefresh(messageKey, message, opts.onRequestUpdate);
-  const images = resolveRenderableMessageImages(extractImages(message), imageRenderOptions);
+  // Super Pinkie patch apply-control-ui-file-delivery: a transcript MediaPath image that is a local
+  // deliverable renders as its card (extractTranscriptAttachments), not a second time as an image.
+  const transcriptMedia = extractTranscriptMediaEntries(message);
+  const images = resolveRenderableMessageImages(
+    extractImages(message).filter(
+      (image) =>
+        !(
+          laolaoDeliveryPath(image.url) && transcriptMedia.some((entry) => entry.path === image.url)
+        ),
+    ),
+    imageRenderOptions,
+  );
   const hasImages = images.length > 0;
   const pairingQrExpiryNotices = extractPairingQrExpiryNotices(message);
   const hasPairingQrExpiryNotices = pairingQrExpiryNotices.length > 0;
@@ -2240,14 +2324,6 @@ export function renderGroupedMessage(
         : html`
             ${renderPairingQrExpiryNotices(pairingQrExpiryNotices)}
             ${renderMessageImages(images, imageRenderOptions)}
-            ${renderAssistantAttachments(
-              visibleAttachments,
-              opts.localMediaPreviewRoots ?? [],
-              opts.basePath,
-              opts.assistantAttachmentAuthToken,
-              opts.onRequestUpdate,
-              opts.onAssistantAttachmentLoaded,
-            )}
             ${reasoningMarkdown
               ? html`<div class="chat-thinking">
                   ${unsafeHTML(toSanitizedMarkdownHtml(reasoningMarkdown))}
@@ -2279,6 +2355,14 @@ export function renderGroupedMessage(
                   allowExternalEmbedUrls: opts.allowExternalEmbedUrls ?? false,
                 })
               : nothing}
+            ${renderAssistantAttachments(
+              visibleAttachments,
+              opts.localMediaPreviewRoots ?? [],
+              opts.basePath,
+              opts.assistantAttachmentAuthToken,
+              opts.onRequestUpdate,
+              opts.onAssistantAttachmentLoaded,
+            )}
           `}
       ${duplicateCount > 1
         ? html`<div
