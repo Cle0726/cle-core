@@ -123,7 +123,7 @@ describe("write tool", () => {
     await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("finished\n");
   });
 
-  it("returns terminal no-op when writing identical content to existing file", async () => {
+  it("returns a non-terminal no-op when writing identical content to existing file", async () => {
     const filePath = await createTempPath("identical.txt");
     await fs.writeFile(filePath, "hello\n", "utf-8");
     const tool = createWriteTool(tmpDir);
@@ -136,7 +136,8 @@ describe("write tool", () => {
 
     const tc0 = result.content[0];
     expect("text" in tc0 ? tc0.text : "").toContain("No changes made");
-    expect((result as any).terminate).toBe(true);
+    // C.le. apply-noop-write-continue: the no-op result no longer ends the tool batch.
+    expect((result as any).terminate).toBeUndefined();
     await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("hello\n");
   });
 
@@ -154,5 +155,26 @@ describe("write tool", () => {
     const tc1 = result.content[0];
     expect("text" in tc1 ? tc1.text : "").toContain("Successfully wrote");
     await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("new\n");
+  });
+
+  describe("C.le. noop write continue (Super Pinkie patch apply-noop-write-continue)", () => {
+    // An all-terminate tool batch ends the agent loop before the next model
+    // request, leaving a toolUse turn with no final text (empty reply).
+    it("keeps the batch going when the file already has identical content", async () => {
+      const filePath = await createTempPath("same.txt");
+      await fs.writeFile(filePath, "same\n", "utf-8");
+      const tool = createWriteTool(tmpDir);
+
+      const result = await tool.execute(
+        "call-1",
+        { path: "same.txt", content: "same\n" },
+        undefined,
+      );
+
+      const text = result.content[0];
+      expect("text" in text ? text.text : "").toContain("The file already has identical content.");
+      expect("terminate" in result).toBe(false);
+      await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("same\n");
+    });
   });
 });
