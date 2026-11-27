@@ -71,6 +71,7 @@ import {
   flushChatQueueAfterIdleSessionReconciliation,
   refreshCurrentChatSessionList,
 } from "./chat-session.ts";
+import { pinkieApplySessionMessage } from "./chat-timeline-live.ts";
 import type { ChatProps } from "./chat-view.ts";
 import {
   clearSessionWorkspaceTimers,
@@ -830,6 +831,7 @@ function handleSessionMessageEvent(state: ChatPageHost, payload: unknown) {
     return;
   }
   const matchesChat = sessionMessageMatchesChat(state, event);
+  pinkieApplySessionMessage(state, payload, matchesChat);
   if (matchesChat && event.archived !== null) {
     state.selectedChatSessionArchived = event.archived;
   }

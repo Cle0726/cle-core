@@ -3,7 +3,6 @@
  */
 
 import { mediaKindFromMime } from "@openclaw/media-core/constants";
-import { stripInboundMetadata } from "../../../../src/auto-reply/reply/strip-inbound-meta.js";
 import { extractCanvasShortcodes } from "../../../../src/chat/canvas-render.js";
 import {
   isToolCallContentType,
@@ -13,6 +12,7 @@ import {
 import { splitMediaFromOutput } from "../../../../src/media/parse.js";
 import { parseInlineDirectives } from "../../../../src/utils/directive-tags.js";
 import type { NormalizedMessage, MessageContentItem } from "./chat-types.ts";
+import { stripInboundDisplayText } from "./inbound-display-text.ts";
 
 export function normalizeRoleForGrouping(role: string): string {
   const lower = role.toLowerCase();
@@ -265,7 +265,7 @@ function mergeAdjacentTextItems(items: MessageContentItem[]): MessageContentItem
 }
 
 export function stripMessageDisplayMetadataText(text: string): string {
-  return stripInboundMetadata(text);
+  return stripInboundDisplayText(text);
 }
 
 function stripMessageDisplayMetadata(items: MessageContentItem[]): MessageContentItem[] {
