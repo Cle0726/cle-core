@@ -71,6 +71,12 @@ export type Ipv6SpecialUseBlockOptions = {
    * proxy stacks need both ranges exempted to keep `web_fetch` working.
    */
   allowUniqueLocalRange?: boolean;
+  /**
+   * C.le.: when true, exempt `2001:2::/48` (IPv6 benchmarking, RFC 5180). Clash /
+   * mihomo fake-ip answers with this block (its default fake-ip-range6) next to
+   * 198.18.0.0/15, so the SSRF policy ties it to `allowRfc2544BenchmarkRange`.
+   */
+  allowBenchmarkingRange?: boolean;
 };
 
 const EMBEDDED_IPV4_SENTINEL_RULES: Array<{
@@ -324,6 +330,9 @@ export function isBlockedSpecialUseIpv6Address(
     // Operators running fake-ip proxy stacks (sing-box, Clash, Surge) opt in
     // to fc00::/7 reaching the network — same intent as
     // `allowRfc2544BenchmarkRange` for the IPv4 side (#74351).
+    return false;
+  }
+  if (range === "benchmarking" && options.allowBenchmarkingRange === true) {
     return false;
   }
   if (BLOCKED_IPV6_SPECIAL_USE_RANGES.has(range)) {
