@@ -11,7 +11,7 @@ import {
   parseAgentSessionKey,
 } from "../../lib/sessions/session-key.ts";
 // Control UI chat module implements composer persistence behavior.
-import { getSafeSessionStorage } from "../../local-storage.ts";
+import { getSafeLocalStorage, getSafeSessionStorage } from "../../local-storage.ts";
 import { getChatAttachmentDataUrl } from "./attachment-payload-store.ts";
 
 const STORAGE_KEY_PREFIX = "openclaw.control.chatComposer.v1:";
@@ -98,7 +98,183 @@ function storageSessionKeyForState(
   return `${sessionKey}\u0000agent:${agentId}`;
 }
 
-function readStore(storage: Storage, key: string): StoredComposerState {
+type ComposerStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+// Super Pinkie patch apply-composer-drafts (v4): the native store lives in sessionStorage, so an
+// App restart lost unfinished drafts and the count bound could evict them. Draft text (never the
+// queue: queued sends keep their own lifecycle and are not replayed because a text backup
+// survived) is mirrored per gateway/session into localStorage; drafts are never evicted by count;
+// changes are saved immediately and flushed on page suspension. Secondary split panes are
+// read-only so they cannot overwrite the primary pane's composer.
+const PINKIE_DURABLE_DRAFT_PREFIX = "pinkie.composerDraft.v2:";
+
+type PinkieChatPaneElement = Element & { state?: unknown };
+
+function pinkieDurableDraftKey(gatewayStorageKey: string, storeSessionKey: string): string {
+  return `${PINKIE_DURABLE_DRAFT_PREFIX}${gatewayStorageKey}:${encodeURIComponent(storeSessionKey)}`;
+}
+
+function parseStoredJson(value: string | null | undefined): unknown {
+  try {
+    return JSON.parse(value || "null");
+  } catch {
+    return null;
+  }
+}
+
+/** Native split panes share one WebView; only the primary pane owns the composer. */
+export function pinkieComposerReadOnly(state: unknown): boolean {
+  const doc = globalThis.document as Document | undefined;
+  const panes = Array.from(
+    doc?.querySelectorAll?.("openclaw-chat-pane") ?? [],
+  ) as PinkieChatPaneElement[];
+  const own = panes.find((pane) => pane.state === state);
+  const readingViews = (
+    globalThis as { __pinkieReadingViews?: { isReading: (pane: Element) => unknown } }
+  ).__pinkieReadingViews;
+  if (own && readingViews) {
+    return Boolean(readingViews.isReading(own));
+  }
+  return Boolean(own && panes.length > 1 && own !== panes[0]);
+}
+
+export function pinkieDurableComposerStore(
+  native: ComposerStorage | null,
+  storeSessionKey: string,
+  state: unknown,
+): ComposerStorage {
+  const keyFor = (key: string) => pinkieDurableDraftKey(key, storeSessionKey);
+  const readOnly = () => pinkieComposerReadOnly(state);
+  return {
+    getItem(key) {
+      let raw: string | null | undefined;
+      try {
+        raw = native?.getItem(key);
+      } catch {}
+      const saved = parseStoredJson(getSafeLocalStorage()?.getItem(keyFor(key))) as {
+        draft?: unknown;
+        updatedAt?: unknown;
+      } | null;
+      if (!saved || typeof saved.draft !== "string" || !saved.draft) {
+        return raw ?? null;
+      }
+      const data = parseStoredJson(raw) as Partial<StoredComposerState> | null;
+      const store: StoredComposerState =
+        data?.version === 1 &&
+        data.sessions &&
+        typeof data.sessions === "object" &&
+        !Array.isArray(data.sessions)
+          ? (data as StoredComposerState)
+          : { version: 1, sessions: {} };
+      const entry = store.sessions[storeSessionKey];
+      if (!entry || Number(saved.updatedAt) >= Number(entry.updatedAt || 0)) {
+        store.sessions[storeSessionKey] = {
+          ...entry,
+          draft: saved.draft,
+          updatedAt: saved.updatedAt as number,
+        };
+      }
+      return JSON.stringify(store);
+    },
+    setItem(key, value) {
+      if (readOnly()) {
+        return;
+      }
+      try {
+        native?.setItem(key, value);
+      } catch {}
+      const entry = (parseStoredJson(value) as Partial<StoredComposerState> | null)?.sessions?.[
+        storeSessionKey
+      ];
+      const storage = getSafeLocalStorage();
+      if (!storage) {
+        return;
+      }
+      if (typeof entry?.draft === "string" && entry.draft) {
+        const old = parseStoredJson(storage.getItem(keyFor(key))) as { draft?: unknown } | null;
+        if (old?.draft !== entry.draft) {
+          storage.setItem(
+            keyFor(key),
+            JSON.stringify({ draft: entry.draft, updatedAt: entry.updatedAt || Date.now() }),
+          );
+        }
+      } else {
+        storage.removeItem(keyFor(key));
+      }
+    },
+    removeItem(key) {
+      if (readOnly()) {
+        return;
+      }
+      try {
+        native?.removeItem(key);
+      } catch {}
+      getSafeLocalStorage()?.removeItem(keyFor(key));
+    },
+  };
+}
+
+function composerStorage(
+  state: Pick<ChatComposerPersistenceState, "assistantAgentId" | "agentsList" | "hello">,
+  sessionKey: string,
+): ComposerStorage {
+  return pinkieDurableComposerStore(
+    getSafeSessionStorage(),
+    storageSessionKeyForState(state, sessionKey),
+    state,
+  );
+}
+
+function handlePinkieComposerInput(event: Event) {
+  const target = event.target as Element | null;
+  const textarea = target?.closest?.(
+    ".agent-chat__composer-combobox textarea",
+  ) as HTMLTextAreaElement | null;
+  const owner = textarea?.closest?.("openclaw-chat-pane") as PinkieChatPaneElement | null;
+  const doc = globalThis.document as Document | undefined;
+  const state = (owner?.state ||
+    (doc?.documentElement?.hasAttribute?.("data-laolao-startup-home")
+      ? (doc.querySelector("openclaw-chat-pane") as PinkieChatPaneElement | null)?.state
+      : null)) as ChatComposerPersistenceState | null | undefined;
+  if (
+    !textarea ||
+    !state?.sessionKey ||
+    typeof textarea.value !== "string" ||
+    pinkieComposerReadOnly(state)
+  ) {
+    return;
+  }
+  try {
+    const storage = getSafeLocalStorage();
+    if (!storage) {
+      return;
+    }
+    const key = pinkieDurableDraftKey(
+      storageKeyForGateway(state.settings?.gatewayUrl),
+      storageSessionKeyForState(state, state.sessionKey),
+    );
+    if (textarea.value) {
+      storage.setItem(key, JSON.stringify({ draft: textarea.value, updatedAt: Date.now() }));
+    } else {
+      storage.removeItem(key);
+    }
+  } catch {
+    // The native store remains available when persistent storage is full.
+  }
+}
+
+/** Mirror every composer keystroke to durable storage, once per document. */
+export function pinkieCaptureComposerInput(): void {
+  const flagHost = globalThis as { __pinkieDurableComposerInput?: boolean };
+  const doc = globalThis.document as Document | undefined;
+  if (flagHost.__pinkieDurableComposerInput || !doc?.querySelectorAll) {
+    return;
+  }
+  flagHost.__pinkieDurableComposerInput = true;
+  doc.addEventListener("input", handlePinkieComposerInput, true);
+}
+
+function readStore(storage: ComposerStorage, key: string): StoredComposerState {
   const raw = storage.getItem(key);
   if (!raw) {
     return { version: 1, sessions: {} };
@@ -126,10 +302,13 @@ function readStore(storage: Storage, key: string): StoredComposerState {
   }
 }
 
-function writeStore(storage: Storage, key: string, store: StoredComposerState): void {
+function writeStore(storage: ComposerStorage, key: string, store: StoredComposerState): void {
+  // Super Pinkie patch apply-composer-drafts: only queue-only entries are bounded by count;
+  // an unfinished draft is never evicted.
+  let queueOnlyCount = 0;
   const entries = Object.entries(store.sessions)
     .toSorted((a, b) => b[1].updatedAt - a[1].updatedAt)
-    .slice(0, MAX_STORED_SESSIONS);
+    .filter(([, entry]) => Boolean(entry.draft) || queueOnlyCount++ < MAX_STORED_SESSIONS);
   if (entries.length === 0) {
     storage.removeItem(key);
     return;
@@ -362,10 +541,7 @@ export function loadChatComposerSnapshot(
   >,
   sessionKey: string,
 ): { draft: string; queue: ChatQueueItem[] } | null {
-  const storage = getSafeSessionStorage();
-  if (!storage) {
-    return null;
-  }
+  const storage = composerStorage(state, sessionKey);
   try {
     const key = storageKeyForGateway(state.settings?.gatewayUrl);
     const storeSessionKey = storageSessionKeyForState(state, sessionKey);
@@ -386,10 +562,10 @@ export function persistChatComposerState(
   state: ChatComposerPersistenceState,
   sessionKey: string = state.sessionKey,
 ): void {
-  const storage = getSafeSessionStorage();
-  if (!storage || !sessionKey.trim()) {
+  if (!sessionKey.trim()) {
     return;
   }
+  const storage = composerStorage(state, sessionKey);
   try {
     const key = storageKeyForGateway(state.settings?.gatewayUrl);
     const store = readStore(storage, key);
@@ -422,10 +598,10 @@ export function removeStoredChatComposerQueueItem(
   sessionKey: string,
   id: string,
 ): void {
-  const storage = getSafeSessionStorage();
-  if (!storage || !sessionKey.trim() || !id.trim()) {
+  if (!sessionKey.trim() || !id.trim()) {
     return;
   }
+  const storage = composerStorage(state, sessionKey);
   try {
     const key = storageKeyForGateway(state.settings?.gatewayUrl);
     const store = readStore(storage, key);
@@ -455,10 +631,10 @@ export function persistStoredChatComposerQueue(
   sessionKey: string,
   queue: ChatQueueItem[],
 ): void {
-  const storage = getSafeSessionStorage();
-  if (!storage || !sessionKey.trim()) {
+  if (!sessionKey.trim()) {
     return;
   }
+  const storage = composerStorage(state, sessionKey);
   try {
     const key = storageKeyForGateway(state.settings?.gatewayUrl);
     const store = readStore(storage, key);
@@ -528,12 +704,36 @@ export class ChatComposerPersistenceController implements ReactiveController {
     }
     this.ready = true;
     this.lastPersisted = this.snapshot(state);
+    // Super Pinkie patch apply-composer-drafts: mirror keystrokes durably and flush the
+    // composer synchronously when the page is hidden (Safari tears the page down as soon as
+    // the callback returns, so it cannot wait for the debounce).
+    pinkieCaptureComposerInput();
+    this.removeDraftFlush();
+    this.draftFlush = () => {
+      this.schedule();
+      this.persistNow();
+    };
+    globalThis.document?.addEventListener?.("visibilitychange", this.draftFlush, {
+      capture: true,
+    });
   }
 
   stop() {
     this.persistNow();
     this.ready = false;
     this.clearTimer();
+    this.removeDraftFlush();
+  }
+
+  private draftFlush: (() => void) | null = null;
+
+  private removeDraftFlush() {
+    if (this.draftFlush) {
+      globalThis.document?.removeEventListener?.("visibilitychange", this.draftFlush, {
+        capture: true,
+      });
+      this.draftFlush = null;
+    }
   }
 
   restore(options: RestoreOptions = {}): boolean {
@@ -555,10 +755,9 @@ export class ChatComposerPersistenceController implements ReactiveController {
   }
 
   persistChangedState() {
-    const state = this.getState();
-    if (this.lastPersisted?.chatQueue !== state?.chatQueue) {
-      this.persistNow();
-    }
+    // Super Pinkie patch apply-composer-drafts: save draft edits immediately, not only queue
+    // changes, so a refresh or App exit right after typing keeps the text.
+    this.persistNow();
   }
 
   private persist(immediate: boolean) {

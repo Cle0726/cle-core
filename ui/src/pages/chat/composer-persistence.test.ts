@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatQueueItem } from "../../lib/chat/chat-types.ts";
 import { createStorageMock } from "../../test-helpers/storage.ts";
 import {
+  ChatComposerPersistenceController,
   loadChatComposerSnapshot,
   persistChatComposerState,
+  pinkieComposerReadOnly,
   removeStoredChatComposerQueueItem,
   restoreChatComposerState,
 } from "./composer-persistence.ts";
@@ -399,4 +401,164 @@ describe("C.le. queue unconfirmed", () => {
       expect(queue[0]?.sendState).toBeUndefined();
     },
   );
+});
+
+describe("C.le. composer drafts survive refresh and restart (Super Pinkie patch apply-composer-drafts)", () => {
+  const scope = { settings: { gatewayUrl: "ws://gateway.test/control" } };
+  const gatewayKey = `openclaw.control.chatComposer.v1:${encodeURIComponent("ws://gateway.test/control")}`;
+  const durableKey = (sessionKey: string, agentId: string) =>
+    `pinkie.composerDraft.v2:${gatewayKey}:${encodeURIComponent(`${sessionKey}\u0000agent:${agentId}`)}`;
+  const readDurable = (sessionKey: string, agentId: string) =>
+    JSON.parse(localStorage.getItem(durableKey(sessionKey, agentId)) ?? "null") as {
+      draft?: string;
+    } | null;
+  const host = { addController: vi.fn() } as unknown as ConstructorParameters<
+    typeof ChatComposerPersistenceController
+  >[0];
+
+  function stubDocument(panes: Array<{ state: unknown }> = []) {
+    const listeners = new Map<string, (event: Event) => void>();
+    const doc = {
+      querySelectorAll: vi.fn(() => panes),
+      querySelector: vi.fn(() => panes[0] ?? null),
+      documentElement: { hasAttribute: () => false },
+      addEventListener: vi.fn((type: string, listener: (event: Event) => void) => {
+        listeners.set(type, listener);
+      }),
+      removeEventListener: vi.fn((type: string, listener: (event: Event) => void) => {
+        if (listeners.get(type) === listener) {
+          listeners.delete(type);
+        }
+      }),
+    };
+    vi.stubGlobal("document", doc);
+    return { doc, listeners };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", createStorageMock());
+  });
+
+  afterEach(() => {
+    delete (globalThis as { __pinkieDurableComposerInput?: boolean }).__pinkieDurableComposerInput;
+    vi.useRealTimers();
+  });
+
+  it("keeps an unfinished draft, not the queue, after the session store is gone (App restart)", () => {
+    persistChatComposerState(
+      createState({
+        chatMessage: "未写完的草稿",
+        chatQueue: [{ id: "queued-1", text: "排队的消息", createdAt: 1 }],
+      }),
+    );
+    expect(readDurable("agent:lily:main", "lily")).toMatchObject({ draft: "未写完的草稿" });
+
+    vi.stubGlobal("sessionStorage", createStorageMock());
+    const restored = createState();
+    expect(restoreChatComposerState(restored)).toBe(true);
+    expect(restored.chatMessage).toBe("未写完的草稿");
+    expect(restored.chatQueue).toEqual([]);
+  });
+
+  it("drops the durable copy once the draft is cleared", () => {
+    persistChatComposerState(createState({ chatMessage: "写了又删" }));
+    persistChatComposerState(createState({ chatMessage: "" }));
+    expect(readDurable("agent:lily:main", "lily")).toBeNull();
+
+    vi.stubGlobal("sessionStorage", createStorageMock());
+    expect(loadChatComposerSnapshot(scope, "agent:lily:main")).toBeNull();
+  });
+
+  it("never evicts unfinished drafts by session count; queue-only sessions stay bounded", () => {
+    vi.useFakeTimers();
+    let now = 1_000;
+    for (let index = 0; index < 25; index++) {
+      vi.setSystemTime(now++);
+      persistChatComposerState(
+        createState({ sessionKey: `agent:lily:draft-${index}`, chatMessage: `草稿 ${index}` }),
+      );
+    }
+    for (let index = 0; index < 25; index++) {
+      vi.setSystemTime(now++);
+      persistChatComposerState(
+        createState({
+          sessionKey: `agent:lily:queue-${index}`,
+          chatQueue: [{ id: `q-${index}`, text: "排队", createdAt: 1 }],
+        }),
+      );
+    }
+
+    const stored = JSON.parse(sessionStorage.getItem(gatewayKey) ?? "null") as {
+      sessions: Record<string, { draft?: string; queue?: unknown[] }>;
+    };
+    const entries = Object.values(stored.sessions);
+    expect(entries.filter((entry) => entry.draft).length).toBe(25);
+    expect(entries.filter((entry) => !entry.draft && entry.queue?.length).length).toBe(20);
+  });
+
+  it("saves a draft edit on the next state update instead of waiting for the debounce", () => {
+    const state = createState({ sessionKey: "agent:main:main" });
+    const controller = new ChatComposerPersistenceController(host, () => state);
+    controller.start();
+    state.chatMessage = "刚打的字";
+    controller.persistChangedState();
+    expect(loadChatComposerSnapshot(scope, "agent:main:main")?.draft).toBe("刚打的字");
+    controller.stop();
+  });
+
+  it("flushes when the page is hidden, mirrors composer keystrokes and detaches on stop", () => {
+    const state = createState({ sessionKey: "agent:main:main" });
+    const pane = { state };
+    const { doc, listeners } = stubDocument([pane]);
+    const controller = new ChatComposerPersistenceController(host, () => state);
+    controller.start();
+
+    const flush = listeners.get("visibilitychange");
+    expect(flush).toBeTypeOf("function");
+    state.chatMessage = "切走前的草稿";
+    flush?.(new Event("visibilitychange"));
+    expect(loadChatComposerSnapshot(scope, "agent:main:main")?.draft).toBe("切走前的草稿");
+
+    const input = listeners.get("input");
+    expect(input).toBeTypeOf("function");
+    const textarea: { value: string; closest: (selector: string) => unknown } = {
+      value: "按键即存",
+      closest: (selector) =>
+        selector === ".agent-chat__composer-combobox textarea"
+          ? textarea
+          : selector === "openclaw-chat-pane"
+            ? pane
+            : null,
+    };
+    input?.({ target: textarea } as unknown as Event);
+    expect(readDurable("agent:main:main", "main")).toMatchObject({ draft: "按键即存" });
+    // Input events outside the composer never touch the draft backup.
+    input?.({ target: { value: "别的输入框", closest: () => null } } as unknown as Event);
+    expect(readDurable("agent:main:main", "main")).toMatchObject({ draft: "按键即存" });
+
+    controller.stop();
+    expect(doc.removeEventListener).toHaveBeenCalledWith("visibilitychange", flush, {
+      capture: true,
+    });
+    expect(listeners.has("visibilitychange")).toBe(false);
+  });
+
+  it("keeps secondary split panes read-only so they cannot overwrite the primary pane's draft", () => {
+    const primary = createState({ sessionKey: "agent:main:main", chatMessage: "主窗格的草稿" });
+    const secondary = createState({ sessionKey: "agent:main:main", chatMessage: "副窗格的草稿" });
+    stubDocument([{ state: primary }, { state: secondary }]);
+    expect(pinkieComposerReadOnly(primary)).toBe(false);
+    expect(pinkieComposerReadOnly(secondary)).toBe(true);
+    expect(pinkieComposerReadOnly(createState())).toBe(false);
+
+    persistChatComposerState(primary);
+    persistChatComposerState(secondary);
+    expect(loadChatComposerSnapshot(scope, "agent:main:main")?.draft).toBe("主窗格的草稿");
+
+    vi.stubGlobal("__pinkieReadingViews", {
+      isReading: (pane: { state: unknown }) => pane.state === primary,
+    });
+    expect(pinkieComposerReadOnly(primary)).toBe(true);
+    expect(pinkieComposerReadOnly(secondary)).toBe(false);
+  });
 });
