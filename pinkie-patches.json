@@ -169,6 +169,14 @@
       "pinkieCommit": "71806012",
       "source": "src/media/local-media-access.ts (isPathUnderExtraMediaRoots: assertLocalMediaAllowed returns early, right after the inbound-reference check, for paths under ~/Desktop, Downloads, Documents, .workbuddy, WorkBuddy, existing ~/.openclaw/workspace[-<name>] directories and project roots from $PINKIE_STATE_ROOT/project-scope/bindings.json; uses path.resolve without realpath like the patch; home, filesystem roots and the state dir itself never become roots).",
       "test": "src/media/local-media-access.test.ts > C.le. image access extra media roots (apply-image-access)"
+    },
+    {
+      "name": "apply-local-unrestricted-policy",
+      "file": "patch/apply-local-unrestricted-policy.mjs",
+      "sha256": "079e2fdfa64e43ff2d64d18e2444815a1113174dabbaf29659fad90cf8bd3de1",
+      "pinkieCommit": "71806012",
+      "source": "src/agents/agent-tools.ts (createOpenClawCodingTools: ownerOnlyCoreToolDenylist stays empty for non-owner senders when process.env.CLE_KK_LOCAL_UNRESTRICTED is exactly \"1\", so cron/gateway/nodes are no longer stripped; every other value keeps the upstream non-owner filter and other sender policies are unchanged).",
+      "test": "src/agents/agent-tools-agent-config.test.ts > C.le. local unrestricted policy (CLE_KK_LOCAL_UNRESTRICTED)"
     }
   ]
 }

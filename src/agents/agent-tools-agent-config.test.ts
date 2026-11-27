@@ -6,7 +6,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./test-helpers/fast-bash-tools.js";
 import "./test-helpers/fast-coding-tools.js";
 import "./test-helpers/fast-openclaw-tools.js";
@@ -509,6 +509,50 @@ describe("Agent-specific tool filtering", () => {
     expect(nonOwnerTools).not.toContain("cron");
     expect(nonOwnerTools).not.toContain("gateway");
     expect(nonOwnerTools).not.toContain("nodes");
+  });
+
+  describe("C.le. local unrestricted policy (CLE_KK_LOCAL_UNRESTRICTED)", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const ownerOnly = ["cron", "gateway", "nodes"];
+    const createLocalTools = (senderIsOwner: boolean) =>
+      createOpenClawCodingTools({
+        config: { tools: { toolsBySender: { "*": { deny: ["exec", "process"] } } } },
+        messageProvider: "webchat",
+        senderIsOwner,
+        workspaceDir: "/tmp/test-cle-local-unrestricted",
+        agentDir: "/tmp/agent-cle-local-unrestricted",
+      }).map((tool) => tool.name);
+
+    it("keeps owner-only core tools for non-owners when the launcher opts in", () => {
+      vi.stubEnv("CLE_KK_LOCAL_UNRESTRICTED", "1");
+      const nonOwnerTools = createLocalTools(false);
+      for (const name of ownerOnly) {
+        expect(nonOwnerTools).toContain(name);
+      }
+      expect(createLocalTools(true)).toEqual(expect.arrayContaining(ownerOnly));
+    });
+
+    it("only lifts the owner-only filter, not other sender policies", () => {
+      vi.stubEnv("CLE_KK_LOCAL_UNRESTRICTED", "1");
+      const nonOwnerTools = createLocalTools(false);
+      expect(nonOwnerTools).not.toContain("exec");
+      expect(nonOwnerTools).not.toContain("process");
+    });
+
+    it.each([undefined, "", "0", "true", "yes", " 1"])(
+      "keeps filtering non-owners when CLE_KK_LOCAL_UNRESTRICTED=%j",
+      (value) => {
+        vi.stubEnv("CLE_KK_LOCAL_UNRESTRICTED", value);
+        const nonOwnerTools = createLocalTools(false);
+        for (const name of ownerOnly) {
+          expect(nonOwnerTools).not.toContain(name);
+        }
+        expect(createLocalTools(true)).toEqual(expect.arrayContaining(ownerOnly));
+      },
+    );
   });
 
   it("should let agent per-sender policy override global sender wildcard", () => {
