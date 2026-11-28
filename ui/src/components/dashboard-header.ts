@@ -34,8 +34,11 @@ class DashboardHeader extends LitElement {
   override render() {
     const label = this.routeId ? titleForRoute(this.routeId) : "";
     const rawAgentLabel = this.agentLabel.trim();
-    // Skip the agent crumb when it repeats the brand crumb ("OpenClaw › OpenClaw › …").
-    const agentLabel = rawAgentLabel.toLowerCase() === "openclaw" ? "" : rawAgentLabel;
+    // Skip the agent crumb when it repeats the brand crumb ("C.le. › C.le. › …"),
+    // including the upstream default agent name.
+    const agentLabel = ["openclaw", "c.le."].includes(rawAgentLabel.toLowerCase())
+      ? ""
+      : rawAgentLabel;
 
     return html`
       <div class="dashboard-header">
