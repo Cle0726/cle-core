@@ -27,7 +27,7 @@ permissions:
 #   CLE_CORE_HOSTED_RUNNERS is set to "true". Without it they are not scheduled.
 # - The self-hosted box is shared and memory constrained: no swap is created,
 #   the tsdown heap is capped (repository variable CLE_CORE_SELFHOSTED_HEAP_MB,
-#   default 6144) and heavy steps take a host-wide file lock so concurrent runs
+#   default 4096) and heavy steps take a host-wide file lock so concurrent runs
 #   on the two runners queue instead of exhausting memory.
 
 jobs:
@@ -79,17 +79,41 @@ jobs:
         run: |
           free -h || true
           swapon --show || true
-          echo "tsdown heap cap: ${{ vars.CLE_CORE_SELFHOSTED_HEAP_MB || '6144' }} MB"
+          for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+            if [ -r "$f" ]; then echo "cgroup limit ($f): $(cat "$f")"; fi
+          done
+          echo "tsdown heap cap: ${{ vars.CLE_CORE_SELFHOSTED_HEAP_MB || '4096' }} MB"
 
       - name: Install dependencies (frozen lockfile)
         shell: bash
-        run: pnpm install --frozen-lockfile
+        run: |
+          if [ "${{ matrix.self_hosted }}" != "true" ]; then
+            pnpm install --frozen-lockfile
+            exit 0
+          fi
+          # Shared, memory-constrained host: install under the host-wide lock with
+          # low download / extract concurrency, and retry once if the kernel kills it.
+          if command -v flock >/dev/null 2>&1; then
+            exec 9>"$CLE_CI_HEAVY_LOCK"
+            echo "Waiting for host-wide heavy-step lock $CLE_CI_HEAVY_LOCK ..."
+            flock -w 2700 9
+          fi
+          install_args=(--frozen-lockfile --network-concurrency=4 --child-concurrency=1 --reporter=append-only)
+          for attempt in 1 2; do
+            if pnpm install "${install_args[@]}"; then
+              exit 0
+            fi
+            echo "::warning::pnpm install attempt $attempt failed; available memory:"
+            free -h || true
+            sleep 10
+          done
+          exit 1
 
       - name: Build C.le. Core (pnpm build)
         shell: bash
         env:
-          NODE_OPTIONS: "--max-old-space-size=${{ matrix.self_hosted && (vars.CLE_CORE_SELFHOSTED_HEAP_MB || '6144') || '10240' }}"
-          OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "${{ matrix.self_hosted && (vars.CLE_CORE_SELFHOSTED_HEAP_MB || '6144') || '10240' }}"
+          NODE_OPTIONS: "--max-old-space-size=${{ matrix.self_hosted && (vars.CLE_CORE_SELFHOSTED_HEAP_MB || '4096') || '10240' }}"
+          OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "${{ matrix.self_hosted && (vars.CLE_CORE_SELFHOSTED_HEAP_MB || '4096') || '10240' }}"
         run: |
           if [ "${{ matrix.self_hosted }}" = "true" ] && command -v flock >/dev/null 2>&1; then
             exec 9>"$CLE_CI_HEAVY_LOCK"
