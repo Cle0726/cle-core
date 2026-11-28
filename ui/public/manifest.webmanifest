@@ -1,6 +1,6 @@
 {
-  "name": "OpenClaw Control",
-  "short_name": "OpenClaw",
+  "name": "C.le. Control",
+  "short_name": "C.le.",
   "description": "Multi-channel AI gateway control panel",
   "start_url": "./",
   "display": "standalone",

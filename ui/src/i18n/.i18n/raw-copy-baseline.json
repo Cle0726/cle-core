@@ -12,27 +12,6 @@
       "count": 1,
       "kind": "html-text",
       "name": "text",
-      "path": "ui/src/components/app-sidebar.ts",
-      "text": "OpenClaw"
-    },
-    {
-      "count": 1,
-      "kind": "html-attribute",
-      "name": "aria-label",
-      "path": "ui/src/components/app-topbar.ts",
-      "text": "OpenClaw"
-    },
-    {
-      "count": 1,
-      "kind": "html-text",
-      "name": "text",
-      "path": "ui/src/components/app-topbar.ts",
-      "text": "OpenClaw"
-    },
-    {
-      "count": 1,
-      "kind": "html-text",
-      "name": "text",
       "path": "ui/src/components/command-palette.ts",
       "text": "esc"
     },
@@ -597,13 +576,6 @@
       "text": "Web"
     },
     {
-      "count": 2,
-      "kind": "html-text",
-      "name": "text",
-      "path": "ui/src/components/dashboard-header.ts",
-      "text": "OpenClaw"
-    },
-    {
       "count": 1,
       "kind": "html-text",
       "name": "text",
@@ -672,13 +644,6 @@
       "name": "placeholder",
       "path": "ui/src/components/login-gate.ts",
       "text": "ws://127.0.0.1:18789"
-    },
-    {
-      "count": 1,
-      "kind": "html-text",
-      "name": "text",
-      "path": "ui/src/components/login-gate.ts",
-      "text": "OpenClaw"
     },
     {
       "count": 1,
@@ -1790,6 +1755,27 @@
       "count": 1,
       "kind": "html-attribute",
       "name": "aria-label",
+      "path": "ui/src/pages/chat/chat-timeline-view.ts",
+      "text": "聊天记录分页"
+    },
+    {
+      "count": 1,
+      "kind": "html-text",
+      "name": "text",
+      "path": "ui/src/pages/chat/chat-timeline-view.ts",
+      "text": "下一页"
+    },
+    {
+      "count": 1,
+      "kind": "html-text",
+      "name": "text",
+      "path": "ui/src/pages/chat/chat-timeline-view.ts",
+      "text": "回到最近"
+    },
+    {
+      "count": 1,
+      "kind": "html-attribute",
+      "name": "aria-label",
       "path": "ui/src/pages/chat/chat-view.ts",
       "text": "Dismiss error"
     },
@@ -2271,6 +2257,13 @@
     },
     {
       "count": 1,
+      "kind": "html-text",
+      "name": "text",
+      "path": "ui/src/pages/chat/components/chat-timeline-render.ts",
+      "text": "再显示前面 80 步"
+    },
+    {
+      "count": 1,
       "kind": "html-attribute",
       "name": "aria-label",
       "path": "ui/src/pages/chat/components/chat-tool-cards.ts",
@@ -2562,13 +2555,6 @@
       "name": "text",
       "path": "ui/src/pages/config/quick.ts",
       "text": "Browse →"
-    },
-    {
-      "count": 1,
-      "kind": "html-text",
-      "name": "text",
-      "path": "ui/src/pages/config/quick.ts",
-      "text": "Choose how much workspace context OpenClaw injects into each run. Profiles only change bootstrap size and follow-up reinjection — never your model, tools, channels, or theme."
     },
     {
       "count": 1,

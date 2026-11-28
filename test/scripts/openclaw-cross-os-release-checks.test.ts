@@ -207,6 +207,16 @@ describe("scripts/openclaw-cross-os-release-checks", () => {
     ].join("\n");
 
     expect(dashboardHtmlMarkerStatus(html)).toEqual({ app: true, ready: true, title: true });
+    expect(dashboardHtmlMarkerStatus(html.replace("OpenClaw Control", "C.le. Control"))).toEqual({
+      app: true,
+      ready: true,
+      title: true,
+    });
+    expect(dashboardHtmlMarkerStatus(html.replace("OpenClaw Control", "Other"))).toEqual({
+      app: true,
+      ready: false,
+      title: false,
+    });
     expect(resolveDashboardAssetUrls("http://127.0.0.1:18789/", html)).toEqual([
       "http://127.0.0.1:18789/assets/index.css",
       "http://127.0.0.1:18789/assets/index.js",
