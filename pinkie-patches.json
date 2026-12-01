@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "note": "Super Pinkie patch/apply-*.mjs files already moved into cle-core source (PLAN K3-2). When packaging with PINKIE_CORE=cle, a patch whose name and sha256 both match is skipped; a sha256 mismatch means Pinkie changed it later: apply it as before and record it in SYNC.md as pending.",
+  "pinkieMain": "258ca088",
   "patches": [
     {
       "name": "apply-same-session-recovery",
@@ -165,9 +166,9 @@
     {
       "name": "apply-image-access",
       "file": "patch/apply-image-access.mjs",
-      "sha256": "ab65b0cc7957cd22a42c4bc910cd717f37baad223a3fc37792e6d22ff4ad1e43",
-      "pinkieCommit": "71806012",
-      "source": "src/media/local-media-access.ts (isPathUnderExtraMediaRoots: assertLocalMediaAllowed returns early, right after the inbound-reference check, for paths under ~/Desktop, Downloads, Documents, .workbuddy, WorkBuddy, existing ~/.openclaw/workspace[-<name>] directories and project roots from $PINKIE_STATE_ROOT/project-scope/bindings.json; uses path.resolve without realpath like the patch; home, filesystem roots and the state dir itself never become roots).",
+      "sha256": "93abbcf2c929466eed3ebcc173be377ba86f6632371e336ee9547dd84bde3437",
+      "pinkieCommit": "5c47725e",
+      "source": "src/media/local-media-access.ts (isPathUnderExtraMediaRoots: assertLocalMediaAllowed returns early, right after the inbound-reference check, for paths under ~/Desktop, Downloads, Documents, .workbuddy, WorkBuddy, existing ~/.openclaw/workspace[-<name>] directories and project roots from $PINKIE_STATE_ROOT/project-scope/bindings.json; uses path.resolve without realpath like the patch; home, filesystem roots and the state dir itself never become roots). Super Pinkie #786 (5c47725e) only changed the patch script's header to inject import os / fsSync on demand instead of unconditionally (fixing a duplicate 'Identifier os has already been declared' when the dist chunk already imports os); the runtime media-root logic is byte-for-byte unchanged, so this source stays as-is.",
       "test": "src/media/local-media-access.test.ts > C.le. image access extra media roots (apply-image-access)"
     },
     {
