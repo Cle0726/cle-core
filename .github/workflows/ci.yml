@@ -235,9 +235,10 @@ jobs:
       - name: Capture pinned main Metre baseline and run Pinkie regression suites against cle-core
         shell: bash
         working-directory: ${{ runner.temp }}/super-pinkie
-        env:
-          METRE_MAIN_REFERENCE: a85a7449103efa49674ed4f49725c1e93b943de0
         run: |
+          METRE_MAIN_REFERENCE="$(sed -nE 's/^[[:space:]]*METRE_MAIN_REFERENCE:[[:space:]]*([0-9a-f]{40}).*/\1/p' "$RUNNER_TEMP/super-pinkie/.github/workflows/ci.yml" | head -n 1)"
+          test -n "$METRE_MAIN_REFERENCE"
+          echo "Using METRE_MAIN_REFERENCE=$METRE_MAIN_REFERENCE from super-pinkie ci.yml"
           git fetch --no-tags --depth=1 origin "$METRE_MAIN_REFERENCE"
           git worktree add --detach "$RUNNER_TEMP/metre-main-reference" "$METRE_MAIN_REFERENCE"
           PINKIE_INVENTORY_SOURCE_ROOT="$RUNNER_TEMP/metre-main-reference" \
