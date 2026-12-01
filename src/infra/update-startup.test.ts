@@ -1145,26 +1145,51 @@ describe("update-startup", () => {
     stop();
   });
 
-  it.each(["stable", "beta", "extended-stable"] as const)(
-    "C.le. never queries upstream, logs an update hint, or auto-updates on the %s channel",
-    async (channel) => {
-      mockPackageUpdateStatus(
-        channel === "extended-stable" ? "extended-stable" : "latest",
-        "2.0.0",
-      );
+  it.each([
+    { name: "default config", cfg: {}, isNixMode: false },
+    {
+      name: "explicit checkOnStart: true",
+      cfg: { update: { checkOnStart: true } },
+      isNixMode: false,
+    },
+    {
+      name: "stable channel with auto-update enabled",
+      cfg: {
+        update: {
+          channel: "stable" as const,
+          auto: { enabled: true, stableDelayHours: 0, stableJitterHours: 0 },
+        },
+      },
+      isNixMode: false,
+    },
+    {
+      name: "beta channel with auto-update enabled",
+      cfg: {
+        update: {
+          channel: "beta" as const,
+          auto: { enabled: true, betaCheckIntervalHours: 1 },
+        },
+      },
+      isNixMode: false,
+    },
+    {
+      name: "extended-stable channel with auto-update enabled",
+      cfg: { update: { channel: "extended-stable" as const, auto: { enabled: true } } },
+      isNixMode: false,
+    },
+    { name: "Nix mode", cfg: { update: { channel: "stable" as const } }, isNixMode: true },
+  ])(
+    "C.le. never queries upstream, logs an update hint, or auto-updates with $name",
+    async ({ cfg, isNixMode }) => {
+      mockPackageUpdateStatus("latest", "2.0.0");
       const previousNodeEnv = process.env.NODE_ENV;
       process.env.NODE_ENV = "production";
       const log = { info: vi.fn() };
       const onUpdateAvailableChange = vi.fn();
       const stop = scheduleGatewayUpdateCheck({
-        cfg: {
-          update: {
-            channel,
-            auto: { enabled: true, stableDelayHours: 0, stableJitterHours: 0 },
-          },
-        },
+        cfg,
         log,
-        isNixMode: false,
+        isNixMode,
         onUpdateAvailableChange,
       });
 
@@ -1181,8 +1206,11 @@ describe("update-startup", () => {
         expect(onUpdateAvailableChange).not.toHaveBeenCalled();
         expect(getUpdateAvailable()).toBeNull();
         expect(readPersistedUpdateCheckState()).toBeNull();
-      } finally {
+
+        // The returned stop handle must be a safe no-op that can run twice.
         stop();
+        expect(() => stop()).not.toThrow();
+      } finally {
         process.env.NODE_ENV = previousNodeEnv;
       }
     },
