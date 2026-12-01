@@ -26,6 +26,7 @@
     "LICENSE",
     "npm-shrinkwrap.json",
     "openclaw.mjs",
+    "pinkie-patches.json",
     "pnpm-workspace.yaml",
     "README.md",
     "THIRD_PARTY_NOTICES.md",

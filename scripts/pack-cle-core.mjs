@@ -120,6 +120,22 @@ async function main() {
         "Packed package.json still contains unresolved workspace: protocol dependencies!",
       );
     }
+    // C7 (Super Pinkie Reverse Test) only skips already-migrated patches when
+    // the tarball ships pinkie-patches.json; without it every patch re-applies
+    // and fails on changed structures. Fail the pack instead of shipping blind.
+    const checkManifest = spawnSync("tar", ["-tzf", targetName], {
+      cwd: outDir,
+      encoding: "utf8",
+    });
+    if (checkManifest.status !== 0) {
+      throw new Error(`Failed to list packed files: ${checkManifest.stderr}`);
+    }
+    const packedFiles = new Set(checkManifest.stdout.split(/\r?\n/).filter(Boolean));
+    if (!packedFiles.has("package/pinkie-patches.json")) {
+      throw new Error(
+        "Packed tarball is missing package/pinkie-patches.json; add it to package.json files so C7 can skip migrated patches.",
+      );
+    }
     const sha256 = createHash("sha256").update(fs.readFileSync(targetPath)).digest("hex");
     const shaPath = `${targetPath}.sha256`;
     fs.writeFileSync(shaPath, `${sha256}  ${targetName}\n`, "utf8");
