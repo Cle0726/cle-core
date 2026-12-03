@@ -37,6 +37,7 @@ import {
 } from "./chat-history.ts";
 import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import { dismissRealtimeTalkError } from "./chat-realtime.ts";
+import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
 import { flushChatQueueForEvent, retryReconnectableQueuedChatSends } from "./chat-send.ts";
 import {
   flushChatQueueAfterIdleSessionReconciliation,
@@ -136,6 +137,7 @@ class ChatPane extends LitElement {
   private connectedClient: GatewayBrowserClient | null = null;
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
+  private resumeController: ChatResumeController | null = null;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
   private markSessionRead(row: GatewaySessionRow | undefined) {
@@ -456,6 +458,39 @@ class ChatPane extends LitElement {
     };
     this.state = pageState;
     chatState.attach(pageState);
+    // K6-1 chat-resume: recover history after backgrounding / reconnect. It
+    // only re-fetches the current session and never stops or aborts a run.
+    const resumeController = startChatResume({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isConnected: () => this.state?.connected === true,
+      isRunActive: () => {
+        const state = this.state;
+        return Boolean(state && (state.chatRunId || state.chatStream));
+      },
+      getLastActivityAt: () => this.state?.chatStreamStartedAt ?? null,
+      reloadCurrentSession: (sessionKey) => {
+        const state = this.state;
+        if (
+          !this.active ||
+          !state ||
+          state !== pageState ||
+          !state.connected ||
+          state.sessionKey !== sessionKey
+        ) {
+          return;
+        }
+        void loadChatHistory(state);
+      },
+    });
+    this.resumeController = resumeController;
+    resumeController.onConnectionChange(this.context.gateway.snapshot.connected);
+    chatState.addCleanup(() => {
+      resumeController.dispose();
+      if (this.resumeController === resumeController) {
+        this.resumeController = null;
+      }
+    });
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -475,6 +510,7 @@ class ChatPane extends LitElement {
     chatState.addCleanup(
       this.context.gateway.subscribe((snapshot) => {
         this.applyGatewaySnapshot(snapshot);
+        this.resumeController?.onConnectionChange(snapshot.connected);
       }),
     );
     chatState.addCleanup(
