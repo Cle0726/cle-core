@@ -1372,6 +1372,204 @@ describe("handleControlUiHttpRequest", () => {
     expectMissingOperatorReadResponse({ handled, res, end });
   });
 
+  it("serves local avatar bytes for same-origin loopback Control UI image requests without bearer header", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-avatar-loopback-img-"));
+    try {
+      const avatarPath = path.join(tmp, "main.png");
+      await fs.writeFile(avatarPath, "avatar-bytes\n");
+
+      const { res, handled, end } = await runAvatarRequest({
+        url: "/avatar/main",
+        method: "GET",
+        auth: { mode: "token", token: "test-token", allowTailscale: false },
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "image",
+        },
+        resolveAvatar: () => ({ kind: "local", filePath: avatarPath }),
+      });
+
+      expect(handled).toBe(true);
+      expect(res.statusCode).toBe(200);
+      expect(responseBody(end)).toBe("avatar-bytes\n");
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("returns 404 (not 401) for same-origin loopback avatar image requests when agent has no local avatar", async () => {
+    const { res, handled, end } = await runAvatarRequest({
+      url: "/avatar/project",
+      method: "GET",
+      auth: { mode: "token", token: "test-token", allowTailscale: false },
+      remoteAddress: "::1",
+      headers: {
+        host: "[::1]:28789",
+        "sec-fetch-site": "same-origin",
+        "sec-fetch-dest": "image",
+      },
+      resolveAvatar: () => ({ kind: "none", reason: "missing" }),
+    });
+
+    expectNotFoundResponse({ handled, res, end });
+  });
+
+  it("still rejects symlinked avatars on same-origin loopback image requests", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-avatar-loopback-link-"));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-avatar-loopback-outside-"));
+    try {
+      const outsideFile = path.join(outside, "secret.txt");
+      await fs.writeFile(outsideFile, "outside-secret\n");
+      const linkPath = path.join(tmp, "avatar-link.png");
+      await fs.symlink(outsideFile, linkPath);
+
+      const { res, handled, end } = await runAvatarRequest({
+        url: "/avatar/main",
+        method: "GET",
+        auth: { mode: "token", token: "test-token", allowTailscale: false },
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "image",
+        },
+        resolveAvatar: () => ({ kind: "local", filePath: linkPath }),
+      });
+
+      expectNotFoundResponse({ handled, res, end });
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("serves local avatar bytes via same-origin Referer + image Accept fallback when Sec-Fetch headers are omitted", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-avatar-referer-fallback-"));
+    try {
+      const avatarPath = path.join(tmp, "main.png");
+      await fs.writeFile(avatarPath, "avatar-bytes\n");
+
+      const { res, handled, end } = await runAvatarRequest({
+        url: "/avatar/main",
+        method: "GET",
+        auth: { mode: "token", token: "test-token", allowTailscale: false },
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          referer: "http://127.0.0.1:28789/chat",
+          accept: "image/webp,image/png,image/*;q=0.8,*/*;q=0.5",
+        },
+        resolveAvatar: () => ({ kind: "local", filePath: avatarPath }),
+      });
+
+      expect(handled).toBe(true);
+      expect(res.statusCode).toBe(200);
+      expect(responseBody(end)).toBe("avatar-bytes\n");
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("still requires auth for ?meta=1, cross-site, remote, proxied, DNS-rebound, and wrong-token avatar requests", async () => {
+    const auth: ResolvedGatewayAuth = { mode: "token", token: "test-token", allowTailscale: false };
+    const cases: Array<{
+      name: string;
+      url: string;
+      remoteAddress?: string;
+      headers: IncomingMessage["headers"];
+    }> = [
+      {
+        name: "metadata query on loopback",
+        url: "/avatar/main?meta=1",
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "image",
+        },
+      },
+      {
+        name: "cross-site image on loopback",
+        url: "/avatar/main",
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          "sec-fetch-site": "cross-site",
+          "sec-fetch-dest": "image",
+        },
+      },
+      {
+        name: "non-image fetch destination on loopback",
+        url: "/avatar/main",
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "empty",
+        },
+      },
+      {
+        name: "remote client IP",
+        url: "/avatar/main",
+        remoteAddress: "203.0.113.10",
+        headers: {
+          host: "127.0.0.1:28789",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "image",
+        },
+      },
+      {
+        name: "proxied loopback with x-forwarded-for",
+        url: "/avatar/main",
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          "x-forwarded-for": "203.0.113.10",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "image",
+        },
+      },
+      {
+        name: "DNS-rebound non-loopback host header",
+        url: "/avatar/main",
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "evil.example:28789",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "image",
+        },
+      },
+      {
+        name: "explicit wrong bearer token",
+        url: "/avatar/main",
+        remoteAddress: "127.0.0.1",
+        headers: {
+          host: "127.0.0.1:28789",
+          authorization: "Bearer wrong-token",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "image",
+        },
+      },
+    ];
+
+    for (const tc of cases) {
+      const { res, handled, end } = await runAvatarRequest({
+        url: tc.url,
+        method: "GET",
+        auth,
+        remoteAddress: tc.remoteAddress,
+        headers: tc.headers,
+        resolveAvatar: () => ({ kind: "remote", url: "https://example.com/avatar.png" }),
+      });
+
+      expect(handled, tc.name).toBe(true);
+      expect(res.statusCode, tc.name).toBe(401);
+      expect(responseBody(end), tc.name).toContain("Unauthorized");
+    }
+  });
+
   it("rejects symlinked assets that resolve outside control-ui root", async () => {
     await withControlUiRoot({
       fn: async (tmp) => {

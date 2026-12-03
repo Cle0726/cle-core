@@ -7,7 +7,9 @@ export const BRAND_NAME = "C.le.";
 
 // A standalone "OpenClaw" word; a trailing hyphen is allowed for compounds
 // such as "OpenClaw-Apps" (de / nl), identifiers like OpenClawKit are not.
-const BRAND_WORD = /(?<![A-Za-z0-9_$])OpenClaw(?![A-Za-z0-9_$])/gu;
+// Also absorb a single trailing sentence period so replacing "OpenClaw." with
+// "C.le." does not produce a doubled period ("C.le..").
+const BRAND_WORD = /(?<![A-Za-z0-9_$])OpenClaw(?:\.(?=$|[\s"'”’)\]}]))?(?![A-Za-z0-9_$])/gu;
 
 /** Replace standalone "OpenClaw" words in user-visible copy with the brand name. */
 export function brandText(text: string): string {
