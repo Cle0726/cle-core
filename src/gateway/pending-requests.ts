@@ -100,6 +100,7 @@ export type ResolvePendingRequestOptions = {
 };
 
 export type CancelPendingRequestOptions = {
+  resolution?: unknown;
   at?: number;
 };
 
@@ -311,8 +312,17 @@ export function createPendingRequestStore({
     );
   }
 
-  function cancel(id: string, { at }: CancelPendingRequestOptions = {}): PendingRequestRecord {
-    return transitionTo(id, "cancelled", "cancel", {}, at);
+  function cancel(
+    id: string,
+    { resolution, at }: CancelPendingRequestOptions = {},
+  ): PendingRequestRecord {
+    return transitionTo(
+      id,
+      "cancelled",
+      "cancel",
+      resolution === undefined ? {} : { resolution },
+      at,
+    );
   }
 
   /**

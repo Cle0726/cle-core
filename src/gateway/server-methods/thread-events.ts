@@ -174,15 +174,14 @@ export function createThreadEventsHandlers(
           return;
         }
       }
+      const options = {
+        ...(reason !== undefined ? { resolution: { reason } } : {}),
+        ...(at !== undefined ? { at } : {}),
+      };
       try {
         const record = descendant
-          ? current.childRequests.cancel(threadId, requestId, {
-              ...(reason !== undefined ? { resolution: { reason } } : {}),
-              ...(at !== undefined ? { at } : {}),
-            })
-          : current.pending.cancel(requestId, {
-              ...(at !== undefined ? { at } : {}),
-            });
+          ? current.childRequests.cancel(threadId, requestId, options)
+          : current.pending.cancel(requestId, options);
         respond(true, { threadId, request: record });
       } catch (error) {
         if (!isDomainError(error)) {
