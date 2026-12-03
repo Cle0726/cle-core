@@ -1,11 +1,10 @@
 // Build identity of C.le. Core.
 //
-// The published npm openclaw@2026.7.1-2 was built from upstream commit 0790d9f5
-// after a publish-time version bump that was never committed to the tag. Both
-// the version and the commit are embedded in the Control UI, so they decide
-// every hashed chunk name that Super Pinkie patches and ships overlays for.
-// While product source is untouched we build with that exact identity; once it
-// changes, the build id follows HEAD so browser caches are invalidated.
+// C.le. Core tracks its own release version (`CLE_CORE_VERSION`, currently 2027.1.1)
+// while keeping the upstream OpenClaw import reference (`UPSTREAM`) for source diffing
+// and cache-busting Control UI build IDs (`${version}-${commit.slice(0, 12)}`).
+
+export const CLE_CORE_VERSION = "2027.1.1";
 
 export const UPSTREAM = Object.freeze({
   version: "2026.7.1-2",
@@ -24,8 +23,8 @@ export const PRODUCT_SOURCE_PATHSPEC = Object.freeze([
 ]);
 
 export function resolveBuildIdentity({ version, head, productSourceChanged }) {
-  if (version !== UPSTREAM.version) {
-    throw new Error(`package.json version must be ${UPSTREAM.version}, got ${version}`);
+  if (version !== CLE_CORE_VERSION) {
+    throw new Error(`package.json version must be ${CLE_CORE_VERSION}, got ${version}`);
   }
   const commit = productSourceChanged ? head : UPSTREAM.commit;
   return {

@@ -27,6 +27,8 @@ describe("C.le. brand text (Super Pinkie patch apply-brand-text)", () => {
   it("replaces standalone OpenClaw words only", () => {
     expect(BRAND_NAME).toBe("C.le.");
     expect(brandText("OpenClaw mobile")).toBe("C.le. mobile");
+    expect(brandText("Owned by OpenClaw.")).toBe("Owned by C.le.");
+    expect(brandText("Restart OpenClaw. Now")).toBe("Restart C.le. Now");
     expect(brandText("Offizielle mobile OpenClaw-Apps")).toBe("Offizielle mobile C.le.-Apps");
     expect(brandText("OpenClawKit openclaw.json")).toBe("OpenClawKit openclaw.json");
     expect(brandText("no brand here")).toBe("no brand here");
@@ -34,7 +36,7 @@ describe("C.le. brand text (Super Pinkie patch apply-brand-text)", () => {
 
   it("shows the brand name in English and generated locale copy", async () => {
     expect(translate.t("nodes.pairing.title")).toBe("C.le. mobile");
-    expect(translate.t("worktrees.subtitle")).toBe("Isolated repository checkouts owned by C.le..");
+    expect(translate.t("worktrees.subtitle")).toBe("Isolated repository checkouts owned by C.le.");
     await translate.i18n.setLocale("zh-CN");
     expect(translate.t("nodes.pairing.title")).toBe("C.le. 移动版");
   });

@@ -37,7 +37,11 @@ import {
   AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET,
   type AuthRateLimiter,
 } from "./auth-rate-limit.js";
-import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
+import {
+  authorizeHttpGatewayConnect,
+  isLocalDirectRequest,
+  type ResolvedGatewayAuth,
+} from "./auth.js";
 import {
   CONTROL_UI_BASE_PATH_ATTRIBUTE,
   CONTROL_UI_BOOTSTRAP_CONFIG_PATH,
@@ -60,11 +64,17 @@ import {
 import { buildMissingScopeForbiddenBody, sendGatewayAuthFailure } from "./http-common.js";
 import {
   getBearerToken,
+  getHeader,
   resolveHttpBrowserOriginPolicy,
   resolveTrustedHttpOperatorScopes,
 } from "./http-utils.js";
 import { authorizeOperatorScopesForMethod } from "./method-scopes.js";
-import { resolveRequestClientIp } from "./net.js";
+import {
+  isLoopbackHost,
+  normalizeHostHeader,
+  resolveHostName,
+  resolveRequestClientIp,
+} from "./net.js";
 import { resolveSharedGatewaySessionGeneration } from "./server/ws-shared-generation.js";
 
 const ROOT_PREFIX = "/";
@@ -693,6 +703,85 @@ export async function handleControlUiAssistantMediaRequest(
   }
 }
 
+function parseCanonicalHttpHost(hostHeader: string): string | null {
+  if (!hostHeader || /[\s/?#@\\]/.test(hostHeader)) {
+    return null;
+  }
+  try {
+    return normalizeHostHeader(new URL(`http://${hostHeader}`).host);
+  } catch {
+    return null;
+  }
+}
+
+function isSameOriginHeaderForHost(
+  rawOriginOrReferer: string | undefined,
+  canonicalRequestHost: string,
+): boolean {
+  const value = rawOriginOrReferer?.trim();
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    return normalizeHostHeader(parsed.host) === canonicalRequestHost;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Browser `<img>` elements rendered by the Control UI on loopback (such as
+ * `<img src="/avatar/main">`) cannot attach `Authorization: Bearer` headers.
+ * Allow direct, same-origin loopback image fetches without requiring a bearer
+ * token while keeping metadata (`?meta=1`), remote/proxied, cross-site,
+ * trusted-proxy, DNS-rebound, and unauthenticated API/CLI probes strictly
+ * behind `authorizeControlUiReadRequest`.
+ */
+function isLoopbackControlUiAvatarImageRequest(
+  req: IncomingMessage,
+  opts: {
+    auth?: ResolvedGatewayAuth;
+    trustedProxies?: string[];
+    allowRealIpFallback?: boolean;
+    isMetaRequest: boolean;
+  },
+): boolean {
+  if (opts.isMetaRequest || !opts.auth || opts.auth.mode === "trusted-proxy") {
+    return false;
+  }
+  if (resolveControlUiReadAuthToken(req)) {
+    return false;
+  }
+  if (!isLocalDirectRequest(req, opts.trustedProxies, opts.allowRealIpFallback === true)) {
+    return false;
+  }
+  const rawHost = normalizeHostHeader(getHeader(req, "host"));
+  const hostName = resolveHostName(rawHost);
+  if (!rawHost || !hostName || !isLoopbackHost(hostName)) {
+    return false;
+  }
+  const canonicalHost = parseCanonicalHttpHost(rawHost);
+  if (!canonicalHost) {
+    return false;
+  }
+  const origin = getHeader(req, "origin")?.trim();
+  if (origin && !isSameOriginHeaderForHost(origin, canonicalHost)) {
+    return false;
+  }
+  const fetchSite = getHeader(req, "sec-fetch-site")?.trim().toLowerCase();
+  const fetchDest = getHeader(req, "sec-fetch-dest")?.trim().toLowerCase();
+  if (fetchSite) {
+    return fetchSite === "same-origin" && fetchDest === "image";
+  }
+  const referer = getHeader(req, "referer");
+  const accept = getHeader(req, "accept")?.toLowerCase() ?? "";
+  return isSameOriginHeaderForHost(referer, canonicalHost) && accept.includes("image/");
+}
+
 export async function handleControlUiAvatarRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -724,6 +813,7 @@ export async function handleControlUiAvatarRequest(
   }
 
   applyControlUiSecurityHeaders(res);
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   const agentIdParts = pathname.slice(pathWithBase.length).split("/").filter(Boolean);
   const agentId = agentIdParts[0] ?? "";
   if (agentIdParts.length !== 1 || !agentId || !isValidAgentId(agentId)) {
@@ -731,7 +821,16 @@ export async function handleControlUiAvatarRequest(
     return true;
   }
 
+  const isMetaRequest = url.searchParams.get("meta") === "1";
+  const allowLoopbackAvatarImage = isLoopbackControlUiAvatarImageRequest(req, {
+    auth: opts.auth,
+    trustedProxies: opts.trustedProxies,
+    allowRealIpFallback: opts.allowRealIpFallback,
+    isMetaRequest,
+  });
+
   if (
+    !allowLoopbackAvatarImage &&
     !(await authorizeControlUiReadRequest(req, res, {
       auth: opts.auth,
       trustedProxies: opts.trustedProxies,
@@ -742,7 +841,7 @@ export async function handleControlUiAvatarRequest(
     return true;
   }
 
-  if (url.searchParams.get("meta") === "1") {
+  if (isMetaRequest) {
     const resolved = opts.resolveAvatar(agentId);
     const meta = controlUiAvatarResolutionMeta(resolved);
     const avatarUrl =
