@@ -231,7 +231,7 @@ describe("child/grandchild escalation", () => {
     ).toBe("INVALID_REQUEST");
   });
 
-  it("cancels a descendant request via the same escalation path", () => {
+  it("cancels a descendant request via the same escalation path and persists reason", () => {
     const subsystem = withFamily();
     const cancelled = okPayload(
       invoke(subsystem, "thread.pending.cancel", {
@@ -240,8 +240,36 @@ describe("child/grandchild escalation", () => {
         descendant: true,
         reason: "user-cancelled",
       }),
-    ) as { request: { state: string } };
+    ) as { request: { state: string; resolution: unknown } };
     expect(cancelled.request.state).toBe("cancelled");
+    expect(cancelled.request.resolution).toEqual({ reason: "user-cancelled" });
+  });
+
+  it("cancels a direct pending request and persists reason in the replayed event", () => {
+    const subsystem = createThreadEventsSubsystem();
+    subsystem.pending.registerPending({
+      id: "req-direct",
+      threadId: "thread-a",
+      source: "exec_approval",
+      at: 100,
+    });
+    const cancelled = okPayload(
+      invoke(subsystem, "thread.pending.cancel", {
+        threadId: "thread-a",
+        requestId: "req-direct",
+        reason: "user-aborted",
+      }),
+    ) as { request: { state: string; resolution: unknown } };
+    expect(cancelled.request.state).toBe("cancelled");
+    expect(cancelled.request.resolution).toEqual({ reason: "user-aborted" });
+    const replay = okPayload(
+      invoke(subsystem, "thread.events.replay", {
+        threadId: "thread-a",
+      }),
+    ) as ReplayPayload;
+    const latest = replay.events.at(-1)?.payload as { state?: string; resolution?: unknown };
+    expect(latest.state).toBe("cancelled");
+    expect(latest.resolution).toEqual({ reason: "user-aborted" });
   });
 
   it("rejects direct resolve/cancel when requestId belongs to a different thread", () => {
