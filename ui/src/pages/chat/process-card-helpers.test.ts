@@ -792,6 +792,17 @@ describe("transitionProcessRun", () => {
     expect(send("tool", {})).toEqual({ kind: "none" });
   });
 
+  it("suppresses assistant writing transition while asking", () => {
+    expect(
+      transitionProcessRun({
+        event: "agent",
+        payload: { stream: "assistant", data: { delta: "x" } },
+        session,
+        run: run({ state: "asking", session }),
+      }),
+    ).toEqual({ kind: "none" });
+  });
+
   it("maps approval events", () => {
     const send = (event: string, runState: ProcessRunState = run()) =>
       transitionProcessRun({
