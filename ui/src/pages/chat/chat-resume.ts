@@ -1,5 +1,7 @@
 /**
- * K6 chat-resume: foreground / reconnect recovery for the Control UI chat pane.
+ * K6 chat-resume: foreground / reconnect recovery for the Control UI chat pane,
+ * plus the K6-1b compat bridge that lets `super-pinkie` retire
+ * `ui/injections/laolao-resume.js` (2,611 lines) without a behavior change.
  *
  * HARD RULE (also covered by chat-resume.test.ts):
  * Recovery only re-fetches the current session history. It must NEVER
@@ -10,11 +12,32 @@
  * healthy generation into an aborted one. There is no stop/abort code path in
  * this module at all.
  *
- * This module adds no CSS, no `light-dark()` usage, and no new `window.__*`
- * globals. The only global it reads is the legacy resume registry
- * (`__pinkieActiveChatRuns`) used purely as a coexistence guard: while the
- * legacy `laolao-resume.js` injection is active, this controller yields so the
- * two recovery paths never double-fetch the same session.
+ * This module adds no CSS and no `light-dark()` usage. It DOES add one new
+ * authoritative namespace, `window.Pinkie.runState`, plus three legacy-shaped
+ * globals (`__pinkieActiveChatRuns`, `__laolaoQueueRecovery`,
+ * `__laolaoRefreshCurrentChat`) so `super-pinkie`'s five existing consumers
+ * (laolao-process-card.js, laolao-tool-stream.js, laolao-queue-steer.js,
+ * laolao-web-gpt-collab.js, laolao-deep-think.js) keep working whether or not
+ * `laolao-resume.js` itself is still loaded:
+ *
+ *   - Coexistence mode (laolao-resume.js still loaded): every legacy global
+ *     it defines is left completely untouched — each is installed here only
+ *     when `typeof window.<global> === "undefined"`. `window.Pinkie.runState`
+ *     is always installed (it is a brand-new namespace nothing legacy reads),
+ *     without overwriting any other key already on `window.Pinkie`.
+ *   - Native takeover mode (laolao-resume.js removed): this module installs
+ *     all three legacy-shaped globals itself, backed by the same state as
+ *     `window.Pinkie.runState`, and tears them down again once the last pane
+ *     using this controller disposes.
+ *
+ * The one subtlety: `laolao-resume.js` itself lazily creates
+ * `__pinkieActiveChatRuns` the same way this module does (`instanceof Map`
+ * check then assign), so the Map's mere presence does not prove legacy
+ * ownership — this module could otherwise mistake a Map it just created
+ * itself for evidence that legacy is active, and incorrectly yield forever.
+ * `ownedActiveRunMaps` (and `ownedBridgeValues` for the other two globals)
+ * tags exactly the values this module installs so the legacy-presence check
+ * never matches its own bridge.
  */
 
 export const MIN_RESUME_GAP_MS = 1500;
@@ -51,22 +74,325 @@ export interface ChatResumeController {
   start: () => void;
   dispose: () => void;
   onConnectionChange: (connected: boolean) => void;
+  /** Push the pane's current run-active state into the compat bridge. */
+  onRunStateChange: (active: boolean) => void;
 }
 
 /** A controller that can also be invoked directly as its cleanup function. */
 export type ChatResumeHandle = ChatResumeController & (() => void);
 
+/**
+ * The authoritative K6-1b compat-bridge surface installed at
+ * `window.Pinkie.runState`. The three legacy `window.__laolao*` /
+ * `window.__pinkieActiveChatRuns` globals (installed only when undefined) are
+ * thin, identically-shaped adapters over this same state.
+ */
+export interface PinkieRunState {
+  /** True when the given session has a tracked active run. */
+  isRunActive: (sessionKey: string) => boolean;
+  /** Re-fetch history for every currently-active pane. Never stops/aborts a run. */
+  refreshCurrentChat: () => Promise<boolean>;
+  /** True if a queued item with this id has been marked delivered. */
+  isDelivered: (id: string) => boolean;
+  /** Mark a queued item's id as delivered. */
+  markDelivered: (id: string) => void;
+  /** Return (and clear) whichever of the given ids are marked delivered. */
+  pruneDelivered: (ids: Iterable<string>) => string[];
+}
+
 type ResumeInFlight = { key: string; token: number };
 
+// ---------------------------------------------------------------------------
+// K6-1b compat bridge: module-level singleton state.
+//
+// Shared across every pane's controller so `window.Pinkie.runState`,
+// `__pinkieActiveChatRuns`, `__laolaoQueueRecovery` and
+// `__laolaoRefreshCurrentChat` reflect every active pane, and so the bridge
+// is ref-counted: it is only installed once (first pane to start) and only
+// torn down once (last pane to dispose).
+// ---------------------------------------------------------------------------
+
+type BridgeControllerEntry = {
+  isActive: () => boolean;
+  getSessionKey: () => string;
+  reloadCurrentSession: (sessionKey: string) => void | Promise<unknown>;
+};
+
+type PinkieBridgeGlobalScope = {
+  Pinkie?: Record<string, unknown>;
+  __pinkieActiveChatRuns?: unknown;
+  __laolaoQueueRecovery?: unknown;
+  __laolaoRefreshCurrentChat?: unknown;
+  __laolaoRecoverCurrentChat?: unknown;
+};
+
+type InstalledBridgeGlobals = {
+  pinkie: Record<string, unknown>;
+  ownsPinkieNamespace: boolean;
+  runState: PinkieRunState;
+  ownsRunState: boolean;
+  ownsEnginesAccessor: boolean;
+  activeChatRunsMap: Map<string, boolean> | null;
+  ownsActiveChatRuns: boolean;
+  queueRecoveryValue: unknown;
+  ownsQueueRecovery: boolean;
+  refreshCurrentChatValue: unknown;
+  ownsRefreshCurrentChat: boolean;
+};
+
+const liveBridgeEntries = new Set<BridgeControllerEntry>();
+const ownedActiveRunMaps = new WeakSet<Map<string, boolean>>();
+const ownedBridgeValues = new WeakSet<object>();
+const deliveredQueueIds = new Set<string>();
+let bridgeRefCount = 0;
+let installedBridge: InstalledBridgeGlobals | null = null;
+
+function bridgeGlobalScope(): PinkieBridgeGlobalScope & Record<string, unknown> {
+  return globalThis as unknown as PinkieBridgeGlobalScope & Record<string, unknown>;
+}
+
+/**
+ * True when a real `__laolao*` hook from legacy `laolao-resume.js` is
+ * present. Excludes anything this module installed itself (see
+ * `ownedBridgeValues`), so a native-takeover install of
+ * `__laolaoRefreshCurrentChat` / `__laolaoQueueRecovery` can never be
+ * mistaken for legacy evidence on a later check.
+ */
+function hasLegacyResumeHooks(g: PinkieBridgeGlobalScope): boolean {
+  const refresh = g["__laolaoRefreshCurrentChat"];
+  if (typeof refresh === "function" && !ownedBridgeValues.has(refresh)) {
+    return true;
+  }
+  const recovery = g["__laolaoQueueRecovery"];
+  if (typeof recovery === "object" && recovery !== null && !ownedBridgeValues.has(recovery)) {
+    return true;
+  }
+  // `__laolaoRecoverCurrentChat` is only ever set by legacy laolao-resume.js;
+  // this module never installs it, so no ownership exclusion is needed.
+  return typeof g["__laolaoRecoverCurrentChat"] === "function";
+}
+
+/**
+ * True when `__pinkieActiveChatRuns` is a Map this module did not create
+ * itself — i.e. either legacy laolao-resume.js's own Map, or some other
+ * consumer's (e.g. laolao-process-card.js) incidental lazy-init. Either way
+ * this module must not treat it as its own and must not actively sync it.
+ */
+function hasForeignActiveRunRegistry(g: PinkieBridgeGlobalScope): boolean {
+  const runs = g["__pinkieActiveChatRuns"];
+  return runs instanceof Map && !ownedActiveRunMaps.has(runs);
+}
+
 function defaultLegacyResumeActive(): boolean {
-  return (
-    typeof globalThis !== "undefined" &&
-    Boolean((globalThis as { __pinkieActiveChatRuns?: unknown }).__pinkieActiveChatRuns)
-  );
+  if (typeof globalThis === "undefined") {
+    return false;
+  }
+  const g = bridgeGlobalScope();
+  return hasLegacyResumeHooks(g) || hasForeignActiveRunRegistry(g);
 }
 
 function defaultVisibilityState(): DocumentVisibilityState {
   return typeof document !== "undefined" ? document.visibilityState : "visible";
+}
+
+function getOrCreatePinkieNamespace(): { pinkie: Record<string, unknown>; created: boolean } {
+  const g = bridgeGlobalScope();
+  const existing = g.Pinkie;
+  if (existing && typeof existing === "object") {
+    return { pinkie: existing, created: false };
+  }
+  const created: Record<string, unknown> = {};
+  g.Pinkie = created;
+  return { pinkie: created, created: true };
+}
+
+/**
+ * Lazily, non-destructively exposes `window.Pinkie.engines`, resolving to the
+ * K6 pure-engine barrel (`pinkie-engines.ts`). That barrel statically imports
+ * this module (to re-export `chatResume`), so this side reaches it only via a
+ * dynamic `import()` — never a static one — to avoid a circular static
+ * dependency and to keep it out of this module's own bundle until read.
+ */
+function installEnginesAccessor(pinkie: Record<string, unknown>): boolean {
+  if ("engines" in pinkie) {
+    return false;
+  }
+  let cached: Promise<unknown> | null = null;
+  Object.defineProperty(pinkie, "engines", {
+    configurable: true,
+    enumerable: true,
+    get(): Promise<unknown> {
+      cached ??= import("./pinkie-engines.ts");
+      return cached;
+    },
+  });
+  return true;
+}
+
+function createPinkieRunState(): PinkieRunState {
+  return {
+    isRunActive(sessionKey: string): boolean {
+      const runs = bridgeGlobalScope()["__pinkieActiveChatRuns"];
+      return runs instanceof Map && runs.get(sessionKey) === true;
+    },
+    async refreshCurrentChat(): Promise<boolean> {
+      const targets = [...liveBridgeEntries].filter((entry) => entry.isActive());
+      if (targets.length === 0) {
+        return false;
+      }
+      const results = await Promise.all(
+        targets.map(async (entry): Promise<boolean> => {
+          const sessionKey = entry.getSessionKey().trim();
+          if (!sessionKey) {
+            return false;
+          }
+          try {
+            await Promise.resolve(entry.reloadCurrentSession(sessionKey));
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      );
+      return results.some(Boolean);
+    },
+    isDelivered(id: string): boolean {
+      return deliveredQueueIds.has(id);
+    },
+    markDelivered(id: string): void {
+      if (id) {
+        deliveredQueueIds.add(id);
+      }
+    },
+    pruneDelivered(ids: Iterable<string>): string[] {
+      const removed: string[] = [];
+      for (const id of ids) {
+        if (deliveredQueueIds.delete(id)) {
+          removed.push(id);
+        }
+      }
+      return removed;
+    },
+  };
+}
+
+/** Writes into `__pinkieActiveChatRuns` only when this module owns that Map. */
+function publishActiveChatRun(sessionKey: string, active: boolean): void {
+  if (!installedBridge?.ownsActiveChatRuns || !installedBridge.activeChatRunsMap || !sessionKey) {
+    return;
+  }
+  installedBridge.activeChatRunsMap.set(sessionKey, active);
+}
+
+function acquirePinkieRunStateBridge(entry: BridgeControllerEntry): void {
+  liveBridgeEntries.add(entry);
+  bridgeRefCount += 1;
+  if (installedBridge) {
+    return;
+  }
+
+  const g = bridgeGlobalScope();
+  const { pinkie, created: ownsPinkieNamespace } = getOrCreatePinkieNamespace();
+  const runState = createPinkieRunState();
+
+  // `window.Pinkie.runState`/`.engines` are a brand-new namespace nothing
+  // legacy reads, so they are always installed — but still non-destructively,
+  // in case a previous bridge instance (or another module) already set them.
+  const ownsRunState = !("runState" in pinkie);
+  if (ownsRunState) {
+    pinkie.runState = runState;
+  }
+  const ownsEnginesAccessor = installEnginesAccessor(pinkie);
+
+  let activeChatRunsMap: Map<string, boolean> | null = null;
+  const ownsActiveChatRuns = g["__pinkieActiveChatRuns"] === undefined;
+  if (ownsActiveChatRuns) {
+    activeChatRunsMap = new Map<string, boolean>();
+    ownedActiveRunMaps.add(activeChatRunsMap);
+    g["__pinkieActiveChatRuns"] = activeChatRunsMap;
+  }
+
+  let queueRecoveryValue: unknown = null;
+  const ownsQueueRecovery = g["__laolaoQueueRecovery"] === undefined;
+  if (ownsQueueRecovery) {
+    queueRecoveryValue = {
+      isDelivered: (item: unknown): boolean => {
+        const id = (item as { id?: unknown } | null)?.id;
+        return typeof id === "string" && runState.isDelivered(id);
+      },
+      pruneDelivered: async (pane: unknown): Promise<string[]> => {
+        const queue = (pane as { state?: { chatQueue?: unknown } } | null)?.state?.chatQueue;
+        const ids = Array.isArray(queue)
+          ? queue
+              .map((item) => (item as { id?: unknown } | null)?.id)
+              .filter((id): id is string => typeof id === "string")
+          : [];
+        return runState.pruneDelivered(ids);
+      },
+    };
+    ownedBridgeValues.add(queueRecoveryValue as object);
+    g["__laolaoQueueRecovery"] = queueRecoveryValue;
+  }
+
+  let refreshCurrentChatValue: unknown = null;
+  const ownsRefreshCurrentChat = g["__laolaoRefreshCurrentChat"] === undefined;
+  if (ownsRefreshCurrentChat) {
+    refreshCurrentChatValue = runState.refreshCurrentChat;
+    ownedBridgeValues.add(refreshCurrentChatValue as object);
+    g["__laolaoRefreshCurrentChat"] = refreshCurrentChatValue;
+  }
+
+  installedBridge = {
+    pinkie,
+    ownsPinkieNamespace,
+    runState,
+    ownsRunState,
+    ownsEnginesAccessor,
+    activeChatRunsMap,
+    ownsActiveChatRuns,
+    queueRecoveryValue,
+    ownsQueueRecovery,
+    refreshCurrentChatValue,
+    ownsRefreshCurrentChat,
+  };
+}
+
+function releasePinkieRunStateBridge(entry: BridgeControllerEntry): void {
+  if (!liveBridgeEntries.has(entry)) {
+    return;
+  }
+  liveBridgeEntries.delete(entry);
+  bridgeRefCount = Math.max(0, bridgeRefCount - 1);
+  if (bridgeRefCount > 0 || !installedBridge) {
+    return;
+  }
+
+  const g = bridgeGlobalScope();
+  const current = installedBridge;
+  installedBridge = null;
+
+  if (current.ownsRunState && current.pinkie.runState === current.runState) {
+    delete current.pinkie.runState;
+  }
+  if (current.ownsEnginesAccessor) {
+    delete current.pinkie.engines;
+  }
+  if (current.ownsPinkieNamespace && Object.keys(current.pinkie).length === 0) {
+    delete g.Pinkie;
+  }
+  if (current.ownsActiveChatRuns && g["__pinkieActiveChatRuns"] === current.activeChatRunsMap) {
+    delete g["__pinkieActiveChatRuns"];
+  }
+  if (current.ownsQueueRecovery && g["__laolaoQueueRecovery"] === current.queueRecoveryValue) {
+    delete g["__laolaoQueueRecovery"];
+  }
+  if (
+    current.ownsRefreshCurrentChat &&
+    g["__laolaoRefreshCurrentChat"] === current.refreshCurrentChatValue
+  ) {
+    delete g["__laolaoRefreshCurrentChat"];
+  }
+  deliveredQueueIds.clear();
 }
 
 export function createChatResumeController(options: ChatResumeOptions): ChatResumeController {
@@ -77,6 +403,12 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
   const isLegacyResumeActive = options.isLegacyResumeActive ?? defaultLegacyResumeActive;
   const minResumeGapMs = options.minResumeGapMs ?? MIN_RESUME_GAP_MS;
   const silentRunThresholdMs = options.silentRunThresholdMs ?? DEFAULT_SILENT_RUN_THRESHOLD_MS;
+
+  const bridgeEntry: BridgeControllerEntry = {
+    isActive: options.isActive,
+    getSessionKey: options.getSessionKey,
+    reloadCurrentSession: options.reloadCurrentSession,
+  };
 
   let started = false;
   let disposed = false;
@@ -190,6 +522,17 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     wasOffline = true;
   };
 
+  const onRunStateChange = (active: boolean): void => {
+    if (disposed || !options.isActive()) {
+      return;
+    }
+    const sessionKey = options.getSessionKey().trim();
+    if (!sessionKey) {
+      return;
+    }
+    publishActiveChatRun(sessionKey, active);
+  };
+
   const start = (): void => {
     if (started || disposed) {
       return;
@@ -202,6 +545,10 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     win?.addEventListener("pageshow", handlePageShow);
     win?.addEventListener("online", handleOnline);
     win?.addEventListener("offline", handleOffline);
+    acquirePinkieRunStateBridge(bridgeEntry);
+    // Seed the bridge with whatever run state the pane already reports; later
+    // changes arrive via explicit onRunStateChange() pushes from the host.
+    onRunStateChange(options.isRunActive?.() === true);
   };
 
   const dispose = (): void => {
@@ -214,6 +561,7 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     win?.removeEventListener("online", handleOnline);
     win?.removeEventListener("offline", handleOffline);
     inFlight = null;
+    releasePinkieRunStateBridge(bridgeEntry);
   };
 
   const onConnectionChange = (next: boolean): void => {
@@ -230,6 +578,7 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
         attemptResume("reconnect");
       }
       hasConnectedOnce = true;
+      onRunStateChange(options.isRunActive?.() === true);
       return;
     }
     if (previous === true) {
@@ -238,12 +587,13 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     }
   };
 
-  return { start, dispose, onConnectionChange };
+  return { start, dispose, onConnectionChange, onRunStateChange };
 }
 
 /**
  * Start the resume controller and return a callable cleanup handle. Calling
- * the handle (or `handle.dispose()`) removes every listener.
+ * the handle (or `handle.dispose()`) removes every listener and releases
+ * this pane's share of the K6-1b compat bridge.
  */
 export function startChatResume(options: ChatResumeOptions): ChatResumeHandle {
   const controller = createChatResumeController(options);
@@ -253,5 +603,6 @@ export function startChatResume(options: ChatResumeOptions): ChatResumeHandle {
     start: controller.start,
     dispose: controller.dispose,
     onConnectionChange: controller.onConnectionChange,
+    onRunStateChange: controller.onRunStateChange,
   });
 }
