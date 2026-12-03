@@ -468,6 +468,46 @@ describe("modelFamilyLabel", () => {
       "Gpt undefined Sol",
     );
   });
+
+  it("short-circuits to KNOWN_MODEL_FAMILIES fixed label even when canonical.name is customized", () => {
+    expect(
+      modelFamilyLabel("gemini-2.5-flash", {
+        id: "gemini-2.5-flash",
+        name: "Custom Upstream Name ·At High",
+        provider: "mm",
+      }),
+    ).toBe("Gemini 2.5 Flash");
+    expect(
+      modelFamilyLabel(
+        "gemini-3.6-flash",
+        { id: "gemini-3.6-flash-tiered", name: "Renamed Tiered Variant" },
+        { provider: "mm", ids: ["gemini-3.6-flash-low", "gemini-3.6-flash-tiered"] },
+      ),
+    ).toBe("Gemini 3.6 Flash");
+    expect(
+      modelFamilyLabel(
+        "gemini-4-argon",
+        { id: "gemini-4-argon-high", name: "Custom Argon High" },
+        { provider: "mm", ids: ["gemini-4-argon", "gemini-4-argon-high"] },
+      ),
+    ).toBe("Gemini 4 Argon");
+    // Explicit knownLabel bypasses cleanup regexes verbatim, matching `known?.label || ...`.
+    expect(
+      modelFamilyLabel(
+        "any-base",
+        { id: "any", name: "Ignored" },
+        { knownLabel: "Fixed ·At High" },
+      ),
+    ).toBe("Fixed ·At High");
+    // Different provider does not trigger the mm-only known table.
+    expect(
+      modelFamilyLabel("gemini-2.5-flash", {
+        id: "gemini-2.5-flash",
+        name: "Custom Upstream Name High",
+        provider: "other",
+      }),
+    ).toBe("Custom Upstream Name");
+  });
 });
 
 describe("repairModelName", () => {
