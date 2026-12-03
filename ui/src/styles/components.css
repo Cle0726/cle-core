@@ -1206,7 +1206,7 @@
   font-weight: 500;
 }
 
-.field input,
+.field input:not([type="checkbox"]):not([type="radio"]),
 .field textarea,
 .field select {
   border: 1px solid var(--input);
@@ -1218,6 +1218,15 @@
   transition:
     border-color var(--duration-fast) ease,
     box-shadow var(--duration-fast) ease;
+}
+
+.field input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .field input:not([type="checkbox"]):not([type="radio"]),
@@ -1917,7 +1926,7 @@
   }
 }
 
-:root[data-theme-mode="light"] .field input,
+:root[data-theme-mode="light"] .field input:not([type="checkbox"]):not([type="radio"]),
 :root[data-theme-mode="light"] .field textarea,
 :root[data-theme-mode="light"] .field select {
   background-color: var(--card);
@@ -2621,10 +2630,17 @@
   padding: 6px 10px;
 }
 
-.list-meta .field input,
+.list-meta .field input:not([type="checkbox"]):not([type="radio"]),
 .list-meta .field textarea,
 .list-meta .field select {
   width: 100%;
+}
+
+.list-meta .field.checkbox {
+  grid-template-columns: auto auto;
+  justify-content: end;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Debug event log payloads should use full width like other debug sections. */

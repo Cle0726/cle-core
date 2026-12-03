@@ -2,6 +2,14 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.1
+
+### Changes
+
+- **C.le. Core v2027.1.1:** bump C.le. Core release version to `2027.1.1` across package metadata, shrinkwraps, and release packaging while keeping the `openclaw` runtime package name intact.
+- **Control UI avatar auth:** serve same-origin loopback browser `<img>` requests for `/avatar/*` without requiring a bearer header while preserving strict token, metadata, remote, cross-site, and symlink protections.
+- **Control UI polish:** prevent doubled trailing periods (`C.le..`) in branded UI copy, fix clipped `/nodes` exec-approval checkboxes, and clean remaining infrastructure schema help copy.
+
 ## 2026.7.1-2
 
 ### Fixes

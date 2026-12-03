@@ -517,7 +517,7 @@ function renderExecApprovalsPolicy(state: ExecApprovalsState) {
           </div>
         </div>
         <div class="list-meta">
-          <label class="field">
+          <label class="field checkbox">
             <span>Enabled</span>
             <input
               type="checkbox"

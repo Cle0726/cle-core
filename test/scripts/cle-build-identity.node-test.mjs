@@ -1,48 +1,62 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { UPSTREAM, resolveBuildIdentity } from "../../scripts/lib/cle-build-identity.mjs";
+import {
+  CLE_CORE_VERSION,
+  UPSTREAM,
+  resolveBuildIdentity,
+} from "../../scripts/lib/cle-build-identity.mjs";
+import { extractCurrentPackageChangelog } from "../../scripts/package-changelog.mjs";
 
 const read = (file) => fs.readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
 const json = (file) => JSON.parse(read(file));
 
-test("package and lock versions match the published baseline", () => {
+test("package and lock versions match the C.le. Core release version", () => {
   for (const file of [
     "package.json",
     "npm-shrinkwrap.json",
     "packages/ai/package.json",
     "packages/ai/npm-shrinkwrap.json",
   ]) {
-    assert.equal(json(file).version, UPSTREAM.version, file);
+    assert.equal(json(file).version, CLE_CORE_VERSION, file);
   }
   const lock = json("npm-shrinkwrap.json").packages;
-  assert.equal(lock["node_modules/@openclaw/ai"].version, UPSTREAM.version);
+  assert.equal(lock[""].version, CLE_CORE_VERSION);
+  assert.equal(lock[""].dependencies["@openclaw/ai"], CLE_CORE_VERSION);
+  assert.equal(lock["node_modules/@openclaw/ai"].version, CLE_CORE_VERSION);
 });
 
-test("untouched source builds with the upstream identity", () => {
+test("CHANGELOG.md contains a packable release section for the C.le. Core version", () => {
+  const packaged = extractCurrentPackageChangelog(read("CHANGELOG.md"), CLE_CORE_VERSION, {
+    allowUnreleased: true,
+  });
+  assert.match(packaged, new RegExp(`^## ${CLE_CORE_VERSION.replaceAll(".", "\\.")}$`, "m"));
+});
+
+test("untouched source builds with the upstream commit and C.le. Core version", () => {
   const id = resolveBuildIdentity({
-    version: UPSTREAM.version,
+    version: CLE_CORE_VERSION,
     head: "a".repeat(40),
     productSourceChanged: false,
   });
   assert.equal(id.GIT_COMMIT, UPSTREAM.commit);
-  assert.equal(id.OPENCLAW_CONTROL_UI_BUILD_ID, "2026.7.1-2-0790d9f593ad");
+  assert.equal(id.OPENCLAW_CONTROL_UI_BUILD_ID, `${CLE_CORE_VERSION}-0790d9f593ad`);
 });
 
 test("changed source gets a cache-busting identity", () => {
   const id = resolveBuildIdentity({
-    version: UPSTREAM.version,
+    version: CLE_CORE_VERSION,
     head: "a".repeat(40),
     productSourceChanged: true,
   });
   assert.equal(id.GIT_COMMIT, "a".repeat(40));
-  assert.equal(id.OPENCLAW_CONTROL_UI_BUILD_ID, "2026.7.1-2-aaaaaaaaaaaa");
+  assert.equal(id.OPENCLAW_CONTROL_UI_BUILD_ID, `${CLE_CORE_VERSION}-aaaaaaaaaaaa`);
 });
 
 test("a version drift fails the build", () => {
   assert.throws(
-    () => resolveBuildIdentity({ version: "2026.7.1", head: "", productSourceChanged: false }),
-    /must be 2026\.7\.1-2/,
+    () => resolveBuildIdentity({ version: "2026.7.1-2", head: "", productSourceChanged: false }),
+    /must be 2027\.1\.1/,
   );
 });
 

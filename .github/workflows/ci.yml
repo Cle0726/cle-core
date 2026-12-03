@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to publish (e.g. cle-core-v2026.7.1-2-c.1)"
+        description: "Release tag to publish (e.g. cle-core-v2027.1.1)"
         required: true
 
 concurrency:
@@ -127,7 +127,7 @@ jobs:
             if [[ "${{ github.ref_name }}" == cle-core-v* ]]; then
               RELEASE_TAG="${{ github.ref_name }}"
             else
-              RELEASE_TAG="cle-core-v2026.7.1-2-c.0-ci"
+              RELEASE_TAG="cle-core-v2027.1.1-c.0-ci"
             fi
           fi
           node --import tsx scripts/pack-cle-core.mjs --tag "$RELEASE_TAG" --out-dir .artifacts/release-pack
@@ -177,7 +177,32 @@ jobs:
           tgz="$(ls "$RUNNER_TEMP"/cle-pack/*.tgz | head -n 1)"
           test -f "$tgz"
           prefix="$RUNNER_TEMP/cle-prefix"
-          npm install --prefix "$prefix" --omit=dev --no-audit --no-fund "$tgz"
+          pkg_ver="$(tar -xOf "$tgz" package/package.json | node -e "const p = JSON.parse(require('node:fs').readFileSync(0, 'utf8')); process.stdout.write(p.version)")"
+          if [ -f "$RUNNER_TEMP/super-pinkie/tools/core/locked-install.mjs" ]; then
+            node --input-type=module -e '
+              import { spawnSync } from "node:child_process";
+              import { pathToFileURL } from "node:url";
+              const { installLockedTarball, envWithoutTokens } = await import(pathToFileURL(process.argv[1]).href);
+              installLockedTarball({
+                tarball: process.argv[2],
+                prefixDir: process.argv[3],
+                coreVersion: `${process.argv[4]}-c.0`,
+                registry: "https://registry.npmjs.org",
+                runNpm: (args) => {
+                  const res = spawnSync("npm", args, { stdio: "inherit", env: envWithoutTokens() });
+                  if (res.error) throw res.error;
+                  if (res.status !== 0) throw new Error(`npm ${args.join(" ")} exited with code ${res.status}`);
+                },
+              });
+            ' "$RUNNER_TEMP/super-pinkie/tools/core/locked-install.mjs" "$tgz" "$prefix" "$pkg_ver"
+          else
+            stage="$RUNNER_TEMP/cle-ai-stage"
+            mkdir -p "$stage" "$prefix"
+            tar -xzf "$tgz" -C "$stage" package/cle-vendor/openclaw-ai.tgz
+            ai_tgz="$stage/package/cle-vendor/openclaw-ai.tgz"
+            printf '{"name":"cle-ci-prefix","private":true,"overrides":{"@openclaw/ai":"file:%s"}}\n' "$ai_tgz" > "$prefix/package.json"
+            npm install --prefix "$prefix" --omit=dev --no-audit --no-fund "$tgz"
+          fi
           core_root="$prefix/node_modules/openclaw"
           test -f "$core_root/openclaw.mjs"
           if [ -d "$prefix/node_modules/@openclaw/ai" ] && [ ! -d "$core_root/node_modules/@openclaw/ai" ]; then
@@ -272,12 +297,12 @@ jobs:
             RELEASE_TAG="${{ github.ref_name }}"
           fi
           SHA_CONTENT="$(cat .artifacts/release-pack/${RELEASE_TAG}.tgz.sha256)"
-          NOTES="C.le. 内核编译发布包 \`${RELEASE_TAG}\`（基于 OpenClaw \`v2026.7.1-2\`，提交 \`0790d9f593ad30c940ed93b5872a8cf6d6f3cf8c\`）。
+          NOTES="C.le. 内核编译发布包 \`${RELEASE_TAG}\`。
 
           - 三平台（Linux / Windows / macOS）编译与上游基线测试通过
           - SHA-256: \`${SHA_CONTENT}\`"
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "::error::$RELEASE_TAG is already published; releases are immutable, use the next c.<n>."
+            echo "::error::$RELEASE_TAG is already published; releases are immutable, use a new version tag."
             exit 1
           else
             gh release create "$RELEASE_TAG" \
