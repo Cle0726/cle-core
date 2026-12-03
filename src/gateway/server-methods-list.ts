@@ -66,5 +66,6 @@ export const GATEWAY_EVENTS = [
   "plugin.approval.resolved",
   "terminal.data",
   "terminal.exit",
+  "thread.event",
   GATEWAY_EVENT_UPDATE_AVAILABLE,
 ];

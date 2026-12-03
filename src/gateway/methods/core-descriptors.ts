@@ -269,6 +269,13 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "agents.workspace.list", scope: "operator.read" },
   { name: "agents.workspace.get", scope: "operator.read" },
   { name: "tts.speak", scope: "operator.write" },
+  // K8-1 unified thread-events surface. Reads are operator.read; approval
+  // resolution/cancellation mirrors exec/plugin approval scope.
+  { name: "thread.events.replay", scope: "operator.read" },
+  { name: "thread.pending.list", scope: "operator.read" },
+  { name: "thread.pending.resolve", scope: "operator.approvals" },
+  { name: "thread.pending.cancel", scope: "operator.approvals" },
+  { name: "thread.background.list", scope: "operator.read" },
 ] as const;
 
 const CORE_GATEWAY_METHOD_SPEC_BY_NAME: ReadonlyMap<string, CoreGatewayMethodSpec> = new Map(
