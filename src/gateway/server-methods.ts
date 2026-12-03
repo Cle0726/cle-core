@@ -215,6 +215,10 @@ const loadTasksHandlers = lazyHandlerModule(
   () => import("./server-methods/tasks.js"),
   (module) => module.tasksHandlers,
 );
+const loadThreadEventsHandlers = lazyHandlerModule(
+  () => import("./server-methods/thread-events.js"),
+  (module) => module.threadEventsHandlers,
+);
 const loadToolsCatalogHandlers = lazyHandlerModule(
   () => import("./server-methods/tools-catalog.js"),
   (module) => module.toolsCatalogHandlers,
@@ -498,6 +502,16 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createLazyCoreHandlers({
     methods: ["tasks.list", "tasks.get", "tasks.cancel"],
     loadHandlers: loadTasksHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: [
+      "thread.events.replay",
+      "thread.pending.list",
+      "thread.pending.resolve",
+      "thread.pending.cancel",
+      "thread.background.list",
+    ],
+    loadHandlers: loadThreadEventsHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["tools.catalog"],
