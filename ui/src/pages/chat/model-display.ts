@@ -450,14 +450,108 @@ export function modelName(id: string): string {
 }
 
 /**
- * Label for a folded effort family (picker `dynamicFamily`): use the canonical
- * model name unless it is just its id, otherwise generate one from the base id,
- * then strip the source marker and any leftover effort suffix.
+ * Known fixed effort families from `laolao-model-picker.js` (`MODEL_FAMILIES`).
+ * When a folded effort family matches one of these entries (`provider` + any
+ * variant id in `ids`), `dynamicFamily` short-circuits directly to `label`
+ * before running the fallback name / cleanup regexes.
+ */
+export interface KnownModelFamily {
+  readonly provider: string;
+  readonly label: string;
+  readonly ids: readonly string[];
+}
+
+export const KNOWN_MODEL_FAMILIES: readonly KnownModelFamily[] = Object.freeze([
+  Object.freeze({
+    provider: "mm",
+    label: "Gemini 2.5 Flash",
+    ids: Object.freeze(["gemini-2.5-flash", "gemini-2.5-flash-thinking"]),
+  }),
+  Object.freeze({
+    provider: "mm",
+    label: "Gemini 3.5 Flash",
+    ids: Object.freeze(["gemini-3.5-flash-extra-low", "gemini-3.5-flash-low"]),
+  }),
+  Object.freeze({
+    provider: "mm",
+    label: "Gemini 3.6 Flash",
+    ids: Object.freeze([
+      "gemini-3.6-flash-high",
+      "gemini-3.6-flash-low",
+      "gemini-3.6-flash-medium",
+      "gemini-3.6-flash-tiered",
+    ]),
+  }),
+  Object.freeze({
+    provider: "mm",
+    label: "Gemini 3.8 Flash",
+    ids: Object.freeze([
+      "gemini-3.8-flash",
+      "gemini-3.8-flash-high",
+      "gemini-3.8-flash-low",
+      "gemini-3.8-flash-medium",
+      "gemini-3.8-flash-tiered",
+    ]),
+  }),
+  Object.freeze({
+    provider: "mm",
+    label: "Gemini 4 Argon",
+    ids: Object.freeze(["gemini-4-argon", "gemini-4-argon-high"]),
+  }),
+]);
+
+/** Look up the hardcoded label for a known effort family (`laolao-model-picker.js:276`). */
+export function knownModelFamilyLabel(
+  provider: string | null | undefined,
+  ids: readonly string[] | null | undefined,
+): string | undefined {
+  if (!provider || !ids?.length) {
+    return undefined;
+  }
+  const hit = KNOWN_MODEL_FAMILIES.find(
+    (entry) => entry.provider === provider && entry.ids.some((id) => ids.includes(id)),
+  );
+  return hit?.label;
+}
+
+export interface ModelFamilyLabelOptions {
+  /** Pre-resolved known family label (`known?.label`), short-circuits directly. */
+  knownLabel?: string | null;
+  /** Provider name used to look up `KNOWN_MODEL_FAMILIES` when `knownLabel` is omitted. */
+  provider?: string | null;
+  /** Variant ids in the folded family (defaults to `[canonical.id, base]` when omitted). */
+  ids?: readonly string[] | null;
+}
+
+/**
+ * Label for a folded effort family (picker `dynamicFamily`, lines 276 & 282):
+ * 1. If a known family matches (`options.knownLabel` or `KNOWN_MODEL_FAMILIES`
+ *    for `options.provider` / `canonical.provider` and variant ids), return its
+ *    fixed label verbatim without running the cleanup regexes (`known?.label || ...`).
+ * 2. Otherwise use the canonical model name unless it is just its id, else
+ *    generate one from the base id, then strip the source marker and any
+ *    leftover effort suffix.
  */
 export function modelFamilyLabel(
   base: string,
-  canonical: { id?: string | null; name?: string | null } | null | undefined,
+  canonical:
+    | { id?: string | null; name?: string | null; provider?: string | null }
+    | null
+    | undefined,
+  options?: ModelFamilyLabelOptions,
 ): string {
+  const explicitKnown = options?.knownLabel || undefined;
+  if (explicitKnown) {
+    return explicitKnown;
+  }
+  const provider = options?.provider ?? canonical?.provider;
+  const candidateIds =
+    options?.ids ??
+    [canonical?.id, base].filter((v): v is string => typeof v === "string" && v.length > 0);
+  const tableKnown = knownModelFamilyLabel(provider, candidateIds);
+  if (tableKnown) {
+    return tableKnown;
+  }
   const name = canonical?.name;
   const label =
     name && name !== canonical?.id
