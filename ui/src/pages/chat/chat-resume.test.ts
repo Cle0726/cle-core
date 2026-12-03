@@ -98,7 +98,18 @@ beforeEach(() => {
 afterEach(() => {
   activeController?.dispose();
   activeController = null;
-  delete (globalThis as { __pinkieActiveChatRuns?: unknown }).__pinkieActiveChatRuns;
+  const g = globalThis as {
+    Pinkie?: unknown;
+    __pinkieActiveChatRuns?: unknown;
+    __laolaoQueueRecovery?: unknown;
+    __laolaoRefreshCurrentChat?: unknown;
+    __laolaoRecoverCurrentChat?: unknown;
+  };
+  delete g.Pinkie;
+  delete g["__pinkieActiveChatRuns"];
+  delete g["__laolaoQueueRecovery"];
+  delete g["__laolaoRefreshCurrentChat"];
+  delete g["__laolaoRecoverCurrentChat"];
 });
 
 describe("chat-resume foreground recovery", () => {
@@ -231,7 +242,7 @@ describe("chat-resume foreground recovery", () => {
   });
 
   it("yields to the legacy laolao-resume injection when its registry is present", () => {
-    (globalThis as { __pinkieActiveChatRuns?: unknown }).__pinkieActiveChatRuns = new Map();
+    (globalThis as { __pinkieActiveChatRuns?: unknown })["__pinkieActiveChatRuns"] = new Map();
     const h = makeHarness();
 
     hideAndShow(h);
@@ -272,5 +283,228 @@ describe("startChatResume cleanup handle", () => {
     handle();
     window.dispatchEvent(new Event("online"));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("K6-1b compat bridge: coexistence mode (legacy laolao-resume.js present)", () => {
+  it("never overwrites a legacy __pinkieActiveChatRuns Map, __laolaoQueueRecovery, or __laolaoRefreshCurrentChat", () => {
+    const g = globalThis as {
+      __pinkieActiveChatRuns?: unknown;
+      __laolaoQueueRecovery?: unknown;
+      __laolaoRefreshCurrentChat?: unknown;
+    };
+    const legacyRuns = new Map<string, boolean>();
+    const legacyRecovery = { isDelivered: vi.fn(), pruneDelivered: vi.fn() };
+    const legacyRefresh = vi.fn();
+    g["__pinkieActiveChatRuns"] = legacyRuns;
+    g["__laolaoQueueRecovery"] = legacyRecovery;
+    g["__laolaoRefreshCurrentChat"] = legacyRefresh;
+
+    const h = makeHarness();
+    h.controller.onRunStateChange(true);
+
+    expect(g["__pinkieActiveChatRuns"]).toBe(legacyRuns);
+    expect(g["__laolaoQueueRecovery"]).toBe(legacyRecovery);
+    expect(g["__laolaoRefreshCurrentChat"]).toBe(legacyRefresh);
+    // The native side must not have mutated the legacy Map either.
+    expect(legacyRuns.size).toBe(0);
+  });
+
+  it("still installs the new window.Pinkie.runState namespace without disturbing other Pinkie keys", () => {
+    const existing: Record<string, unknown> = { other: "untouched" };
+    (globalThis as { Pinkie?: unknown }).Pinkie = existing;
+
+    const h = makeHarness();
+    void h;
+
+    const pinkie = (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie;
+    expect(pinkie).toBe(existing);
+    expect(pinkie?.other).toBe("untouched");
+    expect(pinkie?.runState).toBeDefined();
+  });
+
+  it("does not overwrite an already-present window.Pinkie.runState or .engines", () => {
+    const priorRunState = { marker: "prior-run-state" };
+    const priorEngines = Promise.resolve({ marker: "prior-engines" });
+    (globalThis as { Pinkie?: unknown }).Pinkie = {
+      runState: priorRunState,
+      engines: priorEngines,
+    };
+
+    const h = makeHarness();
+    void h;
+
+    const pinkie = (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie;
+    expect(pinkie?.runState).toBe(priorRunState);
+    expect(pinkie?.engines).toBe(priorEngines);
+  });
+
+  it("recovery still yields to legacy even though the bridge globals get independently evaluated", () => {
+    (globalThis as { __laolaoRecoverCurrentChat?: unknown })["__laolaoRecoverCurrentChat"] =
+      vi.fn();
+    const h = makeHarness();
+
+    hideAndShow(h);
+    h.firePageShow(true);
+    h.fireOnline();
+
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("K6-1b compat bridge: native takeover mode (legacy laolao-resume.js absent)", () => {
+  it("installs window.Pinkie.runState and all three legacy-shaped globals", () => {
+    const h = makeHarness();
+    void h;
+
+    const g = globalThis as {
+      Pinkie?: { runState?: unknown };
+      __pinkieActiveChatRuns?: unknown;
+      __laolaoQueueRecovery?: unknown;
+      __laolaoRefreshCurrentChat?: unknown;
+    };
+
+    expect(g.Pinkie?.runState).toBeDefined();
+    expect(g["__pinkieActiveChatRuns"]).toBeInstanceOf(Map);
+    expect(typeof (g["__laolaoQueueRecovery"] as { isDelivered?: unknown })?.isDelivered).toBe(
+      "function",
+    );
+    expect(
+      typeof (g["__laolaoQueueRecovery"] as { pruneDelivered?: unknown })?.pruneDelivered,
+    ).toBe("function");
+    expect(typeof g["__laolaoRefreshCurrentChat"]).toBe("function");
+  });
+
+  it("tracks run start/end into __pinkieActiveChatRuns keyed by session", () => {
+    const h = makeHarness();
+    const runs = (globalThis as { __pinkieActiveChatRuns?: Map<string, boolean> })[
+      "__pinkieActiveChatRuns"
+    ];
+
+    h.controller.onRunStateChange(true);
+    expect(runs?.get("agent:main:main")).toBe(true);
+
+    h.controller.onRunStateChange(false);
+    expect(runs?.get("agent:main:main")).toBe(false);
+  });
+
+  it("does not publish run state for an inactive pane or an empty session key", () => {
+    const h = makeHarness();
+    const runs = () =>
+      (globalThis as { __pinkieActiveChatRuns?: Map<string, boolean> })["__pinkieActiveChatRuns"];
+    // start() already seeds the map with the initial (inactive) run state;
+    // what matters here is that a later push while inactive/keyless is a
+    // no-op, not that the key is absent.
+
+    h.setActive(false);
+    h.controller.onRunStateChange(true);
+    expect(runs()?.get("agent:main:main")).not.toBe(true);
+
+    h.setActive(true);
+    h.setSessionKey("   ");
+    h.controller.onRunStateChange(true);
+    expect(runs()?.get("agent:main:main")).not.toBe(true);
+    expect(runs()?.has("   ")).toBe(false);
+  });
+
+  it("marks, checks, and prunes delivered queue items through window.Pinkie.runState and __laolaoQueueRecovery", async () => {
+    const h = makeHarness();
+    void h;
+    const pinkie = (
+      globalThis as {
+        Pinkie?: {
+          runState?: {
+            markDelivered: (id: string) => void;
+            isDelivered: (id: string) => boolean;
+          };
+        };
+      }
+    ).Pinkie;
+    const queueRecovery = (
+      globalThis as {
+        __laolaoQueueRecovery?: {
+          isDelivered: (item: { id: string }) => boolean;
+          pruneDelivered: (pane: unknown) => Promise<string[]>;
+        };
+      }
+    )["__laolaoQueueRecovery"];
+
+    expect(pinkie?.runState?.isDelivered("queued-1")).toBe(false);
+    pinkie?.runState?.markDelivered("queued-1");
+    expect(pinkie?.runState?.isDelivered("queued-1")).toBe(true);
+    expect(queueRecovery?.isDelivered({ id: "queued-1" })).toBe(true);
+    expect(queueRecovery?.isDelivered({ id: "queued-2" })).toBe(false);
+
+    const pane = { state: { chatQueue: [{ id: "queued-1" }, { id: "queued-2" }] } };
+    const pruned = await queueRecovery?.pruneDelivered(pane);
+    expect(pruned).toEqual(["queued-1"]);
+    // Pruned ids are consumed: a second prune call finds nothing left.
+    expect(pinkie?.runState?.isDelivered("queued-1")).toBe(false);
+    const prunedAgain = await queueRecovery?.pruneDelivered(pane);
+    expect(prunedAgain).toEqual([]);
+  });
+
+  it("refreshes every active pane's current chat via __laolaoRefreshCurrentChat and window.Pinkie.runState", async () => {
+    const reload = vi.fn(() => Promise.resolve());
+    const h = makeHarness({ reloadCurrentSession: reload });
+    void h;
+
+    const refresh = (globalThis as { __laolaoRefreshCurrentChat?: () => Promise<boolean> })[
+      "__laolaoRefreshCurrentChat"
+    ];
+    const result = await refresh?.();
+
+    expect(result).toBe(true);
+    expect(reload).toHaveBeenCalledWith("agent:main:main");
+  });
+
+  it("refreshCurrentChat resolves false when no pane is active", async () => {
+    const h = makeHarness();
+    h.setActive(false);
+
+    const pinkie = (
+      globalThis as { Pinkie?: { runState?: { refreshCurrentChat: () => Promise<boolean> } } }
+    ).Pinkie;
+    const result = await pinkie?.runState?.refreshCurrentChat();
+    expect(result).toBe(false);
+  });
+
+  it("tears down every installed global once the last pane disposes, but keeps the bridge alive while any pane remains", () => {
+    const first = makeHarness();
+    const second = makeHarness();
+
+    const g = () =>
+      globalThis as {
+        Pinkie?: unknown;
+        __pinkieActiveChatRuns?: unknown;
+        __laolaoQueueRecovery?: unknown;
+        __laolaoRefreshCurrentChat?: unknown;
+      };
+
+    expect(g().Pinkie).toBeDefined();
+
+    first.controller.dispose();
+    // One pane remains: every global must still be installed and functional.
+    expect(g().Pinkie).toBeDefined();
+    expect(g()["__pinkieActiveChatRuns"]).toBeInstanceOf(Map);
+    expect(g()["__laolaoQueueRecovery"]).toBeDefined();
+    expect(g()["__laolaoRefreshCurrentChat"]).toBeDefined();
+
+    second.controller.dispose();
+    expect(g().Pinkie).toBeUndefined();
+    expect(g()["__pinkieActiveChatRuns"]).toBeUndefined();
+    expect(g()["__laolaoQueueRecovery"]).toBeUndefined();
+    expect(g()["__laolaoRefreshCurrentChat"]).toBeUndefined();
+  });
+
+  it("exposes window.Pinkie.engines resolving to the same barrel as pinkie-engines.ts", async () => {
+    const h = makeHarness();
+    void h;
+
+    const pinkie = (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie;
+    const engines = (await pinkie?.engines) as {
+      chatResume?: { createChatResumeController?: unknown };
+    };
+    expect(typeof engines?.chatResume?.createChatResumeController).toBe("function");
   });
 });

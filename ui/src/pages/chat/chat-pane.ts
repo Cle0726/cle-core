@@ -138,6 +138,7 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
   private markSessionRead(row: GatewaySessionRow | undefined) {
@@ -567,6 +568,16 @@ class ChatPane extends LitElement {
     const select = this.querySelector<HTMLSelectElement>(".chat-pane__session-select");
     if (select && this.state && select.value !== this.state.sessionKey) {
       select.value = this.state.sessionKey;
+    }
+    // K6-1b compat bridge: chatRunId/chatStream are mutated across several
+    // chat-* modules rather than in one place, so the reliable point to sync
+    // the bridge's run-active state is here, after every render those fields
+    // can affect. Only push on an actual change to avoid redundant Map writes.
+    const state = this.state;
+    const runActive = Boolean(state && (state.chatRunId || state.chatStream));
+    if (runActive !== this.lastPushedRunActive) {
+      this.lastPushedRunActive = runActive;
+      this.resumeController?.onRunStateChange(runActive);
     }
   }
 
