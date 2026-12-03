@@ -45,6 +45,11 @@ import {
 import type { ReadinessChecker } from "./server/readiness.js";
 import type { GatewayTlsRuntime } from "./server/tls.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
+import { createChatThreadEventsBridge } from "./thread-events-chat-bridge.js";
+import {
+  getDefaultThreadEventsSubsystem,
+  type ThreadEventsSubsystem,
+} from "./thread-events-subsystem.js";
 
 type GatewayPluginRequestHandler = (
   req: IncomingMessage,
@@ -101,6 +106,8 @@ export async function createGatewayRuntimeState(params: {
   logPlugins: ReturnType<typeof createSubsystemLogger>;
   getReadiness?: ReadinessChecker;
   isTerminalEnabled: () => boolean;
+  /** Optional override for the thread-events subsystem (defaults to process-wide singleton). */
+  threadEventsSubsystem?: ThreadEventsSubsystem;
 }): Promise<{
   releasePluginRouteRegistry: () => void;
   httpServer: HttpServer;
@@ -135,11 +142,36 @@ export async function createGatewayRuntimeState(params: {
   } else {
     releasePinnedPluginChannelRegistry();
   }
+  let unsubscribeThreadEvents: (() => void) | null = null;
+  let threadEventsDisposed = false;
+  const detachThreadEvents = () => {
+    threadEventsDisposed = true;
+    unsubscribeThreadEvents?.();
+    unsubscribeThreadEvents = null;
+  };
   try {
     const resolvePluginRouteRegistry = () =>
       params.getPluginRouteRegistry?.() ?? params.pluginRegistry;
     const clients = new Set<GatewayWsClient>();
-    const { broadcast, broadcastToConnIds } = createGatewayBroadcaster({ clients });
+    const { broadcast: rawBroadcast, broadcastToConnIds: rawBroadcastToConnIds } =
+      createGatewayBroadcaster({ clients });
+    const threadEventsSubsystem = params.threadEventsSubsystem ?? getDefaultThreadEventsSubsystem();
+    const chatThreadEventsBridge = createChatThreadEventsBridge(threadEventsSubsystem);
+    unsubscribeThreadEvents = threadEventsSubsystem.subscribe((envelope) => {
+      rawBroadcast("thread.event", envelope, { dropIfSlow: true });
+    });
+    const broadcast: GatewayBroadcastFn = (event, payload, opts) => {
+      rawBroadcast(event, payload, opts);
+      if (event === "chat" && !threadEventsDisposed) {
+        chatThreadEventsBridge.handleChatEvent(payload);
+      }
+    };
+    const broadcastToConnIds: GatewayBroadcastToConnIdsFn = (event, payload, connIds, opts) => {
+      rawBroadcastToConnIds(event, payload, connIds, opts);
+      if (event === "chat" && !threadEventsDisposed) {
+        chatThreadEventsBridge.handleChatEvent(payload);
+      }
+    };
 
     let loadedHooksRequestHandler: HooksRequestHandler | null = null;
     const handleHooksRequest: HooksRequestHandler = async (req, res) => {
@@ -348,6 +380,7 @@ export async function createGatewayRuntimeState(params: {
 
     return {
       releasePluginRouteRegistry: () => {
+        detachThreadEvents();
         // Releases pinned HTTP-route, session-extension, and channel registries.
         // Startup/reload can re-pin them to a registry that differs from bootstrap.
         releasePinnedPluginHttpRouteRegistry();
@@ -380,6 +413,7 @@ export async function createGatewayRuntimeState(params: {
       toolEventRecipients,
     };
   } catch (err) {
+    detachThreadEvents();
     // If state creation fails after pins are installed, release them immediately so later
     // in-process gateway starts do not inherit a half-created plugin runtime.
     releasePinnedPluginHttpRouteRegistry();
