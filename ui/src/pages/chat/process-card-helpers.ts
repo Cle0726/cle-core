@@ -708,7 +708,7 @@ export function transitionProcessRun(input: {
       return text ? { kind: "thinking", text } : { kind: "none" };
     }
     if (payload.stream === "assistant") {
-      return { kind: "writing" };
+      return run.state === "asking" ? { kind: "none" } : { kind: "writing" };
     }
     if (payload.stream === "tool") {
       if (data.phase === "start") {
