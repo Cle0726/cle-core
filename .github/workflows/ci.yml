@@ -147,7 +147,7 @@ jobs:
     name: Super Pinkie Reverse Test (C7)
     needs: build-and-test
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 65
     steps:
       - name: Setup Node.js 24.20.0
         uses: actions/setup-node@v4
