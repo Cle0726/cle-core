@@ -56,11 +56,23 @@ export function createReadingViewController(
   let snapshot: ReadingSnapshot = { primaryId: null, readingIds: [], ready: true };
   let disposed = false;
 
+  // composer-persistence.ts hands us a real `openclaw-chat-pane` element whose
+  // pane id lives in the `data-reading-id` attribute ChatPage renders (HTML
+  // `id` is unset), so resolve from the attribute first, then the object shape.
+  const paneIdOf = (pane: Element | ReadingPane): string => {
+    const attributeId = (pane as Element).getAttribute?.("data-reading-id");
+    if (typeof attributeId === "string" && attributeId) {
+      return attributeId;
+    }
+    const objectId = (pane as ReadingPane).id;
+    return typeof objectId === "string" ? objectId : "";
+  };
+
   const isReading = (pane: Element | ReadingPane | null | undefined): boolean => {
     if (!pane) {
       return false;
     }
-    const id = typeof (pane as ReadingPane).id === "string" ? (pane as ReadingPane).id : "";
+    const id = paneIdOf(pane);
     return Boolean(id) && snapshot.readingIds.includes(id);
   };
 
