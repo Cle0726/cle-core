@@ -1,0 +1,4067 @@
+/* K6-23b: Native Study Desk View Styles (vocab, lesson, notes, handbook, reward, drill).
+ * Uses [data-theme-mode] / [data-theme]. Not imported in styles.css yet.
+ */
+
+/* === Migrated from super-pinkie/ui/injections/laolao-study-desk-vocab.css === */
+/* 碧琪学习台 · 生词本。只用学习台令牌，不另建色盘；卡片是纸面，不叠第二层玻璃。 */
+#pinkie-study-desk .pinkie-desk-vocab {
+  padding: 34px 56px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow: auto;
+}
+#pinkie-study-desk .pinkie-desk-vocab button {
+  font: inherit;
+  cursor: pointer;
+}
+#pinkie-study-desk .pinkie-desk-vocab button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+#pinkie-study-desk .pinkie-desk-vocab button:focus-visible,
+#pinkie-study-desk .pinkie-desk-vocab textarea:focus-visible,
+#pinkie-study-desk .pinkie-desk-vocab input:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 3px;
+}
+#pinkie-study-desk .v-top {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+#pinkie-study-desk .v-title {
+  font: 600 21px var(--serif);
+  color: var(--ink);
+  margin: 0;
+}
+#pinkie-study-desk .v-count {
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-filters {
+  display: flex;
+  gap: 16px;
+}
+#pinkie-study-desk .v-filters button {
+  border: 0;
+  background: none;
+  padding: 0 0 3px;
+  color: var(--ink-3);
+}
+#pinkie-study-desk .v-filters button[aria-pressed="true"] {
+  color: var(--ink);
+  box-shadow: inset 0 -1.5px 0 var(--pink);
+}
+#pinkie-study-desk .v-model {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+#pinkie-study-desk .v-model::before {
+  content: "•";
+  color: var(--pink);
+  margin-right: 8px;
+}
+#pinkie-study-desk .v-review {
+  height: var(--ctl-md, 36px);
+  border: 0;
+  border-radius: 99px;
+  background: var(--pink-solid, #db1f74);
+  color: var(--on-pink, #fff);
+  padding: 0 18px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+#pinkie-study-desk .v-review:disabled {
+  opacity: 1;
+  filter: none;
+  background: var(--ink-tint);
+  color: var(--ink-2);
+}
+
+#pinkie-study-desk .v-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: end;
+}
+#pinkie-study-desk .pinkie-desk-vocab [hidden] {
+  display: none;
+}
+#pinkie-study-desk .v-add textarea {
+  resize: vertical;
+  min-height: 58px;
+  max-height: 220px;
+  border: 1px solid var(--hair-2);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 12px 14px;
+  font: 15px/1.6 var(--sans);
+}
+#pinkie-study-desk .v-add textarea::placeholder {
+  color: var(--ink-3);
+}
+#pinkie-study-desk .v-add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--ctl-lg, 48px);
+  border: 0;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 0 22px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+#pinkie-study-desk .v-add-hint {
+  grid-column: 1/-1;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+#pinkie-study-desk .v-tools {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+#pinkie-study-desk .v-search {
+  flex: 1;
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--hair-2);
+  border-radius: 99px;
+  color: var(--ink-3);
+  background: var(--card);
+}
+#pinkie-study-desk .v-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 14px var(--sans);
+  outline: none;
+}
+#pinkie-study-desk .v-text-button {
+  background: none;
+  border: 0;
+  color: var(--ink);
+  padding: 6px 0;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+  font-size: 13px;
+}
+
+#pinkie-study-desk .v-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+#pinkie-study-desk .v-card {
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  padding: 18px 18px 12px;
+  box-shadow: var(--lift);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+#pinkie-study-desk .v-card[data-status="failed"] {
+  border-color: color-mix(in srgb, var(--pink) 40%, var(--hair));
+}
+#pinkie-study-desk .v-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#pinkie-study-desk .v-word {
+  margin: 0;
+  font: 600 23px/1.2 var(--serif);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#pinkie-study-desk .v-say {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 99px;
+  background: none;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#pinkie-study-desk .v-say:hover {
+  color: var(--pink);
+  background: var(--pink-tint);
+}
+#pinkie-study-desk .v-level {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: var(--r-chip, 8px);
+  background: var(--pink-tint);
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .v-phonetic {
+  margin: -6px 0 0;
+  font: 13px var(--mono);
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-meaning {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+  line-height: 1.6;
+}
+#pinkie-study-desk .v-sound {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--pink-tint);
+}
+#pinkie-study-desk .v-sound strong {
+  display: block;
+  font: 600 17px/1.4 var(--serif);
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .v-sound p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+#pinkie-study-desk .v-sound .v-label {
+  padding-top: 3px;
+}
+#pinkie-study-desk .v-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+#pinkie-study-desk .v-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#pinkie-study-desk .v-colls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#pinkie-study-desk .v-colls li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 14px;
+  line-height: 1.5;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .v-colls b {
+  font-weight: 600;
+  color: var(--ink);
+}
+#pinkie-study-desk .v-colls span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+#pinkie-study-desk .v-example p {
+  margin: 0;
+  line-height: 1.6;
+}
+#pinkie-study-desk .v-en {
+  font-size: 14px;
+  color: var(--ink);
+}
+#pinkie-study-desk .v-zh {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-tip {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+#pinkie-study-desk .v-tip .desk-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--pink);
+}
+#pinkie-study-desk .v-wait,
+#pinkie-study-desk .v-error {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-wait .desk-icon {
+  animation: psd-vocab-spin 1s linear infinite;
+}
+#pinkie-study-desk .v-error {
+  color: var(--pink-ink);
+}
+@keyframes psd-vocab-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+#pinkie-study-desk .v-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hair);
+}
+#pinkie-study-desk .v-next {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+#pinkie-study-desk .v-icon-button {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 99px;
+  background: none;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#pinkie-study-desk .v-icon-button:hover {
+  color: var(--ink);
+  background: var(--ink-tint);
+}
+#pinkie-study-desk .v-empty {
+  grid-column: 1/-1;
+  padding: 56px 0;
+  text-align: center;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-empty strong {
+  display: block;
+  font: 600 18px var(--serif);
+  color: var(--ink);
+}
+#pinkie-study-desk .v-empty p {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+#pinkie-study-desk .v-toast[hidden] {
+  display: none;
+}
+#pinkie-study-desk .v-toast {
+  position: sticky;
+  bottom: 0;
+  align-self: center;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 16px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  box-shadow: var(--lift);
+  z-index: 5;
+}
+#pinkie-study-desk .v-toast button {
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  padding: 0;
+}
+
+@media (max-width: 760px) {
+  #pinkie-study-desk .pinkie-desk-vocab {
+    padding: 24px 18px;
+  }
+  #pinkie-study-desk .v-model {
+    margin-left: 0;
+    width: 100%;
+    order: 5;
+  }
+  #pinkie-study-desk .v-add {
+    grid-template-columns: 1fr;
+  }
+  #pinkie-study-desk .v-list {
+    grid-template-columns: 1fr;
+  }
+  #pinkie-study-desk .v-flash .v-sound,
+  #pinkie-study-desk .v-flash .v-block,
+  #pinkie-study-desk .v-flash .v-colls li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #pinkie-study-desk .v-rate button {
+    font-size: 14px;
+    padding: 0 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pinkie-study-desk .v-wait .desk-icon {
+    animation: none;
+  }
+}
+
+/* 笔记本 v2：我在备考、考试覆盖、考试标签、词表视图、导入词表。 */
+#pinkie-study-desk .v-exams {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: -6px;
+}
+#pinkie-study-desk .v-exams-label {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-right: 4px;
+}
+#pinkie-study-desk .v-exam {
+  height: 34px;
+  border-radius: 99px;
+  border: 1px solid var(--hair-2);
+  background: var(--card);
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-exam.is-on {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--paper);
+}
+#pinkie-study-desk .v-exam-count {
+  font-size: 12px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+#pinkie-study-desk .v-exam-primary {
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--pink-solid);
+  color: var(--on-pink);
+}
+#pinkie-study-desk .v-exam.is-add {
+  border-style: dashed;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-primary {
+  height: 34px;
+  border: 1px solid var(--hair-2);
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 0 12px;
+  font: 13px var(--sans);
+}
+#pinkie-study-desk .v-retag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-retag .pinkie-icon,
+#pinkie-study-desk .v-retag svg {
+  animation: v-spin 1.2s linear infinite;
+}
+@keyframes v-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+#pinkie-study-desk .v-cover {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+#pinkie-study-desk .v-cv {
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#pinkie-study-desk .v-cv-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#pinkie-study-desk .v-cv strong {
+  font: 600 15px var(--serif);
+  color: var(--ink);
+}
+#pinkie-study-desk .v-cv-num {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+#pinkie-study-desk .v-cv-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ink-tint);
+  display: flex;
+  overflow: hidden;
+}
+#pinkie-study-desk .v-cv-bar i {
+  display: block;
+  height: 100%;
+}
+#pinkie-study-desk .v-cv-bar .m {
+  background: var(--pink);
+}
+#pinkie-study-desk .v-cv-bar .l {
+  background: color-mix(in srgb, var(--pink) 40%, transparent);
+}
+#pinkie-study-desk .v-cv small {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-tags {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .v-tag {
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--ink-tint);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+#pinkie-study-desk .v-tag.is-b {
+  background: var(--pink-tint);
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .v-tag.is-out {
+  opacity: 0.75;
+}
+#pinkie-study-desk .v-mine {
+  margin-left: 8px;
+  font: 400 12px var(--sans);
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-hm-alt {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+#pinkie-study-desk .v-exam-filter {
+  height: 36px;
+  border: 1px solid var(--hair-2);
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 0 12px;
+  font: 13px var(--sans);
+}
+#pinkie-study-desk .v-layout {
+  display: flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--ink-tint);
+}
+#pinkie-study-desk .v-layout button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  border-radius: 99px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-layout button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+#pinkie-study-desk .v-list.is-table {
+  display: block;
+}
+#pinkie-study-desk .v-table {
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  background: var(--card);
+  overflow: hidden;
+}
+#pinkie-study-desk .v-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 200px) 120px minmax(0, 1fr) 180px 110px;
+  gap: 14px;
+  align-items: center;
+  padding: 11px 18px;
+  border-top: 1px solid var(--hair);
+  font-size: 14px;
+  color: var(--ink);
+}
+#pinkie-study-desk .v-row.is-head {
+  border-top: 0;
+  font-size: 12px;
+  color: var(--ink-2);
+  letter-spacing: 0.06em;
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  z-index: 1;
+}
+#pinkie-study-desk .v-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#pinkie-study-desk .v-cell-word b {
+  font: 600 17px var(--serif);
+}
+#pinkie-study-desk .v-ph {
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#pinkie-study-desk .v-hm {
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .v-strength {
+  display: flex;
+  gap: 3px;
+}
+#pinkie-study-desk .v-strength i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--hair-2);
+}
+#pinkie-study-desk .v-strength i.f {
+  background: var(--pink);
+}
+#pinkie-study-desk .v-dialog {
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 20px;
+  padding: 24px;
+  width: min(560px, 90%);
+  box-shadow: var(--lift);
+}
+#pinkie-study-desk .v-dialog::backdrop {
+  background: var(--ink-tint);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+#pinkie-study-desk .v-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+#pinkie-study-desk .v-dialog h2 {
+  font: 600 22px var(--serif);
+  margin: 0;
+}
+#pinkie-study-desk .v-import {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#pinkie-study-desk .v-import :is(input:not([type="file"]), select, textarea) {
+  border: 1px solid var(--hair-2);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 9px 12px;
+  font: 14px/1.6 var(--sans);
+}
+#pinkie-study-desk .v-import input[type="file"] {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .v-import .v-add-button {
+  align-self: flex-start;
+  height: var(--ctl-md, 36px);
+}
+@media (max-width: 1100px) {
+  #pinkie-study-desk .v-row {
+    grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) 140px;
+  }
+  #pinkie-study-desk .v-row > :nth-child(2),
+  #pinkie-study-desk .v-row > :nth-child(5) {
+    display: none;
+  }
+}
+
+/* === Migrated from super-pinkie/ui/injections/laolao-study-desk-lesson.css === */
+/* v2 新结构；视觉方案未定稿时只用已有纸墨令牌。A0 定稿后统一切换令牌。 */
+:is(#pinkie-study-desk, .pk-tonight) .desk-date-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+:is(#pinkie-study-desk, .pk-tonight) .date {
+  min-width: 0;
+  white-space: nowrap;
+}
+:is(#pinkie-study-desk, .pk-tonight) .materials-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 9px;
+  border: 1px solid var(--hair);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+}
+:is(#pinkie-study-desk, .pk-tonight) .materials-status:hover {
+  border-color: var(--ink-3);
+}
+:is(#pinkie-study-desk, .pk-tonight) .status-demo {
+  font: 12px var(--sans);
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .dot.learned {
+  background: none;
+  box-shadow: inset 0 0 0 1.2px var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .dot.learned::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-legend .map-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  position: relative;
+  box-shadow: inset 0 0 0 1.2px var(--ring);
+  display: inline-block;
+  cursor: default;
+  animation: none;
+}
+:is(#pinkie-study-desk, .pk-tonight) .mrow {
+  grid-template-columns: max-content minmax(0, 1fr);
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .mrow > span {
+  white-space: nowrap;
+  min-width: 64px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-cap,
+:is(#pinkie-study-desk, .pk-tonight) .cd-sub {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  :is(.lesson-secondary, .lesson-ghost, .lesson-icon, .lesson-primary, .lesson-pink) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 99px;
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--ink);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    transform 0.12s;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-secondary {
+  border: 1px solid var(--hair-2);
+  background: transparent;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-secondary:hover {
+  border-color: var(--ink-3);
+}
+:is(#pinkie-study-desk, .pk-tonight) :is(.lesson-ghost, .lesson-icon) {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  padding: 0 8px;
+}
+:is(#pinkie-study-desk, .pk-tonight) :is(.lesson-ghost, .lesson-icon):hover {
+  background: var(--ink-tint);
+  color: var(--ink);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-icon > span:not(.desk-icon) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+:is(#pinkie-study-desk, .pk-tonight) :is(.lesson-primary, .lesson-pink) {
+  height: 48px;
+  background: var(--ink);
+  color: var(--paper);
+  border: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-pink {
+  background: var(--pink-solid, var(--ink));
+  color: var(--on-pink, var(--paper));
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  :is(.lesson-secondary, .lesson-ghost, .lesson-icon, .lesson-primary, .lesson-pink):active {
+  transform: scale(0.97);
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  :is(.lesson-secondary, .lesson-ghost, .lesson-icon, .lesson-primary, .lesson-pink):disabled {
+  opacity: 0.5;
+  filter: none;
+  cursor: default;
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  :is(.lesson-secondary, .lesson-ghost, .lesson-icon, .lesson-primary, .lesson-pink):focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-dialog {
+  margin: auto;
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 28px;
+  border-radius: 24px;
+  border: 1px solid var(--glass-edge);
+  color: var(--ink);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--glass-shadow);
+  pointer-events: auto;
+  overflow: auto;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-dialog::backdrop {
+  background: rgba(24, 16, 30, 0.25);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-dialog h2 {
+  font: 600 22px var(--serif);
+  margin: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-conflict {
+  width: min(440px, calc(100vw - 48px));
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-meta {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-error {
+  font-size: 14px;
+  color: var(--ink-2);
+  line-height: 1.7;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-demo {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: right;
+  margin-top: 12px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ink-tint);
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.7;
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-root {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 6px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hair);
+  font-size: 14px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-root small {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-root code {
+  grid-column: 2/-1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px var(--mono);
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-job {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  margin-top: 18px;
+  font-size: 14px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-job small {
+  font: 12px var(--mono);
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-job p {
+  grid-column: 2/-1;
+  margin: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-job progress {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 4px;
+  width: 100%;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--hair);
+  accent-color: var(--ink);
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-job progress::-webkit-progress-bar {
+  background: var(--hair);
+}
+:is(#pinkie-study-desk, .pk-tonight) .material-job progress::-webkit-progress-value {
+  background: var(--ink);
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  .material-job[data-state="paused"]
+  progress::-webkit-progress-value {
+  background: var(--ink-3);
+}
+:is(#pinkie-study-desk, .pk-tonight) .materials-panel details {
+  margin-top: 24px;
+  font-size: 14px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 22px 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-skeleton i {
+  display: block;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--ink-tint);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-skeleton i:first-child {
+  height: 44px;
+  width: 66%;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-skeleton i:last-child {
+  width: 75%;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-stage {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-paper {
+  margin-top: 24px;
+  padding: 28px;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 24px;
+  min-width: 0;
+  overflow: auto;
+  position: relative;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-paper h1 {
+  font: 600 40px/1.35 var(--serif);
+  margin: 12px 0 20px;
+  overflow-wrap: anywhere;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-outline {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-outline li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--hair);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-outline li > b {
+  height: 28px;
+  border: 1px solid var(--hair-2);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 14px var(--serif);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-outline h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 18px/1.5 var(--serif);
+  margin: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-outline p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-sources {
+  margin-top: 24px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-sources h2 {
+  font: 600 18px var(--serif);
+  margin: 0 0 8px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--hair);
+  font-size: 14px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-source > span:not(.desk-icon) {
+  flex: 1;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-chip {
+  border: 1px solid var(--hair-2);
+  border-radius: 8px;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-side {
+  padding-top: 40px;
+  min-width: 0;
+  overflow: auto;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-side img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  object-position: center bottom;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-speech {
+  white-space: pre-line;
+  padding: 22px 0;
+  border-top: 1px solid var(--hair);
+  font-size: 15px;
+  line-height: 1.85;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-empty {
+  text-align: center;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 16px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-empty img {
+  width: 160px;
+  height: 160px;
+  object-fit: contain;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-empty h2 {
+  font: 600 30px var(--serif);
+  margin: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-empty p {
+  font-size: 15px;
+  color: var(--ink-2);
+  margin: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-viewer {
+  width: min(920px, calc(100vw - 96px));
+  height: calc(100vh - 96px);
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-viewer:not([open]) {
+  display: none;
+}
+:is(#pinkie-study-desk, .pk-tonight) .page-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .page-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  padding: 18px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .page-image {
+  display: block;
+  max-width: none;
+  width: 100%;
+  height: auto;
+  box-shadow: var(--lift);
+}
+:is(#pinkie-study-desk, .pk-tonight) .page-text {
+  font: 16px/1.9 var(--serif);
+  white-space: pre-wrap;
+  max-width: 680px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-viewer > footer {
+  justify-content: center;
+  margin-top: 16px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar {
+  position: fixed;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  max-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--glass-shadow);
+  pointer-events: auto;
+  color: var(--ink);
+  font-size: 14px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar-title strong {
+  font: 600 15px var(--serif);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-state {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink);
+  flex-shrink: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar[data-status="paused"] .lesson-state {
+  background: none;
+  border: 1px solid var(--ink);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar-actions button {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-segments {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-segments i {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ring);
+  border-radius: 50%;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-segments i.done {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-segments i.current {
+  border: 1.5px solid var(--pink);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-segment-count {
+  display: none;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar--compact .lesson-segments i {
+  display: none;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar--compact .lesson-segment-count {
+  display: inline;
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  .lesson-bar--narrow
+  :is(.lesson-bar-source, .lesson-bar-pause)
+  > span:not(.desk-icon) {
+  display: none;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar--narrow .lesson-bar-stuck > span:not(.desk-icon) {
+  font-size: 0;
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  .lesson-bar--narrow
+  .lesson-bar-stuck
+  > span:not(.desk-icon)::after {
+  content: "没懂";
+  font-size: 12px;
+}
+:is(#pinkie-study-desk, .pk-tonight) :is(.lesson-source-popover, .lesson-finish-confirm) {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(320px, calc(100vw - 48px));
+  padding: 20px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--glass-shadow);
+  pointer-events: auto;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-source-popover button {
+  white-space: normal;
+  text-align: left;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 36px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-finish-confirm .link {
+  margin-left: 12px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-summary-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-summary-title .dot {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-keypoints {
+  padding-left: 24px;
+  font-size: 15px;
+  line-height: 1.85;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-keypoints li {
+  margin: 12px 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-formula {
+  padding: 14px 20px;
+  margin: 14px 0;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  overflow: auto;
+  text-align: center;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-stuck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-stuck.unresolved {
+  color: var(--pink-ink);
+}
+@media (max-width: 1100px) {
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-paper {
+    padding: 20px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-paper h1 {
+    font-size: 30px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .desk-date-row {
+    align-items: flex-start;
+    gap: 6px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .mrow > span {
+    min-width: 0;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-side img {
+    max-height: 200px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-actions {
+    gap: 8px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-actions > small {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 760px) {
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-side {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-top: 16px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-side img {
+    width: 120px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-viewer {
+    width: calc(100vw - 24px);
+    height: calc(100vh - 24px);
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-bar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-bar-title {
+    max-width: 100px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-bar-actions button {
+    padding: 0 6px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-segments {
+    display: none;
+  }
+}
+
+:is(#pinkie-study-desk, .pk-tonight) .map-key.learned {
+  box-shadow: inset 0 0 0 1.2px var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-key.learned::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-key.l {
+  background: var(--pink);
+  box-shadow: none;
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-key.m {
+  background: var(--ink);
+  box-shadow: none;
+}
+:is(#pinkie-study-desk, .pk-tonight) .map-key.weak {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+html[data-pinkie-study-desk="chat"] [data-pinkie-lesson-space] {
+  padding-top: calc(var(--pinkie-lesson-base-padding, 24px) + 56px);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-checks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-checks > span {
+  margin-right: 6px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-checks i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--ink-2);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-checks i.correct {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar > .lesson-error {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  max-width: 420px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+
+/* === Migrated from super-pinkie/ui/injections/laolao-study-desk-notes.css === */
+/* 笔记本只使用学习台令牌；视图内的两栏各自滚动。 */
+#pinkie-study-desk .pinkie-desk-notes {
+  display: flex;
+  overflow: hidden;
+  --rule: color-mix(in srgb, var(--ink-2) 18%, transparent);
+}
+#pinkie-study-desk[data-theme="night"] .pinkie-desk-notes {
+  --rule: color-mix(in srgb, var(--ink-2) 12%, transparent);
+}
+#pinkie-study-desk .pinkie-desk-notes * {
+  box-sizing: border-box;
+}
+#pinkie-study-desk .pinkie-desk-notes [hidden] {
+  display: none;
+}
+#pinkie-study-desk .pinkie-desk-notes button {
+  font-family: var(--sans);
+  cursor: pointer;
+}
+#pinkie-study-desk .pinkie-desk-notes button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#pinkie-study-desk .pinkie-desk-notes :is(button, input, textarea, select, a):focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 3px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc {
+  width: 252px;
+  flex: none;
+  border-right: 1px solid var(--hair);
+  padding: 26px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc h1 {
+  font: 600 21px var(--serif);
+  margin: 0 10px 16px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-entry {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 14px;
+  background: none;
+  color: var(--ink-2);
+  text-align: left;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-row .n-toc-entry {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-drill {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--pink-ink);
+  font: 12px var(--sans);
+  cursor: pointer;
+  padding: 6px 4px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-entry:hover {
+  background: var(--ink-tint);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-entry[aria-current="page"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-sub {
+  padding-left: 36px;
+  font-size: 13px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-number {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-inbox-entry .n-number {
+  font-weight: 600;
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-group {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin: 16px 10px 6px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-expand {
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 8px;
+  text-align: left;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-foot {
+  margin-top: auto;
+  padding-top: 16px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toc-foot p {
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.65;
+  margin: 12px 10px 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-head {
+  padding: 26px 28px 16px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: none;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-crumb {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-crumb:empty {
+  display: none;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-head h2 {
+  font: 600 28px/1.15 var(--serif);
+  margin: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-btn {
+  min-height: 36px;
+  border-radius: 99px;
+  border: 1px solid var(--hair-2);
+  background: var(--card);
+  color: var(--ink-2);
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-ink {
+  background: var(--ink);
+  color: var(--paper);
+  border: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-primary {
+  background: var(--pink-solid);
+  color: var(--on-pink);
+  border: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-icon {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-icon:hover {
+  background: var(--ink-tint);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-segment {
+  display: flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--ink-tint);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-segment button {
+  border: 0;
+  background: none;
+  border-radius: 99px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-segment button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 220px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--hair-2);
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-search input {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 14px var(--sans);
+  outline: none;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-search input::placeholder {
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 28px 32px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-cards {
+  columns: 3 300px;
+  column-gap: 16px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-card {
+  break-inside: avoid;
+  margin: 0 0 16px;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  padding: 16px 18px 12px;
+  box-shadow: var(--lift);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-card h3 {
+  margin: 0 0 6px;
+  font: 600 17px/1.4 var(--serif);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-card-top {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 22px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--ink-tint);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+/* 六种笔记类型：日夜各一套，标签字对底色都在 4.5:1 以上。 */
+#pinkie-study-desk .pinkie-desk-notes {
+  --t-rule-bg: #e6eef8;
+  --t-rule: #3d5e8c;
+  --t-pattern-bg: #eaf3ea;
+  --t-pattern: #3f6b45;
+  --t-method-bg: #f5eedf;
+  --t-method: #7a5a22;
+  --t-concept-bg: #efe9f5;
+  --t-concept: #634c80;
+  --margin-line: color-mix(in srgb, var(--pink) 28%, transparent);
+}
+#pinkie-study-desk[data-theme="night"] .pinkie-desk-notes {
+  --t-rule-bg: #1e2a3b;
+  --t-rule: #9db8e0;
+  --t-pattern-bg: #1f2d22;
+  --t-pattern: #9ccba3;
+  --t-method-bg: #2e2718;
+  --t-method: #d8bc86;
+  --t-concept-bg: #2a2333;
+  --t-concept: #c3ade0;
+  --margin-line: color-mix(in srgb, var(--pink) 22%, transparent);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-type-规则 {
+  background: var(--t-rule-bg);
+  color: var(--t-rule);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-type-易错 {
+  background: var(--pink-tint);
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-type-句型 {
+  background: var(--t-pattern-bg);
+  color: var(--t-pattern);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-type-方法 {
+  background: var(--t-method-bg);
+  color: var(--t-method);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-type-概念 {
+  background: var(--t-concept-bg);
+  color: var(--t-concept);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-example {
+  font-size: 13px;
+  color: var(--ink-2);
+  padding-left: 10px;
+  border-left: 2px solid var(--hair-2);
+  margin-top: 8px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-card footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+  border-top: 1px solid var(--hair);
+  padding-top: 8px;
+  margin-top: 2px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-card footer > span {
+  flex: 1;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 4px;
+  white-space: nowrap;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-menu {
+  position: absolute;
+  z-index: 40;
+  min-width: 168px;
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--hair-2);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-menu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 7px;
+  text-align: left;
+  padding: 9px 12px;
+  background: none;
+  font-size: 14px;
+  color: var(--ink);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-menu button:hover {
+  background: var(--ink-tint);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes :is(.n-edit input, .n-edit textarea, .n-dialog select) {
+  width: 100%;
+  border: 1px solid var(--hair-2);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 9px 12px;
+  font: 14px/1.6 var(--sans);
+  resize: vertical;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-dialog {
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 20px;
+  padding: 24px;
+  width: min(680px, 90%);
+  max-height: 88%;
+  box-shadow: var(--lift);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-dialog::backdrop {
+  background: var(--ink-tint);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-dialog h2 {
+  font: 600 22px var(--serif);
+  margin: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-original {
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toast {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  max-width: 90%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 18px;
+  padding: 12px 18px;
+  font-size: 14px;
+  box-shadow: var(--lift);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-toast button {
+  background: none;
+  border: 0;
+  color: inherit;
+  text-decoration: underline;
+  white-space: nowrap;
+  font-size: 14px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-empty {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+#pinkie-study-desk .pinkie-desk-notes .n-ghost {
+  border-color: transparent;
+  background: none;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-empty strong {
+  display: block;
+  font: 600 20px var(--serif);
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-empty p {
+  margin: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-dialog-sub {
+  margin: -8px 0 16px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+/* 收集箱 */
+#pinkie-study-desk .pinkie-desk-notes .n-move {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  box-shadow: var(--lift);
+  margin-bottom: 18px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--pink-tint);
+  color: var(--pink-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-text {
+  min-width: 0;
+  flex: 1;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-text strong {
+  font: 600 16px var(--serif);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-text p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-buttons {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-ibar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-ibar > span {
+  flex: 1;
+  min-width: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-inbox {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  background: var(--card);
+  overflow: hidden;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-irow {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) minmax(260px, auto);
+  gap: 14px;
+  align-items: start;
+  padding: 14px 18px;
+  border-top: 1px solid var(--hair);
+  overflow: hidden;
+  transition:
+    height 0.22s ease,
+    opacity 0.22s ease,
+    padding 0.22s ease;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-irow:first-child {
+  border-top: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-irow.is-leaving {
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-irow > input {
+  margin-top: 5px;
+  accent-color: var(--pink-solid);
+  width: 16px;
+  height: 16px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-raw {
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-irow.is-word .n-raw b {
+  font: 600 16px var(--serif);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-from {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 3px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-sugg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-arrow,
+#pinkie-study-desk .pinkie-desk-notes .n-wait {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-wait {
+  animation: n-breathe 1.6s ease-in-out infinite;
+}
+@keyframes n-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+#pinkie-study-desk .pinkie-desk-notes .n-classify {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  align-items: center;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-classify :is(select, input) {
+  height: 32px;
+  border: 1px solid var(--hair-2);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0 8px;
+  font: 13px var(--sans);
+  max-width: 130px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-dialog .n-classify {
+  justify-content: flex-start;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 52vh;
+  overflow: auto;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  margin-bottom: 16px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--hair);
+  cursor: pointer;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-row:first-child {
+  border-top: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-row input {
+  accent-color: var(--pink-solid);
+  margin-top: 3px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-raw {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-words {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-word {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--ink-tint);
+  font-size: 14px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-word b {
+  font-family: var(--serif);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-move-word em {
+  font-style: normal;
+  color: var(--pink-ink);
+}
+/* 整理稿：一页真的笔记纸。横线间距 34px，正文行高对齐 34px。 */
+#pinkie-study-desk .pinkie-desk-notes .n-stale {
+  max-width: 820px;
+  margin: 0 auto 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--pink-tint);
+  color: var(--pink-ink);
+  font-size: 14px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-stale > span {
+  flex: 1;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-stale .n-btn {
+  min-height: 30px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper {
+  position: relative;
+  max-width: 820px;
+  margin: 0 auto;
+  border-radius: 6px 18px 18px 6px;
+  box-shadow:
+    var(--lift),
+    0 0 0 1px var(--hair);
+  padding: 34px 56px 34px 92px;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 33px, var(--rule) 33px 34px) 0 0/100% 34px,
+    var(--card);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper::before {
+  content: "";
+  position: absolute;
+  left: 64px;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--margin-line);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-holes {
+  position: absolute;
+  left: 22px;
+  top: 60px;
+  bottom: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-holes i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--paper-2, var(--paper));
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper h3 {
+  font: 600 22px/34px var(--serif);
+  margin: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper-meta {
+  font-size: 12px;
+  line-height: 34px;
+  height: 34px;
+  color: var(--ink-2);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper-meta .n-chip {
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 7px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper h4 {
+  font: 600 17px/34px var(--serif);
+  margin: 34px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper h4 .n-chip {
+  font: 400 12px/20px var(--sans);
+  padding: 0 7px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper ol {
+  margin: 0;
+  padding-left: 22px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper li {
+  font-size: 15px;
+  line-height: 34px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper li p {
+  margin: 0;
+  line-height: 34px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper .n-eg {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper .n-warn {
+  color: var(--pink-ink);
+  font-size: 14px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-src {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin-left: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-2);
+  border-bottom: 1px dotted var(--ink-2);
+  vertical-align: baseline;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-paper-empty {
+  margin: 0;
+  font-size: 15px;
+  line-height: 34px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pinkie-desk-notes .n-quizme {
+  margin-top: 34px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-sources {
+  max-width: 320px;
+}
+#pinkie-study-desk .pinkie-desk-notes .n-sources button {
+  white-space: normal;
+  line-height: 1.45;
+}
+@media (max-width: 1100px) {
+  #pinkie-study-desk .pinkie-desk-notes .n-irow {
+    grid-template-columns: 22px minmax(0, 1fr);
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-sugg {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-move {
+    flex-wrap: wrap;
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-paper {
+    padding: 34px 28px 34px 72px;
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-paper::before {
+    left: 50px;
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-holes {
+    left: 16px;
+  }
+}
+@media (max-width: 1100px) {
+  #pinkie-study-desk .pinkie-desk-notes .n-toc {
+    width: 210px;
+    padding: 24px 10px;
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-head {
+    padding: 20px 22px 14px;
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-scroll {
+    padding: 0 22px 24px;
+  }
+  #pinkie-study-desk .pinkie-desk-notes .n-search {
+    width: 160px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pinkie-study-desk .pinkie-desk-notes * {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+  }
+}
+
+/* === Migrated from super-pinkie/ui/injections/laolao-study-desk-handbook.css === */
+/* 碧琪手账 v2 · 学习台陪伴层（laolao-study-desk-handbook.js）：每天一句的署名、剪报、今晚收的、带条目问、本月月历。
+   用 laolao-desk-kit.css 的 .pk-ink 变量；零模糊，只动 transform / opacity。 */
+
+/* ---------- 今日页 ---------- */
+#pinkie-study-desk .pk-month-link {
+  margin-left: 12px;
+  font-size: 13px;
+}
+#pinkie-study-desk .pk-today-reward {
+  display: flex;
+  gap: 18px;
+  align-items: flex-end;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .pk-drill-go {
+  margin: 8px 0 4px;
+}
+#pinkie-study-desk .q-row.is-done .stroke {
+  color: var(--ink-3);
+}
+#pinkie-study-desk .bubble .pk-daily-by {
+  display: block;
+  margin-top: 6px;
+  font: 11px var(--pk-sans);
+  color: var(--pk-ink-3);
+  letter-spacing: 0.04em;
+}
+#pinkie-study-desk .bubble[data-source] {
+  font-family: var(--pk-hand);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--pk-pink-ink);
+}
+
+#pinkie-study-desk .pk-slot-tonight:not(:empty),
+#pinkie-study-desk .pk-slot-clips:not(:empty) {
+  margin-top: 14px;
+}
+/* 小标题写在左边页边（手账的写法），省一行。 */
+#pinkie-study-desk :is(.pk-tonight-list, .pk-clips) {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+#pinkie-study-desk .pk-tonight-list h4,
+#pinkie-study-desk .pk-clips-h {
+  grid-column: 1;
+  grid-row: 1/span 4;
+  margin: 3px 0 0;
+  font: 600 13px var(--pk-serif);
+  color: var(--pk-ink-2);
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+}
+#pinkie-study-desk .pk-clips > .pk-clip {
+  grid-column: 2;
+}
+#pinkie-study-desk .pk-tonight-list ul {
+  grid-column: 2;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+#pinkie-study-desk .pk-tonight-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--pk-ink-2);
+  min-width: 0;
+}
+#pinkie-study-desk .pk-tonight-list li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#pinkie-study-desk .pk-tonight-list .pk-stamp {
+  flex: none;
+  transform: rotate(-4deg);
+}
+#pinkie-study-desk .pk-tonight-list .pk-link {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+}
+
+/* 剪报：一张剪下来的报纸条，左边一道粉色页边线。 */
+#pinkie-study-desk .pk-clips {
+  row-gap: 8px;
+}
+#pinkie-study-desk .pk-clip {
+  position: relative;
+  padding: 12px 16px 12px 18px;
+  background: var(--pk-paper);
+  border-radius: 2px;
+  box-shadow: var(--pk-lift);
+  transform: rotate(0.35deg);
+  clip-path: polygon(
+    0 2px,
+    4% 0,
+    9% 2px,
+    15% 0,
+    22% 2px,
+    30% 0,
+    38% 2px,
+    47% 0,
+    55% 2px,
+    63% 0,
+    71% 2px,
+    80% 0,
+    88% 2px,
+    95% 0,
+    100% 2px,
+    100% 100%,
+    0 100%
+  );
+}
+#pinkie-study-desk .pk-clip::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 10px;
+  bottom: 10px;
+  width: 1.5px;
+  background: var(--pk-margin);
+}
+#pinkie-study-desk[data-theme="night"] .pk-clip {
+  background: var(--pk-paper-2);
+}
+#pinkie-study-desk .pk-clip-src {
+  display: block;
+  font-size: 11px;
+  color: var(--pk-ink-3);
+  letter-spacing: 0.04em;
+}
+#pinkie-study-desk .pk-clip-title {
+  display: block;
+  margin: 2px 0 4px;
+  font: 600 15px/1.35 var(--pk-serif);
+  color: var(--pk-ink);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+#pinkie-study-desk .pk-clip-title:hover {
+  color: var(--pk-pink-ink);
+}
+#pinkie-study-desk .pk-clip-sum {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--pk-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#pinkie-study-desk .pk-clip-quote {
+  display: block;
+  margin-top: 4px;
+  font: italic 13px var(--pk-serif);
+  color: var(--pk-ink-2);
+}
+#pinkie-study-desk .pk-clip .pk-note {
+  font-size: 16px;
+  margin-top: 4px;
+}
+#pinkie-study-desk .pk-clip-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 6px;
+}
+#pinkie-study-desk .pk-clip--small {
+  padding: 8px 14px 8px 18px;
+  transform: rotate(-0.25deg);
+}
+#pinkie-study-desk .pk-clip--small .pk-clip-title {
+  -webkit-line-clamp: 1;
+  margin: 0;
+  font-size: 14px;
+}
+#pinkie-study-desk .pk-clip--small .pk-clip-src {
+  display: none;
+}
+
+/* 带着今天的考点问碧琪：按下后条目卡压上一道荧光笔。 */
+#pinkie-study-desk .pk-ask-refs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto 0 8px;
+  padding-top: 18px;
+  font-size: 12px;
+  color: var(--pk-ink-3);
+}
+#pinkie-study-desk .pk-ask-refs + .ask {
+  margin-top: 0;
+}
+#pinkie-study-desk .pk-ask-ref {
+  cursor: pointer;
+  max-width: min(360px, 70%);
+}
+#pinkie-study-desk .pk-ask-ref[aria-pressed="true"] {
+  border-color: var(--pk-pink);
+  box-shadow: 0 0 0 2px var(--pk-hl);
+}
+#pinkie-study-desk .pk-ask-ref[aria-pressed="true"]::after {
+  content: "✓";
+  font-size: 12px;
+  color: var(--pk-pink);
+}
+#pinkie-study-desk .pk-ask-ref:focus-visible {
+  outline: 2px solid var(--pk-pink);
+  outline-offset: 2px;
+}
+
+/* 放不下时一级一级收（handbook.js 的 fit）。 */
+#pinkie-study-desk
+  .view[data-pk-fit]
+  .pk-clip:not(.pk-clip--small)
+  :is(.pk-clip-sum, .pk-clip-quote, .pk-note, .pk-clip-row) {
+  display: none;
+}
+#pinkie-study-desk .view[data-pk-fit] .pk-clip:not(.pk-clip--small) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+#pinkie-study-desk .view[data-pk-fit] .pk-clip-title {
+  -webkit-line-clamp: 1;
+}
+#pinkie-study-desk
+  .view:is([data-pk-fit="2"], [data-pk-fit="3"], [data-pk-fit="4"], [data-pk-fit="5"])
+  :is(.pk-tonight-list li:nth-child(n + 2), .pk-clip + .pk-clip) {
+  display: none;
+}
+/* 剪报是用户要的「外面的世界」，比今晚收的清单更晚收起。 */
+#pinkie-study-desk
+  .view:is([data-pk-fit="3"], [data-pk-fit="4"], [data-pk-fit="5"])
+  .pk-slot-tonight {
+  display: none;
+}
+#pinkie-study-desk .view:is([data-pk-fit="4"], [data-pk-fit="5"]) .pk-slot-clips {
+  display: none;
+}
+#pinkie-study-desk .view[data-pk-fit="5"] .pk-ask-refs {
+  display: none;
+}
+#pinkie-study-desk .view[data-pk-fit="5"] .pk-ask-refs + .ask {
+  margin-top: auto;
+}
+
+/* ---------- 本月：手账月历跨页（点阵纸） ---------- */
+#pinkie-study-desk .view.pk-month {
+  padding: 36px 48px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  background-color: var(--pk-paper);
+  background-image: radial-gradient(circle, var(--pk-rule-2) 1.1px, transparent 1.4px);
+  background-size: 24px 24px;
+  background-position: 6px 6px;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#pinkie-study-desk[data-theme="night"] .view.pk-month {
+  background-color: var(--pk-paper);
+}
+#pinkie-study-desk .pk-month-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .pk-month-nav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .pk-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+#pinkie-study-desk .pk-cal-wd {
+  font: 600 12px var(--pk-serif);
+  color: var(--pk-ink-3);
+  text-align: center;
+  padding-bottom: 2px;
+  letter-spacing: 0.2em;
+}
+#pinkie-study-desk .pk-cal-day {
+  position: relative;
+  min-height: 78px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--pk-paper) 86%, transparent);
+  box-shadow: inset 0 0 0 1px var(--pk-rule);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#pinkie-study-desk .pk-cal-day[data-future] {
+  opacity: 0.72;
+}
+#pinkie-study-desk .pk-cal-day[data-today] {
+  box-shadow: inset 0 0 0 2px var(--pk-pink);
+}
+#pinkie-study-desk .pk-cal-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+#pinkie-study-desk .pk-cal-n {
+  font: 600 17px var(--pk-serif);
+  color: var(--pk-ink);
+}
+#pinkie-study-desk .pk-cal-day[data-weekend] .pk-cal-n,
+#pinkie-study-desk .pk-cal-day[data-off] .pk-cal-n {
+  color: var(--pk-pink-ink);
+}
+/* 考试日用红笔圈出来。 */
+#pinkie-study-desk .pk-cal-n[data-exam] {
+  position: relative;
+}
+#pinkie-study-desk .pk-cal-n[data-exam]::after {
+  content: "";
+  position: absolute;
+  left: -7px;
+  right: -7px;
+  top: -4px;
+  bottom: -4px;
+  border: 1.8px solid var(--pk-pink);
+  border-radius: 50% 46% 52% 44%/48% 52% 46% 54%;
+  transform: rotate(-8deg);
+}
+#pinkie-study-desk .pk-cal-lunar {
+  font: 12px var(--pk-hand);
+  color: var(--pk-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#pinkie-study-desk .pk-cal-tag {
+  font: 12px/1.3 var(--pk-hand);
+  color: var(--pk-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#pinkie-study-desk .pk-cal-mark {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+#pinkie-study-desk .pk-cal-mark .pk-star {
+  width: 13px;
+  height: 13px;
+}
+#pinkie-study-desk .pk-cal-mark small {
+  font-size: 10px;
+  color: var(--pk-ink-3);
+}
+#pinkie-study-desk .pk-cal-milestone {
+  font-size: 10px;
+  color: var(--pk-pink-ink);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 3px;
+  align-self: flex-start;
+  transform: rotate(-3deg);
+}
+#pinkie-study-desk .pk-cal-legend {
+  display: flex;
+  gap: 22px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--pk-ink-3);
+}
+#pinkie-study-desk .pk-cal-key-exam::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 10px;
+  margin-right: 6px;
+  border: 1.5px solid var(--pk-pink);
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+/* 学习台变窄（便签栏开着）时按月历页自己的宽度收紧。容器只设在本页：设在 .desk-content 上会让别的视图里 fixed 定位的浮层改认它做参照。 */
+#pinkie-study-desk .view.pk-month {
+  container-type: inline-size;
+  container-name: pkmonth;
+}
+@container pkmonth (max-width:900px) {
+  #pinkie-study-desk .pk-cal {
+    gap: 4px;
+  }
+  #pinkie-study-desk .pk-cal-day {
+    min-height: 64px;
+    padding: 5px 6px;
+  }
+  #pinkie-study-desk .pk-cal-mark small {
+    display: none;
+  }
+}
+@container pkmonth (max-width:680px) {
+  #pinkie-study-desk .pk-cal-lunar {
+    display: none;
+  }
+}
+
+/* === Migrated from super-pinkie/ui/injections/laolao-desk-reward.css === */
+/* 背一背奖励层。只动 transform / opacity。不铺玻璃模糊。
+   颜色只用学习台已有的纸、墨、碧琪粉、金箔。减少动效由 JS 读 ctx.motion.reduced，这里不看系统媒体查询。 */
+
+#pinkie-study-desk .pk-sheet-host,
+#pinkie-study-desk .pk-done,
+#pinkie-study-desk .pk-fly-layer {
+  pointer-events: none;
+}
+#pinkie-study-desk .pk-sheet,
+#pinkie-study-desk .pk-done,
+#pinkie-study-desk .pk-done button,
+#pinkie-study-desk .pk-fly-layer {
+  pointer-events: auto;
+}
+
+#pinkie-study-desk .pk-sheet-host {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  padding: 0 12px 12px;
+}
+#pinkie-study-desk .pk-sheet {
+  width: min(640px, 100%);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 16px 16px 14px;
+  border-radius: 8px 16px 12px 10px;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: var(--lift);
+  border: 1px solid var(--hair);
+}
+#pinkie-study-desk .pk-sheet[data-kind="right"] {
+  background: var(--pink-tint);
+  border-color: transparent;
+}
+#pinkie-study-desk .pk-sheet[data-kind="wrong"] {
+  background: var(--paper-2);
+}
+#pinkie-study-desk .pk-sheet[data-kind="partial"] {
+  background: var(--card);
+  border-color: var(--pink);
+}
+#pinkie-study-desk .pk-sheet-mark {
+  width: 52px;
+  height: 52px;
+  color: var(--pink);
+}
+#pinkie-study-desk .pk-sheet-mark svg {
+  width: 52px;
+  height: 52px;
+  display: block;
+}
+#pinkie-study-desk .pk-sheet[data-kind="wrong"] .pk-sheet-mark {
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pk-sheet-mark .pk-eraser-body {
+  fill: var(--pink-tint);
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+#pinkie-study-desk .pk-sheet-mark .pk-eraser-sleeve {
+  fill: var(--card);
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+#pinkie-study-desk .pk-sheet-mark .pk-eraser-band {
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+#pinkie-study-desk .pk-sheet-mark .pk-eraser-crumb {
+  fill: var(--ink-3);
+}
+#pinkie-study-desk .pk-sheet-title {
+  display: block;
+  margin: 0;
+  font: 600 30px/1.1 var(--serif);
+  letter-spacing: 0.02em;
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pk-sheet[data-kind="wrong"] .pk-sheet-title {
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pk-sheet-line,
+#pinkie-study-desk .pk-sheet-again,
+#pinkie-study-desk .pk-sheet-missing {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pk-sheet-again {
+  font-size: 12px;
+}
+#pinkie-study-desk .pk-sheet-answer {
+  margin-top: 6px;
+  font: 600 16px/1.4 var(--serif);
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#pinkie-study-desk .pk-sheet-explain {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+  white-space: pre-line;
+}
+#pinkie-study-desk .pk-sheet .pk-hl {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+#pinkie-study-desk .pk-sheet > * {
+  min-width: 0;
+}
+#pinkie-study-desk .pk-sheet .pk-btn {
+  height: 44px;
+  padding: 0 18px;
+  white-space: nowrap;
+}
+#pinkie-study-desk .pk-sheet .pk-btn[data-kind="go"] {
+  background: var(--pink-solid);
+  color: #fff;
+}
+
+#pinkie-study-desk .pk-combo {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 4.5em;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+#pinkie-study-desk .pk-combo b {
+  font: 600 22px/1 var(--serif);
+  color: var(--pink);
+  min-width: 1.2em;
+  display: inline-block;
+  text-align: right;
+}
+#pinkie-study-desk .pk-combo[data-on="0"] b {
+  color: var(--ink-3);
+}
+#pinkie-study-desk .pk-margin-line {
+  position: absolute;
+  z-index: 3;
+  right: 148px;
+  top: 62px;
+  max-width: 9em;
+  margin: 0;
+  text-align: right;
+  font: 500 16px/1.45 var(--serif);
+  color: var(--pink-ink);
+  pointer-events: none;
+}
+
+#pinkie-study-desk .pk-fly-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow: visible;
+  pointer-events: none;
+}
+#pinkie-study-desk .pk-fly-star {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  overflow: visible;
+}
+
+#pinkie-study-desk .pk-streak-block {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+#pinkie-study-desk .pk-streak-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+#pinkie-study-desk .pk-seal-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex: none;
+}
+/* 实心印泥章：填满碧琪深粉（印泥色），纸色字，外圈一道细纸缝，印泥颗粒用噪声蒙版做出来。 */
+#pinkie-study-desk .pk-seal {
+  --pk-grunge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.4 2.25'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--pink-solid);
+  color: var(--paper);
+  box-shadow:
+    inset 0 0 0 4px var(--pink-solid),
+    inset 0 0 0 6px var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-6deg);
+  -webkit-mask-image: var(--pk-grunge);
+  mask-image: var(--pk-grunge);
+  -webkit-mask-size: 120px 120px;
+  mask-size: 120px 120px;
+}
+#pinkie-study-desk .pk-seal b {
+  font: 700 38px/1 var(--serif);
+  letter-spacing: -0.03em;
+}
+#pinkie-study-desk .pk-seal small {
+  font: 600 13px/1 var(--serif);
+  letter-spacing: 0.2em;
+  margin-top: 2px;
+}
+/* 盖下去时纸上被压出的一圈印子，只在 stamp() 时闪一下。 */
+#pinkie-study-desk .pk-seal-press {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 3px solid var(--pink-solid);
+  opacity: 0;
+  pointer-events: none;
+}
+#pinkie-study-desk .pk-seal-cap {
+  margin: 0;
+  max-width: 14em;
+  font: 500 15px/1.45 var(--serif);
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pk-week {
+  display: grid;
+  grid-template-columns: repeat(7, 32px);
+  gap: 4px;
+}
+#pinkie-study-desk .pk-week-cell {
+  height: 32px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--hair-2);
+  color: var(--ink-3);
+  font: 12px/1 var(--serif);
+}
+#pinkie-study-desk .pk-week-cell i {
+  font-style: normal;
+}
+#pinkie-study-desk .pk-week-cell[data-state="stamped"] {
+  border-style: solid;
+  border-color: var(--pink-solid);
+  background: var(--pink-solid);
+  color: #fff;
+}
+#pinkie-study-desk .pk-week-cell[data-state="leave"] {
+  border: none;
+  background: var(--pink-tint);
+  color: var(--pink-ink);
+  transform: rotate(-8deg);
+  font-family: var(--serif);
+}
+#pinkie-study-desk .pk-week-cell[data-state="future"] {
+  opacity: 0.4;
+}
+#pinkie-study-desk[data-theme="night"] .pk-week-cell[data-state="future"] {
+  opacity: 0.68;
+}
+#pinkie-study-desk .pk-jar {
+  display: inline-grid;
+  justify-items: center;
+  gap: 2px;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pk-jar-svg {
+  width: 72px;
+  height: 94px;
+  overflow: visible;
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pk-jar-water {
+  fill: var(--pink, #f472aa);
+}
+#pinkie-study-desk .pk-jar-star {
+  fill: var(--pk-gold-2, #f1d58a);
+}
+#pinkie-study-desk .pk-jar-glass {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#pinkie-study-desk .pk-jar-lid {
+  fill: var(--pink);
+  stroke: none;
+}
+#pinkie-study-desk .pk-jar figcaption {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+#pinkie-study-desk .pk-jar figcaption b {
+  font-weight: 600;
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pk-jar.is-full figcaption {
+  color: var(--pink-ink);
+}
+
+#pinkie-study-desk .pk-done {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 22px 24px;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  overflow: auto;
+  background-image: repeating-linear-gradient(to bottom, transparent 0 33px, var(--hair) 33px 34px);
+}
+#pinkie-study-desk .pk-done-sticker {
+  width: 120px;
+  height: 120px;
+  flex: none;
+}
+#pinkie-study-desk .pk-done-sticker img {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+}
+#pinkie-study-desk .pk-done-title {
+  margin: 0;
+  font: 600 40px/1.15 var(--serif);
+  color: var(--ink);
+}
+#pinkie-study-desk .pk-done-event {
+  margin: -6px 0 0;
+  font: 15px/1.4 var(--sans);
+  color: var(--pink-ink);
+  letter-spacing: 0.02em;
+}
+/* 结算数据卡（VFX.md：不用手写体 / 便利贴）：纸面卡片 + 左侧 2 px 类型色条，等宽数字滚动，标签小字加字距。星星从「星星」那张飞进右边的罐子。 */
+#pinkie-study-desk .pk-done-board {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  margin: 6px 0 2px;
+  flex-wrap: wrap;
+}
+#pinkie-study-desk .pk-done-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  justify-content: center;
+}
+#pinkie-study-desk .pk-stick {
+  --k: var(--pink-solid);
+  position: relative;
+  min-width: 132px;
+  padding: 14px 20px 13px 22px;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  box-shadow:
+    0 1px 0 rgba(46, 34, 54, 0.04),
+    0 16px 28px -22px rgba(60, 30, 50, 0.55);
+  color: var(--ink);
+  text-align: left;
+}
+#pinkie-study-desk .pk-stick[data-tone="right"] {
+  --k: #c99232;
+}
+#pinkie-study-desk .pk-stick[data-tone="time"] {
+  --k: var(--ink-3);
+}
+#pinkie-study-desk .pk-stick::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--k);
+  pointer-events: none;
+}
+#pinkie-study-desk .pk-stick small {
+  display: block;
+  font: 600 12px/1 var(--sans);
+  color: var(--ink-3);
+  letter-spacing: 0.18em;
+}
+#pinkie-study-desk .pk-stick b {
+  display: block;
+  margin-top: 8px;
+  font:
+    700 40px/1 "DIN Alternate",
+    "Avenir Next Condensed",
+    "Bahnschrift",
+    ui-monospace,
+    sans-serif;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#pinkie-study-desk .pk-stick[data-tone="star"] b {
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pk-done-jar .pk-jar-svg {
+  width: 96px;
+  height: 125px;
+}
+#pinkie-study-desk .pk-done-jar figcaption {
+  font-size: 14px;
+}
+#pinkie-study-desk .pk-done-streak {
+  justify-content: center;
+  margin-top: 2px;
+}
+#pinkie-study-desk .pk-done-line {
+  margin: 0;
+  max-width: 30em;
+  min-height: 1.6em;
+  font: 500 17px/1.6 var(--serif);
+  letter-spacing: 0.01em;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+#pinkie-study-desk .pk-done-failed p {
+  margin: 0;
+  font: 16px/1.5 var(--sans);
+  color: var(--ink-2);
+}
+#pinkie-study-desk .pk-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  justify-content: center;
+  align-items: center;
+}
+#pinkie-study-desk .pk-done .pk-btn[data-kind="go"] {
+  background: var(--pink-solid);
+  color: #fff;
+}
+#pinkie-study-desk .pk-done [hidden] {
+  display: none;
+}
+#pinkie-study-desk .pk-done:focus {
+  outline: none;
+}
+
+#pinkie-study-desk .pk-react-host {
+  display: grid;
+  place-items: end center;
+}
+#pinkie-study-desk .pk-react-host .pk-react {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+}
+
+#pinkie-study-desk .pk-drill-progress {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--hair);
+  overflow: hidden;
+}
+#pinkie-study-desk .pk-drill-ink {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  border-radius: inherit;
+  background: rgba(244, 114, 170, 0.72);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+#pinkie-study-desk[data-theme="night"] .pk-drill-ink {
+  background: rgba(240, 103, 159, 0.78);
+}
+#pinkie-study-desk .pk-drill-nib {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pk-drill-nib svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+@container drill (max-width:640px) {
+  #pinkie-study-desk .pk-done-board {
+    gap: 16px;
+  }
+  #pinkie-study-desk .pk-done-stats {
+    gap: 12px;
+  }
+  #pinkie-study-desk .pk-stick {
+    min-width: 96px;
+    padding: 12px 14px 11px 16px;
+  }
+  #pinkie-study-desk .pk-stick b {
+    font-size: 32px;
+  }
+}
+@container drill (max-width:420px) {
+  #pinkie-study-desk .pk-sheet {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 12px;
+  }
+  #pinkie-study-desk .pk-sheet .pk-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  #pinkie-study-desk .pk-done {
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  #pinkie-study-desk .pk-done-title {
+    font-size: 30px;
+  }
+  #pinkie-study-desk .pk-done-sticker,
+  #pinkie-study-desk .pk-done-sticker img {
+    width: 84px;
+    height: 84px;
+  }
+  #pinkie-study-desk .pk-done-board {
+    gap: 10px;
+    width: 100%;
+  }
+  #pinkie-study-desk .pk-done-stats {
+    gap: 8px;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  #pinkie-study-desk .pk-stick {
+    min-width: 0;
+    flex: 1 1 0;
+    padding: 11px 8px 10px 12px;
+  }
+  #pinkie-study-desk .pk-stick small {
+    letter-spacing: 0.1em;
+  }
+  #pinkie-study-desk .pk-stick b {
+    font-size: 26px;
+  }
+  #pinkie-study-desk .pk-done-jar .pk-jar-svg {
+    width: 60px;
+    height: 78px;
+  }
+  #pinkie-study-desk .pk-seal-wrap {
+    width: 76px;
+    height: 76px;
+  }
+  #pinkie-study-desk .pk-seal b {
+    font-size: 30px;
+  }
+  #pinkie-study-desk .pk-week {
+    grid-template-columns: repeat(7, 26px);
+  }
+  #pinkie-study-desk .pk-week-cell {
+    height: 26px;
+  }
+  #pinkie-study-desk .pk-margin-line {
+    top: 48px;
+    right: 8px;
+    font-size: 18px;
+  }
+}
+
+/* === Migrated from super-pinkie/ui/injections/laolao-study-desk-drill.css === */
+/* 背一背播放器。容器查询看的是这一页的宽度，不看窗口。动画类只在 JS 确认没有减少动效时加上。 */
+
+#pinkie-study-desk .view.pk-drill {
+  container-type: inline-size;
+  container-name: pkview drill;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  max-width: 100%;
+  padding: 14px 20px 0;
+  color: var(--ink);
+  background: var(--paper);
+}
+#pinkie-study-desk .pk-drill-top,
+#pinkie-study-desk .pk-drill-stage,
+#pinkie-study-desk .pk-drill-q,
+#pinkie-study-desk .pk-sheet,
+#pinkie-study-desk .pk-sheet-host {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#pinkie-study-desk .pk-drill-progress,
+#pinkie-study-desk .pk-combo,
+#pinkie-study-desk .pk-drill-stars {
+  min-width: 0;
+}
+/* :where() 把这条的权重压到和组件类一样，选项、填空等自己的字号才不会被 font:inherit 吃掉。 */
+#pinkie-study-desk .pk-drill :where(button, input, textarea) {
+  font: inherit;
+  color: inherit;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+#pinkie-study-desk .pk-drill-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  flex: none;
+  padding-bottom: 12px;
+}
+#pinkie-study-desk .pk-drill-count {
+  flex: none;
+  font: 600 13px/1 var(--pkg-num, "DIN Alternate", ui-monospace, sans-serif);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  min-width: 3.4em;
+  text-align: left;
+}
+#pinkie-study-desk .pk-drill-exit {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2);
+  font: 24px/1 var(--serif);
+  cursor: pointer;
+}
+#pinkie-study-desk .pk-drill-stars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font: 600 15px/1 var(--pkg-num, "DIN Alternate", ui-monospace, sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 3.2em;
+  flex: none;
+}
+#pinkie-study-desk .pk-drill-stars svg {
+  width: 14px;
+  height: 14px;
+  fill: var(--pkg-gold, #c99a3e);
+}
+#pinkie-study-desk .pk-drill-pending {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+/* 作答区：一栏顶对齐（题目在最上面），整栏可滚；长题干自己在题干框里滚，选项和检查一直在下面看得见。 */
+#pinkie-study-desk .pk-drill-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+}
+#pinkie-study-desk .pk-drill-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(760px, 100%);
+  min-width: 0;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: clamp(18px, 4.2vh, 40px) 2px 24px;
+  scrollbar-width: thin;
+}
+#pinkie-study-desk .pk-drill-q {
+  min-width: 0;
+  min-height: 0;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+#pinkie-study-desk .pk-drill-q > * {
+  flex: none;
+}
+#pinkie-study-desk .pk-drill-col > :not(.pk-drill-q) {
+  flex: none;
+}
+#pinkie-study-desk .pk-drill-kicker {
+  margin: 0;
+  font: 600 12px/1 var(--sans);
+  letter-spacing: 0.16em;
+  color: var(--ink-3);
+}
+#pinkie-study-desk .pk-drill-cloze {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font: 600 30px/1.6 var(--serif);
+  color: var(--ink);
+}
+#pinkie-study-desk .pk-drill-stem {
+  margin: 0 0 6px;
+  font: 600 30px/1.4 var(--serif);
+  letter-spacing: 0.005em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+/* 阅读 / 长题干：字小一号、行距放开；题干框最多占视口四成多，超出在框里滚，选项不被推下去。 */
+#pinkie-study-desk .pk-drill-q > .pk-drill-stem.is-long {
+  flex: 0 1 auto;
+  min-height: 5.2em;
+  font-size: 21px;
+  line-height: 1.7;
+  font-weight: 500;
+  max-height: max(9em, 46vh);
+  overflow-y: auto;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  /* 框里还有没露出来的字时，下沿淡出一点提示可以往下滚。 */
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 22px), rgba(0, 0, 0, 0.25));
+  mask: linear-gradient(180deg, #000 calc(100% - 22px), rgba(0, 0, 0, 0.25));
+}
+#pinkie-study-desk .pk-drill-q > .pk-drill-stem.is-long.is-fit {
+  -webkit-mask: none;
+  mask: none;
+}
+#pinkie-study-desk .pk-drill-hear {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px 0 8px;
+  border-radius: 99px;
+  border: 1px solid var(--hair-2);
+  background: var(--card);
+  color: var(--ink);
+  font: 600 14px/1 var(--sans);
+  cursor: pointer;
+}
+#pinkie-study-desk .pk-drill-hear svg {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--pink-solid);
+  fill: #fff;
+}
+#pinkie-study-desk .pk-drill-hear i {
+  width: 40px;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, var(--ink-3) 0 1.5px, transparent 1.5px 5px);
+  opacity: 0.5;
+}
+#pinkie-study-desk .pk-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--hair-2);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 12px 18px 12px 12px;
+  min-height: 54px;
+  font: 17px/1.45 var(--sans);
+  transition:
+    border-color 0.16s linear,
+    background-color 0.16s linear;
+}
+#pinkie-study-desk .pk-choice:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pink) 55%, var(--hair-2));
+}
+#pinkie-study-desk .pk-choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#pinkie-study-desk .pk-drill-extra {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+#pinkie-study-desk .pk-drill-options,
+#pinkie-study-desk .pk-order-bank,
+#pinkie-study-desk .pk-pair-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+#pinkie-study-desk .pk-choice kbd {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--hair-2);
+  font: 600 12.5px/1 var(--pkg-latin, var(--sans));
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+  background: transparent;
+}
+#pinkie-study-desk .pk-choice.is-on {
+  border-color: var(--pink);
+  box-shadow: 0 0 0 1px var(--pink) inset;
+}
+#pinkie-study-desk .pk-choice.is-on kbd,
+#pinkie-study-desk .pk-choice.is-lock kbd {
+  background: var(--pink-solid);
+  border-color: transparent;
+  color: #fff;
+}
+#pinkie-study-desk .pk-choice.is-answer kbd {
+  background: var(--pink-solid);
+  border-color: transparent;
+  color: #fff;
+}
+#pinkie-study-desk .pk-choice.is-wrong kbd {
+  color: var(--ink-3);
+  border-color: var(--hair);
+}
+#pinkie-study-desk .pk-choice.is-lock {
+  border-color: var(--pink);
+  background: var(--pink-tint);
+}
+#pinkie-study-desk .pk-choice[data-miss="1"] {
+  border-color: var(--ink-3);
+  color: var(--ink-3);
+  background: var(--paper-2, var(--paper));
+}
+#pinkie-study-desk .pk-choice:disabled {
+  cursor: default;
+}
+/* 答完定格：选错的灰掉加删除线，正确的那项描粉边，答错时它的字再用荧光笔刷一道。 */
+#pinkie-study-desk .pk-choice.is-wrong {
+  border-color: var(--hair-2);
+  background: var(--paper-2, var(--paper));
+  color: var(--ink-3);
+}
+#pinkie-study-desk .pk-choice.is-wrong span {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: var(--ink-3);
+}
+#pinkie-study-desk .pk-choice.is-answer {
+  border-color: var(--pink);
+  color: var(--ink);
+  font-weight: 600;
+}
+#pinkie-study-desk .pk-choice .pk-hl {
+  white-space: normal;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+#pinkie-study-desk .pk-pair-head {
+  margin: 0 0 2px;
+  font: 600 13px/1 var(--sans);
+  letter-spacing: 0.2em;
+  color: var(--ink-3);
+}
+#pinkie-study-desk .pk-drill-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  align-items: center;
+  flex: none;
+}
+#pinkie-study-desk .pk-drill-bar[hidden] {
+  display: none;
+}
+#pinkie-study-desk .pk-drill-keys {
+  margin-right: auto;
+  font: 12px/1.3 var(--sans);
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+/* 反馈卡在这一栏里、选项下面（不再是贴在页底盖住内容的抽屉）。 */
+#pinkie-study-desk .pk-drill-col > .pk-sheet-host {
+  position: static;
+  padding: 0;
+  display: block;
+  flex: none;
+}
+#pinkie-study-desk .pk-drill-col > .pk-sheet-host[hidden] {
+  display: none;
+}
+#pinkie-study-desk .pk-drill-col .pk-sheet {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 12px;
+}
+#pinkie-study-desk .pk-drill-check {
+  position: relative;
+  height: 48px;
+  min-width: 148px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 99px;
+  cursor: pointer;
+  background: var(--ink-3);
+  color: #fff;
+  font: 600 16px var(--sans);
+}
+#pinkie-study-desk .pk-drill-check::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pink-solid);
+  opacity: 0;
+  transition: opacity 0.15s linear;
+}
+#pinkie-study-desk .pk-drill-check.is-ready::before {
+  opacity: 1;
+}
+#pinkie-study-desk .pk-drill-check span {
+  position: relative;
+  z-index: 1;
+}
+#pinkie-study-desk .pk-drill-check[aria-disabled="true"] {
+  cursor: default;
+}
+#pinkie-study-desk .pk-drill button:focus-visible,
+#pinkie-study-desk .pk-drill input:focus-visible,
+#pinkie-study-desk .pk-drill textarea:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 3px;
+}
+#pinkie-study-desk .pk-react-host .pk-react {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+}
+#pinkie-study-desk .pk-blank {
+  display: inline-block;
+  min-width: 2.8em;
+  max-width: 100%;
+  margin: 0 0.08em;
+  padding: 0 0.2em;
+  border: 0;
+  border-bottom: 2px solid var(--pink);
+  background: transparent;
+  font: inherit;
+  color: var(--pink-ink);
+  vertical-align: baseline;
+  box-sizing: border-box;
+  white-space: normal;
+  cursor: pointer;
+}
+#pinkie-study-desk .pk-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#pinkie-study-desk .pk-chip {
+  border: 1px solid var(--hair-2);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 99px;
+  padding: 8px 16px;
+  cursor: pointer;
+  font: 16px var(--sans);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#pinkie-study-desk .pk-chip[aria-pressed="true"] {
+  border-color: var(--pink);
+  color: var(--pink-ink);
+}
+#pinkie-study-desk .pk-pairs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+#pinkie-study-desk .pk-drill-stage > * {
+  min-width: 0;
+  max-width: 100%;
+}
+#pinkie-study-desk .pk-order-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 0;
+}
+#pinkie-study-desk .pk-order-slots .pk-chip {
+  white-space: normal;
+  text-align: left;
+}
+#pinkie-study-desk .pk-drill-input,
+#pinkie-study-desk .pk-drill textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--hair-2);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 12px 14px;
+  font: 18px/1.5 var(--sans);
+  resize: vertical;
+}
+#pinkie-study-desk .pk-rate {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#pinkie-study-desk .pk-rate button {
+  height: 44px;
+  border-radius: 99px;
+  border: 1px solid var(--hair-2);
+  background: var(--card);
+  cursor: pointer;
+}
+#pinkie-study-desk .pk-rate button[data-rating="remembered"] {
+  background: var(--pink-solid);
+  color: #fff;
+  border: 0;
+}
+#pinkie-study-desk .pk-drill-ask {
+  border: 0;
+  border-radius: 16px;
+  padding: 22px;
+  background: var(--paper);
+  color: var(--ink);
+  max-width: 420px;
+}
+#pinkie-study-desk .pk-drill-ask p {
+  font: 20px/1.45 var(--serif);
+  margin: 0 0 16px;
+}
+#pinkie-study-desk .pk-drill-ask .pk-btn {
+  background: var(--pink-solid);
+  color: #fff;
+}
+#pinkie-study-desk .pk-drill-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+#pinkie-study-desk .pk-drill-empty p {
+  margin: 0;
+  font: 18px/1.5 var(--serif);
+}
+#pinkie-study-desk .pk-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
+
+#pinkie-study-desk .pk-enter {
+  animation: pk-drill-enter 0.22s ease-out both;
+}
+#pinkie-study-desk .pk-fade {
+  animation: pk-drill-fade 0.12s linear both;
+}
+#pinkie-study-desk .pk-shake {
+  animation: pk-drill-shake 0.3s linear;
+}
+#pinkie-study-desk .pk-press {
+  animation: pk-drill-press 0.12s linear;
+}
+@keyframes pk-drill-enter {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@keyframes pk-drill-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pk-drill-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-6px);
+  }
+  80% {
+    transform: translateX(6px);
+  }
+}
+@keyframes pk-drill-press {
+  from {
+    transform: scale(0.96);
+  }
+}
+
+@container drill (max-width:720px) {
+  #pinkie-study-desk .pk-drill-stem,
+  #pinkie-study-desk .pk-drill-cloze {
+    font-size: 24px;
+  }
+  #pinkie-study-desk .pk-drill-keys {
+    display: none;
+  }
+}
+@container drill (max-width:480px) {
+  #pinkie-study-desk .pk-drill-sticker {
+    display: none;
+  }
+  #pinkie-study-desk .pk-drill-stem,
+  #pinkie-study-desk .pk-drill-cloze {
+    font-size: 22px;
+  }
+  #pinkie-study-desk .pk-choice {
+    font-size: 16px;
+    padding: 10px 12px;
+  }
+  /* 窄卡也保持左「问」右「答」两栏；问题一般更长，给它多一点。 */
+  #pinkie-study-desk .pk-pairs {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  #pinkie-study-desk .pk-pair-col .pk-choice {
+    padding: 8px 10px;
+    font-size: 15px;
+    min-height: 46px;
+  }
+}
+/* 没有游戏层时的碧琪贴纸：挂在作答栏右边的空白里，不占栏宽；窄了就收起。 */
+#pinkie-study-desk .pk-drill-stage > .pk-drill-sticker {
+  position: absolute;
+  right: 0;
+  top: clamp(18px, 4.2vh, 40px);
+  width: 112px;
+  pointer-events: none;
+}
+@container drill (max-width:1019px) {
+  #pinkie-study-desk .pk-drill-stage > .pk-drill-sticker {
+    display: none;
+  }
+}
+/* 手账皮肤用 container 简写把名字收成 pkview，这里把 drill 加回去，窄卡的查询才生效。 */
+#pinkie-study-desk.pk-ink .view.pk-drill {
+  container-name: pkview drill;
+}
+/* 作答页里的反馈卡：书名式衬线标题（不用手写体，VFX.md §1），标记缩小，按钮靠右。 */
+#pinkie-study-desk .pk-drill-col .pk-sheet {
+  gap: 16px;
+  padding: 14px 14px 14px 16px;
+}
+#pinkie-study-desk .pk-drill-col .pk-sheet-mark,
+#pinkie-study-desk .pk-drill-col .pk-sheet-mark svg {
+  width: 40px;
+  height: 40px;
+}
+#pinkie-study-desk .pk-drill-col .pk-sheet-title {
+  font: 900 21px/1.2 var(--pkg-display, var(--serif));
+  letter-spacing: 0.08em;
+}
+#pinkie-study-desk .pk-drill-col .pk-sheet-answer {
+  font-size: 17px;
+}
+/* 程序把焦点给到「继续」时只留一圈细的焦点环，不要两层粉圈。 */
+#pinkie-study-desk .pk-drill-col .pk-sheet .pk-btn:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--pink) 55%, transparent);
+  outline-offset: 3px;
+}
+#pinkie-study-desk .pk-sheet-explain {
+  white-space: pre-wrap;
+}
+/* 学习台只开这一页、作答区铺开时：题干和选项按这一页放大。窄卡（分栏、小窗）仍用上面的字号。 */
+@container drill (min-width:900px) {
+  #pinkie-study-desk .pk-drill-col {
+    width: min(920px, 100%);
+    gap: 22px;
+  }
+  #pinkie-study-desk .pk-drill-stem,
+  #pinkie-study-desk .pk-drill-cloze {
+    font-size: 36px;
+    line-height: 1.45;
+  }
+  #pinkie-study-desk .pk-drill-q > .pk-drill-stem.is-long {
+    font-size: 25px;
+  }
+  #pinkie-study-desk .pk-choice {
+    min-height: 64px;
+    font-size: 20px;
+    padding: 15px 22px 15px 16px;
+    border-radius: 14px;
+  }
+  #pinkie-study-desk .pk-choice kbd {
+    width: 34px;
+    height: 34px;
+    font-size: 15px;
+    border-radius: 8px;
+  }
+  #pinkie-study-desk .pk-drill-options,
+  #pinkie-study-desk .pk-order-bank,
+  #pinkie-study-desk .pk-pair-col {
+    gap: 12px;
+  }
+  #pinkie-study-desk .pk-sheet-explain {
+    font-size: 17px;
+    line-height: 1.7;
+  }
+}
+@container drill (min-width:1200px) {
+  #pinkie-study-desk .pk-drill-col {
+    width: min(1040px, 100%);
+  }
+  #pinkie-study-desk .pk-drill-stem,
+  #pinkie-study-desk .pk-drill-cloze {
+    font-size: 42px;
+  }
+  #pinkie-study-desk .pk-drill-q > .pk-drill-stem.is-long {
+    font-size: 28px;
+  }
+  #pinkie-study-desk .pk-choice {
+    min-height: 72px;
+    font-size: 22px;
+  }
+  #pinkie-study-desk .pk-sheet-explain {
+    font-size: 18px;
+  }
+}

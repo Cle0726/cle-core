@@ -1,0 +1,408 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const tick = (ms: number) =>
+  new Promise<void>((done) => {
+    setTimeout(done, ms);
+  });
+import {
+  DRILL_CHOICE_MODES,
+  DRILL_FIXTURES,
+  NOTE_TYPES,
+  beijingDay,
+  buildAnkiCsv,
+  buildLessonTranscript,
+  buildNoteListParams,
+  collectMonthDayTags,
+  collectSectionNoteIds,
+  comboLine,
+  computeExamStarSlots,
+  computeVocabMemoryLevel,
+  createHandbookController,
+  createLessonController,
+  createRewardController,
+  createVocabSelectionSpec,
+  editDistance,
+  eventLineForSummary,
+  formatClock,
+  formatNextReviewLabel,
+  formatRefToken,
+  gradeClozeAnswer,
+  gradeOrderAnswer,
+  gradeSpellAnswer,
+  isChoiceCorrect,
+  isLessonReadyForPractice,
+  localDrillRpc,
+  localLineForSummary,
+  looksLikeVocab,
+  monthLeadingPadCount,
+  mountDrillView,
+  mountNotesView,
+  mountVocabView,
+  normalizeDeskVocabSelection,
+  pointRef,
+  readSoundPrefs,
+  readVocabLayout,
+  resolveDrillDestination,
+  resolveNoteSubjectIcon,
+  saveVocabLayout,
+  stripFocusTitlePrefix,
+  titleForSummary,
+} from "./index.js";
+
+describe("K6-23b study-desk-views", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  it("validates vocab heuristics, review labels, star slots, and selection spec", () => {
+    expect(looksLikeVocab("ambulance 救护车")).toBe(true);
+    expect(looksLikeVocab("look forward to 期待\navoid doing 避免")).toBe(true);
+    expect(looksLikeVocab("avoid 后面一般接动名词 doing。")).toBe(false);
+    expect(looksLikeVocab("This is a full sentence with a period.")).toBe(false);
+
+    expect(normalizeDeskVocabSelection("impact on对……有影响")).toBe("impact on 对……有影响");
+    expect(formatNextReviewLabel(Date.now() - 1000)).toBe("今天复习");
+    expect(formatNextReviewLabel(Date.now() + 86_400_000)).toBe("明天复习");
+    expect(formatNextReviewLabel(Date.now() + 3 * 86_400_000)).toBe("3 天后复习");
+
+    expect(computeVocabMemoryLevel(2, 1)).toBe(3);
+    expect(computeVocabMemoryLevel(4, 1)).toBe(5);
+    expect(computeExamStarSlots(8, 4, 2, 8)).toEqual([
+      "gold",
+      "gold",
+      "gold",
+      "gold",
+      "half",
+      "half",
+      "",
+      "",
+    ]);
+
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+    };
+    expect(readVocabLayout(storage)).toBe("cards");
+    saveVocabLayout("table", storage);
+    expect(readVocabLayout(storage)).toBe("table");
+
+    const saved: string[] = [];
+    const spec = createVocabSelectionSpec({
+      isLearning: () => true,
+      saveSelectedWords: (text) => {
+        saved.push(text);
+      },
+    });
+    expect(spec.when({ text: "ambulance 救护车", assistant: true })).toBe(true);
+    expect(spec.when({ text: "avoid 后接 doing。", assistant: true })).toBe(false);
+    spec.run({ text: "be used to习惯于", desk: true });
+    expect(saved).toEqual(["be used to 习惯于"]);
+  });
+
+  it("mounts vocab view and renders word cards + table cleanly", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const localState: Record<string, unknown> = {};
+    const handle = mountVocabView(root, {
+      desk: {
+        icon: (name) => {
+          const span = document.createElement("span");
+          span.dataset.icon = name;
+          return span;
+        },
+        local: () => localState,
+      },
+      request: async (method) => {
+        if (method === "pinkie.learning.vocab.list") {
+          return {
+            words: [
+              {
+                id: "w1",
+                word: "ambulance",
+                status: "ready",
+                phonetic: "/ˈæmbjələns/",
+                meaning: "救护车",
+                homophone: "俺不能死",
+                exams: [{ id: "pretco-b", tier: "核心" }],
+              },
+            ],
+            counts: { total: 1, due: 1, resting: 0, pending: 0, failed: 0 },
+            exams: [{ id: "pretco-b", name: "英语 B 级", short: "B级", approxSize: 2500 }],
+            settings: { exams: ["pretco-b"], primary: "pretco-b" },
+          };
+        }
+        return {};
+      },
+      go: vi.fn(),
+    });
+    await tick(10);
+    expect(root.querySelector(".v-word")?.textContent).toBe("ambulance");
+    expect(root.querySelector(".v-review")?.textContent).toContain("背 1 个");
+    handle.unmount();
+    expect(localState.vocabUi).toBeDefined();
+  });
+
+  it("builds lesson transcripts and mounts prepared/mock lessons without MutationObserver", async () => {
+    const transcript = buildLessonTranscript(
+      [
+        { role: "system", content: "ignored", timestamp: 1_700_000_002_000 },
+        { role: "user", content: "你好", timestamp: 1_700_000_001_000 },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "说明\n```learning_activity\n{}\n```" }],
+          timestamp: 1_700_000_005_000,
+        },
+      ],
+      1_700_000_003_000,
+    );
+    expect(transcript).toEqual([
+      { role: "assistant", text: "说明\n[题卡：课堂练习]", at: 1_700_000_005_000 },
+    ]);
+    expect(
+      isLessonReadyForPractice({
+        lessonId: "l1",
+        status: "active",
+        segment: 3,
+        checks: { answered: 3 },
+        outline: {
+          segments: [
+            { title: "a", goal: "a" },
+            { title: "b", goal: "b" },
+            { title: "c", goal: "c" },
+          ],
+        },
+      }),
+    ).toBe(true);
+
+    const host = document.createElement("div");
+    host.id = "pinkie-study-desk";
+    document.body.append(host);
+    const localState: Record<string, unknown> = {};
+    const controller = createLessonController({
+      icon: () => document.createElement("i"),
+      local: () => localState,
+      pane: () => ({ id: "p1", host }),
+      sessionKey: () => "agent:learning:test",
+      request: async () => {
+        throw new Error("unknown method");
+      },
+      go: vi.fn(),
+      refresh: vi.fn(),
+      switchStageMode: vi.fn(),
+      askBiqi: vi.fn(),
+      startSet: vi.fn(),
+    });
+
+    await controller.open({ k: "ee4", i: 0 });
+    const stage = document.createElement("div");
+    host.append(stage);
+    controller.mount(stage);
+    await tick(20);
+    expect(
+      (localState.lessonUi as { prepared?: { lessonId?: string } }).prepared?.lessonId,
+    ).toMatch(/^demo-/);
+    controller.dispose();
+  });
+
+  it("handles handbook date/ref helpers, armed point ref chip, and month calendar", async () => {
+    expect(beijingDay(Date.UTC(2026, 4, 10, 17, 0, 0))).toBe("2026-05-11");
+    expect(pointRef({ payload: { k: "ee4", i: 2 } })).toBe("point:ee4.2");
+    expect(stripFocusTitlePrefix("继续上课 · 换路定律")).toBe("换路定律");
+    expect(formatRefToken("请讲讲这题", "point:ee4.2")).toBe(
+      "请讲讲这题\n\n[[DESK_REF_V1 point:ee4.2]]",
+    );
+    expect(monthLeadingPadCount(0)).toBe(6);
+    expect(monthLeadingPadCount(1)).toBe(0);
+    expect(
+      collectMonthDayTags({
+        day: 1,
+        weekday: 1,
+        exams: ["英语B级"],
+        festivals: ["劳动节"],
+        off: true,
+      }),
+    ).toEqual(["英语B级", "劳动节", "休"]);
+
+    const kit = {
+      button: (label: string, onClick: () => unknown) => {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.addEventListener("click", () => void onClick());
+        return b;
+      },
+      stamp: (label: string) => {
+        const s = document.createElement("span");
+        s.textContent = label;
+        return s;
+      },
+      note: (text: string) => {
+        const p = document.createElement("p");
+        p.textContent = text;
+        return p;
+      },
+      refChip: (spec: { title: string }, opts?: { onOpen?: () => void }) => {
+        const b = document.createElement("button");
+        b.textContent = spec.title;
+        b.addEventListener("click", () => opts?.onOpen?.());
+        return b;
+      },
+      stars: (kinds: string[]) => {
+        const d = document.createElement("span");
+        d.dataset.stars = String(kinds.length);
+        return d;
+      },
+    };
+
+    const hb = createHandbookController({ kit });
+    const host = document.createElement("div");
+    host.innerHTML =
+      '<div class="h-left"><div class="desk-date-row"></div><div class="bubble"></div><form class="ask"><input /></form></div>';
+    document.body.append(host);
+    hb.mountToday(
+      host,
+      { focus: { title: "学 · 换路定律", payload: { k: "ee4", i: 0 } } },
+      {
+        local: () => ({}),
+        go: vi.fn(),
+        request: async () => ({}),
+      },
+    );
+    const chip = host.querySelector<HTMLButtonElement>(".pk-ask-ref");
+    const form = host.querySelector<HTMLFormElement>("form.ask");
+    expect(chip).not.toBeNull();
+    chip?.click();
+    expect(hb.withRefs("怎么求初始条件？", form)).toContain("[[DESK_REF_V1 point:ee4.0]]");
+    expect(hb.withRefs("下一句", form)).toBe("下一句");
+    hb.dispose();
+  });
+
+  it("handles notes helpers, Anki CSV export, and notebook inbox mount", async () => {
+    expect(NOTE_TYPES).toContain("易错");
+    expect(resolveNoteSubjectIcon("C 语言程序设计")).toBe("code");
+    expect(resolveNoteSubjectIcon("旧版整理稿", true)).toBe("file-text");
+    expect(buildNoteListParams({ view: "inbox" }, "tcp")).toEqual({
+      limit: 500,
+      query: "tcp",
+      inbox: true,
+    });
+    expect(
+      collectSectionNoteIds(
+        [{ title: "S1", points: [{ text: "p", sourceIds: ["n1", "n2", "n3"] }] }],
+        [
+          { id: "n1", status: "active" },
+          { id: "n2", status: "moved" },
+          { id: "n3", status: "active" },
+        ],
+      ),
+    ).toEqual(["n1", "n3"]);
+
+    const csv = buildAnkiCsv([
+      { id: "1", cue: 'What is "C"?', content: "Lang", example: "int a;", tags: ["c", "core"] },
+      { id: "2", status: "moved", content: "ignored" },
+    ]);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain('""C""');
+    expect(csv).not.toContain("ignored");
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    const handle = mountNotesView(root, {
+      desk: {
+        icon: () => document.createElement("i"),
+        local: () => ({}),
+      },
+      request: async (method) => {
+        if (method === "pinkie.learning.notes.toc") {
+          return { inbox: 1, today: { count: 2 }, resting: 0, mistakes: 0, moved: 0, exams: [] };
+        }
+        if (method === "pinkie.learning.notes.list") {
+          return {
+            notes: [
+              {
+                id: "n1",
+                content: "do-while 至少执行一次",
+                suggestion: { exam: "other", subject: "C 语言", noteType: "规则" },
+              },
+            ],
+            triage: { state: "idle" },
+          };
+        }
+        return {};
+      },
+    });
+    await tick(10);
+    expect(root.querySelector(".n-irow")?.getAttribute("data-note-id")).toBe("n1");
+    handle.unmount();
+  });
+
+  it("handles reward layer copy, streak seal, star jar, and drill grading/mount", async () => {
+    expect(formatClock(125_000)).toBe("2:05");
+    expect(comboLine(3)).toBe("连对 3 个！");
+    expect(comboLine(10)).toContain("10 连对");
+    expect(titleForSummary({ quiet: true })).toBe("这一页背完了");
+    expect(
+      eventLineForSummary({
+        firstFinishToday: true,
+        streak: { current: 1 },
+        jar: { filledNow: true, unit: "sets" },
+      }),
+    ).toBe("今天的两组背完了 · 今天从第 1 天盖起");
+    expect(localLineForSummary({ accuracy: 1 })).toBe("一道没错，记得很牢");
+    expect(readSoundPrefs({ getItem: () => '{"on":false,"volume":"mid"}' })).toEqual({
+      on: false,
+      volume: "mid",
+    });
+
+    const reward = createRewardController({ getMotion: () => ({ reduced: true, gsap: null }) });
+    const jarHost = document.createElement("div");
+    const jar = reward.starJar(jarHost, { today: 1, goal: 2, unit: "sets" });
+    expect(jar.today).toBe(1);
+    await jar.add(1);
+    expect(jar.today).toBe(2);
+    expect(jarHost.querySelector("figcaption b")?.textContent).toBe("完成");
+
+    expect(DRILL_CHOICE_MODES.has("word2meaning")).toBe(true);
+    expect(editDistance("ambulance", "ambulanse")).toBe(1);
+    expect(isChoiceCorrect(DRILL_FIXTURES.choice, 1)).toBe(true);
+    expect(gradeSpellAnswer("ambulanse", "ambulance", true).verdict).toBe("partial");
+    expect(gradeClozeAnswer(["doing"], ["doing"], true).correct).toBe(true);
+    expect(gradeOrderAnswer(["a", "b"], ["a", "b"], true).correct).toBe(true);
+    expect(resolveDrillDestination({ source: "vocab" })).toBe("vocab");
+    expect(
+      (localDrillRpc("answer", { correct: true, firstTry: true }) as { stars: number }).stars,
+    ).toBe(1);
+
+    const drillRoot = document.createElement("div");
+    document.body.append(drillRoot);
+    const drill = mountDrillView(drillRoot, {
+      reward,
+      motion: { reduced: true, gsap: null },
+      initialRoute: { items: [structuredClone(DRILL_FIXTURES.choice)] },
+      request: async () => {
+        throw new Error("unknown method");
+      },
+    });
+    await tick(15);
+    expect(drillRoot.querySelector(".pk-drill-stem")?.textContent).toContain("do-while");
+    drill.unmount();
+    reward.dispose();
+  });
+
+  it("keeps study-desk-views.css clean of forbidden legacy patterns", () => {
+    const candidates = [
+      path.resolve(process.cwd(), "ui/src/styles/study-desk-views.css"),
+      path.resolve(process.cwd(), "src/styles/study-desk-views.css"),
+    ];
+    const cssPath = candidates.find((p) => existsSync(p)) ?? candidates[0];
+    const css = readFileSync(cssPath, "utf8");
+    expect(css.length).toBeGreaterThan(20_000);
+    expect(css).not.toContain("light-dark(");
+    expect(css).not.toContain("!important");
+  });
+});
