@@ -88,6 +88,10 @@ import {
   type ProcessCardController,
 } from "./process-card-controller.ts";
 import {
+  createPublicProgressController,
+  type PublicProgressController,
+} from "./public-progress-controller.ts";
+import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
@@ -152,6 +156,7 @@ class ChatPane extends LitElement {
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
   private processCardController: ProcessCardController | null = null;
+  private publicProgressController: PublicProgressController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
@@ -575,6 +580,41 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
+    // K6-15 progress: one-time v3 settings migration + default assistant-name
+    // alias. The legacy laolao-progress.js still owns the pane marker class
+    // until the visual cutover; like the other controllers this is a no-op
+    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    const publicProgressController = createPublicProgressController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      getAssistantName: () => this.state?.assistantName ?? "",
+      getSettings: () =>
+        this.state?.settings ?? {
+          chatShowThinking: true,
+          chatShowToolCalls: true,
+          chatPersistCommentary: false,
+        },
+      applySettings: (next) => {
+        const state = this.state;
+        if (state) {
+          state.applySettings({ ...state.settings, ...next });
+        }
+      },
+      renameAssistant: (name) => {
+        const state = this.state;
+        if (state) {
+          state.assistantName = name;
+        }
+      },
+      requestUpdate: () => this.state?.requestUpdate?.(),
+    });
+    this.publicProgressController = publicProgressController;
+    chatState.addCleanup(() => {
+      publicProgressController.dispose();
+      if (this.publicProgressController === publicProgressController) {
+        this.publicProgressController = null;
+      }
+    });
+    publicProgressController.prepare();
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -595,6 +635,9 @@ class ChatPane extends LitElement {
       this.context.gateway.subscribe((snapshot) => {
         this.applyGatewaySnapshot(snapshot);
         this.resumeController?.onConnectionChange(snapshot.connected);
+        if (snapshot.connected) {
+          this.publicProgressController?.prepare();
+        }
       }),
     );
     chatState.addCleanup(
