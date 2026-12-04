@@ -29,52 +29,74 @@ export class CommunityMarket extends LitElement {
       this.preview = null;
       this.plugins = [];
       this.installed = [];
-      if (this.client) void this.search();
+      if (this.client) {
+        void this.search();
+      }
     }
   }
   private async run(action: () => Promise<void>) {
-    if (!this.client || this.busy) return;
+    if (!this.client || this.busy) {
+      return;
+    }
     const generation = this.generation;
     this.busy = true;
     this.error = "";
     try {
       await action();
     } catch {
-      if (generation === this.generation) this.error = "操作失败，请重试";
+      if (generation === this.generation) {
+        this.error = "操作失败，请重试";
+      }
     } finally {
-      if (generation === this.generation) this.busy = false;
+      if (generation === this.generation) {
+        this.busy = false;
+      }
     }
   }
   private search() {
     const client = this.client;
-    if (!client) return;
+    if (!client) {
+      return;
+    }
     return this.run(async () => {
       const result = await communityPluginClient(client).search(this.query);
-      if (client === this.client) this.plugins = result.plugins;
+      if (client === this.client) {
+        this.plugins = result.plugins;
+      }
     });
   }
   private showInstalled() {
     this.tab = "installed";
     this.preview = null;
     const client = this.client;
-    if (!client) return;
+    if (!client) {
+      return;
+    }
     return this.run(async () => {
       const result = await communityPluginClient(client).list();
-      if (client === this.client) this.installed = result.plugins;
+      if (client === this.client) {
+        this.installed = result.plugins;
+      }
     });
   }
   private open(plugin: MarketPlugin) {
-    if (!plugin.compatible || !this.client) return;
+    if (!plugin.compatible || !this.client) {
+      return;
+    }
     const client = this.client;
     return this.run(async () => {
       const preview = await communityPluginClient(client).preview(plugin.source);
-      if (client === this.client) this.preview = preview;
+      if (client === this.client) {
+        this.preview = preview;
+      }
     });
   }
   private confirm() {
     const preview = this.preview;
     const client = this.client;
-    if (!client || !preview?.plugin.compatible) return;
+    if (!client || !preview?.plugin.compatible) {
+      return;
+    }
     return this.run(async () => {
       await communityPluginClient(client).confirm(preview.token, preview.permissions);
       if (client === this.client) {
@@ -86,12 +108,16 @@ export class CommunityMarket extends LitElement {
   }
   private mutate(action: (api: ReturnType<typeof communityPluginClient>) => Promise<void>) {
     const client = this.client;
-    if (!client) return;
+    if (!client) {
+      return;
+    }
     return this.run(async () => {
       const api = communityPluginClient(client);
       await action(api);
       const result = await api.list();
-      if (client === this.client) this.installed = result.plugins;
+      if (client === this.client) {
+        this.installed = result.plugins;
+      }
     });
   }
   override render() {
@@ -247,5 +273,6 @@ export class CommunityMarket extends LitElement {
     </div>`;
   }
 }
-if (!customElements.get("openclaw-community-market"))
+if (!customElements.get("openclaw-community-market")) {
   customElements.define("openclaw-community-market", CommunityMarket);
+}

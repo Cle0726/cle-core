@@ -18,7 +18,7 @@ const server = await startControlUiE2eServer();
 const browser = await chromium.launch({ headless: true });
 const shots = [];
 try {
-  for (const width of [1440, 820])
+  for (const width of [1440, 820]) {
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({
         viewport: { width, height: 900 },
@@ -37,8 +37,9 @@ try {
         await page.goto(`${server.baseUrl}skills`);
         await page.getByRole("button", { name: "插件", exact: true }).click();
         await page.getByText("界面插件不支持").waitFor();
-        if ((await page.locator("html").getAttribute("data-theme-mode")) !== theme)
+        if ((await page.locator("html").getAttribute("data-theme-mode")) !== theme) {
           throw new Error(`Unexpected theme: ${theme}`);
+        }
         const capture = async (name) => {
           const file = `k7-3-${name}-${width}-${theme}.png`;
           await page.screenshot({ path: resolve(out, file), fullPage: true });
@@ -58,6 +59,7 @@ try {
         await context.close();
       }
     }
+  }
   await writeFile(
     resolve(out, "shots.jsonl"),
     shots.map((shot) => JSON.stringify(shot)).join("\n") + "\n",
