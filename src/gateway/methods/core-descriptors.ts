@@ -109,6 +109,7 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "worktrees.restore", scope: "operator.admin", controlPlaneWrite: true },
   { name: "worktrees.gc", scope: "operator.admin", controlPlaneWrite: true },
   { name: "communityPlugins.status", scope: "operator.read" },
+  { name: "communityPlugins.market.search", scope: "operator.read" },
   { name: "communityPlugins.list", scope: "operator.read" },
   { name: "communityPlugins.preview", scope: "operator.admin" },
   { name: "communityPlugins.confirm", scope: "operator.admin" },

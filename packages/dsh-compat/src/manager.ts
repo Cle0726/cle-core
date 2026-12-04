@@ -15,6 +15,7 @@ import {
   type PermissionKind,
   type PluginInspection,
 } from "./inspect.js";
+import { searchMarketPlugins, type MarketSearchParams, type MarketSearchResult } from "./market.js";
 import { isGeneratedShimPath } from "./modules.js";
 import { DSH_PIN } from "./pin.js";
 import { DEFAULT_DENIED_AGENTS } from "./policy.js";
@@ -223,6 +224,17 @@ export class CommunityPluginManager {
     }
     await fs.rm(dir, { recursive: true, force: true });
     return true;
+  }
+
+  /** Backs communityPlugins.market.search; see market.ts for the merge/cache strategy. */
+  async searchMarket(
+    params: MarketSearchParams,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<MarketSearchResult> {
+    return searchMarketPlugins(params, {
+      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
   }
 
   /**

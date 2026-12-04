@@ -1,9 +1,9 @@
 // Gateway RPC methods for the dsh-compat community (tool-only DeepSeek
 // Harness) plugin system: install lifecycle (preview/confirm/cancel),
 // the installed-plugin manager (list/setEnabled/remove/setAgentAccess),
-// and a status probe. See packages/dsh-compat/README.md's "Gateway
-// interface" section for the full per-method contract these mirror.
-// communityPlugins.market.search is wired in a separate module/commit.
+// a status probe, and the market search backing the market page's list.
+// See packages/dsh-compat/README.md's "Gateway interface" section for the
+// full per-method contract these mirror.
 import {
   CommunityPluginError,
   parseSource,
@@ -20,6 +20,7 @@ import {
   validateCommunityPluginsCancelParams,
   validateCommunityPluginsConfirmParams,
   validateCommunityPluginsListParams,
+  validateCommunityPluginsMarketSearchParams,
   validateCommunityPluginsPreviewParams,
   validateCommunityPluginsRemoveParams,
   validateCommunityPluginsSetAgentAccessParams,
@@ -31,7 +32,14 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 type ManagerService = Pick<
   CommunityPluginManager,
-  "preview" | "cancel" | "confirm" | "list" | "setEnabled" | "remove" | "setAgentAccess"
+  | "preview"
+  | "cancel"
+  | "confirm"
+  | "list"
+  | "setEnabled"
+  | "remove"
+  | "setAgentAccess"
+  | "searchMarket"
 >;
 type HostService = Pick<CommunityPluginHost, "ensureLoaded">;
 
@@ -145,6 +153,18 @@ export function createCommunityPluginsHandlers(
         },
         undefined,
       );
+    },
+    "communityPlugins.market.search": async ({ params, respond }) => {
+      if (!validateCommunityPluginsMarketSearchParams(params)) {
+        invalidParams(respond);
+        return;
+      }
+      try {
+        const result = await service.manager.searchMarket(params);
+        respond(true, result, undefined);
+      } catch (error) {
+        respondDomainError(respond, error);
+      }
     },
     "communityPlugins.preview": async ({ params, respond, context }) => {
       if (!validateCommunityPluginsPreviewParams(params)) {

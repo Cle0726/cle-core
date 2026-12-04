@@ -33,3 +33,10 @@ export {
 } from "./runtime.js";
 export { CommunityPluginHost, type ToolSummary, type LoadReport } from "./host.js";
 export { formatInstallPreview, formatToolCatalog } from "./format.js";
+export {
+  searchMarketPlugins,
+  VETTED_ENTRIES,
+  type MarketEntry,
+  type MarketSearchParams,
+  type MarketSearchResult,
+} from "./market.js";
