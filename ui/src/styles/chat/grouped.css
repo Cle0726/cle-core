@@ -79,12 +79,39 @@
   margin-top: 4px;
 }
 
-/* K6-6c parity fix: the new user row reuses the shared
-   .chat-message-actions-row class, but the original Pinkie row's buttons
-   are 26px (not 24px) with a 2px gap. Scoped to --user so the pre-existing,
-   already baseline-matched per-message and footer action rows are untouched. */
+/* K6-6c parity fix: the new per-message user row reuses the shared
+   .chat-message-actions-row class, but two things differ from the Pinkie
+   baseline it is meant to match:
+   1) button sizing -- Pinkie's row is 26px/2px-gap, not 24px/4px-gap
+      (scoped to --user so the pre-existing, already baseline-matched
+      per-message and footer action rows are untouched).
+   2) at-rest footprint -- the shared row hides via opacity:0 only, which
+      still reserves its full box height (height + margin-top) under every
+      message. The pre-existing footer/per-message rows this rule is
+      shared with already existed in the real-page visual baselines, so
+      their reserved height is already priced in. This row has no baseline
+      counterpart (it did not exist before K6-6c), so reserving height here
+      pushes every message below it down -- compounding with message
+      count, which is why CI's real-scene diff grows from ~1% on
+      single-message scenes to 7.5%+ on long-conversation. Collapsing to
+      zero height at rest and expanding only on the same hover/focus
+      trigger the buttons already use keeps the row's own show/hide
+      behavior unchanged while matching the static, row-less baseline. */
 .chat-message-actions-row--user {
   gap: 2px;
+  max-height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  transition:
+    max-height 120ms ease-out,
+    margin-top 120ms ease-out;
+}
+
+.chat-group:hover .chat-message-actions-row--user,
+.chat-group:focus-within .chat-message-actions-row--user,
+.chat-message-actions-row--user:focus-within {
+  max-height: 26px;
+  margin-top: 4px;
 }
 
 .chat-message-actions-row.chat-message-actions-row--user button {
