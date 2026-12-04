@@ -20,6 +20,8 @@ import {
   findDeepThinkTier,
   normalizeDeepThinkTier,
   resolveTierAsset,
+  sessionDeepThinkTier,
+  sessionDeepThinkStatusView,
 } from "./deep-think-helpers.ts";
 
 describe("DEEP_THINK_PHASE_LABELS", () => {
@@ -372,7 +374,7 @@ describe("work panel constants", () => {
     expect(DEEP_THINK_WORK_LEVELS.medium).toBe("Medium");
     expect(DEEP_THINK_WORK_LEVELS.xhigh).toBe("XHigh");
     expect(DEEP_THINK_WORK_LEVELS.marathon).toBe("长跑档");
-    expect([...DEEP_THINK_ACTIVE_REVIEW_PHASES].sort()).toEqual([
+    expect([...DEEP_THINK_ACTIVE_REVIEW_PHASES].toSorted()).toEqual([
       "answering",
       "armed",
       "fixing",
@@ -615,5 +617,64 @@ describe("computeDeepThinkWorkView", () => {
     expect(later.active).toBe(false);
     expect(later.lastActiveAt).toBe(now);
     expect(later.recent).toBe(true);
+  });
+});
+
+describe("sessionDeepThinkTier / sessionDeepThinkStatusView", () => {
+  it("maps a session's thinkingLevel onto the tier vocabulary; off/unknown is empty", () => {
+    expect(sessionDeepThinkTier({ thinkingLevel: "low" })).toBe("base");
+    expect(sessionDeepThinkTier({ thinkingLevel: "medium" })).toBe("boost");
+    expect(sessionDeepThinkTier({ thinkingLevel: "high" })).toBe("full");
+    expect(sessionDeepThinkTier({ thinkingLevel: "ultra" })).toBe("marathon");
+    expect(sessionDeepThinkTier({ thinkingLevel: "max" })).toBe("marathon");
+    expect(sessionDeepThinkTier({ thinkingLevel: "adaptive" })).toBe("boost");
+    expect(sessionDeepThinkTier({ thinkingLevel: "off" })).toBe("");
+    expect(sessionDeepThinkTier({})).toBe("");
+    expect(sessionDeepThinkTier(null)).toBe("");
+  });
+
+  it("projects a live session row into the status view without a deep-think RPC", () => {
+    const running = sessionDeepThinkStatusView(
+      { thinkingLevel: "high", status: "running", hasActiveRun: true },
+      1_000,
+    );
+    expect(running.isActive).toBe(true);
+    expect(running.phase).toBe("working");
+    expect(running.phaseLabel).toBe("协作处理中");
+    expect(running.countLabel).toContain("全开档");
+    expect(running.progress).toBe(0);
+
+    // A settled session is not active and has no banner.
+    const settled = sessionDeepThinkStatusView({ thinkingLevel: "high", status: "done" }, 1_000);
+    expect(settled.isActive).toBe(false);
+    expect(settled.visible).toBe(false);
+  });
+
+  it("uses the count label for 'N 项协作' when no tier is set", () => {
+    const view = sessionDeepThinkStatusView({ status: "running", hasActiveRun: true }, 1_000);
+    expect(view.isActive).toBe(true);
+    expect(view.countLabel).not.toContain("档");
+  });
+
+  it("treats a session with activeRunIds as running even without status/hasActiveRun", () => {
+    // run-lifecycle.ts reads activeRunIds as a live-run signal on its own, so
+    // a row that has run ids but no `status: "running"` / `hasActiveRun: true`
+    // must still project an active deep-think view.
+    const view = sessionDeepThinkStatusView(
+      { thinkingLevel: "high", status: "done", activeRunIds: ["run-1"] },
+      1_000,
+    );
+    expect(view.isActive).toBe(true);
+    expect(view.visible).toBe(true);
+    expect(view.phase).toBe("working");
+    expect(view.countLabel).toContain("全开档");
+
+    // An empty id list is not a live run.
+    const empty = sessionDeepThinkStatusView(
+      { thinkingLevel: "high", status: "done", activeRunIds: [] },
+      1_000,
+    );
+    expect(empty.isActive).toBe(false);
+    expect(empty.visible).toBe(false);
   });
 });
