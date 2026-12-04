@@ -65,6 +65,25 @@ describe("createReadingViewController", () => {
     controller.dispose();
   });
 
+  it("resolves reading state from a real DOM pane element's data-reading-id", () => {
+    // composer-persistence.ts calls isReading(domElement) — the element has no
+    // `id` attribute; the pane id lives in `data-reading-id` (rendered by
+    // ChatPage). The bridge must match that attribute, not `.id`.
+    const target: Record<string, unknown> = {};
+    const panes = [pane("a"), pane("b")];
+    const controller = createReadingViewController({ getPanes: () => panes, globalTarget: target });
+    controller.refresh();
+    const bridge = target[READING_BRIDGE_KEY] as { isReading: (pane: Element) => boolean };
+    const el = (readingId: string) =>
+      ({
+        getAttribute: (name: string) => (name === "data-reading-id" ? readingId : null),
+      }) as never;
+    expect(bridge.isReading(el("a"))).toBe(false);
+    expect(bridge.isReading(el("b"))).toBe(true);
+    expect(bridge.isReading(el("unknown"))).toBe(false);
+    controller.dispose();
+  });
+
   it("installs the exact legacy read bridge only when absent, and removes only its own", () => {
     const fresh: Record<string, unknown> = {};
     const panes = [pane("a"), pane("b")];
