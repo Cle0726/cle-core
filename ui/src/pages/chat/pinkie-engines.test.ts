@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   CLE_CORE_UI_ENGINES,
   CLE_CORE_UI_ENGINE_MAP,
+  PINKIE_ENGINES_SYNC,
   chatResume,
   contextCompaction,
   deepThink,
   hasCleCoreUiEngine,
+  installPinkieEnginesSync,
   messageActions,
   modelDisplay,
   modelFamilyFolding,
@@ -44,5 +46,86 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof runStatusDescribe.duration).toBe("function");
     expect(typeof modelFamilyFolding.nativeTierFor).toBe("function");
     expect(typeof processCard.transitionProcessRun).toBe("function");
+  });
+});
+
+describe("installPinkieEnginesSync", () => {
+  it("installs enginesSync on a fresh target with no pre-existing Pinkie", () => {
+    const target: Record<string, unknown> = {};
+    const result = installPinkieEnginesSync(target);
+    expect(result).toBe(true);
+    expect(typeof target.Pinkie).toBe("object");
+    expect((target.Pinkie as Record<string, unknown>).enginesSync).toBe(PINKIE_ENGINES_SYNC);
+  });
+
+  it("preserves an existing target.Pinkie object and its runState/engines properties", () => {
+    const existingRunState = { foo: "bar" };
+    const existingEngines = Promise.resolve({});
+    const target: Record<string, unknown> = {
+      Pinkie: {
+        runState: existingRunState,
+        engines: existingEngines,
+      },
+    };
+    const originalPinkie = target.Pinkie;
+
+    const result = installPinkieEnginesSync(target);
+
+    expect(result).toBe(true);
+    expect(target.Pinkie).toBe(originalPinkie);
+    const pinkie = target.Pinkie as Record<string, unknown>;
+    expect(pinkie.runState).toBe(existingRunState);
+    expect(pinkie.engines).toBe(existingEngines);
+    expect(pinkie.enginesSync).toBe(PINKIE_ENGINES_SYNC);
+  });
+
+  it("is idempotent: a second call returns false and does not replace enginesSync", () => {
+    const target: Record<string, unknown> = {};
+
+    const first = installPinkieEnginesSync(target);
+    const installedEnginesSync = (target.Pinkie as Record<string, unknown>).enginesSync;
+    const second = installPinkieEnginesSync(target);
+
+    expect(first).toBe(true);
+    expect(second).toBe(false);
+    expect((target.Pinkie as Record<string, unknown>).enginesSync).toBe(installedEnginesSync);
+  });
+
+  it("does not overwrite a pre-existing enginesSync value set by someone else", () => {
+    const sentinel = { sentinel: true };
+    const target: Record<string, unknown> = {
+      Pinkie: { enginesSync: sentinel },
+    };
+
+    const result = installPinkieEnginesSync(target);
+
+    expect(result).toBe(false);
+    expect((target.Pinkie as Record<string, unknown>).enginesSync).toBe(sentinel);
+  });
+
+  it("adds no window.__* globals to the target", () => {
+    const target: Record<string, unknown> = {};
+    installPinkieEnginesSync(target);
+    const dunderKeys = Object.keys(target).filter((key) => key.startsWith("__"));
+    expect(dunderKeys).toEqual([]);
+  });
+
+  it("exposes a frozen PINKIE_ENGINES_SYNC with all twelve engines plus the manifest helpers", () => {
+    expect(Object.isFrozen(PINKIE_ENGINES_SYNC)).toBe(true);
+    expect(PINKIE_ENGINES_SYNC.chatResume).toBe(chatResume);
+    expect(PINKIE_ENGINES_SYNC.sessionTitles).toBe(sessionTitles);
+    expect(PINKIE_ENGINES_SYNC.contextCompaction).toBe(contextCompaction);
+    expect(PINKIE_ENGINES_SYNC.toolStreamDisplay).toBe(toolStreamDisplay);
+    expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
+    expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
+    expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
+    expect(PINKIE_ENGINES_SYNC.sideBySide).toBe(sideBySide);
+    expect(PINKIE_ENGINES_SYNC.sessionBoard).toBe(sessionBoard);
+    expect(PINKIE_ENGINES_SYNC.runStatusDescribe).toBe(runStatusDescribe);
+    expect(PINKIE_ENGINES_SYNC.modelFamilyFolding).toBe(modelFamilyFolding);
+    expect(PINKIE_ENGINES_SYNC.processCard).toBe(processCard);
+    expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINES).toBe(CLE_CORE_UI_ENGINES);
+    expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINE_MAP).toBe(CLE_CORE_UI_ENGINE_MAP);
+    expect(PINKIE_ENGINES_SYNC.hasCleCoreUiEngine).toBe(hasCleCoreUiEngine);
   });
 });

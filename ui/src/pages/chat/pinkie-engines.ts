@@ -69,3 +69,61 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
   return (CLE_CORE_UI_ENGINES as readonly string[]).includes(id);
 }
+
+/**
+ * Frozen synchronous snapshot of all twelve migrated K6 pure engines plus the
+ * capability manifest, suitable for direct assignment to `window.Pinkie.enginesSync`
+ * so synchronous super-pinkie UI scripts can read engines at render time without
+ * awaiting the legacy `window.Pinkie.engines` lazy Promise getter.
+ */
+export const PINKIE_ENGINES_SYNC = Object.freeze({
+  chatResume,
+  sessionTitles,
+  contextCompaction,
+  toolStreamDisplay,
+  modelDisplay,
+  messageActions,
+  deepThink,
+  sideBySide,
+  sessionBoard,
+  runStatusDescribe,
+  modelFamilyFolding,
+  processCard,
+  CLE_CORE_UI_ENGINES,
+  CLE_CORE_UI_ENGINE_MAP,
+  hasCleCoreUiEngine,
+});
+
+/**
+ * Installs `target.Pinkie.enginesSync` with the frozen {@link PINKIE_ENGINES_SYNC}
+ * snapshot, without disturbing any other existing `target.Pinkie` properties
+ * (notably `runState` and the legacy `engines` lazy getter).
+ *
+ * Idempotent: returns `true` the first time `enginesSync` is installed, and
+ * `false` on any subsequent call (including across repeated boots against the
+ * same target) since `enginesSync` is already set.
+ *
+ * Adds no `window.__*` globals — the only surface touched is `target.Pinkie`.
+ */
+export function installPinkieEnginesSync(
+  target: Record<string, unknown> = globalThis as Record<string, unknown>,
+): boolean {
+  const existingPinkie = target.Pinkie;
+  const pinkie: Record<string, unknown> =
+    existingPinkie !== null && typeof existingPinkie === "object"
+      ? (existingPinkie as Record<string, unknown>)
+      : {};
+  if (pinkie !== existingPinkie) {
+    target.Pinkie = pinkie;
+  }
+  if (Object.hasOwn(pinkie, "enginesSync")) {
+    return false;
+  }
+  Object.defineProperty(pinkie, "enginesSync", {
+    value: PINKIE_ENGINES_SYNC,
+    writable: false,
+    enumerable: true,
+    configurable: false,
+  });
+  return true;
+}
