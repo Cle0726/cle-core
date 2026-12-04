@@ -78,4 +78,46 @@ describe("side-by-side panel", () => {
     (root.querySelector("button") as HTMLButtonElement).click();
     expect(dismiss).toHaveBeenCalledOnce();
   });
+  it("applies metre copy/class, formats total usage, and disables actions while starting", () => {
+    const root = document.createElement("div");
+    render(
+      renderSideBySidePanel({
+        sessionKey: "agent:main:main",
+        mode: "metre",
+        busy: false,
+        question: "Compare two approaches",
+        view: {
+          phase: "starting",
+          models: ["p/a", "p/b"],
+          sides: {
+            left: { model: "p/a", status: "running" },
+            right: { model: "p/b", status: "running" },
+          },
+          usage: {
+            total: { inputTokens: 200, outputTokens: 50, totalTokens: 250 },
+          },
+        },
+        texts: { left: "", right: "" },
+        onAbort: vi.fn(),
+        onAdopt: vi.fn(),
+        onDiscard: vi.fn(),
+        onDismiss: vi.fn(),
+      }),
+      root,
+    );
+    expect(root.querySelector(".pinkie-sbs")?.classList.contains("pinkie-sbs--metre")).toBe(true);
+    expect(root.querySelector(".pinkie-sbs__ask")?.textContent).toBe("Compare two approaches");
+    expect(root.querySelector(".pinkie-sbs__total")?.textContent).toContain("250");
+    expect(root.querySelector(".pinkie-sbs__stop")).toBeNull();
+    expect(root.querySelector(".pinkie-sbs__stop-all")).toBeNull();
+    const adopts = [...root.querySelectorAll<HTMLButtonElement>(".pinkie-sbs__adopt")];
+    expect(adopts.map((button) => button.textContent?.trim())).toEqual([
+      "留下这一边",
+      "留下这一边",
+    ]);
+    expect(adopts.every((button) => button.disabled)).toBe(true);
+    const discard = root.querySelector<HTMLButtonElement>(".pinkie-sbs__discard");
+    expect(discard?.textContent?.trim()).toBe("都不留，回到刚才");
+    expect(discard?.disabled).toBe(true);
+  });
 });
