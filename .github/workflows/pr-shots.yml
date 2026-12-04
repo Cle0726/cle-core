@@ -1,0 +1,128 @@
+name: PR shots
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit SHA to capture
+        required: true
+        type: string
+      script:
+        description: Screenshot script under tools/pr-shots/
+        required: true
+        type: string
+      mode:
+        description: UI mode
+        type: choice
+        default: pinkie
+        options:
+          - pinkie
+          - bare
+  pull_request:
+    paths:
+      - "tools/pr-shots/**"
+      - ".github/workflows/pr-shots.yml"
+permissions:
+  contents: read
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      has_scripts: ${{ steps.select.outputs.has_scripts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+      - id: select
+        env:
+          SHOTS_SCRIPT: ${{ inputs.script }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/pr-shots/select-scripts.mjs
+  screenshot:
+    needs: select
+    if: needs.select.outputs.has_scripts == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Dispatch can target an older commit without the screenshot framework.
+      - name: Restore screenshot tools from workflow ref
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin "$WORKFLOW_SHA"
+          git checkout "$WORKFLOW_SHA" -- tools/pr-shots
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - name: Build and install Pinkie UI
+        if: inputs.mode != 'bare'
+        shell: bash
+        env:
+          NODE_OPTIONS: --max-old-space-size=10240
+          OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "10240"
+        run: |
+          node scripts/build-cle-core.mjs
+          node --import tsx scripts/pack-cle-core.mjs --out-dir "$RUNNER_TEMP/cle-pack"
+          git clone --depth=1 --branch main https://github.com/Cle0726/super-pinkie.git "$RUNNER_TEMP/super-pinkie"
+          tgz="$(ls "$RUNNER_TEMP"/cle-pack/*.tgz | head -n 1)"
+          prefix="$RUNNER_TEMP/cle-prefix"
+          pkg_ver="$(tar -xOf "$tgz" package/package.json | node -e "const p = JSON.parse(require('node:fs').readFileSync(0, 'utf8')); process.stdout.write(p.version)")"
+          node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import { pathToFileURL } from "node:url";
+            const { installLockedTarball, envWithoutTokens } = await import(pathToFileURL(process.argv[1]).href);
+            installLockedTarball({ tarball: process.argv[2], prefixDir: process.argv[3], coreVersion: `${process.argv[4]}-c.0`, registry: "https://registry.npmjs.org", runNpm: (args) => {
+              const res = spawnSync("npm", args, { stdio: "inherit", env: envWithoutTokens() });
+              if (res.error) throw res.error;
+              if (res.status !== 0) throw new Error(`npm exited with code ${res.status}`);
+            }});
+          ' "$RUNNER_TEMP/super-pinkie/tools/core/locked-install.mjs" "$tgz" "$prefix" "$pkg_ver"
+          core_root="$prefix/node_modules/openclaw"
+          if [ -d "$prefix/node_modules/@openclaw/ai" ] && [ ! -d "$core_root/node_modules/@openclaw/ai" ]; then
+            mkdir -p "$core_root/node_modules/@openclaw"
+            cp -a "$prefix/node_modules/@openclaw/ai" "$core_root/node_modules/@openclaw/ai"
+          fi
+          export PINKIE_CORE=cle PINKIE_CLE_CORE_TARBALL="$tgz"
+          if [ -f "$RUNNER_TEMP/super-pinkie/tools/core/verify-cle-patches.mjs" ]; then
+            node "$RUNNER_TEMP/super-pinkie/tools/core/verify-cle-patches.mjs" --openclaw-root "$core_root"
+          else
+            for p in reapply-unrestricted-patch apply-context-budget apply-history-image-thumbnails apply-compaction-boundary-recovery apply-same-session-recovery apply-steer-fallback-wait apply-retry-single-user apply-loopback-model-reliability apply-local-unrestricted-policy apply-work-thinking apply-chat-linebreaks apply-chat-timeline apply-composer-drafts apply-control-ui-cache apply-control-ui-file-delivery apply-pinkie-managed-skills; do
+              if [ -f "$RUNNER_TEMP/super-pinkie/patch/$p.mjs" ]; then
+                OPENCLAW_ROOT="$core_root" PINKIE_SKIP_APP_BUNDLES=1 node "$RUNNER_TEMP/super-pinkie/patch/$p.mjs"
+              fi
+            done
+          fi
+          ui="$core_root/dist/control-ui"
+          python "$RUNNER_TEMP/super-pinkie/tools/ui-parity/bundle.py" install --root "$RUNNER_TEMP/super-pinkie" --control-ui "$ui"
+          node "$RUNNER_TEMP/super-pinkie/tools/assets/stamp.mjs" --root "$RUNNER_TEMP/super-pinkie" --control-ui "$ui"
+          python "$RUNNER_TEMP/super-pinkie/tools/ui-parity/bundle.py" check --root "$RUNNER_TEMP/super-pinkie" --control-ui "$ui"
+          echo "PINKIE_CONTROL_UI=$ui" >> "$GITHUB_ENV"
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Capture
+        env:
+          SHOTS_SCRIPT: ${{ matrix.script }}
+          SHOTS_MODE: ${{ inputs.mode || 'pinkie' }}
+        run: node --import tsx "$SHOTS_SCRIPT" --out shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.artifact }}
+          path: shots/*.png
+          if-no-files-found: error

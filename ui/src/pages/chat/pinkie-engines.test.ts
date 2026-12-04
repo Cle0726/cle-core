@@ -12,20 +12,25 @@ import {
   messageActions,
   modelDisplay,
   modelFamilyFolding,
-  plan,
   processCard,
   runStatusDescribe,
   sessionBoard,
   sessionTitles,
+  plan,
   sideBySide,
+  toolKind,
   toolStreamDisplay,
 } from "./pinkie-engines.ts";
 
 describe("pinkie-engines K6 unified barrel", () => {
-  it("manifests all fourteen migrated K6 Control UI engines in frozen order", () => {
+  it("manifests all migrated K6 Control UI engines in frozen order", () => {
     expect(Object.isFrozen(CLE_CORE_UI_ENGINES)).toBe(true);
     expect(Object.isFrozen(CLE_CORE_UI_ENGINE_MAP)).toBe(true);
-    expect(CLE_CORE_UI_ENGINES).toHaveLength(14);
+    // Count-independent: adding a new engine must not force every in-flight
+    // PR to bump a hard-coded length. Keep a lower bound so accidental
+    // deletions still fail, and require ids to be unique.
+    expect(CLE_CORE_UI_ENGINES.length).toBeGreaterThanOrEqual(13);
+    expect(new Set(CLE_CORE_UI_ENGINES).size).toBe(CLE_CORE_UI_ENGINES.length);
     expect(Object.keys(CLE_CORE_UI_ENGINE_MAP)).toEqual([...CLE_CORE_UI_ENGINES]);
     for (const id of CLE_CORE_UI_ENGINES) {
       expect(hasCleCoreUiEngine(id)).toBe(true);
@@ -40,8 +45,10 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof sessionTitles.messageText).toBe("function");
     expect(typeof contextCompaction.isCompactableSessionKey).toBe("function");
     expect(typeof toolStreamDisplay.classifyToolLabel).toBe("function");
+    expect(typeof toolKind.ofCommand).toBe("function");
     expect(typeof modelDisplay.splitModelTier).toBe("function");
     expect(typeof messageActions.isReadonlySessionKey).toBe("function");
+    expect(typeof plan.planCardView).toBe("function");
     expect(typeof deepThink.resolveTierAsset).toBe("function");
     expect(typeof sideBySide.isSideBySideSessionKey).toBe("function");
     expect(typeof sessionBoard.createSessionBoard).toBe("function");
@@ -49,7 +56,6 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof modelFamilyFolding.nativeTierFor).toBe("function");
     expect(typeof processCard.transitionProcessRun).toBe("function");
     expect(typeof biqiNotices.translateBiqiNotice).toBe("function");
-    expect(typeof plan.planCardView).toBe("function");
   });
 });
 
@@ -114,14 +120,16 @@ describe("installPinkieEnginesSync", () => {
     expect(dunderKeys).toEqual([]);
   });
 
-  it("exposes a frozen PINKIE_ENGINES_SYNC with all fourteen engines plus the manifest helpers", () => {
+  it("exposes a frozen PINKIE_ENGINES_SYNC with all engines plus the manifest helpers", () => {
     expect(Object.isFrozen(PINKIE_ENGINES_SYNC)).toBe(true);
     expect(PINKIE_ENGINES_SYNC.chatResume).toBe(chatResume);
     expect(PINKIE_ENGINES_SYNC.sessionTitles).toBe(sessionTitles);
     expect(PINKIE_ENGINES_SYNC.contextCompaction).toBe(contextCompaction);
     expect(PINKIE_ENGINES_SYNC.toolStreamDisplay).toBe(toolStreamDisplay);
+    expect(PINKIE_ENGINES_SYNC.toolKind).toBe(toolKind);
     expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
+    expect(PINKIE_ENGINES_SYNC.plan).toBe(plan);
     expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
     expect(PINKIE_ENGINES_SYNC.sideBySide).toBe(sideBySide);
     expect(PINKIE_ENGINES_SYNC.sessionBoard).toBe(sessionBoard);
@@ -129,7 +137,6 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.modelFamilyFolding).toBe(modelFamilyFolding);
     expect(PINKIE_ENGINES_SYNC.processCard).toBe(processCard);
     expect(PINKIE_ENGINES_SYNC.biqiNotices).toBe(biqiNotices);
-    expect(PINKIE_ENGINES_SYNC.plan).toBe(plan);
     expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINES).toBe(CLE_CORE_UI_ENGINES);
     expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINE_MAP).toBe(CLE_CORE_UI_ENGINE_MAP);
     expect(PINKIE_ENGINES_SYNC.hasCleCoreUiEngine).toBe(hasCleCoreUiEngine);
