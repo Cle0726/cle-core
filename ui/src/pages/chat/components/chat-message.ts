@@ -39,12 +39,13 @@ import type { EmbedSandboxMode } from "../../../lib/chat/tool-display.ts";
 import { resolveToolDisplay } from "../../../lib/chat/tool-display.ts";
 import { resolveUiHourCycleOptions } from "../../../lib/format.ts";
 import { formatCompactTokenCount } from "../../../lib/format.ts";
-import "../../../components/tooltip.ts";
 import { openExternalUrlSafe } from "../../../lib/open-external-url.ts";
+import "../../../components/tooltip.ts";
 import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
+import { formatChatModelLabel } from "../model-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 import {
   renderExpandedToolCardContent,
@@ -1013,9 +1014,8 @@ function renderMessageMeta(timestamp: number, meta: GroupMeta | null) {
 
   // Model
   if (meta.model) {
-    // Shorten model name: strip provider prefix if present (e.g. "anthropic/claude-3.5-sonnet" → "claude-3.5-sonnet")
-    const shortModel = meta.model.includes("/") ? meta.model.split("/").pop()! : meta.model;
-    parts.push(html`<span class="msg-meta__model">${shortModel}</span>`);
+    // K6-5c: readable name via the migrated model-display rules instead of the raw slug.
+    parts.push(html`<span class="msg-meta__model">${formatChatModelLabel(meta.model)}</span>`);
   }
 
   if (parts.length === 0) {
