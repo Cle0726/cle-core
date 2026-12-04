@@ -7,6 +7,7 @@
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
+import * as tokenFormat from "../../lib/token-format.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
@@ -24,6 +25,7 @@ export {
   sessionTitles,
   contextCompaction,
   toolStreamDisplay,
+  tokenFormat,
   modelDisplay,
   messageActions,
   deepThink,
@@ -39,6 +41,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "session-titles",
   "context-compaction",
   "tool-stream-display",
+  "token-format",
   "model-display",
   "message-actions",
   "deep-think",
@@ -56,6 +59,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "session-titles": sessionTitles,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
+  "token-format": tokenFormat,
   "model-display": modelDisplay,
   "message-actions": messageActions,
   "deep-think": deepThink,
@@ -81,6 +85,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   sessionTitles,
   contextCompaction,
   toolStreamDisplay,
+  tokenFormat,
   modelDisplay,
   messageActions,
   deepThink,
