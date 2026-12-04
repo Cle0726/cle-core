@@ -153,9 +153,10 @@ if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
     async setup({ page, gateway }) {
       await page.locator("openclaw-skills-page").waitFor({ timeout: 30000 });
       await gateway.waitForRequest("skills.status");
-      await page.waitForFunction(
-        () => document.querySelector("openclaw-skills-page")?.connected === true,
-      );
+      await page
+        .getByText(/No skills found|\u6ca1\u6709\u627e\u5230\u6280\u80fd/)
+        .first()
+        .waitFor();
       await page.locator(".pk-skill-install").waitFor({ timeout: 30000 });
     },
   });
