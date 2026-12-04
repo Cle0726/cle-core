@@ -91,15 +91,16 @@ import {
 } from "./run-lifecycle.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
-import { createSideBySideStore, SideBySideController } from "./side-by-side-controller.ts";
+import {
+  createSideBySideSessionStore,
+  isLegacySideBySideActive,
+  startSideBySideController,
+  type SideBySideController,
+} from "./side-by-side-controller.ts";
 import {
   isSideBySideActiveView,
   isSideBySideSessionKey,
-  parseRememberedPair,
-  resolveInitialModelPair,
-  sideBySidePairStorageKey,
   SIDE_BY_SIDE_MESSAGES,
-  type SideBySideModelPair,
 } from "./side-by-side-helpers.ts";
 import { isSideBySideConflictingAction } from "./side-by-side-message.ts";
 import {
@@ -118,7 +119,7 @@ const CHAT_TEXT_ENTRY_SELECTOR =
 const CHAT_SPACE_ACTIVATION_SELECTOR =
   "a[href], button, summary, [role='button'], [role='checkbox'], [role='link'], [role='radio'], [role='switch']";
 const CHAT_MODAL_SELECTOR = "dialog[open], [aria-modal='true']";
-const sharedSideBySideStore = createSideBySideStore();
+const sharedSideBySideSessions = createSideBySideSessionStore();
 
 const NEW_SESSION_ACTIVE_RUN_MESSAGE =
   "Start a new session after the active run or queued messages finish.";
@@ -163,80 +164,58 @@ class ChatPane extends LitElement {
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
   private compactionController: ContextCompactionController | null = null;
+  private sideBySideController: SideBySideController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
   private readonly startSideBySideForEntry = (entryId: string, anchorKey: string) => {
     const state = this.state;
-    if (state) {
-      if (state.chatRunId || state.chatSending || state.chatStream) {
-        state.lastError = SIDE_BY_SIDE_MESSAGES.BUSY;
-        state.requestUpdate?.();
-        return;
-      }
-      this.sideBySide.startEntry(
-        state.sessionKey,
-        entryId,
-        anchorKey,
-        this.sideBySideInitialPair(state),
-      );
+    const controller = this.sideBySideController;
+    if (state && controller) {
+      void controller.startEntry(state.sessionKey, entryId, anchorKey);
     }
   };
   private sideBySideChecked = new Set<string>();
   private sideBySideChecking = new Set<string>();
   private sideBySideLegacyPresent = false;
-  private readonly sideBySide = new SideBySideController(
-    {
-      request: async (method, params) => {
-        if (!this.state?.client || !this.state.connected) {
-          throw new Error("网关未连接");
-        }
-        return this.state.client.request(method, params);
-      },
-      changed: notifySideBySideRuntimeChanged,
-      notify: (message) => {
-        if (this.state) {
-          this.state.lastError = message;
-          this.state.requestUpdate?.();
-        }
-      },
-      reload: async (key) => {
-        if (this.state?.sessionKey === key) {
-          await loadChatHistory(this.state);
-        }
-      },
-      remember: (pair) => {
-        try {
-          localStorage.setItem(
-            sideBySidePairStorageKey(this.sideBySideMode()),
-            JSON.stringify(pair),
-          );
-        } catch {
-          // Storage can be unavailable in private browsing.
-        }
-      },
-    },
-    sharedSideBySideStore,
-  );
 
   private sideBySideMode(): string {
     return document.documentElement.getAttribute("data-laolao-mode") || "default";
   }
 
-  private hasLegacySideBySide(): boolean {
-    const pinkie = (window as unknown as { Pinkie?: { sideBySide?: unknown } }).Pinkie;
-    return Boolean(pinkie?.sideBySide);
+  private sideBySideCurrentModel(state: ChatPageHost): string {
+    const key = state.sessionKey;
+    const row = state.sessionsResult?.sessions.find((session) => session.key === key);
+    const agent = resolveChatAgentId(state);
+    return (
+      state.sessions.state.modelOverrides[key] ||
+      (row?.model ? [row.modelProvider, row.model].filter(Boolean).join("/") : "") ||
+      this.context.agents.state.agentsList?.agents.find((item) => item.id === agent)?.model
+        ?.primary ||
+      ""
+    );
+  }
+
+  private sideBySideModels(state: ChatPageHost): Array<{ value: string; label: string }> {
+    return state.chatModelCatalog
+      .filter((model) => model.available !== false)
+      .map((model) => ({
+        value: `${model.provider}/${model.id}`,
+        label: model.name || model.id,
+      }));
   }
 
   private checkSideBySide(force = false): void {
     const state = this.state;
+    const controller = this.sideBySideController;
     const key = state?.sessionKey;
-    const legacyPresent = this.hasLegacySideBySide();
+    const legacyPresent = isLegacySideBySideActive();
     if (legacyPresent !== this.sideBySideLegacyPresent) {
       this.sideBySideLegacyPresent = legacyPresent;
       state?.requestUpdate?.();
     }
     if (
       !state?.connected ||
+      !controller ||
       !key ||
       isSideBySideSessionKey(key) ||
       legacyPresent ||
@@ -244,7 +223,7 @@ class ChatPane extends LitElement {
     ) {
       return;
     }
-    const sideState = this.sideBySide.get(key);
+    const sideState = controller.getSnapshot(key);
     if (
       sideState.busy ||
       (!force && this.sideBySideChecked.has(key) && sideState.view?.phase !== "running")
@@ -253,47 +232,22 @@ class ChatPane extends LitElement {
     }
     this.sideBySideChecked.add(key);
     this.sideBySideChecking.add(key);
-    void this.sideBySide.refresh(key).finally(() => this.sideBySideChecking.delete(key));
-  }
-
-  private sideBySideInitialPair(state: ChatPageHost): [string, string] {
-    const key = state.sessionKey;
-    let remembered: SideBySideModelPair | null = null;
-    try {
-      remembered = parseRememberedPair(
-        localStorage.getItem(sideBySidePairStorageKey(this.sideBySideMode())),
-      );
-    } catch {
-      // Continue with an empty selection when storage is unavailable.
-    }
-    const row = state.sessionsResult?.sessions.find((session) => session.key === key);
-    const agent = resolveChatAgentId(state);
-    const current =
-      state.sessions.state.modelOverrides[key] ||
-      (row?.model ? [row.modelProvider, row.model].filter(Boolean).join("/") : "") ||
-      this.context.agents.state.agentsList?.agents.find((item) => item.id === agent)?.model
-        ?.primary ||
-      "";
-    return resolveInitialModelPair(current, remembered);
+    void controller.refresh(key).finally(() => this.sideBySideChecking.delete(key));
   }
 
   private toggleSideBySide(state: ChatPageHost): void {
     const key = state.sessionKey;
-    if (!key) {
+    const controller = this.sideBySideController;
+    if (!key || !controller) {
       return;
     }
-    const sideState = this.sideBySide.get(key);
-    if (sideState.armed) {
-      this.sideBySide.disarm(key);
+    if (controller.armed(key)) {
+      controller.arm(key, false);
       return;
     }
-    if (isSideBySideActiveView(sideState.view)) {
-      state.lastError = SIDE_BY_SIDE_MESSAGES.WAIT;
-      state.requestUpdate?.();
-      return;
+    if (controller.arm(key, true)) {
+      this.querySelector<HTMLTextAreaElement>(CHAT_COMPOSER_TEXTAREA_SELECTOR)?.focus();
     }
-    this.sideBySide.arm(key, this.sideBySideInitialPair(state));
-    this.querySelector<HTMLTextAreaElement>(CHAT_COMPOSER_TEXTAREA_SELECTOR)?.focus();
   }
 
   private markSessionRead(row: GatewaySessionRow | undefined) {
@@ -595,8 +549,8 @@ class ChatPane extends LitElement {
       if (
         !state ||
         !button ||
-        this.hasLegacySideBySide() ||
-        !isSideBySideActiveView(this.sideBySide.get(state.sessionKey).view) ||
+        isLegacySideBySideActive() ||
+        !this.sideBySideController?.active(state.sessionKey) ||
         !isSideBySideConflictingAction(button.getAttribute("aria-label") || "")
       ) {
         return;
@@ -637,9 +591,7 @@ class ChatPane extends LitElement {
       registerSideBySideRuntime({
         matches: (key) => this.active && this.state?.sessionKey === key,
         active: () =>
-          isSideBySideActiveView(
-            this.state ? this.sideBySide.get(this.state.sessionKey).view : null,
-          ),
+          Boolean(this.state && this.sideBySideController?.active(this.state.sessionKey)),
         start: this.startSideBySideForEntry,
         changed: () => this.state?.requestUpdate?.(),
       }),
@@ -726,6 +678,49 @@ class ChatPane extends LitElement {
         this.compactionController = null;
       }
     });
+    const sideBySideController = startSideBySideController({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isRunActive: () => {
+        const state = this.state;
+        return Boolean(state && (state.chatRunId || state.chatSending || state.chatStream));
+      },
+      getMode: () => this.sideBySideMode(),
+      getCurrentModel: () => (this.state ? this.sideBySideCurrentModel(this.state) : ""),
+      getAvailableModels: () =>
+        this.state ? this.sideBySideModels(this.state).map((model) => model.value) : undefined,
+      sessions: sharedSideBySideSessions,
+      request: (method, params) => {
+        const client = this.context.gateway.snapshot.client;
+        if (!client) {
+          return Promise.reject(new Error("网关未连接"));
+        }
+        return client.request(method, params);
+      },
+      onNotify: (message) => {
+        if (this.state) {
+          this.state.lastError = message;
+          this.state.requestUpdate?.();
+        }
+      },
+      onAdopted: (key) => {
+        const state = this.state;
+        if (state && state === pageState && state.connected && state.sessionKey === key) {
+          void loadChatHistory(state);
+        }
+      },
+    });
+    this.sideBySideController = sideBySideController;
+    const unsubscribeSideBySide = sideBySideController.subscribe(() => {
+      notifySideBySideRuntimeChanged();
+    });
+    chatState.addCleanup(() => {
+      unsubscribeSideBySide();
+      sideBySideController.dispose();
+      if (this.sideBySideController === sideBySideController) {
+        this.sideBySideController = null;
+      }
+    });
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -752,22 +747,13 @@ class ChatPane extends LitElement {
       this.context.gateway.subscribeEvents((event) => {
         const state = this.state;
         if (state) {
-          if (
-            this.active &&
-            event.event === "chat" &&
-            event.payload &&
-            typeof event.payload === "object"
-          ) {
-            this.sideBySide.onChatEvent(
-              event.payload as { sessionKey?: string; state?: string; message?: unknown },
-            );
-          }
           handlePageGatewayEvent(state, event);
         }
         this.compactionController?.handleGatewayEvent(
           event.event,
           event.payload as CompactionEventPayload | null | undefined,
         );
+        this.sideBySideController?.handleGatewayEvent(event.event, event.payload);
       }),
     );
     this.applyApplicationConfig(this.context.config.current);
@@ -823,10 +809,10 @@ class ChatPane extends LitElement {
     // the bridge's run-active state is here, after every render those fields
     // can affect. Only push on an actual change to avoid redundant Map writes.
     const state = this.state;
-    if (this.active && !this.hasLegacySideBySide()) {
+    if (this.active && !isLegacySideBySideActive()) {
       const sbs =
         state?.sessionKey && !isSideBySideSessionKey(state.sessionKey)
-          ? this.sideBySide.get(state.sessionKey)
+          ? this.sideBySideController?.getSnapshot(state.sessionKey)
           : null;
       const mark = isSideBySideActiveView(sbs?.view) ? "comparing" : sbs?.armed ? "armed" : null;
       if (document.documentElement.getAttribute("data-pinkie-sbs") !== mark) {
@@ -845,7 +831,7 @@ class ChatPane extends LitElement {
   }
 
   override disconnectedCallback() {
-    if (this.active && !this.hasLegacySideBySide()) {
+    if (this.active && !isLegacySideBySideActive()) {
       document.documentElement.removeAttribute("data-pinkie-sbs");
     }
     this.nativeDraftCleanup?.();
@@ -1138,17 +1124,15 @@ class ChatPane extends LitElement {
     const canOpenRealtimeTalkSettings = hasOperatorAdminAccess(
       this.context.gateway.snapshot.hello?.auth ?? null,
     );
+    const sideController = this.sideBySideController;
     const sideBySideEnabled =
-      !this.hasLegacySideBySide() && !isSideBySideSessionKey(state.sessionKey);
-    const sideState = this.sideBySide.get(state.sessionKey);
-    const comparing = isSideBySideActiveView(sideState.view);
+      Boolean(sideController) &&
+      !isLegacySideBySideActive() &&
+      !isSideBySideSessionKey(state.sessionKey);
+    const sideState = sideController?.getSnapshot(state.sessionKey) ?? null;
+    const comparing = Boolean(sideState?.active);
     const running = Boolean(state.chatRunId || state.chatSending || state.chatStream);
-    const models = state.chatModelCatalog
-      .filter((model) => model.available !== false)
-      .map((model) => ({
-        value: `${model.provider}/${model.id}`,
-        label: model.name || model.id,
-      }));
+    const models = this.sideBySideModels(state);
     const names = new Map(models.map((model) => [model.value, model.label]));
     const props: ChatProps = {
       paneId: this.paneId,
@@ -1189,31 +1173,40 @@ class ChatPane extends LitElement {
         basePath: state.basePath,
         modelAuthStatusResult: state.modelAuthStatusResult,
       },
-      sideBySideComposer: sideBySideEnabled
-        ? {
-            sessionKey: state.sessionKey,
-            armed: sideState.armed,
-            comparing,
-            running,
-            mode: this.sideBySideMode(),
-            pick: sideState.pick,
-            models,
-            onToggle: () => this.toggleSideBySide(state),
-            onSelect: (index, model) => this.sideBySide.select(state.sessionKey, index, model),
-          }
-        : undefined,
+      sideBySideComposer:
+        sideBySideEnabled && sideState && sideController
+          ? {
+              sessionKey: state.sessionKey,
+              armed: sideState.armed,
+              comparing,
+              running,
+              mode: this.sideBySideMode(),
+              pick: sideState.pick,
+              models,
+              onToggle: () => this.toggleSideBySide(state),
+              onSelect: (index, model) => {
+                if (index === 0 || index === 1) {
+                  sideController.setPick(state.sessionKey, index, model);
+                }
+              },
+            }
+          : undefined,
       sideBySidePanel:
-        sideBySideEnabled && sideState.picking
+        sideBySideEnabled && sideState?.picking && sideController
           ? renderSideBySideEntryPicker({
               sessionKey: state.sessionKey,
               mode: this.sideBySideMode(),
               pick: sideState.picking.pick,
               models,
-              onSelect: (index, model) => this.sideBySide.select(state.sessionKey, index, model),
-              onStart: () => this.sideBySide.confirmEntry(state.sessionKey),
-              onCancel: () => this.sideBySide.cancelEntry(state.sessionKey),
+              onSelect: (index, model) => {
+                if (index === 0 || index === 1) {
+                  sideController.setPick(state.sessionKey, index, model);
+                }
+              },
+              onStart: () => void sideController.confirmEntry(state.sessionKey),
+              onCancel: () => sideController.cancelEntry(state.sessionKey),
             })
-          : sideBySideEnabled && sideState.view
+          : sideBySideEnabled && sideState?.view && sideController
             ? renderSideBySidePanel({
                 sessionKey: state.sessionKey,
                 mode: this.sideBySideMode(),
@@ -1222,17 +1215,17 @@ class ChatPane extends LitElement {
                 texts: sideState.texts,
                 question: sideState.question,
                 names,
-                onAbort: (side) => void this.sideBySide.abort(state.sessionKey, side),
-                onAdopt: (side) => void this.sideBySide.adopt(state.sessionKey, side),
-                onDiscard: () => void this.sideBySide.discard(state.sessionKey),
-                onDismiss: () => this.sideBySide.dismiss(state.sessionKey),
+                onAbort: (side) => void sideController.abort(state.sessionKey, side),
+                onAdopt: (side) => void sideController.adopt(state.sessionKey, side),
+                onDiscard: () => void sideController.discard(state.sessionKey),
+                onDismiss: () => sideController.dismiss(state.sessionKey),
               })
             : undefined,
-      sideBySideAnchor: sideState.anchorKey,
+      sideBySideAnchor: sideState?.anchorKey ?? null,
       sideBySideDisabled: running || comparing || !state.connected,
       onSideBySide:
         sideBySideEnabled &&
-        this.sideBySide.supported &&
+        sideController?.supported() &&
         !selectedSessionArchived &&
         !/:subagent:|:persona[:-]/i.test(state.sessionKey)
           ? this.startSideBySideForEntry
@@ -1325,14 +1318,9 @@ class ChatPane extends LitElement {
         state.requestUpdate?.();
       },
       onSend: () => {
-        if (sideBySideEnabled && (sideState.armed || isSideBySideActiveView(sideState.view))) {
+        if (sideBySideEnabled && sideController && sideState && (sideState.armed || comparing)) {
           if (
-            this.sideBySide.send(
-              state.sessionKey,
-              state.chatMessage,
-              Boolean(state.chatRunId || state.chatSending || state.chatStream),
-              state.chatAttachments.length,
-            )
+            sideController.send(state.sessionKey, state.chatMessage, state.chatAttachments.length)
           ) {
             state.handleChatDraftChange("");
           }

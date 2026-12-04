@@ -1,191 +1,869 @@
-import { describe, expect, it, vi } from "vitest";
-import { createSideBySideStore, SideBySideController } from "./side-by-side-controller.ts";
+// K6-8c native side-by-side runtime controller & coexistence bridge tests.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createSideBySideController,
+  createSideBySideSessionStore,
+  isLegacySideBySideActive,
+  startSideBySideController,
+  type SideBySideBridge,
+  type SideBySideController,
+  type SideBySideControllerOptions,
+  type SideBySideStorage,
+} from "./side-by-side-controller.ts";
+import {
+  SIDE_BY_SIDE_COPY,
+  SIDE_BY_SIDE_MESSAGES,
+  SIDE_BY_SIDE_UNSUPPORTED_MESSAGE,
+  sideBySidePairStorageKey,
+  type SideBySideView,
+} from "./side-by-side-helpers.ts";
 
-describe("side-by-side controller", () => {
+const UUID = "0f1e2d3c-4b5a-4968-8776-a5a5a5a5a5a5";
+const SESSION_KEY = "agent:main:main";
+const LEFT_KEY = `agent:main:internal-session-effects:pinkie-side-${UUID}-left`;
+const RIGHT_KEY = `agent:main:internal-session-effects:pinkie-side-${UUID}-right`;
+
+type MockStorage = SideBySideStorage & {
+  data: Map<string, string>;
+};
+
+function createMemoryStorage(initial: Record<string, string> = {}): MockStorage {
+  const data = new Map<string, string>(Object.entries(initial));
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      data.set(key, value);
+    },
+  };
+}
+
+function runningView(
+  leftStatus = "running",
+  rightStatus = "running",
+  phase = "running",
+): SideBySideView {
+  return {
+    phase,
+    models: ["model/a", "model/b"],
+    sides: {
+      left: { key: LEFT_KEY, model: "model/a", status: leftStatus },
+      right: { key: RIGHT_KEY, model: "model/b", status: rightStatus },
+    },
+  };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function flushMicrotasks(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+type Harness = {
+  controller: SideBySideController;
+  request: ReturnType<typeof vi.fn>;
+  onAdopted: ReturnType<typeof vi.fn>;
+  storage: MockStorage;
+  setActive: (next: boolean) => void;
+  setSessionKey: (next: string) => void;
+  setRunActive: (next: boolean) => void;
+  setVisibility: (next: DocumentVisibilityState) => void;
+  advance: (ms: number) => void;
+};
+
+const trackedControllers: SideBySideController[] = [];
+
+function makeHarness(overrides: Partial<SideBySideControllerOptions> = {}): Harness {
+  let active = true;
+  let sessionKey = SESSION_KEY;
+  let runActive = false;
+  let visibility: DocumentVisibilityState = "visible";
+  let clock = 10_000;
+  const request = vi.fn<SideBySideControllerOptions["request"]>();
+  const onAdopted = vi.fn();
+  const storage = createMemoryStorage();
+
+  const controller = createSideBySideController({
+    isActive: () => active,
+    getSessionKey: () => sessionKey,
+    isRunActive: () => runActive,
+    request,
+    onAdopted,
+    storage,
+    visibilityState: () => visibility,
+    now: () => clock,
+    ...overrides,
+  });
+  controller.start();
+  trackedControllers.push(controller);
+
+  return {
+    controller,
+    request,
+    onAdopted,
+    storage,
+    setActive: (next) => {
+      active = next;
+    },
+    setSessionKey: (next) => {
+      sessionKey = next;
+    },
+    setRunActive: (next) => {
+      runActive = next;
+    },
+    setVisibility: (next) => {
+      visibility = next;
+    },
+    advance: (ms) => {
+      clock += ms;
+    },
+  };
+}
+
+function pinkieGlobal(): Record<string, unknown> | undefined {
+  return (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie;
+}
+
+beforeEach(() => {
+  delete (globalThis as { Pinkie?: unknown }).Pinkie;
+});
+
+afterEach(() => {
+  while (trackedControllers.length > 0) {
+    trackedControllers.pop()?.dispose();
+  }
+  delete (globalThis as { Pinkie?: unknown }).Pinkie;
+});
+
+describe("side-by-side controller: arm, pick, and startComparison", () => {
+  it("arms with remembered model pair, updates pick via setPick, and starts comparison storing the pair", async () => {
+    const storage = createMemoryStorage({
+      [sideBySidePairStorageKey("metre")]: JSON.stringify(["model/b", "model/c"]),
+    });
+    const h = makeHarness({ storage });
+    const listener = vi.fn();
+    const unsubscribe = h.controller.subscribe(listener);
+
+    expect(
+      h.controller.arm(SESSION_KEY, true, {
+        mode: "metre",
+        currentModel: "model/a",
+        availableModels: ["model/a", "model/b", "model/c"],
+      }),
+    ).toBe(true);
+    expect(h.controller.armed(SESSION_KEY)).toBe(true);
+    expect(h.controller.getSnapshot(SESSION_KEY).pick).toEqual(["model/a", "model/b"]);
+    expect(h.controller.getSnapshot(SESSION_KEY).phase).toBe("pick");
+    expect(h.controller.getSnapshot(SESSION_KEY).sendLabel).toBe(SIDE_BY_SIDE_COPY.sendLabel);
+
+    expect(h.controller.setPick(SESSION_KEY, 1, "model/c")).toEqual(["model/a", "model/c"]);
+    expect(h.controller.decideSend({ key: SESSION_KEY, text: "Compare these" })).toEqual({
+      action: "start",
+    });
+
+    const rpc = createDeferred<SideBySideView>();
+    h.request.mockImplementationOnce(() => rpc.promise);
+
+    const pending = h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "Compare these",
+      mode: "metre",
+    });
+
+    // Optimistic starting view is immediately visible while the start RPC is in-flight.
+    expect(h.controller.active(SESSION_KEY)).toBe(true);
+    expect(h.controller.armed(SESSION_KEY)).toBe(false);
+    expect(h.controller.view(SESSION_KEY)?.phase).toBe("starting");
+    expect(h.controller.getSnapshot(SESSION_KEY).busy).toBe(true);
+    expect(h.controller.getSnapshot(SESSION_KEY).question).toBe("Compare these");
+
+    const liveView = runningView();
+    rpc.resolve(liveView);
+    const result = await pending;
+
+    expect(result).toEqual({ ok: true, view: liveView });
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide", {
+      key: SESSION_KEY,
+      models: ["model/a", "model/c"],
+      text: "Compare these",
+    });
+    expect(storage.data.get(sideBySidePairStorageKey("metre"))).toBe(
+      JSON.stringify(["model/a", "model/c"]),
+    );
+    expect(h.controller.getSnapshot(SESSION_KEY).busy).toBe(false);
+    expect(listener).toHaveBeenCalled();
+
+    unsubscribe();
+  });
+
+  it("supports entryId mode and enforces empty key, active comparison, active run, and invalid pair guards", async () => {
+    const h = makeHarness();
+
+    expect(
+      await h.controller.startComparison({
+        key: "",
+        text: "hello",
+        models: ["model/a", "model/b"],
+      }),
+    ).toEqual({ ok: false, view: null, message: SIDE_BY_SIDE_COPY.noSession });
+
+    expect(
+      await h.controller.startComparison({
+        key: SESSION_KEY,
+        text: "hello",
+        models: ["model/a", "model/a"],
+      }),
+    ).toEqual({ ok: false, view: null, message: SIDE_BY_SIDE_MESSAGES.PICK_TWO });
+
+    h.setRunActive(true);
+    expect(
+      await h.controller.startComparison({
+        key: SESSION_KEY,
+        text: "hello",
+        models: ["model/a", "model/b"],
+      }),
+    ).toEqual({ ok: false, view: null, message: SIDE_BY_SIDE_MESSAGES.BUSY });
+    expect(h.request).not.toHaveBeenCalled();
+
+    h.setRunActive(false);
+    const liveView = runningView();
+    h.request.mockResolvedValueOnce(liveView);
+    const started = await h.controller.startComparison({
+      key: SESSION_KEY,
+      entryId: "entry-42",
+      models: ["model/a", "model/b"],
+    });
+    expect(started).toEqual({ ok: true, view: liveView });
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide", {
+      key: SESSION_KEY,
+      models: ["model/a", "model/b"],
+      entryId: "entry-42",
+    });
+    expect(h.controller.getSnapshot(SESSION_KEY).question).toBe("");
+
+    // Active comparison blocks a second concurrent start.
+    expect(
+      await h.controller.startComparison({
+        key: SESSION_KEY,
+        text: "another",
+        models: ["model/a", "model/b"],
+      }),
+    ).toEqual({ ok: false, view: liveView, message: SIDE_BY_SIDE_MESSAGES.WAIT });
+    expect(h.request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("side-by-side controller: capability detection", () => {
+  it("marks supported() false on unknown method and returns SIDE_BY_SIDE_UNSUPPORTED_MESSAGE", async () => {
+    const h = makeHarness();
+    h.controller.arm(SESSION_KEY, true, { currentModel: "model/a" });
+    h.request.mockRejectedValueOnce(new Error("unknown method: pinkie.chat.sideBySide"));
+
+    const first = await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "hello",
+      models: ["model/a", "model/b"],
+    });
+
+    expect(first).toEqual({
+      ok: false,
+      view: null,
+      message: SIDE_BY_SIDE_UNSUPPORTED_MESSAGE,
+    });
+    expect(h.controller.supported()).toBe(false);
+    expect(h.controller.armed(SESSION_KEY)).toBe(false);
+    expect(h.controller.arm(SESSION_KEY, true)).toBe(false);
+
+    // Once unsupported, subsequent startComparison fails locally without another RPC.
+    const second = await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "hello again",
+      models: ["model/a", "model/b"],
+    });
+    expect(second).toEqual({
+      ok: false,
+      view: null,
+      message: SIDE_BY_SIDE_UNSUPPORTED_MESSAGE,
+    });
+    expect(h.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps supported() true on non-unknown-method errors", async () => {
+    const h = makeHarness();
+    h.request.mockRejectedValueOnce(new Error("temporary upstream timeout"));
+
+    const result = await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "hello",
+      models: ["model/a", "model/b"],
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      view: null,
+      message: "temporary upstream timeout",
+    });
+    expect(h.controller.supported()).toBe(true);
+  });
+});
+
+describe("side-by-side controller: gateway streaming events", () => {
+  it("updates live side text on delta and triggers refresh() on final without leaking rejections", async () => {
+    const h = makeHarness();
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "stream test",
+      models: ["model/a", "model/b"],
+    });
+
+    const listener = vi.fn();
+    h.controller.subscribe(listener);
+
+    // Non-chat and non-side-by-side events are ignored.
+    expect(h.controller.handleGatewayEvent("health", { ok: true })).toBe(false);
+    expect(
+      h.controller.handleGatewayEvent("chat", {
+        sessionKey: SESSION_KEY,
+        state: "delta",
+        message: "main chat",
+      }),
+    ).toBe(false);
+
+    // Delta event updates text and does NOT trigger status refresh.
+    expect(
+      h.controller.handleGatewayEvent("chat", {
+        sessionKey: LEFT_KEY,
+        state: "delta",
+        message: { content: [{ type: "text", text: "Left partial" }] },
+      }),
+    ).toBe(true);
+    expect(h.controller.getSnapshot(SESSION_KEY).texts.left).toBe("Left partial");
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    // Non-delta ("final") updates text AND triggers refresh().
+    const choosingView = runningView("final", "running", "running");
+    h.request.mockResolvedValueOnce(choosingView);
+    h.request.mockResolvedValueOnce({
+      messages: [{ role: "assistant", content: "Left final from history" }],
+    });
+
+    expect(
+      h.controller.handleGatewayEvent("chat", {
+        sessionKey: LEFT_KEY,
+        state: "final",
+        message: { text: "Left final" },
+      }),
+    ).toBe(true);
+
+    await flushMicrotasks();
+
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide.status", { key: SESSION_KEY });
+    expect(h.request).toHaveBeenCalledWith("chat.history", { sessionKey: LEFT_KEY, limit: 6 });
+    expect(h.controller.getSnapshot(SESSION_KEY).texts.left).toBe("Left final from history");
+  });
+});
+
+describe("side-by-side controller: refresh, fillSideText, and race protection", () => {
+  it("populates missing non-running side text via chat.history and deduplicates fetched sides", async () => {
+    const h = makeHarness();
+    const choosing = runningView("final", "running", "running");
+
+    h.request.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === "pinkie.chat.sideBySide.status") {
+        return choosing;
+      }
+      if (method === "chat.history") {
+        const sessionKey = (params as { sessionKey?: string }).sessionKey;
+        if (sessionKey === LEFT_KEY) {
+          return {
+            messages: [
+              { role: "user", content: "question" },
+              { role: "assistant", content: [{ type: "text", text: "Answer A" }] },
+            ],
+          };
+        }
+      }
+      return null;
+    });
+
+    const refreshed = await h.controller.refresh(SESSION_KEY);
+    await flushMicrotasks();
+
+    expect(refreshed).toEqual(choosing);
+    expect(h.controller.getSnapshot(SESSION_KEY).texts).toEqual({
+      left: "Answer A",
+      right: "",
+    });
+    expect(h.controller.getSnapshot(SESSION_KEY).fetched).toEqual({ left: LEFT_KEY });
+
+    // A second refresh does not re-fetch chat.history for the already-fetched left side
+    // and still skips the running right side.
+    await h.controller.refresh(SESSION_KEY);
+    await flushMicrotasks();
+
+    const historyCalls = h.request.mock.calls.filter(([method]) => method === "chat.history");
+    expect(historyCalls).toHaveLength(1);
+  });
+
+  it("retries fillSideText after a chat.history error without leaking unhandled rejections", async () => {
+    const h = makeHarness();
+    const choosing = runningView("final", "final", "choosing");
+    let leftAttempts = 0;
+
+    h.request.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === "pinkie.chat.sideBySide.status") {
+        return choosing;
+      }
+      if (method === "chat.history") {
+        const sessionKey = (params as { sessionKey?: string }).sessionKey;
+        if (sessionKey === LEFT_KEY) {
+          leftAttempts += 1;
+          if (leftAttempts === 1) {
+            throw new Error("transient history error");
+          }
+          return { messages: [{ role: "assistant", content: "Recovered A" }] };
+        }
+        return { messages: [{ role: "assistant", content: "Answer B" }] };
+      }
+      return null;
+    });
+
+    await h.controller.refresh(SESSION_KEY);
+    await flushMicrotasks();
+
+    expect(h.controller.getSnapshot(SESSION_KEY).texts).toEqual({
+      left: "",
+      right: "Answer B",
+    });
+    expect(h.controller.getSnapshot(SESSION_KEY).fetched).toEqual({ right: RIGHT_KEY });
+
+    // Second refresh retries only the previously failed left side.
+    await h.controller.refresh(SESSION_KEY);
+    await flushMicrotasks();
+
+    expect(h.controller.getSnapshot(SESSION_KEY).texts).toEqual({
+      left: "Recovered A",
+      right: "Answer B",
+    });
+    expect(leftAttempts).toBe(2);
+  });
+
+  it("respects starting guard and epoch race protection during overlapping refresh and discard", async () => {
+    const h = makeHarness();
+
+    // 1) Starting guard: refresh while startComparison is in-flight does not call status RPC.
+    const startDeferred = createDeferred<SideBySideView>();
+    h.request.mockImplementationOnce(() => startDeferred.promise);
+    const startPromise = h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "race test",
+      models: ["model/a", "model/b"],
+    });
+
+    const duringStart = await h.controller.refresh(SESSION_KEY);
+    expect(duringStart?.phase).toBe("starting");
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    startDeferred.resolve(runningView());
+    await startPromise;
+
+    // 2) Epoch guard: a stale refresh resolving after discard must NOT resurrect the old view.
+    const statusDeferred = createDeferred<SideBySideView>();
+    h.request.mockImplementation(async (method: string) => {
+      if (method === "pinkie.chat.sideBySide.status") {
+        return statusDeferred.promise;
+      }
+      if (method === "pinkie.chat.sideBySide.discard") {
+        return { ok: true };
+      }
+      return null;
+    });
+
+    const staleRefresh = h.controller.refresh(SESSION_KEY);
+    const discarded = await h.controller.discard(SESSION_KEY);
+    expect(discarded).toBe(true);
+    expect(h.controller.view(SESSION_KEY)).toBeNull();
+
+    statusDeferred.resolve(runningView("final", "final", "choosing"));
+    await staleRefresh;
+
+    expect(h.controller.view(SESSION_KEY)).toBeNull();
+    expect(h.controller.active(SESSION_KEY)).toBe(false);
+  });
+});
+
+describe("side-by-side controller: abort, adopt, and discard", () => {
+  it("aborts a side or all sides and refreshes status", async () => {
+    const h = makeHarness();
+    const abortedView = runningView("aborted", "running", "running");
+    h.request.mockImplementation(async (method: string) => {
+      if (method === "pinkie.chat.sideBySide.abort") {
+        return { ok: true };
+      }
+      if (method === "pinkie.chat.sideBySide.status") {
+        return abortedView;
+      }
+      if (method === "chat.history") {
+        return { messages: [] };
+      }
+      return null;
+    });
+
+    expect(await h.controller.abort(SESSION_KEY, "left")).toBe(true);
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide.abort", {
+      key: SESSION_KEY,
+      side: "left",
+    });
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide.status", {
+      key: SESSION_KEY,
+    });
+
+    expect(await h.controller.abort(SESSION_KEY)).toBe(true);
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide.abort", {
+      key: SESSION_KEY,
+    });
+  });
+
+  it("adopts a side, clears view/texts, invokes onAdopted, and returns notice when modelSaved is false", async () => {
+    const h = makeHarness();
+    h.request.mockResolvedValueOnce(runningView("final", "final", "choosing"));
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "pick one",
+      models: ["model/a", "model/b"],
+    });
+    h.controller.handleGatewayEvent("chat", {
+      sessionKey: LEFT_KEY,
+      state: "delta",
+      message: "Draft A",
+    });
+
+    h.request.mockResolvedValueOnce({
+      modelSaved: false,
+      leaf: { id: "leaf-123" },
+    });
+
+    const adopted = await h.controller.adopt(SESSION_KEY, "left");
+
+    expect(adopted).toEqual({
+      ok: true,
+      notice: SIDE_BY_SIDE_COPY.modelNotSaved,
+      leaf: { id: "leaf-123" },
+    });
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide.adopt", {
+      key: SESSION_KEY,
+      side: "left",
+    });
+    expect(h.onAdopted).toHaveBeenCalledWith(SESSION_KEY, { id: "leaf-123" });
+    expect(h.controller.view(SESSION_KEY)).toBeNull();
+    expect(h.controller.getSnapshot(SESSION_KEY).texts).toEqual({ left: "", right: "" });
+  });
+
+  it("discards an active comparison and clears view state", async () => {
+    const h = makeHarness();
+    h.request.mockResolvedValueOnce(runningView("final", "final", "choosing"));
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "discard me",
+      models: ["model/a", "model/b"],
+    });
+
+    h.request.mockResolvedValueOnce({ ok: true });
+    expect(await h.controller.discard(SESSION_KEY)).toBe(true);
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide.discard", {
+      key: SESSION_KEY,
+    });
+    expect(h.controller.view(SESSION_KEY)).toBeNull();
+    expect(h.controller.active(SESSION_KEY)).toBe(false);
+  });
+});
+
+describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () => {
+  it("installs sideBySideNative and compat sideBySide when absent, ref-counts across panes, and cleans up on last dispose", () => {
+    (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie = { other: "keep" };
+
+    const first = makeHarness({ getSessionKey: () => "agent:main:one" });
+    const second = startSideBySideController({
+      isActive: () => false,
+      getSessionKey: () => "agent:main:two",
+      request: vi.fn(),
+    });
+    trackedControllers.push(second);
+
+    const pinkie = pinkieGlobal();
+    expect(pinkie?.["other"]).toBe("keep");
+    expect(pinkie?.["sideBySideNative"]).toBeDefined();
+    expect(pinkie?.["sideBySide"]).toBe(pinkie?.["sideBySideNative"]);
+
+    const bridge = pinkie?.["sideBySideNative"] as SideBySideBridge;
+    expect(bridge.supported()).toBe(true);
+
+    // Disposing first pane keeps bridge alive for second pane.
+    first.controller.dispose();
+    expect(pinkieGlobal()?.["sideBySideNative"]).toBe(bridge);
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(bridge);
+
+    // Disposing last pane removes only the keys this module installed, preserving unrelated Pinkie keys.
+    second.dispose();
+    expect(pinkieGlobal()?.["sideBySideNative"]).toBeUndefined();
+    expect(pinkieGlobal()?.["sideBySide"]).toBeUndefined();
+    expect(pinkieGlobal()?.["other"]).toBe("keep");
+  });
+
+  it("deletes window.Pinkie when created by this module and routes bridge calls & subscriptions to the active pane", async () => {
+    expect(pinkieGlobal()).toBeUndefined();
+
+    const h = makeHarness();
+    const bridge = pinkieGlobal()?.["sideBySideNative"] as SideBySideBridge;
+    const bridgeListener = vi.fn();
+    const unsubscribe = bridge.subscribe(bridgeListener);
+
+    expect(bridge.arm(SESSION_KEY, true, { currentModel: "model/a" })).toBe(true);
+    expect(bridge.setPick(SESSION_KEY, 1, "model/b")).toEqual(["model/a", "model/b"]);
+    expect(bridge.armed(SESSION_KEY)).toBe(true);
+    expect(bridgeListener).toHaveBeenCalled();
+
+    h.request.mockResolvedValueOnce(runningView("final", "final", "choosing"));
+    const started = await bridge.startComparison({ key: SESSION_KEY, text: "via bridge" });
+    expect(started.ok).toBe(true);
+    expect(bridge.active(SESSION_KEY)).toBe(true);
+
+    h.request.mockResolvedValueOnce({ modelSaved: true, leaf: { id: "leaf-ok" } });
+    const adopted = await bridge.adopt("right");
+    expect(adopted).toEqual({ ok: true, leaf: { id: "leaf-ok" } });
+    expect(adopted.notice).toBeUndefined();
+
+    unsubscribe();
+    h.controller.dispose();
+    expect(pinkieGlobal()).toBeUndefined();
+  });
+
+  it("never overwrites a pre-existing legacy window.Pinkie.sideBySide and suppresses passive events and wake listeners", async () => {
+    const legacySideBySide = { marker: "legacy-laolao-side-by-side" };
+    (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie = {
+      sideBySide: legacySideBySide,
+    };
+
+    const h = makeHarness();
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(legacySideBySide);
+    expect(pinkieGlobal()?.["sideBySideNative"]).toBeDefined();
+
+    // Seed an active native view directly via explicit startComparison to test passive suppression.
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "coexist test",
+      models: ["model/a", "model/b"],
+    });
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    // Passive gateway events yield immediately with ZERO state changes or RPCs.
+    expect(
+      h.controller.handleGatewayEvent("chat", {
+        sessionKey: LEFT_KEY,
+        state: "final",
+        message: "Should be suppressed",
+      }),
+    ).toBe(false);
+    expect(h.controller.getSnapshot(SESSION_KEY).texts.left).toBe("");
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    // Passive window/document wake listeners also yield with ZERO RPCs.
+    window.dispatchEvent(new Event("pinkie:app-foreground"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushMicrotasks();
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    // Explicit { forceNative: true } still delivers into the native controller.
+    expect(
+      h.controller.handleGatewayEvent(
+        "chat",
+        {
+          sessionKey: LEFT_KEY,
+          state: "delta",
+          message: "Forced native text",
+        },
+        { forceNative: true },
+      ),
+    ).toBe(true);
+    expect(h.controller.getSnapshot(SESSION_KEY).texts.left).toBe("Forced native text");
+
+    // Disposing removes sideBySideNative and leaves legacy sideBySide untouched.
+    h.controller.dispose();
+    expect(pinkieGlobal()?.["sideBySideNative"]).toBeUndefined();
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(legacySideBySide);
+  });
+
+  it("yields immediately if legacy window.Pinkie.sideBySide attaches AFTER start() and never deletes it on dispose()", async () => {
+    const h = makeHarness();
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "late legacy",
+      models: ["model/a", "model/b"],
+    });
+
+    // Before legacy loads, passive foreground wake refreshes the active comparison.
+    h.request.mockResolvedValueOnce(runningView());
+    window.dispatchEvent(new Event("pinkie:app-foreground"));
+    await flushMicrotasks();
+    expect(h.request).toHaveBeenCalledTimes(2);
+
+    // Now legacy laolao-side-by-side.js loads after start() and claims window.Pinkie.sideBySide.
+    const lateLegacy = { marker: "late-legacy" };
+    const pinkie = pinkieGlobal();
+    if (pinkie) {
+      pinkie["sideBySide"] = lateLegacy;
+    }
+
+    // Both passive gateway events and passive wake listeners must immediately yield.
+    expect(
+      h.controller.handleGatewayEvent("chat", {
+        sessionKey: LEFT_KEY,
+        state: "final",
+        message: "Suppressed after late legacy",
+      }),
+    ).toBe(false);
+    window.dispatchEvent(new Event("pinkie:app-foreground"));
+    await flushMicrotasks();
+    expect(h.request).toHaveBeenCalledTimes(2);
+
+    // Dispose must delete sideBySideNative without deleting lateLegacy's window.Pinkie.sideBySide.
+    h.controller.dispose();
+    expect(pinkieGlobal()?.["sideBySideNative"]).toBeUndefined();
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(lateLegacy);
+  });
+});
+
+describe("side-by-side controller: UI wiring extensions", () => {
   it("releases starting state if the gateway never answers", async () => {
     vi.useFakeTimers();
     try {
-      const notify = vi.fn();
-      const controller = new SideBySideController({
-        request: () => new Promise(() => {}),
-        changed: vi.fn(),
-        notify,
-        reload: vi.fn(),
+      const onNotify = vi.fn();
+      const h = makeHarness({ onNotify });
+      h.request.mockImplementationOnce(() => new Promise(() => {}));
+      const pending = h.controller.startComparison({
+        key: SESSION_KEY,
+        text: "question",
+        models: ["model/a", "model/b"],
       });
-      const pending = controller.start("key", ["a", "b"], { text: "question" });
-      expect(controller.get("key").view?.phase).toBe("starting");
+      expect(h.controller.view(SESSION_KEY)?.phase).toBe("starting");
       await vi.advanceTimersByTimeAsync(30_000);
-      await pending;
-      expect(controller.get("key").view).toBeNull();
-      expect(notify).toHaveBeenCalledOnce();
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      expect(h.controller.view(SESSION_KEY)).toBeNull();
+      expect(onNotify).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
   });
-  it("shares per-session armed state between panes without using a window global", () => {
-    const deps = { request: vi.fn(), changed: vi.fn(), notify: vi.fn(), reload: vi.fn() };
-    const store = createSideBySideStore();
-    const first = new SideBySideController(deps, store);
-    const second = new SideBySideController(deps, store);
-    first.arm("same", ["a", "b"]);
-    expect(second.get("same").armed).toBe(true);
-    second.select("same", 1, "c");
-    expect(first.get("same").pick).toEqual(["a", "c"]);
-    expect(first.get("different").armed).toBe(false);
+
+  it("shares per-session armed state between split panes via shared session store", () => {
+    const sessions = createSideBySideSessionStore();
+    const first = makeHarness({ sessions });
+    const second = makeHarness({ sessions });
+    first.controller.arm("same", true, { currentModel: "model/a" });
+    expect(second.controller.armed("same")).toBe(true);
+    second.controller.setPick("same", 1, "model/c");
+    expect(first.controller.getSnapshot("same").pick).toEqual(["model/a", "model/c"]);
+    expect(first.controller.armed("different")).toBe(false);
   });
-  it("requires a valid pair before starting an answer action", async () => {
-    const request = vi.fn(async () => ({ phase: "running" }));
-    const controller = new SideBySideController({
-      request,
-      changed: vi.fn(),
-      notify: vi.fn(),
-      reload: vi.fn(),
+
+  it("requires a valid pair before starting an answer entry, confirms with anchorKey, and cancels cleanly", async () => {
+    const h = makeHarness();
+    h.request.mockResolvedValueOnce(runningView());
+
+    await h.controller.startEntry(SESSION_KEY, "u1", "anchor-1", ["model/a", ""]);
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.controller.getSnapshot(SESSION_KEY).picking).toEqual({
+      entryId: "u1",
+      pick: ["model/a", ""],
     });
-    controller.startEntry("key", "u1", "anchor", ["a", ""]);
-    expect(request).not.toHaveBeenCalled();
-    expect(controller.get("key").picking?.entryId).toBe("u1");
-    controller.select("key", 1, "b");
-    controller.confirmEntry("key");
-    expect(request).toHaveBeenCalledWith("pinkie.chat.sideBySide", {
-      key: "key",
-      models: ["a", "b"],
+    expect(h.controller.getSnapshot(SESSION_KEY).anchorKey).toBe("anchor-1");
+
+    h.controller.cancelEntry(SESSION_KEY);
+    expect(h.controller.getSnapshot(SESSION_KEY).picking).toBeNull();
+    expect(h.controller.getSnapshot(SESSION_KEY).anchorKey).toBeNull();
+
+    await h.controller.startEntry(SESSION_KEY, "u1", "anchor-1", ["model/a", ""]);
+    h.controller.setPick(SESSION_KEY, 1, "model/b");
+    expect(h.controller.getSnapshot(SESSION_KEY).picking?.pick).toEqual(["model/a", "model/b"]);
+
+    const started = await h.controller.confirmEntry(SESSION_KEY);
+    expect(started.ok).toBe(true);
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide", {
+      key: SESSION_KEY,
+      models: ["model/a", "model/b"],
       entryId: "u1",
     });
-    expect(controller.get("key").anchorKey).toBe("anchor");
+    expect(h.controller.getSnapshot(SESSION_KEY).anchorKey).toBe("anchor-1");
   });
-  it("arms per session, validates sends and preserves the draft when validation fails", async () => {
-    const request = vi.fn(async () => ({ phase: "running" }));
-    const notify = vi.fn();
-    const controller = new SideBySideController({
-      request,
-      changed: vi.fn(),
-      notify,
-      reload: vi.fn(),
-    });
-    controller.arm("key", ["a", "b"]);
-    expect(controller.get("key").armed).toBe(true);
-    expect(controller.get("other").armed).toBe(false);
-    expect(controller.send("key", "question", false, 1)).toBe(false);
-    expect(request).not.toHaveBeenCalled();
-    expect(controller.get("key").armed).toBe(true);
-    expect(controller.send("key", "question", false, 0)).toBe(true);
-    expect(controller.get("key").armed).toBe(false);
-    expect(request).toHaveBeenCalledWith("pinkie.chat.sideBySide", {
-      key: "key",
-      models: ["a", "b"],
+
+  it("validates sends via send() and preserves armed state when attachments block start", async () => {
+    const onNotify = vi.fn();
+    const h = makeHarness({ onNotify });
+    h.request.mockResolvedValueOnce(runningView());
+    h.controller.arm(SESSION_KEY, true, { currentModel: "model/a" });
+    h.controller.setPick(SESSION_KEY, 1, "model/b");
+
+    expect(h.controller.send(SESSION_KEY, "question", 1)).toBe(false);
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.controller.armed(SESSION_KEY)).toBe(true);
+    expect(onNotify).toHaveBeenCalledWith(SIDE_BY_SIDE_MESSAGES.NO_ATTACH);
+
+    expect(h.controller.send(SESSION_KEY, "question", 0)).toBe(true);
+    expect(h.controller.armed(SESSION_KEY)).toBe(false);
+    await flushMicrotasks();
+    expect(h.request).toHaveBeenCalledWith("pinkie.chat.sideBySide", {
+      key: SESSION_KEY,
+      models: ["model/a", "model/b"],
       text: "question",
     });
-    expect(notify).toHaveBeenCalledOnce();
   });
-  it("starts, streams, restores completed history and adopts explicitly", async () => {
-    const sideKey =
-      "agent:main:internal-session-effects:pinkie-side-11111111-1111-1111-1111-111111111111-left";
-    const view = { phase: "running", sides: { left: { key: sideKey, status: "running" } } };
-    const request = vi.fn(async (method: string) => {
-      if (method === "pinkie.chat.sideBySide") {
-        return view;
-      }
-      if (method === "pinkie.chat.sideBySide.status") {
-        return { phase: "choosing", sides: { left: { key: sideKey, status: "final" } } };
-      }
-      if (method === "chat.history") {
-        return { messages: [{ role: "assistant", content: "restored" }] };
-      }
-      return { modelSaved: false, leaf: "leaf" };
-    });
-    const notify = vi.fn();
-    const reload = vi.fn();
-    const controller = new SideBySideController({ request, changed: vi.fn(), notify, reload });
-    await controller.start("agent:main:main", ["p/a", "p/b"], { text: "q" });
-    expect(controller.get("agent:main:main").view?.phase).toBe("running");
-    controller.onChatEvent({ sessionKey: sideKey, state: "delta", message: { text: "stream" } });
-    expect(controller.get("agent:main:main").texts.left).toBe("stream");
-    await controller.refresh("agent:main:main");
-    expect(controller.get("agent:main:main").texts.left).toBe("restored");
-    expect(request.mock.calls.filter(([method]) => method.endsWith("adopt"))).toHaveLength(0);
-    await controller.adopt("agent:main:main", "left");
-    expect(controller.get("agent:main:main").view).toBeNull();
-    expect(reload).toHaveBeenCalledWith("agent:main:main", "leaf");
-    expect(notify).toHaveBeenCalledOnce();
-  });
-  it("does not let a late status overwrite a new start", async () => {
-    let resolveStatus!: (value: unknown) => void;
-    const pending = new Promise((resolve) => {
-      resolveStatus = resolve;
-    });
-    const request = vi.fn((method: string) =>
-      method.endsWith("status") ? pending : Promise.resolve({ phase: "running" }),
-    );
-    const controller = new SideBySideController({
-      request,
-      changed: vi.fn(),
-      notify: vi.fn(),
-      reload: vi.fn(),
-    });
-    const refresh = controller.refresh("key");
-    await controller.start("key", ["a", "b"], { text: "question" });
-    resolveStatus({ phase: "lost" });
-    await refresh;
-    expect(controller.get("key").view?.phase).toBe("running");
-  });
-  it("keeps the newest status when status replies arrive out of order", async () => {
-    const pending: Array<(value: unknown) => void> = [];
-    const request = vi.fn(
-      () =>
-        new Promise((resolve) => {
-          pending.push(resolve);
-        }),
-    );
-    const controller = new SideBySideController({
-      request,
-      changed: vi.fn(),
-      notify: vi.fn(),
-      reload: vi.fn(),
-    });
-    const older = controller.refresh("key");
-    const newer = controller.refresh("key");
-    pending[1]({ phase: "choosing" });
-    await newer;
-    pending[0]({ phase: "lost" });
-    await older;
-    expect(controller.get("key").view?.phase).toBe("choosing");
-  });
-  it("dismisses a lost comparison across panes and refuses arming while comparing", async () => {
-    const request = vi.fn(async (method: string) =>
-      method.endsWith("status") ? { phase: "lost", message: "expired" } : { phase: "running" },
-    );
-    const changed = vi.fn();
-    const notify = vi.fn();
-    const store = createSideBySideStore();
-    const controller = new SideBySideController(
-      { request, changed, notify, reload: vi.fn() },
-      store,
-    );
-    await controller.refresh("key");
-    expect(controller.get("key").view?.phase).toBe("lost");
-    controller.dismiss("key");
-    expect(controller.get("key").view).toBeNull();
-    expect(controller.get("key").anchorKey).toBeNull();
-    expect(changed).toHaveBeenCalled();
 
-    await controller.start("key", ["a", "b"], { text: "q" });
-    controller.arm("key", ["a", "b"]);
-    expect(controller.get("key").armed).toBe(false);
-    expect(notify).toHaveBeenCalledOnce();
+  it("dismisses a lost comparison and notifies when arming while comparing", async () => {
+    const onNotify = vi.fn();
+    const h = makeHarness({ onNotify });
+    h.request.mockResolvedValueOnce({ phase: "lost", message: "expired" });
+    await h.controller.refresh(SESSION_KEY);
+    expect(h.controller.view(SESSION_KEY)?.phase).toBe("lost");
+
+    h.controller.dismiss(SESSION_KEY);
+    expect(h.controller.view(SESSION_KEY)).toBeNull();
+    expect(h.controller.getSnapshot(SESSION_KEY).anchorKey).toBeNull();
+
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "q",
+      models: ["model/a", "model/b"],
+    });
+    expect(h.controller.arm(SESSION_KEY, true)).toBe(false);
+    expect(onNotify).toHaveBeenCalledWith(SIDE_BY_SIDE_MESSAGES.WAIT);
   });
-  it("marks side-by-side unsupported on unknown method and skips subsequent status polls", async () => {
-    const request = vi.fn(async () => {
-      throw new Error("unknown method: pinkie.chat.sideBySide.status");
-    });
-    const controller = new SideBySideController({
-      request,
-      changed: vi.fn(),
-      notify: vi.fn(),
-      reload: vi.fn(),
-    });
-    await controller.refresh("key");
-    expect(controller.supported).toBe(false);
-    await controller.refresh("key");
-    expect(request).toHaveBeenCalledTimes(1);
+
+  it("distinguishes native compat bridge from foreign legacy window.Pinkie.sideBySide", () => {
+    const h = makeHarness();
+    expect(isLegacySideBySideActive()).toBe(false);
+
+    const pinkie = pinkieGlobal();
+    if (pinkie) {
+      pinkie["sideBySide"] = { marker: "legacy" };
+    }
+    expect(isLegacySideBySideActive()).toBe(true);
+
+    h.controller.dispose();
   });
 });
