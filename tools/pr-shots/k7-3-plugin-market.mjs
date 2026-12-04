@@ -41,7 +41,11 @@ try {
         }
         const capture = async (name) => {
           const file = `k7-3-${name}-${width}-${theme}.png`;
-          await page.screenshot({ path: resolve(out, file), fullPage: true });
+          await page.screenshot({
+            path: resolve(out, file),
+            fullPage: true,
+            animations: "disabled",
+          });
           shots.push({ file, name, width, theme });
         };
         await capture("market");

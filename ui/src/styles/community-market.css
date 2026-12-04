@@ -13,7 +13,7 @@
   display: flex;
   gap: 8px;
 }
-.community-market__search input {
+.community-market__search .community-market__search-field {
   flex: 1;
   min-width: 0;
 }

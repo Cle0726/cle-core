@@ -194,12 +194,13 @@ export class CommunityMarket extends LitElement {
           void this.search();
         }}
       >
-        <input
-          aria-label="搜索插件"
-          placeholder="搜索插件"
-          .value=${this.query}
-          @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
-        />
+        <label class="field community-market__search-field"
+          ><input
+            aria-label="搜索插件"
+            placeholder="搜索插件"
+            .value=${this.query}
+            @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
+        /></label>
         <button class="btn" ?disabled=${this.busy || !this.client}>搜索</button>
       </form>
       <div class="community-market__grid">
