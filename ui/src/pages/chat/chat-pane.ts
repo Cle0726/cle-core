@@ -83,6 +83,7 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
+import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
@@ -152,6 +153,7 @@ class ChatPane extends LitElement {
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
   private processCardController: ProcessCardController | null = null;
+  private planController: PlanController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
@@ -219,6 +221,8 @@ class ChatPane extends LitElement {
       if (this.processCardController && !this.processCardController.isLegacyActive()) {
         this.processCardController.handleSessionSelected(nextSessionKey);
       }
+      this.planController?.handleSessionChange(nextSessionKey);
+      void this.planController?.refresh();
     }
     void state.loadAssistantIdentity();
     void refreshChatAvatar(state);
@@ -575,6 +579,28 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
+    // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
+    // still renders the card until the visual cutover, so this is a no-op
+    // while its bridge is present. No DOM observer, no window.__* globals.
+    const planController = createPlanController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isConnected: () => this.state?.connected === true,
+      isHostConnected: () => this.isConnected,
+      request: (method, params) => {
+        const client = this.context.gateway.snapshot.client;
+        if (!client) {
+          return Promise.reject(new Error("gateway not connected"));
+        }
+        return client.request(method, params);
+      },
+    });
+    this.planController = planController;
+    chatState.addCleanup(() => {
+      planController.dispose();
+      if (this.planController === planController) {
+        this.planController = null;
+      }
+    });
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -609,6 +635,10 @@ class ChatPane extends LitElement {
         );
         this.sideBySideController?.handleGatewayEvent(event.event, event.payload);
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
+        this.planController?.handleGatewayEvent({
+          ...(event.payload as Record<string, unknown> | null),
+          event: event.event,
+        });
       }),
     );
     this.applyApplicationConfig(this.context.config.current);
