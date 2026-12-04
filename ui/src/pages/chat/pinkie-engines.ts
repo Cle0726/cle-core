@@ -13,6 +13,7 @@ import * as deepThink from "./deep-think-helpers.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
+import * as plan from "./plan-helpers.ts";
 import * as processCard from "./process-card-helpers.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as sessionBoard from "./session-board-data.ts";
@@ -32,6 +33,7 @@ export {
   runStatusDescribe,
   modelFamilyFolding,
   processCard,
+  plan,
 };
 
 export const CLE_CORE_UI_ENGINES = Object.freeze([
@@ -47,6 +49,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "run-status-describe",
   "model-family-folding",
   "process-card",
+  "plan",
 ] as const);
 
 export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
@@ -64,6 +67,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "run-status-describe": runStatusDescribe,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  plan,
 } as const);
 
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
@@ -89,6 +93,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   runStatusDescribe,
   modelFamilyFolding,
   processCard,
+  plan,
   CLE_CORE_UI_ENGINES,
   CLE_CORE_UI_ENGINE_MAP,
   hasCleCoreUiEngine,

@@ -1,0 +1,130 @@
+/* @vitest-environment jsdom */
+
+// K6-15 plan controller: TDD contract for native plan RPC + gateway event
+// orchestration, bridged through window.Pinkie.enginesSync (no new globals).
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createPlanController, type PlanControllerOptions } from "./plan-controller.ts";
+
+function makeHarness(overrides: Partial<PlanControllerOptions> = {}) {
+  const plan = {
+    title: "整理销售数据",
+    items: [
+      { id: "a", text: "读取订单", status: "completed" },
+      { id: "b", text: "画图", status: "in_progress" },
+    ],
+  };
+  const request = vi.fn(async (method: string) => {
+    expect(method).toBe("pinkie.plan.get");
+    return { plan };
+  });
+  const options: PlanControllerOptions = {
+    getSessionKey: () => "agent:main:main",
+    isConnected: () => true,
+    request,
+    isHostConnected: () => true,
+    ...overrides,
+  };
+  return { options, request, plan, controller: createPlanController(options) };
+}
+
+describe("createPlanController", () => {
+  beforeEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("fetches a plan for the current session", async () => {
+    const { controller, request } = makeHarness();
+    await controller.refresh();
+    expect(request).toHaveBeenCalledWith("pinkie.plan.get", { sessionKey: "agent:main:main" });
+    expect(controller.getPlan()).not.toBeNull();
+  });
+
+  it("does not issue an RPC while disconnected", async () => {
+    const { controller, request } = makeHarness({ isConnected: () => false });
+    await controller.refresh();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite a plan with a stale in-flight response after session switch", async () => {
+    let resolveFirst: ((value: unknown) => void) | undefined;
+    let key = "agent:main:first";
+    const request = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const controller = createPlanController({
+      getSessionKey: () => key,
+      isConnected: () => true,
+      request,
+      isHostConnected: () => true,
+    });
+    void controller.refresh();
+    key = "agent:main:second";
+    resolveFirst?.({ plan: { title: "old", items: [] } });
+    await Promise.resolve();
+    expect(controller.getPlan()).toBeNull();
+  });
+
+  it("clears the plan when the session key changes", async () => {
+    let key = "agent:main:first";
+    const { controller } = makeHarness({ getSessionKey: () => key });
+    await controller.refresh();
+    expect(controller.getPlan()).not.toBeNull();
+    key = "agent:main:second";
+    controller.handleSessionChange(key);
+    expect(controller.getPlan()).toBeNull();
+  });
+
+  it("does not queue parallel refreshes for the same session", async () => {
+    let resolveRequest: ((value: unknown) => void) | undefined;
+    const request = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve;
+        }),
+    );
+    const controller = createPlanController({
+      getSessionKey: () => "agent:main:main",
+      isConnected: () => true,
+      request,
+      isHostConnected: () => true,
+    });
+    void controller.refresh();
+    void controller.refresh();
+    expect(request).toHaveBeenCalledTimes(1);
+    resolveRequest?.({ plan: { items: [] } });
+    await Promise.resolve();
+  });
+
+  it("keeps the previous plan when the RPC fails", async () => {
+    const { controller, request } = makeHarness();
+    await controller.refresh();
+    const before = controller.getPlan();
+    request.mockRejectedValueOnce(new Error("no such method"));
+    await controller.refresh();
+    expect(controller.getPlan()).toBe(before);
+  });
+
+  it("ignores plan events for other sessions", async () => {
+    const { controller, request } = makeHarness();
+    await controller.refresh();
+    const before = controller.getPlan();
+    controller.handleGatewayEvent({
+      event: "chat",
+      state: "final",
+      sessionKey: "agent:other:main",
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(controller.getPlan()).toBe(before);
+  });
+
+  it("dispose clears state and prevents further refreshes", async () => {
+    const { controller, request } = makeHarness();
+    controller.dispose();
+    await controller.refresh();
+    expect(request).not.toHaveBeenCalled();
+    expect(controller.getPlan()).toBeNull();
+  });
+});
