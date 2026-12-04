@@ -13,7 +13,7 @@
  * (from session-titles) and `parseAskToolResult` (from ask); those tiny pure helpers are
  * inlined here so this module stays self-contained within the four new files.
  */
-import type { ThreadEventStore } from "./thread-events.js";
+import type { ThreadEventEnvelope, ThreadEventStore } from "./thread-events.js";
 import type { RunState, ThreadLifecycleTracker } from "./thread-lifecycle.js";
 
 // --- Inlined helpers (from session-titles + ask) -----------------------------------------
@@ -256,9 +256,120 @@ export type RegisterThreadRuntimeOptions = {
 
 export type ThreadSessionCardsProvider = (threadId: string) => ThreadSessionCard[];
 
+// K8-1 alignment: one normalized session-changeover event replaces three trigger
+// sources (compaction / midnight rollover / new session), mirroring super-pinkie
+// services/mode-architecture/session-replacement.mjs.
+export type SessionReplacementSource = "compaction" | "midnight_rollover" | "new_session";
+export type SessionReplacementInput = {
+  source?: unknown;
+  threadId?: unknown;
+  previousSessionKey?: unknown;
+  newSessionKey?: unknown;
+};
+export type SessionReplacementRecord = {
+  reason: SessionReplacementSource;
+  threadId: string;
+  previousSessionKey: string;
+  newSessionKey: string;
+};
+
+const SESSION_REPLACEMENT_SOURCES: readonly SessionReplacementSource[] = [
+  "compaction",
+  "midnight_rollover",
+  "new_session",
+];
+
+/** Normalize one changeover notification; null means a no-op self-transition. */
+export function classifySessionReplacement(
+  input: SessionReplacementInput = {},
+): SessionReplacementRecord | null {
+  const { source, threadId, previousSessionKey, newSessionKey } = input;
+  if (!SESSION_REPLACEMENT_SOURCES.includes(source as SessionReplacementSource)) {
+    throw new TypeError(
+      `source must be one of ${SESSION_REPLACEMENT_SOURCES.join(" / ")}, got ${String(source)}`,
+    );
+  }
+  for (const [value, label] of [
+    [threadId, "threadId"],
+    [previousSessionKey, "previousSessionKey"],
+    [newSessionKey, "newSessionKey"],
+  ] as const) {
+    if (typeof value !== "string" || value.length === 0) {
+      throw new TypeError(`${label} must be a non-empty string`);
+    }
+  }
+  if (previousSessionKey === newSessionKey) {
+    return null;
+  }
+  return Object.freeze({
+    reason: source as SessionReplacementSource,
+    threadId: threadId as string,
+    previousSessionKey: previousSessionKey as string,
+    newSessionKey: newSessionKey as string,
+  });
+}
+
+export type SessionReplacementTracker = {
+  notifyCompaction: (raw: Omit<SessionReplacementInput, "source">) => ThreadEventEnvelope | null;
+  notifyMidnightRollover: (
+    raw: Omit<SessionReplacementInput, "source">,
+  ) => ThreadEventEnvelope | null;
+  notifyNewSession: (raw: Omit<SessionReplacementInput, "source">) => ThreadEventEnvelope | null;
+  notifySessionReplacement: (raw: SessionReplacementInput) => ThreadEventEnvelope | null;
+  resetDedupe: (threadId?: string) => void;
+};
+
+/**
+ * Per-thread dedupe/attach layer over the thread-event store. Only an exact
+ * repeat of the last emitted tuple is suppressed; a new reason or a new
+ * destination session always emits. No timers, observers or globals.
+ */
+export function createSessionReplacementTracker(
+  store: Pick<ThreadEventStore, "appendSessionReplaced">,
+): SessionReplacementTracker {
+  const lastKeyByThread = new Map<string, string>();
+  const keyOf = (record: SessionReplacementRecord) =>
+    [record.threadId, record.reason, record.previousSessionKey, record.newSessionKey].join(
+      "\u0000",
+    );
+
+  const notify = (raw: SessionReplacementInput): ThreadEventEnvelope | null => {
+    const record = classifySessionReplacement(raw);
+    if (record === null) {
+      return null;
+    }
+    const key = keyOf(record);
+    if (lastKeyByThread.get(record.threadId) === key) {
+      return null;
+    }
+    lastKeyByThread.set(record.threadId, key);
+    return store.appendSessionReplaced(record.threadId, {
+      reason: record.reason,
+      previousSessionKey: record.previousSessionKey,
+      newSessionKey: record.newSessionKey,
+    });
+  };
+
+  return Object.freeze({
+    notifyCompaction: (raw) => notify({ ...raw, source: "compaction" }),
+    notifyMidnightRollover: (raw) => notify({ ...raw, source: "midnight_rollover" }),
+    notifyNewSession: (raw) => notify({ ...raw, source: "new_session" }),
+    notifySessionReplacement: notify,
+    resetDedupe: (threadId) => {
+      if (threadId === undefined) {
+        lastKeyByThread.clear();
+      } else {
+        lastKeyByThread.delete(threadId);
+      }
+    },
+  });
+}
+
 export type ThreadRuntimeHandle = {
   sessionCard: (threadId: string, card: ThreadSessionCard) => void;
   setSessionCards: (fn: ThreadSessionCardsProvider) => void;
+  /** K8-1: record a session changeover on the runtime's event log. */
+  notifySessionReplacement: (raw: SessionReplacementInput) => ThreadEventEnvelope | null;
 };
 
 // --- Runtime -----------------------------------------------------------------------------
@@ -710,12 +821,17 @@ export function registerThreadRuntime(
   }));
   method("pinkie.thread.events", (threadId, params) => ({
     ...events.replayAfter(threadId, params.afterSequence as number | null | undefined),
+    // K8-1 (#849): clients resume from the last sequence seen on reconnect;
+    // without it they cannot tell a clean delta from a retention eviction.
+    lastSequence: events.stats(threadId).lastSequence,
     lifecycle: lifecycle.getState(threadId),
   }));
+  const sessionReplacement = createSessionReplacementTracker(events);
   return {
     sessionCard: (key, card) => sessionCard(key, card, true),
     setSessionCards: (fn) => {
       sessionCards = fn;
     },
+    notifySessionReplacement: (raw) => sessionReplacement.notifySessionReplacement(raw),
   };
 }
