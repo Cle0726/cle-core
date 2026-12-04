@@ -1,3 +1,4 @@
+import * as friendlyError from "../../lib/friendly-error.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -35,6 +36,7 @@ export {
   modelDisplay,
   firstPerson,
   biqiNotices,
+  friendlyError,
   tuningConfig,
   messageActions,
   deepThink,
@@ -53,6 +55,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-stream-display",
   "tool-kind",
   "model-display",
+  "friendly-error",
   "tuning-config",
   "message-actions",
   "deep-think",
@@ -75,6 +78,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "model-display": modelDisplay,
+  "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
   "message-actions": messageActions,
   "deep-think": deepThink,
@@ -107,6 +111,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   modelDisplay,
   firstPerson,
   biqiNotices,
+  friendlyError,
   tuningConfig,
   messageActions,
   deepThink,
