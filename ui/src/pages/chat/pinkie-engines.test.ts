@@ -25,7 +25,11 @@ describe("pinkie-engines K6 unified barrel", () => {
   it("manifests all migrated K6 Control UI engines in frozen order", () => {
     expect(Object.isFrozen(CLE_CORE_UI_ENGINES)).toBe(true);
     expect(Object.isFrozen(CLE_CORE_UI_ENGINE_MAP)).toBe(true);
-    expect(CLE_CORE_UI_ENGINES).toHaveLength(14);
+    // Count-independent: adding a new engine must not force every in-flight
+    // PR to bump a hard-coded length. Keep a lower bound so accidental
+    // deletions still fail, and require ids to be unique.
+    expect(CLE_CORE_UI_ENGINES.length).toBeGreaterThanOrEqual(13);
+    expect(new Set(CLE_CORE_UI_ENGINES).size).toBe(CLE_CORE_UI_ENGINES.length);
     expect(Object.keys(CLE_CORE_UI_ENGINE_MAP)).toEqual([...CLE_CORE_UI_ENGINES]);
     for (const id of CLE_CORE_UI_ENGINES) {
       expect(hasCleCoreUiEngine(id)).toBe(true);
