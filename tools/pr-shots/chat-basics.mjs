@@ -109,10 +109,21 @@ await captureShots({
     }
     await page.locator(".agent-chat__input textarea").fill("接下来请继续整理重点。");
     await page.locator(".agent-chat__input .chat-send-btn").click();
-    await gateway.waitForRequest("chat.send");
+    const request = await gateway.waitForRequest("chat.send");
+    if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
+      await gateway.emitGatewayEvent("agent", {
+        runId: request.params.idempotencyKey,
+        sessionKey: scenario.sessionKey,
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      await page.locator(".pinkie-process .cle-status").first().waitFor();
+    }
     await page
       .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
-      .waitFor();
+      .waitFor({
+        state: (process.env.SHOTS_MODE || "pinkie") === "pinkie" ? "attached" : "visible",
+      });
   },
 });
 
