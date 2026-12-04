@@ -93,12 +93,16 @@ await captureShots({
       .getByText("项目说明已查看：这是一个示例项目。", { exact: true })
       .waitFor({ timeout: 30_000 });
     await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
-    const model = page
-      .locator("details.msg-meta")
-      .filter({ has: page.locator(".msg-meta__model") })
-      .first();
-    await model.locator("summary").click();
-    await model.locator(".msg-meta__model").waitFor();
+    // Tolerate both meta layouts: older cores render the label inside a
+    // details.msg-meta popover (needs a summary click); newer cores render a
+    // plain span.msg-meta__summary row with no details wrapper to expand.
+    const modelLabel = page.locator(".msg-meta__model").first();
+    await modelLabel.waitFor({ state: "attached" });
+    const metaDetails = page.locator("details.msg-meta").filter({ has: modelLabel }).first();
+    if (await metaDetails.count()) {
+      await metaDetails.locator("summary").click();
+    }
+    await modelLabel.waitFor();
     const card = page.locator(".pinkie-process").first();
     await card.waitFor();
     if (!(await card.evaluate((node) => node.open))) await card.locator("summary").click();
