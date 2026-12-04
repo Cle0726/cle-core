@@ -12,6 +12,7 @@ import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
+import * as firstPerson from "./first-person.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
@@ -32,6 +33,7 @@ export {
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
   tuningConfig,
   messageActions,
@@ -59,6 +61,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "run-status-describe",
   "model-family-folding",
   "process-card",
+  "first-person",
   "biqi-notices",
 ] as const);
 
@@ -80,6 +83,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "run-status-describe": runStatusDescribe,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "first-person": firstPerson,
   "biqi-notices": biqiNotices,
 } as const);
 
@@ -101,6 +105,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
   tuningConfig,
   messageActions,
