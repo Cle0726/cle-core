@@ -19,6 +19,7 @@ type Harness = {
   firePageShow: (persisted: boolean) => void;
   fireOnline: () => void;
   fireOffline: () => void;
+  fireAppForeground: () => void;
   advance: (ms: number) => void;
   setActive: (active: boolean) => void;
   setSessionKey: (key: string) => void;
@@ -66,6 +67,7 @@ function makeHarness(overrides: Partial<ChatResumeOptions> = {}): Harness {
     },
     fireOnline: () => window.dispatchEvent(new Event("online")),
     fireOffline: () => window.dispatchEvent(new Event("offline")),
+    fireAppForeground: () => window.dispatchEvent(new Event("pinkie:app-foreground")),
     advance: (ms) => {
       clock += ms;
     },
@@ -250,8 +252,28 @@ describe("chat-resume foreground recovery", () => {
     h.fireOnline();
     h.controller.onConnectionChange(false);
     h.controller.onConnectionChange(true);
+    h.fireAppForeground();
 
     expect(h.reload).not.toHaveBeenCalled();
+  });
+
+  it("reloads the active session on the Mac shell's app-foreground wake notification", () => {
+    const h = makeHarness();
+
+    // The signal carries no visibilitychange guarantee: firing it while still
+    // "visible" must still count as a return from background.
+    h.fireAppForeground();
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.reload).toHaveBeenCalledWith("agent:main:main");
+
+    // The same cooldown applies: a second wake right after is a no-op.
+    h.fireAppForeground();
+    expect(h.reload).toHaveBeenCalledTimes(1);
+
+    // After the cooldown elapses, a genuine new wake resumes again.
+    h.advance(2000);
+    h.fireAppForeground();
+    expect(h.reload).toHaveBeenCalledTimes(2);
   });
 
   it("disposes listeners so later events cannot trigger a reload", () => {

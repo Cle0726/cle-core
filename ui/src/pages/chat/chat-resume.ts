@@ -38,12 +38,21 @@
  * `ownedActiveRunMaps` (and `ownedBridgeValues` for the other two globals)
  * tags exactly the values this module installs so the legacy-presence check
  * never matches its own bridge.
+ *
+ * K6-1c (guard 1 of 5): `pinkie:app-foreground` (the Mac Swift shell's wake
+ * notification) drives the same foreground-recovery path as a visibility or
+ * persisted-pageshow return.
  */
 
 export const MIN_RESUME_GAP_MS = 1500;
 export const DEFAULT_SILENT_RUN_THRESHOLD_MS = 30_000;
 
-export type ChatResumeReason = "visibility" | "pageshow" | "online" | "reconnect";
+export type ChatResumeReason =
+  | "visibility"
+  | "pageshow"
+  | "online"
+  | "reconnect"
+  | "app-foreground";
 
 export interface ChatResumeOptions {
   /** True when this pane is the active pane (split layouts have several). */
@@ -522,6 +531,22 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     wasOffline = true;
   };
 
+  // K6-1c (guard 1 of 5): the Mac Swift shell's wake notification. There is
+  // no `visibilitychange` guarantee around this signal, so treat it exactly
+  // like a persisted pageshow: mark the page as having been away (if it
+  // wasn't already) and run the same gated catch-up fetch. `attemptResume`
+  // already enforces the `isLegacyResumeActive()` coexistence guard and the
+  // `minResumeGapMs` cooldown, so both requirements fall out for free.
+  const handleAppForeground = (): void => {
+    if (disposed) {
+      return;
+    }
+    if (hiddenSince === null) {
+      hiddenSince = now();
+    }
+    attemptResume("app-foreground");
+  };
+
   const onRunStateChange = (active: boolean): void => {
     if (disposed || !options.isActive()) {
       return;
@@ -545,6 +570,7 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     win?.addEventListener("pageshow", handlePageShow);
     win?.addEventListener("online", handleOnline);
     win?.addEventListener("offline", handleOffline);
+    win?.addEventListener("pinkie:app-foreground", handleAppForeground);
     acquirePinkieRunStateBridge(bridgeEntry);
     // Seed the bridge with whatever run state the pane already reports; later
     // changes arrive via explicit onRunStateChange() pushes from the host.
@@ -560,6 +586,7 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     win?.removeEventListener("pageshow", handlePageShow);
     win?.removeEventListener("online", handleOnline);
     win?.removeEventListener("offline", handleOffline);
+    win?.removeEventListener("pinkie:app-foreground", handleAppForeground);
     inFlight = null;
     releasePinkieRunStateBridge(bridgeEntry);
   };
