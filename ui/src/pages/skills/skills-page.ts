@@ -304,7 +304,9 @@ class SkillsPage extends LitElement {
     return html`
       <section class="content-header">
         <div>
-          <div class="page-title">${titleForRoute("skills")}</div>
+          <div class="page-title">
+            ${this.section === "skills" ? titleForRoute("skills") : "插件"}
+          </div>
           ${this.section === "skills"
             ? html`<div class="page-sub">${subtitleForRoute("skills")}</div>`
             : ""}
@@ -328,7 +330,9 @@ class SkillsPage extends LitElement {
         this.context.basePath,
         this.section === "plugins"
           ? html`<openclaw-community-market
-              .client=${this.connected ? this.client : null}
+              .client=${this.context.gateway.snapshot.connected
+                ? this.context.gateway.snapshot.client
+                : null}
             ></openclaw-community-market>`
           : html`
               ${this.skillInstallSnapshot && this.skillInstallController
