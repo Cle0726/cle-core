@@ -7,10 +7,10 @@
  * `mount()` is called on the object `createSplashRecap` returns.
  */
 
-export * from "./handoff-bootstrap";
-export * from "./splash-fx";
-export * from "./immersion";
-export * from "./recap";
+export * from "./handoff-bootstrap.ts";
+export * from "./splash-fx.ts";
+export * from "./immersion.ts";
+export * from "./recap.ts";
 
 export {
   type SplashMode,
@@ -52,20 +52,20 @@ export {
   type CreateSplashControllerOptions,
   type SplashController,
   createSplashController,
-} from "./splash";
+} from "./splash.ts";
 
-import { applySplashModeHandoff, type ApplySplashModeHandoffDeps } from "./handoff-bootstrap";
+import { applySplashModeHandoff, type ApplySplashModeHandoffDeps } from "./handoff-bootstrap.ts";
 import {
   createImmersionController,
   type CreateImmersionControllerOptions,
   type ImmersionController,
-} from "./immersion";
-import { createRecapController, type RecapControllerDeps, type RecapController } from "./recap";
+} from "./immersion.ts";
+import { createRecapController, type RecapControllerDeps, type RecapController } from "./recap.ts";
 import {
   createSplashController,
   type CreateSplashControllerOptions,
   type SplashController,
-} from "./splash";
+} from "./splash.ts";
 
 export interface CreateSplashRecapDeps {
   /** Carried mode-switch handoff restore; omit to skip it. */
