@@ -46,6 +46,7 @@ import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
 import { findDeepThinkTier } from "../deep-think-helpers.ts";
+import { formatChatModelLabel } from "../model-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 import {
   renderExpandedToolCardContent,
@@ -1031,9 +1032,8 @@ function renderMessageMeta(
 
   // Model
   if (meta.model) {
-    // Shorten model name: strip provider prefix if present (e.g. "anthropic/claude-3.5-sonnet" → "claude-3.5-sonnet")
-    const shortModel = meta.model.includes("/") ? meta.model.split("/").pop()! : meta.model;
-    parts.push(html`<span class="msg-meta__model">${shortModel}</span>`);
+    // K6-5c: readable name via the migrated model-display rules instead of the raw slug.
+    parts.push(html`<span class="msg-meta__model">${formatChatModelLabel(meta.model)}</span>`);
   }
 
   if (parts.length === 0) {
@@ -2103,6 +2103,8 @@ export function renderGroupedMessage(
     onAssistantAttachmentLoaded?: () => void;
     embedSandboxMode?: EmbedSandboxMode;
     allowExternalEmbedUrls?: boolean;
+    /** K6-7c: deep-think tier id from the session's thinkingLevel, for the meta badge. */
+    deepThinkTier?: string | null;
   },
   onOpenSidebar?: (content: SidebarContent) => void,
 ) {
