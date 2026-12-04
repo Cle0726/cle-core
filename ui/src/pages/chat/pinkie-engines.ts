@@ -7,11 +7,13 @@
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
+import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
+import * as firstPerson from "./first-person.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
@@ -21,16 +23,21 @@ import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
+import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridge.ts";
 
 export {
   chatResume,
   sessionTitles,
   checkpoint,
+  usageCacheBridge,
+  registerUsageCacheMetrics,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
+  tuningConfig,
   messageActions,
   deepThink,
   sideBySide,
@@ -44,10 +51,12 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
   "checkpoint",
+  "usage-cache-bridge",
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
   "model-display",
+  "tuning-config",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -55,6 +64,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "run-status-describe",
   "model-family-folding",
   "process-card",
+  "first-person",
   "biqi-notices",
 ] as const);
 
@@ -64,10 +74,12 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "chat-resume": chatResume,
   "session-titles": sessionTitles,
   checkpoint,
+  "usage-cache-bridge": usageCacheBridge,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "model-display": modelDisplay,
+  "tuning-config": tuningConfig,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -75,6 +87,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "run-status-describe": runStatusDescribe,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "first-person": firstPerson,
   "biqi-notices": biqiNotices,
 } as const);
 
@@ -92,11 +105,14 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   chatResume,
   sessionTitles,
   checkpoint,
+  usageCacheBridge,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
+  tuningConfig,
   messageActions,
   deepThink,
   sideBySide,
