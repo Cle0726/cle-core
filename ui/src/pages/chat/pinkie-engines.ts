@@ -7,6 +7,7 @@
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
+import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
@@ -27,6 +28,7 @@ export {
   toolStreamDisplay,
   modelDisplay,
   imageViewer,
+  biqiNotices,
   messageActions,
   deepThink,
   sideBySide,
@@ -50,6 +52,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "model-family-folding",
   "process-card",
   "image-viewer",
+  "biqi-notices",
 ] as const);
 
 export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
@@ -68,6 +71,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
   "image-viewer": imageViewer,
+  "biqi-notices": biqiNotices,
 } as const);
 
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
@@ -87,6 +91,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolStreamDisplay,
   modelDisplay,
   imageViewer,
+  biqiNotices,
   messageActions,
   deepThink,
   sideBySide,
