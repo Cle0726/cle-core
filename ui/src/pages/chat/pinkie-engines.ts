@@ -6,6 +6,7 @@ import * as perfKeys from "../../lib/perf-keys.ts";
 import * as laserSettings from "../../lib/laser-settings.ts";
 import * as platformSurface from "../../lib/platform-surface.ts";
 import * as quietPacing from "../../lib/quiet-pacing.ts";
+import * as richMath from "../../lib/rich-math/rich-math.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -49,6 +50,7 @@ export {
   toolStreamDisplay,
   toolKind,
   toolImages,
+  richMath,
   modelDisplay,
   firstPerson,
   biqiNotices,
@@ -83,6 +85,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-stream-display",
   "tool-kind",
   "tool-images",
+  "rich-math",
   "model-display",
   "laser-settings",
   "motion-preference",
@@ -118,6 +121,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "tool-images": toolImages,
+  "rich-math": richMath,
   "model-display": modelDisplay,
   "laser-settings": laserSettings,
   "motion-preference": motionPreference,
@@ -161,6 +165,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolStreamDisplay,
   toolKind,
   toolImages,
+  richMath,
   modelDisplay,
   firstPerson,
   biqiNotices,
