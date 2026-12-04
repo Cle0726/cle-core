@@ -1,0 +1,211 @@
+import { describe, expect, it, vi } from "vitest";
+import { createRunStatusRuntime } from "./run-status-runtime.ts";
+
+describe("run status runtime", () => {
+  it("uses gateway status and plan to describe the selected session", async () => {
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.run.status"
+        ? { active: true }
+        : {
+            plan: {
+              items: [
+                { text: "一", status: "completed" },
+                { text: "二", status: "in_progress" },
+              ],
+            },
+          },
+    );
+    const runtime = createRunStatusRuntime({ request, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    expect(runtime.view(2000).text).toBe("在做第 2 步，共 2 步：二");
+    expect(runtime.view(2000).actions.map((action) => action.id)).toEqual(["stop"]);
+  });
+
+  it("isolates sessions and ignores subagent and unrelated events", async () => {
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:two", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    runtime.event(
+      {
+        event: "agent",
+        payload: {
+          sessionKey: "agent:main:one:subagent:x",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        },
+      },
+      1000,
+    );
+    expect(runtime.view(2000).visible).toBe(false);
+    runtime.event(
+      {
+        event: "agent",
+        payload: {
+          sessionKey: "agent:main:one",
+          stream: "tool",
+          data: { phase: "start", name: "ask_user", args: { question: "确认？" } },
+        },
+      },
+      1000,
+    );
+    expect(runtime.view(2000).text).toBe("确认？");
+    await runtime.selectSession("agent:main:two");
+    expect(runtime.view(2000).visible).toBe(false);
+  });
+
+  it("does not report an active run completed on disconnect", async () => {
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:one", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    runtime.connection(false);
+    expect(runtime.view(2000).kind).toBe("offline");
+    expect(runtime.view(2000).actions).toEqual([]);
+  });
+
+  it("preserves another session's live state until that session is selected", async () => {
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: {
+          sessionKey: "agent:main:two",
+          stream: "tool",
+          data: { phase: "start", name: "ask_user", args: { question: "另一个会话？" } },
+        },
+      },
+      1000,
+    );
+    expect(runtime.view(2000).visible).toBe(false);
+    await runtime.selectSession("agent:main:two");
+    expect(runtime.view(2000).text).toBe("另一个会话？");
+  });
+
+  it("reports recovery once only when the gateway confirms the run has finished", async () => {
+    let active = true;
+    const emit = vi.fn();
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.run.status") {
+        return { active, runId: "run-1" };
+      }
+      if (method === "sessions.list") {
+        return { sessions: [{ key: "agent:main:one", hasActiveRun: active }] };
+      }
+      if (method === "chat.history") {
+        return { messages: [{ role: "assistant", content: "完成" }] };
+      }
+      return null;
+    });
+    const runtime = createRunStatusRuntime({ request, onChange: () => {}, emit });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: {
+          sessionKey: "agent:main:one",
+          runId: "run-1",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        },
+      },
+      1000,
+    );
+    await runtime.connection(false);
+    active = false;
+    await runtime.connection(true);
+    expect(emit).toHaveBeenCalledWith(
+      "pinkie:run-recovered",
+      expect.objectContaining({ sessionKey: "agent:main:one", runId: "run-1", text: "完成" }),
+    );
+    await runtime.connection(true);
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not infer completion when both recovery requests fail", async () => {
+    let failed = false;
+    const emit = vi.fn();
+    const runtime = createRunStatusRuntime({
+      onChange: () => {},
+      emit,
+      request: async (method) => {
+        if (failed) {
+          throw new Error("offline");
+        }
+        return method === "pinkie.run.status" ? { active: true, runId: "r" } : null;
+      },
+    });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:one", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    await runtime.connection(false);
+    failed = true;
+    await runtime.connection(true);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("uses the tool kind when describing an active command in metre mode", async () => {
+    const runtime = createRunStatusRuntime({
+      request: async () => null,
+      onChange: () => {},
+      metre: () => true,
+    });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: {
+          sessionKey: "agent:main:one",
+          stream: "tool",
+          data: { phase: "start", name: "exec", args: { command: "cd app && pnpm install" } },
+        },
+      },
+      1000,
+    );
+    expect(runtime.view(2000).text).toBe("正在安装");
+  });
+
+  it("keeps a pending skip scoped to the session where it was clicked", async () => {
+    let finishCancel!: () => void;
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.reasoning.cancel") {
+        return new Promise<void>((resolve) => {
+          finishCancel = resolve;
+        });
+      }
+      if (method === "pinkie.run.status") {
+        return {
+          active: true,
+          review: { phase: "reviewing", requestId: "r" },
+          selection: { workTier: "deep" },
+        };
+      }
+      return null;
+    });
+    const runtime = createRunStatusRuntime({ request, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    const pending = runtime.skip();
+    await runtime.selectSession("agent:main:two");
+    finishCancel();
+    await pending;
+    expect(request).toHaveBeenCalledWith("pinkie.deepThink.disarm", {
+      sessionKey: "agent:main:one",
+    });
+  });
+});

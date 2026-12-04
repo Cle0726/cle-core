@@ -42,6 +42,7 @@ import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./inpu
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
 import type { ChatRunUiStatus } from "./run-lifecycle.ts";
+import type { RunStatusActionId, RunStatusView } from "./run-status-describe.ts";
 import type { CompactionStatus, FallbackStatus } from "./tool-stream.ts";
 import "../../components/resizable-divider.ts";
 
@@ -56,6 +57,8 @@ export type ChatProps = {
   sending: boolean;
   canAbort?: boolean;
   runStatus?: ChatRunUiStatus | null;
+  pinkieRunStatus?: RunStatusView;
+  onPinkieRunStatusAction?: (id: RunStatusActionId) => void;
   compactionStatus?: CompactionStatus | null;
   fallbackStatus?: FallbackStatus | null;
   messages: unknown[];
@@ -210,6 +213,8 @@ export function renderChat(props: ChatProps) {
     sending: props.sending,
     canAbort: props.canAbort,
     runStatus: props.runStatus,
+    pinkieRunStatus: props.pinkieRunStatus,
+    onPinkieRunStatusAction: props.onPinkieRunStatusAction,
     compactionStatus: props.compactionStatus,
     fallbackStatus: props.fallbackStatus,
     messages: props.messages,

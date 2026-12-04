@@ -45,6 +45,7 @@ import {
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
 import { renderWelcomeState } from "./components/chat-welcome.ts";
+import { describeRunStatus } from "./run-status-describe.ts";
 
 const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
   vi.fn(async (state: ChatHeaderTestState) => {
@@ -634,6 +635,29 @@ function renderChatView(overrides: Partial<Parameters<typeof renderChat>[0]> = {
   render(renderChat(createChatProps(overrides)), container);
   return container;
 }
+
+describe("run status composer integration", () => {
+  it("renders a plan status and invokes stop only after a click", () => {
+    const action = vi.fn();
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, startedAt: 1000 },
+      plan: {
+        items: [
+          { text: "一", status: "completed" },
+          { text: "二", status: "in_progress" },
+        ],
+      },
+    });
+    const container = renderChatView({ pinkieRunStatus: view, onPinkieRunStatusAction: action });
+    expect(
+      container.querySelector(".agent-chat__composer-shell .pk-run__text")?.textContent,
+    ).toContain("第 2 步");
+    expect(action).not.toHaveBeenCalled();
+    container.querySelector<HTMLButtonElement>('.pk-run__btn[data-act="stop"]')?.click();
+    expect(action).toHaveBeenCalledWith("stop");
+  });
+});
 
 function renderVoiceOptions(overrides: Partial<ChatRealtimeTalkOptionsProps> = {}) {
   const container = document.createElement("div");
