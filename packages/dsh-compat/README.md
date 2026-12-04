@@ -135,7 +135,7 @@ wrapper over `CommunityPluginManager.preview`.
 
 - **Params:** `{ sourceSpec: string }` — a `github:owner/repo[@ref][/subdir]` or `npm:name[@version]` string, typically copied from a search result's `sourceSpec`.
 - **Returns:** `{ token: string; id: string; sourceSpec: string; packageName: string; version: string; description: string; license: string; entry: string; files: Array<{ path: string; size: number; sha256: string }>; requiredServices: string[]; optionalServices: string[]; hostEvents: string[]; permissions: Record<"credentials"|"filesystem"|"network"|"exec", Array<{ file: string; line: number; text: string }>>; requiredPermissions: Array<"credentials"|"filesystem"|"network"|"exec">; supported: boolean; refusals: string[]; notes: string[]; alreadyInstalled: boolean; expiresAt: string }`. When `supported` is `false` (or `alreadyInstalled` is `true`), `token` is `""` — the detail page shows the refusal reasons from `refusals` and must not offer a confirm button. Otherwise the confirm button sends `token` + the permission kinds the user ticked (which must cover all of `requiredPermissions`) to `confirm`. `token` expires at `expiresAt` (30 minutes out); an expired token must be re-previewed.
-- **Errors:** `INVALID_REQUEST` (malformed `sourceSpec`); `UNAVAILABLE` (download/network failure, registry lookup failure).
+- **Errors:** `INVALID_REQUEST` (malformed `sourceSpec`, or `communityPlugins.enabled` is `false` — the global switch gates this method specifically, since it is the one that starts a new install; it does not block `list`/`setEnabled`/`remove` on plugins already installed); `UNAVAILABLE` (download/network failure, registry lookup failure).
 
 ### `communityPlugins.confirm`
 
