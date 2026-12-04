@@ -112,6 +112,7 @@ export function toPreviewResult(preview: InstallPreview) {
     hostEvents: inspection.hostEvents,
     permissions: inspection.permissions,
     requiredPermissions: preview.requiredPermissions,
+    tools: inspection.tools,
     supported: inspection.supported,
     refusals: inspection.refusals,
     notes: inspection.notes,

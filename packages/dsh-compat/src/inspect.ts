@@ -17,6 +17,7 @@ import {
   findInjectDeclarations,
   findModuleReferences,
   findOptionalServiceLookups,
+  findToolRegistrations,
   lineOf,
   stripComments,
 } from "./source-scan.js";
@@ -47,6 +48,8 @@ export const PERMISSION_LABEL: Record<PermissionKind, string> = {
 export type Evidence = { file: string; line: number; text: string };
 export type InspectedFile = { path: string; size: number; sha256: string };
 
+export type StaticToolSummary = { name: string };
+
 export type PluginInspection = {
   packageName: string;
   version: string;
@@ -62,6 +65,14 @@ export type PluginInspection = {
   hostEvents: string[];
   hasClientPart: boolean;
   permissions: Record<PermissionKind, Evidence[]>;
+  /**
+   * Tool names statically read from `ctx.tools.register({ name: '...' })`
+   * call sites, without running the plugin. Only present (non-empty) when
+   * every registration call in the plugin declared its name as a literal;
+   * a single computed/variable name makes this list untrustworthy, so it is
+   * left empty and `supported` is `false` instead of guessing.
+   */
+  tools: StaticToolSummary[];
   supported: boolean;
   refusals: string[];
   notes: string[];
@@ -243,7 +254,9 @@ export async function inspectPluginPackage(root: string): Promise<PluginInspecti
   const required = new Set<string>();
   const optional = new Set<string>();
   const hostEvents = new Set<string>();
+  const toolNames = new Set<string>();
   let registersTools = false;
+  let toolNamesUnreliable = false;
 
   if (entry.startsWith("..") || path.isAbsolute(entry)) {
     refusals.push(`入口 ${entryField} 指向插件包外面。`);
@@ -341,8 +354,18 @@ export async function inspectPluginPackage(root: string): Promise<PluginInspecti
       for (const sub of findEventSubscriptions(code)) {
         hostEvents.add(sub.event);
       }
-      if (/\.tools\s*\.\s*register\s*\(/.test(code)) {
+      for (const reg of findToolRegistrations(code)) {
         registersTools = true;
+        if (reg.kind === "literal" && reg.name !== null) {
+          toolNames.add(reg.name);
+        } else if (reg.kind === "dynamic") {
+          toolNamesUnreliable = true;
+          refusals.push(
+            `${rel}:${reg.line} 注册的工具名字不是写死的字符串，静态检查读不出名字，出于安全不安装。`,
+          );
+        }
+        // "absent" (no name field at all) registers fine but contributes no
+        // name to the static preview list.
       }
       for (const match of code.matchAll(
         /\bfetch\s*\(|\bnew\s+WebSocket\s*\(|\bXMLHttpRequest\b/g,
@@ -405,6 +428,11 @@ export async function inspectPluginPackage(root: string): Promise<PluginInspecti
     hostEvents: [...hostEvents].sort(),
     hasClientPart,
     permissions,
+    // Only a trustworthy, complete static list is exposed; a single
+    // registration whose name could not be read as a literal zeroes the
+    // whole list rather than showing a partial one (refusals already
+    // carries the reason and makes `supported` false for this case).
+    tools: toolNamesUnreliable ? [] : [...toolNames].sort().map((name) => ({ name })),
     supported: refusals.length === 0,
     refusals: [...new Set(refusals)],
     notes: [...new Set(notes)],

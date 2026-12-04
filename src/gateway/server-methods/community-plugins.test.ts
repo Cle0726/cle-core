@@ -44,6 +44,7 @@ const preview = {
     hostEvents: [],
     hasClientPart: false,
     permissions: { credentials: [], filesystem: [], network: [], exec: [] },
+    tools: [{ name: "security_scan_text" }],
     supported: true,
     refusals: [],
     notes: [],

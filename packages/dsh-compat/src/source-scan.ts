@@ -241,3 +241,76 @@ export function findEventSubscriptions(code: string): Array<{ event: string; lin
   }
   return found;
 }
+
+/** Read a balanced `(...)` call-argument list starting at `start` (which must be `(`). */
+function readBalancedParen(code: string, start: number): string | undefined {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = start; i < code.length; i += 1) {
+    const ch = code[i];
+    if (quote) {
+      if (ch === "\\") {
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return code.slice(start, i + 1);
+      }
+    }
+  }
+  return undefined;
+}
+
+const TOOL_NAME_FIELD = /\bname\s*:\s*(['"`])([^'"`]+)\1/;
+const NAME_KEY_PRESENT = /(?:^|[{,]\s*)(?:(['"])name\1|name)\s*:/;
+
+export type ToolRegistration = {
+  /**
+   * `"literal"` — name read as a plain string.
+   * `"dynamic"` — a `name:` key is there but its value isn't a string
+   * literal (a variable, a call, a template with interpolation, …):
+   * the real name cannot be known without running the plugin.
+   * `"absent"` — no `name:` key found at all (an unbalanced call this
+   * scan gave up on counts as absent too, same as a missing key).
+   */
+  kind: "literal" | "dynamic" | "absent";
+  name: string | null;
+  line: number;
+};
+
+/**
+ * `ctx.tools.register(...)` call sites. Plugin code is never run to get
+ * this; it is read the same way as everything else in this module.
+ */
+export function findToolRegistrations(code: string): ToolRegistration[] {
+  const found: ToolRegistration[] = [];
+  for (const match of code.matchAll(/\.tools\s*\.\s*register\s*\(/g)) {
+    const line = lineOf(code, match.index ?? 0);
+    const openIndex = (match.index ?? 0) + match[0].length - 1;
+    const argText = readBalancedParen(code, openIndex);
+    if (!argText) {
+      found.push({ kind: "absent", name: null, line });
+      continue;
+    }
+    const nameMatch = TOOL_NAME_FIELD.exec(argText);
+    if (nameMatch) {
+      found.push({ kind: "literal", name: nameMatch[2], line });
+    } else if (NAME_KEY_PRESENT.test(argText)) {
+      found.push({ kind: "dynamic", name: null, line });
+    } else {
+      found.push({ kind: "absent", name: null, line });
+    }
+  }
+  return found;
+}
