@@ -46,13 +46,17 @@
 
 export const MIN_RESUME_GAP_MS = 1500;
 export const DEFAULT_SILENT_RUN_THRESHOLD_MS = 30_000;
+/** K6-1c (guard 5 of 5): bounded window the compat-bridge ledger targets. */
+export const DEFAULT_LIVE_WINDOW = 80;
 
 export type ChatResumeReason =
   | "visibility"
   | "pageshow"
   | "online"
   | "reconnect"
-  | "app-foreground";
+  | "app-foreground"
+  | "tier-complete"
+  | "session-selected";
 
 export interface ChatResumeOptions {
   /** True when this pane is the active pane (split layouts have several). */
@@ -69,6 +73,10 @@ export interface ChatResumeOptions {
   getLastActivityAt?: () => number | null;
   /** Optional coexistence guard override (tests). */
   isLegacyResumeActive?: () => boolean;
+  /** K6-1c (guard 2 of 5): invoked on a `pinkie:tier-complete` wake; falls back to attemptResume("tier-complete") when absent. */
+  onTierComplete?: (sessionKey: string) => void | Promise<void>;
+  /** K6-1c (guard 3 of 5): invoked on a `pinkie:session-selected` / `laolao:mode-session-handoff` wake; falls back to attemptResume("session-selected") when absent. */
+  onSessionSelected?: (sessionKey: string) => void | Promise<void>;
   /** Optional visibility source override (tests). */
   visibilityState?: () => DocumentVisibilityState;
   /** Optional clock override (tests). */
@@ -97,6 +105,8 @@ export type ChatResumeHandle = ChatResumeController & (() => void);
  * thin, identically-shaped adapters over this same state.
  */
 export interface PinkieRunState {
+  /** K6-1c (guard 5 of 5): bounded live window this bridge instance targets. */
+  readonly liveWindow: number;
   /** True when the given session has a tracked active run. */
   isRunActive: (sessionKey: string) => boolean;
   /** Re-fetch history for every currently-active pane. Never stops/aborts a run. */
@@ -240,6 +250,7 @@ function installEnginesAccessor(pinkie: Record<string, unknown>): boolean {
 
 function createPinkieRunState(): PinkieRunState {
   return {
+    liveWindow: DEFAULT_LIVE_WINDOW,
     isRunActive(sessionKey: string): boolean {
       const runs = bridgeGlobalScope()["__pinkieActiveChatRuns"];
       return runs instanceof Map && runs.get(sessionKey) === true;
@@ -271,6 +282,15 @@ function createPinkieRunState(): PinkieRunState {
     markDelivered(id: string): void {
       if (id) {
         deliveredQueueIds.add(id);
+        // K6-1c (guard 5 of 5): FIFO-cap the ledger so a long-lived session
+        // can't grow this Set without bound; drop the oldest entries first.
+        while (deliveredQueueIds.size > DEFAULT_LIVE_WINDOW * 2) {
+          const oldest = deliveredQueueIds.values().next().value;
+          if (oldest === undefined) {
+            break;
+          }
+          deliveredQueueIds.delete(oldest);
+        }
       }
     },
     pruneDelivered(ids: Iterable<string>): string[] {
@@ -429,6 +449,10 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
   let lastResumeAt = Number.NEGATIVE_INFINITY;
   let inFlight: ResumeInFlight | null = null;
   let requestToken = 0;
+  // K6-1c (guard 3 of 5): the session key this pane last published into the
+  // active-run bridge, so a session switch can clear the stale entry left
+  // behind under the old key.
+  let lastPublishedSession: string | null = null;
 
   const shouldResumeNow = (): boolean => {
     if (hiddenSince !== null || disconnected || wasOffline) {
@@ -556,6 +580,58 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
       return;
     }
     publishActiveChatRun(sessionKey, active);
+    lastPublishedSession = sessionKey;
+  };
+
+  // K6-1c (guard 2 of 5): the native-first-tier-complete wake. When a host
+  // supplies `onTierComplete`, defer to it entirely; otherwise fall back to
+  // the same gated catch-up fetch as every other resume trigger.
+  const handleTierComplete = (event: Event): void => {
+    if (disposed || !options.isActive() || isLegacyResumeActive()) {
+      return;
+    }
+    const detail = (event as CustomEvent<{ sessionKey?: unknown } | undefined>).detail;
+    const sessionKey =
+      typeof detail?.sessionKey === "string" && detail.sessionKey.trim()
+        ? detail.sessionKey.trim()
+        : options.getSessionKey().trim();
+    if (!sessionKey) {
+      return;
+    }
+    if (options.onTierComplete) {
+      void options.onTierComplete(sessionKey);
+      return;
+    }
+    hiddenSince ??= now();
+    attemptResume("tier-complete");
+  };
+
+  // K6-1c (guard 3 of 5): a session switch signaled by the native shell
+  // (`pinkie:session-selected`) or by `laolao-resume.js`'s own mode/session
+  // handoff (`laolao:mode-session-handoff`). Either way, clear any stale
+  // active-run entry left behind under the previously published session key
+  // before resuming on the newly selected one.
+  const handleSessionSelected = (event: Event): void => {
+    if (disposed || !options.isActive() || isLegacyResumeActive()) {
+      return;
+    }
+    const detail = (event as CustomEvent<{ sessionKey?: unknown } | undefined>).detail;
+    const targetSessionKey =
+      typeof detail?.sessionKey === "string" && detail.sessionKey.trim()
+        ? detail.sessionKey.trim()
+        : options.getSessionKey().trim();
+    if (lastPublishedSession && lastPublishedSession !== targetSessionKey) {
+      publishActiveChatRun(lastPublishedSession, false);
+    }
+    if (!targetSessionKey) {
+      return;
+    }
+    if (options.onSessionSelected) {
+      void options.onSessionSelected(targetSessionKey);
+      return;
+    }
+    hiddenSince ??= now();
+    attemptResume("session-selected");
   };
 
   const start = (): void => {
@@ -571,6 +647,9 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     win?.addEventListener("online", handleOnline);
     win?.addEventListener("offline", handleOffline);
     win?.addEventListener("pinkie:app-foreground", handleAppForeground);
+    win?.addEventListener("pinkie:tier-complete", handleTierComplete);
+    win?.addEventListener("pinkie:session-selected", handleSessionSelected);
+    win?.addEventListener("laolao:mode-session-handoff", handleSessionSelected);
     acquirePinkieRunStateBridge(bridgeEntry);
     // Seed the bridge with whatever run state the pane already reports; later
     // changes arrive via explicit onRunStateChange() pushes from the host.
@@ -587,6 +666,9 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     win?.removeEventListener("online", handleOnline);
     win?.removeEventListener("offline", handleOffline);
     win?.removeEventListener("pinkie:app-foreground", handleAppForeground);
+    win?.removeEventListener("pinkie:tier-complete", handleTierComplete);
+    win?.removeEventListener("pinkie:session-selected", handleSessionSelected);
+    win?.removeEventListener("laolao:mode-session-handoff", handleSessionSelected);
     inFlight = null;
     releasePinkieRunStateBridge(bridgeEntry);
   };

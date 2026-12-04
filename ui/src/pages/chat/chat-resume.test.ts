@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createChatResumeController,
+  DEFAULT_LIVE_WINDOW,
   startChatResume,
   type ChatResumeController,
   type ChatResumeOptions,
@@ -20,6 +21,9 @@ type Harness = {
   fireOnline: () => void;
   fireOffline: () => void;
   fireAppForeground: () => void;
+  fireTierComplete: (sessionKey?: string) => void;
+  fireSessionSelected: (sessionKey?: string) => void;
+  fireModeSessionHandoff: (sessionKey?: string) => void;
   advance: (ms: number) => void;
   setActive: (active: boolean) => void;
   setSessionKey: (key: string) => void;
@@ -68,6 +72,22 @@ function makeHarness(overrides: Partial<ChatResumeOptions> = {}): Harness {
     fireOnline: () => window.dispatchEvent(new Event("online")),
     fireOffline: () => window.dispatchEvent(new Event("offline")),
     fireAppForeground: () => window.dispatchEvent(new Event("pinkie:app-foreground")),
+    fireTierComplete: (key) =>
+      window.dispatchEvent(
+        new CustomEvent("pinkie:tier-complete", { detail: key ? { sessionKey: key } : undefined }),
+      ),
+    fireSessionSelected: (key) =>
+      window.dispatchEvent(
+        new CustomEvent("pinkie:session-selected", {
+          detail: key ? { sessionKey: key } : undefined,
+        }),
+      ),
+    fireModeSessionHandoff: (key) =>
+      window.dispatchEvent(
+        new CustomEvent("laolao:mode-session-handoff", {
+          detail: key ? { sessionKey: key } : undefined,
+        }),
+      ),
     advance: (ms) => {
       clock += ms;
     },
@@ -285,6 +305,197 @@ describe("chat-resume foreground recovery", () => {
     h.firePageShow(true);
     h.fireOnline();
     expect(h.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("K6-1c guard 2: pinkie:tier-complete", () => {
+  it("falls back to the gated catch-up fetch when no onTierComplete handler is supplied", () => {
+    const h = makeHarness();
+
+    h.fireTierComplete();
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.reload).toHaveBeenCalledWith("agent:main:main");
+
+    // Same cooldown as every other trigger.
+    h.fireTierComplete();
+    expect(h.reload).toHaveBeenCalledTimes(1);
+
+    h.advance(2000);
+    h.fireTierComplete();
+    expect(h.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it("defers entirely to onTierComplete when supplied, with the event's sessionKey taking priority", () => {
+    const onTierComplete = vi.fn();
+    const reload = vi.fn();
+    const h = makeHarness({ onTierComplete, reloadCurrentSession: reload });
+
+    h.fireTierComplete("agent:other:other");
+    expect(onTierComplete).toHaveBeenCalledTimes(1);
+    expect(onTierComplete).toHaveBeenCalledWith("agent:other:other");
+    // The fallback catch-up fetch must not also run.
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the pane's own session key when the event carries none", () => {
+    const onTierComplete = vi.fn();
+    const h = makeHarness({ onTierComplete });
+
+    h.fireTierComplete();
+    expect(onTierComplete).toHaveBeenCalledWith("agent:main:main");
+  });
+
+  it("yields to the legacy laolao-resume injection", () => {
+    (globalThis as { __pinkieActiveChatRuns?: unknown })["__pinkieActiveChatRuns"] = new Map();
+    const onTierComplete = vi.fn();
+    const h = makeHarness({ onTierComplete });
+
+    h.fireTierComplete();
+    expect(onTierComplete).not.toHaveBeenCalled();
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+
+  it("ignores an inactive pane", () => {
+    const onTierComplete = vi.fn();
+    const h = makeHarness({ onTierComplete });
+    h.setActive(false);
+
+    h.fireTierComplete();
+    expect(onTierComplete).not.toHaveBeenCalled();
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+
+  it("is removed by dispose", () => {
+    const onTierComplete = vi.fn();
+    const h = makeHarness({ onTierComplete });
+    h.controller.dispose();
+    activeController = null;
+
+    h.fireTierComplete();
+    expect(onTierComplete).not.toHaveBeenCalled();
+  });
+});
+
+describe("K6-1c guard 3: pinkie:session-selected / laolao:mode-session-handoff", () => {
+  it("falls back to the gated catch-up fetch on the newly selected session when no onSessionSelected handler is supplied", () => {
+    const h = makeHarness();
+
+    // attemptResume's fallback always re-reads options.getSessionKey() live;
+    // in the real app that already reflects the new session by the time the
+    // event fires, so the harness mirrors that here.
+    h.setSessionKey("agent:other:other");
+    h.fireSessionSelected("agent:other:other");
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.reload).toHaveBeenCalledWith("agent:other:other");
+  });
+
+  it("defers entirely to onSessionSelected when supplied", () => {
+    const onSessionSelected = vi.fn();
+    const reload = vi.fn();
+    const h = makeHarness({ onSessionSelected, reloadCurrentSession: reload });
+
+    h.fireSessionSelected("agent:other:other");
+    expect(onSessionSelected).toHaveBeenCalledTimes(1);
+    expect(onSessionSelected).toHaveBeenCalledWith("agent:other:other");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("also responds to the legacy laolao:mode-session-handoff event", () => {
+    const onSessionSelected = vi.fn();
+    const h = makeHarness({ onSessionSelected });
+
+    h.fireModeSessionHandoff("agent:other:other");
+    expect(onSessionSelected).toHaveBeenCalledWith("agent:other:other");
+  });
+
+  it("clears the stale active-run entry under the previously published session key", () => {
+    const h = makeHarness();
+    const runs = () =>
+      (globalThis as { __pinkieActiveChatRuns?: Map<string, boolean> })["__pinkieActiveChatRuns"];
+
+    // Publish an active run under the original session key.
+    h.controller.onRunStateChange(true);
+    expect(runs()?.get("agent:main:main")).toBe(true);
+
+    h.fireSessionSelected("agent:other:other");
+    // The stale entry is cleared (set to false), not left dangling at true.
+    expect(runs()?.get("agent:main:main")).toBe(false);
+  });
+
+  it("does not touch the active-run entry when the session key is unchanged", () => {
+    const h = makeHarness();
+    const runs = () =>
+      (globalThis as { __pinkieActiveChatRuns?: Map<string, boolean> })["__pinkieActiveChatRuns"];
+
+    h.controller.onRunStateChange(true);
+    h.fireSessionSelected("agent:main:main");
+    expect(runs()?.get("agent:main:main")).toBe(true);
+  });
+
+  it("yields to the legacy laolao-resume injection", () => {
+    (globalThis as { __pinkieActiveChatRuns?: unknown })["__pinkieActiveChatRuns"] = new Map();
+    const onSessionSelected = vi.fn();
+    const h = makeHarness({ onSessionSelected });
+
+    h.fireSessionSelected("agent:other:other");
+    expect(onSessionSelected).not.toHaveBeenCalled();
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+
+  it("ignores an inactive pane", () => {
+    const onSessionSelected = vi.fn();
+    const h = makeHarness({ onSessionSelected });
+    h.setActive(false);
+
+    h.fireSessionSelected("agent:other:other");
+    expect(onSessionSelected).not.toHaveBeenCalled();
+  });
+
+  it("is removed by dispose, for both event names", () => {
+    const onSessionSelected = vi.fn();
+    const h = makeHarness({ onSessionSelected });
+    h.controller.dispose();
+    activeController = null;
+
+    h.fireSessionSelected("agent:other:other");
+    h.fireModeSessionHandoff("agent:other:other");
+    expect(onSessionSelected).not.toHaveBeenCalled();
+  });
+});
+
+describe("K6-1c guard 5: bounded liveWindow and FIFO-capped delivered-queue ledger", () => {
+  it("exposes DEFAULT_LIVE_WINDOW as 80 and publishes it on window.Pinkie.runState.liveWindow", () => {
+    expect(DEFAULT_LIVE_WINDOW).toBe(80);
+
+    const h = makeHarness();
+    void h;
+    const pinkie = (globalThis as { Pinkie?: { runState?: { liveWindow?: number } } }).Pinkie;
+    expect(pinkie?.runState?.liveWindow).toBe(DEFAULT_LIVE_WINDOW);
+  });
+
+  it("evicts the oldest entries once the delivered-queue ledger exceeds 2x the live window, keeping the newest", () => {
+    const h = makeHarness();
+    void h;
+    const pinkie = (
+      globalThis as {
+        Pinkie?: {
+          runState?: { markDelivered: (id: string) => void; isDelivered: (id: string) => boolean };
+        };
+      }
+    ).Pinkie;
+    const cap = DEFAULT_LIVE_WINDOW * 2;
+
+    for (let i = 0; i < cap; i += 1) {
+      pinkie?.runState?.markDelivered(`id-${i}`);
+    }
+    // At exactly the cap, nothing has been evicted yet.
+    expect(pinkie?.runState?.isDelivered("id-0")).toBe(true);
+
+    // One more insertion pushes it over the cap and evicts the oldest (id-0).
+    pinkie?.runState?.markDelivered("id-overflow");
+    expect(pinkie?.runState?.isDelivered("id-0")).toBe(false);
+    expect(pinkie?.runState?.isDelivered("id-1")).toBe(true);
+    expect(pinkie?.runState?.isDelivered("id-overflow")).toBe(true);
   });
 });
 
