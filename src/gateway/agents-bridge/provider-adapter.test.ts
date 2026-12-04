@@ -135,6 +135,34 @@ describe("provider-adapter contract", () => {
       class: "usage_limit",
     });
   });
+
+  // K8E-1 boundary gaps: the classifier joins every recognized field into one
+  // string and matches in usage→auth→network→interrupted priority order.
+  it("failure classification covers mixed Chinese/English text and conflicting status fields", () => {
+    // Mixed-language quota wording still wins over a co-present auth token.
+    expect(classifyAdapterFailure({ message: "额度已用完 quota exhausted", status: 401 })).toEqual({
+      class: "usage_limit",
+    });
+    // Both status and statusCode are joined; neither is discarded. A network
+    // statusCode alongside an auth status still classifies as auth (first
+    // matching pattern in the joined text wins).
+    expect(classifyAdapterFailure({ status: 401, statusCode: "ECONNRESET" })).toEqual({
+      class: "auth",
+    });
+    expect(classifyAdapterFailure({ status: 503, statusCode: 401 })).toEqual({
+      class: "auth",
+    });
+    // Blank resetAt is ignored for any class; numeric zero is preserved.
+    expect(classifyAdapterFailure({ message: "rate limit", resetAt: "  " })).toEqual({
+      class: "usage_limit",
+    });
+    expect(classifyAdapterFailure({ message: "429", resetAt: 0 })).toEqual({
+      class: "usage_limit",
+      resetAt: 0,
+    });
+    // A bare 429 without any quota wording is still a quota signal.
+    expect(classifyAdapterFailure({ status: 429 })).toEqual({ class: "usage_limit" });
+  });
 });
 
 // ---------------------------------------------------------------------------

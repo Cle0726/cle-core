@@ -62,6 +62,8 @@ import {
 } from "../lib/sessions/session-options.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
+import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
+import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
 import { pluginTabKey, pluginTabSearch } from "../pages/plugin/route.ts";
 import { icons, type IconName } from "./icons.ts";
 
@@ -150,6 +152,7 @@ class AppSidebar extends LitElement {
     DEFAULT_SIDEBAR_PINNED_ROUTES;
   @property({ attribute: false }) sidebarMoreExpanded = false;
   @property({ attribute: false }) themeMode: ThemeMode = "system";
+  @state() private runNotifyMarks: Record<string, RunNotifyMark> = {};
   @property({ attribute: false }) onOpenPalette?: () => void;
   @property({ attribute: false }) onToggleSidebar?: () => void;
   @property({ attribute: false }) onToggleMore?: () => void;
@@ -178,6 +181,7 @@ class AppSidebar extends LitElement {
   private stopAgentsSubscription: (() => void) | undefined;
   private stopAgentSelectionSubscription: (() => void) | undefined;
   private stopGatewaySubscription: (() => void) | undefined;
+  private stopRunNotifySubscription: (() => void) | undefined;
   private customizeMenuTrigger: HTMLElement | null = null;
   private sessionMenuTrigger: HTMLElement | null = null;
   private sessionGroupMenuTrigger: HTMLElement | null = null;
@@ -211,6 +215,8 @@ class AppSidebar extends LitElement {
     this.stopAgentSelectionSubscription = undefined;
     this.stopGatewaySubscription?.();
     this.stopGatewaySubscription = undefined;
+    this.stopRunNotifySubscription?.();
+    this.stopRunNotifySubscription = undefined;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -248,6 +254,11 @@ class AppSidebar extends LitElement {
     this.stopGatewaySubscription = context.gateway.subscribe((snapshot) => {
       this.updateGatewayClient(snapshot);
       this.requestUpdate();
+    });
+    const runNotifyStore = getRunNotifyStore();
+    this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+    this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
+      this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
     });
   }
 
@@ -1254,6 +1265,7 @@ class AppSidebar extends LitElement {
   }
 
   private renderRecentSession(session: SidebarRecentSession) {
+    const runNotifyMark = this.runNotifyMarks[session.key] ?? "";
     const rowClass = [
       "sidebar-recent-session",
       "session-row-host",
@@ -1267,6 +1279,7 @@ class AppSidebar extends LitElement {
     const row = html`
       <div
         class=${rowClass}
+        data-pinkie-run=${runNotifyMark || nothing}
         data-session-key=${session.key}
         draggable="true"
         @dragstart=${(event: DragEvent) => {
