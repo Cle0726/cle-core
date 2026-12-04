@@ -7,6 +7,7 @@
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
+import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
@@ -30,6 +31,7 @@ export {
   toolKind,
   modelDisplay,
   biqiNotices,
+  tuningConfig,
   messageActions,
   deepThink,
   linkViewer,
@@ -47,6 +49,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-stream-display",
   "tool-kind",
   "model-display",
+  "tuning-config",
   "message-actions",
   "deep-think",
   "link-viewer",
@@ -67,6 +70,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "model-display": modelDisplay,
+  "tuning-config": tuningConfig,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "link-viewer": linkViewer,
@@ -96,6 +100,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolKind,
   modelDisplay,
   biqiNotices,
+  tuningConfig,
   messageActions,
   deepThink,
   linkViewer,
