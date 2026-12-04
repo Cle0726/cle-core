@@ -79,6 +79,20 @@
   margin-top: 4px;
 }
 
+/* K6-6c parity fix: the new user row reuses the shared
+   .chat-message-actions-row class, but the original Pinkie row's buttons
+   are 26px (not 24px) with a 2px gap. Scoped to --user so the pre-existing,
+   already baseline-matched per-message and footer action rows are untouched. */
+.chat-message-actions-row--user {
+  gap: 2px;
+}
+
+.chat-message-actions-row.chat-message-actions-row--user button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+}
+
 .chat-sender-name {
   font-weight: 500;
   font-size: 12px;
