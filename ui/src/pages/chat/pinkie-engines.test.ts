@@ -16,6 +16,7 @@ import {
   runStatusDescribe,
   sessionBoard,
   sessionTitles,
+  checkpoint,
   sideBySide,
   toolKind,
   toolStreamDisplay,
@@ -25,7 +26,7 @@ describe("pinkie-engines K6 unified barrel", () => {
   it("manifests all migrated K6 Control UI engines in frozen order", () => {
     expect(Object.isFrozen(CLE_CORE_UI_ENGINES)).toBe(true);
     expect(Object.isFrozen(CLE_CORE_UI_ENGINE_MAP)).toBe(true);
-    expect(CLE_CORE_UI_ENGINES).toHaveLength(14);
+    expect(CLE_CORE_UI_ENGINES).toHaveLength(15);
     expect(Object.keys(CLE_CORE_UI_ENGINE_MAP)).toEqual([...CLE_CORE_UI_ENGINES]);
     for (const id of CLE_CORE_UI_ENGINES) {
       expect(hasCleCoreUiEngine(id)).toBe(true);
@@ -38,6 +39,7 @@ describe("pinkie-engines K6 unified barrel", () => {
   it("exposes live pure entrypoints across every K6 namespace without DOM globals", () => {
     expect(typeof chatResume.createChatResumeController).toBe("function");
     expect(typeof sessionTitles.messageText).toBe("function");
+    expect(typeof checkpoint.normalizeCheckpointPlan).toBe("function");
     expect(typeof contextCompaction.isCompactableSessionKey).toBe("function");
     expect(typeof toolStreamDisplay.classifyToolLabel).toBe("function");
     expect(typeof toolKind.ofCommand).toBe("function");
@@ -118,6 +120,7 @@ describe("installPinkieEnginesSync", () => {
     expect(Object.isFrozen(PINKIE_ENGINES_SYNC)).toBe(true);
     expect(PINKIE_ENGINES_SYNC.chatResume).toBe(chatResume);
     expect(PINKIE_ENGINES_SYNC.sessionTitles).toBe(sessionTitles);
+    expect(PINKIE_ENGINES_SYNC.checkpoint).toBe(checkpoint);
     expect(PINKIE_ENGINES_SYNC.contextCompaction).toBe(contextCompaction);
     expect(PINKIE_ENGINES_SYNC.toolStreamDisplay).toBe(toolStreamDisplay);
     expect(PINKIE_ENGINES_SYNC.toolKind).toBe(toolKind);

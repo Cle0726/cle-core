@@ -9,6 +9,7 @@
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
+import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
 import * as messageActions from "./message-actions-helpers.ts";
@@ -24,6 +25,7 @@ import * as toolStreamDisplay from "./tool-stream-display.ts";
 export {
   chatResume,
   sessionTitles,
+  checkpoint,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
@@ -41,6 +43,7 @@ export {
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
+  "checkpoint",
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
@@ -60,6 +63,7 @@ export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
 export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "chat-resume": chatResume,
   "session-titles": sessionTitles,
+  checkpoint,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
@@ -87,6 +91,7 @@ export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
 export const PINKIE_ENGINES_SYNC = Object.freeze({
   chatResume,
   sessionTitles,
+  checkpoint,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
