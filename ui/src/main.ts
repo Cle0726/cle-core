@@ -2,6 +2,7 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
+import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 
 type ViteImportMeta = ImportMeta & {
@@ -17,6 +18,9 @@ const currentControlUiBuildId = OPENCLAW_CONTROL_UI_BUILD_ID || "dev";
 
 syncDocumentPublicAssetLinks();
 installPinkieEnginesSync();
+// K6-17: install the native icon registry under window.PinkieIcons.
+// Inert when a legacy injection already installed its own icons.
+installPinkieIcons();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);

@@ -1,3 +1,4 @@
+import * as pinkieIcons from "../../lib/pinkie-icons.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -26,6 +27,7 @@ export {
   toolStreamDisplay,
   modelDisplay,
   messageActions,
+  pinkieIcons,
   deepThink,
   sideBySide,
   sessionBoard,
@@ -41,6 +43,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-stream-display",
   "model-display",
   "message-actions",
+  "pinkie-icons",
   "deep-think",
   "side-by-side",
   "session-board",
@@ -58,6 +61,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-stream-display": toolStreamDisplay,
   "model-display": modelDisplay,
   "message-actions": messageActions,
+  "pinkie-icons": pinkieIcons,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
@@ -83,6 +87,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolStreamDisplay,
   modelDisplay,
   messageActions,
+  pinkieIcons,
   deepThink,
   sideBySide,
   sessionBoard,
