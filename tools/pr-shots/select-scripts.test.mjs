@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isScenario, matrixEntry } from "./select-scripts.mjs";
+
+test("selects only screenshot scenarios under the permitted directory", () => {
+  assert.equal(isScenario("tools/pr-shots/chat-basics.mjs"), true);
+  for (const file of [
+    "tools/pr-shots/lib.mjs",
+    "tools/pr-shots/select-scripts.mjs",
+    "tools/pr-shots/select-scripts.test.mjs",
+    "tools/pr-shots/../../x.mjs",
+    "other/x.mjs",
+    "tools/pr-shots/a.js",
+  ]) {
+    assert.equal(isScenario(file), false, file);
+  }
+  assert.match(
+    matrixEntry("tools/pr-shots/chat-basics.mjs").artifact,
+    /^pr-shots-chat-basics-[0-9a-f]{8}$/,
+  );
+  assert.throws(() => matrixEntry("tools/pr-shots/../../x.mjs"));
+});
