@@ -7,20 +7,20 @@
  * is called.
  */
 
-import { createComposerBangController } from "./bang";
-import type { BangHost, ComposerBangController } from "./bang";
-import { createComposerDock, mountComposerDock } from "./dock";
-import type { ComposerDockHandle, ComposerDockMountHandle } from "./dock";
-import { mountComposerHistorySync } from "./history";
-import type { ComposerHistorySyncHandle } from "./history";
-import { createLiveVoiceController } from "./live-voice";
-import type { LiveVoiceDeps, LiveVoiceController } from "./live-voice";
-import { QueueSteerController } from "./queue-steer";
-import type { QueueSteerControllerOptions } from "./queue-steer";
-import { createComposerTrayController } from "./tray";
-import type { TrayAdapters, TrayController } from "./tray";
-import { createWebGptCollab } from "./web-gpt-collab";
-import type { WebGptCollabDeps, WebGptCollabController } from "./web-gpt-collab";
+import { createComposerBangController } from "./bang.ts";
+import type { BangHost, ComposerBangController } from "./bang.ts";
+import { createComposerDock, mountComposerDock } from "./dock.ts";
+import type { ComposerDockHandle, ComposerDockMountHandle } from "./dock.ts";
+import { mountComposerHistorySync } from "./history.ts";
+import type { ComposerHistorySyncHandle } from "./history.ts";
+import { createLiveVoiceController } from "./live-voice.ts";
+import type { LiveVoiceDeps, LiveVoiceController } from "./live-voice.ts";
+import { QueueSteerController } from "./queue-steer.ts";
+import type { QueueSteerControllerOptions } from "./queue-steer.ts";
+import { createComposerTrayController } from "./tray.ts";
+import type { TrayAdapters, TrayController } from "./tray.ts";
+import { createWebGptCollab } from "./web-gpt-collab.ts";
+import type { WebGptCollabDeps, WebGptCollabController } from "./web-gpt-collab.ts";
 
 // history.ts and queue-steer.ts each declare their own `ChatPaneState`
 // (different shapes for different concerns), so they're re-exported by name
@@ -30,8 +30,8 @@ export type {
   ChatPaneState as HistoryChatPaneState,
   ChatPaneLike,
   ComposerHistorySyncHandle,
-} from "./history";
-export { resolveChatPane, syncComposerHistory, mountComposerHistorySync } from "./history";
+} from "./history.ts";
+export { resolveChatPane, syncComposerHistory, mountComposerHistorySync } from "./history.ts";
 
 export type {
   ChatQueueItemKind,
@@ -46,15 +46,15 @@ export type {
   FollowUpMode,
   QueueRecoveryBridge,
   QueueSteerControllerOptions,
-} from "./queue-steer";
-export { QueueSteerController } from "./queue-steer";
+} from "./queue-steer.ts";
+export { QueueSteerController } from "./queue-steer.ts";
 
-export * from "./dock";
-export * from "./tray";
-export * from "./live-voice";
-export * from "./shot";
-export * from "./bang";
-export * from "./web-gpt-collab";
+export * from "./dock.ts";
+export * from "./tray.ts";
+export * from "./live-voice.ts";
+export * from "./shot.ts";
+export * from "./bang.ts";
+export * from "./web-gpt-collab.ts";
 
 /** Shared deps for every controller `createComposerExtensions` wires up. */
 export interface ComposerExtensionsDeps {
