@@ -22,6 +22,30 @@ import {
   formatThinkingOverrideLabel,
   resolveChatThinkingSelectState,
 } from "../../../lib/chat/thinking.ts";
+import { modelSelectionPatch } from "../model-family-folding.ts";
+
+// Ported from the injection's model-option click handler (laolao-model-picker.js):
+// selecting a model re-runs `modelSelectionPatch` so the workbuddy streaming
+// override (provider "mm", id starting with "workbuddy/", reasoning === true)
+// still forces thinkingLevel to "high" even though this picker has no
+// family/grouping UI yet (family is always "", so the family-routing branch
+// of `modelSelectionPatch` stays inert and only the workbuddy branch can fire).
+export function applyChatModelOptionSelection(params: {
+  catalog: readonly ModelCatalogEntry[];
+  thinkingValue: string;
+  value: string;
+}): { model: string; thinkingValue: string } {
+  const models = params.catalog.map((entry) => ({
+    provider: entry.provider,
+    id: entry.id,
+    reasoning: entry.reasoning,
+  }));
+  const patch = modelSelectionPatch(params.value, "", models, params.thinkingValue);
+  return {
+    model: patch.model ?? params.value,
+    thinkingValue: patch.thinkingLevel ?? params.thinkingValue,
+  };
+}
 
 export type ChatModelControlsProps = {
   activeRunId: string | null;
@@ -556,6 +580,7 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
     !props.gatewayAvailable ||
     (thinking.options.length === 0 && thinking.currentOverride === "");
   return renderChatModelReasoningSelect({
+    catalog: props.modelCatalog,
     disabled,
     draftStore,
     fastMode,
@@ -608,6 +633,7 @@ function formatCombinedPickerThinkingLabel(label: string): string {
 }
 
 function renderChatModelReasoningSelect(params: {
+  catalog: readonly ModelCatalogEntry[];
   draftStore: ChatModelPickerDraftStore;
   fastMode: ChatFastModeSelectState;
   disabled: boolean;
@@ -629,6 +655,7 @@ function renderChatModelReasoningSelect(params: {
   onThinkingSelect: (value: string, sessionKey: string) => Promise<unknown>;
 }) {
   const {
+    catalog,
     disabled,
     draftStore,
     fastMode,
@@ -791,7 +818,13 @@ function renderChatModelReasoningSelect(params: {
                 sessionKey,
                 thinkingValue: initialThinkingValue,
               });
-              draft.modelValue = entry.value;
+              const patched = applyChatModelOptionSelection({
+                catalog,
+                thinkingValue: draft.thinkingValue,
+                value: entry.value,
+              });
+              draft.modelValue = patched.model;
+              draft.thinkingValue = patched.thinkingValue;
               onRequestUpdate?.();
             }}
           >
