@@ -1,0 +1,6 @@
+/* K6-15b: 必奇提示「原文」按钮与折叠文字，样式与 laolao-biqi-notices.js 内联 STYLE 一致。 */
+.pinkie-biqi-notice-raw-toggle{all:unset;cursor:pointer;margin-left:8px;padding:0 7px;border-radius:999px;font-size:11.5px;line-height:18px;opacity:.7;border:1px solid currentColor;white-space:nowrap;vertical-align:1px}
+.pinkie-biqi-notice-raw-toggle:hover{opacity:1}
+.pinkie-biqi-notice-raw{display:block;margin-top:6px;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:.72;white-space:pre-wrap;word-break:break-all;user-select:text}
+.pinkie-biqi-notice-raw[hidden]{display:none}
+.callout[data-pinkie-dup]{display:none}
