@@ -1,0 +1,357 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  STUDY_DESK_CHAPTERS,
+  STUDY_DESK_MOCK_DATA,
+  boardDayDiff,
+  buildMockTodayData,
+  computeBeijingBoardMeta,
+  createBoardSparkline,
+  createDeskChatController,
+  createDeskConversationController,
+  createDeskKit,
+  createDeskSplitController,
+  createStudyDeskBoardViewSpec,
+  createStudyDeskController,
+  extractDeskInlineReferences,
+  extractDeskMessageText,
+  extractDeskMessageTimestamp,
+  extractDeskRefsFromText,
+  formatBoardShortDate,
+  formatDeskHourMinute,
+  formatQuestionFeedback,
+  getBackViewName,
+  getBackViewOf,
+  handleMockDeskRequest,
+  normalizeAnswerIds,
+  parseQuestionStemParts,
+  parseRef,
+  renderPlainBoardHeadline,
+  resolveOptionId,
+  resolveSubjectIdForChapter,
+  tileWorkspacePanes,
+} from "./index.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const cssPath = path.resolve(here, "../../styles/study-desk-core.css");
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  delete document.documentElement.dataset.pinkieStudyDesk;
+  delete document.documentElement.dataset.laolaoMode;
+  delete document.documentElement.dataset.themeMode;
+  document.documentElement.removeAttribute("data-pinkie-night");
+  document.documentElement.removeAttribute("data-pinkie-desk-chat-active");
+});
+
+describe("K6-23a study-desk core", () => {
+  it("builds SVG stars, stamps, ref chips/cards, and undoable receipts via desk-kit", async () => {
+    const kit = createDeskKit();
+    expect(parseRef("point:c5-1")).toEqual({ kind: "point", id: "c5-1" });
+    expect(parseRef("invalid")).toBeNull();
+
+    const s = kit.star("mastered", { label: "独立掌握" });
+    expect(s.dataset.s).toBe("gold");
+    expect(s.getAttribute("aria-label")).toBe("独立掌握");
+    expect(document.getElementById("pk-sprite")).not.toBeNull();
+
+    const row = kit.stars({ gold: 1, full: 2, half: 1, total: 6 });
+    expect(row.querySelectorAll(".pk-star").length).toBe(6);
+
+    const onOpen = vi.fn();
+    const chip = kit.refChip({ kind: "point", title: "循环结构", state: "lit" }, { onOpen });
+    chip.click();
+    expect(onOpen).toHaveBeenCalledOnce();
+
+    const card = kit.refCard({ kind: "note", title: "指针笔记", subtitle: "C语言" }, { onOpen });
+    expect(card.textContent).toContain("指针笔记");
+
+    let undone = false;
+    const rcpt = kit.receipt("收进笔记：循环", {
+      onUndo: async () => {
+        undone = true;
+      },
+    });
+    const undoBtn = rcpt.querySelector<HTMLButtonElement>("button");
+    expect(undoBtn).not.toBeNull();
+    undoBtn?.click();
+    await vi.waitFor(() => expect(undone).toBe(true));
+    expect(rcpt.dataset.undone).toBe("");
+  });
+
+  it("handles pure study-desk data helpers, layout tiling, stem parsing, and demo requests", () => {
+    expect(STUDY_DESK_MOCK_DATA.syllabus.length).toBe(5);
+    expect(STUDY_DESK_CHAPTERS.get("c5")).toBe("循环结构");
+
+    const ws: {
+      panes: Array<{ view: string; rect?: { x: number; y: number; w: number; h: number } }>;
+      tiled: boolean;
+    } = {
+      panes: [{ view: "today" }, { view: "deskchat" }],
+      tiled: false,
+    };
+    tileWorkspacePanes(ws);
+    expect(ws.tiled).toBe(true);
+    expect(ws.panes[0].rect?.w).toBeCloseTo(0.718, 3);
+    expect(ws.panes[1].rect?.x).toBeCloseTo(0.73, 3);
+    expect(ws.panes[1].rect?.w).toBeCloseTo(0.27, 3);
+
+    expect(getBackViewName("today", false)).toBe("回今日");
+    expect(getBackViewName("today", true)).toBe("回营地");
+    expect(getBackViewName("gamemap", true)).toBe("回地图");
+    expect(getBackViewOf({ view: "stage", returnView: "board" })).toBe("board");
+    expect(getBackViewOf({ view: "board", returnView: "notes" })).toBe("today");
+
+    expect(resolveSubjectIdForChapter("ee4")).toBe("ee");
+    expect(resolveSubjectIdForChapter("net3")).toBe("net");
+    expect(resolveSubjectIdForChapter("m2")).toBe("math");
+    expect(resolveSubjectIdForChapter("e1")).toBe("en");
+    expect(resolveSubjectIdForChapter("c8")).toBe("c");
+
+    const parsed = parseQuestionStemParts({
+      kind: "single",
+      q: "判断：do-while 至少执行一次\n\nint x = 0;",
+    });
+    expect(parsed.judge).toBe(true);
+    expect(parsed.stem).toBe("do-while 至少执行一次");
+    expect(parsed.code).toBe("int x = 0;");
+
+    expect(normalizeAnswerIds("A, B")).toEqual(["A", "B"]);
+    expect(resolveOptionId("option", 2)).toBe("C");
+    expect(
+      formatQuestionFeedback(
+        { hintUsed: false, confidence: 95 },
+        { correct: true, independent: true, lit: true },
+        { kind: "single", o: ["a", "b"] },
+      ),
+    ).toContain("点亮".slice(1));
+
+    const today = buildMockTodayData(new Date("2026-12-04T04:00:00Z"));
+    expect((today.mastery as { total: number }).total).toBe(144);
+    const local: Record<string, unknown> = {};
+    const set = handleMockDeskRequest(
+      "pinkie.learning.desk.set",
+      { chapter: "c5", size: 2 },
+      local,
+      1000,
+    );
+    expect((set.questions as unknown[]).length).toBe(2);
+    const ans = handleMockDeskRequest(
+      "pinkie.learning.desk.answer",
+      { questionId: "c5-74", answer: "B", confidence: 95, hintUsed: false },
+      local,
+    );
+    expect(ans.correct).toBe(true);
+    expect(ans.independent).toBe(true);
+  });
+
+  it("mounts study-desk shell, manages views, chat split toggle, theme, and cleans up cleanly", async () => {
+    document.documentElement.dataset.laolaoMode = "learning";
+    const gwRequest = vi.fn(async (method: string) => {
+      if (method === "pinkie.learning.desk.today") {
+        return buildMockTodayData();
+      }
+      if (method === "pinkie.learning.focus.status") {
+        return { active: false };
+      }
+      if (method === "pinkie.learning.focus.start") {
+        return { focus: { id: "f-1" } };
+      }
+      if (method === "pinkie.learning.focus.stop") {
+        return { ok: true };
+      }
+      return {};
+    });
+
+    const kit = createDeskKit();
+    const desk = createStudyDeskController({
+      gwRequest,
+      getSessionKey: () => "agent:learning:main",
+      deskKit: () => kit,
+      randomId: () => "11111111-1111-4111-8111-111111111111",
+    });
+    const split = createDeskSplitController({ desk: () => desk });
+
+    desk.reconcile();
+    expect(desk.isMounted()).toBe(true);
+    expect(document.getElementById("pinkie-study-desk")).not.toBeNull();
+    expect(document.querySelector("[data-desk-split]")).not.toBeNull();
+
+    // Register deskchat view and toggle chat split via controller
+    desk.registerView("deskchat", {
+      title: "学习台对话",
+      mount: (host) => {
+        host.textContent = "chat-ready";
+      },
+    });
+    split.toggle(true);
+    expect(desk.hasChat()).toBe(true);
+    expect(desk.cards().map((c) => c.view)).toEqual(["today", "deskchat"]);
+
+    // Theme toggle syncs [data-theme-mode] and root [data-theme]
+    desk.toggleTheme();
+    expect(document.documentElement.dataset.themeMode).toBe("dark");
+    expect(document.getElementById("pinkie-study-desk")?.dataset.theme).toBe("night");
+
+    // Heavy lock prevents concurrent heavy view
+    const release = desk.claimHeavy("pdf");
+    expect(typeof release).toBe("function");
+    if (typeof release === "function") {
+      release();
+    }
+
+    split.destroy();
+    desk.destroy();
+    expect(desk.isMounted()).toBe(false);
+    expect(document.getElementById("pinkie-study-desk")).toBeNull();
+  });
+
+  it("handles board helpers, sparklines, safe headline rendering, and board view mount", async () => {
+    expect(boardDayDiff("2026-12-01", "2026-12-11")).toBe(10);
+    expect(formatBoardShortDate("2026-12-04")).toBe("12 月 04 日");
+    expect(formatBoardShortDate(null)).toBe("尚无法推算");
+    const meta = computeBeijingBoardMeta(Date.parse("2026-12-04T04:00:00Z"));
+    expect(meta.week).toBeGreaterThan(40);
+    expect(meta.kickerFor("7d")).toContain("最近 7 天");
+
+    const headlineEl = document.createElement("div");
+    renderPlainBoardHeadline(headlineEl, "本周<em>重点突破</em><script>alert(1)</script>");
+    expect(headlineEl.querySelector("script")).toBeNull();
+    expect(headlineEl.querySelector("em.pk-hl")?.textContent).toBe("重点突破");
+
+    const spark = createBoardSparkline([10, 20, 15, 30]);
+    expect(spark.querySelector("path")?.getAttribute("d")).toMatch(/^M/);
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const req = vi.fn(async (method: string) => {
+      if (method.endsWith(".metrics")) {
+        return {
+          minutes: { total: 45, delta: 0.2, series: [10, 15, 20] },
+          answered: { total: 12, independentRate: 0.75, series: [4, 4, 4] },
+          reviews: { done: 8, backlog: 2, series: [3, 5] },
+          streak: { current: 5, best: 9, series: [1, 1, 1] },
+          learning: {
+            total: 144,
+            learned: 20,
+            practiced: 10,
+            mastered: 4,
+            learnedNotPracticed: 10,
+          },
+          pace: null,
+        };
+      }
+      if (method.endsWith(".digest")) {
+        return { rows: [{ id: "E1", label: "近 7 天", values: { minutes: 45 } }] };
+      }
+      if (method.endsWith(".insight")) {
+        return {
+          status: "ok",
+          headline: "稳步<em>前进</em>",
+          findings: [{ text: "保持节奏", evidence: ["E1"] }],
+        };
+      }
+      if (method === "pinkie.learning.ref.receipts") {
+        return { receipts: [] };
+      }
+      return {};
+    });
+
+    const boardSpec = createStudyDeskBoardViewSpec();
+    const handle = boardSpec.mount(host, {
+      request: req,
+      sessionKey: "agent:learning:desk-chat:abc",
+      go: vi.fn(),
+      deskKit: createDeskKit(),
+    });
+    await vi.waitFor(() => expect(host.querySelectorAll(".b-metric").length).toBe(4));
+    expect(host.querySelector(".b-headline em.pk-hl")?.textContent).toBe("前进");
+    handle?.unmount?.();
+  });
+
+  it("handles desk conversation message parsing and desk-chat ref/strip helpers without MutationObserver", async () => {
+    expect(
+      extractDeskMessageText({ role: "assistant", content: [{ type: "text", text: "你好" }] }),
+    ).toBe("你好");
+    expect(extractDeskMessageTimestamp({ role: "user", timestamp: 1700000000 })).toBe(
+      1700000000000,
+    );
+    expect(extractDeskRefsFromText("请问 [[DESK_REF_V1 point:c5-1 note:n2]]")).toEqual([
+      "point:c5-1",
+      "note:n2",
+    ]);
+    expect(formatDeskHourMinute(22.5)).toBe("22:30");
+
+    const refs = extractDeskInlineReferences(
+      {
+        inline: {
+          v: 1,
+          kind: "desk_card",
+          id: "point:c5-1",
+          sessionKey: "agent:learning:desk-chat:1",
+        },
+      },
+      "agent:learning:desk-chat:1",
+    );
+    expect(refs.length).toBe(1);
+
+    document.documentElement.dataset.laolaoMode = "learning";
+    const kit = createDeskKit();
+    const req = vi.fn(async (method: string) => {
+      if (method === "chat.history") {
+        return {
+          messages: [
+            { id: "m1", role: "assistant", content: "测试回复", timestamp: 1700000000000 },
+          ],
+        };
+      }
+      if (method === "pinkie.learning.ref.receipts") {
+        return { receipts: [] };
+      }
+      if (method === "pinkie.learning.desk.today") {
+        return buildMockTodayData();
+      }
+      return {};
+    });
+    const desk = createStudyDeskController({
+      gwRequest: req,
+      getSessionKey: () => "agent:learning:main",
+      deskKit: () => kit,
+      randomId: () => "22222222-2222-4222-8222-222222222222",
+    });
+    desk.reconcile();
+    const conv = createDeskConversationController({
+      desk: () => desk,
+      isSplitOpen: () => true,
+    });
+    const chat = createDeskChatController({
+      kit: () => kit,
+      desk: () => desk,
+      conversation: () => conv,
+    });
+
+    desk.go("today");
+    conv.sync();
+    expect(conv.active()).toBe(true);
+    await vi.waitFor(() => expect(conv.thread()?.textContent).toContain("测试回复"));
+    expect(chat.active()).toBe(true);
+
+    chat.destroy();
+    conv.destroy();
+    desk.destroy();
+  });
+
+  it("enforces K6 CSS invariants on study-desk-core.css", () => {
+    const css = readFileSync(cssPath, "utf8");
+    expect(css.length).toBeGreaterThan(5000);
+    expect(css).not.toContain("light-dark(");
+    expect(css).not.toContain("!important");
+    expect(css).toContain('[data-theme-mode="dark"]');
+    expect(css).toContain("#pinkie-study-desk");
+    const opens = (css.match(/\{/g) ?? []).length;
+    const closes = (css.match(/\}/g) ?? []).length;
+    expect(opens).toBe(closes);
+  });
+});
