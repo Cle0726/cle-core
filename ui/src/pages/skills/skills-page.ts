@@ -302,16 +302,14 @@ class SkillsPage extends LitElement {
   override render() {
     const error = this.skillsError ?? this.agentsError;
     return html`
-      <section class="content-header">
-        <div>
-          <div class="page-title">
-            ${this.section === "skills" ? titleForRoute("skills") : "插件"}
-          </div>
-          ${this.section === "skills"
-            ? html`<div class="page-sub">${subtitleForRoute("skills")}</div>`
-            : ""}
-        </div>
-      </section>
+      ${this.section === "skills"
+        ? html`<section class="content-header">
+            <div>
+              <div class="page-title">${titleForRoute("skills")}</div>
+              <div class="page-sub">${subtitleForRoute("skills")}</div>
+            </div>
+          </section>`
+        : ""}
       <nav class="market-tabs" aria-label="内容分类">
         <button
           class="btn ${this.section === "skills" ? "primary" : ""}"

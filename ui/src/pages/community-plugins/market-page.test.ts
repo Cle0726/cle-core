@@ -44,11 +44,19 @@ describe("community plugin market", () => {
     document.body.append(element);
     await settled(element);
     expect(element.textContent).toContain("界面插件不支持");
-    expect(element.querySelectorAll("article")[1].querySelector("button")?.disabled).toBe(true);
+    const cards = element.querySelectorAll("article");
+    expect(cards[0].querySelector(".pill--ok")?.textContent).toBe("兼容");
+    expect(cards[1].querySelector(".pill--danger")?.textContent).toBe("不支持");
+    expect(cards[1].querySelector("button")?.disabled).toBe(true);
+    expect(element.querySelector(".agent-tab.active")?.textContent?.trim()).toBe("市场");
     button(element, "详情").click();
     await settled(element);
     expect(element.textContent).toContain("index.js");
     expect(element.textContent).toContain("network");
+    expect(element.querySelector(".community-market__list code")?.textContent).toBe("abc123");
+    expect(element.querySelector(".community-market__permissions strong")?.textContent).toBe(
+      "network",
+    );
     expect(request).not.toHaveBeenCalledWith("communityPlugins.confirm", expect.anything());
     button(element, "确认安装").click();
     await settled(element);
@@ -57,11 +65,22 @@ describe("community plugin market", () => {
       acceptedPermissions: ["network"],
     });
     expect(element.textContent).toContain("sample.search");
+    expect(element.querySelector(".pill--ok")?.textContent).toBe("已启用");
+    expect(element.querySelectorAll(".community-market__list li")).toHaveLength(1);
     expect(
       [...element.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every(
         (input) => !input.checked,
       ),
     ).toBe(true);
+    const mode = element.querySelector<HTMLInputElement>('input[role="switch"]');
+    expect(mode?.classList.contains("skill-toggle")).toBe(true);
+    mode?.click();
+    await settled(element);
+    expect(request).toHaveBeenCalledWith("communityPlugins.setAgentAccess", {
+      id: "sample",
+      agentId: "unrestricted",
+      allowed: true,
+    });
     button(element, "停用").click();
     await settled(element);
     expect(request).toHaveBeenCalledWith("communityPlugins.setEnabled", {

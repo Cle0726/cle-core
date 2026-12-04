@@ -124,9 +124,10 @@ export class CommunityMarket extends LitElement {
   }
   override render() {
     return html`<section class="community-market">
-      <div class="community-market__toolbar">
+      <nav class="agent-tabs community-market__toolbar" aria-label="插件分类">
         <button
-          class="btn ${this.tab === "market" ? "primary" : ""}"
+          class="agent-tab ${this.tab === "market" ? "active" : ""}"
+          aria-current=${this.tab === "market" ? "page" : "false"}
           ?disabled=${this.busy}
           @click=${() => {
             this.tab = "market";
@@ -137,13 +138,14 @@ export class CommunityMarket extends LitElement {
           市场
         </button>
         <button
-          class="btn ${this.tab === "installed" ? "primary" : ""}"
+          class="agent-tab ${this.tab === "installed" ? "active" : ""}"
+          aria-current=${this.tab === "installed" ? "page" : "false"}
           ?disabled=${this.busy}
           @click=${() => void this.showInstalled()}
         >
           已安装
         </button>
-      </div>
+      </nav>
       ${!this.client ? html`<div role="alert">未连接</div>` : nothing}
       ${this.error ? html`<div role="alert">${this.error}</div>` : nothing}
       ${this.tab === "market" ? this.renderMarket() : this.renderInstalled()}
@@ -164,11 +166,11 @@ export class CommunityMarket extends LitElement {
           <dd>${p.plugin.version}</dd>
         </dl>
         <h3>文件</h3>
-        <ul>
+        <ul class="community-market__list">
           ${p.files.map((f) => html`<li><span>${f.path}</span> <code>${f.sha256}</code></li>`)}
         </ul>
         <h3>工具</h3>
-        <ul>
+        <ul class="community-market__list">
           ${p.tools.map((tool) => html`<li>${tool}</li>`)}
         </ul>
         <h3>权限</h3>
@@ -208,13 +210,15 @@ export class CommunityMarket extends LitElement {
           (p) => html`<article class="card community-market__item">
             <div class="community-market__heading">
               <h2>${p.name}</h2>
-              <span>${p.compatible ? "兼容" : "不支持"}</span>
+              <span class="pill ${p.compatible ? "pill--ok" : "pill--danger"}"
+                >${p.compatible ? "兼容" : "不支持"}</span
+              >
             </div>
             <div>${p.author} / ${p.repository}</div>
             <div>★ ${p.stars} · ${p.version}</div>
             ${!p.compatible ? html`<div role="status">${p.reason}</div>` : nothing}
             <button
-              class="btn"
+              class="btn community-market__item-action"
               ?disabled=${this.busy || !p.compatible}
               @click=${() => void this.open(p)}
             >
@@ -230,12 +234,14 @@ export class CommunityMarket extends LitElement {
         (p) => html`<article class="card community-market__item">
           <div class="community-market__heading">
             <h2>${p.name}</h2>
-            <span>${p.enabled ? "已启用" : "已停用"}</span>
+            <span class="pill ${p.enabled ? "pill--ok" : "pill--danger"}"
+              >${p.enabled ? "已启用" : "已停用"}</span
+            >
           </div>
           <div>${p.version}</div>
           ${p.statusReason ? html`<div role="alert">${p.statusReason}</div>` : nothing}
           <h3>工具</h3>
-          <ul>
+          <ul class="community-market__list">
             ${p.tools.map((tool) => html`<li>${tool}</li>`)}
           </ul>
           <h3>模式</h3>
@@ -246,9 +252,11 @@ export class CommunityMarket extends LitElement {
             ] as const
           ).map(
             ([id, label]) =>
-              html`<label
+              html`<label class="skill-toggle-wrap community-market__mode"
                 ><input
+                  class="skill-toggle"
                   type="checkbox"
+                  role="switch"
                   .checked=${p.agentAccess[id]}
                   ?disabled=${this.busy}
                   @change=${(e: Event) =>
