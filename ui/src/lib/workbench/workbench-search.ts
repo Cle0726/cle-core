@@ -432,12 +432,13 @@ export function renderResults(ctx: SearchContext, target?: HTMLElement): void {
     box.append(ctx.el("p", "pk-wb-msg pk-wb-msg--error", r.error));
     return;
   }
+  const results = r.results ?? [];
   box.append(
     ctx.el(
       "p",
       "pk-wb-msg",
       r.total
-        ? r.results.length +
+        ? results.length +
             " 个文件中有 " +
             r.total +
             " 个结果" +
@@ -445,7 +446,7 @@ export function renderResults(ctx: SearchContext, target?: HTMLElement): void {
         : "没有找到结果。",
     ),
   );
-  for (const file of r.results) {
+  for (const file of results) {
     const group = ctx.el("div", "pk-wb-hits");
     const head = ctx.doc.createElement("button") as HTMLButtonElement;
     head.className = "pk-wb-hits__file";

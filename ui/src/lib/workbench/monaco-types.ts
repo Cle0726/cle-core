@@ -66,6 +66,7 @@ export namespace editor {
     getDomNode(): HTMLElement;
     getPosition(): { position: Position | null; preference: number[] } | null;
     allowEditorOverflow?: boolean;
+    dispose?: () => void;
   }
 
   export interface IStandaloneCodeEditor {
@@ -179,18 +180,105 @@ export interface MonacoApi {
     CompletionItemInsertTextRule: { InsertAsSnippet: number };
     CompletionItemKind: Record<string, number>;
     CompletionItemTag: { Deprecated: number };
-    registerCodeActionProvider(lang: string, provider: unknown): IDisposable;
-    registerCompletionItemProvider(lang: string, provider: unknown): IDisposable;
+    registerCodeActionProvider(
+      lang: string,
+      provider: {
+        provideCodeActions(
+          model: editor.ITextModel,
+          range: Range,
+          context: {
+            markers: Array<{
+              owner?: string;
+              startLineNumber: number;
+              startColumn: number;
+              endLineNumber: number;
+              endColumn: number;
+              message: string;
+              severity: number;
+              source?: string;
+              code?: unknown;
+            }>;
+            only?: string;
+          },
+        ): unknown;
+      },
+    ): IDisposable;
+    registerCompletionItemProvider(
+      lang: string,
+      provider: {
+        triggerCharacters?: string[];
+        provideCompletionItems(
+          model: editor.ITextModel,
+          position: Position,
+          context: { triggerKind?: number; triggerCharacter?: string },
+        ): unknown;
+        resolveCompletionItem?(item: languages.CompletionItem): unknown;
+      },
+    ): IDisposable;
     registerDefinitionProvider(lang: string, provider: unknown): IDisposable;
-    registerDocumentFormattingEditProvider(lang: string, provider: unknown): IDisposable;
-    registerDocumentHighlightProvider(lang: string, provider: unknown): IDisposable;
-    registerDocumentSymbolProvider(lang: string, provider: unknown): IDisposable;
-    registerHoverProvider(lang: string, provider: unknown): IDisposable;
+    registerDocumentFormattingEditProvider(
+      lang: string,
+      provider: {
+        displayName?: string;
+        provideDocumentFormattingEdits(
+          model: editor.ITextModel,
+          options: { tabSize: number; insertSpaces: boolean },
+        ): unknown;
+      },
+    ): IDisposable;
+    registerDocumentHighlightProvider(
+      lang: string,
+      provider: {
+        provideDocumentHighlights(model: editor.ITextModel, position: Position): unknown;
+      },
+    ): IDisposable;
+    registerDocumentSymbolProvider(
+      lang: string,
+      provider: { provideDocumentSymbols(model: editor.ITextModel): unknown },
+    ): IDisposable;
+    registerHoverProvider(
+      lang: string,
+      provider: { provideHover(model: editor.ITextModel, position: Position): unknown },
+    ): IDisposable;
     registerImplementationProvider(lang: string, provider: unknown): IDisposable;
-    registerInlineCompletionsProvider(lang: string, provider: unknown): IDisposable;
-    registerReferenceProvider(lang: string, provider: unknown): IDisposable;
-    registerRenameProvider(lang: string, provider: unknown): IDisposable;
-    registerSignatureHelpProvider(lang: string, provider: unknown): IDisposable;
+    registerInlineCompletionsProvider(
+      lang: string,
+      provider: {
+        provideInlineCompletions(
+          model: editor.ITextModel,
+          position: Position,
+          context: { triggerKind: number },
+          token: { isCancellationRequested: boolean },
+        ): unknown;
+        freeInlineCompletions?: (completions: unknown) => void;
+        disposeInlineCompletions?: (completions: unknown) => void;
+      },
+    ): IDisposable;
+    registerReferenceProvider(
+      lang: string,
+      provider: {
+        provideReferences(
+          model: editor.ITextModel,
+          position: Position,
+          context: { includeDeclaration: boolean },
+        ): unknown;
+      },
+    ): IDisposable;
+    registerRenameProvider(
+      lang: string,
+      provider: {
+        provideRenameEdits(model: editor.ITextModel, position: Position, newName: string): unknown;
+        resolveRenameLocation?: unknown;
+      },
+    ): IDisposable;
+    registerSignatureHelpProvider(
+      lang: string,
+      provider: {
+        signatureHelpTriggerCharacters?: string[];
+        signatureHelpRetriggerCharacters?: string[];
+        provideSignatureHelp(model: editor.ITextModel, position: Position): unknown;
+      },
+    ): IDisposable;
     registerTypeDefinitionProvider(lang: string, provider: unknown): IDisposable;
   };
 }

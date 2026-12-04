@@ -26,13 +26,14 @@ import type {
   PlatformInfo,
   ReferenceFolder,
   SideView,
+  TabKind,
   WorkbenchClock,
   WorkbenchDocument,
   WorkbenchGateway,
   WorkbenchState,
   WorkbenchStorage,
   WorkbenchStore,
-} from "./types";
+} from "./types.ts";
 
 /** Aggregate DI surface the factories in this module draw from. Callers
  *  (the mount lifecycle added in part 3) assemble the concrete adapters
@@ -942,7 +943,7 @@ export async function loadTab(ctx: LoadTabContext, tab: WorkbenchTab): Promise<v
         tab.dataUrl = result.dataUrl;
       }
     } else {
-      tab.kind = result.kind;
+      tab.kind = result.kind as TabKind;
       tab.dataUrl = result.dataUrl;
     }
   } catch (error) {
@@ -1174,12 +1175,12 @@ export function renderPreview(tab: WorkbenchTab, options: RenderPreviewOptions):
     card.append(el(doc, "div", "pk-wb-spinner"), el(doc, "p", "", "正在打开…"));
     return card;
   }
-  const text =
-    {
-      binary: "这是二进制文件，工作台不直接显示。",
-      "too-large": "文件超过 8 MB，工作台里不打开。",
-      error: tab.error || "打不开这个文件。",
-    }[tab.kind] ?? "打不开这个文件。";
+  const kindMessages: Partial<Record<TabKind, string>> = {
+    binary: "这是二进制文件，工作台不直接显示。",
+    "too-large": "文件超过 8 MB，工作台里不打开。",
+    error: tab.error || "打不开这个文件。",
+  };
+  const text = kindMessages[tab.kind] ?? "打不开这个文件。";
   card.append(
     icon(doc, tab.kind === "error" ? "warning" : "file-binary", "pk-wb-preview__icon"),
     el(doc, "p", "", text),
@@ -2489,6 +2490,7 @@ export interface RenderWelcomeContext {
   openView: (view: string) => void;
   togglePanel: (panel: string, open: boolean) => void;
   askPinkie: () => void;
+  platform?: PlatformInfo;
 }
 
 /** Renders the empty-state welcome screen shown while no tab is active:
@@ -2532,7 +2534,10 @@ export function renderWelcomePane(ctx: RenderWelcomeContext): void {
   for (const action of actions) {
     const row = el(doc, "button", "pk-wb-welcome__key") as HTMLButtonElement;
     row.type = "button";
-    row.append(el(doc, "span", "", action.label), el(doc, "kbd", "", keyLabel(action.shortcut)));
+    row.append(
+      el(doc, "span", "", action.label),
+      el(doc, "kbd", "", keyLabel(ctx.platform ?? { isMac: false }, action.shortcut)),
+    );
     row.addEventListener("click", action.run);
     keys.append(row);
   }
