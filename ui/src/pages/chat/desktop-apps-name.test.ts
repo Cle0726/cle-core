@@ -10,6 +10,7 @@ import {
 describe("K6-15a desktop apps pure helpers", () => {
   it("derives the app name from the artifact title, stripping .html/.htm and trimming", () => {
     expect(appNameForArtifact({ title: "我的作品.html" })).toBe("我的作品");
+    expect(appNameForArtifact({ title: "x.htm" })).toBe("x");
     // The injection strips the extension before trimming, so trailing spaces
     // keep the suffix; the port must preserve that exact behavior.
     expect(appNameForArtifact({ title: "  Game.HTM  " })).toBe("Game.HTM");
