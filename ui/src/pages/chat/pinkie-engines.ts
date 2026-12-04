@@ -13,6 +13,7 @@ import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
 import * as linkViewer from "./link-viewer.ts";
+import * as firstPerson from "./first-person.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
@@ -22,14 +23,18 @@ import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
+import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridge.ts";
 
 export {
   chatResume,
   sessionTitles,
+  usageCacheBridge,
+  registerUsageCacheMetrics,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
   tuningConfig,
   messageActions,
@@ -45,6 +50,7 @@ export {
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
+  "usage-cache-bridge",
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
@@ -58,6 +64,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "run-status-describe",
   "model-family-folding",
   "process-card",
+  "first-person",
   "biqi-notices",
 ] as const);
 
@@ -66,6 +73,7 @@ export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
 export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "chat-resume": chatResume,
   "session-titles": sessionTitles,
+  "usage-cache-bridge": usageCacheBridge,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
@@ -79,6 +87,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "run-status-describe": runStatusDescribe,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "first-person": firstPerson,
   "biqi-notices": biqiNotices,
 } as const);
 
@@ -95,10 +104,12 @@ export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
 export const PINKIE_ENGINES_SYNC = Object.freeze({
   chatResume,
   sessionTitles,
+  usageCacheBridge,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
   tuningConfig,
   messageActions,
