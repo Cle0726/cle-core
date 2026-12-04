@@ -5,14 +5,18 @@ import { installed, preview, sample, unsupported } from "./fixtures.ts";
 import { CommunityMarket } from "./market-page.ts";
 
 async function settled(element: CommunityMarket) {
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
   await element.updateComplete;
 }
 function button(element: HTMLElement, name: string): HTMLButtonElement {
   const result = [...element.querySelectorAll("button")].find(
     (item) => item.textContent?.trim() === name,
   );
-  if (!result) throw new Error(`Missing button: ${name}`);
+  if (!result) {
+    throw new Error(`Missing button: ${name}`);
+  }
   return result;
 }
 afterEach(() => document.body.replaceChildren());
@@ -20,10 +24,18 @@ describe("community plugin market", () => {
   it("previews permissions, confirms installation and manages installed tools", async () => {
     let current = { ...installed };
     const request = vi.fn(async (method: string) => {
-      if (method === "communityPlugins.search") return { plugins: [sample, unsupported] };
-      if (method === "communityPlugins.preview") return preview;
-      if (method === "communityPlugins.list") return { plugins: [current] };
-      if (method === "communityPlugins.setEnabled") current = { ...current, enabled: false };
+      if (method === "communityPlugins.search") {
+        return { plugins: [sample, unsupported] };
+      }
+      if (method === "communityPlugins.preview") {
+        return preview;
+      }
+      if (method === "communityPlugins.list") {
+        return { plugins: [current] };
+      }
+      if (method === "communityPlugins.setEnabled") {
+        current = { ...current, enabled: false };
+      }
       return {};
     });
     const element = new CommunityMarket();
