@@ -158,4 +158,26 @@ describe("inspectPluginPackage", () => {
     }
     await expect(inspectPluginPackage(dir)).rejects.toThrow("符号链接");
   });
+
+  it("statically lists every tool name a plugin registers with a literal name", async () => {
+    const dir = await writePackage(await tmp(), {
+      "package.json": packageJson("dsh-multi-tool-fixture"),
+      "index.js": `export const inject = ['tools']\nexport function apply(ctx) {\n  ctx.tools.register({ name: 'b_tool', parameters: {}, execute: async () => ({}) })\n  ctx.tools.register({ name: 'a_tool', parameters: {}, execute: async () => ({}) })\n}`,
+    });
+    const result = await inspectPluginPackage(dir);
+    expect(result.supported).toBe(true);
+    // Sorted, de-duplicated by name.
+    expect(result.tools).toEqual([{ name: "a_tool" }, { name: "b_tool" }]);
+  });
+
+  it("refuses a plugin whose registered tool name cannot be read statically", async () => {
+    const dir = await writePackage(await tmp(), {
+      "package.json": packageJson("dsh-dynamic-name-fixture"),
+      "index.js": `export const inject = ['tools']\nexport function apply(ctx) {\n  const toolName = 'computed'\n  ctx.tools.register({ name: toolName, parameters: {}, execute: async () => ({}) })\n}`,
+    });
+    const result = await inspectPluginPackage(dir);
+    expect(result.supported).toBe(false);
+    expect(result.tools).toEqual([]);
+    expect(result.refusals.join("\n")).toContain("读不出名字");
+  });
 });

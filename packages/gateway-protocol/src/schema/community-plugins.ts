@@ -152,6 +152,13 @@ export const CommunityPluginsPreviewResultSchema = Type.Object(
       Type.Array(CommunityPluginPermissionEvidenceSchema),
     ),
     requiredPermissions: Type.Array(CommunityPluginPermissionKindSchema),
+    /**
+     * Static, trustworthy preview of the tools this plugin would register —
+     * read without running the plugin. Empty when `supported` is `false`,
+     * including the case where a registration's name could not be read as
+     * a literal (that is itself one of `refusals`).
+     */
+    tools: Type.Array(Type.Object({ name: NonEmptyString }, { additionalProperties: false })),
     supported: Type.Boolean(),
     refusals: Type.Array(Type.String()),
     notes: Type.Array(Type.String()),

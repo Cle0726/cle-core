@@ -118,6 +118,7 @@ describe("community plugin (dsh-compat) protocol schemas", () => {
         hostEvents: ["agent/pre-step"],
         permissions: { credentials: [], filesystem: [], network: [], exec: [] },
         requiredPermissions: [],
+        tools: [],
         supported: false,
         refusals: ["需要宿主服务「systemPrompt」"],
         notes: [],
