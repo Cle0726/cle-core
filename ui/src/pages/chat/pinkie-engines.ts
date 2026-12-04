@@ -1,6 +1,7 @@
 import * as friendlyError from "../../lib/friendly-error.ts";
 import * as motionPreference from "../../lib/motion-preference.ts";
 import * as motionTiming from "../../lib/motion-timing.ts";
+import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
@@ -48,6 +49,7 @@ export {
   tuningConfig,
   perfKeys,
   motionTiming,
+  pageWarmup,
   messageActions,
   deepThink,
   sideBySide,
@@ -72,6 +74,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tuning-config",
   "perf-keys",
   "motion-timing",
+  "page-warmup",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -100,6 +103,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tuning-config": tuningConfig,
   "perf-keys": perfKeys,
   "motion-timing": motionTiming,
+  "page-warmup": pageWarmup,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -138,6 +142,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   tuningConfig,
   perfKeys,
   motionTiming,
+  pageWarmup,
   messageActions,
   deepThink,
   sideBySide,
