@@ -655,4 +655,26 @@ describe("sessionDeepThinkTier / sessionDeepThinkStatusView", () => {
     expect(view.isActive).toBe(true);
     expect(view.countLabel).not.toContain("档");
   });
+
+  it("treats a session with activeRunIds as running even without status/hasActiveRun", () => {
+    // run-lifecycle.ts reads activeRunIds as a live-run signal on its own, so
+    // a row that has run ids but no `status: "running"` / `hasActiveRun: true`
+    // must still project an active deep-think view.
+    const view = sessionDeepThinkStatusView(
+      { thinkingLevel: "high", status: "done", activeRunIds: ["run-1"] },
+      1_000,
+    );
+    expect(view.isActive).toBe(true);
+    expect(view.visible).toBe(true);
+    expect(view.phase).toBe("working");
+    expect(view.countLabel).toContain("全开档");
+
+    // An empty id list is not a live run.
+    const empty = sessionDeepThinkStatusView(
+      { thinkingLevel: "high", status: "done", activeRunIds: [] },
+      1_000,
+    );
+    expect(empty.isActive).toBe(false);
+    expect(empty.visible).toBe(false);
+  });
 });
