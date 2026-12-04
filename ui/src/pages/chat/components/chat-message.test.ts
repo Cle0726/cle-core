@@ -930,6 +930,25 @@ describe("grouped chat rendering", () => {
     expect(container.querySelector(".msg-meta__tier")).toBeNull();
   });
 
+  it("shows a readable model name in message metadata instead of the raw slug", () => {
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        role: "assistant",
+        content: "Done",
+        usage: { input: 1, output: 1 },
+        model: "mm/aws-quick/claude-opus-4-6-20260514",
+        timestamp: 1000,
+      },
+      { contextWindow: 200_000 },
+    );
+    // K6-5c: the raw provider slug must not leak into the message footer.
+    expect(container.querySelector(".msg-meta__model")?.textContent).toBe("Claude Opus 4.6 · mm");
+    expect(container.textContent).not.toContain("aws-quick");
+    expect(container.textContent).not.toContain("20260514");
+  });
+
   it("keeps timestamps without context metadata non-interactive", () => {
     const container = document.createElement("div");
     renderAssistantMessage(container, {
