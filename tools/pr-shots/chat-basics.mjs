@@ -49,11 +49,11 @@ const scenario = {
           key: "agent:project:dashboard:current",
           agentId: "project",
           kind: "direct",
-          label: "????",
-          displayName: "????",
+          label: "当前对话",
+          displayName: "当前对话",
           model: "gpt-5.5",
           modelProvider: "openai",
-          lastMessagePreview: "???????",
+          lastMessagePreview: "项目说明已查看",
           updatedAt: now,
         },
         {
@@ -62,7 +62,7 @@ const scenario = {
           kind: "direct",
           label: "项目讨论",
           displayName: "项目讨论",
-          lastMessagePreview: "??????",
+          lastMessagePreview: "项目讨论记录",
           updatedAt: now - 10000,
         },
         {
@@ -71,7 +71,7 @@ const scenario = {
           kind: "direct",
           label: "日常笔记",
           displayName: "日常笔记",
-          lastMessagePreview: "??????",
+          lastMessagePreview: "日常笔记记录",
           updatedAt: now - 20000,
         },
       ],
@@ -135,7 +135,7 @@ if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
     widths: [1440],
     themes: ["light"],
     async setup({ page }) {
-      await page.locator('a.sidebar-footer-icon[aria-label="??"]').click({ timeout: 30000 });
+      await page.locator('a.sidebar-footer-icon[aria-label="设置"]').click({ timeout: 30000 });
       await page.locator("#laolao-user-settings:not([hidden])").waitFor();
     },
   });
@@ -146,7 +146,8 @@ if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
     widths: [1440],
     themes: ["light"],
     async setup({ page }) {
-      await page.locator("openclaw-app").waitFor({ timeout: 30000 });
+      await page.locator("openclaw-skills-page").waitFor({ timeout: 30000 });
+      await page.locator(".pk-skill-install").waitFor({ timeout: 30000 });
     },
   });
 }
