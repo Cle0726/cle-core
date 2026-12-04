@@ -146,9 +146,24 @@ export function createCommunityPluginsHandlers(
         undefined,
       );
     },
-    "communityPlugins.preview": async ({ params, respond }) => {
+    "communityPlugins.preview": async ({ params, respond, context }) => {
       if (!validateCommunityPluginsPreviewParams(params)) {
         invalidParams(respond);
+        return;
+      }
+      // The global switch is off by default; refuse the one method that
+      // starts a new install (downloads + stages a plugin) before it does
+      // anything. list/setEnabled/remove still manage whatever is already
+      // installed even while the system is disabled.
+      if (!(context.getRuntimeConfig().communityPlugins?.enabled ?? false)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "社区插件系统未启用（communityPlugins.enabled 为 false），请先在配置中开启。",
+          ),
+        );
         return;
       }
       // Validate the source string before any download, so a malformed

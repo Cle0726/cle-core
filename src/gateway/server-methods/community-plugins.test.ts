@@ -72,7 +72,9 @@ async function call(
   handlers: ReturnType<typeof createCommunityPluginsHandlers>,
   method: keyof ReturnType<typeof createCommunityPluginsHandlers>,
   params: Record<string, unknown>,
-  context: Record<string, unknown> = {},
+  context: Record<string, unknown> = {
+    getRuntimeConfig: () => ({ communityPlugins: { enabled: true, allow: null, deny: null } }),
+  },
 ) {
   const respond = vi.fn();
   await handlers[method]?.({ params, respond, context } as never);
@@ -123,6 +125,36 @@ describe("communityPlugins gateway methods", () => {
     const service = buildService();
     const handlers = createCommunityPluginsHandlers(service);
     const response = await call(handlers, "communityPlugins.preview", { sourceSpec: "not a url" });
+    expect(response[0]).toBe(false);
+    expect(response[2]?.code).toBe("INVALID_REQUEST");
+    expect(service.manager.preview).not.toHaveBeenCalled();
+  });
+
+  it("refuses to preview (start a new install) while communityPlugins.enabled is false", async () => {
+    const service = buildService();
+    const handlers = createCommunityPluginsHandlers(service);
+    const context = { getRuntimeConfig: () => ({ communityPlugins: { enabled: false } }) };
+    const response = await call(
+      handlers,
+      "communityPlugins.preview",
+      { sourceSpec: "https://github.com/PensiveFei/dsh-secure-audit" },
+      context,
+    );
+    expect(response[0]).toBe(false);
+    expect(response[2]?.code).toBe("INVALID_REQUEST");
+    expect(service.manager.preview).not.toHaveBeenCalled();
+  });
+
+  it("refuses to preview when communityPlugins.enabled is unset (defaults to disabled)", async () => {
+    const service = buildService();
+    const handlers = createCommunityPluginsHandlers(service);
+    const context = { getRuntimeConfig: () => ({}) };
+    const response = await call(
+      handlers,
+      "communityPlugins.preview",
+      { sourceSpec: "https://github.com/PensiveFei/dsh-secure-audit" },
+      context,
+    );
     expect(response[0]).toBe(false);
     expect(response[2]?.code).toBe("INVALID_REQUEST");
     expect(service.manager.preview).not.toHaveBeenCalled();
