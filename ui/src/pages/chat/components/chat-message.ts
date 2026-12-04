@@ -46,7 +46,12 @@ import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
 import { findDeepThinkTier } from "../deep-think-helpers.ts";
-import { entryIdOf, isReadonlySessionKey } from "../message-actions-helpers.ts";
+import {
+  entryIdOf,
+  isReadonlySessionKey,
+  joinMessagesMarkdown,
+  markdownToPlainText,
+} from "../message-actions-helpers.ts";
 import { formatChatModelLabel } from "../model-display.ts";
 import {
   resolveToolRowKind,
@@ -885,6 +890,15 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
   );
   const lastMessageIndex = group.messages.length - 1;
   const footerActionDetails = messageActionDetails[lastMessageIndex] ?? null;
+  // Whole-turn copy: a multi-message turn (e.g. several assistant replies in
+  // one streamed turn) copies as one block, in send order, rather than only
+  // the last message.
+  // K6-6c: whole-turn copy is assistant-only — multi-message user groups
+  // (e.g. collapsed duplicates) should not gain a group-level copy action.
+  const wholeTurnMarkdown =
+    group.messages.length > 1 && normalizedRole === "assistant"
+      ? joinMessagesMarkdown(group.messages.map((item) => item.message))
+      : null;
 
   return html`
     <div class="chat-group ${roleClass}">
@@ -928,15 +942,20 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
             <span class="chat-sender-name">${who}</span>
             ${renderMessageMeta(group.timestamp, meta, opts.deepThinkTier)}
           </div>
-          ${footerActionDetails || (opts.onDelete && normalizedRole !== "user")
+          ${wholeTurnMarkdown || footerActionDetails || (opts.onDelete && normalizedRole !== "user")
             ? html`
                 <div class="chat-group-footer-actions">
                   ${opts.onDelete && normalizedRole !== "user"
                     ? renderDeleteButton(opts.onDelete, "right")
                     : nothing}
-                  ${footerActionDetails
-                    ? renderMessageActionButtons(footerActionDetails, opts, opts.onOpenSidebar)
-                    : nothing}
+                  ${wholeTurnMarkdown
+                    ? html`
+                        ${renderCopyButton(markdownToPlainText(wholeTurnMarkdown), "复制")}
+                        ${renderCopyButton(wholeTurnMarkdown, "复制为 Markdown")}
+                      `
+                    : footerActionDetails
+                      ? renderMessageActionButtons(footerActionDetails, opts, opts.onOpenSidebar)
+                      : nothing}
                 </div>
               `
             : nothing}

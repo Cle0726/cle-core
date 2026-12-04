@@ -158,3 +158,74 @@ describe("message actions integration", () => {
     expect(host.querySelector(".chat-edit-box__input")).not.toBeNull();
   });
 });
+
+function renderAssistantMessageGroup(host: HTMLElement, messages: unknown[]) {
+  const group: MessageGroup = {
+    kind: "group",
+    key: "assistant-group",
+    role: "assistant",
+    timestamp: 1,
+    isStreaming: false,
+    messages: messages.map((message, index) => ({
+      key: `msg:assistant:${index}`,
+      message,
+    })),
+  };
+  render(
+    renderMessageGroup(group, {
+      showReasoning: false,
+      sessionKey: "agent:main:main",
+    }),
+    host,
+  );
+}
+
+describe("assistant turn copy (whole group)", () => {
+  function stubClipboard() {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    return writeText;
+  }
+
+  it("does not render whole-turn copy actions for a single-message group", () => {
+    const host = document.createElement("div");
+    renderAssistantMessageGroup(host, [{ role: "assistant", content: "only one", timestamp: 1 }]);
+    expect(
+      host.querySelector('.chat-group-footer-actions button[aria-label="复制为 Markdown"]'),
+    ).toBeNull();
+  });
+
+  it("copies every message in a multi-message assistant turn as plain text", async () => {
+    const writeText = stubClipboard();
+    const host = document.createElement("div");
+    renderAssistantMessageGroup(host, [
+      { role: "assistant", content: "**bold** first", timestamp: 1 },
+      { role: "assistant", content: "second", timestamp: 2 },
+    ]);
+
+    host
+      .querySelector<HTMLButtonElement>('.chat-group-footer-actions button[aria-label="复制"]')
+      ?.click();
+    await Promise.resolve();
+
+    expect(writeText).toHaveBeenCalledWith("bold first\n\nsecond");
+  });
+
+  it("copies every message in a multi-message assistant turn as markdown", async () => {
+    const writeText = stubClipboard();
+    const host = document.createElement("div");
+    renderAssistantMessageGroup(host, [
+      { role: "assistant", content: "**bold** first", timestamp: 1 },
+      { role: "assistant", content: "second", timestamp: 2 },
+    ]);
+
+    host
+      .querySelector<HTMLButtonElement>(
+        '.chat-group-footer-actions button[aria-label="复制为 Markdown"]',
+      )
+      ?.click();
+    await Promise.resolve();
+
+    expect(writeText).toHaveBeenCalledWith("**bold** first\n\nsecond");
+  });
+});
