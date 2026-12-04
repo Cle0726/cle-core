@@ -45,6 +45,7 @@ import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
+import { findDeepThinkTier } from "../deep-think-helpers.ts";
 import { formatChatModelLabel } from "../model-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 import {
@@ -698,6 +699,8 @@ export type RenderMessageGroupOptions = {
   embedSandboxMode?: EmbedSandboxMode;
   allowExternalEmbedUrls?: boolean;
   contextWindow?: number | null;
+  /** K6-7c: deep-think tier id from the session's thinkingLevel, for the meta badge. */
+  deepThinkTier?: string | null;
   onDelete?: () => void;
 };
 
@@ -730,6 +733,7 @@ export function buildGroupedMessageRenderOptions(
     assistantAttachmentAuthToken: opts.assistantAttachmentAuthToken,
     embedSandboxMode: opts.embedSandboxMode,
     allowExternalEmbedUrls: opts.allowExternalEmbedUrls,
+    deepThinkTier: opts.deepThinkTier ?? null,
   };
 }
 
@@ -885,7 +889,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
               ? renderDeleteButton(opts.onDelete, "left")
               : nothing}
             <span class="chat-sender-name">${who}</span>
-            ${renderMessageMeta(group.timestamp, meta)}
+            ${renderMessageMeta(group.timestamp, meta, opts.deepThinkTier)}
           </div>
           ${footerActionDetails || (opts.onDelete && normalizedRole !== "user")
             ? html`
@@ -966,7 +970,11 @@ function extractGroupMeta(group: MessageGroup, contextWindow: number | null): Gr
   return { input, output, cacheRead, cacheWrite, cost, model, contextPercent };
 }
 
-function renderMessageMeta(timestamp: number, meta: GroupMeta | null) {
+function renderMessageMeta(
+  timestamp: number,
+  meta: GroupMeta | null,
+  deepThinkTier?: string | null,
+) {
   if (!meta) {
     return renderChatTimestamp(timestamp);
   }
@@ -1010,6 +1018,16 @@ function renderMessageMeta(timestamp: number, meta: GroupMeta | null) {
           ? "msg-meta__ctx msg-meta__ctx--warn"
           : "msg-meta__ctx";
     parts.push(html`<span class="${cls}">${pct}% ctx</span>`);
+  }
+
+  // K6-7c: deep-think tier badge from the session's thinkingLevel (pure projection).
+  const tier = deepThinkTier ? findDeepThinkTier(deepThinkTier) : undefined;
+  if (tier) {
+    parts.push(
+      html`<span class="msg-meta__tier" aria-label=${`深度思考：${tier.label}`}
+        >${tier.label}</span
+      >`,
+    );
   }
 
   // Model
@@ -2085,6 +2103,8 @@ export function renderGroupedMessage(
     onAssistantAttachmentLoaded?: () => void;
     embedSandboxMode?: EmbedSandboxMode;
     allowExternalEmbedUrls?: boolean;
+    /** K6-7c: deep-think tier id from the session's thinkingLevel, for the meta badge. */
+    deepThinkTier?: string | null;
   },
   onOpenSidebar?: (content: SidebarContent) => void,
 ) {
