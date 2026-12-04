@@ -1,0 +1,123 @@
+/**
+ * K6-15 native "从 GitHub 安装" skill card Lit component.
+ *
+ * Declarative rendering of the injected card, driven by a SkillInstallController.
+ * No DOM observers, no window globals, no auto-clicking, no explanation copy.
+ */
+
+import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { property } from "lit/decorators.js";
+import type {
+  SkillInstallControllerApi,
+  SkillInstallSnapshot,
+} from "./skill-install-controller.ts";
+import { isScriptFile } from "./skill-install-helpers.ts";
+
+export class SkillInstallCard extends LitElement {
+  @property({ attribute: false }) controller: SkillInstallControllerApi | null = null;
+  @property({ attribute: false }) snapshot: SkillInstallSnapshot | null = null;
+
+  override createRenderRoot() {
+    return this;
+  }
+
+  private renderBody(): TemplateResult | typeof nothing {
+    const snapshot = this.snapshot;
+    if (!snapshot) {
+      return nothing;
+    }
+    const controller = this.controller;
+    return html`
+      <section class="pk-skill-install" aria-label="从 GitHub 安装">
+        <header class="pk-skill-install__head">
+          <span class="pk-skill-install__icon" aria-hidden="true">⤓</span>
+          <h3 class="pk-skill-install__title">从 GitHub 安装</h3>
+        </header>
+        <div class="pk-skill-install__row">
+          <span class="pk-skill-install__label">仓库地址</span>
+          <input
+            class="pk-skill-install__url"
+            type="text"
+            placeholder="https://github.com/&lt;所有者&gt;/&lt;仓库&gt;"
+            autocomplete="off"
+            spellcheck="false"
+            .value=${snapshot.url}
+            @input=${(event: Event) => controller?.setUrl((event.target as HTMLInputElement).value)}
+          />
+        </div>
+        <div class="pk-skill-install__actions">
+          <button
+            class="pk-skill-install__preview"
+            type="button"
+            ?disabled=${snapshot.busy}
+            @click=${() => void controller?.preview()}
+          >
+            预览
+          </button>
+          <button
+            class="pk-skill-install__confirm"
+            type="button"
+            ?hidden=${!snapshot.canConfirm}
+            ?disabled=${snapshot.busy}
+            @click=${() => void controller?.confirm()}
+          >
+            安装
+          </button>
+          <button
+            class="pk-skill-install__cancel"
+            type="button"
+            ?hidden=${!snapshot.canCancel}
+            ?disabled=${snapshot.busy}
+            @click=${() => void controller?.cancel()}
+          >
+            取消
+          </button>
+        </div>
+        <p class="pk-skill-install__status" aria-live="polite" data-state=${snapshot.status.state}>
+          ${snapshot.status.text}
+        </p>
+        <ul class="pk-skill-install__files">
+          ${snapshot.files.map(
+            (file) => html`
+              <li
+                class="pk-skill-install__file ${isScriptFile(file)
+                  ? "pk-skill-install__file--script"
+                  : ""}"
+              >
+                <span class="pk-skill-install__path">${file.path}</span>
+                ${isScriptFile(file)
+                  ? html`<span class="pk-skill-install__badge" aria-hidden="true">脚本</span>`
+                  : nothing}
+              </li>
+            `,
+          )}
+        </ul>
+        <div class="pk-skill-install__picks">
+          ${snapshot.skills.map(
+            (skill) => html`
+              <label class="pk-skill-install__pick-row">
+                <input
+                  class="pk-skill-install__pick"
+                  type="checkbox"
+                  .value=${skill.name}
+                  .checked=${snapshot.checked[skill.name] !== false}
+                  @change=${(event: Event) =>
+                    controller?.setChecked(skill.name, (event.target as HTMLInputElement).checked)}
+                />
+                <span class="pk-skill-install__pick-name">${skill.name}</span>
+              </label>
+            `,
+          )}
+        </div>
+      </section>
+    `;
+  }
+
+  override render() {
+    return this.renderBody();
+  }
+}
+
+if (!customElements.get("pk-skill-install-card")) {
+  customElements.define("pk-skill-install-card", SkillInstallCard);
+}
