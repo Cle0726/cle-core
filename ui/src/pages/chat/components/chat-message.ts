@@ -3,7 +3,7 @@ import { html, nothing } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { until } from "lit/directives/until.js";
 import { resolveLocalUserName } from "../../../app/user-identity.ts";
-import { renderCopyAsMarkdownButton } from "../../../components/copy-button.ts";
+import { renderCopyAsMarkdownButton, renderCopyButton } from "../../../components/copy-button.ts";
 import { icons, type IconName } from "../../../components/icons.ts";
 import {
   toSanitizedMarkdownHtml,
@@ -46,6 +46,7 @@ import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
 import { findDeepThinkTier } from "../deep-think-helpers.ts";
+import { entryIdOf, isReadonlySessionKey } from "../message-actions-helpers.ts";
 import { formatChatModelLabel } from "../model-display.ts";
 import {
   resolveToolRowKind,
@@ -707,6 +708,9 @@ export type RenderMessageGroupOptions = {
   /** K6-7c: deep-think tier id from the session's thinkingLevel, for the meta badge. */
   deepThinkTier?: string | null;
   onDelete?: () => void;
+  /** True while the chat pane has a run in flight; disables edit affordances. */
+  isPaneBusy?: boolean;
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
 };
 
 type GroupedMessageRenderOptions = Parameters<typeof renderGroupedMessage>[2];
@@ -739,6 +743,8 @@ export function buildGroupedMessageRenderOptions(
     embedSandboxMode: opts.embedSandboxMode,
     allowExternalEmbedUrls: opts.allowExternalEmbedUrls,
     deepThinkTier: opts.deepThinkTier ?? null,
+    isPaneBusy: opts.isPaneBusy,
+    onEditMessage: opts.onEditMessage,
   };
 }
 
@@ -2121,6 +2127,119 @@ function renderMessageActionButtons(
   `;
 }
 
+const editingMessageKeysBySession = new Map<string, Set<string>>();
+
+function getEditingMessageKeys(sessionKey: string): Set<string> {
+  let keys = editingMessageKeysBySession.get(sessionKey);
+  if (!keys) {
+    keys = new Set<string>();
+    editingMessageKeysBySession.set(sessionKey, keys);
+  }
+  return keys;
+}
+
+/** Test-only reset so edit-box state doesn't leak between unit tests. */
+export function resetEditingMessageStateForTest() {
+  editingMessageKeysBySession.clear();
+}
+
+function findEditBoxTextarea(target: EventTarget | null): HTMLTextAreaElement | null {
+  if (!(target instanceof HTMLElement)) {
+    return null;
+  }
+  return (
+    target.closest(".chat-edit-box")?.querySelector<HTMLTextAreaElement>(".chat-edit-box__input") ??
+    null
+  );
+}
+
+function renderEditButton(
+  messageKey: string,
+  sessionKey: string,
+  disabled: boolean,
+  onRequestUpdate?: () => void,
+) {
+  return html`
+    <openclaw-tooltip content="编辑">
+      <button
+        class="btn btn--xs chat-edit-btn"
+        type="button"
+        aria-label="编辑"
+        ?disabled=${disabled}
+        @click=${() => {
+          getEditingMessageKeys(sessionKey).add(messageKey);
+          onRequestUpdate?.();
+        }}
+      >
+        <span class="chat-edit-btn__icon" aria-hidden="true">${icons.edit}</span>
+      </button>
+    </openclaw-tooltip>
+  `;
+}
+
+// Inline edit box (mirrors the Pinkie injection's startEdit contract): the
+// prior version stays in the transcript and can be switched back to; this
+// only opens/closes the box and hands the typed text to onEditMessage.
+function renderEditBox(
+  messageKey: string,
+  sessionKey: string,
+  entryId: string,
+  text: string,
+  busy: boolean,
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void,
+  onRequestUpdate?: () => void,
+) {
+  const close = () => {
+    getEditingMessageKeys(sessionKey).delete(messageKey);
+    onRequestUpdate?.();
+  };
+  const submit = (area: HTMLTextAreaElement | null) => {
+    if (busy) {
+      return;
+    }
+    const value = area?.value ?? "";
+    if (!value.trim()) {
+      return;
+    }
+    onEditMessage?.({ messageKey, entryId, text: value });
+    close();
+  };
+  return html`
+    <div class="chat-edit-box">
+      <textarea
+        class="chat-edit-box__input"
+        aria-label="修改这条消息"
+        .value=${text}
+        ?disabled=${busy}
+        @keydown=${(event: KeyboardEvent) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            submit(event.currentTarget as HTMLTextAreaElement);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          }
+        }}
+      ></textarea>
+      <div class="chat-edit-box__row">
+        <span class="chat-edit-box__hint">旧的那一版会保留，可以切回去</span>
+        <button class="btn btn--xs chat-edit-box__cancel" type="button" @click=${close}>
+          取消
+        </button>
+        <button
+          class="btn btn--xs primary chat-edit-box__send"
+          type="button"
+          ?disabled=${busy}
+          @click=${(event: MouseEvent) => submit(findEditBoxTextarea(event.currentTarget))}
+        >
+          发送
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 export function renderGroupedMessage(
   message: unknown,
   messageKey: string,
@@ -2149,6 +2268,9 @@ export function renderGroupedMessage(
     allowExternalEmbedUrls?: boolean;
     /** K6-7c: deep-think tier id from the session's thinkingLevel, for the meta badge. */
     deepThinkTier?: string | null;
+    /** True while the chat pane has a run in flight; disables edit affordances. */
+    isPaneBusy?: boolean;
+    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
   },
   onOpenSidebar?: (content: SidebarContent) => void,
 ) {
@@ -2186,6 +2308,9 @@ export function renderGroupedMessage(
   const hasPairingQrExpiryNotices = pairingQrExpiryNotices.length > 0;
 
   const extractedText = resolveNormalizedMessageMarkdown(normalizedMessage);
+  const userEntryId = sourceRole === "user" ? entryIdOf(message) : "";
+  const canEditUserMessage =
+    sourceRole === "user" && Boolean(userEntryId) && !isReadonlySessionKey(opts.sessionKey);
   const assistantAttachments = normalizedMessage.content.filter(
     (item): item is AttachmentItem => item.type === "attachment",
   );
@@ -2441,6 +2566,30 @@ export function renderGroupedMessage(
               opts.onAssistantAttachmentLoaded,
             )}
           `}
+      ${sourceRole === "user" && extractedText
+        ? html`<div class="chat-message-actions-row chat-message-actions-row--user">
+            ${renderCopyButton(extractedText, "复制")}
+            ${canEditUserMessage
+              ? renderEditButton(
+                  messageKey,
+                  opts.sessionKey ?? messageKey,
+                  Boolean(opts.isPaneBusy),
+                  opts.onRequestUpdate,
+                )
+              : nothing}
+          </div>`
+        : nothing}
+      ${canEditUserMessage && getEditingMessageKeys(opts.sessionKey ?? messageKey).has(messageKey)
+        ? renderEditBox(
+            messageKey,
+            opts.sessionKey ?? messageKey,
+            userEntryId,
+            extractedText,
+            Boolean(opts.isPaneBusy),
+            opts.onEditMessage,
+            opts.onRequestUpdate,
+          )
+        : nothing}
       ${duplicateCount > 1
         ? html`<div
             class="chat-duplicate-count"
