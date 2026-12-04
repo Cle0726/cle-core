@@ -889,6 +889,43 @@
   color: var(--text-strong);
 }
 
+/* K6-15 run-notify: sidebar running/unread/attention marks. Mirrors the
+   injected laolao-run-status.css visuals with cle-core theme variables. */
+.sidebar-recent-session[data-pinkie-run] .sidebar-recent-session__link {
+  position: relative;
+}
+
+.sidebar-recent-session[data-pinkie-run] .sidebar-recent-session__name::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.sidebar-recent-session[data-pinkie-run="running"] .sidebar-recent-session__name::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.6px var(--accent);
+}
+
+.sidebar-recent-session[data-pinkie-run="unread"] .sidebar-recent-session__name::before {
+  background: var(--accent);
+}
+
+.sidebar-recent-session[data-pinkie-run="attention"] .sidebar-recent-session__name::before {
+  content: "!";
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  color: var(--bg);
+  background: var(--accent-strong, var(--accent));
+  font: 700 10px/13px inherit;
+  text-align: center;
+}
+
 .sidebar-recent-session__aside {
   padding-right: 2px;
 }
