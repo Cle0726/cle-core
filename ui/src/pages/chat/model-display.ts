@@ -574,3 +574,40 @@ export function modelFamilyLabel(
 export function repairModelName<T>(name: T): T | string {
   return typeof name === "string" && name.includes("Â·") ? name.replaceAll("Â·", "·") : name;
 }
+
+/**
+ * Normalize a display label the way `laolao-model-name-util.js` does: join
+ * spaced one/two-digit version numbers (`5 5` -> `5.5`) and, unless
+ * `keepDate`, drop a trailing eight-digit date. Labels that already contain
+ * separators (dashes/dots) are ids and are left for `modelName` to format.
+ */
+export function normalizeModelLabel(label: string | null | undefined, keepDate = false): string {
+  let value = String(label || "").replace(/(^|\s)(\d{1,2})\s+(\d{1,2})(?=\s|$|\s*·)/g, "$1$2.$3");
+  if (!keepDate) {
+    value = value.replace(/\s+\d{8}(?=\s*(?:·|$))/, "");
+  }
+  return value;
+}
+
+/**
+ * Human name for a model reference, used where the UI otherwise echoes the
+ * raw slug (message metadata, fallback labels). Runs the migration's
+ * `repairModelName` + `modelName` rules; a provider route stays as the
+ * trailing ` · provider` marker so two routes of one model remain distinct.
+ */
+export function formatChatModelLabel(ref: string | null | undefined): string {
+  const repaired = String(repairModelName(ref) || "").trim();
+  if (!repaired) {
+    return "";
+  }
+  const separator = repaired.indexOf("/");
+  const rawId = separator > 0 ? repaired.slice(separator + 1) : repaired;
+  // Nested routes (`aws-quick/claude-…`) only keep the last segment as the id.
+  const id = rawId.split("/").at(-1) ?? rawId;
+  // A hyphenated eight-digit date is a build tag, not part of the name
+  // (`claude-opus-4-6-20260514`), matching the injection's date-tail rule.
+  const withoutDate = id.replace(/-?\d{8}(?=$|[-_])/, "");
+  const label = modelName(normalizeModelLabel(withoutDate));
+  const provider = separator > 0 ? repaired.slice(0, separator) : "";
+  return provider ? `${label} · ${provider}` : label;
+}
