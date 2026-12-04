@@ -84,6 +84,110 @@ plugin's own `node_modules/` (`modules.ts`) — nothing is installed from a
 registry, and every loaded plugin shares one Cordis instance with the host,
 which Cordis itself requires.
 
+## Gateway interface
+
+The methods the Control UI (market page, detail/confirm page, installed-plugin
+manager) calls against this layer. All follow the repo's existing gateway
+conventions: params/results are TypeBox schemas under
+`packages/gateway-protocol/src/schema/`, validated with `assertValidParams`,
+errors use `errorShape(ErrorCodes.*, message)`. None are `controlPlaneWrite`
+(they touch `<stateDir>/community-plugins/`, not `config.json`) — same as
+`skills.install`.
+
+| Method                            | Scope            |
+| --------------------------------- | ---------------- |
+| `communityPlugins.status`         | `operator.read`  |
+| `communityPlugins.market.search`  | `operator.read`  |
+| `communityPlugins.preview`        | `operator.admin` |
+| `communityPlugins.confirm`        | `operator.admin` |
+| `communityPlugins.cancel`         | `operator.admin` |
+| `communityPlugins.list`           | `operator.read`  |
+| `communityPlugins.setEnabled`     | `operator.admin` |
+| `communityPlugins.remove`         | `operator.admin` |
+| `communityPlugins.setAgentAccess` | `operator.admin` |
+
+### `communityPlugins.status`
+
+Whether the system is reachable at all; the market/detail pages gate on this
+before calling anything else.
+
+- **Params:** none.
+- **Returns:** `{ enabled: boolean; allow: string[] | null; deny: string[] | null; installedCount: number }` — mirrors `communityPlugins.{enabled,allow,deny}` from config, plus `installedCount` from the registry. `allow`/`deny` are `null` when unset (no restriction), not `[]`.
+- **Errors:** none beyond the generic transport ones.
+
+### `communityPlugins.market.search`
+
+Backs the market page's list + search box. Merges the maintained list of
+vetted sample plugins with a live GitHub `topic:dsh-plugin` search; every
+entry already carries a compatibility verdict (from a cached `preview`-style
+inspection), so the market page never has to call `preview` itself just to
+render the list.
+
+- **Params:** `{ query?: string; limit?: number }` (`limit` 1–100, default 30).
+- **Returns:** `{ results: Array<{ sourceSpec: string; owner: string; repo: string; name: string; description?: string; stars: number; version?: string; compatible: boolean; incompatibleReason?: string }> }`. `sourceSpec` is what the detail page passes straight into `communityPlugins.preview`. `incompatibleReason` is set (and the item is not installable) when `compatible` is `false` — e.g. the plugin injects a service or event outside the four this layer provides.
+- **Errors:** `INVALID_REQUEST` (bad `query`/`limit`); `UNAVAILABLE` (GitHub search unreachable — cached/vetted entries are still returned in that case, with a `degraded: true` flag alongside `results`).
+
+### `communityPlugins.preview`
+
+Backs both the detail page (what a plugin would register, what permissions
+it needs, why it's refused if it is) and the first half of install. Thin
+wrapper over `CommunityPluginManager.preview`.
+
+- **Params:** `{ sourceSpec: string }` — a `github:owner/repo[@ref][/subdir]` or `npm:name[@version]` string, typically copied from a search result's `sourceSpec`.
+- **Returns:** `{ token: string; id: string; sourceSpec: string; packageName: string; version: string; description: string; license: string; entry: string; files: Array<{ path: string; size: number; sha256: string }>; requiredServices: string[]; optionalServices: string[]; hostEvents: string[]; permissions: Record<"credentials"|"filesystem"|"network"|"exec", Array<{ file: string; line: number; text: string }>>; requiredPermissions: Array<"credentials"|"filesystem"|"network"|"exec">; supported: boolean; refusals: string[]; notes: string[]; alreadyInstalled: boolean; expiresAt: string }`. When `supported` is `false` (or `alreadyInstalled` is `true`), `token` is `""` — the detail page shows the refusal reasons from `refusals` and must not offer a confirm button. Otherwise the confirm button sends `token` + the permission kinds the user ticked (which must cover all of `requiredPermissions`) to `confirm`. `token` expires at `expiresAt` (30 minutes out); an expired token must be re-previewed.
+- **Errors:** `INVALID_REQUEST` (malformed `sourceSpec`); `UNAVAILABLE` (download/network failure, registry lookup failure).
+
+### `communityPlugins.confirm`
+
+Second half of install. Thin wrapper over `CommunityPluginManager.confirm`.
+
+- **Params:** `{ token: string; acceptedPermissions: Array<"credentials"|"filesystem"|"network"|"exec"> }`.
+- **Returns:** the installed-plugin record: `{ id: string; packageName: string; version: string; license: string; description: string; sourceSpec: string; installedAt: string; enabled: true; acceptedPermissions: string[]; allowAgents: string[]; tools: [] }` (`tools` is empty until the host loads it at least once; poll `communityPlugins.list`).
+- **Errors:** `INVALID_REQUEST` — bad/expired/unknown token, files changed since preview, already installed, or `acceptedPermissions` missing one of `requiredPermissions` (message names which); `UNAVAILABLE` (download/registry failure during re-verification).
+
+### `communityPlugins.cancel`
+
+Discards a preview the user backed out of before it expires, so its staging
+folder is freed immediately instead of waiting for the next sweep.
+
+- **Params:** `{ token: string }`.
+- **Returns:** `{ cancelled: boolean }` (`false` if the token was already gone/expired — not an error).
+- **Errors:** none beyond the generic transport ones.
+
+### `communityPlugins.list`
+
+Backs the installed-plugins manager (enable/disable/uninstall page). Merges
+the registry with live host state.
+
+- **Params:** none.
+- **Returns:** `{ plugins: Array<{ id: string; packageName: string; version: string; description: string; license: string; sourceSpec: string; installedAt: string; enabled: boolean; acceptedPermissions: string[]; allowAgents: string[]; tools: Array<{ name: string; description: string }>; status: "ready" | "disabled" | "error"; statusReason?: string }> }`. `status` is `"disabled"` when `enabled` is `false`; `"error"` (with `statusReason`) when enabled but the host's last load attempt failed or files no longer match what was approved; otherwise `"ready"`.
+- **Errors:** none beyond the generic transport ones.
+
+### `communityPlugins.setEnabled`
+
+- **Params:** `{ id: string; enabled: boolean }`.
+- **Returns:** `{ id: string; enabled: boolean }`.
+- **Errors:** `INVALID_REQUEST` (unknown `id`).
+
+### `communityPlugins.remove`
+
+Uninstall. No confirmation step at this layer — the Control UI must ask the
+user before calling it.
+
+- **Params:** `{ id: string }`.
+- **Returns:** `{ removed: boolean }` (`false` if `id` was already not installed — not an error).
+- **Errors:** none beyond the generic transport ones.
+
+### `communityPlugins.setAgentAccess`
+
+Opts a plugin in (or back out) for the `unrestricted`/`metre` presets, which
+are denied by default (see above). Exposed for completeness; the MVP market
+/ detail / manager pages do not need to call it.
+
+- **Params:** `{ id: string; agentId: string; allowed: boolean }`.
+- **Returns:** `{ id: string; agentId: string; allowed: boolean }`.
+- **Errors:** `INVALID_REQUEST` (unknown `id`; or `agentId` is not `unrestricted`/`metre` — only those two ever need the opt-in).
+
 ## Vendored third-party code
 
 `src/vendor/` embeds dsh's own vendored copies of `cordis`, `cosmokit` and
