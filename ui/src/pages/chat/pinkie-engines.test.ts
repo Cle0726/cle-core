@@ -12,6 +12,7 @@ import {
   messageActions,
   modelDisplay,
   modelFamilyFolding,
+  friendlyError,
   processCard,
   runStatusDescribe,
   sessionBoard,
@@ -24,7 +25,7 @@ describe("pinkie-engines K6 unified barrel", () => {
   it("manifests all migrated K6 Control UI engines in frozen order", () => {
     expect(Object.isFrozen(CLE_CORE_UI_ENGINES)).toBe(true);
     expect(Object.isFrozen(CLE_CORE_UI_ENGINE_MAP)).toBe(true);
-    expect(CLE_CORE_UI_ENGINES).toHaveLength(13);
+    expect(CLE_CORE_UI_ENGINES).toHaveLength(14);
     expect(Object.keys(CLE_CORE_UI_ENGINE_MAP)).toEqual([...CLE_CORE_UI_ENGINES]);
     for (const id of CLE_CORE_UI_ENGINES) {
       expect(hasCleCoreUiEngine(id)).toBe(true);
@@ -40,6 +41,7 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof contextCompaction.isCompactableSessionKey).toBe("function");
     expect(typeof toolStreamDisplay.classifyToolLabel).toBe("function");
     expect(typeof modelDisplay.splitModelTier).toBe("function");
+    expect(typeof friendlyError.friendlyRewriteError).toBe("function");
     expect(typeof messageActions.isReadonlySessionKey).toBe("function");
     expect(typeof deepThink.resolveTierAsset).toBe("function");
     expect(typeof sideBySide.isSideBySideSessionKey).toBe("function");
@@ -119,6 +121,7 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.contextCompaction).toBe(contextCompaction);
     expect(PINKIE_ENGINES_SYNC.toolStreamDisplay).toBe(toolStreamDisplay);
     expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
+    expect(PINKIE_ENGINES_SYNC.friendlyError).toBe(friendlyError);
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
     expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
     expect(PINKIE_ENGINES_SYNC.sideBySide).toBe(sideBySide);
