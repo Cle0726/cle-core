@@ -84,6 +84,10 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import {
+  startProcessCardController,
+  type ProcessCardController,
+} from "./process-card-controller.ts";
+import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
@@ -157,6 +161,7 @@ class ChatPane extends LitElement {
   private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
+  private processCardController: ProcessCardController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
@@ -222,6 +227,9 @@ class ChatPane extends LitElement {
     this.markSessionRead(nextSessionRow);
     if (previousSessionKey !== nextSessionKey) {
       state.announceSessionSwitch?.(nextSessionKey, nextSessionLabel);
+      if (this.processCardController && !this.processCardController.isLegacyActive()) {
+        this.processCardController.handleSessionSelected(nextSessionKey);
+      }
     }
     void state.loadAssistantIdentity();
     void refreshChatAvatar(state);
@@ -596,6 +604,19 @@ class ChatPane extends LitElement {
         this.sideBySideController = null;
       }
     });
+    // K6-12c process-card: runtime controller & coexistence-safe bridge.
+    const processCardController = startProcessCardController({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      listenWindowGatewayEvents: false,
+    });
+    this.processCardController = processCardController;
+    chatState.addCleanup(() => {
+      processCardController.dispose();
+      if (this.processCardController === processCardController) {
+        this.processCardController = null;
+      }
+    });
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -631,6 +652,7 @@ class ChatPane extends LitElement {
           event.payload as CompactionEventPayload | null | undefined,
         );
         this.sideBySideController?.handleGatewayEvent(event.event, event.payload);
+        this.processCardController?.handleGatewayEvent(event.event, event.payload);
       }),
     );
     this.applyApplicationConfig(this.context.config.current);
