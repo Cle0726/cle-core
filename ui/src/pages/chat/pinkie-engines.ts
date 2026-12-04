@@ -19,6 +19,7 @@ import * as processCard from "./process-card-helpers.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
+import * as toolImages from "./tool-images.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
 
@@ -28,6 +29,7 @@ export {
   contextCompaction,
   toolStreamDisplay,
   toolKind,
+  toolImages,
   modelDisplay,
   biqiNotices,
   tuningConfig,
@@ -46,6 +48,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
+  "tool-images",
   "model-display",
   "tuning-config",
   "message-actions",
@@ -66,6 +69,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
+  "tool-images": toolImages,
   "model-display": modelDisplay,
   "tuning-config": tuningConfig,
   "message-actions": messageActions,
@@ -94,6 +98,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   contextCompaction,
   toolStreamDisplay,
   toolKind,
+  toolImages,
   modelDisplay,
   biqiNotices,
   tuningConfig,
