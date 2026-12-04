@@ -180,4 +180,58 @@ describe("inspectPluginPackage", () => {
     expect(result.tools).toEqual([]);
     expect(result.refusals.join("\n")).toContain("读不出名字");
   });
+
+  it("reads literal tool names through a local single-parameter forwarding wrapper (dsh-secure-audit shape)", async () => {
+    const dir = await writePackage(await tmp(), {
+      "package.json": packageJson("dsh-wrapper-fixture"),
+      "index.js": `export const inject = ['tools']
+
+export function apply(ctx) {
+  function registerWithSchemaCheck(def) {
+    assertObjectJsonSchema(def.output.schema)
+    ctx.tools.register(def)
+  }
+
+  registerWithSchemaCheck(defineTool({
+    name: 'security_scan_text',
+    parameters: {},
+    execute: async () => ({}),
+  }))
+
+  registerWithSchemaCheck(defineTool({
+    name: 'security_redact_text',
+    parameters: {},
+    execute: async () => ({}),
+  }))
+}`,
+    });
+    const result = await inspectPluginPackage(dir);
+    expect(result.supported).toBe(true);
+    expect(result.tools).toEqual([
+      { name: "security_redact_text" },
+      { name: "security_scan_text" },
+    ]);
+    expect(result.refusals).toEqual([]);
+  });
+
+  it("does not treat a wrapper with a transformed or multi-parameter body as a passthrough", async () => {
+    const dir = await writePackage(await tmp(), {
+      "package.json": packageJson("dsh-non-passthrough-wrapper-fixture"),
+      "index.js": `export const inject = ['tools']
+
+export function apply(ctx) {
+  function registerRenamed(def, suffix) {
+    ctx.tools.register({ ...def, name: def.name + suffix })
+  }
+
+  registerRenamed({ name: 'base_tool', parameters: {}, execute: async () => ({}) }, '_v2')
+}`,
+    });
+    const result = await inspectPluginPackage(dir);
+    // The wrapper's own body still has a literal-free ".tools.register({...name: ...})"
+    // call site, which is a "dynamic" name (not a string literal) -> refused, not silently absent.
+    expect(result.supported).toBe(false);
+    expect(result.tools).toEqual([]);
+    expect(result.refusals.join("\n")).toContain("读不出名字");
+  });
 });
