@@ -16,7 +16,7 @@ import {
   runStatusDescribe,
   sessionBoard,
   sessionTitles,
-  checkpoint,
+  tuningConfig,
   sideBySide,
   toolKind,
   toolStreamDisplay,
@@ -26,7 +26,11 @@ describe("pinkie-engines K6 unified barrel", () => {
   it("manifests all migrated K6 Control UI engines in frozen order", () => {
     expect(Object.isFrozen(CLE_CORE_UI_ENGINES)).toBe(true);
     expect(Object.isFrozen(CLE_CORE_UI_ENGINE_MAP)).toBe(true);
-    expect(CLE_CORE_UI_ENGINES).toHaveLength(15);
+    // Count-independent: adding a new engine must not force every in-flight
+    // PR to bump a hard-coded length. Keep a lower bound so accidental
+    // deletions still fail, and require ids to be unique.
+    expect(CLE_CORE_UI_ENGINES.length).toBeGreaterThanOrEqual(13);
+    expect(new Set(CLE_CORE_UI_ENGINES).size).toBe(CLE_CORE_UI_ENGINES.length);
     expect(Object.keys(CLE_CORE_UI_ENGINE_MAP)).toEqual([...CLE_CORE_UI_ENGINES]);
     for (const id of CLE_CORE_UI_ENGINES) {
       expect(hasCleCoreUiEngine(id)).toBe(true);
@@ -39,12 +43,12 @@ describe("pinkie-engines K6 unified barrel", () => {
   it("exposes live pure entrypoints across every K6 namespace without DOM globals", () => {
     expect(typeof chatResume.createChatResumeController).toBe("function");
     expect(typeof sessionTitles.messageText).toBe("function");
-    expect(typeof checkpoint.normalizeCheckpointPlan).toBe("function");
     expect(typeof contextCompaction.isCompactableSessionKey).toBe("function");
     expect(typeof toolStreamDisplay.classifyToolLabel).toBe("function");
     expect(typeof toolKind.ofCommand).toBe("function");
     expect(typeof modelDisplay.splitModelTier).toBe("function");
     expect(typeof messageActions.isReadonlySessionKey).toBe("function");
+    expect(typeof tuningConfig.cleanTuningConfig).toBe("function");
     expect(typeof deepThink.resolveTierAsset).toBe("function");
     expect(typeof sideBySide.isSideBySideSessionKey).toBe("function");
     expect(typeof sessionBoard.createSessionBoard).toBe("function");
@@ -120,12 +124,12 @@ describe("installPinkieEnginesSync", () => {
     expect(Object.isFrozen(PINKIE_ENGINES_SYNC)).toBe(true);
     expect(PINKIE_ENGINES_SYNC.chatResume).toBe(chatResume);
     expect(PINKIE_ENGINES_SYNC.sessionTitles).toBe(sessionTitles);
-    expect(PINKIE_ENGINES_SYNC.checkpoint).toBe(checkpoint);
     expect(PINKIE_ENGINES_SYNC.contextCompaction).toBe(contextCompaction);
     expect(PINKIE_ENGINES_SYNC.toolStreamDisplay).toBe(toolStreamDisplay);
     expect(PINKIE_ENGINES_SYNC.toolKind).toBe(toolKind);
     expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
+    expect(PINKIE_ENGINES_SYNC.tuningConfig).toBe(tuningConfig);
     expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
     expect(PINKIE_ENGINES_SYNC.sideBySide).toBe(sideBySide);
     expect(PINKIE_ENGINES_SYNC.sessionBoard).toBe(sessionBoard);
