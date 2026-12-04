@@ -17,13 +17,14 @@ import {
   sessionTitles,
   sideBySide,
   toolStreamDisplay,
+  tokenFormat,
 } from "./pinkie-engines.ts";
 
 describe("pinkie-engines K6 unified barrel", () => {
-  it("manifests all twelve migrated K6 Control UI engines in frozen order", () => {
+  it("manifests all thirteen migrated K6 Control UI engines in frozen order", () => {
     expect(Object.isFrozen(CLE_CORE_UI_ENGINES)).toBe(true);
     expect(Object.isFrozen(CLE_CORE_UI_ENGINE_MAP)).toBe(true);
-    expect(CLE_CORE_UI_ENGINES).toHaveLength(12);
+    expect(CLE_CORE_UI_ENGINES).toHaveLength(13);
     expect(Object.keys(CLE_CORE_UI_ENGINE_MAP)).toEqual([...CLE_CORE_UI_ENGINES]);
     for (const id of CLE_CORE_UI_ENGINES) {
       expect(hasCleCoreUiEngine(id)).toBe(true);
@@ -38,6 +39,7 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof sessionTitles.messageText).toBe("function");
     expect(typeof contextCompaction.isCompactableSessionKey).toBe("function");
     expect(typeof toolStreamDisplay.classifyToolLabel).toBe("function");
+    expect(typeof tokenFormat.tokenFormatTokens).toBe("function");
     expect(typeof modelDisplay.splitModelTier).toBe("function");
     expect(typeof messageActions.isReadonlySessionKey).toBe("function");
     expect(typeof deepThink.resolveTierAsset).toBe("function");
@@ -110,12 +112,13 @@ describe("installPinkieEnginesSync", () => {
     expect(dunderKeys).toEqual([]);
   });
 
-  it("exposes a frozen PINKIE_ENGINES_SYNC with all twelve engines plus the manifest helpers", () => {
+  it("exposes a frozen PINKIE_ENGINES_SYNC with all thirteen engines plus the manifest helpers", () => {
     expect(Object.isFrozen(PINKIE_ENGINES_SYNC)).toBe(true);
     expect(PINKIE_ENGINES_SYNC.chatResume).toBe(chatResume);
     expect(PINKIE_ENGINES_SYNC.sessionTitles).toBe(sessionTitles);
     expect(PINKIE_ENGINES_SYNC.contextCompaction).toBe(contextCompaction);
     expect(PINKIE_ENGINES_SYNC.toolStreamDisplay).toBe(toolStreamDisplay);
+    expect(PINKIE_ENGINES_SYNC.tokenFormat).toBe(tokenFormat);
     expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
     expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
