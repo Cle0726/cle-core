@@ -734,7 +734,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   const store = createLocalStore(typeof localStorage === "undefined" ? undefined : localStorage);
 
   let mounted = false;
-  const toDispose: Array<() => void> = [];
+  const toDispose: Array<Monaco.IDisposable | undefined> = [];
   const windowListeners: Array<[string, EventListener]> = [];
   const documentListeners: Array<[string, EventListener, boolean?]> = [];
 
@@ -784,7 +784,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   const fileUri = (absolutePath: string): string => monaco.Uri.file(absolutePath).toString();
 
   function workbenchPath(uri: string): string {
-    const absolute = monaco.Uri.parse(uri).fsPath;
+    const absolute = monaco.Uri.parse(uri).fsPath ?? "";
     const root = wb.state.root.replace(/\/$/, "");
     return absolute.startsWith(root + "/") ? absolute.slice(root.length + 1) : absolute;
   }
@@ -1391,7 +1391,9 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             }
           }
           const missing = new Set(
-            edits.filter((e) => !monaco.editor.getModel(e.resource)).map((e) => e.resource.path),
+            edits
+              .filter((e) => !monaco.editor.getModel(e.resource))
+              .map((e) => e.resource.path ?? ""),
           );
           if (missing.size) {
             wb.toast(
@@ -1599,7 +1601,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     const r = await wb.rpc<{ unavailable?: boolean; text: string }>(
       "pinkie.fs.format",
       {
-        path: decodeURIComponent(model.uri.path.slice(1)),
+        path: decodeURIComponent((model.uri.path ?? "").slice(1)),
         language: model.getLanguageId(),
         content: model.getValue(),
       },
@@ -1726,7 +1728,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             const r = await wb.rpc<{ text?: string; model?: string; fallback?: boolean }>(
               "pinkie.ai.complete",
               {
-                path: decodeURIComponent(model.uri.path.slice(1)),
+                path: decodeURIComponent((model.uri.path ?? "").slice(1)),
                 language: model.getLanguageId(),
                 prefix,
                 suffix,
@@ -2223,12 +2225,12 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     if (!editor || !model) {
       return;
     }
-    editWidget?.dispose();
+    editWidget?.dispose?.();
     let sel = editor.getSelection();
     if (!sel) {
       return;
     }
-    if (sel.isEmpty()) {
+    if (sel.isEmpty?.()) {
       sel = new monaco.Selection(
         sel.startLineNumber,
         1,
@@ -2282,7 +2284,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         const r = await wb.rpc<{ text: string }>(
           "pinkie.ai.edit",
           {
-            path: decodeURIComponent(model.uri.path.slice(1)),
+            path: decodeURIComponent((model.uri.path ?? "").slice(1)),
             language: model.getLanguageId(),
             instruction,
             code: model.getValueInRange(selection),
@@ -2689,7 +2691,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (resource.scheme !== "pinkie") {
             return false;
           }
-          const path = decodeURIComponent(resource.path.replace(/^\//, ""));
+          const path = decodeURIComponent((resource.path ?? "").replace(/^\//, ""));
           const sel = selectionOrPosition as
             | {
                 startLineNumber?: number;
@@ -2824,7 +2826,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
 
     for (const disposable of toDispose) {
       try {
-        disposable.dispose?.();
+        disposable?.dispose?.();
       } catch {
         /* best-effort teardown */
       }

@@ -64,7 +64,7 @@ export interface StatusBarEditorModel {
   getLanguageId(): string;
 }
 
-export interface StatusBarEditor<TModel = StatusBarEditorModel> {
+export interface StatusBarEditor<TModel extends StatusBarEditorModel = StatusBarEditorModel> {
   getModel(): TModel | null;
   getSelection(): StatusBarSelection | null;
   getPosition(): StatusBarPosition | null;
@@ -108,7 +108,7 @@ export interface StatusBarActions {
 
 export type ExtraStatusItem<TModel> = (tab: Tab<TModel> | undefined) => HTMLElement | null;
 
-export interface StatusBarDeps<TModel = StatusBarEditorModel> {
+export interface StatusBarDeps<TModel extends StatusBarEditorModel = StatusBarEditorModel> {
   dom: StatusBarDom;
   timers: StatusBarTimers;
   getState(): StatusBarState;
@@ -175,7 +175,7 @@ export interface StatusBarHandle {
   fit(): void;
 }
 
-export function createStatusBar<TModel = StatusBarEditorModel>(
+export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarEditorModel>(
   deps: StatusBarDeps<TModel>,
 ): StatusBarHandle {
   let root: HTMLElement | null = null;

@@ -41,6 +41,7 @@ export interface Tab<TModel = unknown> {
   dataUrl?: string;
   model?: TModel;
   viewState?: unknown;
+  saved?: unknown;
 
   /** Diff-only fields. */
   title?: string;

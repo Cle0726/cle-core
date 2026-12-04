@@ -51,6 +51,7 @@ export interface WorkbenchEditorLike {
   trigger: (source: string, handlerId: string, payload?: unknown) => void;
   revealLineInCenter: (line: number) => void;
   setPosition: (position: { lineNumber: number; column: number }) => void;
+  updateOptions?: (opts: Record<string, unknown>) => void;
 }
 
 /* ───────── composer ask / insert helpers ───────── */
