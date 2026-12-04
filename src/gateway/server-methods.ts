@@ -431,6 +431,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createLazyCoreHandlers({
     methods: [
       "communityPlugins.status",
+      "communityPlugins.market.search",
       "communityPlugins.preview",
       "communityPlugins.confirm",
       "communityPlugins.cancel",

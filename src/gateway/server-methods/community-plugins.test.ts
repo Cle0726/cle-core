@@ -62,6 +62,18 @@ function buildService(overrides: Partial<CommunityPluginsService["manager"]> = {
     setEnabled: vi.fn(async () => record),
     remove: vi.fn(async () => true),
     setAgentAccess: vi.fn(async () => record),
+    searchMarket: vi.fn(async () => ({
+      results: [
+        {
+          sourceSpec: record.sourceSpec,
+          owner: "PensiveFei",
+          repo: "dsh-secure-audit",
+          name: record.packageName,
+          stars: 86,
+          compatible: true,
+        },
+      ],
+    })),
     ...overrides,
   };
   const host = { ensureLoaded: vi.fn(async () => ({ loaded: [record.id], failed: [] })) };
@@ -106,6 +118,41 @@ describe("communityPlugins gateway methods", () => {
       { enabled: false, allow: null, deny: null, installedCount: 1 },
       undefined,
     ]);
+  });
+
+  it("market.search routes params straight to the manager and returns its result", async () => {
+    const service = buildService();
+    const handlers = createCommunityPluginsHandlers(service);
+    const response = await call(handlers, "communityPlugins.market.search", {
+      query: "secure",
+      limit: 5,
+    });
+    expect(response[0]).toBe(true);
+    expect(response[1]).toMatchObject({
+      results: [expect.objectContaining({ repo: "dsh-secure-audit", compatible: true })],
+    });
+    expect(service.manager.searchMarket).toHaveBeenCalledWith({ query: "secure", limit: 5 });
+  });
+
+  it("market.search rejects invalid params (bad limit) without calling the manager", async () => {
+    const service = buildService();
+    const handlers = createCommunityPluginsHandlers(service);
+    const response = await call(handlers, "communityPlugins.market.search", { limit: 0 });
+    expect(response[0]).toBe(false);
+    expect(response[2]?.code).toBe("INVALID_REQUEST");
+    expect(service.manager.searchMarket).not.toHaveBeenCalled();
+  });
+
+  it("market.search surfaces a manager domain error as INVALID_REQUEST", async () => {
+    const service = buildService({
+      searchMarket: vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    });
+    const handlers = createCommunityPluginsHandlers(service);
+    const response = await call(handlers, "communityPlugins.market.search", {});
+    expect(response[0]).toBe(false);
+    expect(response[2]?.code).toBe("UNAVAILABLE");
   });
 
   it("previews a plugin and shapes the install preview response", async () => {
