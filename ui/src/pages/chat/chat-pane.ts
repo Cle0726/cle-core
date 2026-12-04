@@ -77,6 +77,11 @@ import {
   type DetailFullMessageResult,
   type SidebarFullMessageRequest,
 } from "./components/chat-sidebar.ts";
+import {
+  startContextCompactionController,
+  type ContextCompactionController,
+} from "./context-compaction-controller.ts";
+import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import {
   hasAbortableSessionRun,
@@ -84,6 +89,7 @@ import {
 } from "./run-lifecycle.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
+import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
 
 type ChatPageContext = ApplicationContext;
 type PaneSessionChangeOptions = { replace?: boolean };
@@ -139,6 +145,8 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private compactionController: ContextCompactionController | null = null;
+  private sideBySideController: SideBySideController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
@@ -493,6 +501,59 @@ class ChatPane extends LitElement {
         this.resumeController = null;
       }
     });
+    // K6-3c context-compaction: native usage tracking & compaction lifecycle
+    // controller (no DOM/CSS mutations; yields passive storage/RPC side effects
+    // whenever legacy laolao-context-compact.js is active).
+    const compactionController = startContextCompactionController({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isRunActive: () => {
+        const state = this.state;
+        return Boolean(state && (state.chatRunId || state.chatStream));
+      },
+      request: async <T = unknown>(method: string, params?: unknown): Promise<T> => {
+        const client = this.context.gateway.snapshot.client;
+        if (!client) {
+          throw new Error("gateway not connected");
+        }
+        return client.request<T>(method, params);
+      },
+    });
+    this.compactionController = compactionController;
+    chatState.addCleanup(() => {
+      compactionController.dispose();
+      if (this.compactionController === compactionController) {
+        this.compactionController = null;
+      }
+    });
+    const sideBySideController = startSideBySideController({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isRunActive: () => {
+        const state = this.state;
+        return Boolean(state && (state.chatRunId || state.chatStream));
+      },
+      request: (method, params) => {
+        const client = this.context.gateway.snapshot.client;
+        if (!client) {
+          return Promise.reject(new Error("gateway not connected"));
+        }
+        return client.request(method, params);
+      },
+      onAdopted: (key) => {
+        const state = this.state;
+        if (state && state === pageState && state.connected && state.sessionKey === key) {
+          void loadChatHistory(state);
+        }
+      },
+    });
+    this.sideBySideController = sideBySideController;
+    chatState.addCleanup(() => {
+      sideBySideController.dispose();
+      if (this.sideBySideController === sideBySideController) {
+        this.sideBySideController = null;
+      }
+    });
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -521,6 +582,11 @@ class ChatPane extends LitElement {
         if (state) {
           handlePageGatewayEvent(state, event);
         }
+        this.compactionController?.handleGatewayEvent(
+          event.event,
+          event.payload as CompactionEventPayload | null | undefined,
+        );
+        this.sideBySideController?.handleGatewayEvent(event.event, event.payload);
       }),
     );
     this.applyApplicationConfig(this.context.config.current);
