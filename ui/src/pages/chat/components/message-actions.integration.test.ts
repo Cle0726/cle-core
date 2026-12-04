@@ -1,27 +1,160 @@
 /* @vitest-environment jsdom */
 import { render } from "lit";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
-import { renderMessageGroup } from "./chat-message.ts";
+import { renderMessageGroup, resetEditingMessageStateForTest } from "./chat-message.ts";
+
+function renderUserMessageGroup(
+  host: HTMLElement,
+  options: {
+    sessionKey?: string;
+    isPaneBusy?: boolean;
+    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  } = {},
+) {
+  const message = { role: "user", content: "hello", timestamp: 1, __openclaw: { id: "entry" } };
+  const group: MessageGroup = {
+    kind: "group",
+    key: "group",
+    role: "user",
+    timestamp: 1,
+    isStreaming: false,
+    messages: [{ key: "msg:user:1:0", message }],
+  };
+  render(
+    renderMessageGroup(group, {
+      showReasoning: false,
+      sessionKey: options.sessionKey ?? "agent:main:main",
+      isPaneBusy: options.isPaneBusy,
+      onEditMessage: options.onEditMessage,
+    }),
+    host,
+  );
+}
 
 describe("message actions integration", () => {
+  beforeEach(() => {
+    resetEditingMessageStateForTest();
+  });
+
   it("renders a copy action for a user message", () => {
-    const message = { role: "user", content: "hello", timestamp: 1, __openclaw: { id: "entry" } };
-    const group: MessageGroup = {
-      kind: "group",
-      key: "group",
-      role: "user",
-      timestamp: 1,
-      isStreaming: false,
-      messages: [{ key: "msg:user:1:0", message }],
-    };
     const host = document.createElement("div");
-    render(
-      renderMessageGroup(group, { showReasoning: false, sessionKey: "agent:main:main" }),
-      host,
-    );
+    renderUserMessageGroup(host);
     expect(
       host.querySelector('.chat-group.user .chat-bubble button[aria-label="复制"]'),
     ).not.toBeNull();
+  });
+
+  it("shows an edit button for an editable user message", () => {
+    const host = document.createElement("div");
+    renderUserMessageGroup(host);
+    expect(
+      host.querySelector('.chat-group.user .chat-bubble button[aria-label="编辑"]'),
+    ).not.toBeNull();
+  });
+
+  it("hides the edit button for a read-only subagent session", () => {
+    const host = document.createElement("div");
+    renderUserMessageGroup(host, { sessionKey: "agent:main:subagent:abc" });
+    expect(
+      host.querySelector('.chat-group.user .chat-bubble button[aria-label="编辑"]'),
+    ).toBeNull();
+  });
+
+  it("disables the edit button while the pane is busy", () => {
+    const host = document.createElement("div");
+    renderUserMessageGroup(host, { isPaneBusy: true });
+    const button = host.querySelector<HTMLButtonElement>(
+      '.chat-group.user .chat-bubble button[aria-label="编辑"]',
+    );
+    expect(button?.disabled).toBe(true);
+  });
+
+  it("opens the edit box and submits the edited text via Ctrl+Enter", () => {
+    const host = document.createElement("div");
+    const onEditMessage = vi.fn();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    host
+      .querySelector<HTMLButtonElement>('.chat-group.user .chat-bubble button[aria-label="编辑"]')
+      ?.click();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    const textarea = host.querySelector<HTMLTextAreaElement>(".chat-edit-box__input");
+    expect(textarea).not.toBeNull();
+    textarea!.value = "updated text";
+    textarea!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    expect(onEditMessage).toHaveBeenCalledWith({
+      messageKey: "msg:user:1:0",
+      entryId: "entry",
+      text: "updated text",
+    });
+
+    renderUserMessageGroup(host, { onEditMessage });
+    expect(host.querySelector(".chat-edit-box__input")).toBeNull();
+  });
+
+  it("closes the edit box on Escape without submitting", () => {
+    const host = document.createElement("div");
+    const onEditMessage = vi.fn();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    host
+      .querySelector<HTMLButtonElement>('.chat-group.user .chat-bubble button[aria-label="编辑"]')
+      ?.click();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    const textarea = host.querySelector<HTMLTextAreaElement>(".chat-edit-box__input");
+    textarea?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+
+    expect(onEditMessage).not.toHaveBeenCalled();
+    renderUserMessageGroup(host, { onEditMessage });
+    expect(host.querySelector(".chat-edit-box__input")).toBeNull();
+  });
+
+  it("closes the edit box when Cancel is clicked", () => {
+    const host = document.createElement("div");
+    const onEditMessage = vi.fn();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    host
+      .querySelector<HTMLButtonElement>('.chat-group.user .chat-bubble button[aria-label="编辑"]')
+      ?.click();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    host.querySelector<HTMLButtonElement>(".chat-edit-box__cancel")?.click();
+    expect(onEditMessage).not.toHaveBeenCalled();
+
+    renderUserMessageGroup(host, { onEditMessage });
+    expect(host.querySelector(".chat-edit-box__input")).toBeNull();
+  });
+
+  it("does not submit an empty edit", () => {
+    const host = document.createElement("div");
+    const onEditMessage = vi.fn();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    host
+      .querySelector<HTMLButtonElement>('.chat-group.user .chat-bubble button[aria-label="编辑"]')
+      ?.click();
+    renderUserMessageGroup(host, { onEditMessage });
+
+    const textarea = host.querySelector<HTMLTextAreaElement>(".chat-edit-box__input");
+    textarea!.value = "   ";
+    host.querySelector<HTMLButtonElement>(".chat-edit-box__send")?.click();
+
+    expect(onEditMessage).not.toHaveBeenCalled();
+    renderUserMessageGroup(host, { onEditMessage });
+    expect(host.querySelector(".chat-edit-box__input")).not.toBeNull();
   });
 });

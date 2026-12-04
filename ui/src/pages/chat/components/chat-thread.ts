@@ -111,6 +111,9 @@ type ChatThreadProps = {
   onSend: () => void;
   onSetReply?: (target: ReplyTarget) => void;
   onFocusComposer?: () => void;
+  /** True while the chat pane has a run in flight; disables edit affordances. */
+  isPaneBusy?: boolean;
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -833,6 +836,8 @@ export function renderChatThread(input: ChatThreadProps) {
                           deleted.delete(item.key);
                           requestUpdate();
                         },
+                        isPaneBusy: props.isPaneBusy,
+                        onEditMessage: props.onEditMessage,
                       }),
                   );
                 }
