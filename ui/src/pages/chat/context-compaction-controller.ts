@@ -587,7 +587,9 @@ export function createContextCompactionController(
       return Promise.resolve(usage);
     }
 
-    const promise = (async (): Promise<ContextCapacity | null> => {
+    // Declared before the IIFE so the finally block can compare its own
+    // promise to inFlightFetch without TS2454 (self-reference in initializer).
+    const promise: Promise<ContextCapacity | null> = (async (): Promise<ContextCapacity | null> => {
       try {
         const agentId = resolveAgentIdForKey(key);
         const response = await requestFn<unknown>("sessions.list", { agentId, limit: 1000 });
