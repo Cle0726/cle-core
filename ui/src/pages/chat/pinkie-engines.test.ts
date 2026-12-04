@@ -22,6 +22,14 @@ import {
   sideBySide,
   toolKind,
   toolStreamDisplay,
+  pageWarmup,
+  nightMode,
+  motionTiming,
+  pinkieIcons,
+  laserSettings,
+  quietPacing,
+  platformSurface,
+  whiteboard,
 } from "./pinkie-engines.ts";
 
 describe("pinkie-engines K6 unified barrel", () => {
@@ -133,7 +141,6 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.toolKind).toBe(toolKind);
     expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
-    expect(PINKIE_ENGINES_SYNC.motionPreference).toBe(motionPreference);
     expect(PINKIE_ENGINES_SYNC.friendlyError).toBe(friendlyError);
     expect(PINKIE_ENGINES_SYNC.tuningConfig).toBe(tuningConfig);
     expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
@@ -146,5 +153,38 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINES).toBe(CLE_CORE_UI_ENGINES);
     expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINE_MAP).toBe(CLE_CORE_UI_ENGINE_MAP);
     expect(PINKIE_ENGINES_SYNC.hasCleCoreUiEngine).toBe(hasCleCoreUiEngine);
+  });
+
+  // K6-17 consolidation contract: eight engine registrations (motion-preference already landed via #120) landed in one PR
+  // instead of nine serial rebases, so this single test covers every id's
+  // ENGINES / MAP / SYNC wiring plus a live function from each namespace.
+  it("registers the eight consolidated K6-17 engines across ENGINES, MAP, SYNC and exports", () => {
+    const consolidated = [
+      ["page-warmup", pageWarmup, pageWarmup.routeFromWarmup],
+      ["night-mode", nightMode, nightMode.resolveNight],
+      ["motion-timing", motionTiming, motionTiming.clampProgress],
+      ["pinkie-icons", pinkieIcons, pinkieIcons.pinkieIconMarkup],
+      ["laser-settings", laserSettings, laserSettings.loadLaserSettings],
+      ["quiet-pacing", quietPacing, quietPacing.quietPollDelayFor],
+      ["platform-surface", platformSurface, platformSurface.classifyRenderer],
+      ["whiteboard", whiteboard, whiteboard.whiteboardBbox],
+    ] as const;
+
+    for (const [id, namespace, probe] of consolidated) {
+      expect(CLE_CORE_UI_ENGINES).toContain(id);
+      expect(hasCleCoreUiEngine(id)).toBe(true);
+      expect(CLE_CORE_UI_ENGINE_MAP[id]).toBe(namespace);
+      expect(typeof probe).toBe("function");
+    }
+
+    expect(PINKIE_ENGINES_SYNC.pageWarmup).toBe(pageWarmup);
+    expect(PINKIE_ENGINES_SYNC.nightMode).toBe(nightMode);
+    expect(PINKIE_ENGINES_SYNC.motionTiming).toBe(motionTiming);
+    expect(PINKIE_ENGINES_SYNC.pinkieIcons).toBe(pinkieIcons);
+    expect(PINKIE_ENGINES_SYNC.laserSettings).toBe(laserSettings);
+    expect(PINKIE_ENGINES_SYNC.quietPacing).toBe(quietPacing);
+    expect(PINKIE_ENGINES_SYNC.motionPreference).toBe(motionPreference);
+    expect(PINKIE_ENGINES_SYNC.platformSurface).toBe(platformSurface);
+    expect(PINKIE_ENGINES_SYNC.whiteboard).toBe(whiteboard);
   });
 });

@@ -1,6 +1,4 @@
-import * as motionPreference from "../../lib/motion-preference.ts";
 import * as friendlyError from "../../lib/friendly-error.ts";
-import * as perfKeys from "../../lib/perf-keys.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -9,11 +7,21 @@ import * as perfKeys from "../../lib/perf-keys.ts";
  * components and downstream shells can detect and consume native C.le. Core UI
  * logic without touching DOM globals or duplicating injection scripts.
  */
+import * as laserSettings from "../../lib/laser-settings.ts";
+import * as motionPreference from "../../lib/motion-preference.ts";
+import * as motionTiming from "../../lib/motion-timing.ts";
+import * as nightMode from "../../lib/night-mode.ts";
+import * as pageWarmup from "../../lib/page-warmup.ts";
+import * as perfKeys from "../../lib/perf-keys.ts";
+import * as pinkieIcons from "../../lib/pinkie-icons.ts";
+import * as platformSurface from "../../lib/platform-surface.ts";
+import * as quietPacing from "../../lib/quiet-pacing.ts";
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
+import * as chatWhiteboard from "./chat-whiteboard.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
@@ -46,6 +54,13 @@ export {
   friendlyError,
   tuningConfig,
   perfKeys,
+  pageWarmup,
+  nightMode,
+  motionTiming,
+  pinkieIcons,
+  laserSettings,
+  quietPacing,
+  platformSurface,
   messageActions,
   deepThink,
   sideBySide,
@@ -54,6 +69,8 @@ export {
   modelFamilyFolding,
   processCard,
 };
+
+export { chatWhiteboard as whiteboard };
 
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
@@ -69,6 +86,14 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "friendly-error",
   "tuning-config",
   "perf-keys",
+  "page-warmup",
+  "night-mode",
+  "motion-timing",
+  "pinkie-icons",
+  "laser-settings",
+  "quiet-pacing",
+  "platform-surface",
+  "whiteboard",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -96,6 +121,14 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
   "perf-keys": perfKeys,
+  "page-warmup": pageWarmup,
+  "night-mode": nightMode,
+  "motion-timing": motionTiming,
+  "pinkie-icons": pinkieIcons,
+  "laser-settings": laserSettings,
+  "quiet-pacing": quietPacing,
+  "platform-surface": platformSurface,
+  whiteboard: chatWhiteboard,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -129,10 +162,18 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   modelDisplay,
   firstPerson,
   biqiNotices,
-  motionPreference,
   friendlyError,
   tuningConfig,
   perfKeys,
+  pageWarmup,
+  nightMode,
+  motionTiming,
+  pinkieIcons,
+  laserSettings,
+  motionPreference,
+  quietPacing,
+  platformSurface,
+  whiteboard: chatWhiteboard,
   messageActions,
   deepThink,
   sideBySide,
