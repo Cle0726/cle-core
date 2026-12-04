@@ -289,27 +289,83 @@ export type ToolRegistration = {
   line: number;
 };
 
+const FUNCTION_DECLARATION_HEAD =
+  /\bfunction\s+([A-Za-z_$][\w$]*)\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\{/g;
+const ARROW_CONST_DECLARATION_HEAD =
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\(?\s*([A-Za-z_$][\w$]*)\s*\)?\s*=>\s*\{/g;
+
+/** Does `body` call `.tools.register(...)` with `param`, bare, as the whole argument? */
+function isPassthroughRegisterBody(body: string, param: string): boolean {
+  const escaped = param.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\.tools\\s*\\.\\s*register\\s*\\(\\s*${escaped}\\s*\\)`).test(body);
+}
+
+type ForwardingWrapper = { name: string; start: number; end: number };
+
 /**
- * `ctx.tools.register(...)` call sites. Plugin code is never run to get
- * this; it is read the same way as everything else in this module.
+ * Single-parameter local functions whose body forwards that parameter
+ * straight into `ctx.tools.register(...)` with no other transformation —
+ * e.g. a wrapper that also runs a schema check before registering. Calls to
+ * such a wrapper are then read the same way as a direct `.tools.register`
+ * call, so a plugin's real literal tool names — one call layer up, at each
+ * wrapper call site — are not missed. Only this one specific shape is
+ * recognised (one declared parameter, forwarded unchanged); anything else
+ * (multiple/destructured parameters, a transformed argument) is left alone,
+ * same as before this function existed.
+ */
+function findForwardingWrappers(code: string): ForwardingWrapper[] {
+  const wrappers: ForwardingWrapper[] = [];
+  for (const headRe of [FUNCTION_DECLARATION_HEAD, ARROW_CONST_DECLARATION_HEAD]) {
+    for (const match of code.matchAll(headRe)) {
+      const name = match[1];
+      const param = match[2];
+      const braceIndex = (match.index ?? 0) + match[0].length - 1;
+      const body = readBalanced(code, braceIndex);
+      if (body && isPassthroughRegisterBody(body, param)) {
+        wrappers.push({ name, start: match.index ?? 0, end: braceIndex + body.length });
+      }
+    }
+  }
+  return wrappers;
+}
+
+function classifyRegistration(argText: string | undefined, line: number): ToolRegistration {
+  if (!argText) {
+    return { kind: "absent", name: null, line };
+  }
+  const nameMatch = TOOL_NAME_FIELD.exec(argText);
+  if (nameMatch) {
+    return { kind: "literal", name: nameMatch[2], line };
+  }
+  if (NAME_KEY_PRESENT.test(argText)) {
+    return { kind: "dynamic", name: null, line };
+  }
+  return { kind: "absent", name: null, line };
+}
+
+/**
+ * `ctx.tools.register(...)` call sites, plus call sites of any local
+ * forwarding wrapper found by `findForwardingWrappers`. Plugin code is
+ * never run to get this; it is read the same way as everything else in
+ * this module.
  */
 export function findToolRegistrations(code: string): ToolRegistration[] {
   const found: ToolRegistration[] = [];
   for (const match of code.matchAll(/\.tools\s*\.\s*register\s*\(/g)) {
     const line = lineOf(code, match.index ?? 0);
     const openIndex = (match.index ?? 0) + match[0].length - 1;
-    const argText = readBalancedParen(code, openIndex);
-    if (!argText) {
-      found.push({ kind: "absent", name: null, line });
-      continue;
-    }
-    const nameMatch = TOOL_NAME_FIELD.exec(argText);
-    if (nameMatch) {
-      found.push({ kind: "literal", name: nameMatch[2], line });
-    } else if (NAME_KEY_PRESENT.test(argText)) {
-      found.push({ kind: "dynamic", name: null, line });
-    } else {
-      found.push({ kind: "absent", name: null, line });
+    found.push(classifyRegistration(readBalancedParen(code, openIndex), line));
+  }
+  for (const wrapper of findForwardingWrappers(code)) {
+    const escapedName = wrapper.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const callSite = new RegExp(`(^|[^.\\w$])${escapedName}\\s*\\(`, "g");
+    for (const match of code.matchAll(callSite)) {
+      const callIndex = (match.index ?? 0) + match[0].length - 1;
+      // Skip the wrapper's own declaration (and any self-call inside its body).
+      if (callIndex >= wrapper.start && callIndex <= wrapper.end) {
+        continue;
+      }
+      found.push(classifyRegistration(readBalancedParen(code, callIndex), lineOf(code, callIndex)));
     }
   }
   return found;
