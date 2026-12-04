@@ -8,6 +8,7 @@
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
+import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
@@ -29,6 +30,7 @@ export {
   sessionTitles,
   usageCacheBridge,
   registerUsageCacheMetrics,
+  artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
@@ -49,6 +51,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
   "usage-cache-bridge",
+  "artifact-display",
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
@@ -71,6 +74,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "chat-resume": chatResume,
   "session-titles": sessionTitles,
   "usage-cache-bridge": usageCacheBridge,
+  "artifact-display": artifactDisplay,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
@@ -101,6 +105,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   chatResume,
   sessionTitles,
   usageCacheBridge,
+  artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
