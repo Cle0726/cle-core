@@ -8,6 +8,7 @@ import * as laserSettings from "../../lib/laser-settings.ts";
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
+import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
@@ -31,6 +32,7 @@ export {
   modelDisplay,
   biqiNotices,
   laserSettings,
+  tuningConfig,
   messageActions,
   deepThink,
   sideBySide,
@@ -48,6 +50,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-kind",
   "model-display",
   "laser-settings",
+  "tuning-config",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -68,6 +71,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-kind": toolKind,
   "model-display": modelDisplay,
   "laser-settings": laserSettings,
+  "tuning-config": tuningConfig,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -97,6 +101,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   modelDisplay,
   biqiNotices,
   laserSettings,
+  tuningConfig,
   messageActions,
   deepThink,
   sideBySide,
