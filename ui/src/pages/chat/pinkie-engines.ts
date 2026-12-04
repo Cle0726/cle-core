@@ -1,3 +1,4 @@
+import * as friendlyError from "../../lib/friendly-error.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -12,6 +13,7 @@ import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
+import * as firstPerson from "./first-person.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
@@ -22,15 +24,20 @@ import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
+import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridge.ts";
 
 export {
   chatResume,
   sessionTitles,
+  usageCacheBridge,
+  registerUsageCacheMetrics,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
+  friendlyError,
   tuningConfig,
   messageActions,
   deepThink,
@@ -45,10 +52,12 @@ export {
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
+  "usage-cache-bridge",
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
   "model-display",
+  "friendly-error",
   "tuning-config",
   "message-actions",
   "deep-think",
@@ -58,6 +67,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "selection-actions",
   "model-family-folding",
   "process-card",
+  "first-person",
   "biqi-notices",
 ] as const);
 
@@ -66,10 +76,12 @@ export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
 export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "chat-resume": chatResume,
   "session-titles": sessionTitles,
+  "usage-cache-bridge": usageCacheBridge,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "model-display": modelDisplay,
+  "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
   "message-actions": messageActions,
   "deep-think": deepThink,
@@ -79,6 +91,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "selection-actions": selectionActions,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "first-person": firstPerson,
   "biqi-notices": biqiNotices,
 } as const);
 
@@ -95,11 +108,14 @@ export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
 export const PINKIE_ENGINES_SYNC = Object.freeze({
   chatResume,
   sessionTitles,
+  usageCacheBridge,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
+  firstPerson,
   biqiNotices,
+  friendlyError,
   tuningConfig,
   messageActions,
   deepThink,
