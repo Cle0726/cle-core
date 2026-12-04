@@ -106,7 +106,14 @@ export async function captureShots({
               { theme },
             );
           await page.goto(new URL(route.replace(/^\//, ""), server.baseUrl).href);
-          await setup?.({ page, gateway, width, theme });
+          try {
+            await setup?.({ page, gateway, width, theme });
+          } catch (error) {
+            await page.screenshot({
+              path: path.join(output, `debug-${name}-${width}-${theme}.png`),
+            });
+            throw error;
+          }
           await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
           if (pinkie) {
             await page.locator("#laolao-session-manager").waitFor({ timeout: 30000 });

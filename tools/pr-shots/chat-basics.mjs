@@ -88,9 +88,10 @@ await captureShots({
     const card = page.locator(".pinkie-process").first();
     await card.waitFor();
     if (!(await card.evaluate((node) => node.open))) await card.locator("summary").click();
-    await card.locator(".chat-timeline-tool-row").first().waitFor();
+    await card.locator(".chat-timeline-tool-row").first().waitFor({ state: "attached" });
+    await card.locator(".chat-tool-msg-summary").first().waitFor();
     await page.locator(".agent-chat__input textarea").fill("接下来请继续整理重点。");
-    await page.getByRole("button", { name: "Send message" }).click();
+    await page.locator(".agent-chat__input .chat-send-btn").click();
     await gateway.waitForRequest("chat.send");
     await page
       .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
