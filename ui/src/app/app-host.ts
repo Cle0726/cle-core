@@ -29,6 +29,11 @@ import { isWorkboardEnabledInConfigSnapshot } from "../lib/plugin-activation.ts"
 import { searchForSession } from "../lib/sessions/index.ts";
 import { resolveAgentIdFromSessionKey } from "../lib/sessions/session-key.ts";
 import { normalizeLowercaseStringOrEmpty, normalizeOptionalString } from "../lib/string-coerce.ts";
+import {
+  applyRunNotifyTitle,
+  type RunNotifyHostSubscription,
+} from "../pages/chat/run-notify-host.ts";
+import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
 import { renderDevicePairSetup } from "../pages/nodes/view-pairing.ts";
 import { pluginTabKey, pluginTabRefFromSearch } from "../pages/plugin/route.ts";
 import { bootstrapApplication, type ApplicationRuntime } from "./bootstrap.ts";
@@ -408,6 +413,8 @@ class OpenClawShell extends LitElement {
   private stopOverlaySubscription: (() => void) | undefined;
   private stopRuntimeConfigSubscription: (() => void) | undefined;
   private stopThemeSubscription: (() => void) | undefined;
+  private stopRunNotifySubscription: RunNotifyHostSubscription | undefined;
+  private baseDocumentTitle: string | null = null;
 
   override createRenderRoot() {
     return this;
@@ -437,10 +444,19 @@ class OpenClawShell extends LitElement {
       this.stopRouteSubscription ||
       this.stopOverlaySubscription ||
       this.stopRuntimeConfigSubscription ||
-      this.stopThemeSubscription
+      this.stopThemeSubscription ||
+      this.stopRunNotifySubscription
     ) {
       return;
     }
+    const runNotifyStore = getRunNotifyStore();
+    this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
+      const runNotifyState = runNotifyStore.snapshot();
+      if (this.baseDocumentTitle === null) {
+        this.baseDocumentTitle = document.title.replace(/^[✓!?] /, "");
+      }
+      document.title = applyRunNotifyTitle(this.baseDocumentTitle, runNotifyState.titlePrefix);
+    });
     this.updateNavigationPreferences(context.navigation.snapshot);
     this.stopNavigationSubscription = context.navigation.subscribe((snapshot) => {
       this.updateNavigationPreferences(snapshot);
@@ -502,6 +518,12 @@ class OpenClawShell extends LitElement {
     this.stopRuntimeConfigSubscription = undefined;
     this.stopThemeSubscription?.();
     this.stopThemeSubscription = undefined;
+    this.stopRunNotifySubscription?.();
+    this.stopRunNotifySubscription = undefined;
+    if (this.baseDocumentTitle !== null) {
+      document.title = this.baseDocumentTitle;
+      this.baseDocumentTitle = null;
+    }
     this.agentsListClient = null;
     this.sessionKeyClient = null;
     this.terminalClient = null;

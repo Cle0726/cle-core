@@ -30,6 +30,7 @@ import {
 } from "../chat-thread.ts";
 import { pinkieEarlierHistory, pinkieLegacyHistoryView } from "../chat-timeline-view.ts";
 import type { TimelineItem } from "../chat-timeline.ts";
+import { sessionDeepThinkTier } from "../deep-think-helpers.ts";
 import { DeletedMessages } from "../deleted-messages.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
@@ -679,6 +680,8 @@ export function renderChatThread(input: ChatThreadProps) {
   const showLoadingSkeleton = props.loading && chatItems.length === 0;
   const threadContextWindow =
     activeSession?.contextTokens ?? props.sessions?.defaults?.contextTokens ?? null;
+  // K6-7c: derive the deep-think tier badge straight from the live session row.
+  const threadDeepThinkTier = sessionDeepThinkTier(activeSession);
   const handleChatThreadScroll = (event: Event) => {
     maybeExpandChatHistoryRenderWindow(state, event, requestUpdate);
     props.onChatScroll?.(event);
@@ -736,6 +739,7 @@ export function renderChatThread(input: ChatThreadProps) {
             props.embedSandboxMode ?? "scripts",
             props.allowExternalEmbedUrls ?? false,
             threadContextWindow,
+            threadDeepThinkTier,
           ],
           () =>
             repeat(
@@ -824,6 +828,7 @@ export function renderChatThread(input: ChatThreadProps) {
                         embedSandboxMode: props.embedSandboxMode ?? "scripts",
                         allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
                         contextWindow: threadContextWindow,
+                        deepThinkTier: threadDeepThinkTier,
                         onDelete: () => {
                           deleted.delete(item.key);
                           requestUpdate();

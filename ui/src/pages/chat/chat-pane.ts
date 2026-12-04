@@ -91,6 +91,8 @@ import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
+import { startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
+import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
@@ -161,6 +163,7 @@ class ChatPane extends LitElement {
   private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
+  private runNotifyHost: RunNotifyHost | null = null;
   private processCardController: ProcessCardController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
@@ -652,6 +655,10 @@ class ChatPane extends LitElement {
           event.payload as CompactionEventPayload | null | undefined,
         );
         this.sideBySideController?.handleGatewayEvent(event.event, event.payload);
+        this.runNotifyHost?.controller.handleGatewayEvent(
+          event.event,
+          event.payload as Parameters<RunNotifyHost["controller"]["handleGatewayEvent"]>[1],
+        );
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
       }),
     );
@@ -667,6 +674,44 @@ class ChatPane extends LitElement {
         this.applySessionsState(state);
       }),
     );
+    // K6-15 run-notify: one host per pane, all converging on a page-local
+    // store. Controllers read prefs from the native bridge when available and
+    // keep the legacy pinkie:prefs-change contract without adding a global.
+    const runNotifyHost = startRunNotifyHost(getRunNotifyStore(), {
+      isVisible: () => !document.hidden,
+      getCurrentSession: () => this.state?.sessionKey ?? "",
+      getSessionName: (key) => {
+        const sessionsState = this.context.sessions.state;
+        const row = sessionsState.result?.sessions?.find((session) => session.key === key);
+        return resolveSessionDisplayName(key, row);
+      },
+    });
+    this.runNotifyHost = runNotifyHost;
+    const handleRunRecovered = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      runNotifyHost.controller.handleRunRecovered(detail ?? null);
+    };
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
+      }
+    };
+    const handlePrefsChange = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      runNotifyHost.controller.setNotifyPrefs(detail);
+    };
+    window.addEventListener("pinkie:run-recovered", handleRunRecovered);
+    window.addEventListener("pinkie:prefs-change", handlePrefsChange);
+    document.addEventListener("visibilitychange", handleVisibility);
+    chatState.addCleanup(() => {
+      window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
+      window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      runNotifyHost.dispose();
+      if (this.runNotifyHost === runNotifyHost) {
+        this.runNotifyHost = null;
+      }
+    });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
     void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
     void runStatusRuntime.selectSession(pageState.sessionKey);
