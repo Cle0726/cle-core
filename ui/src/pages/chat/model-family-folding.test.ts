@@ -12,6 +12,7 @@ import {
   joinVersionDigits,
   modelFamily,
   modelOrigin,
+  modelSelectionPatch,
   modelSourceLabel,
   nativeTierFor,
   presentationModels,
@@ -452,6 +453,58 @@ describe("selectionFor", () => {
       model: "",
       backend: "off",
     });
+  });
+});
+
+describe("modelSelectionPatch", () => {
+  // Ported 1:1 from the injection's `modelSelectionPatch(value, family, models, level)`
+  // (laolao-model-picker.js around the model-option click handler). `family` there is
+  // just the truthy dataset string gating whether to re-resolve a dynamic family from
+  // `selected`; the actual routing family is always recomputed via `modelFamily`.
+  const models = [
+    model("y-tiered", { reasoning: true, compat: { supportedReasoningEfforts: ["low", "high"] } }),
+    model("y-low", { reasoning: true }),
+    model("y-high", { reasoning: true }),
+  ];
+
+  it("routes a suffixed endpoint and forces thinkingLevel off (fixed effort baked into the endpoint)", () => {
+    expect(modelSelectionPatch("mm/y-low", "mm/y-tiered", models, "")).toEqual({
+      model: "mm/y-low",
+      thinkingLevel: "off",
+    });
+  });
+
+  it("passes an unmapped level through verbatim when it lands on the flexible/tiered endpoint", () => {
+    expect(modelSelectionPatch("mm/y-tiered", "mm/y-tiered", models, "xhigh")).toEqual({
+      model: "mm/y-tiered",
+      thinkingLevel: "xhigh",
+    });
+  });
+
+  it("normalizes max/ultra down to high on the flexible/tiered endpoint", () => {
+    expect(modelSelectionPatch("mm/y-tiered", "mm/y-tiered", models, "max")).toEqual({
+      model: "mm/y-tiered",
+      thinkingLevel: "high",
+    });
+  });
+
+  it("omits thinkingLevel entirely for a non-family selection", () => {
+    expect(modelSelectionPatch("mm/solo", "", [model("solo")], "")).toEqual({
+      model: "mm/solo",
+    });
+  });
+
+  it("forces the workbuddy streaming override even without a family", () => {
+    const workBuddyModels = [model("workbuddy/foo", { reasoning: true })];
+    expect(modelSelectionPatch("mm/workbuddy/foo", "", workBuddyModels, "")).toEqual({
+      model: "mm/workbuddy/foo",
+      thinkingLevel: "high",
+      reasoningLevel: "stream",
+    });
+  });
+
+  it("returns a null model when value is empty and there is no fallback", () => {
+    expect(modelSelectionPatch("", "", [], "")).toEqual({ model: null });
   });
 });
 
