@@ -1,4 +1,5 @@
 import * as friendlyError from "../../lib/friendly-error.ts";
+import * as perfKeys from "../../lib/perf-keys.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -38,6 +39,7 @@ export {
   biqiNotices,
   friendlyError,
   tuningConfig,
+  perfKeys,
   messageActions,
   deepThink,
   sideBySide,
@@ -57,6 +59,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "model-display",
   "friendly-error",
   "tuning-config",
+  "perf-keys",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -80,6 +83,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "model-display": modelDisplay,
   "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
+  "perf-keys": perfKeys,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -113,6 +117,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   biqiNotices,
   friendlyError,
   tuningConfig,
+  perfKeys,
   messageActions,
   deepThink,
   sideBySide,
