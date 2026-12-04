@@ -15,6 +15,7 @@ import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
 import * as processCard from "./process-card-helpers.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
+import * as selectionActions from "./selection-actions-helpers.ts";
 import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
@@ -30,6 +31,7 @@ export {
   sideBySide,
   sessionBoard,
   runStatusDescribe,
+  selectionActions,
   modelFamilyFolding,
   processCard,
 };
@@ -45,6 +47,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "side-by-side",
   "session-board",
   "run-status-describe",
+  "selection-actions",
   "model-family-folding",
   "process-card",
 ] as const);
@@ -62,6 +65,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
   "run-status-describe": runStatusDescribe,
+  "selection-actions": selectionActions,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
 } as const);
@@ -87,6 +91,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   sideBySide,
   sessionBoard,
   runStatusDescribe,
+  selectionActions,
   modelFamilyFolding,
   processCard,
   CLE_CORE_UI_ENGINES,
