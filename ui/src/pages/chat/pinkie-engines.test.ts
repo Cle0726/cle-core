@@ -5,6 +5,7 @@ import {
   PINKIE_ENGINES_SYNC,
   chatResume,
   contextCompaction,
+  biqiNotices,
   deepThink,
   desktopAppsName,
   hasCleCoreUiEngine,
@@ -24,7 +25,7 @@ describe("pinkie-engines K6 unified barrel", () => {
   it("manifests all migrated K6 Control UI engines in frozen order", () => {
     expect(Object.isFrozen(CLE_CORE_UI_ENGINES)).toBe(true);
     expect(Object.isFrozen(CLE_CORE_UI_ENGINE_MAP)).toBe(true);
-    expect(CLE_CORE_UI_ENGINES).toHaveLength(13);
+    expect(CLE_CORE_UI_ENGINES).toHaveLength(14);
     expect(Object.keys(CLE_CORE_UI_ENGINE_MAP)).toEqual([...CLE_CORE_UI_ENGINES]);
     for (const id of CLE_CORE_UI_ENGINES) {
       expect(hasCleCoreUiEngine(id)).toBe(true);
@@ -48,6 +49,7 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof modelFamilyFolding.nativeTierFor).toBe("function");
     expect(typeof processCard.transitionProcessRun).toBe("function");
     expect(typeof desktopAppsName.appNameForArtifact).toBe("function");
+    expect(typeof biqiNotices.translateBiqiNotice).toBe("function");
   });
 });
 
@@ -127,6 +129,7 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.modelFamilyFolding).toBe(modelFamilyFolding);
     expect(PINKIE_ENGINES_SYNC.processCard).toBe(processCard);
     expect(PINKIE_ENGINES_SYNC.desktopAppsName).toBe(desktopAppsName);
+    expect(PINKIE_ENGINES_SYNC.biqiNotices).toBe(biqiNotices);
     expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINES).toBe(CLE_CORE_UI_ENGINES);
     expect(PINKIE_ENGINES_SYNC.CLE_CORE_UI_ENGINE_MAP).toBe(CLE_CORE_UI_ENGINE_MAP);
     expect(PINKIE_ENGINES_SYNC.hasCleCoreUiEngine).toBe(hasCleCoreUiEngine);
