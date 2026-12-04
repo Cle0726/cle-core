@@ -10,7 +10,9 @@ import {
   startControlUiE2eServer,
 } from "../../ui/src/test-helpers/control-ui-e2e.ts";
 
-const output = path.resolve(".artifacts/control-ui-e2e/run-status");
+const outIndex = process.argv.indexOf("--out");
+if (outIndex >= 0 && !process.argv[outIndex + 1]) throw new Error("Missing --out directory");
+const output = path.resolve(outIndex >= 0 ? process.argv[outIndex + 1] : "pr-shots");
 mkdirSync(output, { recursive: true });
 const server = await startControlUiE2eServer();
 const windowsChrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
