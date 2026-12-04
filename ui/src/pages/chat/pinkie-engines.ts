@@ -10,6 +10,7 @@ import * as sessionTitles from "../../lib/session-titles.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
+import * as linkViewer from "./link-viewer.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
@@ -27,6 +28,7 @@ export {
   modelDisplay,
   messageActions,
   deepThink,
+  linkViewer,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
@@ -42,6 +44,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "model-display",
   "message-actions",
   "deep-think",
+  "link-viewer",
   "side-by-side",
   "session-board",
   "run-status-describe",
@@ -59,6 +62,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "model-display": modelDisplay,
   "message-actions": messageActions,
   "deep-think": deepThink,
+  "link-viewer": linkViewer,
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
   "run-status-describe": runStatusDescribe,
@@ -84,6 +88,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   modelDisplay,
   messageActions,
   deepThink,
+  linkViewer,
   sideBySide,
   sessionBoard,
   runStatusDescribe,

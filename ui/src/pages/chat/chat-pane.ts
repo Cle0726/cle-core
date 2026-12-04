@@ -83,6 +83,7 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
+import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
 import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
@@ -147,6 +148,7 @@ class ChatPane extends LitElement {
   private resumeController: ChatResumeController | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
+  private linkViewerController: LinkViewerController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
@@ -407,6 +409,11 @@ class ChatPane extends LitElement {
     state.setChatMobileControlsOpen(false, { restoreFocus: true });
   };
 
+  /** K6-15 link viewer: delegate chat/markdown link clicks to the browser workspace. */
+  private readonly handleChatLinkClick = (event: MouseEvent) => {
+    this.linkViewerController?.handleClick(event);
+  };
+
   private readonly handleDocumentPointerdown = (event: PointerEvent) => {
     const state = this.state;
     if (!state) {
@@ -443,6 +450,7 @@ class ChatPane extends LitElement {
     super.connectedCallback();
     this.addEventListener("pointerdown", this.handlePaneFocus);
     this.addEventListener("focusin", this.handlePaneFocus);
+    this.addEventListener("click", this.handleChatLinkClick, true);
     document.addEventListener("keydown", this.handleDocumentKeydown, true);
     document.addEventListener("pointerdown", this.handleDocumentPointerdown, true);
     const chatState = this.chatState;
@@ -451,6 +459,60 @@ class ChatPane extends LitElement {
       document.removeEventListener("pointerdown", this.handleDocumentPointerdown, true);
       this.removeEventListener("pointerdown", this.handlePaneFocus);
       this.removeEventListener("focusin", this.handlePaneFocus);
+      this.removeEventListener("click", this.handleChatLinkClick, true);
+    });
+    // K6-15 link viewer: native click delegation. The legacy injection still
+    // owns the iframe preview dialog and the rail launcher until the visual
+    // cutover, so this controller is a no-op while a foreign legacy bridge is
+    // present. It adds no DOM observers and no window.__* globals.
+    const linkViewerController = createLinkViewerController({
+      browserBridge: () => {
+        const scope = globalThis as Record<string, unknown>;
+        const webkit = scope["webkit"] as
+          | {
+              messageHandlers?: {
+                laolaoBrowserWorkspace?: { postMessage: (message: unknown) => void };
+              };
+            }
+          | undefined;
+        const handler = webkit?.messageHandlers?.laolaoBrowserWorkspace;
+        if (handler && typeof handler.postMessage === "function") {
+          const send = handler.postMessage.bind(handler);
+          return { postMessage: (message) => send(message) };
+        }
+        const pywebview = scope["pywebview"] as
+          | { api?: { browser_workspace?: (payload: { action: string; url?: string }) => void } }
+          | undefined;
+        const doc = globalThis.document;
+        const isWindows = doc?.documentElement?.dataset?.["pinkiePlatform"] === "windows";
+        const api = pywebview?.api;
+        if (isWindows && typeof api?.browser_workspace === "function") {
+          return {
+            postMessage: (message) => {
+              if (message.action === "open") {
+                api.browser_workspace?.({ action: "open", url: message.url || "" });
+              }
+            },
+          };
+        }
+        return null;
+      },
+      platform: () => globalThis.document?.documentElement?.dataset?.["pinkiePlatform"] ?? "",
+      baseHref: () => globalThis.location?.href ?? "",
+      openExternal: (url) => {
+        const scope = globalThis as Record<string, unknown>;
+        const pywebview = scope["pywebview"] as
+          | { api?: { open_external?: (url: string) => void } }
+          | undefined;
+        pywebview?.api?.open_external?.(url);
+      },
+      showPreview: () => false,
+    });
+    this.linkViewerController = linkViewerController;
+    chatState.addCleanup(() => {
+      if (this.linkViewerController === linkViewerController) {
+        this.linkViewerController = null;
+      }
     });
     const pageState = createPageState(this.context, chatState.requestUpdate, this);
     pageState.createChatSession = async () => {
