@@ -15,6 +15,7 @@ import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
+import * as chatWhiteboard from "./chat-whiteboard.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
@@ -32,6 +33,7 @@ import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridg
 
 export {
   chatResume,
+  chatWhiteboard,
   sessionTitles,
   checkpoint,
   usageCacheBridge,
@@ -57,6 +59,8 @@ export {
   processCard,
 };
 
+export { chatWhiteboard as whiteboard };
+
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
@@ -81,6 +85,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "process-card",
   "first-person",
   "biqi-notices",
+  "whiteboard",
 ] as const);
 
 export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
@@ -109,6 +114,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "process-card": processCard,
   "first-person": firstPerson,
   "biqi-notices": biqiNotices,
+  whiteboard: chatWhiteboard,
 } as const);
 
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
@@ -134,6 +140,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   firstPerson,
   biqiNotices,
   motionPreference,
+  whiteboard: chatWhiteboard,
   friendlyError,
   tuningConfig,
   perfKeys,
