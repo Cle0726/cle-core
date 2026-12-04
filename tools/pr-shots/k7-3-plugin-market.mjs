@@ -2,10 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import {
-  installed,
-  preview,
-  sample,
-  unsupported,
+  installedResult,
+  marketResults,
+  previewResult,
 } from "../../ui/src/pages/community-plugins/fixtures.ts";
 import {
   installMockGateway,
@@ -28,9 +27,9 @@ try {
       const page = await context.newPage();
       await installMockGateway(page, {
         methodResponses: {
-          "communityPlugins.search": { plugins: [sample, unsupported] },
-          "communityPlugins.preview": preview,
-          "communityPlugins.list": { plugins: [installed] },
+          "communityPlugins.market.search": { results: marketResults },
+          "communityPlugins.preview": previewResult,
+          "communityPlugins.list": { plugins: [installedResult] },
         },
       });
       try {

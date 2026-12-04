@@ -1,7 +1,12 @@
 // Run in CI only: the gateway is mocked and no plugin code is executed.
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { installed, preview, sample, unsupported } from "../pages/community-plugins/fixtures.ts";
+import {
+  installedResult,
+  marketResults,
+  previewResult,
+  sample,
+} from "../pages/community-plugins/fixtures.ts";
 import {
   installMockGateway,
   startControlUiE2eServer,
@@ -24,8 +29,8 @@ describe("plugin market flow", () => {
     const gateway = await installMockGateway(page, {
       deferredMethods: ["communityPlugins.list"],
       methodResponses: {
-        "communityPlugins.search": { plugins: [sample, unsupported] },
-        "communityPlugins.preview": preview,
+        "communityPlugins.market.search": { results: marketResults },
+        "communityPlugins.preview": previewResult,
         "communityPlugins.confirm": { id: sample.id },
         "communityPlugins.setEnabled": {},
         "communityPlugins.remove": {},
@@ -51,7 +56,7 @@ describe("plugin market flow", () => {
       expect((await gateway.getRequests("communityPlugins.confirm")).length).toBe(0);
       await page.getByRole("button", { name: "确认安装" }).click();
       await gateway.waitForRequest("communityPlugins.list");
-      await gateway.resolveDeferred("communityPlugins.list", { plugins: [installed] });
+      await gateway.resolveDeferred("communityPlugins.list", { plugins: [installedResult] });
       await page.getByText("sample.search").waitFor();
       await gateway.deferNext("communityPlugins.list");
       await page.getByRole("button", { name: "停用" }).click();
@@ -60,11 +65,12 @@ describe("plugin market flow", () => {
         .poll(async () => (await gateway.getRequests("communityPlugins.list")).length)
         .toBe(2);
       await gateway.resolveDeferred("communityPlugins.list", {
-        plugins: [{ ...installed, enabled: false }],
+        plugins: [{ ...installedResult, enabled: false }],
       });
       await page.getByText("已停用").waitFor();
       await gateway.deferNext("communityPlugins.list");
-      await page.getByRole("button", { name: "卸载" }).click();
+      await page.getByRole("button", { name: "卸载", exact: true }).click();
+      await page.getByRole("button", { name: "确认卸载" }).click();
       await gateway.waitForRequest("communityPlugins.remove");
       await expect
         .poll(async () => (await gateway.getRequests("communityPlugins.list")).length)

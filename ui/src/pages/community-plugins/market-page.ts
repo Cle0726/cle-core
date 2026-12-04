@@ -18,6 +18,7 @@ export class CommunityMarket extends LitElement {
   @state() private plugins: MarketPlugin[] = [];
   @state() private installed: InstalledPlugin[] = [];
   @state() private preview: PluginPreview | null = null;
+  @state() private removing: string | null = null;
   @state() private busy = false;
   @state() private error = "";
   private generation = 0;
@@ -85,7 +86,7 @@ export class CommunityMarket extends LitElement {
     }
     const client = this.client;
     return this.run(async () => {
-      const preview = await communityPluginClient(client).preview(plugin.source);
+      const preview = await communityPluginClient(client).preview(plugin);
       if (client === this.client) {
         this.preview = preview;
       }
@@ -106,7 +107,7 @@ export class CommunityMarket extends LitElement {
       }
     });
   }
-  private mutate(action: (api: ReturnType<typeof communityPluginClient>) => Promise<void>) {
+  private mutate(action: (api: ReturnType<typeof communityPluginClient>) => Promise<unknown>) {
     const client = this.client;
     if (!client) {
       return;
@@ -114,6 +115,7 @@ export class CommunityMarket extends LitElement {
     return this.run(async () => {
       const api = communityPluginClient(client);
       await action(api);
+      this.removing = null;
       const result = await api.list();
       if (client === this.client) {
         this.installed = result.plugins;
@@ -230,6 +232,7 @@ export class CommunityMarket extends LitElement {
             <span>${p.enabled ? "已启用" : "已停用"}</span>
           </div>
           <div>${p.version}</div>
+          ${p.statusReason ? html`<div role="alert">${p.statusReason}</div>` : nothing}
           <h3>工具</h3>
           <ul>
             ${p.tools.map((tool) => html`<li>${tool}</li>`)}
@@ -265,10 +268,21 @@ export class CommunityMarket extends LitElement {
             ><button
               class="btn"
               ?disabled=${this.busy}
-              @click=${() => void this.mutate((api) => api.remove(p.id))}
+              @click=${() => {
+                this.removing = p.id;
+              }}
             >
               卸载
             </button>
+            ${this.removing === p.id
+              ? html`<button
+                    class="btn"
+                    ?disabled=${this.busy}
+                    @click=${() => void this.mutate((api) => api.remove(p.id))}
+                  >
+                    确认卸载</button
+                  ><button class="btn" @click=${() => (this.removing = null)}>取消</button>`
+              : nothing}
           </div>
         </article>`,
       )}
