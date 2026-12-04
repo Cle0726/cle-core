@@ -2,6 +2,7 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
+import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -15,6 +16,7 @@ const isProd = (import.meta as ViteImportMeta).env?.PROD === true;
 const currentControlUiBuildId = OPENCLAW_CONTROL_UI_BUILD_ID || "dev";
 
 syncDocumentPublicAssetLinks();
+installPinkieEnginesSync();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
