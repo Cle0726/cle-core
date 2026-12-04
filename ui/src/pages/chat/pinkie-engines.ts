@@ -1,3 +1,4 @@
+import * as laserSettings from "../../lib/laser-settings.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -29,6 +30,7 @@ export {
   toolKind,
   modelDisplay,
   biqiNotices,
+  laserSettings,
   messageActions,
   deepThink,
   sideBySide,
@@ -45,6 +47,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-stream-display",
   "tool-kind",
   "model-display",
+  "laser-settings",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -64,6 +67,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "model-display": modelDisplay,
+  "laser-settings": laserSettings,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -92,6 +96,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolKind,
   modelDisplay,
   biqiNotices,
+  laserSettings,
   messageActions,
   deepThink,
   sideBySide,
