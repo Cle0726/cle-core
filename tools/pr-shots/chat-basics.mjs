@@ -53,6 +53,7 @@ const scenario = {
           displayName: "????",
           model: "gpt-5.5",
           modelProvider: "openai",
+          lastMessagePreview: "???????",
           updatedAt: now,
         },
         {
@@ -61,6 +62,7 @@ const scenario = {
           kind: "direct",
           label: "项目讨论",
           displayName: "项目讨论",
+          lastMessagePreview: "??????",
           updatedAt: now - 10000,
         },
         {
@@ -69,6 +71,7 @@ const scenario = {
           kind: "direct",
           label: "日常笔记",
           displayName: "日常笔记",
+          lastMessagePreview: "??????",
           updatedAt: now - 20000,
         },
       ],
@@ -84,7 +87,7 @@ await captureShots({
     await page
       .getByText("项目说明已查看：这是一个示例项目。", { exact: true })
       .waitFor({ timeout: 30_000 });
-    await page.locator(".sidebar-recent-session").first().waitFor();
+    await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
     const model = page
       .locator("details.msg-meta")
       .filter({ has: page.locator(".msg-meta__model") })
@@ -97,7 +100,10 @@ await captureShots({
     await card.locator(".chat-timeline-tool-row").first().waitFor({ state: "attached" });
     if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
       await card.locator(".cle-run").first().waitFor();
-      await page.locator("#laolao-session-manager .sidebar-recent-session").first().waitFor();
+      await page
+        .locator("#laolao-session-manager .sidebar-recent-session")
+        .first()
+        .waitFor({ state: "attached" });
     } else {
       await card.locator(".chat-tool-msg-summary").first().waitFor();
     }
