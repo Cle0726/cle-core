@@ -79,6 +79,11 @@ import {
 } from "./components/chat-sidebar.ts";
 import { renderSideBySideEntryPicker } from "./components/side-by-side-composer.ts";
 import { renderSideBySidePanel } from "./components/side-by-side-panel.ts";
+import {
+  startContextCompactionController,
+  type ContextCompactionController,
+} from "./context-compaction-controller.ts";
+import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import {
   hasAbortableSessionRun,
@@ -157,6 +162,7 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private compactionController: ContextCompactionController | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
   private readonly startSideBySideForEntry = (entryId: string, anchorKey: string) => {
@@ -695,6 +701,31 @@ class ChatPane extends LitElement {
         this.resumeController = null;
       }
     });
+    // K6-3c context-compaction: native usage tracking & compaction lifecycle
+    // controller (no DOM/CSS mutations; yields passive storage/RPC side effects
+    // whenever legacy laolao-context-compact.js is active).
+    const compactionController = startContextCompactionController({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isRunActive: () => {
+        const state = this.state;
+        return Boolean(state && (state.chatRunId || state.chatStream));
+      },
+      request: async <T = unknown>(method: string, params?: unknown): Promise<T> => {
+        const client = this.context.gateway.snapshot.client;
+        if (!client) {
+          throw new Error("gateway not connected");
+        }
+        return client.request<T>(method, params);
+      },
+    });
+    this.compactionController = compactionController;
+    chatState.addCleanup(() => {
+      compactionController.dispose();
+      if (this.compactionController === compactionController) {
+        this.compactionController = null;
+      }
+    });
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -733,6 +764,10 @@ class ChatPane extends LitElement {
           }
           handlePageGatewayEvent(state, event);
         }
+        this.compactionController?.handleGatewayEvent(
+          event.event,
+          event.payload as CompactionEventPayload | null | undefined,
+        );
       }),
     );
     this.applyApplicationConfig(this.context.config.current);
