@@ -35,6 +35,7 @@ import {
   loadChatHistory,
   syncSelectedSessionMessageSubscription,
 } from "./chat-history.ts";
+import { guardChatPaneRender } from "./chat-pane-render-guard.ts";
 import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
@@ -1079,6 +1080,8 @@ class ChatPane extends LitElement {
     return html`${this.renderPaneHeader(state)}${renderChat(props)}`;
   }
 }
+
+guardChatPaneRender(ChatPane);
 
 if (!customElements.get("openclaw-chat-pane")) {
   customElements.define("openclaw-chat-pane", ChatPane);
