@@ -85,7 +85,7 @@ export async function captureShots({
           const gateway = await installMockGateway(page, scenario);
           if (pinkie)
             await page.addInitScript(
-              ({ theme }) => {
+              ({ theme, sessionKey }) => {
                 localStorage.setItem("openclaw.i18n.locale", "zh-CN");
                 localStorage.setItem("laolao:active-mode", "project");
                 localStorage.setItem("laolao.workspaceMode.v1", "project");
@@ -95,15 +95,15 @@ export async function captureShots({
                 const settings = JSON.stringify({
                   gatewayUrl,
                   token: "mock",
-                  sessionKey: "main",
-                  lastActiveSessionKey: "main",
+                  sessionKey,
+                  lastActiveSessionKey: sessionKey,
                   themeMode: theme,
                   navCollapsed: false,
                 });
                 localStorage.setItem("openclaw.control.settings.v1", settings);
                 localStorage.setItem(`openclaw.control.settings.v1:${gatewayUrl}`, settings);
               },
-              { theme },
+              { theme, sessionKey: scenario.sessionKey || "main" },
             );
           await page.goto(new URL(route.replace(/^\//, ""), server.baseUrl).href);
           try {
