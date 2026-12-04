@@ -1,13 +1,14 @@
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
- * Exposes all twelve migrated K6 pure engines (K6-1 through K6-12) under clean,
+ * Exposes all migrated K6 pure engines (K6-1 through K6-15) under clean,
  * collision-free namespaces alongside a frozen capability manifest so Control UI
  * components and downstream shells can detect and consume native C.le. Core UI
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tokenFormat from "../../lib/token-format.ts";
+import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
@@ -27,6 +28,7 @@ export {
   toolStreamDisplay,
   tokenFormat,
   modelDisplay,
+  biqiNotices,
   messageActions,
   deepThink,
   sideBySide,
@@ -50,6 +52,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "run-status-describe",
   "model-family-folding",
   "process-card",
+  "biqi-notices",
 ] as const);
 
 export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
@@ -68,6 +71,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "run-status-describe": runStatusDescribe,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "biqi-notices": biqiNotices,
 } as const);
 
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
@@ -75,7 +79,7 @@ export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
 }
 
 /**
- * Frozen synchronous snapshot of all twelve migrated K6 pure engines plus the
+ * Frozen synchronous snapshot of all migrated K6 pure engines plus the
  * capability manifest, suitable for direct assignment to `window.Pinkie.enginesSync`
  * so synchronous super-pinkie UI scripts can read engines at render time without
  * awaiting the legacy `window.Pinkie.engines` lazy Promise getter.
@@ -87,6 +91,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolStreamDisplay,
   tokenFormat,
   modelDisplay,
+  biqiNotices,
   messageActions,
   deepThink,
   sideBySide,
