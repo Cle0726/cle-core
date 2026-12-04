@@ -5514,7 +5514,7 @@ export async function runEmbeddedAttempt(
           } else if (
             beforeAgentFinalizeRevisionReason &&
             isPinkieConversationSessionKey(params.sessionKey) &&
-            (activeSessionManager as { flushed?: boolean }).flushed === false &&
+            (activeSessionManager as unknown as { flushed?: boolean }).flushed === false &&
             activeSessionManager
               .getEntries?.()
               .some((entry) => entry?.type === "message" && entry.message?.role === "user")
