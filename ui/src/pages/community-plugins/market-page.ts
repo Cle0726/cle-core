@@ -125,6 +125,7 @@ export class CommunityMarket extends LitElement {
       <div class="community-market__toolbar">
         <button
           class="btn ${this.tab === "market" ? "primary" : ""}"
+          ?disabled=${this.busy}
           @click=${() => {
             this.tab = "market";
             this.preview = null;
@@ -135,6 +136,7 @@ export class CommunityMarket extends LitElement {
         </button>
         <button
           class="btn ${this.tab === "installed" ? "primary" : ""}"
+          ?disabled=${this.busy}
           @click=${() => void this.showInstalled()}
         >
           已安装
