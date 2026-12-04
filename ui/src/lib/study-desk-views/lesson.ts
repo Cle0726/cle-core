@@ -905,7 +905,9 @@ export function createLessonController(desk: LessonDeskAdapter): LessonControlle
           );
         }
         const details = createEl("details");
-        const list = Array.isArray(unsupported) ? unsupported : unsupported.files || [];
+        const list = Array.isArray(unsupported)
+          ? unsupported
+          : ("files" in unsupported ? unsupported.files : undefined) || [];
         details.append(createEl("summary", "", `读不出的资料 ${list.length}`));
         if (!Array.isArray(unsupported) && unsupported.error) {
           details.append(createEl("p", "", unsupported.error));
