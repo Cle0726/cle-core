@@ -1,0 +1,68 @@
+name: PR shots
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit SHA to capture
+        required: true
+        type: string
+      script:
+        description: Screenshot script under tools/pr-shots/
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - "tools/pr-shots/**"
+      - ".github/workflows/pr-shots.yml"
+permissions:
+  contents: read
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      has_scripts: ${{ steps.select.outputs.has_scripts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+      - id: select
+        env:
+          SHOTS_SCRIPT: ${{ inputs.script }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/pr-shots/select-scripts.mjs
+  screenshot:
+    needs: select
+    if: needs.select.outputs.has_scripts == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Capture
+        env:
+          SHOTS_SCRIPT: ${{ matrix.script }}
+        run: node --import tsx "$SHOTS_SCRIPT" --out shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.artifact }}
+          path: shots/*.png
+          if-no-files-found: error
