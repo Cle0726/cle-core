@@ -37,6 +37,11 @@ const scenario = {
     },
   ],
   methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
     "sessions.list": {
@@ -145,8 +150,12 @@ if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
     scenario,
     widths: [1440],
     themes: ["light"],
-    async setup({ page }) {
+    async setup({ page, gateway }) {
       await page.locator("openclaw-skills-page").waitFor({ timeout: 30000 });
+      await gateway.waitForRequest("skills.status");
+      await page.waitForFunction(
+        () => document.querySelector("openclaw-skills-page")?.connected === true,
+      );
       await page.locator(".pk-skill-install").waitFor({ timeout: 30000 });
     },
   });
