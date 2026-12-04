@@ -97,3 +97,27 @@ await captureShots({
       .waitFor();
   },
 });
+
+if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
+  await captureShots({
+    name: "settings",
+    route: "chat",
+    scenario,
+    widths: [1440],
+    themes: ["light"],
+    async setup({ page }) {
+      await page.locator('a.sidebar-footer-icon[aria-label="??"]').click({ timeout: 30000 });
+      await page.locator("#laolao-user-settings:not([hidden])").waitFor();
+    },
+  });
+  await captureShots({
+    name: "skills",
+    route: "skills",
+    scenario,
+    widths: [1440],
+    themes: ["light"],
+    async setup({ page }) {
+      await page.locator("openclaw-app").waitFor({ timeout: 30000 });
+    },
+  });
+}
