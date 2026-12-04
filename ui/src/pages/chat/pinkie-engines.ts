@@ -8,6 +8,7 @@
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tokenFormat from "../../lib/token-format.ts";
+import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as contextCompaction from "./context-compaction.ts";
@@ -31,6 +32,7 @@ export {
   toolKind,
   modelDisplay,
   biqiNotices,
+  tuningConfig,
   messageActions,
   deepThink,
   sideBySide,
@@ -48,6 +50,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "token-format",
   "tool-kind",
   "model-display",
+  "tuning-config",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -68,6 +71,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "token-format": tokenFormat,
   "tool-kind": toolKind,
   "model-display": modelDisplay,
+  "tuning-config": tuningConfig,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -97,6 +101,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolKind,
   modelDisplay,
   biqiNotices,
+  tuningConfig,
   messageActions,
   deepThink,
   sideBySide,
