@@ -3,6 +3,7 @@ import { captureShots } from "./lib.mjs";
 const now = Date.now();
 const scenario = {
   assistantName: "Pinkie",
+  sessionKey: "agent:project:dashboard:current",
   models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
   historyMessages: [
     {
@@ -36,6 +37,8 @@ const scenario = {
     },
   ],
   methodResponses: {
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
     "sessions.list": {
       count: 3,
       defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
@@ -43,23 +46,26 @@ const scenario = {
       ts: now,
       sessions: [
         {
-          key: "main",
+          key: "agent:project:dashboard:current",
+          agentId: "project",
           kind: "direct",
-          label: "Main",
-          displayName: "Main",
+          label: "????",
+          displayName: "????",
           model: "gpt-5.5",
           modelProvider: "openai",
           updatedAt: now,
         },
         {
-          key: "agent:main:project",
+          key: "agent:project:dashboard:project",
+          agentId: "project",
           kind: "direct",
           label: "项目讨论",
           displayName: "项目讨论",
           updatedAt: now - 10000,
         },
         {
-          key: "agent:main:notes",
+          key: "agent:project:dashboard:notes",
+          agentId: "project",
           kind: "direct",
           label: "日常笔记",
           displayName: "日常笔记",
@@ -89,7 +95,12 @@ await captureShots({
     await card.waitFor();
     if (!(await card.evaluate((node) => node.open))) await card.locator("summary").click();
     await card.locator(".chat-timeline-tool-row").first().waitFor({ state: "attached" });
-    await card.locator(".chat-tool-msg-summary").first().waitFor();
+    if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
+      await card.locator(".cle-run").first().waitFor();
+      await page.locator("#laolao-session-manager .sidebar-recent-session").first().waitFor();
+    } else {
+      await card.locator(".chat-tool-msg-summary").first().waitFor();
+    }
     await page.locator(".agent-chat__input textarea").fill("接下来请继续整理重点。");
     await page.locator(".agent-chat__input .chat-send-btn").click();
     await gateway.waitForRequest("chat.send");
