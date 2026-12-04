@@ -896,6 +896,40 @@ describe("grouped chat rendering", () => {
     expect(details.open).toBe(false);
   });
 
+  it("shows the deep-think tier badge from the session thinkingLevel", () => {
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        role: "assistant",
+        content: "Done",
+        usage: { input: 10, output: 5 },
+        model: "anthropic/claude-opus-5-5",
+        timestamp: 1000,
+      },
+      { contextWindow: 200_000, deepThinkTier: "full" },
+    );
+    const badge = container.querySelector(".msg-meta__tier");
+    expect(badge?.textContent?.trim()).toBe("全开档");
+    expect(badge?.getAttribute("aria-label")).toBe("深度思考：全开档");
+  });
+
+  it("omits the tier badge when the session has no deep-think tier", () => {
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        role: "assistant",
+        content: "Done",
+        usage: { input: 10, output: 5 },
+        model: "anthropic/claude-opus-5-5",
+        timestamp: 1000,
+      },
+      { contextWindow: 200_000 },
+    );
+    expect(container.querySelector(".msg-meta__tier")).toBeNull();
+  });
+
   it("shows a readable model name in message metadata instead of the raw slug", () => {
     const container = document.createElement("div");
     renderAssistantMessage(
