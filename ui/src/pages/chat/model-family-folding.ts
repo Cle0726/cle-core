@@ -25,6 +25,16 @@ export type ModelLike = {
   input?: readonly string[];
   api?: string;
   compat?: ModelCompat | null;
+  /** Session-level fallback carried onto a catalog entry by some callers; undefined for
+   *  ordinary catalog models. Kept for 1:1 parity with the injection's `selected.thinkingDefault`
+   *  read in `modelSelectionPatch`. */
+  thinkingDefault?: string | null;
+};
+
+export type ModelSelectionPatch = {
+  model: string | null;
+  thinkingLevel?: string | null;
+  reasoningLevel?: string;
 };
 
 export type ModelSession = {
@@ -467,6 +477,51 @@ export function selectionFor(
   return {
     model,
     backend: nativeTierFor(tier, targetValues, state.session?.thinkingDefault ?? ""),
+  };
+}
+
+// Ported 1:1 from the injection's `modelSelectionPatch(value, family, models, level)`
+// (laolao-model-picker.js, model-option click handler). `family` there is just the
+// truthy dataset string gating whether to re-resolve a dynamic family from `selected`;
+// the actual routing family is always recomputed via `modelFamily`. The workbuddy
+// streaming override is additive to the family branch, not exclusive with it.
+export function modelSelectionPatch(
+  value: string,
+  family: string | null | undefined,
+  models: readonly ModelLike[] = [],
+  level = "",
+): ModelSelectionPatch {
+  let selected = models.find((model) => `${model.provider}/${model.id}` === value);
+  const routeFamily = family ? modelFamily(selected, models) : null;
+  let thinkingLevel: string | undefined;
+  if (routeFamily) {
+    const id = routedFamilyId(
+      routeFamily,
+      level || routeFamily.implied[selected?.id ?? ""] || selected?.thinkingDefault || "high",
+    );
+    value = `${routeFamily.provider}/${id}`;
+    selected =
+      models.find((model) => model.provider === routeFamily.provider && model.id === id) ||
+      selected;
+    const requested = routeFamily.implied[id] || level || "high";
+    const fixedEffort =
+      FAMILY_SUFFIX.test(selected?.id ?? "") &&
+      !selected?.compat?.supportedReasoningEfforts?.length;
+    thinkingLevel =
+      selected?.reasoning === false || fixedEffort
+        ? "off"
+        : ["max", "ultra"].includes(requested)
+          ? "high"
+          : requested;
+  }
+  const workBuddy =
+    selected?.provider === "mm" &&
+    selected?.id?.startsWith("workbuddy/") &&
+    selected.reasoning === true;
+  return {
+    model: value || null,
+    ...(family ? { thinkingLevel: routeFamily ? (thinkingLevel ?? null) : null } : {}),
+    ...(workBuddy ? { thinkingLevel: "high", reasoningLevel: "stream" } : {}),
   };
 }
 
