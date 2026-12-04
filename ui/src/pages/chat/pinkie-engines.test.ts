@@ -120,6 +120,8 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
     expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
     expect(PINKIE_ENGINES_SYNC.sideBySide).toBe(sideBySide);
+    expect(typeof PINKIE_ENGINES_SYNC.sideBySide.sideBySideRuntimeActive).toBe("function");
+    expect(typeof PINKIE_ENGINES_SYNC.sideBySide.startSideBySideRuntimeEntry).toBe("function");
     expect(PINKIE_ENGINES_SYNC.sessionBoard).toBe(sessionBoard);
     expect(PINKIE_ENGINES_SYNC.runStatusDescribe).toBe(runStatusDescribe);
     expect(PINKIE_ENGINES_SYNC.modelFamilyFolding).toBe(modelFamilyFolding);

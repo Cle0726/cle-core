@@ -1,5 +1,5 @@
 // Control UI chat module implements grouped render behavior.
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { until } from "lit/directives/until.js";
 import { resolveLocalUserName } from "../../../app/user-identity.ts";
@@ -698,6 +698,7 @@ export type RenderMessageGroupOptions = {
   allowExternalEmbedUrls?: boolean;
   contextWindow?: number | null;
   onDelete?: () => void;
+  sideBySideAction?: TemplateResult;
 };
 
 type GroupedMessageRenderOptions = Parameters<typeof renderGroupedMessage>[2];
@@ -886,7 +887,9 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
             <span class="chat-sender-name">${who}</span>
             ${renderMessageMeta(group.timestamp, meta)}
           </div>
-          ${footerActionDetails || (opts.onDelete && normalizedRole !== "user")
+          ${footerActionDetails ||
+          opts.sideBySideAction ||
+          (opts.onDelete && normalizedRole !== "user")
             ? html`
                 <div class="chat-group-footer-actions">
                   ${opts.onDelete && normalizedRole !== "user"
@@ -895,6 +898,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
                   ${footerActionDetails
                     ? renderMessageActionButtons(footerActionDetails, opts, opts.onOpenSidebar)
                     : nothing}
+                  ${opts.sideBySideAction ?? nothing}
                 </div>
               `
             : nothing}

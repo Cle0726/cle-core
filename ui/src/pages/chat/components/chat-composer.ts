@@ -44,7 +44,9 @@ import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "../inp
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "../realtime-talk.ts";
 import { CHAT_RUN_STATUS_TOAST_DURATION_MS, type ChatRunUiStatus } from "../run-lifecycle.ts";
+import { computeSideBySideSendLabel } from "../side-by-side-helpers.ts";
 import type { CompactionStatus, FallbackStatus } from "../tool-stream.ts";
+import { renderSideBySideComposer, type SideBySideComposerProps } from "./side-by-side-composer.ts";
 
 const COMPACTION_TOAST_DURATION_MS = 5000;
 const FALLBACK_TOAST_DURATION_MS = 8000;
@@ -95,6 +97,7 @@ type ChatComposerProps = {
   realtimeTalkDetail?: string | null;
   realtimeTalkConversation?: RealtimeTalkConversationEntry[];
   composerControls?: TemplateResult | typeof nothing;
+  sideBySideComposer?: SideBySideComposerProps;
   getDraft?: () => string;
   onDraftChange: (next: string) => void;
   onRequestUpdate?: () => void;
@@ -1748,6 +1751,7 @@ export type ChatRunControlsProps = {
   onToggleVoice?: () => void;
   showPrimary?: boolean;
   showSecondary?: boolean;
+  sendLabel?: string;
 };
 
 function renderChatPrimaryActions(props: ChatRunControlsProps) {
@@ -1792,12 +1796,13 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
         ? html`
             ${hasComposedContent
               ? html`
-                  <openclaw-tooltip .content=${t("chat.runControls.queue")}>
+                  <openclaw-tooltip .content=${props.sendLabel || t("chat.runControls.queue")}>
                     <button
                       class="chat-send-btn"
                       @click=${storeDraftAndSend}
                       ?disabled=${!props.connected || props.sending}
-                      aria-label=${t("chat.runControls.queueMessage")}
+                      aria-label=${props.sendLabel || t("chat.runControls.queueMessage")}
+                      title=${ifDefined(props.sendLabel || undefined)}
                     >
                       ${icons.send}
                       <span class="agent-chat__control-label">${t("chat.runControls.queue")}</span>
@@ -1819,15 +1824,18 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
         : hasComposedContent || !props.onToggleVoice
           ? html`
               <openclaw-tooltip
-                .content=${props.isBusy ? t("chat.runControls.queue") : t("chat.runControls.send")}
+                .content=${props.sendLabel ||
+                (props.isBusy ? t("chat.runControls.queue") : t("chat.runControls.send"))}
               >
                 <button
                   class="chat-send-btn"
                   @click=${storeDraftAndSend}
                   ?disabled=${!props.connected || props.sending}
-                  aria-label=${props.isBusy
+                  aria-label=${props.sendLabel ||
+                  (props.isBusy
                     ? t("chat.runControls.queueMessage")
-                    : t("chat.runControls.sendMessage")}
+                    : t("chat.runControls.sendMessage"))}
+                  title=${ifDefined(props.sendLabel || undefined)}
                 >
                   ${icons.send}
                   <span class="agent-chat__control-label"
@@ -2174,6 +2182,11 @@ export function renderChatComposer(props: ChatComposerProps) {
     onSend: handleSend,
     onStoreDraft: () => {},
     onToggleVoice: props.onToggleRealtimeTalk ? handleVoicePrimaryAction : undefined,
+    sendLabel:
+      computeSideBySideSendLabel({
+        armed: props.sideBySideComposer?.armed,
+        comparing: props.sideBySideComposer?.comparing,
+      }) || undefined,
   };
   const slashMenuVisible = canCompose && isSlashMenuVisible(state);
   const activeSlashMenuOptionId = getActiveSlashMenuOptionId(state, props.paneId);
@@ -2434,6 +2447,9 @@ export function renderChatComposer(props: ChatComposerProps) {
             >
           </div>
           <div class="agent-chat__composer-actions">
+            ${props.sideBySideComposer
+              ? renderSideBySideComposer(props.sideBySideComposer)
+              : nothing}
             ${renderChatPrimaryActions(runControlsProps)}
           </div>
         </div>

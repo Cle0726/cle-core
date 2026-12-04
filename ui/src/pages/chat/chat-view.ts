@@ -38,6 +38,7 @@ import {
   resetChatThreadPresentationState,
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
+import type { SideBySideComposerProps } from "./components/side-by-side-composer.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
@@ -139,6 +140,11 @@ export type ChatProps = {
   onChatScroll?: (event: Event) => void;
   basePath?: string;
   composerControls?: TemplateResult | typeof nothing;
+  sideBySideComposer?: SideBySideComposerProps;
+  sideBySidePanel?: TemplateResult | typeof nothing;
+  sideBySideAnchor?: string | null;
+  sideBySideDisabled?: boolean;
+  onSideBySide?: (entryId: string, anchorKey: string) => void;
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
   onClearReply?: () => void;
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
@@ -198,6 +204,10 @@ export function renderChat(props: ChatProps) {
       chatSection
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
         ?.focus({ preventScroll: true }),
+    sideBySidePanel: props.sideBySidePanel,
+    sideBySideAnchor: props.sideBySideAnchor,
+    sideBySideDisabled: props.sideBySideDisabled,
+    onSideBySide: props.onSideBySide,
   });
 
   const chatColumnFooter = renderChatComposer({
@@ -229,6 +239,7 @@ export function renderChat(props: ChatProps) {
     realtimeTalkDetail: props.realtimeTalkDetail,
     realtimeTalkConversation: props.realtimeTalkConversation,
     composerControls: props.composerControls,
+    sideBySideComposer: props.sideBySideComposer,
     getDraft: props.getDraft,
     onDraftChange: props.onDraftChange,
     onRequestUpdate: requestUpdate,

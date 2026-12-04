@@ -16,8 +16,15 @@ import * as modelFamilyFolding from "./model-family-folding.ts";
 import * as processCard from "./process-card-helpers.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as sessionBoard from "./session-board-data.ts";
-import * as sideBySide from "./side-by-side-helpers.ts";
+import * as sideBySideHelpers from "./side-by-side-helpers.ts";
+import { sideBySideRuntimeActive, startSideBySideRuntimeEntry } from "./side-by-side-runtime.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
+
+const sideBySide = Object.freeze({
+  ...sideBySideHelpers,
+  sideBySideRuntimeActive,
+  startSideBySideRuntimeEntry,
+});
 
 export {
   chatResume,

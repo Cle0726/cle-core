@@ -26,7 +26,7 @@ jobs:
       - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - run: node tools/pr-shots/58-side-by-side-panel.mjs --out shots
+      - run: node --import tsx tools/pr-shots/58-side-by-side-panel.mjs --out shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -46,6 +46,92 @@ import {
 } from "./components/chat-thread.ts";
 import { renderWelcomeState } from "./components/chat-welcome.ts";
 
+it("renders side-by-side controls and panel inside the chat", () => {
+  const container = document.createElement("div");
+  const toggle = vi.fn();
+  render(
+    renderChat(
+      createChatProps({
+        sideBySideComposer: {
+          sessionKey: "key",
+          armed: false,
+          comparing: false,
+          running: false,
+          mode: "default",
+          pick: ["", ""],
+          models: [],
+          onToggle: toggle,
+          onSelect: vi.fn(),
+        },
+        sideBySidePanel: html`<section class="test-side-by-side-panel"></section>`,
+      } as never),
+    ),
+    container,
+  );
+  const button = container.querySelector<HTMLButtonElement>(
+    ".agent-chat__composer-actions .pinkie-sbs-toggle",
+  );
+  expect(button).not.toBeNull();
+  button?.click();
+  expect(toggle).toHaveBeenCalledOnce();
+  expect(container.querySelector(".chat-thread-inner > .test-side-by-side-panel")).not.toBeNull();
+});
+
+it("updates send button label/title for side-by-side states and busy title on answer action", () => {
+  const container = document.createElement("div");
+  renderMessageGroupMock.mockClear();
+  render(
+    renderChat(
+      createChatProps({
+        draft: "hello",
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "text", text: "q" }],
+            timestamp: 100,
+            __openclaw: { id: "u1" },
+          },
+          {
+            role: "assistant",
+            content: [{ type: "text", text: "a" }],
+            timestamp: 200,
+            __openclaw: { id: "a1" },
+          },
+        ],
+        sideBySideComposer: {
+          sessionKey: "key",
+          armed: true,
+          comparing: false,
+          running: false,
+          mode: "default",
+          pick: ["p/a", "p/b"],
+          models: [],
+          onToggle: vi.fn(),
+          onSelect: vi.fn(),
+        },
+        sideBySideAnchor: "group:assistant:test",
+        sideBySidePanel: html`<section class="test-anchored-panel"></section>`,
+        sideBySideDisabled: true,
+        onSideBySide: vi.fn(),
+      } as never),
+    ),
+    container,
+  );
+  const sendBtn = container.querySelector<HTMLButtonElement>(".chat-send-btn");
+  expect(sendBtn?.getAttribute("aria-label")).toBe("并排发送");
+  expect(sendBtn?.getAttribute("title")).toBe("并排发送");
+  expect(container.querySelector(".chat-group + .test-anchored-panel")).not.toBeNull();
+
+  const lastOpts = renderMessageGroupMock.mock.lastCall?.[1] as
+    | { sideBySideAction?: unknown }
+    | undefined;
+  const actionHost = document.createElement("div");
+  render(lastOpts?.sideBySideAction, actionHost);
+  const actionBtn = actionHost.querySelector<HTMLButtonElement>(".pinkie-msg-btn--sbs");
+  expect(actionBtn?.disabled).toBe(true);
+  expect(actionBtn?.getAttribute("title")).toBe("这轮跑完再改");
+});
+
 const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
   vi.fn(async (state: ChatHeaderTestState) => {
     const agentId = state.agentsSelectedId ?? "main";

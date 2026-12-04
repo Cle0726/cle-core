@@ -34,6 +34,8 @@ import { DeletedMessages } from "../deleted-messages.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import { getOrCreateSessionCacheValue } from "../session-cache.ts";
+import { SIDE_BY_SIDE_MESSAGES } from "../side-by-side-helpers.ts";
+import { sideBySideUserEntries, sideBySideUserEntryFromIndex } from "../side-by-side-message.ts";
 import {
   getAssistantAttachmentAvailabilityRenderVersion,
   renderStreamGroup,
@@ -110,6 +112,10 @@ type ChatThreadProps = {
   onSend: () => void;
   onSetReply?: (target: ReplyTarget) => void;
   onFocusComposer?: () => void;
+  sideBySidePanel?: TemplateResult | typeof nothing;
+  sideBySideAnchor?: string | null;
+  sideBySideDisabled?: boolean;
+  onSideBySide?: (entryId: string, anchorKey: string) => void;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -668,6 +674,11 @@ export function renderChatThread(input: ChatThreadProps) {
     searchQuery: state.searchQuery,
     historyRenderLimit,
   });
+  const sideBySideAnchor =
+    props.sideBySideAnchor && chatItems.some((item) => item.key === props.sideBySideAnchor)
+      ? props.sideBySideAnchor
+      : null;
+  const sideBySideEntries = props.onSideBySide ? sideBySideUserEntries(props.messages) : new Map();
   syncToolCardExpansionState(props.sessionKey, chatItems, Boolean(props.autoExpandToolCalls));
   const expandedToolCards = getExpandedToolCards(props.sessionKey);
   const toggleToolCardExpanded = (toolCardId: string) => {
@@ -736,6 +747,10 @@ export function renderChatThread(input: ChatThreadProps) {
             props.embedSandboxMode ?? "scripts",
             props.allowExternalEmbedUrls ?? false,
             threadContextWindow,
+            sideBySideAnchor,
+            sideBySideAnchor ? props.sideBySidePanel : undefined,
+            props.sideBySideDisabled,
+            props.onSideBySide,
           ],
           () =>
             repeat(
@@ -788,11 +803,49 @@ export function renderChatThread(input: ChatThreadProps) {
                   if (deleted.has(item.key)) {
                     return nothing;
                   }
-                  return renderTimelineGroup(
+                  const renderedGroup = renderTimelineGroup(
                     item as unknown as TimelineItem,
                     props.sessionKey,
-                    (group) =>
-                      renderTimelineMessageGroup(group as unknown as MessageGroup, {
+                    (group) => {
+                      const messageGroup = group as unknown as MessageGroup;
+                      const entryId =
+                        messageGroup.role === "assistant" && !messageGroup.isStreaming
+                          ? sideBySideUserEntryFromIndex(
+                              sideBySideEntries,
+                              messageGroup.messages.map((message) => message.message),
+                            )
+                          : "";
+                      const sideBySideRetryLabel = "并排再答";
+                      const action =
+                        entryId && props.onSideBySide
+                          ? html`<button
+                              type="button"
+                              class="pinkie-msg-btn pinkie-msg-btn--sbs"
+                              aria-label=${sideBySideRetryLabel}
+                              title=${props.sideBySideDisabled
+                                ? SIDE_BY_SIDE_MESSAGES.BUSY
+                                : sideBySideRetryLabel}
+                              ?disabled=${props.sideBySideDisabled}
+                              @click=${() => props.onSideBySide?.(entryId, item.key)}
+                            >
+                              <span class="pinkie-msg-icon"
+                                ><svg
+                                  viewBox="0 0 24 24"
+                                  width="14"
+                                  height="14"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="1.7"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <rect x="3.5" y="5" width="7" height="14" rx="1.5"></rect>
+                                  <rect x="13.5" y="5" width="7" height="14" rx="1.5"></rect></svg
+                              ></span>
+                            </button>`
+                          : undefined;
+                      return renderTimelineMessageGroup(messageGroup, {
                         onOpenSidebar: props.onOpenSidebar,
                         sessionKey: props.sessionKey,
                         agentId: props.fullMessageAgentId,
@@ -824,17 +877,23 @@ export function renderChatThread(input: ChatThreadProps) {
                         embedSandboxMode: props.embedSandboxMode ?? "scripts",
                         allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
                         contextWindow: threadContextWindow,
+                        sideBySideAction: action,
                         onDelete: () => {
                           deleted.delete(item.key);
                           requestUpdate();
                         },
-                      }),
+                      });
+                    },
                   );
+                  return html`${renderedGroup}${sideBySideAnchor === item.key
+                    ? props.sideBySidePanel
+                    : nothing}`;
                 }
                 return nothing;
               },
             ),
         )}
+        ${sideBySideAnchor ? nothing : (props.sideBySidePanel ?? nothing)}
         <div class="pinkie-chat-compaction" data-pinkie-compaction=${props.sessionKey}></div>
         ${renderRealtimeTalkConversation(props)}
       </div>

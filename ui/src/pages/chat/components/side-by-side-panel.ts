@@ -11,6 +11,7 @@ import {
   sideBySideFailureReason,
   sideBySideLostMessage,
   sideBySideModelLabel,
+  sideBySidePanelPhase,
   sideBySideSideModel,
   sideBySideStatusLabel,
   sideBySideUsagePercent,
@@ -36,7 +37,7 @@ export type SideBySidePanelProps = {
 
 export function renderSideBySidePanel(props: SideBySidePanelProps): TemplateResult {
   const { view } = props;
-  const phase = view.phase || "";
+  const phase = sideBySidePanelPhase(view, false);
   const words = sideBySideWords(props.mode);
   return html`<section
     class="pinkie-sbs ${props.mode === "metre" ? "pinkie-sbs--metre" : ""}"
