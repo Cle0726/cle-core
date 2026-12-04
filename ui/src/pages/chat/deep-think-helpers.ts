@@ -558,3 +558,91 @@ export function computeDeepThinkWorkView(
     headline: deepThinkWorkHeadline(status, rows, mode),
   };
 }
+
+// ---------- native session wiring (K6-7c) ----------
+// The deep-think RPCs (pinkie.deepThink.*) live in the super-pinkie gateway
+// plugin, not here. So the native Control UI derives the same tier vocabulary
+// and status view from the session row it already has (thinkingLevel / status).
+
+/** Native session fields the adapter reads; a subset of GatewaySessionRow. */
+export type DeepThinkSessionLike = {
+  thinkingLevel?: unknown;
+  reasoningLevel?: unknown;
+  status?: unknown;
+  hasActiveRun?: unknown;
+  activeRunIds?: readonly unknown[];
+};
+
+/**
+ * Map a session's reasoning effort onto the four presets. Off/settled/unknown
+ * map to "" so callers can skip the badge without inventing a tier.
+ */
+export function sessionDeepThinkTier(
+  session: DeepThinkSessionLike | null | undefined,
+): DeepThinkTierId | "" {
+  const direct =
+    normalizeDeepThinkTier(session?.thinkingLevel) ||
+    normalizeDeepThinkTier(session?.reasoningLevel);
+  if (direct) {
+    return direct;
+  }
+  const level = String(session?.thinkingLevel ?? session?.reasoningLevel ?? "")
+    .trim()
+    .toLowerCase();
+  switch (level) {
+    case "low":
+      return "base";
+    case "adaptive":
+    case "medium":
+      return "boost";
+    case "high":
+    case "xhigh":
+      return "full";
+    case "max":
+    case "ultra":
+      return "marathon";
+    default:
+      return "";
+  }
+}
+
+function sessionIsRunning(session: DeepThinkSessionLike | null | undefined): boolean {
+  if (session?.status === "running" || session?.hasActiveRun === true) {
+    return true;
+  }
+  return Array.isArray(session?.activeRunIds) && session.activeRunIds.length > 0;
+}
+
+/**
+ * Project a native session row into the deep-think status view (same phase,
+ * progress and count label as the injection banner). A row that is not running
+ * is never active and never shows the 12-second ended banner.
+ */
+export function sessionDeepThinkStatusView(
+  session: DeepThinkSessionLike | null | undefined,
+  nowMs: number = Date.now(),
+): DeepThinkStatusView {
+  const tier = sessionDeepThinkTier(session);
+  const active = sessionIsRunning(session);
+  const view = computeDeepThinkStatusView(
+    active
+      ? {
+          active: true,
+          complete: false,
+          phase: "working",
+          tier: tier || undefined,
+          required: 0,
+          completed: 0,
+        }
+      : {},
+    nowMs,
+  );
+  if (!active) {
+    return { ...view, isActive: false, visible: false };
+  }
+  const tierLabel = tier ? findDeepThinkTier(tier)?.label : "";
+  return {
+    ...view,
+    countLabel: tierLabel ? `${tierLabel} · ${view.countLabel}` : view.countLabel,
+  };
+}
