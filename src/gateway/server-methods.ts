@@ -139,6 +139,10 @@ const loadWorktreesHandlers = lazyHandlerModule(
   () => import("./server-methods/worktrees.js"),
   (module) => module.worktreesHandlers,
 );
+const loadCommunityPluginsHandlers = lazyHandlerModule(
+  () => import("./server-methods/community-plugins.js"),
+  (module) => module.communityPluginsHandlers,
+);
 const loadExecApprovalsHandlers = lazyHandlerModule(
   () => import("./server-methods/exec-approvals.js"),
   (module) => module.execApprovalsHandlers,
@@ -423,6 +427,19 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
       "worktrees.gc",
     ],
     loadHandlers: loadWorktreesHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: [
+      "communityPlugins.status",
+      "communityPlugins.preview",
+      "communityPlugins.confirm",
+      "communityPlugins.cancel",
+      "communityPlugins.list",
+      "communityPlugins.setEnabled",
+      "communityPlugins.remove",
+      "communityPlugins.setAgentAccess",
+    ],
+    loadHandlers: loadCommunityPluginsHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: [
