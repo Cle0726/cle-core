@@ -74,6 +74,24 @@ describe("run status runtime", () => {
     expect(runtime.view(2000).actions).toEqual([]);
   });
 
+  it("counts each repeated disconnect notification as a new reconnect attempt", async () => {
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:one", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    await runtime.connection(false);
+    expect(runtime.view(2000).text).toBe("连接断了，正在重连（第 1 次）");
+    await runtime.connection(false);
+    expect(runtime.view(2000).text).toBe("连接断了，正在重连（第 2 次）");
+    await runtime.connection(false);
+    expect(runtime.view(2000).text).toBe("连接断了，正在重连（第 3 次）");
+  });
+
   it("preserves another session's live state until that session is selected", async () => {
     const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
     await runtime.selectSession("agent:main:one");

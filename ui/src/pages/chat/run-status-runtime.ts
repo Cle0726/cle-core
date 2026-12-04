@@ -331,6 +331,13 @@ export function createRunStatusRuntime(options: Options) {
     refresh,
     async connection(connected: boolean) {
       if (online === connected) {
+        if (!connected) {
+          // Still offline: the gateway fired another disconnect notification
+          // for the same outage (e.g. a failed reconnect attempt). Count it
+          // without re-snapshotting the already-recorded disconnected run.
+          attempt += 1;
+          options.onChange();
+        }
         return;
       }
       online = connected;
