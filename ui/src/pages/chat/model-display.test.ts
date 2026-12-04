@@ -6,8 +6,10 @@ import {
   channelTag,
   cleanPresentationName,
   displayModelName,
+  formatChatModelLabel,
   formatModelLabel,
   hiddenPickerModel,
+  normalizeModelLabel,
   idBrand,
   isFamilyVariant,
   joinVersionDigits,
@@ -517,6 +519,49 @@ describe("repairModelName", () => {
     expect(repairModelName("Claude Opus 5.5")).toBe("Claude Opus 5.5");
     expect(repairModelName(undefined)).toBeUndefined();
     expect(repairModelName(42)).toBe(42);
+  });
+});
+
+describe("normalizeModelLabel", () => {
+  it("joins spaced one/two-digit version numbers", () => {
+    expect(normalizeModelLabel("Claude Opus 5 5")).toBe("Claude Opus 5.5");
+    expect(normalizeModelLabel("Gemini 3 1 Pro")).toBe("Gemini 3.1 Pro");
+  });
+
+  it("drops a trailing eight-digit date unless keepDate", () => {
+    expect(normalizeModelLabel("Claude Opus 4.6 20260514")).toBe("Claude Opus 4.6");
+    expect(normalizeModelLabel("Claude Opus 4.6 20260514", true)).toBe("Claude Opus 4.6 20260514");
+  });
+
+  it("leaves labels without spaced versions or dates untouched", () => {
+    expect(normalizeModelLabel("Claude Opus 5.5")).toBe("Claude Opus 5.5");
+    expect(normalizeModelLabel("")).toBe("");
+  });
+});
+
+describe("formatChatModelLabel", () => {
+  it("turns a raw provider slug into a readable name instead of echoing the id", () => {
+    // K5-2 walk-through: the Metre composer and picker showed `mm/aws-quick/claude-opus-…`.
+    expect(formatChatModelLabel("mm/aws-quick/claude-opus-4-6-20260514")).toBe(
+      "Claude Opus 4.6 · mm",
+    );
+    expect(formatChatModelLabel("anthropic/claude-opus-5-5")).toBe("Claude Opus 5.5 · anthropic");
+  });
+
+  it("joins version digits and drops an eight-digit date tail", () => {
+    expect(formatChatModelLabel("claude-sonnet-4-5")).toBe("Claude Sonnet 4.5");
+    expect(formatChatModelLabel("openai/gpt-5-5-20260514")).toBe("GPT-5.5 · openai");
+  });
+
+  it("repairs mojibake and normalizes spaced version digits", () => {
+    expect(formatChatModelLabel("ClaudeÂ·Opus")).toBe("Claude·Opus");
+    expect(formatChatModelLabel("anthropic/Claude Opus 5 5")).toBe("Claude Opus 5.5 · anthropic");
+  });
+
+  it("keeps empty values empty and title-cases a bare id", () => {
+    expect(formatChatModelLabel("")).toBe("");
+    expect(formatChatModelLabel(null)).toBe("");
+    expect(formatChatModelLabel("auto")).toBe("Auto");
   });
 });
 
