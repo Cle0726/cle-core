@@ -420,9 +420,14 @@ export class CleSpace implements CleSpaceInstance {
     this.applyTheme();
     this.resize();
 
-    if (typeof this.win.ResizeObserver === "function") {
-      this.sized = new this.win.ResizeObserver(() => this.resize());
-      this.sized.observe(host);
+    const observerWin = this.win as Window & {
+      ResizeObserver?: new (cb: ResizeObserverCallback) => ResizeObserver;
+      IntersectionObserver?: new (cb: IntersectionObserverCallback) => IntersectionObserver;
+    };
+    if (typeof observerWin.ResizeObserver === "function") {
+      const sized = new observerWin.ResizeObserver(() => this.resize());
+      this.sized = sized;
+      sized.observe(host);
     }
     if (this.opt.interactive) {
       this.onPointerMove = (e: PointerEvent) => {
@@ -440,15 +445,16 @@ export class CleSpace implements CleSpaceInstance {
       host.addEventListener("pointermove", this.onPointerMove);
       host.addEventListener("pointerleave", this.onPointerLeave);
     }
-    if (typeof this.win.IntersectionObserver === "function") {
-      this.seen = new this.win.IntersectionObserver((entries) => {
+    if (typeof observerWin.IntersectionObserver === "function") {
+      const seen = new observerWin.IntersectionObserver((entries: IntersectionObserverEntry[]) => {
         const latest = entries[entries.length - 1];
         if (latest) {
           this.visible = latest.isIntersecting;
           this.loop();
         }
       });
-      this.seen.observe(host);
+      this.seen = seen;
+      seen.observe(host);
     }
     this.wake = () => this.loop();
     this.doc.addEventListener("visibilitychange", this.wake);
