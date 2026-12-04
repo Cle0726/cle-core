@@ -13,6 +13,7 @@ import {
   type DeviceAnalysisResult,
   type DeviceLabState,
   type CounterHistoryPoint,
+  type Counter161Analysis,
 } from "./devices-engine.ts";
 
 export type VisualRecord = DeviceRecord & { id: string };
@@ -563,7 +564,7 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
               v.values.CLR_n,
               v.values.LOAD_n,
               v.q,
-              deviceResult(d.device, v.values, v.q).RCO,
+              (deviceResult(d.device, v.values, v.q) as Counter161Analysis).RCO,
             ]),
           ),
         );
