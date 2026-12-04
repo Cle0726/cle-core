@@ -31,3 +31,33 @@ export const installed: InstalledPlugin = {
   tools: ["sample.search"],
   agentAccess: { unrestricted: false, metre: false },
 };
+
+export const marketResults = [sample, unsupported].map((p) => ({
+  sourceSpec: p.source,
+  owner: p.author,
+  repo: p.repository,
+  name: p.name,
+  stars: p.stars,
+  version: p.version,
+  compatible: p.compatible,
+  incompatibleReason: p.reason,
+}));
+export const previewResult = {
+  token: preview.token,
+  sourceSpec: sample.source,
+  version: sample.version,
+  files: preview.files,
+  tools: preview.tools.map((name) => ({ name })),
+  requiredPermissions: preview.permissions,
+  supported: true,
+  refusals: [],
+  alreadyInstalled: false,
+};
+export const installedResult = {
+  id: installed.id,
+  packageName: installed.name,
+  version: installed.version,
+  enabled: installed.enabled,
+  tools: installed.tools.map((name) => ({ name })),
+  allowAgents: [] as string[],
+};

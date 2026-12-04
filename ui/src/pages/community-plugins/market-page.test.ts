@@ -1,7 +1,8 @@
 /* @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
-import { installed, preview, sample, unsupported } from "./fixtures.ts";
+import { communityPluginClient } from "./client.ts";
+import { installedResult, marketResults, previewResult, sample } from "./fixtures.ts";
 import { CommunityMarket } from "./market-page.ts";
 
 async function settled(element: CommunityMarket) {
@@ -22,13 +23,13 @@ function button(element: HTMLElement, name: string): HTMLButtonElement {
 afterEach(() => document.body.replaceChildren());
 describe("community plugin market", () => {
   it("previews permissions, confirms installation and manages installed tools", async () => {
-    let current = { ...installed };
+    let current = { ...installedResult };
     const request = vi.fn(async (method: string) => {
-      if (method === "communityPlugins.search") {
-        return { plugins: [sample, unsupported] };
+      if (method === "communityPlugins.market.search") {
+        return { results: marketResults };
       }
       if (method === "communityPlugins.preview") {
-        return preview;
+        return previewResult;
       }
       if (method === "communityPlugins.list") {
         return { plugins: [current] };
@@ -70,7 +71,18 @@ describe("community plugin market", () => {
     expect(element.textContent).toContain("已停用");
     button(element, "卸载").click();
     await settled(element);
+    expect(request).not.toHaveBeenCalledWith("communityPlugins.remove", expect.anything());
+    button(element, "确认卸载").click();
+    await settled(element);
     expect(request).toHaveBeenCalledWith("communityPlugins.remove", { id: "sample" });
+  });
+  it("refuses confirmation when the preview has no tool list", async () => {
+    const { tools: _tools, ...withoutTools } = previewResult;
+    const request = vi.fn().mockResolvedValue(withoutTools);
+    const api = communityPluginClient({ request });
+    await expect(api.preview(sample)).rejects.toThrow("Preview tool list unavailable");
+    expect(request).toHaveBeenCalledWith("communityPlugins.preview", { sourceSpec: sample.source });
+    expect(request).not.toHaveBeenCalledWith("communityPlugins.confirm", expect.anything());
   });
   it("shows a short error without disclosing gateway details", async () => {
     const element = new CommunityMarket();
