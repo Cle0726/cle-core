@@ -1,3 +1,4 @@
+import * as motionPreference from "../../lib/motion-preference.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -27,6 +28,7 @@ export {
   toolStreamDisplay,
   modelDisplay,
   biqiNotices,
+  motionPreference,
   messageActions,
   deepThink,
   sideBySide,
@@ -42,6 +44,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "context-compaction",
   "tool-stream-display",
   "model-display",
+  "motion-preference",
   "message-actions",
   "deep-think",
   "side-by-side",
@@ -60,6 +63,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "model-display": modelDisplay,
+  "motion-preference": motionPreference,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -87,6 +91,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolStreamDisplay,
   modelDisplay,
   biqiNotices,
+  motionPreference,
   messageActions,
   deepThink,
   sideBySide,
