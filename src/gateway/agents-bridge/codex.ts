@@ -11,6 +11,7 @@ import type {
   ClassifiedAdapterFailure,
   NormalizedRuntimePolicy,
 } from "./provider-adapter.js";
+import { captureStderr, type StderrBuffer } from "./stderr-diagnostics.js";
 
 /** A protocol message read from the app-server, or an event we send to it. */
 export type CodexMessage = {
@@ -23,7 +24,7 @@ export type CodexMessage = {
 
 export type CodexSpawnOptions = {
   env?: NodeJS.ProcessEnv;
-  stdio: ["pipe", "pipe", "ignore"];
+  stdio: ["pipe", "pipe", "pipe"];
   windowsHide: true;
   shell: boolean;
 };
@@ -32,6 +33,7 @@ export type CodexSpawnOptions = {
 export type CodexChildProcess = {
   stdin: NodeJS.WritableStream & { destroyed: boolean };
   stdout: NodeJS.ReadableStream;
+  stderr?: NodeJS.ReadableStream | null;
   on(event: "error" | "exit", listener: () => void): unknown;
   kill(): unknown;
 };
@@ -48,7 +50,7 @@ export type CodexTransportOptions = {
   env?: Record<string, string | undefined>;
   onNotification?: (message: CodexMessage) => void;
   onRequest?: (message: CodexMessage) => void;
-  onDisconnect?: () => void;
+  onDisconnect?: (diagnostic?: string) => void;
 };
 
 type PendingRequest = {
@@ -197,12 +199,13 @@ export class CodexTransport {
   readonly env: Record<string, string | undefined>;
   onNotification: (message: CodexMessage) => void;
   onRequest: (message: CodexMessage) => void;
-  onDisconnect: () => void;
+  onDisconnect: (diagnostic?: string) => void;
   pending = new Map<number, PendingRequest>();
   nextId = 1;
   process: CodexChildProcess | null = null;
   ready: Promise<void> | null = null;
   lines: ReturnType<typeof createInterface> | null = null;
+  stderr: StderrBuffer | null = null;
 
   constructor({
     spawnImpl = defaultSpawn,
@@ -235,15 +238,17 @@ export class CodexTransport {
     // A fixed command/argument pair avoids interpolating user input into the Windows shell.
     const child = this.spawnImpl("codex", ["app-server"], {
       ...(Object.keys(this.env).length ? { env: { ...process.env, ...this.env } } : {}),
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       shell: process.platform === "win32",
     });
     this.process = child;
+    this.stderr = captureStderr(child.stderr);
     const disconnected = () => {
       if (this.process !== child) return;
+      const diagnostic = this.stderr?.text() ?? "";
       this.close();
-      this.onDisconnect();
+      this.onDisconnect(diagnostic || undefined);
     };
     child.on("error", disconnected);
     child.on("exit", disconnected);
@@ -339,6 +344,7 @@ export class CodexTransport {
     this.process?.kill();
     this.process = null;
     this.ready = null;
+    this.stderr = null;
   }
 }
 
@@ -379,7 +385,7 @@ export class CodexAdapter {
       ...options,
       onNotification: (message) => this.onNotification(message),
       onRequest: (message) => this.onRequest(message),
-      onDisconnect: () => this.onDisconnect(),
+      onDisconnect: (diagnostic) => this.onDisconnect(diagnostic),
     });
   }
 
@@ -625,6 +631,7 @@ export class CodexAdapter {
     status: string,
     error?: unknown,
     threadDisposition = "reusable",
+    diagnostic?: string,
   ): void {
     if ((TERMINAL_STATUSES as readonly string[]).includes(turn.status)) return;
     turn.status = status;
@@ -637,6 +644,9 @@ export class CodexAdapter {
     };
     if (turn.usage) {
       fields.usage = turn.usage;
+    }
+    if (status === "failed" && diagnostic) {
+      fields.diagnostic = diagnostic;
     }
     if (status === "failed") {
       const record = asRecord(error);
@@ -733,11 +743,18 @@ export class CodexAdapter {
     return result;
   }
 
-  onDisconnect(): void {
+  onDisconnect(diagnostic = ""): void {
     for (const state of this.threads.values()) {
       for (const turn of state.turns.values()) {
         if (["starting", "running"].includes(turn.status)) {
-          this.finish(state, turn, "failed", { message: "network disconnected" }, "broken");
+          this.finish(
+            state,
+            turn,
+            "failed",
+            { message: "network disconnected" },
+            "broken",
+            diagnostic || undefined,
+          );
         }
       }
       state.providerThreadId = null;
