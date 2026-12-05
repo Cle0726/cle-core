@@ -1,0 +1,202 @@
+// Thin Lit view for message- and session-level action menus
+// (K8-3-FRONTEND-DESIGN.md §3.4 table B row 3 "顶层浮层/Popover": close the
+// top-most layer and return focus to the anchor, never pass through to the
+// drawer/board underneath). All decision logic lives in
+// `./action-menu-state.js`; this component renders that model, forwards
+// keydown events through `handleActionMenuKeydown`, and restores focus to
+// the trigger button via `FocusManager` on close. Activating an item is
+// surfaced as an `action-menu-activated` CustomEvent -- the host is
+// responsible for actually performing the action (copy/pin/rename/...).
+//
+// `role="menu"` / `role="menuitem"` only; no third-party brand words, no
+// subtitle/explainer text, no `!important`.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import type { FocusManager } from "../../a11y/focus-manager.js";
+import {
+  INITIAL_ACTION_MENU_STATE,
+  handleActionMenuKeydown,
+  openActionMenu,
+  type ActionMenuItem,
+  type ActionMenuKeyEvent,
+  type ActionMenuState,
+} from "./action-menu-state.js";
+
+export interface ActionMenuActivatedEventDetail {
+  readonly id: string;
+}
+
+const NAVIGATION_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End", "Enter", "Escape"]);
+
+@customElement("metre-action-menu")
+export class MetreActionMenu extends LitElement {
+  @property({ attribute: false }) items: readonly ActionMenuItem[] = [];
+  @property({ attribute: false }) anchorEl: HTMLElement | null = null;
+  @property({ attribute: false }) focusManager: FocusManager | null = null;
+  /** Unique id for this menu's FocusManager layer; defaults to a fixed id, override when multiple menus can coexist. */
+  @property({ type: String }) layerId = "action-menu";
+
+  @state() private menuState: ActionMenuState = INITIAL_ACTION_MENU_STATE;
+
+  static override styles = css`
+    :host {
+      display: block;
+      font-family: var(--metre-sans);
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      background: var(--metre-surface);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 6px;
+    }
+    li[role="menuitem"] {
+      padding: 6px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      color: var(--metre-text);
+      outline: none;
+    }
+    li[aria-disabled="true"] {
+      color: var(--metre-muted);
+      cursor: default;
+    }
+    li[data-active="true"] {
+      background: var(--metre-accent-subtle);
+    }
+    li[data-pending-confirm="true"] {
+      color: var(--metre-danger);
+    }
+  `;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.menuState = openActionMenu(this.items);
+    this.focusManager?.pushLayer({
+      id: this.layerId,
+      anchorEl: this.anchorEl,
+      onDismiss: () => {
+        /* FocusManager restores focus to anchorEl; menu-state reset happens in handleKeydown/disconnect. */
+      },
+    });
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    if (this.focusManager?.hasLayer(this.layerId) === true) {
+      this.focusManager.dismissLayer(this.layerId);
+    }
+  }
+
+  private closeViaFocusManager(): void {
+    if (this.focusManager?.hasLayer(this.layerId) === true) {
+      // dismissLayer() calls onDismiss() and restores focus to anchorEl -- this is the
+      // single place focus returns to the trigger, matching the design doc's "关闭当前
+      // 最顶层一项，焦点归还触发锚点，绝不穿透" contract.
+      this.focusManager.dismissLayer(this.layerId);
+    }
+  }
+
+  private handleKeydown(event: KeyboardEvent): void {
+    if (!NAVIGATION_KEYS.has(event.key)) {
+      return;
+    }
+    const keyEvent: ActionMenuKeyEvent = { key: event.key };
+    const outcome = handleActionMenuKeydown(this.items, this.menuState, keyEvent);
+    if (outcome.type === "ignored") {
+      return;
+    }
+    // This layer owns every other outcome: never let it reach an outer Escape handler
+    // or scroll the page on ArrowUp/Down/Home/End.
+    event.stopPropagation();
+    event.preventDefault();
+    if (outcome.type === "navigate") {
+      this.menuState = outcome.nextState;
+      return;
+    }
+    if (outcome.type === "close") {
+      this.menuState = outcome.nextState;
+      this.closeViaFocusManager();
+      return;
+    }
+    if (outcome.type === "confirm-pending") {
+      this.menuState = outcome.nextState;
+      return;
+    }
+    // activate
+    this.menuState = outcome.nextState;
+    this.dispatchEvent(
+      new CustomEvent<ActionMenuActivatedEventDetail>("action-menu-activated", {
+        detail: { id: outcome.item.id },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    this.closeViaFocusManager();
+  }
+
+  private handleItemClick(item: ActionMenuItem, index: number): void {
+    if (item.disabled) {
+      return;
+    }
+    const outcome = handleActionMenuKeydown(
+      this.items,
+      { activeIndex: index, pendingConfirmId: this.menuState.pendingConfirmId },
+      { key: "Enter" },
+    );
+    if (outcome.type === "confirm-pending") {
+      this.menuState = outcome.nextState;
+      return;
+    }
+    if (outcome.type === "activate") {
+      this.menuState = outcome.nextState;
+      this.dispatchEvent(
+        new CustomEvent<ActionMenuActivatedEventDetail>("action-menu-activated", {
+          detail: { id: outcome.item.id },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      this.closeViaFocusManager();
+    }
+  }
+
+  private renderItem(item: ActionMenuItem, index: number): TemplateResult {
+    const isActive = this.menuState.activeIndex === index;
+    const isPendingConfirm = this.menuState.pendingConfirmId === item.id;
+    return html`
+      <li
+        role="menuitem"
+        aria-disabled=${item.disabled ? "true" : "false"}
+        data-active=${isActive ? "true" : "false"}
+        data-pending-confirm=${isPendingConfirm ? "true" : "false"}
+        tabindex="-1"
+        @click=${() => this.handleItemClick(item, index)}
+      >
+        ${isPendingConfirm ? `${item.label}？` : item.label}
+      </li>
+    `;
+  }
+
+  override render(): TemplateResult | typeof nothing {
+    if (this.items.length === 0) {
+      return nothing;
+    }
+    return html`
+      <ul role="menu" @keydown=${(event: KeyboardEvent) => this.handleKeydown(event)}>
+        ${this.items.map((item, index) => this.renderItem(item, index))}
+      </ul>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "metre-action-menu": MetreActionMenu;
+  }
+}
