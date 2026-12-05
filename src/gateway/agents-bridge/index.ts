@@ -164,8 +164,16 @@ type TrackedApproval = {
   options: ApprovalOption[];
 };
 
-const SENSITIVE_KEY =
-  /token|secret|password|passwd|credential|api[_-]?key|authorization|cookie|bearer/i;
+// K8-0: only redact actual credential field names. A bare /token/i used to
+// silently strip token-usage counters (tokenUsage / turnTokenUsage /
+// inputTokens / outputTokens / tokensUsed / tokenCount …), so token matches
+// only real credential spellings (token, accessToken, refreshToken, idToken,
+// bearerToken, sessionToken, tokenValue, …) and the usage counters stay.
+const CREDENTIAL_TOKEN_KEY =
+  /(?:^|_|-)(?:access|refresh|id|api|auth|bearer|session|private|secret)?_?tokens?(?:_?value)?$|(?:^|_)token(?:_value)?$/i;
+const SENSITIVE_KEY = /secret|password|passwd|credential|api[_-]?key|authorization|cookie|bearer/i;
+const isSensitiveKey = (key: string): boolean =>
+  SENSITIVE_KEY.test(key) || CREDENTIAL_TOKEN_KEY.test(key);
 const ALLOW_SET = new Set(["allow", "accept", "accepted", "approve", "approved", "yes"]);
 
 function requireNonEmpty(value: unknown, label: string): string {
@@ -178,7 +186,7 @@ function requireNonEmpty(value: unknown, label: string): string {
 function sanitizeFields(event: AdapterEvent): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(event)) {
-    if (key !== "kind" && key !== "threadId" && !SENSITIVE_KEY.test(key)) {
+    if (key !== "kind" && key !== "threadId" && !isSensitiveKey(key)) {
       clean[key] = value;
     }
   }
