@@ -1,6 +1,7 @@
 import * as friendlyError from "../../lib/friendly-error.ts";
 import * as motionPreference from "../../lib/motion-preference.ts";
 import * as motionTiming from "../../lib/motion-timing.ts";
+import * as nightMode from "../../lib/night-mode.ts";
 import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
 import * as laserSettings from "../../lib/laser-settings.ts";
@@ -60,6 +61,7 @@ export {
   motionTiming,
   pageWarmup,
   quietPacing,
+  nightMode,
   messageActions,
   platformSurface,
   deepThink,
@@ -92,6 +94,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "motion-timing",
   "page-warmup",
   "quiet-pacing",
+  "night-mode",
   "message-actions",
   "platform-surface",
   "deep-think",
@@ -127,6 +130,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "motion-timing": motionTiming,
   "page-warmup": pageWarmup,
   "quiet-pacing": quietPacing,
+  "night-mode": nightMode,
   "message-actions": messageActions,
   "platform-surface": platformSurface,
   "deep-think": deepThink,
@@ -173,6 +177,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   motionTiming,
   pageWarmup,
   quietPacing,
+  nightMode,
   messageActions,
   deepThink,
   platformSurface,
