@@ -1030,17 +1030,26 @@ function renderMessageMeta(
     );
   }
 
-  // Model
-  if (meta.model) {
-    // K6-5c: readable name via the migrated model-display rules instead of the raw slug.
-    parts.push(html`<span class="msg-meta__model">${formatChatModelLabel(meta.model)}</span>`);
-  }
+  // K6-5c follow-up: the readable model name stays on the meta row beside the
+  // timestamp. Keeping it in the hover popover puts an absolutely-positioned
+  // capsule over the bubble's bottom edge.
+  const modelLabel = meta.model ? formatChatModelLabel(meta.model) : "";
 
-  if (parts.length === 0) {
+  if (parts.length === 0 && !modelLabel) {
     return renderChatTimestamp(timestamp);
   }
 
   const display = formatChatTimestampForDisplay(timestamp);
+  const metaRow = html`
+    ${renderChatTimestamp(timestamp, true)}
+    ${modelLabel ? html`<span class="msg-meta__model">${modelLabel}</span>` : nothing}
+  `;
+
+  // With no token/cost/context parts there is nothing to reveal: render the
+  // row directly so no empty .msg-meta__details box shows above the timestamp.
+  if (parts.length === 0) {
+    return html`<span class="msg-meta__summary">${metaRow}</span>`;
+  }
 
   return html`
     <details
@@ -1055,7 +1064,7 @@ function renderMessageMeta(
         aria-label=${`Message context for ${display.title}`}
         @click=${pinMessageMetaPreview}
       >
-        ${renderChatTimestamp(timestamp, true)}
+        ${metaRow}
       </summary>
       <span class="msg-meta__details">${parts}</span>
     </details>

@@ -43,6 +43,35 @@ export type WorktreesRestoreParams = SchemaType<"WorktreesRestoreParams">;
 export type WorktreesGcParams = SchemaType<"WorktreesGcParams">;
 export type WorktreesGcResult = SchemaType<"WorktreesGcResult">;
 
+/** Community plugin (dsh-compat) gateway RPC payloads. */
+export type CommunityPluginPermissionKind = SchemaType<"CommunityPluginPermissionKind">;
+export type CommunityPluginPermissionEvidence = SchemaType<"CommunityPluginPermissionEvidence">;
+export type CommunityPluginFileEntry = SchemaType<"CommunityPluginFileEntry">;
+export type CommunityPluginToolSummary = SchemaType<"CommunityPluginToolSummary">;
+export type CommunityPluginStatus = SchemaType<"CommunityPluginStatus">;
+export type InstalledCommunityPlugin = SchemaType<"InstalledCommunityPlugin">;
+export type CommunityPluginsStatusParams = SchemaType<"CommunityPluginsStatusParams">;
+export type CommunityPluginsStatusResult = SchemaType<"CommunityPluginsStatusResult">;
+export type CommunityPluginMarketEntry = SchemaType<"CommunityPluginMarketEntry">;
+export type CommunityPluginsMarketSearchParams = SchemaType<"CommunityPluginsMarketSearchParams">;
+export type CommunityPluginsMarketSearchResult = SchemaType<"CommunityPluginsMarketSearchResult">;
+export type CommunityPluginsPreviewParams = SchemaType<"CommunityPluginsPreviewParams">;
+export type CommunityPluginsPreviewResult = SchemaType<"CommunityPluginsPreviewResult">;
+export type CommunityPluginsConfirmParams = SchemaType<"CommunityPluginsConfirmParams">;
+export type CommunityPluginsConfirmResult = SchemaType<"CommunityPluginsConfirmResult">;
+export type CommunityPluginsCancelParams = SchemaType<"CommunityPluginsCancelParams">;
+export type CommunityPluginsCancelResult = SchemaType<"CommunityPluginsCancelResult">;
+export type CommunityPluginsListParams = SchemaType<"CommunityPluginsListParams">;
+export type CommunityPluginsListResult = SchemaType<"CommunityPluginsListResult">;
+export type CommunityPluginsSetEnabledParams = SchemaType<"CommunityPluginsSetEnabledParams">;
+export type CommunityPluginsSetEnabledResult = SchemaType<"CommunityPluginsSetEnabledResult">;
+export type CommunityPluginsRemoveParams = SchemaType<"CommunityPluginsRemoveParams">;
+export type CommunityPluginsRemoveResult = SchemaType<"CommunityPluginsRemoveResult">;
+export type CommunityPluginsSetAgentAccessParams =
+  SchemaType<"CommunityPluginsSetAgentAccessParams">;
+export type CommunityPluginsSetAgentAccessResult =
+  SchemaType<"CommunityPluginsSetAgentAccessResult">;
+
 /** Agent activity, identity, send, poll, wait, and wake protocol payloads. */
 export type AgentEvent = SchemaType<"AgentEvent">;
 export type AgentIdentityParams = SchemaType<"AgentIdentityParams">;

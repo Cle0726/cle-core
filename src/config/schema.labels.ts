@@ -1097,4 +1097,8 @@ export const FIELD_LABELS: Record<string, string> = {
   "plugins.entries.*.apiKey": "Plugin API Key", // pragma: allowlist secret
   "plugins.entries.*.env": "Plugin Environment Variables",
   "plugins.entries.*.config": "Plugin Config",
+  communityPlugins: "Community Plugins",
+  "communityPlugins.enabled": "Enable Community Plugins",
+  "communityPlugins.allow": "Community Plugin Allowlist",
+  "communityPlugins.deny": "Community Plugin Denylist",
 };
