@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { sanitizeExportFilename } from "./filename.js";
+
+function chr(code: number): string {
+  return String.fromCharCode(code);
+}
+
+describe("sanitizeExportFilename", () => {
+  it("leaves an already-safe name untouched aside from the extension join", () => {
+    expect(sanitizeExportFilename("My Session", "md")).toBe("My Session.md");
+  });
+
+  it("strips a leading dot from the provided extension", () => {
+    expect(sanitizeExportFilename("My Session", ".json")).toBe("My Session.json");
+  });
+
+  it("replaces illegal filesystem characters with spaces", () => {
+    const raw = [
+      "a", chr(47), "b", chr(92), "c", chr(58), "d", chr(42), "e",
+      chr(63), "f", chr(34), "g", chr(60), "h", chr(62), "i", chr(124), "j",
+    ].join("");
+    const result = sanitizeExportFilename(raw, "md");
+    expect(result).toBe("a b c d e f g h i j.md");
+  });
+
+  it("strips control characters", () => {
+    const raw = "session" + chr(0) + "title" + chr(31);
+    const result = sanitizeExportFilename(raw, "md");
+    expect(result).toBe("session title.md");
+  });
+
+  it("collapses runs of whitespace into a single space", () => {
+    expect(sanitizeExportFilename("a   b" + chr(9) + chr(9) + "c", "md")).toBe("a b c.md");
+  });
+
+  it("trims leading and trailing whitespace", () => {
+    expect(sanitizeExportFilename("   padded title   ", "md")).toBe("padded title.md");
+  });
+
+  it("falls back to the default base name for an empty title", () => {
+    expect(sanitizeExportFilename("", "md")).toBe("session.md");
+  });
+
+  it("falls back to the default base name when the title is all illegal characters", () => {
+    const raw = [chr(47), chr(47), chr(47), chr(63), chr(63), chr(63)].join("");
+    expect(sanitizeExportFilename(raw, "md")).toBe("session.md");
+  });
+
+  it("falls back to the default base name when the title is only whitespace", () => {
+    expect(sanitizeExportFilename("    ", "md")).toBe("session.md");
+  });
+
+  it("truncates a very long base name to the maximum length", () => {
+    const longTitle = "x".repeat(200);
+    const result = sanitizeExportFilename(longTitle, "md");
+    const [base, ext] = result.split(".");
+    expect(base.length).toBeLessThanOrEqual(80);
+    expect(ext).toBe("md");
+  });
+
+  it("trims trailing whitespace exposed by truncation", () => {
+    const longTitle = "x".repeat(79) + " " + "y".repeat(40);
+    const result = sanitizeExportFilename(longTitle, "md");
+    expect(result.endsWith(" .md")).toBe(false);
+  });
+
+  it("supports the json extension end to end", () => {
+    expect(sanitizeExportFilename("Export", "json")).toBe("Export.json");
+  });
+});
