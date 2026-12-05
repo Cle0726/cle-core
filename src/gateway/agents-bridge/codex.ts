@@ -63,6 +63,134 @@ const defaultSpawn: CodexSpawn = (command, args, options) =>
 const asRecord = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
+const asNumber = (value: unknown): number | undefined => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+};
+
+// K8 §3.2: normalize Codex v2 TokenUsageBreakdown into the adapter's camelCase usage
+// counters. Cached input is reported separately; total stays as the provider gave it.
+// Only counters are retained — never the provider's message or account data.
+const normalizeTurnUsage = (raw: Record<string, unknown>): Record<string, number> | null => {
+  const inputTokens = asNumber(raw.inputTokens);
+  const outputTokens = asNumber(raw.outputTokens);
+  const totalTokens = asNumber(raw.totalTokens);
+  if (inputTokens === undefined && outputTokens === undefined && totalTokens === undefined) {
+    return null;
+  }
+  const usage: Record<string, number> = {
+    inputTokens: inputTokens ?? 0,
+    outputTokens: outputTokens ?? 0,
+  };
+  const cacheRead = asNumber(raw.cachedInputTokens);
+  if (cacheRead !== undefined) {
+    usage.cacheReadTokens = cacheRead;
+  }
+  if (totalTokens !== undefined) {
+    usage.totalTokens = totalTokens;
+  }
+  return usage;
+};
+
+// K8 §3.2: Codex asks for approval through four distinct request methods, each with
+// its own response schema. Tag the pending request so the UI and the bridge agree on
+// which one it is, and answer with the matching shape.
+const APPROVAL_ROUTES = {
+  "item/commandExecution/requestApproval": { tool: "exec", source: "exec_approval" },
+  "item/fileChange/requestApproval": { tool: "apply_patch", source: "session_action_approval" },
+  "item/permissions/requestApproval": {
+    tool: "codex_permission_approval",
+    source: "session_action_approval",
+  },
+  requestUserInput: { tool: "user_input", source: "session_action_approval" },
+} as const;
+
+type ApprovalRoute = (typeof APPROVAL_ROUTES)[keyof typeof APPROVAL_ROUTES] & {
+  options: Array<{ optionId: string; name: string; kind: string }>;
+};
+
+const APPROVE_OPTIONS = [
+  { optionId: "accept", name: "允许", kind: "allow" },
+  { optionId: "decline", name: "拒绝", kind: "reject" },
+];
+
+const routeApproval = (
+  method: string | undefined,
+  params: Record<string, unknown>,
+): ApprovalRoute => {
+  const route =
+    APPROVAL_ROUTES[method as keyof typeof APPROVAL_ROUTES] ??
+    APPROVAL_ROUTES["item/commandExecution/requestApproval"];
+  if (route.tool === "user_input") {
+    const requested = Array.isArray(params.questions) ? params.questions : [];
+    return {
+      ...route,
+      options: requested.map((question, index) => {
+        const record = asRecord(question);
+        return {
+          optionId: String(record.id ?? `q${index + 1}`),
+          name: String(record.question ?? record.header ?? `问题 ${index + 1}`),
+          kind: "input",
+        };
+      }),
+    };
+  }
+  return { ...route, options: APPROVE_OPTIONS };
+};
+
+// Build the method-specific response body. `decision` is markdown-free user intent.
+const approvalResponse = (
+  method: string | undefined,
+  params: Record<string, unknown>,
+  decision: unknown,
+  result: unknown,
+): unknown => {
+  if (result !== undefined) {
+    return result;
+  }
+  if (method === "requestUserInput") {
+    const answers = asRecord(decision);
+    const provided = Object.hasOwn(asRecord(decision), "answers") ? answers.answers : decision;
+    return { answers: asRecord(provided) };
+  }
+  if (method === "item/permissions/requestApproval") {
+    const approved = isApproved(decision);
+    if (!approved) {
+      return { permissions: [], scope: "turn" };
+    }
+    const requested = Array.isArray(params.permissions) ? params.permissions : [];
+    return {
+      permissions: requested,
+      scope: decision === "accept-session" ? "session" : "turn",
+    };
+  }
+  return { decision: isApproved(decision) ? "accept" : "decline" };
+};
+
+const isApproved = (decision: unknown): boolean => {
+  if (decision === true) {
+    return true;
+  }
+  return ["accept", "accept-session", "allow", "approve", "approved", "yes"].includes(
+    String(decision ?? "").toLowerCase(),
+  );
+};
+
+// Per-turn usage is additive across notifications; keep the maximum of every counter.
+const mergeUsage = (
+  prev: Record<string, number> | undefined,
+  next: Record<string, number>,
+): Record<string, number> => {
+  if (!prev) {
+    return next;
+  }
+  const merged: Record<string, number> = {};
+  for (const key of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+    merged[key] = Math.max(prev[key] ?? 0, next[key] ?? 0);
+  }
+  return merged;
+};
+
 export class CodexTransport {
   readonly spawnImpl: CodexSpawn;
   readonly timeout: number;
@@ -125,6 +253,8 @@ export class CodexTransport {
     child.stdout.on("error", disconnected);
     await this.request("initialize", {
       clientInfo: { name: "super_pinkie", title: "Super Pinkie", version: "1" },
+      // K8 §3.2: opt into app-server notifications the adapter now consumes.
+      capabilities: { experimentalApi: true },
     });
     this.send({ method: "initialized" });
   }
@@ -214,7 +344,12 @@ export class CodexTransport {
 
 const TERMINAL_STATUSES = ["completed", "failed", "interrupted", "cancelled"] as const;
 
-type TurnState = { id: string; status: string; providerTurnId: string | null };
+type TurnState = {
+  id: string;
+  status: string;
+  providerTurnId: string | null;
+  usage?: Record<string, number>;
+};
 type ChildState = { id: string; status: string };
 type ThreadState = {
   threadId: string;
@@ -500,6 +635,9 @@ export class CodexAdapter {
       status,
       threadDisposition,
     };
+    if (turn.usage) {
+      fields.usage = turn.usage;
+    }
     if (status === "failed") {
       const record = asRecord(error);
       fields.failure =
@@ -526,7 +664,10 @@ export class CodexAdapter {
   }): Promise<void> {
     const approval = this.approvals.get(requestId);
     if (!approval) throw new Error("Codex approval no longer pending");
-    this.transport.respond(requestId, result ?? { decision });
+    this.transport.respond(
+      requestId,
+      approvalResponse(approval.method, approval.params, decision, result),
+    );
     this.approvals.delete(requestId);
     this.emit("runtime_request.updated", { ...approval, requestId, status: "completed" });
   }
@@ -616,16 +757,43 @@ export class CodexAdapter {
     }
     const approval: ApprovalRecord = { threadId: state.threadId, turnId: turn.id, method, params };
     this.approvals.set(id as number | string, approval);
-    this.emit("runtime_request.updated", { ...approval, requestId: id, status: "pending" });
+    const route = routeApproval(method, params);
+    this.emit("runtime_request.updated", {
+      ...approval,
+      requestId: id,
+      status: "pending",
+      ...route,
+    });
   }
 
   onNotification({ method, params = {} }: CodexMessage): void {
+    // Account-scoped notifications carry no thread id: surface the counter to every
+    // known thread, but never forward the raw params (which may carry credentials).
+    if (method === "account/rateLimits/updated") {
+      const limits = asRecord(params.rateLimits);
+      const rateLimits = {
+        limit: asNumber(limits.limit),
+        used: asNumber(limits.used),
+        windowMinutes: asNumber(limits.windowMinutes),
+      };
+      for (const target of this.threads.values()) {
+        this.emit("provider_thread.updated", { threadId: target.threadId, rateLimits });
+      }
+      return;
+    }
     const state = this.providerState(params.threadId || asRecord(params.thread).id);
     if (!state) return;
     const threadId = state.threadId,
       turn = this.currentTurn(state, params.turnId || asRecord(params.turn).id);
     const turnId = turn?.id;
     if (method === "turn/completed" && turn) {
+      // K8 §3.2: a turn may report usage only in its final snapshot.
+      const snapshotUsage = normalizeTurnUsage(
+        asRecord(asRecord(asRecord(params.turn).usage).last ?? asRecord(params.turn).usage),
+      );
+      if (snapshotUsage) {
+        turn.usage = mergeUsage(turn.usage, snapshotUsage);
+      }
       const status = asRecord(params.turn).status;
       this.finish(
         state,
@@ -663,6 +831,66 @@ export class CodexAdapter {
           status,
         });
       }
+    } else if (
+      method === "item/reasoning/summaryTextDelta" ||
+      method === "item/reasoning/textDelta"
+    ) {
+      // K8 §3.2: reasoning must never fold into the reply body. It rides the same
+      // message stream with `thinking`, exactly like the Claude adapter.
+      this.emit("message.updated", {
+        threadId,
+        turnId,
+        itemId: params.itemId,
+        thinking: typeof params.delta === "string" ? params.delta : "",
+      });
+    } else if (method === "item/plan/delta") {
+      this.emit("plan.updated", { threadId, turnId, delta: params.delta });
+    } else if (method === "thread/tokenUsage/updated") {
+      const usage = normalizeTurnUsage(asRecord(asRecord(params.tokenUsage).last));
+      if (usage && turn) {
+        turn.usage = mergeUsage(turn.usage, usage);
+      }
+    } else if (
+      method === "item/autoApprovalReview/started" ||
+      method === "item/autoApprovalReview/completed"
+    ) {
+      const review = asRecord(params.review);
+      const action = asRecord(params.action);
+      const item = {
+        id: params.reviewId,
+        type: "autoApprovalReview",
+        reviewId: params.reviewId,
+        targetItemId: params.targetItemId,
+        decisionSource: params.decisionSource,
+        status: review.status,
+        riskLevel: review.riskLevel,
+        userAuthorization: review.userAuthorization,
+        actionType: action.type,
+      };
+      const status = method.endsWith("/started") ? "running" : "completed";
+      this.emit("turn_item.updated", { threadId, turnId, item, status });
+    } else if (method === "hook/started" || method === "hook/completed") {
+      const run = asRecord(params.run);
+      if (!Object.keys(run).length) return;
+      const item = {
+        id: run.id,
+        type: "hook",
+        eventName: run.eventName,
+        handlerType: run.handlerType,
+        scope: run.scope,
+        status: run.status,
+        ...(asNumber(run.durationMs) !== undefined ? { durationMs: asNumber(run.durationMs) } : {}),
+      };
+      const status = method === "hook/started" ? "running" : "completed";
+      this.emit("turn_item.updated", { threadId, turnId, item, status });
+    } else if (method === "turn/diff/updated") {
+      // The patch body can be large and sensitive; expose only whether one arrived.
+      this.emit("turn_item.updated", {
+        threadId,
+        turnId,
+        item: { type: "diff", hasDiff: typeof params.diff === "string" && params.diff.length > 0 },
+        status: "completed",
+      });
     } else if (method === "item/agentMessage/delta") {
       this.emit("message.updated", {
         threadId,
