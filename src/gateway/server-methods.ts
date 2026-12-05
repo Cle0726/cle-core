@@ -223,6 +223,10 @@ const loadThreadEventsHandlers = lazyHandlerModule(
   () => import("./server-methods/thread-events.js"),
   (module) => module.threadEventsHandlers,
 );
+const loadAgentsBridgeHandlers = lazyHandlerModule(
+  () => import("./server-methods/agents-bridge.js"),
+  (module) => module.agentsBridgeHandlers,
+);
 const loadToolsCatalogHandlers = lazyHandlerModule(
   () => import("./server-methods/tools-catalog.js"),
   (module) => module.toolsCatalogHandlers,
@@ -530,6 +534,17 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
       "thread.background.list",
     ],
     loadHandlers: loadThreadEventsHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: [
+      "agents.bridge.start",
+      "agents.bridge.sendTurn",
+      "agents.bridge.stop",
+      "agents.bridge.respondApproval",
+      "agents.bridge.getSession",
+      "agents.bridge.listSessions",
+    ],
+    loadHandlers: loadAgentsBridgeHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["tools.catalog"],
