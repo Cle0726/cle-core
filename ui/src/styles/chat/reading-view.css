@@ -1,0 +1,24 @@
+/* K6-15 reading views: secondary panes of a split chat hide their composer
+   and tool rails, keeping the session picker and close control. The injected
+   version used !important; native Lit rendering uses a plain class instead. */
+
+openclaw-chat-pane.chat-pane--reading
+  :is(
+    .agent-chat__composer-shell,
+    .chat-workspace-rail,
+    .chat-sidebar,
+    .laolao-buddy,
+    #laolao-workbench,
+    .chat-notes-toggle,
+    .chat-terminal-toggle
+  ) {
+  display: none;
+}
+
+openclaw-chat-pane.chat-pane--reading .chat-thread {
+  padding-bottom: 18px;
+}
+
+openclaw-chat-pane.chat-pane--reading .chat-pane__actions > openclaw-tooltip:not(:last-child) {
+  display: none;
+}
