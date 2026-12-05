@@ -36,7 +36,9 @@ export interface PendingRequestRecord {
   readonly createdAt: number;
   readonly expiresAt?: number | null;
   readonly payload?: unknown;
+  readonly resolvedAt?: number | null;
   readonly resolution?: unknown;
+  readonly commandId?: string;
   readonly childThreadId?: string;
   readonly childTitle?: string;
 }
