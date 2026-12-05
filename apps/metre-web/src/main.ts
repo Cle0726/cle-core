@@ -82,10 +82,16 @@ export async function bootstrap(): Promise<void> {
   });
 
   let sessions: readonly SessionRow[] = [];
-  const selectedKey: string | null = new URLSearchParams(location.search).get("session");
+  let selectedKey: string | null = new URLSearchParams(location.search).get("session");
 
   const paint = () => {
-    app.model = { sessions, connection: gateway.getState(), selectedKey, rpc: gateway };
+    app.model = {
+      sessions,
+      connection: gateway.getState(),
+      selectedKey,
+      rpc: gateway,
+      onManualRetry: () => gateway.start(),
+    };
   };
 
   const refreshSessions = async () => {
@@ -108,11 +114,26 @@ export async function bootstrap(): Promise<void> {
     app.onThreadEvent(envelope);
   });
 
+  // The shell owns sidebar selection changes locally (keyboard jump/cycle,
+  // click); reflect them back into the URL and the model it was given so a
+  // later refresh/share keeps pointing at the same session.
+  app.addEventListener("metre-session-jump", (event) => {
+    const detail = (event as CustomEvent<{ key: string }>).detail;
+    if (!detail || typeof detail.key !== "string") {
+      return;
+    }
+    selectedKey = detail.key;
+    const url = new URL(location.href);
+    url.searchParams.set("session", detail.key);
+    history.replaceState(null, "", url);
+    paint();
+  });
+
   paint();
   gateway.start();
   await refreshSessions();
 
-  window.Pinkie = { metreWeb: { version: "pr2b", ready: true } };
+  window.Pinkie = { metreWeb: { version: "pr2c", ready: true } };
 }
 
 void bootstrap();
