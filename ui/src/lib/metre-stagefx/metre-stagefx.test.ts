@@ -36,12 +36,15 @@ function setMetre(on: boolean): void {
   }
 }
 
-// jsdom does not implement the Web Animations API at all (not even a stub),
-// but production code calls `.animate()` on freshly created clone elements
-// inside `melody()` that the tests never touch directly. Polyfill once so
-// those calls don't throw; the return value is never used by production code.
-if (typeof Element.prototype.animate !== "function") {
-  Element.prototype.animate = vi.fn(() => ({}) as Animation);
+// jsdom's Web Animations support is absent — or, in newer jsdom, present
+// only as a non-function stub *own property on `HTMLElement.prototype`*,
+// which shadows anything polyfilled on `Element.prototype`. Production code
+// calls `.animate()` on freshly created `<span>` clones inside `melody()`
+// that the tests never touch directly, so patch the prototype actually in
+// those clones' lookup chain. The return value is never used by production
+// code.
+if (typeof HTMLElement.prototype.animate !== "function") {
+  HTMLElement.prototype.animate = vi.fn(() => ({}) as Animation);
 }
 
 function createFakeRaf() {
@@ -386,6 +389,11 @@ describe("createMetreStageFx().turn（画布换页动效）", () => {
 
   it("Metre 模式下运行到底后移除画布（伪造 rAF 驱动到完成）", async () => {
     setMetre(true);
+    // jsdom reports `document.hidden === true` by default (no
+    // `pretendToBeVisual`), which would make `frame()` take its real,
+    // un-mocked `setTimeout` branch instead of the fake `requestAnimationFrame`
+    // this test drives — stub it visible so the fake raf path actually runs.
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const fakeRaf = createFakeRaf();
     let elapsed = 0;
     const ctx = createMock2DContext();
@@ -426,6 +434,9 @@ describe("createMetreStageFx().turn（画布换页动效）", () => {
 
   it("同一时刻只允许一次换页动效在跑", async () => {
     setMetre(true);
+    // Same jsdom `document.hidden` quirk as the previous test — stub it
+    // visible so `frame()` takes the fake-raf branch this test drives.
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const fakeRaf = createFakeRaf();
     let elapsed = 0;
     const ctx = createMock2DContext();
