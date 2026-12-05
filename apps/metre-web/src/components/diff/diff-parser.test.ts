@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_MAX_DIFF_BYTES, parseUnifiedDiff } from "./diff-parser.ts";
+
+const MODIFIED_SAMPLE = `diff --git a/src/a.ts b/src/a.ts
+index 1111111..2222222 100644
+--- a/src/a.ts
++++ b/src/a.ts
+@@ -1,4 +1,5 @@
+ line one
+-line two
++line two changed
++line two point five
+ line three
+ line four
+`;
+
+const TWO_HUNK_SAMPLE = `diff --git a/src/b.ts b/src/b.ts
+index 3333333..4444444 100644
+--- a/src/b.ts
++++ b/src/b.ts
+@@ -1,3 +1,3 @@
+ top
+-old top body
++new top body
+ top end
+@@ -40,3 +40,4 @@
+ bottom
+-old bottom body
++new bottom body
++extra bottom line
+ bottom end
+`;
+
+const ADDED_SAMPLE = `diff --git a/src/new-file.ts b/src/new-file.ts
+new file mode 100644
+index 0000000..5555555
+--- /dev/null
++++ b/src/new-file.ts
+@@ -0,0 +1,2 @@
++export const x = 1;
++export const y = 2;
+`;
+
+const DELETED_SAMPLE = `diff --git a/src/old-file.ts b/src/old-file.ts
+deleted file mode 100644
+index 6666666..0000000
+--- a/src/old-file.ts
++++ /dev/null
+@@ -1,2 +0,0 @@
+-export const x = 1;
+-export const y = 2;
+`;
+
+const RENAMED_SAMPLE = `diff --git a/src/old-name.ts b/src/new-name.ts
+similarity index 100%
+rename from src/old-name.ts
+rename to src/new-name.ts
+`;
+
+const BINARY_SAMPLE = `diff --git a/assets/logo.png b/assets/logo.png
+index 7777777..8888888 100644
+Binary files a/assets/logo.png and b/assets/logo.png differ
+`;
+
+const NO_NEWLINE_SAMPLE = `diff --git a/src/c.ts b/src/c.ts
+index 9999999..aaaaaaa 100644
+--- a/src/c.ts
++++ b/src/c.ts
+@@ -1,1 +1,1 @@
+-old last line
+\\ No newline at end of file
++new last line
+\\ No newline at end of file
+`;
+
+const MULTI_FILE_SAMPLE = `${MODIFIED_SAMPLE}${ADDED_SAMPLE}${DELETED_SAMPLE}`;
+
+describe("parseUnifiedDiff", () => {
+  it("parses a single modified file with additions and deletions", () => {
+    const result = parseUnifiedDiff(MODIFIED_SAMPLE);
+    expect(result.truncated).toBe(false);
+    expect(result.files).toHaveLength(1);
+    const file = result.files[0]!;
+    expect(file.oldPath).toBe("src/a.ts");
+    expect(file.newPath).toBe("src/a.ts");
+    expect(file.status).toBe("modified");
+    expect(file.additions).toBe(2);
+    expect(file.deletions).toBe(1);
+    expect(file.isBinary).toBe(false);
+    expect(file.hunks).toHaveLength(1);
+  });
+
+  it("aligns old/new line numbers within a hunk", () => {
+    const result = parseUnifiedDiff(MODIFIED_SAMPLE);
+    const hunk = result.files[0]!.hunks[0]!;
+    expect(hunk.oldStart).toBe(1);
+    expect(hunk.oldLines).toBe(4);
+    expect(hunk.newStart).toBe(1);
+    expect(hunk.newLines).toBe(5);
+    expect(hunk.lines.map((l) => [l.type, l.oldLineNo, l.newLineNo])).toEqual([
+      ["context", 1, 1],
+      ["del", 2, null],
+      ["add", null, 2],
+      ["add", null, 3],
+      ["context", 3, 4],
+      ["context", 4, 5],
+    ]);
+  });
+
+  it("keeps separate line-number sequences across multiple hunks in one file", () => {
+    const result = parseUnifiedDiff(TWO_HUNK_SAMPLE);
+    const file = result.files[0]!;
+    expect(file.hunks).toHaveLength(2);
+    expect(file.additions).toBe(3);
+    expect(file.deletions).toBe(2);
+    const [first, second] = file.hunks;
+    expect(first!.lines[0]).toMatchObject({ oldLineNo: 1, newLineNo: 1 });
+    expect(second!.oldStart).toBe(40);
+    expect(second!.newStart).toBe(40);
+    expect(second!.lines[0]).toMatchObject({ oldLineNo: 40, newLineNo: 40 });
+  });
+
+  it("marks a new file as added with a null old path", () => {
+    const result = parseUnifiedDiff(ADDED_SAMPLE);
+    const file = result.files[0]!;
+    expect(file.status).toBe("added");
+    expect(file.oldPath).toBeNull();
+    expect(file.newPath).toBe("src/new-file.ts");
+    expect(file.additions).toBe(2);
+    expect(file.deletions).toBe(0);
+  });
+
+  it("marks a deleted file as deleted with a null new path", () => {
+    const result = parseUnifiedDiff(DELETED_SAMPLE);
+    const file = result.files[0]!;
+    expect(file.status).toBe("deleted");
+    expect(file.oldPath).toBe("src/old-file.ts");
+    expect(file.newPath).toBeNull();
+    expect(file.additions).toBe(0);
+    expect(file.deletions).toBe(2);
+  });
+
+  it("marks a pure rename with zero content hunks", () => {
+    const result = parseUnifiedDiff(RENAMED_SAMPLE);
+    const file = result.files[0]!;
+    expect(file.status).toBe("renamed");
+    expect(file.oldPath).toBe("src/old-name.ts");
+    expect(file.newPath).toBe("src/new-name.ts");
+    expect(file.hunks).toHaveLength(0);
+    expect(file.additions).toBe(0);
+    expect(file.deletions).toBe(0);
+  });
+
+  it("flags a binary file without attempting to parse hunks", () => {
+    const result = parseUnifiedDiff(BINARY_SAMPLE);
+    const file = result.files[0]!;
+    expect(file.isBinary).toBe(true);
+    expect(file.hunks).toHaveLength(0);
+  });
+
+  it("does not count a no-newline-at-eof marker as a diff line", () => {
+    const result = parseUnifiedDiff(NO_NEWLINE_SAMPLE);
+    const file = result.files[0]!;
+    expect(file.additions).toBe(1);
+    expect(file.deletions).toBe(1);
+    expect(file.hunks[0]!.lines.map((l) => l.type)).toEqual(["del", "add"]);
+  });
+
+  it("parses multiple files in a single diff, preserving order", () => {
+    const result = parseUnifiedDiff(MULTI_FILE_SAMPLE);
+    expect(result.files.map((f) => f.newPath ?? f.oldPath)).toEqual([
+      "src/a.ts",
+      "src/new-file.ts",
+      "src/old-file.ts",
+    ]);
+  });
+
+  it("returns an empty, non-truncated result for empty input", () => {
+    const result = parseUnifiedDiff("");
+    expect(result.files).toEqual([]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it("ignores stray non-diff text without throwing", () => {
+    const result = parseUnifiedDiff("not a diff at all\njust some text\n");
+    expect(result.files).toEqual([]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it("truncates a diff larger than the byte cap and reports truncated=true", () => {
+    const hugeHunkLines = Array.from({ length: 5000 }, (_, i) => `+line ${i}`).join("\n");
+    const huge = `diff --git a/src/huge.ts b/src/huge.ts\nindex 0000000..1111111 100644\n--- a/src/huge.ts\n+++ b/src/huge.ts\n@@ -0,0 +1,5000 @@\n${hugeHunkLines}\n`;
+    const result = parseUnifiedDiff(huge, { maxBytes: 200 });
+    expect(result.truncated).toBe(true);
+    expect(huge.length).toBeGreaterThan(200);
+  });
+
+  it("does not truncate a diff smaller than the default byte cap", () => {
+    expect(MULTI_FILE_SAMPLE.length).toBeLessThan(DEFAULT_MAX_DIFF_BYTES);
+    const result = parseUnifiedDiff(MULTI_FILE_SAMPLE);
+    expect(result.truncated).toBe(false);
+  });
+});
