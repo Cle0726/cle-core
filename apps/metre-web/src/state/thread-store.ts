@@ -1,0 +1,168 @@
+// Pure projection: thread-event envelopes -> timeline turn-items.
+//
+// K8-3 PR-2 first slice. No DOM access, no gateway access, no third-party
+// brand names, zero dependency on `ui/src/**`. Consumes the envelope shape
+// already validated by transport/rpc-types.ts (ThreadStreamClient hands us
+// its retained, sequence-ordered window) and classifies two structurally
+// special kinds -- `session_replaced` and `continuation_wake` -- into their
+// own turn-item types. Every other kind passes through opaque, unmodified,
+// so an unrecognized kind is retained but never misinterpreted (same forward-
+// compatibility rule as thread-stream-client and the legacy thread-events
+// client).
+
+import type { ThreadEventEnvelope } from "../transport/rpc-types.js";
+import { isThreadEventEnvelope } from "../transport/rpc-types.js";
+
+export interface SessionReplacedCopy {
+  readonly label: string;
+  readonly text: string;
+}
+
+const SESSION_REPLACED_COPY: Readonly<Record<string, SessionReplacedCopy>> = Object.freeze({
+  compaction: Object.freeze({ label: "压缩换记录", text: "上下文已压缩，已切换到新记录" }),
+  midnight_rollover: Object.freeze({
+    label: "跨天换记录",
+    text: "跨过午夜节点，已自动切换到新记录",
+  }),
+  new_session: Object.freeze({ label: "新会话记录", text: "已开启新会话，切换到新记录" }),
+});
+
+const DEFAULT_SESSION_REPLACED_COPY: SessionReplacedCopy = Object.freeze({
+  label: "记录已切换",
+  text: "会话记录已切换，已自动同步最新内容",
+});
+
+/** Formats the user-facing copy for a session_replaced banner. Always brand-free. */
+export function formatSessionReplaced(reason: string): SessionReplacedCopy {
+  return SESSION_REPLACED_COPY[reason] ?? DEFAULT_SESSION_REPLACED_COPY;
+}
+
+export interface SessionReplacedBannerItem extends SessionReplacedCopy {
+  readonly type: "session_replaced";
+  readonly id: string;
+  readonly sequence: number;
+  readonly threadId: string;
+  readonly reason: string;
+  readonly previousSessionKey: string | null;
+  readonly newSessionKey: string | null;
+}
+
+export interface ContinuationWakeHintItem {
+  readonly type: "continuation_wake";
+  readonly id: string;
+  readonly sequence: number;
+  readonly threadId: string;
+  readonly jobId: string | null;
+  readonly detail: unknown;
+}
+
+export interface EventTurnItem {
+  readonly type: "event";
+  readonly id: string;
+  readonly sequence: number;
+  readonly threadId: string;
+  readonly kind: string;
+  readonly envelope: ThreadEventEnvelope;
+}
+
+export type ThreadTurnItem = SessionReplacedBannerItem | ContinuationWakeHintItem | EventTurnItem;
+
+function readStringField(payload: unknown, key: string): string | null {
+  if (typeof payload !== "object" || payload === null) {
+    return null;
+  }
+  const value = (payload as Record<string, unknown>)[key];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function toSessionReplacedBanner(envelope: ThreadEventEnvelope): SessionReplacedBannerItem {
+  const reason =
+    (typeof envelope.reason === "string" && envelope.reason.length > 0 ? envelope.reason : null) ??
+    readStringField(envelope.payload, "reason") ??
+    "unknown";
+  const copy = formatSessionReplaced(reason);
+  return {
+    type: "session_replaced",
+    id: `sr-${envelope.sequence}`,
+    sequence: envelope.sequence,
+    threadId: envelope.threadId,
+    reason,
+    previousSessionKey: readStringField(envelope.payload, "previousSessionKey"),
+    newSessionKey: readStringField(envelope.payload, "newSessionKey"),
+    ...copy,
+  };
+}
+
+function toContinuationWakeHint(envelope: ThreadEventEnvelope): ContinuationWakeHintItem {
+  return {
+    type: "continuation_wake",
+    id: `cw-${envelope.sequence}`,
+    sequence: envelope.sequence,
+    threadId: envelope.threadId,
+    jobId: readStringField(envelope.payload, "jobId"),
+    detail:
+      typeof envelope.payload === "object" && envelope.payload !== null
+        ? (envelope.payload as Record<string, unknown>).detail
+        : undefined,
+  };
+}
+
+function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
+  return {
+    type: "event",
+    id: `ev-${envelope.sequence}`,
+    sequence: envelope.sequence,
+    threadId: envelope.threadId,
+    kind: envelope.kind,
+    envelope,
+  };
+}
+
+function toTurnItem(envelope: ThreadEventEnvelope): ThreadTurnItem {
+  switch (envelope.kind) {
+    case "session_replaced":
+      return toSessionReplacedBanner(envelope);
+    case "continuation_wake":
+      return toContinuationWakeHint(envelope);
+    default:
+      return toEventTurnItem(envelope);
+  }
+}
+
+/**
+ * Projects a thread's retained envelope window into sequence-ordered
+ * turn-items. Pure: same input always yields the same output, no I/O.
+ * Invalid envelopes (failing the shared type guard) are silently dropped,
+ * matching the transport layer's own validation boundary.
+ */
+export function projectTurnItems(events: readonly unknown[]): readonly ThreadTurnItem[] {
+  const valid = events.filter(isThreadEventEnvelope);
+  const sorted = valid.toSorted((a, b) => a.sequence - b.sequence);
+  return sorted.map(toTurnItem);
+}
+
+export interface ScrollAnchorInput {
+  /** Whether the viewport was scrolled to (or within tolerance of) the bottom before this update. */
+  readonly wasAtBottom: boolean;
+  /** Whether the user has deliberately scrolled up and is reading history. */
+  readonly isUserScrolledUp: boolean;
+  readonly previousItemCount: number;
+  readonly nextItemCount: number;
+}
+
+/**
+ * Decides whether the timeline should auto-scroll ("stick") to the bottom
+ * after a projection update. A deliberate upward scroll always wins -- new
+ * events never yank focus away from history the user is reading. When the
+ * item count didn't grow (e.g. a snapshot reconciliation), the previous
+ * bottom-anchored state is preserved as-is.
+ */
+export function shouldStickToBottom(input: ScrollAnchorInput): boolean {
+  if (input.isUserScrolledUp) {
+    return false;
+  }
+  if (input.nextItemCount <= input.previousItemCount) {
+    return input.wasAtBottom;
+  }
+  return input.wasAtBottom;
+}
