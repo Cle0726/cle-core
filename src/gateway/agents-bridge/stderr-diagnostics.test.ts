@@ -169,3 +169,61 @@ describe("antigravity stderr diagnostics", () => {
     }
   });
 });
+
+describe("antigravity token usage", () => {
+  it("maps ACP usage_update counters into the terminal usage without inventing splits", async () => {
+    const child = stderrChild();
+    const spawnImpl: AntigravitySpawn = () => child as unknown as AntigravityChild;
+    const adapter = new AntigravityAdapter({ spawnImpl });
+    const { captured, done } = collect(adapter);
+    try {
+      createInterface({ input: child.stdin }).on("line", (line) => {
+        const message = JSON.parse(line) as { id?: number; method?: string };
+        if (message.method === "initialize") {
+          child.stdout.write(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: { protocolVersion: 1, agentCapabilities: {} },
+            }) + "\n",
+          );
+        } else if (message.method === "session/new") {
+          child.stdout.write(
+            JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { sessionId: "native" } }) +
+              "\n",
+          );
+        } else if (message.method === "session/prompt") {
+          child.stdout.write(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId: "native",
+                update: { sessionUpdate: "usage_update", used: 123, size: 200000 },
+              },
+            }) + "\n",
+          );
+          child.stdout.write(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: { stopReason: "end_turn" },
+            }) + "\n",
+          );
+        }
+      });
+      await adapter.ensureThread({ threadId: "parent", policy: { cwd: process.cwd() } });
+      await adapter.startTurn({ threadId: "parent", turnId: "turn", input: "hi" });
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      const terminal = captured.find((event) => event.kind === "turn.terminal");
+      expect(terminal?.status).toBe("completed");
+      expect(terminal?.usage).toEqual({ inputTokens: 123, modelContextWindow: 200000 });
+      expect(terminal?.usage).not.toHaveProperty("outputTokens");
+    } finally {
+      adapter.close();
+      await done;
+    }
+  });
+});
