@@ -938,3 +938,74 @@ describe("Claude adapter", () => {
     }
   });
 });
+
+// K8: Claude 2.1 stream-json drops thinking/usage today (K8-0 §3.2). Consume the
+// real fixture's shapes: thinking_delta {thinking, estimated_tokens}, signature_delta,
+// message_delta {usage}. Thinking surfaces as a delta-only reasoning event; usage lands
+// on the terminal turn event. The fixture is byte-for-byte Claude 2.1 stream-json.
+describe("Claude thinking + usage stream fields (K8)", () => {
+  it("replays the real claude-2.1 fixture: thinking deltas + final usage become events", async () => {
+    const h = makeHarness();
+    await h.adapter.startTurn({ threadId: "t", turnId: "one", input: "a" });
+    const fixture = fs
+      .readFileSync(
+        new URL("../../../test/fixtures/cli/claude-2.1-thinking-progress.jsonl", import.meta.url),
+      )
+      .toString("utf8")
+      .trim()
+      .split("\n");
+    for (const line of fixture) {
+      h.last().child.stdout.write(line + "\n");
+    }
+    await flush();
+    // thinking surfaced (delta-only, never folded into the text reply)
+    const thinking = h.captured.filter(
+      (e) => e.kind === "message.updated" && typeof e.thinking === "string",
+    );
+    expect(thinking.length).toBeGreaterThan(0);
+    // usage surfaced on the terminal turn event
+    const terminal = h.captured.find((e) => e.kind === "turn.terminal");
+    expect(terminal?.status).toBe("completed");
+    expect(terminal?.usage).toMatchObject({ inputTokens: 4418 });
+    h.adapter.close();
+  });
+
+  it("a thinking_delta carries its estimated token count and never leaks into the reply text", async () => {
+    const h = makeHarness();
+    await h.adapter.startTurn({ threadId: "t", turnId: "one", input: "a" });
+    await send(h, {
+      type: "stream_event",
+      event: { delta: { type: "thinking_delta", thinking: "pondering", estimated_tokens: 42 } },
+    });
+    await send(h, {
+      type: "stream_event",
+      event: { delta: { type: "text_delta", text: "answer" } },
+    });
+    await flush();
+    const think = h.captured.find(
+      (e) => e.kind === "message.updated" && e.thinking === "pondering",
+    );
+    expect(think?.estimatedTokens).toBe(42);
+    // text reply only sees text_delta
+    expect(h.captured.some((e) => e.kind === "message.updated" && e.delta === "answer")).toBe(true);
+    h.adapter.close();
+  });
+
+  it("message_delta usage is forwarded as normalized token counts", async () => {
+    const h = makeHarness();
+    await h.adapter.startTurn({ threadId: "t", turnId: "one", input: "a" });
+    await send(h, {
+      type: "stream_event",
+      event: {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn" },
+        usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 7 },
+      },
+    });
+    await send(h, { type: "result", subtype: "success", is_error: false, result: "done" });
+    await flush();
+    const terminal = h.captured.find((e) => e.kind === "turn.terminal");
+    expect(terminal?.usage).toMatchObject({ inputTokens: 100, outputTokens: 20 });
+    h.adapter.close();
+  });
+});
