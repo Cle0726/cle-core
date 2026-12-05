@@ -11,6 +11,7 @@ import * as perfKeys from "../../lib/perf-keys.ts";
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
+import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
@@ -34,6 +35,7 @@ export {
   checkpoint,
   usageCacheBridge,
   registerUsageCacheMetrics,
+  artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
@@ -58,6 +60,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "session-titles",
   "checkpoint",
   "usage-cache-bridge",
+  "artifact-display",
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
@@ -84,6 +87,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "session-titles": sessionTitles,
   checkpoint,
   "usage-cache-bridge": usageCacheBridge,
+  "artifact-display": artifactDisplay,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
@@ -118,6 +122,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   sessionTitles,
   checkpoint,
   usageCacheBridge,
+  artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
