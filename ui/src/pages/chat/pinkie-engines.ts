@@ -4,6 +4,7 @@ import * as motionTiming from "../../lib/motion-timing.ts";
 import * as nightMode from "../../lib/night-mode.ts";
 import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
+import * as pinkieIcons from "../../lib/pinkie-icons.ts";
 import * as laserSettings from "../../lib/laser-settings.ts";
 import * as platformSurface from "../../lib/platform-surface.ts";
 import * as quietPacing from "../../lib/quiet-pacing.ts";
@@ -69,6 +70,7 @@ export {
   quietPacing,
   nightMode,
   messageActions,
+  pinkieIcons,
   platformSurface,
   deepThink,
   sideBySide,
@@ -105,6 +107,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "quiet-pacing",
   "night-mode",
   "message-actions",
+  "pinkie-icons",
   "platform-surface",
   "deep-think",
   "side-by-side",
@@ -145,6 +148,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "quiet-pacing": quietPacing,
   "night-mode": nightMode,
   "message-actions": messageActions,
+  "pinkie-icons": pinkieIcons,
   "platform-surface": platformSurface,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
@@ -197,6 +201,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   quietPacing,
   nightMode,
   messageActions,
+  pinkieIcons,
   deepThink,
   platformSurface,
   sideBySide,
