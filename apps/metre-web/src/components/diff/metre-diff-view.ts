@@ -1,0 +1,141 @@
+// Right-hand unified code diff view: renders one file's hunks as a two-column
+// (old/new line number) diff. Pure presentation over DiffFile; no gateway
+// access, no global state, zero third-party deps.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property } from "lit/decorators.js";
+import type { DiffFile, DiffLine } from "./diff-parser.ts";
+
+@customElement("metre-diff-view")
+export class MetreDiffView extends LitElement {
+  @property({ attribute: false }) file: DiffFile | null = null;
+
+  static override styles = css`
+    :host {
+      display: block;
+      overflow: auto;
+      font-family: var(--metre-mono);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .empty {
+      display: grid;
+      place-items: center;
+      height: 100%;
+      color: var(--metre-muted);
+      font-family: var(--metre-sans);
+      padding: 24px;
+    }
+    .path-header {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--metre-line);
+      font-family: var(--metre-sans);
+      font-size: 13px;
+      color: var(--metre-text);
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+    }
+    .old-path {
+      color: var(--metre-muted);
+      text-decoration: line-through;
+    }
+    .binary-note,
+    .rename-note {
+      padding: 16px;
+      color: var(--metre-muted);
+      font-family: var(--metre-sans);
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    tr.hunk-header td {
+      background: var(--metre-sidebar);
+      color: var(--metre-muted);
+      padding: 2px 12px;
+      font-family: var(--metre-sans);
+      font-size: 12px;
+    }
+    td.lineno {
+      width: 1%;
+      min-width: 40px;
+      text-align: right;
+      color: var(--metre-muted);
+      user-select: none;
+      padding: 0 8px;
+      border-right: 1px solid var(--metre-line);
+      white-space: nowrap;
+    }
+    td.content {
+      padding: 0 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    tr.add td.content,
+    tr.add td.lineno {
+      background: var(--metre-accent-soft);
+    }
+    tr.del td.content,
+    tr.del td.lineno {
+      background: color-mix(in srgb, var(--metre-danger) 12%, transparent);
+    }
+    tr.add td.content::before {
+      content: "+";
+      color: var(--metre-v2);
+      margin-right: 4px;
+    }
+    tr.del td.content::before {
+      content: "-";
+      color: var(--metre-v4);
+      margin-right: 4px;
+    }
+    tr.context td.content::before {
+      content: " ";
+      margin-right: 4px;
+    }
+  `;
+
+  override render(): TemplateResult {
+    const file = this.file;
+    if (!file) {
+      return html`<div class="empty">选一个文件查看差异</div>`;
+    }
+
+    return html`
+      <div class="path-header">
+        ${file.oldPath && file.newPath && file.oldPath !== file.newPath
+          ? html`<span class="old-path">${file.oldPath}</span><span>→</span><span>${file.newPath}</span>`
+          : html`<span>${file.newPath ?? file.oldPath}</span>`}
+      </div>
+      ${file.isBinary
+        ? html`<p class="binary-note">二进制文件，不显示内容差异。</p>`
+        : file.hunks.length === 0
+          ? html`<p class="rename-note">纯改名，无内容改动。</p>`
+          : html`<table role="table" aria-label="代码差异">
+              ${file.hunks.map((hunk) => this.renderHunk(hunk))}
+            </table>`}
+    `;
+  }
+
+  private renderHunk(hunk: DiffFile["hunks"][number]): TemplateResult {
+    return html`
+      <tbody>
+        <tr class="hunk-header">
+          <td colspan="3">
+            @@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@ ${hunk.header}
+          </td>
+        </tr>
+        ${hunk.lines.map((line) => this.renderLine(line))}
+      </tbody>
+    `;
+  }
+
+  private renderLine(line: DiffLine): TemplateResult {
+    return html`<tr class=${line.type}>
+      <td class="lineno">${line.oldLineNo ?? nothing}</td>
+      <td class="lineno">${line.newLineNo ?? nothing}</td>
+      <td class="content">${line.content}</td>
+    </tr>`;
+  }
+}
