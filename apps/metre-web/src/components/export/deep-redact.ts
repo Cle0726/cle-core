@@ -1,0 +1,50 @@
+// Pure recursive redaction over arbitrary JSON-like payload values. No DOM,
+// no I/O. Walks objects and arrays, rewriting every string leaf through
+// `redactSensitiveText`, while leaving a caller-specified set of object
+// keys completely untouched (not even descended into).
+//
+// That preserve-set exists for exactly one reason: thread-event payloads
+// carry `tokenUsage` / `turnTokenUsage` telemetry (input/output/cache
+// token counts) which are numeric cost-accounting fields, not secrets.
+// Treating them like ordinary text and running them through the secret
+// scanner would be a correctness bug (and in the worst case corrupt the
+// numbers on a false-positive pattern match) -- so they must be routed
+// around redaction entirely, verbatim. This directly carries forward the
+// #847 / #170 / #173 lesson: usage accounting must never be mistaken for
+// sensitive content.
+
+import { redactSensitiveText } from "./redact.js";
+
+/** Keys whose values pass through untouched -- never redacted, never recursed into differently. */
+export const USAGE_FIELD_NAMES: ReadonlySet<string> = new Set(["tokenUsage", "turnTokenUsage"]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Recursively redacts string leaves in `value`. Arrays and plain objects
+ * are walked; any object key present in `preserveKeys` is copied through
+ * as-is (its value, and everything nested inside it, is left completely
+ * unmodified). Primitives other than strings (numbers, booleans, null,
+ * undefined) are returned unchanged.
+ */
+export function deepRedactValue(
+  value: unknown,
+  preserveKeys: ReadonlySet<string> = USAGE_FIELD_NAMES,
+): unknown {
+  if (typeof value === "string") {
+    return redactSensitiveText(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => deepRedactValue(item, preserveKeys));
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value)) {
+      out[key] = preserveKeys.has(key) ? inner : deepRedactValue(inner, preserveKeys);
+    }
+    return out;
+  }
+  return value;
+}
