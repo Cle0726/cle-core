@@ -80,6 +80,10 @@ import {
   resolveSessionStoreKey,
   resolveSessionModelRef,
 } from "./session-utils.js";
+import {
+  mapSessionEndReasonToReplacedReason,
+  recordSessionReplacedEvent,
+} from "./thread-events-session-replacement.js";
 
 const ACP_RUNTIME_CLEANUP_TIMEOUT_MS = 15_000;
 
@@ -183,6 +187,20 @@ export function emitGatewaySessionEndPluginHook(params: {
   // -- even when no plugin hooks are registered for `session_end`, the session
   // is being closed here and must not be re-finalized by a later shutdown drain.
   forgetActiveSessionForShutdown(params.sessionId);
+  const replacedReason = mapSessionEndReasonToReplacedReason(params.reason);
+  const replacementTarget =
+    params.nextSessionId ??
+    (params.nextSessionKey && params.nextSessionKey !== params.sessionKey
+      ? params.nextSessionKey
+      : undefined);
+  if (replacedReason && replacementTarget) {
+    recordSessionReplacedEvent({
+      threadId: params.sessionKey,
+      reason: replacedReason,
+      previousSessionKey: params.sessionId,
+      newSessionKey: replacementTarget,
+    });
+  }
   const hookRunner = getGlobalHookRunner();
   if (!hookRunner?.hasHooks("session_end")) {
     return;
