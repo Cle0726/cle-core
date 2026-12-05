@@ -13,6 +13,7 @@ import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
+import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
 import * as firstPerson from "./first-person.ts";
@@ -30,6 +31,7 @@ import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridg
 export {
   chatResume,
   sessionTitles,
+  checkpoint,
   usageCacheBridge,
   registerUsageCacheMetrics,
   contextCompaction,
@@ -54,6 +56,7 @@ export {
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
+  "checkpoint",
   "usage-cache-bridge",
   "context-compaction",
   "tool-stream-display",
@@ -79,6 +82,7 @@ export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
 export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "chat-resume": chatResume,
   "session-titles": sessionTitles,
+  checkpoint,
   "usage-cache-bridge": usageCacheBridge,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
@@ -112,6 +116,7 @@ export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
 export const PINKIE_ENGINES_SYNC = Object.freeze({
   chatResume,
   sessionTitles,
+  checkpoint,
   usageCacheBridge,
   contextCompaction,
   toolStreamDisplay,
