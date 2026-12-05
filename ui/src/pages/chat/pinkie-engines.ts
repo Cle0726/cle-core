@@ -3,6 +3,7 @@ import * as motionPreference from "../../lib/motion-preference.ts";
 import * as motionTiming from "../../lib/motion-timing.ts";
 import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
+import * as laserSettings from "../../lib/laser-settings.ts";
 import * as platformSurface from "../../lib/platform-surface.ts";
 import * as quietPacing from "../../lib/quiet-pacing.ts";
 /**
@@ -51,6 +52,7 @@ export {
   modelDisplay,
   firstPerson,
   biqiNotices,
+  laserSettings,
   motionPreference,
   friendlyError,
   tuningConfig,
@@ -82,6 +84,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-kind",
   "tool-images",
   "model-display",
+  "laser-settings",
   "motion-preference",
   "friendly-error",
   "tuning-config",
@@ -116,6 +119,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-kind": toolKind,
   "tool-images": toolImages,
   "model-display": modelDisplay,
+  "laser-settings": laserSettings,
   "motion-preference": motionPreference,
   "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
@@ -160,6 +164,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   modelDisplay,
   firstPerson,
   biqiNotices,
+  laserSettings,
   motionPreference,
   whiteboard: chatWhiteboard,
   friendlyError,
