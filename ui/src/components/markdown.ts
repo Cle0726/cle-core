@@ -23,6 +23,7 @@ import { resolveControlUiBasePath } from "../app/browser.ts";
 import { i18n, t } from "../i18n/index.ts";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { truncateText } from "../lib/format.ts";
+import { renderMarkdownMath } from "../lib/rich-math/render-markdown-math.ts";
 import { normalizeLowercaseStringOrEmpty } from "../lib/string-coerce.ts";
 
 const allowedTags = [
@@ -945,8 +946,8 @@ const defaultCodeInlineRenderer = md.renderer.rules.code_inline!;
 // Super Pinkie patch apply-chat-math: plain markdown eats TeX (`\\` -> `\`, `\{` -> `{`,
 // `\(` -> `(`). An inline rule ($…$, $$…$$, \(…\), \[…\]) runs before markdown-it's escape
 // rule and a block rule takes $$ … $$ / \[ … \] on their own lines. Matches render as
-// <span|div class="pk-math"> holding the raw TeX as text; Pinkie's laolao-rich.js typesets
-// them with KaTeX. Prices such as "$5 到 $10" stay text (no space after the opening $, none
+// <span|div class="pk-math"> holding the raw TeX as text until the sanitized
+// Markdown is passed to KaTeX. Prices such as "$5 到 $10" stay text (no space after the opening $, none
 // before the closing $, no digit right after it).
 function pkMathEscape(value: string): string {
   return String(value)
@@ -1596,11 +1597,23 @@ export function toSanitizedMarkdownHtml(
     // Super Pinkie patch apply-chat-linebreaks: show it as readable wrapped text.
     rendered = toEscapedPlainTextHtml(appendMarkdownTruncationNotice(truncated));
   }
-  const sanitized = DOMPurify.sanitize(rendered, sanitizeOptions);
+  const sanitized = sanitizeRenderedMarkdown(rendered);
   if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
     setCachedMarkdown(cacheKey, sanitized);
   }
   return sanitized;
+}
+
+function sanitizeRenderedMarkdown(rendered: string): string {
+  if (!rendered.includes('class="pk-math')) {
+    return DOMPurify.sanitize(rendered, sanitizeOptions);
+  }
+  // Sanitize Markdown first; do not broaden its HTML allowlist for KaTeX markup.
+  const fragment = DOMPurify.sanitize(rendered, { ...sanitizeOptions, RETURN_DOM_FRAGMENT: true });
+  renderMarkdownMath(fragment);
+  const template = document.createElement("template");
+  template.content.append(fragment);
+  return template.innerHTML;
 }
 
 function toEscapedPlainTextHtml(value: string): string {

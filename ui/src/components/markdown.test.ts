@@ -1,5 +1,5 @@
 // Control UI tests cover markdown behavior.
-import { render } from "lit";
+import { render as renderLit } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { i18n } from "../i18n/index.ts";
 import { renderMarkdownSidebar } from "../pages/chat/components/chat-sidebar.ts";
@@ -1031,7 +1031,7 @@ describe("renderMarkdownSidebar", () => {
   it("renders sanitized markdown content", () => {
     const container = document.createElement("div");
 
-    render(
+    renderLit(
       renderMarkdownSidebar({
         content: { kind: "markdown", content: "Hello **world**" },
         error: null,
@@ -1054,7 +1054,7 @@ describe("renderMarkdownSidebar", () => {
   it("renders a quiet empty state for blank markdown previews", () => {
     const container = document.createElement("div");
 
-    render(
+    renderLit(
       renderMarkdownSidebar({
         content: { kind: "markdown", content: "   " },
         error: null,
@@ -1191,12 +1191,33 @@ describe("C.le. chat math keeps TeX for the Pinkie renderer (Super Pinkie patch 
     expect([inline?.type, inline?.markup, inline?.info]).toEqual(["pk_math", "\\[", "display"]);
   });
 
-  it("survives sanitizing, so the chat bubble DOM carries the raw TeX", () => {
-    expect(toSanitizedMarkdownHtml("面积 $\\pi r^2$ 平方米")).toBe(
-      `<p>面积 ${span("\\pi r^2")} 平方米</p>\n`,
+  it("typesets inline and block formulas after sanitizing, retaining TeX for the legacy bridge", () => {
+    const container = htmlFragment(
+      toSanitizedMarkdownHtml("面积 $\\pi r^2$ 平方米\n\n$$\n\\frac{a}{b}\n$$"),
     );
-    const container = htmlFragment(toSanitizedMarkdownHtml("$$\n\\frac{a}{b}\n$$"));
-    const node = container.querySelector(".pk-math.pk-math--block");
-    expect(node?.textContent).toBe("\\frac{a}{b}");
+    const [inline, display] = container.querySelectorAll(".pk-math");
+    expect(inline.querySelector(".katex math")?.getAttribute("display")).toBeNull();
+    expect(inline.querySelector(".katex .katex-html")).not.toBeNull();
+    expect(display.querySelector(".katex-display math")?.getAttribute("display")).toBe("block");
+    expect(display.getAttribute("data-pk-tex")).toBe("\\frac{a}{b}");
+    expect(container.querySelectorAll(".pk-math[data-pk-done]")).toHaveLength(2);
+  });
+
+  it("leaves code and prices alone, and renders a neighboring valid formula", () => {
+    const container = htmlFragment(
+      toSanitizedMarkdownHtml("价格 $5 到 $10\n\n代码 `$x$`。\n\n```text\n$$y$$\n```\n\n$z$"),
+    );
+    expect(container.querySelector("p code")?.textContent).toBe("$x$");
+    expect(container.querySelector("pre code")?.textContent).toBe("$$y$$\n");
+    expect(container.textContent).toContain("价格 $5 到 $10");
+    expect(container.querySelectorAll(".katex")).toHaveLength(1);
+  });
+
+  it("keeps invalid TeX readable and continues with the next formula", () => {
+    const container = htmlFragment(toSanitizedMarkdownHtml("$\\frac{$，然后 $x^2$"));
+    const [invalid, valid] = container.querySelectorAll(".pk-math");
+    expect(invalid.textContent).toBe("\\frac{");
+    expect(invalid.hasAttribute("data-pk-done")).toBe(true);
+    expect(valid.querySelector(".katex")).not.toBeNull();
   });
 });
