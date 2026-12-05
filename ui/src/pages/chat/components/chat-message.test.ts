@@ -944,9 +944,34 @@ describe("grouped chat rendering", () => {
       { contextWindow: 200_000 },
     );
     // K6-5c: the raw provider slug must not leak into the message footer.
-    expect(container.querySelector(".msg-meta__model")?.textContent).toBe("Claude Opus 4.6 · mm");
+    const model = container.querySelector(".msg-meta__model");
+    expect(model?.textContent).toBe("Claude Opus 4.6 · mm");
+    // K6-5c follow-up: the model name belongs on the meta row next to the
+    // timestamp, not in the absolutely-positioned hover popover that straddles
+    // the assistant bubble's bottom edge.
+    expect(model?.closest("summary.msg-meta__summary")).not.toBeNull();
+    expect(model?.closest(".msg-meta__details")).toBeNull();
     expect(container.textContent).not.toContain("aws-quick");
     expect(container.textContent).not.toContain("20260514");
+  });
+
+  it("does not render an empty context popover when only a model label is present", () => {
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        role: "assistant",
+        content: "Done",
+        model: "openai/gpt-5.5",
+        timestamp: 1000,
+      },
+      { contextWindow: 200_000 },
+    );
+    expect(container.querySelector(".msg-meta__model")?.textContent).toBe("GPT-5.5 · openai");
+    // No usage/cost/context parts: the hover details box would be empty and
+    // shows as a stray rounded outline above the timestamp in Pinkie mode.
+    expect(container.querySelector(".msg-meta__details")).toBeNull();
+    expect(container.querySelector("details.msg-meta")).toBeNull();
   });
 
   it("keeps timestamps without context metadata non-interactive", () => {

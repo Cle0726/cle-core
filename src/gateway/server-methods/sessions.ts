@@ -129,6 +129,7 @@ import {
 } from "../session-utils.js";
 import { projectSessionsPatchEntry } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
+import { recordSessionReplacedEvent } from "../thread-events-session-replacement.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { chatHandlers } from "./chat.js";
 import { loadOptionalServerMethodModelCatalog } from "./optional-model-catalog.js";
@@ -2822,6 +2823,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
               undefined,
             );
             if (trimResult.compacted) {
+              recordSessionReplacedEvent({
+                threadId: target.canonicalKey,
+                reason: "compaction",
+                previousSessionKey: sessionId,
+                newSessionKey: sessionId,
+              });
               emitSessionsChanged(context, {
                 sessionKey: target.canonicalKey,
                 ...(target.canonicalKey === "global" && target.agentId
@@ -2995,6 +3002,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                 : {}),
               reason: "compact",
               compacted: result.compacted,
+            });
+          }
+          if (result.ok && result.compacted) {
+            recordSessionReplacedEvent({
+              threadId: target.canonicalKey,
+              reason: "compaction",
+              previousSessionKey: sessionId,
+              newSessionKey: result.result?.sessionId ?? sessionId,
             });
           }
         },

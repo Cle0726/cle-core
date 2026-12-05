@@ -20,6 +20,7 @@ import {
   resolveToolDisplay,
   type EmbedSandboxMode,
 } from "../../../lib/chat/tool-display.ts";
+import { localizedChromeLabel } from "../phrases.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 
 type FullMessageRequest = NonNullable<SidebarContent["fullMessageRequest"]>;
@@ -245,7 +246,7 @@ export function renderRawOutputToggle(text: string) {
         <span class="chat-tool-card__raw-toggle-icon">${icons.chevronDown}</span>
       </button>
       <div class="chat-tool-card__raw-body" hidden>
-        ${renderToolDataBlock({ label: "Tool output", text })}
+        ${renderToolDataBlock({ label: localizedChromeLabel("Tool output"), text })}
       </div>
     </div>
   `;
@@ -448,7 +449,7 @@ export function renderExpandedToolCardContent(
         : nothing}
       ${hasInput
         ? renderToolDataBlock({
-            label: "Tool input",
+            label: localizedChromeLabel("Tool input"),
             text: card.inputText!,
           })
         : nothing}
@@ -456,13 +457,13 @@ export function renderExpandedToolCardContent(
         ? card.preview
           ? html`${visiblePreview} ${renderRawOutputToggle(card.outputText!)}`
           : renderToolDataBlock({
-              label: isError ? "Tool error" : "Tool output",
+              label: localizedChromeLabel(isError ? "Tool error" : "Tool output"),
               text: card.outputText!,
             })
         : isError
           ? renderToolDataBlock({
-              label: "Tool error",
-              text: "No output — tool failed.",
+              label: localizedChromeLabel("Tool error"),
+              text: localizedChromeLabel("No output — tool failed."),
             })
           : nothing}
     </div>

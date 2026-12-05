@@ -84,28 +84,28 @@ export const COMPANION_STARTERS: Readonly<
   Record<Exclude<CompanionMode, "unrestricted">, ReadonlyArray<readonly [string, string]>>
 > = Object.freeze({
   project: Object.freeze([
-    ["做个小工具或网页", "我想做一个"],
-    ["有个报错要修", "运行的时候出错了："],
-    ["改改现有的东西", "这个我想改成"],
-    ["搞懂一个新东西", "这个是干嘛的："],
+    ["做个小工具或网页", "我想做一个"] as const,
+    ["有个报错要修", "运行的时候出错了："] as const,
+    ["改改现有的东西", "这个我想改成"] as const,
+    ["搞懂一个新东西", "这个是干嘛的："] as const,
   ]),
   thinking: Object.freeze([
-    ["想个点子", "我想给……想个点子："],
-    ["做个设计", "帮我设计一个"],
-    ["起个名字", "帮我起个名字，用在"],
-    ["做个视频或 PPT", "我想做一个……的视频"],
+    ["想个点子", "我想给……想个点子："] as const,
+    ["做个设计", "帮我设计一个"] as const,
+    ["起个名字", "帮我起个名字，用在"] as const,
+    ["做个视频或 PPT", "我想做一个……的视频"] as const,
   ]),
   chat: Object.freeze([
-    ["帮我办件事", "帮我"],
-    ["帮我查一下", "帮我查一下"],
-    ["帮我写点东西", "帮我写一段"],
-    ["随便聊聊", "我今天"],
+    ["帮我办件事", "帮我"] as const,
+    ["帮我查一下", "帮我查一下"] as const,
+    ["帮我写点东西", "帮我写一段"] as const,
+    ["随便聊聊", "我今天"] as const,
   ]),
   learning: Object.freeze([
-    ["这题不会", "这道题我不会："],
-    ["讲个知识点", "给我讲讲"],
-    ["帮我出几道题", "给我出几道关于……的题"],
-    ["帮我排个计划", "帮我排一下复习计划"],
+    ["这题不会", "这道题我不会："] as const,
+    ["讲个知识点", "给我讲讲"] as const,
+    ["帮我出几道题", "给我出几道关于……的题"] as const,
+    ["帮我排个计划", "帮我排一下复习计划"] as const,
   ]),
 });
 
@@ -884,9 +884,9 @@ export function createCompanionController(
   };
 
   const disposers: Array<() => void> = [];
-  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  const activeTimers = new Set<ReturnType<typeof win.setTimeout>>();
 
-  const trackTimeout = (fn: () => void, ms: number): ReturnType<typeof setTimeout> => {
+  const trackTimeout = (fn: () => void, ms: number): ReturnType<typeof win.setTimeout> => {
     const id = win.setTimeout(() => {
       activeTimers.delete(id);
       if (!destroyed) {
@@ -897,7 +897,7 @@ export function createCompanionController(
     return id;
   };
 
-  const clearTrackedTimeout = (id: ReturnType<typeof setTimeout> | null): void => {
+  const clearTrackedTimeout = (id: ReturnType<typeof win.setTimeout> | null): void => {
     if (id === null) {
       return;
     }
@@ -929,7 +929,7 @@ export function createCompanionController(
   let started = false;
   let destroyed = false;
   let suspended = false;
-  let loopTimer: ReturnType<typeof setInterval> | null = null;
+  let loopTimer: ReturnType<typeof win.setInterval> | null = null;
 
   let buddy: HTMLDivElement | null = null;
   let figure: HTMLButtonElement | null = null;
@@ -946,11 +946,11 @@ export function createCompanionController(
 
   let state: CompanionState = "rest";
   let lastActivity = nowFn();
-  let bubbleTimer: ReturnType<typeof setTimeout> | null = null;
-  let liftTimer: ReturnType<typeof setTimeout> | null = null;
+  let bubbleTimer: ReturnType<typeof win.setTimeout> | null = null;
+  let liftTimer: ReturnType<typeof win.setTimeout> | null = null;
   let liftRaf = 0;
-  let rigResumeTimer: ReturnType<typeof setTimeout> | null = null;
-  let ambientTransitionTimer: ReturnType<typeof setTimeout> | null = null;
+  let rigResumeTimer: ReturnType<typeof win.setTimeout> | null = null;
+  let ambientTransitionTimer: ReturnType<typeof win.setTimeout> | null = null;
   let menuPositionFrame = 0;
   let wasRunning = false;
   let happyUntil = 0;
