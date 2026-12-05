@@ -256,6 +256,34 @@
   display: none;
 }
 
+/* 时间线步骤卡片：行与行之间不留间距，正文和正式回复同一套样式，不缩进、不加点 */
+.pinkie-process .chat-group--timeline-step {
+  margin: 0;
+  padding: 0;
+}
+
+.pinkie-process .chat-group--timeline-step > .chat-group-messages {
+  gap: 0;
+}
+
+.pinkie-process
+  .chat-group.assistant.chat-group--timeline-step
+  .chat-group-messages
+  > .chat-bubble:not(.chat-bubble--tool-shell) {
+  padding: 0;
+  margin: 8px 0 4px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.pinkie-process
+  .chat-group.assistant.chat-group--timeline-step
+  .chat-group-messages
+  > .chat-bubble:not(.chat-bubble--tool-shell)::before {
+  display: none;
+}
+
 /* 冲突的旧界面：去掉 */
 .pinkie-loop,
 .pinkie-status,
