@@ -3,6 +3,14 @@ import type { RunStatusActionId, RunStatusView } from "./run-status-describe.ts"
 
 const STICKERS = new Set(["asking", "done", "oops", "thinking", "working", "writing"]);
 
+// Sticker PNGs only ship inside super-pinkie's injection bundle; a bare
+// cle-core checkout (or any host missing the asset) has no such file. Hide
+// the <img> on load failure instead of leaving the browser's broken-image
+// box in its place — the text label already carries the status.
+function hideOnError(event: Event) {
+  (event.currentTarget as HTMLImageElement).style.display = "none";
+}
+
 export function renderRunStatusBar(view: RunStatusView, onAction: (id: RunStatusActionId) => void) {
   if (!view.visible) {
     return nothing;
@@ -35,10 +43,10 @@ export function renderRunStatusBar(view: RunStatusView, onAction: (id: RunStatus
             button.setAttribute("aria-expanded", String(open));
           }}
         >
-          <img class="pk-run__dot-face" src=${src} alt="" decoding="async" />
+          <img class="pk-run__dot-face" src=${src} alt="" decoding="async" @error=${hideOnError} />
         </button>
         <div class="pk-run__body">
-          <img class="pk-run__face" src=${src} alt="" decoding="async" />
+          <img class="pk-run__face" src=${src} alt="" decoding="async" @error=${hideOnError} />
           <span class="pk-run__text" role="status" aria-live="polite" title=${view.text}
             >${view.text}</span
           >
