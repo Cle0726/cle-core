@@ -79,6 +79,47 @@
   margin-top: 4px;
 }
 
+/* K6-6c parity fix: the new per-message user row reuses the shared
+   .chat-message-actions-row class, but two things differ from the Pinkie
+   baseline it is meant to match:
+   1) button sizing -- Pinkie's row is 26px/2px-gap, not 24px/4px-gap
+      (scoped to --user so the pre-existing, already baseline-matched
+      per-message and footer action rows are untouched).
+   2) at-rest footprint -- the shared row hides via opacity:0 only, which
+      still reserves its full box height (height + margin-top) under every
+      message. The pre-existing footer/per-message rows this rule is
+      shared with already existed in the real-page visual baselines, so
+      their reserved height is already priced in. This row has no baseline
+      counterpart (it did not exist before K6-6c), so reserving height here
+      pushes every message below it down -- compounding with message
+      count, which is why CI's real-scene diff grows from ~1% on
+      single-message scenes to 7.5%+ on long-conversation. Collapsing to
+      zero height at rest and expanding only on the same hover/focus
+      trigger the buttons already use keeps the row's own show/hide
+      behavior unchanged while matching the static, row-less baseline. */
+.chat-message-actions-row--user {
+  gap: 2px;
+  max-height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  transition:
+    max-height 120ms ease-out,
+    margin-top 120ms ease-out;
+}
+
+.chat-group:hover .chat-message-actions-row--user,
+.chat-group:focus-within .chat-message-actions-row--user,
+.chat-message-actions-row--user:focus-within {
+  max-height: 26px;
+  margin-top: 4px;
+}
+
+.chat-message-actions-row.chat-message-actions-row--user button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+}
+
 .chat-sender-name {
   font-weight: 500;
   font-size: 12px;
@@ -310,7 +351,8 @@ img.chat-avatar {
 /* Skins .btn/.btn--xs buttons: background and svg sizing stay with the .btn
    base so these match every other icon button; only the muted color is bespoke. */
 .chat-copy-btn,
-.chat-expand-btn {
+.chat-expand-btn,
+.chat-edit-btn {
   color: var(--muted);
 }
 
@@ -359,7 +401,8 @@ img.chat-avatar {
 }
 
 .chat-copy-btn:focus-visible,
-.chat-expand-btn:focus-visible {
+.chat-expand-btn:focus-visible,
+.chat-edit-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -368,6 +411,61 @@ img.chat-avatar {
   display: inline-flex;
   width: 14px;
   height: 14px;
+}
+
+.chat-edit-btn__icon {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+}
+
+.chat-edit-box {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(520px, 70vw);
+  max-width: 100%;
+}
+
+.chat-edit-box__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--control-ui-text-md);
+  line-height: 1.55;
+  outline: none;
+}
+
+.chat-edit-box__input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+.chat-edit-box__row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.chat-edit-box__hint {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.chat-edit-box__send:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .chat-bubble:hover {

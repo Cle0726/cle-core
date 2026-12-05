@@ -43,7 +43,11 @@ import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import "./components/ask-user-card.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
-import { flushChatQueueForEvent, retryReconnectableQueuedChatSends } from "./chat-send.ts";
+import {
+  flushChatQueueForEvent,
+  handleEditChatMessage,
+  retryReconnectableQueuedChatSends,
+} from "./chat-send.ts";
 import {
   flushChatQueueAfterIdleSessionReconciliation,
   switchChatFastMode,
@@ -93,6 +97,7 @@ import {
   startProcessCardController,
   type ProcessCardController,
 } from "./process-card-controller.ts";
+import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
@@ -1393,6 +1398,12 @@ class ChatPane extends LitElement {
         state.chatReplyTarget = target;
         state.requestUpdate?.();
       },
+      isPaneBusy: isChatPaneBusy({
+        chatRunId: state.chatRunId,
+        chatSending: state.chatSending,
+        chatStream: state.chatStream,
+      }),
+      onEditMessage: (detail) => void handleEditChatMessage(state, detail),
       onNewSession: () => void this.createSession(),
       onClearHistory: () => void clearChatHistory(state),
       agentsList: state.agentsList,
