@@ -268,6 +268,28 @@ describe("createUsageCapsule", () => {
     expect(fetchCalls).toContain("/laolao-quota.json");
   });
 
+  it("calls gwRequest for sessions.list with no timeout argument, matching the source", async () => {
+    const { deps, header } = makeDeps({
+      "/laolao-stats.json": null,
+      "/laolao-quota.json": { value: "100万", note: "" },
+    });
+    const gwRequest = vi.fn(
+      async (_method: string, _params: Record<string, unknown>, _timeoutMs?: number) => ({
+        items: [],
+      }),
+    );
+    deps.sidebar = { gwRequest };
+    handle = createUsageCapsule(deps);
+    handle.mount(header);
+    await handle.refresh();
+
+    const sessionsCall = gwRequest.mock.calls.find((call) => call[0] === "sessions.list");
+    expect(sessionsCall).toBeDefined();
+    // The source passes only (method, params) here — no timeout.
+    expect(sessionsCall).toHaveLength(2);
+    expect(sessionsCall?.[1]).toEqual({ limit: 1000 });
+  });
+
   it("renders fmtTok-formatted values and the em dash for a null cacheRead", async () => {
     const { deps, header } = makeDeps({
       "/laolao-stats.json": { scope: "lifetime", input: 1500, output: 2000000, cost: 1.2 },

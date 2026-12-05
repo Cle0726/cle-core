@@ -98,7 +98,8 @@ export function summarize(payload: unknown): UsageCapsuleSummary {
 
 /** Mirrors the source's global sidebar bridge lookup: read-only, optional. */
 export interface UsageCapsuleSidebar {
-  gwRequest?(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown>;
+  /** `timeoutMs` is optional: the source calls `sessions.list` without one. */
+  gwRequest?(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
 }
 
 export interface UsageCapsuleDeps {
@@ -521,9 +522,7 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
       } else {
         const [quotaFile, payload] = await Promise.all([
           fetchJson(deps.fetch, "/laolao-quota.json"),
-          deps.sidebar?.gwRequest
-            ? deps.sidebar.gwRequest("sessions.list", { limit: 1000 }, 5000)
-            : null,
+          deps.sidebar?.gwRequest ? deps.sidebar.gwRequest("sessions.list", { limit: 1000 }) : null,
         ]);
         const summary = summarize(payload);
         const quotaNote = (quotaFile && (quotaFile.note as string)) || "";
