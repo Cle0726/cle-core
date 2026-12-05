@@ -1,0 +1,255 @@
+// Side-by-side answer-compare view (K8-3-FRONTEND-DESIGN.md §4 PR-4, §5.3
+// scenario 9 `mw-side-by-side`): two streaming columns plus a bottom action
+// bar (「留下这一边」 × 2 + 「都不留」) that only enables once both sides are
+// terminal. All decision logic lives in `../../state/compare-state.ts`; this
+// component only renders the model and forwards user intent as events, so it
+// stays a thin, declarative view and the branching stays unit-testable
+// without a DOM.
+//
+// Scope note: this file and its sibling state module are the full extent of
+// this PR. It is intentionally not wired into `metre-app.ts` or any other
+// K8-3 surface — that integration lands with the PR-4 pane work once the
+// thread-store projection it will read from (PR-2) is in place.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import {
+  canDiscardBoth,
+  canKeepSide,
+  getSide,
+  nextFocusTarget,
+  resolveDiscardBoth,
+  resolveKeepSide,
+  type CompareFocusTarget,
+  type CompareModel,
+  type CompareResolution,
+  type CompareSideId,
+  type CompareSideState,
+} from "../../state/compare-state.js";
+
+export interface CompareResolvedEventDetail {
+  readonly resolution: CompareResolution;
+}
+
+const STATUS_LABEL: Readonly<Record<CompareSideState["status"], string>> = {
+  streaming: "正在生成…",
+  complete: "已完成",
+  error: "出错",
+};
+
+@customElement("metre-compare")
+export class MetreCompare extends LitElement {
+  @property({ attribute: false }) model: CompareModel = {
+    sides: [
+      { id: "a", label: "A", status: "streaming", text: "" },
+      { id: "b", label: "B", status: "streaming", text: "" },
+    ],
+    resolution: null,
+  };
+
+  @state() private focusedTarget: CompareFocusTarget = "a";
+
+  static override styles = css`
+    :host {
+      display: block;
+    }
+    .board {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      background: var(--metre-line);
+      border: 1px solid var(--metre-line);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .column {
+      background: var(--metre-surface);
+      display: flex;
+      flex-direction: column;
+      min-height: 160px;
+    }
+    .column[data-resolved="kept"] {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: -2px;
+    }
+    .column[data-resolved="dropped"] {
+      opacity: 0.55;
+    }
+    .column-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--metre-line);
+      font-family: var(--metre-serif);
+    }
+    .status {
+      font-size: 0.85em;
+      color: var(--metre-muted);
+    }
+    .status[data-status="error"] {
+      color: var(--metre-danger);
+    }
+    .body {
+      padding: 12px;
+      white-space: pre-wrap;
+      overflow: auto;
+      flex: 1;
+    }
+    .error-message {
+      color: var(--metre-danger);
+      padding: 0 12px 12px;
+    }
+    .action-bar {
+      display: flex;
+      gap: 8px;
+      padding: 12px 0 0;
+    }
+    .action-bar button {
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-surface);
+      border-radius: 4px;
+      padding: 6px 14px;
+      cursor: pointer;
+      transition: border-color var(--motion-fast, 160ms) ease;
+    }
+    .action-bar button:disabled {
+      cursor: not-allowed;
+      color: var(--metre-muted);
+      opacity: 0.6;
+    }
+    .action-bar button:not(:disabled):hover {
+      border-color: var(--metre-accent);
+    }
+    .action-bar .discard {
+      margin-left: auto;
+    }
+    .resolution-note {
+      padding-top: 8px;
+      color: var(--metre-muted);
+      font-size: 0.9em;
+    }
+  `;
+
+  private emitResolution(resolution: CompareResolution): void {
+    this.dispatchEvent(
+      new CustomEvent<CompareResolvedEventDetail>("compare-resolved", {
+        detail: { resolution },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private handleKeep(sideId: CompareSideId): void {
+    if (!canKeepSide(this.model, sideId)) {
+      return;
+    }
+    this.model = resolveKeepSide(this.model, sideId);
+    this.emitResolution({ kind: "keep", sideId });
+  }
+
+  private handleDiscardBoth(): void {
+    if (!canDiscardBoth(this.model)) {
+      return;
+    }
+    this.model = resolveDiscardBoth(this.model);
+    this.emitResolution({ kind: "discard-both" });
+  }
+
+  private handleActionBarKeydown(event: KeyboardEvent): void {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+      return;
+    }
+    event.preventDefault();
+    const direction = event.key === "ArrowRight" ? 1 : -1;
+    this.focusedTarget = nextFocusTarget(this.focusedTarget, direction);
+    this.updateComplete
+      .then(() => {
+        this.renderRoot.querySelector<HTMLButtonElement>(`[data-focus-target="${this.focusedTarget}"]`)?.focus();
+      })
+      .catch(() => {
+        // Focus restoration is best-effort; a missed frame is not fatal.
+      });
+  }
+
+  private renderColumn(side: CompareSideState): TemplateResult {
+    const resolution = this.model.resolution;
+    const resolvedState =
+      resolution === null ? null : resolution.kind === "keep" && resolution.sideId === side.id ? "kept" : "dropped";
+    return html`
+      <section class="column" data-resolved=${resolvedState ?? nothing} aria-label=${`回复 ${side.label}`}>
+        <header class="column-head">
+          <span>${side.label}</span>
+          <span class="status" data-status=${side.status} aria-live="polite">${STATUS_LABEL[side.status]}</span>
+        </header>
+        <div class="body">${side.text}</div>
+        ${side.status === "error" && side.errorMessage
+          ? html`<p class="error-message" role="alert">${side.errorMessage}</p>`
+          : nothing}
+      </section>
+    `;
+  }
+
+  private renderResolutionNote(): TemplateResult | typeof nothing {
+    const resolution = this.model.resolution;
+    if (resolution === null) {
+      return nothing;
+    }
+    if (resolution.kind === "discard-both") {
+      return html`<p class="resolution-note" role="status">已选择「都不留」。</p>`;
+    }
+    const label = getSide(this.model, resolution.sideId).label;
+    return html`<p class="resolution-note" role="status">已留下「${label}」这一边。</p>`;
+  }
+
+  override render(): TemplateResult {
+    const [left, right] = this.model.sides;
+    return html`
+      <div class="board">${this.renderColumn(left)}${this.renderColumn(right)}</div>
+      <div
+        class="action-bar"
+        role="group"
+        aria-label="对比操作"
+        @keydown=${(event: KeyboardEvent) => this.handleActionBarKeydown(event)}
+      >
+        <button
+          type="button"
+          data-focus-target="a"
+          tabindex=${this.focusedTarget === "a" ? 0 : -1}
+          ?disabled=${!canKeepSide(this.model, "a")}
+          @click=${() => this.handleKeep("a")}
+        >
+          留下${left.label}这一边
+        </button>
+        <button
+          type="button"
+          data-focus-target="b"
+          tabindex=${this.focusedTarget === "b" ? 0 : -1}
+          ?disabled=${!canKeepSide(this.model, "b")}
+          @click=${() => this.handleKeep("b")}
+        >
+          留下${right.label}这一边
+        </button>
+        <button
+          type="button"
+          class="discard"
+          data-focus-target="discard-both"
+          tabindex=${this.focusedTarget === "discard-both" ? 0 : -1}
+          ?disabled=${!canDiscardBoth(this.model)}
+          @click=${() => this.handleDiscardBoth()}
+        >
+          都不留
+        </button>
+      </div>
+      ${this.renderResolutionNote()}
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "metre-compare": MetreCompare;
+  }
+}
