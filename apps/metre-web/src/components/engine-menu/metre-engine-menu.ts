@@ -1,0 +1,277 @@
+// Engine/model picker Lit view (K8-3 engine-menu). Thin renderer only: all
+// branching on selected/disabled/running/unavailable-hint lives in the pure
+// engine-menu-row.ts helper (fully unit tested), and the #842 Escape/focus
+// contract lives in EngineMenuController + FocusManager (fully unit tested
+// in engine-menu-controller.test.ts, including repaint focus retention via
+// its lazy anchor.resolve()). This view has no dedicated test file, matching
+// this codebase's existing convention for Lit views (metre-timeline.ts,
+// metre-turn-item.ts) in an environment without jsdom.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property, query, state } from "lit/decorators.js";
+import type { FocusManager } from "../../a11y/focus-manager.js";
+import { EngineMenuController } from "./engine-menu-controller.js";
+import { describeEngineRow, type EngineMenuRow } from "./engine-menu-row.js";
+import { selectEngine, selectModel, type EngineMenuState } from "./engine-menu-state.js";
+
+const TRIGGER_ANCHOR_KEY = "engine-menu-trigger";
+
+/** Fired when the user picks an engine. `detail.state` is the new menu state. */
+export class EngineSelectEvent extends CustomEvent<{ engineId: string; state: EngineMenuState }> {
+  static readonly eventName = "engine-select";
+  constructor(engineId: string, menuState: EngineMenuState) {
+    super(EngineSelectEvent.eventName, { detail: { engineId, state: menuState }, bubbles: true, composed: true });
+  }
+}
+
+/** Fired when the user picks a model of the currently selected engine. */
+export class EngineModelSelectEvent extends CustomEvent<{ modelId: string; state: EngineMenuState }> {
+  static readonly eventName = "engine-model-select";
+  constructor(modelId: string, menuState: EngineMenuState) {
+    super(EngineModelSelectEvent.eventName, { detail: { modelId, state: menuState }, bubbles: true, composed: true });
+  }
+}
+
+@customElement("metre-engine-menu")
+export class MetreEngineMenu extends LitElement {
+  /** Required: the shared focus-layer stack (#842 Esc contract owner). */
+  @property({ attribute: false }) focusManager!: FocusManager;
+
+  @property({ attribute: false }) menuState: EngineMenuState = {
+    engines: [],
+    selectedEngineId: null,
+    selectedModelId: null,
+  };
+
+  @state() private menuOpen = false;
+
+  @query(".trigger") private triggerEl?: HTMLButtonElement;
+
+  private controller: EngineMenuController | null = null;
+
+  static override styles = css`
+    :host {
+      position: relative;
+      display: inline-block;
+    }
+    .trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .trigger[aria-expanded="true"] {
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      min-width: 220px;
+      background: var(--metre-surface);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+      padding: 4px;
+      z-index: 20;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--metre-text);
+      text-align: left;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .row:hover:not([aria-disabled="true"]) {
+      background: var(--metre-accent-soft);
+    }
+    .row[aria-checked="true"] {
+      color: var(--metre-accent);
+      font-weight: 600;
+    }
+    .row[aria-disabled="true"] {
+      color: var(--metre-muted);
+      cursor: not-allowed;
+    }
+    .running-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--metre-accent);
+      flex: none;
+    }
+    .models {
+      margin: 2px 0 4px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .model-row {
+      border: none;
+      background: transparent;
+      color: var(--metre-muted);
+      text-align: left;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .model-row:hover {
+      background: var(--metre-accent-soft);
+    }
+    .model-row[aria-checked="true"] {
+      color: var(--metre-accent);
+      font-weight: 600;
+    }
+  `;
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    // Never leave a dangling focus-layer registration behind if this view is
+    // torn down while its menu is open.
+    this.controller?.close();
+  }
+
+  override render(): TemplateResult {
+    const selected = this.menuState.engines.find((engine) => engine.id === this.menuState.selectedEngineId);
+    return html`
+      <button
+        type="button"
+        class="trigger"
+        aria-haspopup="menu"
+        aria-expanded=${this.menuOpen}
+        @click=${() => this.toggleMenu()}
+      >
+        ${selected ? selected.label : "选择引擎"}
+      </button>
+      ${this.menuOpen ? this.renderMenu() : nothing}
+    `;
+  }
+
+  private renderMenu(): TemplateResult {
+    const rows = this.menuState.engines.map((engine) => describeEngineRow(engine, this.menuState));
+    return html`<div class="menu" role="menu">${rows.map((row) => this.renderEngineRow(row))}</div>`;
+  }
+
+  private renderEngineRow(row: EngineMenuRow): TemplateResult {
+    const engine = this.menuState.engines.find((candidate) => candidate.id === row.id);
+    const showModels = row.selected && engine && engine.models.length > 0;
+    return html`
+      <button
+        type="button"
+        class="row"
+        role="menuitemradio"
+        aria-checked=${row.selected}
+        aria-disabled=${row.disabled}
+        ?disabled=${row.disabled}
+        title=${row.unavailableHint ?? ""}
+        @click=${() => this.handleEngineClick(row)}
+      >
+        <span class="label">${row.label}</span>
+        ${row.running ? html`<span class="running-dot" aria-label="运行中"></span>` : nothing}
+      </button>
+      ${showModels && engine ? this.renderModels(engine.models) : nothing}
+    `;
+  }
+
+  private renderModels(models: EngineMenuState["engines"][number]["models"]): TemplateResult {
+    return html`
+      <div class="models" role="group">
+        ${models.map(
+          (model) => html`
+            <button
+              type="button"
+              class="model-row"
+              role="menuitemradio"
+              aria-checked=${this.menuState.selectedModelId === model.id}
+              @click=${() => this.handleModelClick(model.id)}
+            >
+              ${model.label}
+            </button>
+          `,
+        )}
+      </div>
+    `;
+  }
+
+  private toggleMenu(): void {
+    if (this.menuOpen) {
+      this.closeMenu();
+    } else {
+      this.openMenu();
+    }
+  }
+
+  private openMenu(): void {
+    if (this.menuOpen) {
+      return;
+    }
+    this.menuOpen = true;
+    this.getController().open({
+      key: TRIGGER_ANCHOR_KEY,
+      // Resolved lazily at dismiss time so a chip repaint while the menu is
+      // open (e.g. the trigger label changing after a selection) is
+      // reflected in where focus lands, never the stale node captured here.
+      resolve: () => this.triggerEl ?? null,
+    });
+  }
+
+  private closeMenu(): void {
+    this.getController().close();
+  }
+
+  private handleEngineClick(row: EngineMenuRow): void {
+    if (row.disabled) {
+      return;
+    }
+    const next = selectEngine(this.menuState, row.id);
+    if (next !== this.menuState) {
+      this.menuState = next;
+      this.dispatchEvent(new EngineSelectEvent(row.id, next));
+    }
+  }
+
+  private handleModelClick(modelId: string): void {
+    const next = selectModel(this.menuState, modelId);
+    if (next !== this.menuState) {
+      this.menuState = next;
+      this.dispatchEvent(new EngineModelSelectEvent(modelId, next));
+    }
+  }
+
+  private getController(): EngineMenuController {
+    if (!this.controller) {
+      this.controller = new EngineMenuController({
+        focusManager: this.focusManager,
+        onClose: () => {
+          this.menuOpen = false;
+        },
+      });
+    }
+    return this.controller;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "metre-engine-menu": MetreEngineMenu;
+  }
+  interface HTMLElementEventMap {
+    "engine-select": EngineSelectEvent;
+    "engine-model-select": EngineModelSelectEvent;
+  }
+}
