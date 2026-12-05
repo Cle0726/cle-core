@@ -18,6 +18,7 @@ import * as richMath from "../../lib/rich-math/rich-math.ts";
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
+import * as tokenFormat from "../../lib/token-format.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
@@ -56,6 +57,7 @@ export {
   artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
+  tokenFormat,
   toolKind,
   toolImages,
   richMath,
@@ -99,6 +101,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "artifact-display",
   "context-compaction",
   "tool-stream-display",
+  "token-format",
   "tool-kind",
   "tool-images",
   "rich-math",
@@ -143,6 +146,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "artifact-display": artifactDisplay,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
+  "token-format": tokenFormat,
   "tool-kind": toolKind,
   "tool-images": toolImages,
   "rich-math": richMath,
@@ -195,6 +199,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
+  tokenFormat,
   toolKind,
   toolImages,
   richMath,
