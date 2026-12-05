@@ -63,6 +63,12 @@ apps/ios/.swiftpm/
 apps/ios/.derivedData/
 apps/ios/.local-signing.xcconfig
 vendor/
+
+# dsh-compat vendors a few small third-party sources directly (see
+# packages/dsh-compat/VENDOR.md); unlike other vendor/ dirs these are
+# committed source, not build output.
+!packages/dsh-compat/src/vendor/
+!packages/dsh-compat/src/vendor/**
 apps/ios/Clawdbot.xcodeproj/
 apps/ios/Clawdbot.xcodeproj/**
 apps/macos/.build/**

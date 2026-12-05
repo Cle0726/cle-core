@@ -128,11 +128,13 @@ export function createDeskKit(options: DeskKitOptions = {}): StudyDeskKitApi {
     const list: string[] = Array.isArray(spec)
       ? [...spec]
       : [
-          ...Array<string>(spec.gold ?? 0).fill("gold"),
-          ...Array<string>(spec.full ?? 0).fill("full"),
-          ...Array<string>(spec.half ?? 0).fill("half"),
+          ...Array<string>((spec as DeskStarCounts).gold ?? 0).fill("gold"),
+          ...Array<string>((spec as DeskStarCounts).full ?? 0).fill("full"),
+          ...Array<string>((spec as DeskStarCounts).half ?? 0).fill("half"),
         ];
-    const total = Array.isArray(spec) ? list.length : Math.max(spec.total ?? 0, list.length);
+    const total = Array.isArray(spec)
+      ? list.length
+      : Math.max((spec as DeskStarCounts).total ?? 0, list.length);
     for (let i = 0; i < total; i++) {
       row.append(star(list[i] ?? ""));
     }
