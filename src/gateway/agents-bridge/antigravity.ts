@@ -276,7 +276,12 @@ export type AntigravityTurnStatus =
   | "cancelled"
   | "failed";
 
-type Turn = { id: string; status: AntigravityTurnStatus; promptPending?: boolean };
+type Turn = {
+  id: string;
+  status: AntigravityTurnStatus;
+  promptPending?: boolean;
+  usage?: Record<string, number>;
+};
 type ChildState = { id: string; status: string };
 type BackgroundItem = { kind?: unknown; status?: unknown } & Record<string, unknown>;
 type ApprovalOption = { optionId: string; name?: string; kind?: string };
@@ -583,6 +588,9 @@ export class AntigravityAdapter {
       status,
       threadDisposition: disposition,
     };
+    if (turn.usage) {
+      fields.usage = turn.usage;
+    }
     if (status === "failed" && diagnostic) {
       fields.diagnostic = diagnostic;
     }
@@ -673,6 +681,24 @@ export class AntigravityAdapter {
     const update = (params.update as Record<string, unknown> | undefined) ?? {};
     const threadId = state.threadId;
     const turnId = this.active(state)?.id;
+    // K8 §3.3: ACP usage_update reports context usage (used/size), not per-call
+    // token counts. Surface the counters without inventing input/output splits.
+    if (update.sessionUpdate === "usage_update") {
+      const usage: Record<string, number> = {};
+      const used = Number(update.used);
+      const size = Number(update.size);
+      if (Number.isFinite(used) && used >= 0) {
+        usage.inputTokens = used;
+      }
+      if (Number.isFinite(size) && size >= 0) {
+        usage.modelContextWindow = size;
+      }
+      const turn = turnId ? state.turns.get(turnId) : undefined;
+      if (turn && Object.keys(usage).length) {
+        turn.usage = usage;
+      }
+      return;
+    }
     if (
       update.sessionUpdate === "agent_message_chunk" ||
       update.sessionUpdate === "agent_thought_chunk"
