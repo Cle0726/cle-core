@@ -36,6 +36,7 @@ import * as runStatusDescribe from "./run-status-describe.ts";
 import * as selectionActions from "./selection-actions-helpers.ts";
 import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
+import * as streamFx from "./stream-fx.ts";
 import * as toolImages from "./tool-images.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
@@ -76,6 +77,7 @@ export {
   selectionActions,
   modelFamilyFolding,
   processCard,
+  streamFx,
   plan,
 };
 
@@ -116,6 +118,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "image-viewer",
   "biqi-notices",
   "whiteboard",
+  "stream-fx",
 ] as const);
 
 export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
@@ -155,6 +158,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "image-viewer": imageViewer,
   "biqi-notices": biqiNotices,
   whiteboard: chatWhiteboard,
+  "stream-fx": streamFx,
 } as const);
 
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
@@ -201,6 +205,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   selectionActions,
   modelFamilyFolding,
   processCard,
+  streamFx,
   plan,
   CLE_CORE_UI_ENGINES,
   CLE_CORE_UI_ENGINE_MAP,
