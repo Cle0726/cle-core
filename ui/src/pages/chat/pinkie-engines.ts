@@ -18,6 +18,7 @@ import * as richMath from "../../lib/rich-math/rich-math.ts";
  * logic without touching DOM globals or duplicating injection scripts.
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
+import * as tokenFormat from "../../lib/token-format.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
@@ -26,6 +27,7 @@ import * as chatWhiteboard from "./chat-whiteboard.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
+import * as linkViewer from "./link-viewer.ts";
 import * as desktopAppsName from "./desktop-apps-name.ts";
 import * as firstPerson from "./first-person.ts";
 import * as imageViewer from "./image-viewer.ts";
@@ -34,6 +36,7 @@ import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
 import * as plan from "./plan-helpers.ts";
 import * as processCard from "./process-card-helpers.ts";
+import * as publicProgress from "./public-progress.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as selectionActions from "./selection-actions-helpers.ts";
 import * as sessionBoard from "./session-board-data.ts";
@@ -54,6 +57,7 @@ export {
   artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
+  tokenFormat,
   toolKind,
   toolImages,
   richMath,
@@ -75,12 +79,14 @@ export {
   pinkieIcons,
   platformSurface,
   deepThink,
+  linkViewer,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
   selectionActions,
   modelFamilyFolding,
   processCard,
+  publicProgress,
   streamFx,
   plan,
 };
@@ -95,6 +101,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "artifact-display",
   "context-compaction",
   "tool-stream-display",
+  "token-format",
   "tool-kind",
   "tool-images",
   "rich-math",
@@ -112,12 +119,14 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "pinkie-icons",
   "platform-surface",
   "deep-think",
+  "link-viewer",
   "side-by-side",
   "session-board",
   "run-status-describe",
   "selection-actions",
   "model-family-folding",
   "process-card",
+  "public-progress",
   "desktop-apps-name",
   "plan",
   "first-person",
@@ -137,6 +146,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "artifact-display": artifactDisplay,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
+  "token-format": tokenFormat,
   "tool-kind": toolKind,
   "tool-images": toolImages,
   "rich-math": richMath,
@@ -154,12 +164,14 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "pinkie-icons": pinkieIcons,
   "platform-surface": platformSurface,
   "deep-think": deepThink,
+  "link-viewer": linkViewer,
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
   "run-status-describe": runStatusDescribe,
   "selection-actions": selectionActions,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "public-progress": publicProgress,
   "desktop-apps-name": desktopAppsName,
   plan,
   "first-person": firstPerson,
@@ -187,6 +199,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
+  tokenFormat,
   toolKind,
   toolImages,
   richMath,
@@ -208,6 +221,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   messageActions,
   pinkieIcons,
   deepThink,
+  linkViewer,
   platformSurface,
   sideBySide,
   sessionBoard,
@@ -215,6 +229,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   selectionActions,
   modelFamilyFolding,
   processCard,
+  publicProgress,
   streamFx,
   plan,
   CLE_CORE_UI_ENGINES,
