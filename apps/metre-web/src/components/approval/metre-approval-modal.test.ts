@@ -1,0 +1,177 @@
+/* @vitest-environment jsdom */
+import { html, render } from "lit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import "./metre-approval-modal.ts";
+import { ApprovalController, type ApprovalRequestPort } from "./approval-controller.ts";
+import { buildApprovalQueue } from "./approval-queue-store.ts";
+import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
+import type { MetreApprovalModal } from "./metre-approval-modal.ts";
+
+function record(overrides: Partial<PendingRequestRecord> = {}): PendingRequestRecord {
+  return {
+    id: "req-1",
+    threadId: "agent:main:main",
+    source: "exec_approval",
+    state: "pending",
+    createdAt: 100,
+    expiresAt: null,
+    payload: "是否允许执行：rm -rf tmp/",
+    resolvedAt: null,
+    resolution: null,
+    ...overrides,
+  };
+}
+
+function createPort(impl: ApprovalRequestPort["request"]): ApprovalRequestPort {
+  return { request: impl };
+}
+
+async function mountModal(
+  queue: ReturnType<typeof buildApprovalQueue>,
+  controller: ApprovalController | null = null,
+  onQueueChanged: (() => void) | null = null,
+): Promise<{ container: HTMLDivElement; el: MetreApprovalModal }> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(
+    html`<metre-approval-modal
+      .queue=${queue}
+      .controller=${controller}
+      .onQueueChanged=${onQueueChanged}
+    ></metre-approval-modal>`,
+    container,
+  );
+  const el = container.querySelector("metre-approval-modal") as MetreApprovalModal;
+  await el.updateComplete;
+  return { container, el };
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("metre-approval-modal", () => {
+  it("opens the native dialog modally when a primary request is present", async () => {
+    const queue = buildApprovalQueue([record()]);
+    const { el } = await mountModal(queue);
+
+    const dialog = el.shadowRoot!.querySelector("dialog.approval-dialog") as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("命令执行审批");
+    expect(dialog.textContent).toContain("rm -rf tmp/");
+  });
+
+  it("shows no dialog and renders nothing when the queue is empty", async () => {
+    const queue = buildApprovalQueue([]);
+    const { el } = await mountModal(queue);
+
+    const dialog = el.shadowRoot!.querySelector("dialog.approval-dialog") as HTMLDialogElement;
+    expect(dialog.open).toBe(false);
+  });
+
+  it("tags a descendant primary request with its child-thread badge", async () => {
+    const child = record({
+      id: "child-1",
+      threadId: "agent:main:sub",
+      childThreadId: "agent:main:sub",
+      childTitle: "子任务 A",
+    });
+    const queue = buildApprovalQueue([], [child]);
+    const { el } = await mountModal(queue);
+
+    const dialog = el.shadowRoot!.querySelector("dialog.approval-dialog") as HTMLDialogElement;
+    expect(dialog.textContent).toContain("子会话");
+    expect(dialog.textContent).toContain("子任务 A");
+  });
+
+  it("renders the rest of the queue as a compact list below the dialog", async () => {
+    const queue = buildApprovalQueue([record({ id: "req-1", createdAt: 100 }), record({ id: "req-2", createdAt: 200 })]);
+    const { el } = await mountModal(queue);
+
+    const rows = el.shadowRoot!.querySelectorAll(".approval-queue-row");
+    expect(rows.length).toBe(1);
+  });
+
+  it("calls resolve with descendant:false for a non-descendant primary and notifies onQueueChanged", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main");
+    const onQueueChanged = vi.fn();
+    const queue = buildApprovalQueue([record()]);
+    const { el } = await mountModal(queue, controller, onQueueChanged);
+
+    const approveButton = el.shadowRoot!.querySelector(
+      ".approval-card__actions button.approval-btn--primary",
+    ) as HTMLButtonElement;
+    approveButton.click();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      "thread.pending.resolve",
+      expect.objectContaining({ requestId: "req-1", descendant: false }),
+    );
+    expect(onQueueChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the reason textarea on 拒绝, then cancels with the trimmed reason persisted", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main");
+    const queue = buildApprovalQueue([record()]);
+    const { el } = await mountModal(queue, controller);
+
+    const rejectButton = el.shadowRoot!.querySelector(
+      ".approval-card__actions button.approval-btn--danger",
+    ) as HTMLButtonElement;
+    rejectButton.click();
+    await el.updateComplete;
+
+    const textarea = el.shadowRoot!.querySelector(".approval-card__reason") as HTMLTextAreaElement;
+    expect(textarea).toBeTruthy();
+    textarea.value = "  还没准备好  ";
+    textarea.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const confirmButton = el.shadowRoot!.querySelector(
+      ".approval-card__actions button.approval-btn--danger",
+    ) as HTMLButtonElement;
+    confirmButton.click();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      "thread.pending.cancel",
+      expect.objectContaining({ requestId: "req-1", reason: "还没准备好", descendant: false }),
+    );
+  });
+
+  it("shows an inline error and keeps the dialog open when the RPC fails", async () => {
+    const controller = new ApprovalController(
+      createPort(async () => {
+        throw new Error("network down");
+      }),
+      "agent:main:main",
+    );
+    const queue = buildApprovalQueue([record()]);
+    const { el } = await mountModal(queue, controller);
+
+    const approveButton = el.shadowRoot!.querySelector(
+      ".approval-card__actions button.approval-btn--primary",
+    ) as HTMLButtonElement;
+    approveButton.click();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".approval-card__error")?.textContent).toContain(
+      "network down",
+    );
+    const dialog = el.shadowRoot!.querySelector("dialog.approval-dialog") as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+  });
+});

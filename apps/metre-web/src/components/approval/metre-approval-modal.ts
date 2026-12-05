@@ -1,0 +1,331 @@
+// K8-3 PR-3: 整像素居中审批 Modal（主卡 + 多条排队 + 子会话上浮标识）。
+// 原生 <dialog> 居中，天然整像素，无需 Shadow DOM adoptedStyleSheets 补丁。
+//
+// 设计契约：
+//  - 零品牌词、零 !important、零新 MutationObserver。
+//  - 只消费 ApprovalController 产出的 ApprovalQueue（纯投影），组件自身不拼装队列顺序。
+//  - 一次只操作一条（主卡），操作期间禁用该行按钮，失败时行内提示，不中断其余队列。
+//  - 取消支持可选 reason（持久化进 record.resolution.reason），对齐 96eab776。
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import type { ApprovalActionResult, ApprovalController } from "./approval-controller.ts";
+import type { ApprovalQueue, ApprovalQueueItem } from "./approval-queue-store.ts";
+
+type ActionKind = "resolve" | "cancel";
+
+function sourceLabel(source: ApprovalQueueItem["source"]): string {
+  switch (source) {
+    case "exec_approval":
+      return "命令执行审批";
+    case "session_action_approval":
+      return "会话操作审批";
+    case "user_question":
+      return "提问";
+  }
+}
+
+@customElement("metre-approval-modal")
+export class MetreApprovalModal extends LitElement {
+  @property({ attribute: false }) queue: ApprovalQueue = { primary: null, queued: [] };
+  @property({ attribute: false }) controller: ApprovalController | null = null;
+  @property({ attribute: false }) onQueueChanged: (() => void) | null = null;
+
+  @state() private busyRequestId: string | null = null;
+  @state() private errorByRequestId: Record<string, string> = {};
+  @state() private reasonDraft = "";
+  @state() private reasonOpen = false;
+
+  static override styles = css`
+    :host {
+      display: contents;
+    }
+    dialog.approval-dialog {
+      inset: 0;
+      margin: auto;
+      transform: none;
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 10px;
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      padding: 0;
+      width: min(420px, calc(100vw - 32px));
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+    }
+    dialog.approval-dialog::backdrop {
+      background: rgba(0, 0, 0, 0.32);
+    }
+    .approval-card {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .approval-card__source {
+      font-size: 12px;
+      color: var(--metre-muted);
+    }
+    .approval-card__badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--metre-accent);
+      border: 1px solid var(--metre-accent);
+      border-radius: 999px;
+      padding: 1px 8px;
+      margin-left: 6px;
+    }
+    .approval-card__body {
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .approval-card__error {
+      font-size: 12px;
+      color: var(--metre-danger);
+    }
+    .approval-card__reason {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 6px;
+      background: var(--metre-bg);
+      color: var(--metre-text);
+      padding: 6px 8px;
+      font: inherit;
+      resize: vertical;
+      min-height: 48px;
+    }
+    .approval-card__actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    button.approval-btn {
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border-radius: 6px;
+      padding: 6px 14px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button.approval-btn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    button.approval-btn--primary {
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    button.approval-btn--danger {
+      border-color: var(--metre-danger);
+      color: var(--metre-danger);
+    }
+    .approval-queue-rest {
+      border-top: 1px solid var(--metre-line);
+      padding: 8px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 160px;
+      overflow: auto;
+    }
+    .approval-queue-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .approval-queue-row__label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--metre-muted);
+    }
+    .approval-queue-row__actions {
+      display: flex;
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+    button.approval-btn--compact {
+      padding: 2px 8px;
+      font-size: 12px;
+    }
+  `;
+
+  override updated(): void {
+    const dialog = this.renderRoot.querySelector<HTMLDialogElement>("dialog.approval-dialog");
+    if (!dialog) {
+      return;
+    }
+    // jsdom (used by this repo's component tests) does not implement
+    // HTMLDialogElement.showModal()/close(); fall back to toggling the `open`
+    // attribute directly there so tests exercise real markup instead of a mock.
+    if (this.queue.primary && !dialog.open) {
+      if (typeof dialog.showModal === "function") {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute("open", "");
+      }
+    } else if (!this.queue.primary && dialog.open) {
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
+    }
+  }
+
+  override render(): TemplateResult {
+    const primary = this.queue.primary;
+    return html`
+      <dialog class="approval-dialog" aria-label="审批请求">
+        ${primary ? this.renderPrimaryCard(primary) : nothing}
+      </dialog>
+      ${this.queue.queued.length > 0 ? this.renderQueuedList(this.queue.queued) : nothing}
+    `;
+  }
+
+  private renderPrimaryCard(item: ApprovalQueueItem): TemplateResult {
+    const busy = this.busyRequestId === item.id;
+    const error = this.errorByRequestId[item.id];
+    const body = typeof item.payload === "string" ? item.payload : JSON.stringify(item.payload ?? {});
+    return html`
+      <div class="approval-card">
+        <div class="approval-card__source">
+          ${sourceLabel(item.source)}
+          ${item.isDescendant
+            ? html`<span class="approval-card__badge">子会话${item.childTitle ? `：${item.childTitle}` : ""}</span>`
+            : nothing}
+        </div>
+        <div class="approval-card__body">${body}</div>
+        ${error ? html`<div class="approval-card__error">${error}</div>` : nothing}
+        ${this.reasonOpen
+          ? html`
+              <textarea
+                class="approval-card__reason"
+                placeholder="拒绝原因（可选）"
+                .value=${this.reasonDraft}
+                @input=${(event: Event) => {
+                  this.reasonDraft = (event.target as HTMLTextAreaElement).value;
+                }}
+              ></textarea>
+            `
+          : nothing}
+        <div class="approval-card__actions">
+          ${this.reasonOpen
+            ? html`
+                <button
+                  type="button"
+                  class="approval-btn approval-btn--danger"
+                  ?disabled=${busy}
+                  @click=${() => this.runAction(item, "cancel")}
+                >
+                  确认拒绝
+                </button>
+                <button
+                  type="button"
+                  class="approval-btn"
+                  ?disabled=${busy}
+                  @click=${() => {
+                    this.reasonOpen = false;
+                    this.reasonDraft = "";
+                  }}
+                >
+                  取消
+                </button>
+              `
+            : html`
+                <button
+                  type="button"
+                  class="approval-btn approval-btn--danger"
+                  ?disabled=${busy}
+                  @click=${() => {
+                    this.reasonOpen = true;
+                  }}
+                >
+                  拒绝
+                </button>
+                <button
+                  type="button"
+                  class="approval-btn approval-btn--primary"
+                  ?disabled=${busy}
+                  @click=${() => this.runAction(item, "resolve")}
+                >
+                  允许一次
+                </button>
+              `}
+        </div>
+      </div>
+    `;
+  }
+
+  private renderQueuedList(items: readonly ApprovalQueueItem[]): TemplateResult {
+    return html`
+      <div class="approval-queue-rest" role="list" aria-label="排队中的审批">
+        ${items.map((item) => {
+          const busy = this.busyRequestId === item.id;
+          return html`
+            <div class="approval-queue-row" role="listitem">
+              <span class="approval-queue-row__label">
+                ${sourceLabel(item.source)}${item.isDescendant ? `（子会话）` : ""}
+              </span>
+              <span class="approval-queue-row__actions">
+                <button
+                  type="button"
+                  class="approval-btn approval-btn--compact"
+                  ?disabled=${busy}
+                  @click=${() => this.runAction(item, "cancel")}
+                >
+                  拒绝
+                </button>
+                <button
+                  type="button"
+                  class="approval-btn approval-btn--primary approval-btn--compact"
+                  ?disabled=${busy}
+                  @click=${() => this.runAction(item, "resolve")}
+                >
+                  允许
+                </button>
+              </span>
+            </div>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  private async runAction(item: ApprovalQueueItem, kind: ActionKind): Promise<void> {
+    if (!this.controller) {
+      return;
+    }
+    this.busyRequestId = item.id;
+    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
+    let result: ApprovalActionResult;
+    if (kind === "resolve") {
+      result = await this.controller.resolve(
+        item.id,
+        { decision: "approve" },
+        { descendant: item.isDescendant },
+      );
+    } else {
+      result = await this.controller.cancel(item.id, this.reasonDraft, {
+        descendant: item.isDescendant,
+      });
+      this.reasonOpen = false;
+      this.reasonDraft = "";
+    }
+    this.busyRequestId = null;
+    if (!result.ok) {
+      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
+      return;
+    }
+    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
+    this.errorByRequestId = rest;
+    this.onQueueChanged?.();
+  }
+}
