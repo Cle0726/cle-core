@@ -1,0 +1,267 @@
+/**
+ * Native RPC bridge, mode mapping, and app-preferences controller
+ * (migrated from `native-rpc.js`).
+ *
+ * Covers the native <-> page request/reply bridge (`pinkieNative`), the
+ * fixed agent/mode mappings, and `pinkie.prefs.get` / `pinkie.prefs.set`
+ * caching. Everything else from the legacy script — notification dispatch,
+ * the native-context heartbeat, and the `pinkie:gateway-event` /
+ * `pinkie-native` window listeners — is wiring the caller does; this module
+ * has zero import-time side effects and touches no `window.__*` global.
+ */
+
+export interface NativeBridgeWindowLike {
+  webkit?: {
+    messageHandlers?: {
+      pinkieNative?: { postMessage: (message: unknown) => void };
+    };
+  };
+  pywebview?: {
+    api?: {
+      pinkieNative?: (message: unknown) => unknown;
+    };
+  };
+}
+
+export interface NativeRpcWindowLike extends NativeBridgeWindowLike {
+  location: { href: string; assign: (url: string) => void };
+  localStorage?: { setItem: (key: string, value: string) => void };
+}
+
+export interface NativeRpcPrefs {
+  notify?: { done?: boolean; waiting?: boolean };
+  menubar?: boolean;
+  hotkey?: string | null;
+  defaultStyle?: string;
+  [key: string]: unknown;
+}
+
+export interface NativeRpcDeps {
+  win: NativeRpcWindowLike;
+  request: (method: string, params?: Record<string, unknown>, timeout?: number) => Promise<unknown>;
+  now?: () => number;
+  setTimeout?: (handler: () => void, timeoutMs: number) => ReturnType<typeof setTimeout>;
+  clearTimeout?: (timer: ReturnType<typeof setTimeout>) => void;
+  getSidebarMode?: () => string | undefined;
+  navigateSession?: (key: string) => void;
+  ensureMetreUnlocked?: () => Promise<boolean>;
+  onPrefsChange?: (prefs: NativeRpcPrefs) => void;
+}
+
+export interface NativeRpcController {
+  pinkieNative: (message: Record<string, unknown>, timeout?: number) => Promise<unknown>;
+  handleReply: (reqId: string, payload: unknown) => void;
+  request: (method: string, params?: Record<string, unknown>, timeout?: number) => Promise<unknown>;
+  loadPrefs: (force?: boolean) => Promise<NativeRpcPrefs>;
+  savePrefs: (patch: Record<string, unknown>) => Promise<NativeRpcPrefs>;
+  openSession: (key: string) => void;
+  currentMode: () => string;
+  dispose: () => void;
+}
+
+export const MODE_AGENT: Record<string, string> = {
+  chat: "main",
+  project: "project",
+  thinking: "thinking",
+  learning: "learning",
+  unrestricted: "unrestricted",
+  metre: "metre",
+};
+
+export const AGENT_MODE: Record<string, string> = Object.fromEntries(
+  Object.entries(MODE_AGENT).map(([mode, agent]) => [agent, mode]),
+);
+
+export const MODE_LABEL: Record<string, string> = {
+  chat: "唠嗑",
+  project: "项目",
+  thinking: "想法",
+  learning: "学习",
+  unrestricted: "无限制",
+  metre: "Metre",
+};
+
+const DEFAULT_PREFS: NativeRpcPrefs = {
+  notify: { done: true, waiting: true },
+  menubar: true,
+  hotkey: null,
+  defaultStyle: "default",
+};
+
+export function agentOf(key: string | null | undefined): string {
+  return /^agent:([^:]+):/.exec(String(key || ""))?.[1] || "";
+}
+
+export function modeOf(key: string | null | undefined): string {
+  return AGENT_MODE[agentOf(key)] || "";
+}
+
+export function currentKeyOf(url: string): string {
+  try {
+    return new URL(url).searchParams.get("session") || "";
+  } catch {
+    return "";
+  }
+}
+
+export function hasNative(win: NativeBridgeWindowLike): boolean {
+  return Boolean(win.webkit?.messageHandlers?.pinkieNative || win.pywebview?.api?.pinkieNative);
+}
+
+type TimerHandle = ReturnType<typeof setTimeout>;
+
+export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
+  const pending = new Map<string, (value: unknown) => void>();
+  const timers = new Map<string, TimerHandle>();
+  const now = deps.now ?? Date.now;
+  const scheduleTimeout: (handler: () => void, timeoutMs: number) => TimerHandle =
+    deps.setTimeout ?? (setTimeout as (handler: () => void, timeoutMs: number) => TimerHandle);
+  const cancelTimeout: (timer: TimerHandle) => void =
+    deps.clearTimeout ?? (clearTimeout as (timer: TimerHandle) => void);
+  let sequence = 0;
+  let prefs: NativeRpcPrefs | null = null;
+  let prefsAt = 0;
+
+  function pinkieNativeImpl(message: Record<string, unknown>, timeout = 120_000): Promise<unknown> {
+    const mac = deps.win.webkit?.messageHandlers?.pinkieNative;
+    if (mac) {
+      sequence += 1;
+      const reqId = `n${sequence}-${now().toString(36)}`;
+      return new Promise((resolve, reject) => {
+        const timer = scheduleTimeout(() => {
+          pending.delete(reqId);
+          timers.delete(reqId);
+          reject(new Error("原生端没有回应"));
+        }, timeout);
+        timers.set(reqId, timer);
+        pending.set(reqId, (value) => {
+          cancelTimeout(timer);
+          timers.delete(reqId);
+          resolve(value);
+        });
+        try {
+          // Not window.postMessage: this is the WKWebView script message handler bridge
+          // (a single-argument native callback), which has no targetOrigin parameter.
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin
+          mac.postMessage({ ...message, reqId });
+        } catch (error) {
+          cancelTimeout(timer);
+          pending.delete(reqId);
+          timers.delete(reqId);
+          reject(error);
+        }
+      });
+    }
+    const pywebviewFn = deps.win.pywebview?.api?.pinkieNative;
+    if (typeof pywebviewFn === "function") {
+      return Promise.resolve(pywebviewFn(message)).then((value) => value || { ok: true });
+    }
+    return Promise.reject(new Error("这个功能要在碧琪 App 里用"));
+  }
+
+  function handleReply(reqId: string, payload: unknown): void {
+    const done = pending.get(reqId);
+    if (!done) {
+      return;
+    }
+    pending.delete(reqId);
+    done(payload);
+  }
+
+  function request(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeout = 15_000,
+  ): Promise<unknown> {
+    return deps.request(method, params, timeout);
+  }
+
+  async function loadPrefs(force = false): Promise<NativeRpcPrefs> {
+    if (!force && prefs && now() - prefsAt < 60_000) {
+      return prefs;
+    }
+    try {
+      const value = (await request("pinkie.prefs.get", {})) as
+        | (NativeRpcPrefs & { ok?: boolean })
+        | null
+        | undefined;
+      if (value && value.ok !== false) {
+        prefs = value;
+        prefsAt = now();
+      }
+    } catch {
+      // Keep whatever we already have (or the default below) on failure.
+    }
+    return prefs ?? DEFAULT_PREFS;
+  }
+
+  async function savePrefs(patch: Record<string, unknown>): Promise<NativeRpcPrefs> {
+    const value = (await request("pinkie.prefs.set", patch)) as
+      | (NativeRpcPrefs & { ok?: boolean; error?: string })
+      | null
+      | undefined;
+    if (value?.ok === false) {
+      throw new Error(value.error || "没保存上");
+    }
+    prefs = (value ?? {}) as NativeRpcPrefs;
+    prefsAt = now();
+    deps.onPrefsChange?.(prefs);
+    return prefs;
+  }
+
+  function currentMode(): string {
+    return deps.getSidebarMode?.() || modeOf(currentKeyOf(deps.win.location.href)) || "chat";
+  }
+
+  function openSession(key: string): void {
+    if (!key) {
+      return;
+    }
+    const mode = modeOf(key);
+    const go = (): void => {
+      if (mode && mode !== currentMode()) {
+        // Another mode: hand the key to the mode switcher's own restore path.
+        try {
+          deps.win.localStorage?.setItem(`laolao:last-session:${mode}`, key);
+          deps.win.localStorage?.setItem("laolao:active-mode", mode);
+        } catch {
+          // Storage can be unavailable (private mode, quota); navigation below still works.
+        }
+        const next = new URL(deps.win.location.href);
+        next.searchParams.set("session", key);
+        next.searchParams.set("laolao-switch", "1");
+        deps.win.location.assign(next.href);
+        return;
+      }
+      deps.navigateSession?.(key);
+    };
+    if (mode === "metre" && deps.ensureMetreUnlocked) {
+      void deps.ensureMetreUnlocked().then((ok) => {
+        if (ok) {
+          go();
+        }
+      });
+      return;
+    }
+    go();
+  }
+
+  function dispose(): void {
+    pending.clear();
+    for (const timer of timers.values()) {
+      cancelTimeout(timer);
+    }
+    timers.clear();
+  }
+
+  return {
+    pinkieNative: pinkieNativeImpl,
+    handleReply,
+    request,
+    loadPrefs,
+    savePrefs,
+    openSession,
+    currentMode,
+    dispose,
+  };
+}

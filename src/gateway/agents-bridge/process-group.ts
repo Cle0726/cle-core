@@ -59,7 +59,7 @@ export function resolveProcessGroupSpawnOptions(
     // there so PATHEXT resolves the shim. This preserves the pre-PR adapter
     // behavior. The reap/watchdog commands below stay shell-free.
     shell: platform === "win32",
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   };
 }
