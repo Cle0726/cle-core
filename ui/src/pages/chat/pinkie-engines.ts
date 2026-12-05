@@ -1,11 +1,14 @@
 import * as friendlyError from "../../lib/friendly-error.ts";
 import * as motionPreference from "../../lib/motion-preference.ts";
 import * as motionTiming from "../../lib/motion-timing.ts";
+import * as nightMode from "../../lib/night-mode.ts";
 import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
+import * as pinkieIcons from "../../lib/pinkie-icons.ts";
 import * as laserSettings from "../../lib/laser-settings.ts";
 import * as platformSurface from "../../lib/platform-surface.ts";
 import * as quietPacing from "../../lib/quiet-pacing.ts";
+import * as richMath from "../../lib/rich-math/rich-math.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -24,14 +27,17 @@ import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
 import * as firstPerson from "./first-person.ts";
+import * as imageViewer from "./image-viewer.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
 import * as plan from "./plan-helpers.ts";
 import * as processCard from "./process-card-helpers.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
+import * as selectionActions from "./selection-actions-helpers.ts";
 import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
+import * as streamFx from "./stream-fx.ts";
 import * as toolImages from "./tool-images.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
@@ -49,8 +55,10 @@ export {
   toolStreamDisplay,
   toolKind,
   toolImages,
+  richMath,
   modelDisplay,
   firstPerson,
+  imageViewer,
   biqiNotices,
   laserSettings,
   motionPreference,
@@ -60,14 +68,18 @@ export {
   motionTiming,
   pageWarmup,
   quietPacing,
+  nightMode,
   messageActions,
+  pinkieIcons,
   platformSurface,
   deepThink,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
+  selectionActions,
   modelFamilyFolding,
   processCard,
+  streamFx,
   plan,
 };
 
@@ -83,6 +95,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "tool-stream-display",
   "tool-kind",
   "tool-images",
+  "rich-math",
   "model-display",
   "laser-settings",
   "motion-preference",
@@ -92,18 +105,23 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "motion-timing",
   "page-warmup",
   "quiet-pacing",
+  "night-mode",
   "message-actions",
+  "pinkie-icons",
   "platform-surface",
   "deep-think",
   "side-by-side",
   "session-board",
   "run-status-describe",
+  "selection-actions",
   "model-family-folding",
   "process-card",
   "plan",
   "first-person",
+  "image-viewer",
   "biqi-notices",
   "whiteboard",
+  "stream-fx",
 ] as const);
 
 export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
@@ -118,6 +136,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "tool-images": toolImages,
+  "rich-math": richMath,
   "model-display": modelDisplay,
   "laser-settings": laserSettings,
   "motion-preference": motionPreference,
@@ -127,18 +146,23 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "motion-timing": motionTiming,
   "page-warmup": pageWarmup,
   "quiet-pacing": quietPacing,
+  "night-mode": nightMode,
   "message-actions": messageActions,
+  "pinkie-icons": pinkieIcons,
   "platform-surface": platformSurface,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
   "run-status-describe": runStatusDescribe,
+  "selection-actions": selectionActions,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
   plan,
   "first-person": firstPerson,
+  "image-viewer": imageViewer,
   "biqi-notices": biqiNotices,
   whiteboard: chatWhiteboard,
+  "stream-fx": streamFx,
 } as const);
 
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
@@ -161,8 +185,10 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolStreamDisplay,
   toolKind,
   toolImages,
+  richMath,
   modelDisplay,
   firstPerson,
+  imageViewer,
   biqiNotices,
   laserSettings,
   motionPreference,
@@ -173,14 +199,18 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   motionTiming,
   pageWarmup,
   quietPacing,
+  nightMode,
   messageActions,
+  pinkieIcons,
   deepThink,
   platformSurface,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
+  selectionActions,
   modelFamilyFolding,
   processCard,
+  streamFx,
   plan,
   CLE_CORE_UI_ENGINES,
   CLE_CORE_UI_ENGINE_MAP,
