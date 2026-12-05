@@ -26,6 +26,7 @@ import * as chatWhiteboard from "./chat-whiteboard.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
+import * as linkViewer from "./link-viewer.ts";
 import * as desktopAppsName from "./desktop-apps-name.ts";
 import * as firstPerson from "./first-person.ts";
 import * as imageViewer from "./image-viewer.ts";
@@ -75,6 +76,7 @@ export {
   pinkieIcons,
   platformSurface,
   deepThink,
+  linkViewer,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
@@ -112,6 +114,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "pinkie-icons",
   "platform-surface",
   "deep-think",
+  "link-viewer",
   "side-by-side",
   "session-board",
   "run-status-describe",
@@ -154,6 +157,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "pinkie-icons": pinkieIcons,
   "platform-surface": platformSurface,
   "deep-think": deepThink,
+  "link-viewer": linkViewer,
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
   "run-status-describe": runStatusDescribe,
@@ -208,6 +212,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   messageActions,
   pinkieIcons,
   deepThink,
+  linkViewer,
   platformSurface,
   sideBySide,
   sessionBoard,
