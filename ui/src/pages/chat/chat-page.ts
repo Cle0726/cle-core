@@ -10,6 +10,10 @@ import { readSessionDragData, sessionDragActive } from "../../lib/sessions/drag.
 import { searchForSession } from "../../lib/sessions/index.ts";
 import "./chat-pane.ts";
 import {
+  createReadingViewController,
+  type ReadingViewControllerApi,
+} from "./reading-view-controller.ts";
+import {
   resolveSplitDropZone,
   splitDropIndicatorRect,
   type SplitDropRect,
@@ -47,7 +51,9 @@ export class ChatPage extends LitElement {
   @state() private layout: ChatSplitLayout | undefined;
   @state() private narrow = false;
   @state() private dropIndicator: DropIndicator | null = null;
+  @state() private readingIds: readonly string[] = [];
 
+  private readingViewController: ReadingViewControllerApi | null = null;
   private mediaQuery: MediaQueryList | null = null;
   // Light-DOM enter/leave events bubble from every nested child, so only clear
   // the shared preview after the whole balanced drag has left the page.
@@ -70,6 +76,32 @@ export class ChatPage extends LitElement {
     this.addEventListener("dragleave", this.handleDragLeave);
     this.addEventListener("drop", this.handleDrop);
     window.addEventListener("dragend", this.handleWindowDragEnd);
+    // K6-15 reading views: driven by split layout changes (no DOM observer).
+    this.readingViewController = createReadingViewController({
+      getPanes: () => {
+        const layout = this.layout ?? createSinglePaneLayout(this.data?.sessionKey ?? "");
+        return panesOf(layout).map((pane) => {
+          const element = this.querySelector<
+            ChatPaneElement & { state?: unknown; requestUpdate?: () => void }
+          >(`openclaw-chat-pane[data-reading-id="${pane.id}"]`);
+          return {
+            id: pane.id,
+            state: element?.state,
+            handleChatDraftChange: (draft: string) => {
+              const paneState = element?.state as
+                | { handleChatDraftChange?: (draft: string) => void }
+                | undefined;
+              paneState?.handleChatDraftChange?.(draft);
+            },
+            requestUpdate: () => element?.requestUpdate?.(),
+          };
+        });
+      },
+      onChange: (snapshot) => {
+        this.readingIds = snapshot.readingIds;
+      },
+    });
+    this.refreshReadingViews();
     this.syncRouteToActivePane();
   }
 
@@ -82,6 +114,8 @@ export class ChatPage extends LitElement {
     this.removeEventListener("drop", this.handleDrop);
     window.removeEventListener("dragend", this.handleWindowDragEnd);
     this.clearDropIndicator();
+    this.readingViewController?.dispose();
+    this.readingViewController = null;
     super.disconnectedCallback();
   }
 
@@ -237,6 +271,11 @@ export class ChatPage extends LitElement {
   private persistLayout(layout: ChatSplitLayout | undefined) {
     this.layout = layout;
     patchSettings({ chatSplitLayout: layout });
+    this.refreshReadingViews();
+  }
+
+  private refreshReadingViews(): void {
+    this.readingViewController?.refresh();
   }
 
   private updateRoute(sessionKey: string, replace = false) {
@@ -376,7 +415,11 @@ export class ChatPage extends LitElement {
     const canSplit = !this.narrow;
     return html`
       <openclaw-chat-pane
-        class="chat-split-view__pane"
+        class="chat-split-view__pane ${this.readingIds.includes(pane.id)
+          ? "chat-pane--reading"
+          : ""}"
+        data-reading-id=${pane.id}
+        ?data-pinkie-reading-view=${this.readingIds.includes(pane.id)}
         style="flex: ${weight} 1 0"
         .paneId=${pane.id}
         .sessionKey=${pane.sessionKey}
