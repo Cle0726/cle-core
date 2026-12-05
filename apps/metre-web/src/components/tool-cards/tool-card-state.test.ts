@@ -131,7 +131,7 @@ describe("truncateCardOutput", () => {
 });
 
 describe("redactCardOutputForCopy", () => {
-  it("redacts an auth-header-shaped token", () => {
+  it("redacts a bearer-token-shaped auth header", () => {
     const text = "curl -H 'Authorization: Bearer sample-fake-filler-value-01' https://example.com";
     expect(redactCardOutputForCopy(text)).toBe("curl -H 'Authorization: [已脱敏]' https://example.com");
   });
