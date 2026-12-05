@@ -12,6 +12,7 @@ import {
   type NormalizedRuntimePolicy,
   type RuntimePolicy,
 } from "./provider-adapter.js";
+import { captureStderr, type StderrBuffer } from "./stderr-diagnostics.js";
 
 const ended = (status: AntigravityTurnStatus): boolean =>
   ["completed", "interrupted", "cancelled", "failed"].includes(status);
@@ -29,6 +30,7 @@ export type AntigravityChildStream = {
 export type AntigravityChild = {
   stdin: AntigravityChildStream;
   stdout: NodeJS.ReadableStream;
+  stderr?: NodeJS.ReadableStream | null;
   on(event: "error" | "exit", listener: (...args: unknown[]) => void): unknown;
   kill(): boolean;
 };
@@ -76,7 +78,7 @@ export type AntigravityTransportOptions = {
   timeout?: number;
   onNotification?: (message: JsonRpcMessage) => void;
   onRequest?: (message: JsonRpcRequest) => void;
-  onDisconnect?: () => void;
+  onDisconnect?: (diagnostic?: string) => void;
 };
 
 export class AntigravityTransport {
@@ -86,13 +88,14 @@ export class AntigravityTransport {
   timeout: number;
   onNotification: (message: JsonRpcMessage) => void;
   onRequest: (message: JsonRpcRequest) => void;
-  onDisconnect: () => void;
+  onDisconnect: (diagnostic?: string) => void;
   pending: Map<number, PendingRequest>;
   nextId: number;
   child: AntigravityChild | null;
   opening: Promise<AcpCapabilities> | null;
   lines: ReadlineInterface | undefined;
   capabilities: AcpCapabilities | undefined;
+  stderr: StderrBuffer | null = null;
 
   constructor({
     executable = "agy_acp_server",
@@ -132,17 +135,20 @@ export class AntigravityTransport {
 
   async initialize(): Promise<AcpCapabilities> {
     const child = this.spawnImpl(this.executable, this.args, {
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       shell: false,
     });
     this.child = child;
+    this.stderr = captureStderr(child.stderr);
+    const lastDiagnostic = (): string => this.stderr?.text() ?? "";
     const disconnect = (): void => {
       if (this.child !== child) {
         return;
       }
+      const diagnostic = lastDiagnostic();
       this.close();
-      this.onDisconnect();
+      this.onDisconnect(diagnostic || undefined);
     };
     child.on("error", disconnect);
     child.on("exit", disconnect);
@@ -257,6 +263,7 @@ export class AntigravityTransport {
     this.pending.clear();
     this.lines?.close();
     child?.kill();
+    this.stderr = null;
   }
 }
 
@@ -316,7 +323,7 @@ export class AntigravityAdapter {
       ...options,
       onNotification: (message) => this.onNotification(message),
       onRequest: (message) => this.onRequest(message),
-      onDisconnect: () => this.onDisconnect(),
+      onDisconnect: (diagnostic) => this.onDisconnect(diagnostic),
     });
   }
 
@@ -563,6 +570,7 @@ export class AntigravityAdapter {
     status: AntigravityTurnStatus,
     error?: unknown,
     disposition: "reusable" | "broken" = "reusable",
+    diagnostic?: string,
   ): void {
     if (ended(turn.status)) {
       return;
@@ -575,6 +583,9 @@ export class AntigravityAdapter {
       status,
       threadDisposition: disposition,
     };
+    if (status === "failed" && diagnostic) {
+      fields.diagnostic = diagnostic;
+    }
     if (status === "failed") {
       fields.failure =
         (error as { failure?: ClassifiedAdapterFailure } | undefined)?.failure ||
@@ -705,11 +716,18 @@ export class AntigravityAdapter {
     }
   }
 
-  onDisconnect(): void {
+  onDisconnect(diagnostic = ""): void {
     for (const state of this.threads.values()) {
       for (const turn of state.turns.values()) {
         if (["starting", "running"].includes(turn.status)) {
-          this.finish(state, turn, "failed", { message: "network disconnected" }, "broken");
+          this.finish(
+            state,
+            turn,
+            "failed",
+            { message: "network disconnected" },
+            "broken",
+            diagnostic || undefined,
+          );
         }
       }
       state.sessionId = null;
