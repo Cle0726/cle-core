@@ -73,8 +73,23 @@ const systemChromiumExecutableCandidates = [
   "/usr/bin/google-chrome",
   "/usr/bin/google-chrome-stable",
 ] as const;
+// Matches Playwright/Chrome-for-Testing's headless-only binary (e.g.
+// "chrome-headless-shell", "headless_shell") across platforms. That binary
+// never opens a window, so probing it with --version is safe everywhere.
+const headlessShellExecutableNamePattern = /headless[_-]shell/iu;
+
+function isHeadlessShellExecutable(executablePath: string): boolean {
+  return headlessShellExecutableNamePattern.test(path.basename(executablePath));
+}
 
 function canRunChromiumExecutable(executablePath: string): boolean {
+  if (process.platform === "win32" && !isHeadlessShellExecutable(executablePath)) {
+    // On Windows, spawning a full GUI chrome.exe just to read --version pops a
+    // visible, focus-stealing browser window — and this function runs for every
+    // `ui/` vitest invocation, including pure jsdom unit tests that never touch
+    // the browser project. Treat existence as sufficient instead of launching it.
+    return existsSync(executablePath);
+  }
   const result = spawnSync(executablePath, ["--version"], { stdio: "ignore" });
   return result.status === 0;
 }

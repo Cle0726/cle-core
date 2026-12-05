@@ -28,6 +28,7 @@ import {
 import type { ControlUiRootState } from "./control-ui.js";
 import type { AuthorizedGatewayHttpRequest } from "./http-auth-utils.js";
 import { sendGatewayAuthFailure, setDefaultSecurityHeaders } from "./http-common.js";
+import { handleMetreWebHttpRequest } from "./metre-web.js";
 import { resolveRequestClientIp } from "./net.js";
 import {
   normalizePluginNodeCapabilityScopedUrl,
@@ -712,7 +713,24 @@ export function createGatewayHttpServer(opts: {
         });
       }
 
+      // The standalone Metre frontend owns /metre/ and is routed before the
+      // root-mounted Control UI SPA fallback. It is intentionally inert when
+      // the Control UI is disabled, so `/` never changes behaviour.
       if (controlUiEnabled) {
+        requestStages.push({
+          name: "metre-web-http",
+          run: async () =>
+            handleMetreWebHttpRequest(req, res, {
+              basePath: controlUiBasePath,
+              config: configSnapshot,
+              agentId: resolveAssistantIdentity({ cfg: configSnapshot }).agentId,
+              controlUiRoot,
+              auth: resolvedAuthValue,
+              trustedProxies,
+              allowRealIpFallback,
+              rateLimiter,
+            }),
+        });
         requestStages.push({
           name: "control-ui-assistant-media",
           run: async () =>

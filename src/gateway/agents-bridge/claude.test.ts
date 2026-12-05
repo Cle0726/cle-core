@@ -1009,3 +1009,55 @@ describe("Claude thinking + usage stream fields (K8)", () => {
     h.adapter.close();
   });
 });
+
+// K8 §3.4: the adapter must launch the CLI as a process-group leader so a
+// shutdown/crash can reap grandchildren, not just the leader.
+describe("process-group lifecycle", () => {
+  function groupHarness(platform: NodeJS.Platform) {
+    const events: string[] = [];
+    const spawns: Array<{ opts: Parameters<ClaudeSpawnImpl>[2] }> = [];
+    const spawnImpl: ClaudeSpawnImpl = (_command, _args, opts) => {
+      const child = new EventEmitter() as FakeChild;
+      Object.assign(child, { pid: 4242 });
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.killed = false;
+      child.kill = () => {
+        child.killed = true;
+        events.push("leader-killed");
+        child.emit("exit", 0);
+      };
+      spawns.push({ opts });
+      return child as unknown as ChildProcess;
+    };
+    const reapImpl = async (pid: number, signal?: string) => {
+      events.push(`reap-${pid}-${signal ?? "SIGTERM"}`);
+    };
+    const adapter = createClaudeAdapter({
+      spawnImpl,
+      platform,
+      spawnWatchdogImpl: () => ({ unref: () => undefined, pid: 999 }),
+      writeFileSyncImpl: () => undefined,
+      processGroupReapImpl: reapImpl,
+    });
+    return { adapter, spawns, events };
+  }
+
+  it("spawns the claude CLI detached on posix", async () => {
+    const { adapter, spawns } = groupHarness("linux");
+    await adapter.startTurn({ threadId: "t", turnId: "one", input: "a" });
+    expect(spawns).toHaveLength(1);
+    expect(spawns[0].opts.detached).toBe(true);
+    expect(spawns[0].opts.shell).toBe(false);
+    adapter.close();
+  });
+
+  it("reaps the whole group before killing the leader on close", async () => {
+    const { adapter, events } = groupHarness("linux");
+    await adapter.startTurn({ threadId: "t", turnId: "one", input: "a" });
+    adapter.close();
+    await flush();
+    expect(events[0]).toMatch(/^reap-\d+-SIGTERM$/);
+    expect(events).toContain("leader-killed");
+  });
+});

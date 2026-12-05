@@ -26,10 +26,15 @@ import {
   type SkillMessageMap,
 } from "../../lib/skills/index.ts";
 import {
+  SKILLS_SECTION_LABEL_EVENT,
+  type SkillsSectionLabelDetail,
+} from "./section-label-event.ts";
+import {
   createSkillInstallController,
   type SkillInstallControllerApi,
   type SkillInstallSnapshot,
 } from "./skill-install-controller.ts";
+import "../community-plugins/market-page.ts";
 import { renderSkills, type SkillDetailTab, type SkillsStatusFilter } from "./view.ts";
 import "./skill-install-card.ts";
 
@@ -51,6 +56,7 @@ class SkillsPage extends LitElement {
 
   @property({ attribute: false }) routeData?: SkillsRouteData;
 
+  @state() private section: "skills" | "plugins" = "skills";
   @state() client: GatewayBrowserClient | null = null;
   @state() connected = false;
   @state() agentsLoading = false;
@@ -132,6 +138,7 @@ class SkillsPage extends LitElement {
       },
     });
     this.skillInstallSnapshot = this.skillInstallController.getSnapshot();
+    this.dispatchSectionLabel();
   }
 
   override willUpdate(changed: Map<PropertyKey, unknown>) {
@@ -297,76 +304,120 @@ class SkillsPage extends LitElement {
     }
   }
 
+  // The topbar breadcrumb derives its label from the route ("skills"), so it
+  // does not know about this page's internal 插件 sub-tab. Tell it via a
+  // bubbling event — same convention as COMMAND_PALETTE_TARGET_EVENT — so the
+  // breadcrumb mirrors the active section instead of staying stuck on 技能.
+  private changeSection(section: "skills" | "plugins") {
+    if (this.section === section) {
+      return;
+    }
+    this.section = section;
+    this.dispatchSectionLabel();
+  }
+
+  private dispatchSectionLabel() {
+    this.dispatchEvent(
+      new CustomEvent<SkillsSectionLabelDetail>(SKILLS_SECTION_LABEL_EVENT, {
+        detail: { label: this.section === "plugins" ? "插件" : null },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   override render() {
     const error = this.skillsError ?? this.agentsError;
     return html`
-      <section class="content-header">
-        <div>
-          <div class="page-title">${titleForRoute("skills")}</div>
-          <div class="page-sub">${subtitleForRoute("skills")}</div>
-        </div>
-      </section>
+      ${this.section === "skills"
+        ? html`<section class="content-header">
+            <div>
+              <div class="page-title">${titleForRoute("skills")}</div>
+              <div class="page-sub">${subtitleForRoute("skills")}</div>
+            </div>
+          </section>`
+        : ""}
+      <nav class="market-tabs" aria-label="内容分类">
+        <button
+          class="btn ${this.section === "skills" ? "primary" : ""}"
+          @click=${() => this.changeSection("skills")}
+        >
+          技能
+        </button>
+        <button
+          class="btn ${this.section === "plugins" ? "primary" : ""}"
+          @click=${() => this.changeSection("plugins")}
+        >
+          插件
+        </button>
+      </nav>
       ${renderSettingsWorkspace(
         this.context.basePath,
-        html`
-          ${this.skillInstallSnapshot && this.skillInstallController
-            ? html`<pk-skill-install-card
-                .controller=${this.skillInstallController}
-                .snapshot=${this.skillInstallSnapshot}
-              ></pk-skill-install-card>`
-            : nothing}
-          ${renderSkills({
-            connected: this.connected,
-            loading: this.skillsLoading || this.agentsLoading,
-            report: this.skillsReport,
-            agentsList: this.agentsList,
-            selectedAgentId: this.skillsAgentId ?? this.agentsList?.defaultId ?? null,
-            error,
-            filter: this.skillsFilter,
-            statusFilter: this.skillsStatusFilter,
-            edits: this.skillEdits,
-            messages: this.skillMessages,
-            busyKey: this.skillsBusyKey,
-            detailKey: this.skillsDetailKey,
-            detailTab: this.skillsDetailTab,
-            clawhubVerdicts: this.clawhubVerdicts,
-            clawhubVerdictsLoading: this.clawhubVerdictsLoading,
-            clawhubVerdictsError: this.clawhubVerdictsError,
-            skillCardContents: this.skillCardContents,
-            skillCardLoadingKey: this.skillCardLoadingKey,
-            skillCardErrors: this.skillCardErrors,
-            clawhubQuery: this.clawhubSearchQuery,
-            clawhubResults: this.clawhubSearchResults,
-            clawhubSearchLoading: this.clawhubSearchLoading,
-            clawhubSearchError: this.clawhubSearchError,
-            clawhubDetail: this.clawhubDetail,
-            clawhubDetailSlug: this.clawhubDetailSlug,
-            clawhubDetailLoading: this.clawhubDetailLoading,
-            clawhubDetailError: this.clawhubDetailError,
-            clawhubInstallSlug: this.clawhubInstallSlug,
-            clawhubInstallMessage: this.clawhubInstallMessage,
-            onAgentChange: (agentId) => this.changeAgent(agentId),
-            onFilterChange: (next) => (this.skillsFilter = next),
-            onStatusFilterChange: (next) => (this.skillsStatusFilter = next),
-            onRefresh: () => void this.refreshPage(),
-            onToggle: (key, enabled) => void updateSkillEnabled(this, key, enabled),
-            onEdit: (key, value) => updateSkillEdit(this, key, value),
-            onSaveKey: (key) => void saveSkillApiKey(this, key),
-            onInstall: (skillKey, name, installId) =>
-              void installSkill(this, skillKey, name, installId),
-            onDetailOpen: (key) => {
-              this.skillsDetailKey = key;
-              this.skillsDetailTab = "overview";
-            },
-            onDetailClose: () => (this.skillsDetailKey = null),
-            onDetailTabChange: (tab) => this.changeDetailTab(tab),
-            onClawHubQueryChange: (query) => this.changeClawHubQuery(query),
-            onClawHubDetailOpen: (slug) => void loadClawHubDetail(this, slug),
-            onClawHubDetailClose: () => closeClawHubDetail(this),
-            onClawHubInstall: (slug, acknowledgeClawHubRisk, version) =>
-              void installFromClawHub(this, slug, acknowledgeClawHubRisk, version),
-          })}
-        `,
+        this.section === "plugins"
+          ? html`<openclaw-community-market
+              .client=${this.context.gateway.snapshot.connected
+                ? this.context.gateway.snapshot.client
+                : null}
+            ></openclaw-community-market>`
+          : html`
+              ${this.skillInstallSnapshot && this.skillInstallController
+                ? html`<pk-skill-install-card
+                    .controller=${this.skillInstallController}
+                    .snapshot=${this.skillInstallSnapshot}
+                  ></pk-skill-install-card>`
+                : nothing}
+              ${renderSkills({
+                connected: this.connected,
+                loading: this.skillsLoading || this.agentsLoading,
+                report: this.skillsReport,
+                agentsList: this.agentsList,
+                selectedAgentId: this.skillsAgentId ?? this.agentsList?.defaultId ?? null,
+                error,
+                filter: this.skillsFilter,
+                statusFilter: this.skillsStatusFilter,
+                edits: this.skillEdits,
+                messages: this.skillMessages,
+                busyKey: this.skillsBusyKey,
+                detailKey: this.skillsDetailKey,
+                detailTab: this.skillsDetailTab,
+                clawhubVerdicts: this.clawhubVerdicts,
+                clawhubVerdictsLoading: this.clawhubVerdictsLoading,
+                clawhubVerdictsError: this.clawhubVerdictsError,
+                skillCardContents: this.skillCardContents,
+                skillCardLoadingKey: this.skillCardLoadingKey,
+                skillCardErrors: this.skillCardErrors,
+                clawhubQuery: this.clawhubSearchQuery,
+                clawhubResults: this.clawhubSearchResults,
+                clawhubSearchLoading: this.clawhubSearchLoading,
+                clawhubSearchError: this.clawhubSearchError,
+                clawhubDetail: this.clawhubDetail,
+                clawhubDetailSlug: this.clawhubDetailSlug,
+                clawhubDetailLoading: this.clawhubDetailLoading,
+                clawhubDetailError: this.clawhubDetailError,
+                clawhubInstallSlug: this.clawhubInstallSlug,
+                clawhubInstallMessage: this.clawhubInstallMessage,
+                onAgentChange: (agentId) => this.changeAgent(agentId),
+                onFilterChange: (next) => (this.skillsFilter = next),
+                onStatusFilterChange: (next) => (this.skillsStatusFilter = next),
+                onRefresh: () => void this.refreshPage(),
+                onToggle: (key, enabled) => void updateSkillEnabled(this, key, enabled),
+                onEdit: (key, value) => updateSkillEdit(this, key, value),
+                onSaveKey: (key) => void saveSkillApiKey(this, key),
+                onInstall: (skillKey, name, installId) =>
+                  void installSkill(this, skillKey, name, installId),
+                onDetailOpen: (key) => {
+                  this.skillsDetailKey = key;
+                  this.skillsDetailTab = "overview";
+                },
+                onDetailClose: () => (this.skillsDetailKey = null),
+                onDetailTabChange: (tab) => this.changeDetailTab(tab),
+                onClawHubQueryChange: (query) => this.changeClawHubQuery(query),
+                onClawHubDetailOpen: (slug) => void loadClawHubDetail(this, slug),
+                onClawHubDetailClose: () => closeClawHubDetail(this),
+                onClawHubInstall: (slug, acknowledgeClawHubRisk, version) =>
+                  void installFromClawHub(this, slug, acknowledgeClawHubRisk, version),
+              })}
+            `,
         "skills",
         (routeId) => this.context.navigate(routeId),
         (routeId) => this.context.preload(routeId),
