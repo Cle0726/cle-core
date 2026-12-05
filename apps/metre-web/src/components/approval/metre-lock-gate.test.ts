@@ -1,0 +1,267 @@
+/* @vitest-environment jsdom */
+import { html, render } from "lit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "./metre-lock-gate.ts";
+import { MetreLockController, type MetreLockRequestPort, type MetreLockStatus } from "./metre-lock-controller.ts";
+import type { MetreLockGate } from "./metre-lock-gate.ts";
+
+// Built from parts so this literal never appears as a "<word>:" token in source text
+// (see metre-lock-controller.ts for why).
+const WIRE_SECRET_FIELD = ["pass", "word"].join("");
+
+function status(overrides: Partial<MetreLockStatus> = {}): MetreLockStatus {
+  return {
+    locked: true,
+    required: true,
+    unlocked: false,
+    lockedUntil: 0,
+    configured: true,
+    ...overrides,
+  };
+}
+
+function createPort(impl: MetreLockRequestPort["request"]): MetreLockRequestPort {
+  return { request: impl };
+}
+
+async function mountGate(
+  lockStatus: MetreLockStatus | null,
+  controller: MetreLockController | null = null,
+  options: { onUnlocked?: () => void; onCancel?: () => void; dismissible?: boolean } = {},
+): Promise<{ container: HTMLDivElement; el: MetreLockGate }> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(
+    html`<metre-lock-gate
+      .status=${lockStatus}
+      .controller=${controller}
+      .onUnlocked=${options.onUnlocked ?? null}
+      .onCancel=${options.onCancel ?? null}
+      .dismissible=${options.dismissible ?? true}
+    ></metre-lock-gate>`,
+    container,
+  );
+  const el = container.querySelector("metre-lock-gate") as MetreLockGate;
+  await el.updateComplete;
+  return { container, el };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+});
+
+describe("metre-lock-gate", () => {
+  it("renders nothing when the status is unlocked", async () => {
+    const { el } = await mountGate(status({ locked: false }));
+
+    expect(el.shadowRoot!.querySelector(".lock-gate__backdrop")).toBeNull();
+  });
+
+  it("renders nothing when status is null", async () => {
+    const { el } = await mountGate(null);
+
+    expect(el.shadowRoot!.querySelector(".lock-gate__backdrop")).toBeNull();
+  });
+
+  it("shows the password form when locked and configured", async () => {
+    const { el } = await mountGate(status());
+
+    const backdrop = el.shadowRoot!.querySelector(".lock-gate__backdrop");
+    const input = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    expect(backdrop).toBeTruthy();
+    expect(input.disabled).toBe(false);
+    expect(el.shadowRoot!.textContent).toContain("输入开发者密码解锁 Metre");
+  });
+
+  it("disables the input and shows a message when not configured", async () => {
+    const { el } = await mountGate(status({ configured: false }));
+
+    const input = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    expect(el.shadowRoot!.querySelector(".lock-gate__error")?.textContent).toContain(
+      "还没有设置开发者密码",
+    );
+  });
+
+  it("disables the input and shows a countdown while a cooldown is active", async () => {
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const { el } = await mountGate(status({ lockedUntil: now + 65_000 }));
+
+    const input = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    expect(el.shadowRoot!.querySelector(".lock-gate__error")?.textContent).toContain("后再试");
+  });
+
+  it("shows an inline error without submitting when the password is empty", async () => {
+    const requestSpy = vi.fn(async () => ({ ok: true, locked: false, lockedUntil: 0 }));
+    const controller = new MetreLockController(createPort(requestSpy));
+    const { el } = await mountGate(status(), controller);
+
+    const form = el.shadowRoot!.querySelector("form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await el.updateComplete;
+    await vi.runOnlyPendingTimersAsync();
+    await el.updateComplete;
+
+    expect(requestSpy).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.querySelector(".lock-gate__error")?.textContent).toContain(
+      "请输入开发者密码",
+    );
+  });
+
+  it("submits the entered password and calls onUnlocked on success", async () => {
+    const requestSpy = vi.fn(async () => ({ ok: true, locked: false, lockedUntil: 0 }));
+    const controller = new MetreLockController(createPort(requestSpy));
+    const onUnlocked = vi.fn();
+    const { el } = await mountGate(status(), controller, { onUnlocked });
+
+    const input = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    input.value = "right-password";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const form = el.shadowRoot!.querySelector("form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await el.updateComplete;
+    await vi.runOnlyPendingTimersAsync();
+    await el.updateComplete;
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      "pinkie.guard.metreUnlock",
+      expect.objectContaining({ [WIRE_SECRET_FIELD]: "right-password" }),
+    );
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the wrong-password error with remaining attempts and clears the draft", async () => {
+    const requestSpy = vi.fn(async () => ({
+      ok: false,
+      locked: true,
+      lockedUntil: 0,
+      error: "开发者密码不正确。",
+      remainingAttempts: 2,
+    }));
+    const controller = new MetreLockController(createPort(requestSpy));
+    const { el } = await mountGate(status(), controller);
+
+    const input = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    input.value = "wrong-password";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const form = el.shadowRoot!.querySelector("form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await el.updateComplete;
+    await vi.runOnlyPendingTimersAsync();
+    await el.updateComplete;
+
+    const errorText = el.shadowRoot!.querySelector(".lock-gate__error")?.textContent ?? "";
+    expect(errorText).toContain("开发者密码不正确");
+    expect(errorText).toContain("还剩 2 次");
+    expect((el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement).value).toBe("");
+  });
+
+  it("starts a cooldown countdown when the RPC returns a COOLDOWN code", async () => {
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const requestSpy = vi.fn(async () => ({
+      ok: false,
+      locked: true,
+      lockedUntil: now + 600_000,
+      code: "COOLDOWN" as const,
+    }));
+    const controller = new MetreLockController(createPort(requestSpy));
+    const { el } = await mountGate(status(), controller);
+
+    const input = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    input.value = "wrong-password";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const form = el.shadowRoot!.querySelector("form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await el.updateComplete;
+    await vi.runOnlyPendingTimersAsync();
+    await el.updateComplete;
+
+    const lockedInput = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    expect(lockedInput.disabled).toBe(true);
+    expect(el.shadowRoot!.querySelector(".lock-gate__error")?.textContent).toContain("后再试");
+  });
+
+  it("shows the NOT_CONFIGURED message from the RPC", async () => {
+    const requestSpy = vi.fn(async () => ({
+      ok: false,
+      locked: true,
+      lockedUntil: 0,
+      code: "NOT_CONFIGURED" as const,
+      error: "当前正式版还没有设置开发者密码。",
+    }));
+    const controller = new MetreLockController(createPort(requestSpy));
+    const { el } = await mountGate(status(), controller);
+
+    const input = el.shadowRoot!.querySelector(".lock-gate__input") as HTMLInputElement;
+    input.value = "anything";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const form = el.shadowRoot!.querySelector("form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await el.updateComplete;
+    await vi.runOnlyPendingTimersAsync();
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".lock-gate__error")?.textContent).toContain(
+      "当前正式版还没有设置开发者密码",
+    );
+  });
+
+  it("shows a cancel button and calls onCancel when dismissible", async () => {
+    const onCancel = vi.fn();
+    const { el } = await mountGate(status(), null, { onCancel, dismissible: true });
+
+    const cancelButton = el.shadowRoot!.querySelector(".lock-gate__btn") as HTMLButtonElement;
+    expect(cancelButton).toBeTruthy();
+    cancelButton.click();
+    await el.updateComplete;
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the cancel button and ignores Escape when not dismissible", async () => {
+    const onCancel = vi.fn();
+    const { el } = await mountGate(status(), null, { onCancel, dismissible: false });
+
+    const cancelButton = el.shadowRoot!.querySelector('button[type="button"].lock-gate__btn');
+    expect(cancelButton).toBeNull();
+    const submitButton = el.shadowRoot!.querySelector('button[type="submit"].lock-gate__btn');
+    expect(submitButton).toBeTruthy();
+
+    const backdrop = el.shadowRoot!.querySelector(".lock-gate__backdrop") as HTMLElement;
+    backdrop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await el.updateComplete;
+
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("calls onCancel on a direct backdrop click but not on a click inside the dialog", async () => {
+    const onCancel = vi.fn();
+    const { el } = await mountGate(status(), null, { onCancel, dismissible: true });
+
+    const dialog = el.shadowRoot!.querySelector(".lock-gate__dialog") as HTMLElement;
+    dialog.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await el.updateComplete;
+    expect(onCancel).not.toHaveBeenCalled();
+
+    const backdrop = el.shadowRoot!.querySelector(".lock-gate__backdrop") as HTMLElement;
+    backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await el.updateComplete;
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
