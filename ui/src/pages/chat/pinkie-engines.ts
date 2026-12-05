@@ -1,6 +1,9 @@
-import * as motionPreference from "../../lib/motion-preference.ts";
 import * as friendlyError from "../../lib/friendly-error.ts";
+import * as motionPreference from "../../lib/motion-preference.ts";
+import * as motionTiming from "../../lib/motion-timing.ts";
+import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
+import * as platformSurface from "../../lib/platform-surface.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -14,6 +17,7 @@ import * as tuningConfig from "../../lib/tuning-config.ts";
 import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
+import * as chatWhiteboard from "./chat-whiteboard.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
@@ -22,6 +26,7 @@ import * as firstPerson from "./first-person.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
+import * as plan from "./plan-helpers.ts";
 import * as processCard from "./process-card-helpers.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as sessionBoard from "./session-board-data.ts";
@@ -32,6 +37,7 @@ import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridg
 
 export {
   chatResume,
+  chatWhiteboard,
   sessionTitles,
   checkpoint,
   usageCacheBridge,
@@ -47,7 +53,10 @@ export {
   friendlyError,
   tuningConfig,
   perfKeys,
+  motionTiming,
+  pageWarmup,
   messageActions,
+  platformSurface,
   deepThink,
   linkViewer,
   sideBySide,
@@ -55,7 +64,10 @@ export {
   runStatusDescribe,
   modelFamilyFolding,
   processCard,
+  plan,
 };
+
+export { chatWhiteboard as whiteboard };
 
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
@@ -71,7 +83,10 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "friendly-error",
   "tuning-config",
   "perf-keys",
+  "motion-timing",
+  "page-warmup",
   "message-actions",
+  "platform-surface",
   "deep-think",
   "link-viewer",
   "side-by-side",
@@ -79,8 +94,10 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "run-status-describe",
   "model-family-folding",
   "process-card",
+  "plan",
   "first-person",
   "biqi-notices",
+  "whiteboard",
 ] as const);
 
 export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
@@ -99,7 +116,10 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
   "perf-keys": perfKeys,
+  "motion-timing": motionTiming,
+  "page-warmup": pageWarmup,
   "message-actions": messageActions,
+  "platform-surface": platformSurface,
   "deep-think": deepThink,
   "link-viewer": linkViewer,
   "side-by-side": sideBySide,
@@ -107,8 +127,10 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "run-status-describe": runStatusDescribe,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  plan,
   "first-person": firstPerson,
   "biqi-notices": biqiNotices,
+  whiteboard: chatWhiteboard,
 } as const);
 
 export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
@@ -134,17 +156,22 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   firstPerson,
   biqiNotices,
   motionPreference,
+  whiteboard: chatWhiteboard,
   friendlyError,
   tuningConfig,
   perfKeys,
+  motionTiming,
+  pageWarmup,
   messageActions,
   deepThink,
   linkViewer,
+  platformSurface,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
   modelFamilyFolding,
   processCard,
+  plan,
   CLE_CORE_UI_ENGINES,
   CLE_CORE_UI_ENGINE_MAP,
   hasCleCoreUiEngine,
