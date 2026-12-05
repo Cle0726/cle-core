@@ -5,6 +5,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface, type Interface } from "node:readline";
+import { ClaudeProcessGroup, type Platform, type ProcessSignal } from "./process-group.js";
 import {
   classifyAdapterFailure,
   createAdapterEvent,
@@ -15,6 +16,7 @@ import {
   type RuntimeMode,
   type RuntimePolicy,
 } from "./provider-adapter.js";
+import { captureStderr, type StderrBuffer } from "./stderr-diagnostics.js";
 
 const TERMINAL: ReadonlySet<TurnStatus> = new Set([
   "completed",
@@ -36,7 +38,7 @@ const ALLOW = new Set(["allow", "accept", "accepted", "approve", "approved"]);
 export type ClaudeSpawnOptions = {
   cwd: string | undefined;
   env?: NodeJS.ProcessEnv;
-  stdio: ["pipe", "pipe", "ignore"];
+  stdio: ["pipe", "pipe", "pipe"];
   windowsHide: true;
   shell: boolean;
 };
@@ -52,6 +54,13 @@ export type ClaudeAdapterOptions = {
   command?: string;
   interruptSettleMs?: number;
   env?: Record<string, string | undefined>;
+  /** K8 §3.4: process-group lifecycle knobs (all optional, test-injectable). */
+  platform?: Platform;
+  processGroupStateDir?: string;
+  watchdogIntervalMs?: number;
+  spawnWatchdogImpl?: ConstructorParameters<typeof ClaudeProcessGroup>[0]["spawnWatchdogImpl"];
+  writeFileSyncImpl?: ConstructorParameters<typeof ClaudeProcessGroup>[0]["writeFileSyncImpl"];
+  processGroupReapImpl?: (pid: number, signal?: ProcessSignal) => Promise<void>;
 };
 
 type TurnStatus =
@@ -66,7 +75,14 @@ type TurnStatus =
 type TurnState = { id: string; status: TurnStatus; lastUuid: string | null; usage?: TurnUsage };
 type ChildState = { id: string; status: string; background?: boolean };
 type ApprovalState = { threadId: string; turnId: string; tool: unknown; input: unknown };
-type ProcessState = { child: ChildProcess; mode: string; lines: Interface | null; control: number };
+type ProcessState = {
+  child: ChildProcess;
+  mode: string;
+  lines: Interface | null;
+  control: number;
+  group: ClaudeProcessGroup | null;
+  stderr: StderrBuffer;
+};
 type TaskOwner = { kind: "child" | "background"; id: string };
 type HistoryEntry = { turnId: string; uuid: string | null };
 
@@ -242,6 +258,19 @@ export class ClaudeAdapter {
   readonly command: string;
   readonly interruptSettleMs: number;
   readonly env: Record<string, string | undefined>;
+  readonly platform: Platform;
+  readonly processGroupStateDir: string | undefined;
+  readonly watchdogIntervalMs: number | undefined;
+  readonly spawnWatchdogImpl: ConstructorParameters<
+    typeof ClaudeProcessGroup
+  >[0]["spawnWatchdogImpl"];
+  readonly writeFileSyncImpl: ConstructorParameters<
+    typeof ClaudeProcessGroup
+  >[0]["writeFileSyncImpl"];
+  readonly processGroupReapImpl:
+    | ((pid: number, signal?: ProcessSignal) => Promise<void>)
+    | undefined;
+  readonly pendingReaps: Array<Promise<void>> = [];
   readonly threads = new Map<string, ThreadState>();
   readonly approvals = new Map<string, ApprovalState>();
   queue: AdapterEvent[] = [];
@@ -253,11 +282,23 @@ export class ClaudeAdapter {
     command = "claude",
     interruptSettleMs = 3000,
     env = {},
+    platform,
+    processGroupStateDir,
+    watchdogIntervalMs,
+    spawnWatchdogImpl,
+    writeFileSyncImpl,
+    processGroupReapImpl,
   }: ClaudeAdapterOptions = {}) {
     this.spawnImpl = spawnImpl;
     this.command = command;
     this.interruptSettleMs = interruptSettleMs;
     this.env = { ...env };
+    this.platform = platform ?? process.platform;
+    this.processGroupStateDir = processGroupStateDir;
+    this.watchdogIntervalMs = watchdogIntervalMs;
+    this.spawnWatchdogImpl = spawnWatchdogImpl;
+    this.writeFileSyncImpl = writeFileSyncImpl;
+    this.processGroupReapImpl = processGroupReapImpl;
   }
 
   // ---- event stream (single consumer) ----
@@ -375,18 +416,30 @@ export class ClaudeAdapter {
       return state.proc;
     }
     // Fixed argv, ids/models validated; cwd goes through the spawn option, never the shell string.
-    const child = this.spawnImpl(this.command, this.spawnArgs(state, runtime), {
+    // K8 §3.4: spawn through a process group so shutdown/crash reaps grandchildren too.
+    const group = new ClaudeProcessGroup({
+      platform: this.platform,
+      command: this.command,
+      args: this.spawnArgs(state, runtime),
       cwd: runtime.cwd,
-      ...(Object.keys(this.env).length ? { env: { ...process.env, ...this.env } } : {}),
-      stdio: ["pipe", "pipe", "ignore"],
-      windowsHide: true,
-      shell: process.platform === "win32",
+      env: Object.keys(this.env).length ? { ...process.env, ...this.env } : undefined,
+      stateDir: this.processGroupStateDir,
+      watchdogIntervalMs: this.watchdogIntervalMs,
+      spawnImpl: this.spawnImpl as ConstructorParameters<typeof ClaudeProcessGroup>[0]["spawnImpl"],
+      spawnWatchdogImpl: this.spawnWatchdogImpl,
+      writeFileSyncImpl: this.writeFileSyncImpl,
+      reapImpl: this.processGroupReapImpl
+        ? (pid: number, sig?: ProcessSignal) => this.processGroupReapImpl!(pid, sig)
+        : undefined,
     });
+    const child = group.spawn();
     const proc: ProcessState = {
       child,
       mode: claudePermissionMode(runtime),
       lines: null,
       control: 0,
+      group,
+      stderr: captureStderr(child.stderr),
     };
     state.proc = proc;
     state.started = true;
@@ -426,10 +479,18 @@ export class ClaudeAdapter {
     }
     state.proc = null;
     proc.lines?.close();
-    try {
-      proc.child.kill();
-    } catch {
-      /* already gone */
+    // K8 §3.4: reap the whole process group before/around the leader kill.
+    // `shutdown()` is async but detach is sync; the promise is tracked on the
+    // adapter so `close()` can await it and crash paths still fire the reap.
+    const shutdown = proc.group?.shutdown("SIGTERM");
+    if (shutdown) {
+      this.pendingReaps.push(shutdown.catch(() => undefined));
+    } else {
+      try {
+        proc.child.kill();
+      } catch {
+        /* already gone */
+      }
     }
     for (const [id, status] of state.background) {
       if (status === "running") {
@@ -452,10 +513,17 @@ export class ClaudeAdapter {
     const live = this.liveTurn(state);
     this.detach(state, "cancelled");
     if (live) {
-      this.finish(state, live, "failed", {
-        message: error?.code === "ENOENT" ? "claude CLI not found" : "claude process exited",
-        code: error?.code,
-      });
+      const diagnostic = proc.stderr.text();
+      this.finish(
+        state,
+        live,
+        "failed",
+        {
+          message: error?.code === "ENOENT" ? "claude CLI not found" : "claude process exited",
+          code: error?.code,
+        },
+        diagnostic ? { diagnostic } : {},
+      );
     }
   }
 
@@ -465,7 +533,12 @@ export class ClaudeAdapter {
     turn: TurnState,
     status: TurnStatus,
     error?: unknown,
-    detail: { code?: unknown; status?: unknown; resetAt?: number | undefined } = {},
+    detail: {
+      code?: unknown;
+      status?: unknown;
+      resetAt?: number | undefined;
+      diagnostic?: string;
+    } = {},
   ): void {
     if (TERMINAL.has(turn.status)) {
       return;
@@ -490,6 +563,9 @@ export class ClaudeAdapter {
     }
     if (turn.usage) {
       fields.usage = turn.usage;
+    }
+    if (detail.diagnostic) {
+      fields.diagnostic = detail.diagnostic;
     }
     this.emit("turn.terminal", fields);
   }

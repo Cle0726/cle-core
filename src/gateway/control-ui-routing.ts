@@ -34,6 +34,10 @@ export function classifyControlUiRequest(params: {
     if (pathname === "/api" || pathname.startsWith("/api/")) {
       return { kind: "not-control-ui" };
     }
+    // The standalone Metre frontend owns an independent /metre/ namespace.
+    if (pathname === "/metre" || pathname.startsWith("/metre/")) {
+      return { kind: "not-control-ui" };
+    }
     if (!isReadHttpMethod(method)) {
       return { kind: "not-control-ui" };
     }
@@ -41,6 +45,9 @@ export function classifyControlUiRequest(params: {
   }
 
   if (!pathname.startsWith(`${basePath}/`) && pathname !== basePath) {
+    return { kind: "not-control-ui" };
+  }
+  if (pathname === `${basePath}/metre` || pathname.startsWith(`${basePath}/metre/`)) {
     return { kind: "not-control-ui" };
   }
   if (!isReadHttpMethod(method)) {

@@ -26,6 +26,8 @@ import * as chatWhiteboard from "./chat-whiteboard.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
+import * as linkViewer from "./link-viewer.ts";
+import * as desktopAppsName from "./desktop-apps-name.ts";
 import * as firstPerson from "./first-person.ts";
 import * as imageViewer from "./image-viewer.ts";
 import * as messageActions from "./message-actions-helpers.ts";
@@ -58,6 +60,7 @@ export {
   toolImages,
   richMath,
   modelDisplay,
+  desktopAppsName,
   firstPerson,
   imageViewer,
   biqiNotices,
@@ -74,6 +77,7 @@ export {
   pinkieIcons,
   platformSurface,
   deepThink,
+  linkViewer,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
@@ -112,6 +116,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "pinkie-icons",
   "platform-surface",
   "deep-think",
+  "link-viewer",
   "side-by-side",
   "session-board",
   "run-status-describe",
@@ -119,6 +124,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "model-family-folding",
   "process-card",
   "public-progress",
+  "desktop-apps-name",
   "plan",
   "first-person",
   "image-viewer",
@@ -154,6 +160,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "pinkie-icons": pinkieIcons,
   "platform-surface": platformSurface,
   "deep-think": deepThink,
+  "link-viewer": linkViewer,
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
   "run-status-describe": runStatusDescribe,
@@ -161,6 +168,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
   "public-progress": publicProgress,
+  "desktop-apps-name": desktopAppsName,
   plan,
   "first-person": firstPerson,
   "image-viewer": imageViewer,
@@ -191,6 +199,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolImages,
   richMath,
   modelDisplay,
+  desktopAppsName,
   firstPerson,
   imageViewer,
   biqiNotices,
@@ -207,6 +216,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   messageActions,
   pinkieIcons,
   deepThink,
+  linkViewer,
   platformSurface,
   sideBySide,
   sessionBoard,

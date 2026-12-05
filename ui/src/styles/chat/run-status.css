@@ -1,0 +1,192 @@
+/* Run-status presentation, scoped to the composer so unrelated injection styles stay untouched. */
+.pinkie-run-native-container {
+  container-type: inline-size;
+}
+.agent-chat__composer-shell .pinkie-run-native {
+  position: relative;
+  z-index: 58;
+  box-sizing: border-box;
+  height: 34px;
+  width: 100%;
+  color: #805269;
+  font:
+    13px/1 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    sans-serif;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.pinkie-run-native .pk-run__body {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  min-width: 0;
+  padding: 0 4px 0 6px;
+  border-radius: 17px;
+  background: linear-gradient(135deg, rgba(255, 253, 254, 0.86), rgba(255, 247, 251, 0.74));
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 89, 143, 0.12),
+    0 6px 20px rgba(111, 45, 74, 0.06);
+  backdrop-filter: blur(10px) saturate(1.08);
+  -webkit-backdrop-filter: blur(10px) saturate(1.08);
+}
+.pinkie-run-native .pk-run__face,
+.pinkie-run-native .pk-run__dot-face {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+.pinkie-run-native .pk-run__text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: #623247;
+}
+.pinkie-run-native .pk-run__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #8c5a73;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pinkie-run-native .pk-run__meta[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.pinkie-run-native .pk-run__actions {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.pinkie-run-native .pk-run__btn {
+  all: unset;
+  box-sizing: border-box;
+  min-width: 32px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  cursor: pointer;
+  text-align: center;
+  font-size: 12px;
+  line-height: 26px;
+  color: #805269;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(205, 70, 127, 0.18);
+  white-space: nowrap;
+}
+.pinkie-run-native .pk-run__btn:hover {
+  color: #623247;
+  background: #fff;
+}
+.pinkie-run-native .pk-run__btn:focus-visible,
+.pinkie-run-native .pk-run__dot:focus-visible {
+  outline: 2px solid #e94f91;
+  outline-offset: 2px;
+}
+.pinkie-run-native .pk-run__btn:is([data-act="answer"], [data-act="skip"]) {
+  color: #fff;
+  background: #b73d73;
+  box-shadow: none;
+}
+.pinkie-run-native[data-tone="ask"] .pk-run__body {
+  background: linear-gradient(135deg, #ffe6f0, rgba(255, 238, 246, 0.92));
+  box-shadow:
+    inset 0 0 0 1.5px rgba(233, 79, 145, 0.5),
+    0 6px 20px rgba(233, 79, 145, 0.12);
+}
+.pinkie-run-native:is([data-tone="slow"], [data-tone="warn"], [data-tone="done"]) .pk-run__text {
+  color: #c2457c;
+}
+.pinkie-run-native .pk-run__dot {
+  display: none;
+}
+@container (max-width: 519px) {
+  .pinkie-run-native .pk-run__dot {
+    all: unset;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    cursor: pointer;
+    background: linear-gradient(135deg, rgba(255, 253, 254, 0.9), rgba(255, 247, 251, 0.8));
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    box-shadow:
+      inset 0 0 0 1px rgba(217, 89, 143, 0.16),
+      0 6px 18px rgba(111, 45, 74, 0.08);
+  }
+  .pinkie-run-native .pk-run__body {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 6px);
+    width: min(360px, 100%);
+    height: auto;
+    min-height: 34px;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding: 8px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #fffdfe, #fff7fb);
+    visibility: hidden;
+    opacity: 0;
+  }
+  .pinkie-run-native.is-open .pk-run__body {
+    visibility: visible;
+    opacity: 1;
+  }
+  .pinkie-run-native .pk-run__text {
+    flex: 1 1 calc(100% - 40px);
+    white-space: normal;
+    line-height: 1.45;
+  }
+  .pinkie-run-native .pk-run__meta {
+    flex: 1 1 100%;
+    padding-left: 34px;
+    white-space: normal;
+    line-height: 1.4;
+  }
+  .pinkie-run-native .pk-run__actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+  .pinkie-run-native .pk-run__btn {
+    height: 32px;
+    line-height: 32px;
+    border-radius: 16px;
+  }
+}
+html[data-pinkie-night] .pinkie-run-native .pk-run__body,
+html[data-pinkie-night] .pinkie-run-native .pk-run__dot {
+  background: rgba(36, 27, 41, 0.9);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 10px 26px rgba(0, 0, 0, 0.32);
+}
+html[data-pinkie-night] .pinkie-run-native .pk-run__text {
+  color: var(--n-ink-strong, #fff6fa);
+}
+html[data-pinkie-night] .pinkie-run-native .pk-run__meta {
+  color: var(--n-muted, #a8959f);
+}
+html[data-pinkie-night] .pinkie-run-native .pk-run__btn {
+  color: var(--n-ink, #efe5ea);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}

@@ -46,6 +46,7 @@ import type { ReadinessChecker } from "./server/readiness.js";
 import type { GatewayTlsRuntime } from "./server/tls.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { createChatThreadEventsBridge } from "./thread-events-chat-bridge.js";
+import { createGatewayThreadEventsBridge } from "./thread-events-gateway-bridge.js";
 import {
   getDefaultThreadEventsSubsystem,
   type ThreadEventsSubsystem,
@@ -157,20 +158,28 @@ export async function createGatewayRuntimeState(params: {
       createGatewayBroadcaster({ clients });
     const threadEventsSubsystem = params.threadEventsSubsystem ?? getDefaultThreadEventsSubsystem();
     const chatThreadEventsBridge = createChatThreadEventsBridge(threadEventsSubsystem);
+    const gatewayThreadEventsBridge = createGatewayThreadEventsBridge(threadEventsSubsystem);
     unsubscribeThreadEvents = threadEventsSubsystem.subscribe((envelope) => {
       rawBroadcast("thread.event", envelope, { dropIfSlow: true });
     });
-    const broadcast: GatewayBroadcastFn = (event, payload, opts) => {
-      rawBroadcast(event, payload, opts);
-      if (event === "chat" && !threadEventsDisposed) {
+    // Observe (never mutate or suppress) the original broadcast frames so legacy
+    // Control UI clients keep receiving chat/agent/approval payloads verbatim.
+    const observeBroadcast = (event: string, payload: unknown) => {
+      if (threadEventsDisposed) {
+        return;
+      }
+      if (event === "chat") {
         chatThreadEventsBridge.handleChatEvent(payload);
       }
+      gatewayThreadEventsBridge.handleBroadcast(event, payload);
+    };
+    const broadcast: GatewayBroadcastFn = (event, payload, opts) => {
+      rawBroadcast(event, payload, opts);
+      observeBroadcast(event, payload);
     };
     const broadcastToConnIds: GatewayBroadcastToConnIdsFn = (event, payload, connIds, opts) => {
       rawBroadcastToConnIds(event, payload, connIds, opts);
-      if (event === "chat" && !threadEventsDisposed) {
-        chatThreadEventsBridge.handleChatEvent(payload);
-      }
+      observeBroadcast(event, payload);
     };
 
     let loadedHooksRequestHandler: HooksRequestHandler | null = null;
