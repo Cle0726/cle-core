@@ -17,6 +17,7 @@ import {
   sessionBoard,
   sessionTitles,
   linkViewer,
+  selectionActions,
   laserSettings,
   plan,
   motionPreference,
@@ -54,6 +55,7 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof modelDisplay.splitModelTier).toBe("function");
     expect(typeof messageActions.isReadonlySessionKey).toBe("function");
     expect(typeof linkViewer.classifyLinkHref).toBe("function");
+    expect(typeof selectionActions.clampSelectionPosition).toBe("function");
     expect(typeof laserSettings.loadLaserSettings).toBe("function");
     expect(typeof plan.planCardView).toBe("function");
     expect(typeof motionPreference.rewriteReducedMotionQuery).toBe("function");
@@ -140,6 +142,7 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
     expect(PINKIE_ENGINES_SYNC.linkViewer).toBe(linkViewer);
+    expect(PINKIE_ENGINES_SYNC.selectionActions).toBe(selectionActions);
     expect(PINKIE_ENGINES_SYNC.laserSettings).toBe(laserSettings);
     expect(PINKIE_ENGINES_SYNC.plan).toBe(plan);
     expect(PINKIE_ENGINES_SYNC.motionPreference).toBe(motionPreference);
