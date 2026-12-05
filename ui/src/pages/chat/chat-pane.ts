@@ -87,6 +87,7 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
+import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
@@ -159,6 +160,7 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
   private processCardController: ProcessCardController | null = null;
+  private planController: PlanController | null = null;
   private askUserController: AskUserControllerApi | null = null;
   private askUserCard: AskUserCardView | null = null;
   private lastPushedRunActive = false;
@@ -228,6 +230,8 @@ class ChatPane extends LitElement {
       if (this.processCardController && !this.processCardController.isLegacyActive()) {
         this.processCardController.handleSessionSelected(nextSessionKey);
       }
+      this.planController?.handleSessionChange(nextSessionKey);
+      void this.planController?.refresh();
     }
     void state.loadAssistantIdentity();
     void refreshChatAvatar(state);
@@ -595,6 +599,28 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
+    // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
+    // still renders the card until the visual cutover, so this is a no-op
+    // while its bridge is present. No DOM observer, no window.__* globals.
+    const planController = createPlanController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isConnected: () => this.state?.connected === true,
+      isHostConnected: () => this.isConnected,
+      request: (method, params) => {
+        const client = this.context.gateway.snapshot.client;
+        if (!client) {
+          return Promise.reject(new Error("gateway not connected"));
+        }
+        return client.request(method, params);
+      },
+    });
+    this.planController = planController;
+    chatState.addCleanup(() => {
+      planController.dispose();
+      if (this.planController === planController) {
+        this.planController = null;
+      }
+    });
     // K6-15 ask-user card: native controller; answers go through the real
     // composer via the page state (no DOM auto-clicking, no window globals).
     const storage = getSafeLocalStorage();
@@ -668,6 +694,10 @@ class ChatPane extends LitElement {
           event.payload as Parameters<RunNotifyHost["controller"]["handleGatewayEvent"]>[1],
         );
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
+        this.planController?.handleGatewayEvent({
+          ...(event.payload as Record<string, unknown> | null),
+          event: event.event,
+        });
         this.askUserController?.handleGatewayEvent(
           event.event,
           event.payload as Parameters<AskUserControllerApi["handleGatewayEvent"]>[1],
