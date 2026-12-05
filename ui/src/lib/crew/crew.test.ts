@@ -122,7 +122,7 @@ describe("summarize", () => {
 
   it("label: non-metre + all done", () => {
     const rows = [row({ key: "a", status: "done" }), row({ key: "b", status: "done" })];
-    expect(summarize(rows, false).label).toBe("2 路都回来咯");
+    expect(summarize(rows, false).label).toBe("2 路都回来啦");
   });
 
   it("defaults metre to false when not passed", () => {
