@@ -15,6 +15,7 @@ import {
   type RuntimeMode,
   type RuntimePolicy,
 } from "./provider-adapter.js";
+import { captureStderr, type StderrBuffer } from "./stderr-diagnostics.js";
 
 const TERMINAL: ReadonlySet<TurnStatus> = new Set([
   "completed",
@@ -36,7 +37,7 @@ const ALLOW = new Set(["allow", "accept", "accepted", "approve", "approved"]);
 export type ClaudeSpawnOptions = {
   cwd: string | undefined;
   env?: NodeJS.ProcessEnv;
-  stdio: ["pipe", "pipe", "ignore"];
+  stdio: ["pipe", "pipe", "pipe"];
   windowsHide: true;
   shell: boolean;
 };
@@ -66,7 +67,13 @@ type TurnStatus =
 type TurnState = { id: string; status: TurnStatus; lastUuid: string | null; usage?: TurnUsage };
 type ChildState = { id: string; status: string; background?: boolean };
 type ApprovalState = { threadId: string; turnId: string; tool: unknown; input: unknown };
-type ProcessState = { child: ChildProcess; mode: string; lines: Interface | null; control: number };
+type ProcessState = {
+  child: ChildProcess;
+  mode: string;
+  lines: Interface | null;
+  control: number;
+  stderr: StderrBuffer;
+};
 type TaskOwner = { kind: "child" | "background"; id: string };
 type HistoryEntry = { turnId: string; uuid: string | null };
 
@@ -378,7 +385,7 @@ export class ClaudeAdapter {
     const child = this.spawnImpl(this.command, this.spawnArgs(state, runtime), {
       cwd: runtime.cwd,
       ...(Object.keys(this.env).length ? { env: { ...process.env, ...this.env } } : {}),
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       shell: process.platform === "win32",
     });
@@ -387,6 +394,7 @@ export class ClaudeAdapter {
       mode: claudePermissionMode(runtime),
       lines: null,
       control: 0,
+      stderr: captureStderr(child.stderr),
     };
     state.proc = proc;
     state.started = true;
@@ -452,10 +460,17 @@ export class ClaudeAdapter {
     const live = this.liveTurn(state);
     this.detach(state, "cancelled");
     if (live) {
-      this.finish(state, live, "failed", {
-        message: error?.code === "ENOENT" ? "claude CLI not found" : "claude process exited",
-        code: error?.code,
-      });
+      const diagnostic = proc.stderr.text();
+      this.finish(
+        state,
+        live,
+        "failed",
+        {
+          message: error?.code === "ENOENT" ? "claude CLI not found" : "claude process exited",
+          code: error?.code,
+        },
+        diagnostic ? { diagnostic } : {},
+      );
     }
   }
 
@@ -465,7 +480,12 @@ export class ClaudeAdapter {
     turn: TurnState,
     status: TurnStatus,
     error?: unknown,
-    detail: { code?: unknown; status?: unknown; resetAt?: number | undefined } = {},
+    detail: {
+      code?: unknown;
+      status?: unknown;
+      resetAt?: number | undefined;
+      diagnostic?: string;
+    } = {},
   ): void {
     if (TERMINAL.has(turn.status)) {
       return;
@@ -490,6 +510,9 @@ export class ClaudeAdapter {
     }
     if (turn.usage) {
       fields.usage = turn.usage;
+    }
+    if (detail.diagnostic) {
+      fields.diagnostic = detail.diagnostic;
     }
     this.emit("turn.terminal", fields);
   }

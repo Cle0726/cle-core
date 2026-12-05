@@ -46,13 +46,13 @@
 }
 
 
-html[data-laolao-mode="metre"] .laolao-image-viewer { background: color-mix(in srgb, var(--metre-text) 48%, transparent); }
-html[data-laolao-mode="metre"] .laolao-image-viewer__image { border: 1px solid var(--metre-line-strong); border-radius: 4px; background: var(--metre-bg); box-shadow: 0 18px 60px color-mix(in srgb, var(--metre-text) 28%, transparent); }
+html[data-laolao-mode="metre"] .laolao-image-viewer { background: color-mix(in srgb, var(--metre-text, var(--text-strong)) 48%, transparent); }
+html[data-laolao-mode="metre"] .laolao-image-viewer__image { border: 1px solid var(--metre-line-strong, var(--border-strong)); border-radius: 4px; background: var(--metre-bg, var(--bg-elevated)); box-shadow: 0 18px 60px color-mix(in srgb, var(--metre-text, var(--text-strong)) 28%, transparent); }
 html[data-laolao-mode="metre"] .laolao-image-viewer__close {
-  border: 1px solid var(--metre-line-strong);
+  border: 1px solid var(--metre-line-strong, var(--border-strong));
   border-radius: 4px;
-  background: var(--metre-bg);
-  color: var(--metre-text);
+  background: var(--metre-bg, var(--bg-elevated));
+  color: var(--metre-text, var(--text-strong));
 }
-html[data-laolao-mode="metre"] .laolao-image-viewer__close:hover { background: var(--metre-hover); }
-html[data-laolao-mode="metre"] .laolao-image-viewer__close:focus-visible { outline: 2px solid var(--metre-cobalt); outline-offset: 2px; }
+html[data-laolao-mode="metre"] .laolao-image-viewer__close:hover { background: var(--metre-hover, var(--bg-hover)); }
+html[data-laolao-mode="metre"] .laolao-image-viewer__close:focus-visible { outline: 2px solid var(--metre-cobalt, var(--accent)); outline-offset: 2px; }

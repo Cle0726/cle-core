@@ -27,6 +27,7 @@ import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
 import * as linkViewer from "./link-viewer.ts";
+import * as desktopAppsName from "./desktop-apps-name.ts";
 import * as firstPerson from "./first-person.ts";
 import * as imageViewer from "./image-viewer.ts";
 import * as messageActions from "./message-actions-helpers.ts";
@@ -58,6 +59,7 @@ export {
   toolImages,
   richMath,
   modelDisplay,
+  desktopAppsName,
   firstPerson,
   imageViewer,
   biqiNotices,
@@ -119,6 +121,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "selection-actions",
   "model-family-folding",
   "process-card",
+  "desktop-apps-name",
   "plan",
   "first-person",
   "image-viewer",
@@ -161,6 +164,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "selection-actions": selectionActions,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "desktop-apps-name": desktopAppsName,
   plan,
   "first-person": firstPerson,
   "image-viewer": imageViewer,
@@ -191,6 +195,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   toolImages,
   richMath,
   modelDisplay,
+  desktopAppsName,
   firstPerson,
   imageViewer,
   biqiNotices,
