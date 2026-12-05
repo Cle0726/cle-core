@@ -291,7 +291,6 @@ import { getHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js"
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import {
-  collectPromptCacheToolNames,
   beginPromptCacheObservation,
   completePromptCacheObservation,
   type PromptCacheBreak,
@@ -3084,9 +3083,6 @@ export async function runEmbeddedAttempt(
       emitPrepStageSummary("stream-ready");
 
       const cacheObservabilityEnabled = Boolean(cacheTrace) || log.isEnabled("debug");
-      const promptCacheToolNames = collectPromptCacheToolNames(
-        allCustomTools as Array<{ name?: string }>,
-      );
       let promptCacheChangesForTurn: PromptCacheChange[] | null = null;
 
       if (cacheTrace) {
@@ -4245,34 +4241,6 @@ export async function runEmbeddedAttempt(
           setActiveSessionSystemPrompt(modelAwareSystemPrompt);
         }
 
-        if (cacheObservabilityEnabled) {
-          const cacheObservation = beginPromptCacheObservation({
-            sessionId: params.sessionId,
-            promptCacheKey: params.promptCacheKey,
-            sessionKey: params.sessionKey,
-            provider: params.provider,
-            modelId: params.modelId,
-            modelApi: params.model.api,
-            cacheRetention: effectivePromptCacheRetention,
-            streamStrategy,
-            transport: effectiveAgentTransport,
-            systemPrompt: systemPromptText,
-            toolNames: promptCacheToolNames,
-          });
-          promptCacheChangesForTurn = cacheObservation.changes;
-          cacheTrace?.recordStage("cache:state", {
-            options: {
-              snapshot: cacheObservation.snapshot,
-              previousCacheRead: cacheObservation.previousCacheRead ?? undefined,
-              changes:
-                cacheObservation.changes?.map((change) => ({
-                  code: change.code,
-                  detail: change.detail,
-                })) ?? undefined,
-            },
-          });
-        }
-
         const routingSummary = describeProviderRequestRoutingSummary({
           provider: params.provider,
           api: params.model.api,
@@ -4605,6 +4573,34 @@ export async function runEmbeddedAttempt(
             };
           }
           const systemPromptForHook = systemPromptText;
+
+          if (cacheObservabilityEnabled) {
+            const cacheObservation = beginPromptCacheObservation({
+              sessionId: params.sessionId,
+              promptCacheKey: params.promptCacheKey,
+              sessionKey: params.sessionKey,
+              provider: params.provider,
+              modelId: params.modelId,
+              modelApi: params.model.api,
+              cacheRetention: effectivePromptCacheRetention,
+              streamStrategy,
+              transport: effectiveAgentTransport,
+              systemPrompt: systemPromptForHook,
+              tools: activeSession.agent.state.tools,
+            });
+            promptCacheChangesForTurn = cacheObservation.changes;
+            cacheTrace?.recordStage("cache:state", {
+              options: {
+                snapshot: cacheObservation.snapshot,
+                previousCacheRead: cacheObservation.previousCacheRead ?? undefined,
+                changes:
+                  cacheObservation.changes?.map((change) => ({
+                    code: change.code,
+                    detail: change.detail,
+                  })) ?? undefined,
+              },
+            });
+          }
 
           const persistBlockedBeforeAgentRun = async (block: {
             message: string;

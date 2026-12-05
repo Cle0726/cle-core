@@ -30,6 +30,8 @@ type PromptCacheSnapshot = {
   toolNames: string[];
 };
 
+type PromptCacheTool = { name?: string; description?: string; parameters?: unknown };
+
 type PromptCacheObservationStart = {
   snapshot: PromptCacheSnapshot;
   changes: PromptCacheChange[] | null;
@@ -68,12 +70,6 @@ function buildTrackerKey(params: {
     return promptCacheKey;
   }
   return params.sessionKey?.trim() || params.sessionId;
-}
-
-function buildToolDigest(toolNames: string[]): string {
-  // Treat diagnostics as set-stable here: order changes alone should not look
-  // like a real cache break when the same tool set is still present.
-  return digestText(JSON.stringify([...toolNames].toSorted()));
 }
 
 function setTracker(key: string, tracker: PromptCacheTracker): void {
@@ -129,30 +125,48 @@ function diffSnapshots(
     });
   }
   if (previous.toolDigest !== next.toolDigest) {
+    const namesUnchanged = previous.toolNames.every(
+      (name, index) => name === next.toolNames[index],
+    );
     changes.push({
       code: "tools",
       detail:
         previous.toolCount === next.toolCount
-          ? "tool set changed with same count"
+          ? namesUnchanged
+            ? "tool descriptions or parameter schemas changed"
+            : "tool names or order changed"
           : `${previous.toolCount} -> ${next.toolCount} tools`,
     });
   }
   return changes.length > 0 ? changes : null;
 }
 
-export function collectPromptCacheToolNames(tools: readonly { name?: string }[]): string[] {
-  const names: string[] = [];
+function summarizePromptCacheTools(tools: readonly PromptCacheTool[]): {
+  toolNames: string[];
+  toolDigest: string;
+} {
+  const toolNames: string[] = [];
+  const definitions: string[] = [];
   for (const tool of tools) {
+    let name: string | undefined;
     try {
-      const name = tool.name?.trim();
-      if (name) {
-        names.push(name);
-      }
+      name = tool.name;
     } catch {
       continue;
     }
+    if (typeof name !== "string" || !name.trim()) {
+      continue;
+    }
+    toolNames.push(name.trim());
+    try {
+      definitions.push(JSON.stringify([name, tool.description, tool.parameters]));
+    } catch {
+      // A broken descriptor must never interrupt a model request.
+      definitions.push(JSON.stringify([name]));
+    }
   }
-  return names;
+  // Providers can include tool order and schema serialization in their cache prefix.
+  return { toolNames, toolDigest: digestText(JSON.stringify(definitions)) };
 }
 
 export function beginPromptCacheObservation(params: {
@@ -166,9 +180,10 @@ export function beginPromptCacheObservation(params: {
   streamStrategy: string;
   transport?: string;
   systemPrompt: string;
-  toolNames: string[];
+  tools: readonly PromptCacheTool[];
 }): PromptCacheObservationStart {
   const key = buildTrackerKey(params);
+  const tools = summarizePromptCacheTools(params.tools);
   const snapshot: PromptCacheSnapshot = {
     provider: params.provider,
     modelId: params.modelId,
@@ -177,9 +192,8 @@ export function beginPromptCacheObservation(params: {
     streamStrategy: params.streamStrategy,
     transport: params.transport,
     systemPromptDigest: digestText(params.systemPrompt),
-    toolDigest: buildToolDigest(params.toolNames),
-    toolCount: params.toolNames.length,
-    toolNames: [...params.toolNames],
+    ...tools,
+    toolCount: tools.toolNames.length,
   };
   const previous = trackers.get(key);
   const changes = previous ? diffSnapshots(previous.snapshot, snapshot) : null;

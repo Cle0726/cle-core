@@ -2,20 +2,24 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   beginPromptCacheObservation,
-  collectPromptCacheToolNames,
   completePromptCacheObservation,
   resetPromptCacheObservabilityForTest,
 } from "./prompt-cache-observability.js";
 
 describe("prompt cache observability", () => {
+  const readTool = { name: "read" };
+  const writeTool = { name: "write" };
+  const fixture = {
+    sessionId: "session-1",
+    provider: "openai",
+    modelId: "gpt-5.4",
+    modelApi: "openai-responses",
+    streamStrategy: "boundary-aware:openai-responses",
+    systemPrompt: "stable system",
+  };
+
   beforeEach(() => {
     resetPromptCacheObservabilityForTest();
-  });
-
-  it("collects trimmed tool names only", () => {
-    expect(
-      collectPromptCacheToolNames([{ name: " read " }, { name: "" }, {}, { name: "write" }]),
-    ).toEqual(["read", "write"]);
   });
 
   it("collects prompt-cache tool names without aborting on unreadable descriptors", () => {
@@ -25,9 +29,37 @@ describe("prompt cache observability", () => {
       },
     };
 
+    const { snapshot } = beginPromptCacheObservation({
+      ...fixture,
+      tools: [{ name: " read " }, { name: "" }, {}, unreadableTool, writeTool],
+    });
+    expect(snapshot.toolNames).toEqual(["read", "write"]);
+  });
+
+  it.each([
+    {
+      name: "read",
+      description: "Read a file, including large files",
+      parameters: { type: "object" },
+    },
+    { name: "read", description: "Read a file", parameters: { type: "array" } },
+  ])("detects a changed tool definition without recording its raw content", (changedTool) => {
+    const first = beginPromptCacheObservation({
+      ...fixture,
+      tools: [{ name: "read", description: "Read a file", parameters: { type: "object" } }],
+    });
+    completePromptCacheObservation({ sessionId: fixture.sessionId, usage: { cacheRead: 5_000 } });
+
+    const second = beginPromptCacheObservation({ ...fixture, tools: [changedTool] });
+    expect(second.snapshot.toolDigest).not.toBe(first.snapshot.toolDigest);
+    expect(JSON.stringify(second.snapshot)).not.toContain(changedTool.description);
     expect(
-      collectPromptCacheToolNames([{ name: " read " }, unreadableTool, { name: "write" }]),
-    ).toEqual(["read", "write"]);
+      completePromptCacheObservation({ sessionId: fixture.sessionId, usage: { cacheRead: 500 } }),
+    ).toEqual({
+      previousCacheRead: 5_000,
+      cacheRead: 500,
+      changes: [{ code: "tools", detail: "tool descriptions or parameter schemas changed" }],
+    });
   });
 
   it("tracks cache-relevant changes and reports a real cache-read drop", () => {
@@ -43,7 +75,7 @@ describe("prompt cache observability", () => {
       streamStrategy: "boundary-aware:openai-responses",
       transport: "sse",
       systemPrompt: "stable system",
-      toolNames: ["read", "write"],
+      tools: [readTool, writeTool],
     });
 
     expect(first.changes).toBeNull();
@@ -65,7 +97,7 @@ describe("prompt cache observability", () => {
       streamStrategy: "boundary-aware:openai-responses",
       transport: "websocket",
       systemPrompt: "stable system with hook change",
-      toolNames: ["read", "write"],
+      tools: [readTool, writeTool],
     });
 
     expect(second.changes?.map((change) => change.code)).toEqual([
@@ -99,7 +131,7 @@ describe("prompt cache observability", () => {
       modelApi: "anthropic-messages",
       streamStrategy: "boundary-aware:anthropic-messages",
       systemPrompt: "stable system",
-      toolNames: ["read"],
+      tools: [readTool],
     });
     completePromptCacheObservation({
       sessionId: "session-1",
@@ -113,7 +145,7 @@ describe("prompt cache observability", () => {
       modelApi: "anthropic-messages",
       streamStrategy: "boundary-aware:anthropic-messages",
       systemPrompt: "stable system",
-      toolNames: ["read"],
+      tools: [readTool],
     });
 
     expect(
@@ -124,9 +156,7 @@ describe("prompt cache observability", () => {
     ).toBeNull();
   });
 
-  it("treats reordered tool lists as the same diagnostics tool set", () => {
-    // Tool list ordering is deterministic for payloads but should not create a
-    // false cache-break diagnostic when the set is unchanged.
+  it("detects reordered tools even when the definitions are identical", () => {
     beginPromptCacheObservation({
       sessionId: "session-1",
       provider: "openai",
@@ -134,7 +164,7 @@ describe("prompt cache observability", () => {
       modelApi: "openai-responses",
       streamStrategy: "boundary-aware:openai-responses",
       systemPrompt: "stable system",
-      toolNames: ["read", "write"],
+      tools: [readTool, writeTool],
     });
     completePromptCacheObservation({
       sessionId: "session-1",
@@ -148,10 +178,10 @@ describe("prompt cache observability", () => {
       modelApi: "openai-responses",
       streamStrategy: "boundary-aware:openai-responses",
       systemPrompt: "stable system",
-      toolNames: ["write", "read"],
+      tools: [writeTool, readTool],
     });
 
-    expect(second.changes).toBeNull();
+    expect(second.changes).toEqual([{ code: "tools", detail: "tool names or order changed" }]);
   });
 
   it("tracks recurring prompt-cache affinity across rotating session ids", () => {
@@ -166,7 +196,7 @@ describe("prompt cache observability", () => {
       modelApi: "openai-responses",
       streamStrategy: "boundary-aware:openai-responses",
       systemPrompt: "stable system",
-      toolNames: ["read"],
+      tools: [readTool],
     });
     completePromptCacheObservation({
       sessionId: "isolated-run-1",
@@ -184,7 +214,7 @@ describe("prompt cache observability", () => {
       modelApi: "openai-responses",
       streamStrategy: "boundary-aware:openai-responses",
       systemPrompt: "stable system",
-      toolNames: ["read"],
+      tools: [readTool],
     });
 
     expect(nextRun.previousCacheRead).toBe(8_000);
@@ -199,7 +229,7 @@ describe("prompt cache observability", () => {
       modelApi: "openai-responses",
       streamStrategy: "boundary-aware:openai-responses",
       systemPrompt: "stable system",
-      toolNames: ["read"],
+      tools: [readTool],
     });
     completePromptCacheObservation({
       sessionId: "session-0",
@@ -214,7 +244,7 @@ describe("prompt cache observability", () => {
         modelApi: "openai-responses",
         streamStrategy: "boundary-aware:openai-responses",
         systemPrompt: `stable system ${index}`,
-        toolNames: ["read"],
+        tools: [readTool],
       });
     }
 
@@ -225,7 +255,7 @@ describe("prompt cache observability", () => {
       modelApi: "openai-responses",
       streamStrategy: "boundary-aware:openai-responses",
       systemPrompt: "stable system",
-      toolNames: ["read"],
+      tools: [readTool],
     });
 
     expect(restarted.previousCacheRead).toBeNull();
@@ -243,7 +273,7 @@ describe("prompt cache observability", () => {
       streamStrategy: "boundary-aware:openai-responses",
       transport: "sse",
       systemPrompt: "stable system",
-      toolNames: ["read"],
+      tools: [readTool],
     });
     completePromptCacheObservation({
       sessionId: "session-1",
@@ -261,7 +291,7 @@ describe("prompt cache observability", () => {
       streamStrategy: "boundary-aware:openai-responses",
       transport: "websocket",
       systemPrompt: "stable system with hook change",
-      toolNames: ["read"],
+      tools: [readTool],
     });
 
     expect(
@@ -281,7 +311,7 @@ describe("prompt cache observability", () => {
       streamStrategy: "boundary-aware:openai-responses",
       transport: "websocket",
       systemPrompt: "stable system with hook change",
-      toolNames: ["read"],
+      tools: [readTool],
     });
 
     expect(resumed.previousCacheRead).toBe(8_000);
