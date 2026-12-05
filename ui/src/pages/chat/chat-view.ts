@@ -15,16 +15,17 @@ import type {
 } from "../../lib/chat/chat-types.ts";
 import type { ChatSideResult } from "../../lib/chat/side-result.ts";
 import type { EmbedSandboxMode } from "../../lib/chat/tool-display.ts";
+import { ensureChatImmersion, releaseChatImmersion } from "./chat-view-immersion.ts";
 import {
   handleChatAttachmentDrop,
   renderChatComposer,
   resetChatComposerState,
 } from "./components/chat-composer.ts";
+import "./components/chat-sidebar.ts";
 import {
   renderSessionWorkspaceRail,
   type SessionWorkspaceProps,
 } from "./components/chat-session-workspace.ts";
-import "./components/chat-sidebar.ts";
 import type {
   DetailFullMessageResult,
   SidebarContent,
@@ -264,6 +265,11 @@ export function renderChat(props: ChatProps) {
     <section
       ${ref((element) => {
         chatSection = element instanceof HTMLElement ? element : null;
+        if (chatSection) {
+          ensureChatImmersion();
+        } else {
+          releaseChatImmersion();
+        }
       })}
       class="card chat"
       style=${styleMap(
