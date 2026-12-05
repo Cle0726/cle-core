@@ -63,7 +63,7 @@ type TurnStatus =
   | "interrupted"
   | "cancelled";
 
-type TurnState = { id: string; status: TurnStatus; lastUuid: string | null };
+type TurnState = { id: string; status: TurnStatus; lastUuid: string | null; usage?: TurnUsage };
 type ChildState = { id: string; status: string; background?: boolean };
 type ApprovalState = { threadId: string; turnId: string; tool: unknown; input: unknown };
 type ProcessState = { child: ChildProcess; mode: string; lines: Interface | null; control: number };
@@ -92,13 +92,32 @@ type ThreadState = {
 
 type RateLimitInfo = { status?: string; resetsAt?: unknown };
 
+// K8: token counts the Claude 2.1 stream carries on `message_delta.usage` (and the
+// final `result`). Normalized to the adapter's camelCase keys, additive only.
+type TurnUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
+};
+
 type ProviderMessage = {
   type?: string;
   subtype?: string;
   uuid?: string;
   session_id?: string;
   message?: { id?: string; content?: unknown };
-  event?: { delta?: { type?: string; text?: string } };
+  event?: {
+    type?: string;
+    delta?: {
+      type?: string;
+      text?: string;
+      thinking?: string;
+      estimated_tokens?: number;
+      signature?: string;
+    };
+    usage?: Record<string, unknown>;
+  };
   rate_limit_info?: RateLimitInfo;
   request_id?: string;
   request?: { subtype?: string; tool_name?: string; input?: unknown };
@@ -163,6 +182,53 @@ const toMs = (value: unknown): number | undefined => {
       ? Math.round(n * 1000)
       : Math.round(n)
     : undefined;
+};
+
+// K8: map the stream's snake_case usage (message_delta.usage / result.usage) to the
+// adapter's camelCase token fields. Only counts; never carries message content.
+const normalizeTurnUsage = (raw: Record<string, unknown>): TurnUsage | null => {
+  const pick = (key: string): number | undefined => {
+    const n = Number(raw[key]);
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  };
+  const inputTokens = pick("input_tokens");
+  const outputTokens = pick("output_tokens");
+  if (inputTokens === undefined && outputTokens === undefined) {
+    return null;
+  }
+  const usage: TurnUsage = { inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 };
+  const cacheRead = pick("cache_read_input_tokens");
+  if (cacheRead !== undefined) {
+    usage.cacheReadTokens = cacheRead;
+  }
+  const cacheCreation = pick("cache_creation_input_tokens");
+  if (cacheCreation !== undefined) {
+    usage.cacheCreationTokens = cacheCreation;
+  }
+  return usage;
+};
+
+// Later message_delta usages are cumulative for the turn; keep the max of each counter so a
+// partial earlier delta is never lost to a smaller later one.
+const mergeUsage = (prev: TurnUsage | undefined, next: TurnUsage): TurnUsage => {
+  if (!prev) {
+    return next;
+  }
+  return {
+    inputTokens: Math.max(prev.inputTokens, next.inputTokens),
+    outputTokens: Math.max(prev.outputTokens, next.outputTokens),
+    ...(next.cacheReadTokens !== undefined || prev.cacheReadTokens !== undefined
+      ? { cacheReadTokens: Math.max(prev.cacheReadTokens ?? 0, next.cacheReadTokens ?? 0) }
+      : {}),
+    ...(next.cacheCreationTokens !== undefined || prev.cacheCreationTokens !== undefined
+      ? {
+          cacheCreationTokens: Math.max(
+            prev.cacheCreationTokens ?? 0,
+            next.cacheCreationTokens ?? 0,
+          ),
+        }
+      : {}),
+  };
 };
 
 const errorField = (error: unknown, key: "message" | "code"): unknown =>
@@ -422,6 +488,9 @@ export class ClaudeAdapter {
       });
       fields.retry = false;
     }
+    if (turn.usage) {
+      fields.usage = turn.usage;
+    }
     this.emit("turn.terminal", fields);
   }
   clearApprovals(state: ThreadState, turnId: string, deny: boolean): void {
@@ -497,9 +566,28 @@ export class ClaudeAdapter {
         this.onBlocks(state, msg, turnId, false);
         return;
       case "stream_event": {
-        const delta = msg.event?.delta;
+        const event = msg.event;
+        const delta = event?.delta;
         if (delta?.type === "text_delta") {
           this.emit("message.updated", { threadId, turnId, delta: delta.text });
+        } else if (delta?.type === "thinking_delta") {
+          // K8: surface reasoning text separately so it never folds into the reply body.
+          // `estimated_tokens` is a running size hint, additive only.
+          this.emit("message.updated", {
+            threadId,
+            turnId,
+            thinking: typeof delta.thinking === "string" ? delta.thinking : "",
+            ...(typeof delta.estimated_tokens === "number"
+              ? { estimatedTokens: delta.estimated_tokens }
+              : {}),
+          });
+        }
+        if (event?.type === "message_delta" && event.usage) {
+          const usage = normalizeTurnUsage(event.usage);
+          const turn = turnId ? state.turns.get(turnId) : null;
+          if (turn && usage) {
+            turn.usage = mergeUsage(turn.usage, usage);
+          }
         }
         return;
       }
