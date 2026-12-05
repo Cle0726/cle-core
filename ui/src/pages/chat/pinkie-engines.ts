@@ -1,9 +1,12 @@
 import * as friendlyError from "../../lib/friendly-error.ts";
 import * as motionPreference from "../../lib/motion-preference.ts";
 import * as motionTiming from "../../lib/motion-timing.ts";
+import * as nightMode from "../../lib/night-mode.ts";
 import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
+import * as laserSettings from "../../lib/laser-settings.ts";
 import * as platformSurface from "../../lib/platform-surface.ts";
+import * as quietPacing from "../../lib/quiet-pacing.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -31,6 +34,7 @@ import * as publicProgress from "./public-progress.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as sessionBoard from "./session-board-data.ts";
 import * as sideBySide from "./side-by-side-helpers.ts";
+import * as toolImages from "./tool-images.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
 import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridge.ts";
@@ -46,15 +50,19 @@ export {
   contextCompaction,
   toolStreamDisplay,
   toolKind,
+  toolImages,
   modelDisplay,
   firstPerson,
   biqiNotices,
+  laserSettings,
   motionPreference,
   friendlyError,
   tuningConfig,
   perfKeys,
   motionTiming,
   pageWarmup,
+  quietPacing,
+  nightMode,
   messageActions,
   platformSurface,
   deepThink,
@@ -78,13 +86,17 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
+  "tool-images",
   "model-display",
+  "laser-settings",
   "motion-preference",
   "friendly-error",
   "tuning-config",
   "perf-keys",
   "motion-timing",
   "page-warmup",
+  "quiet-pacing",
+  "night-mode",
   "message-actions",
   "platform-surface",
   "deep-think",
@@ -111,13 +123,17 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
+  "tool-images": toolImages,
   "model-display": modelDisplay,
+  "laser-settings": laserSettings,
   "motion-preference": motionPreference,
   "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
   "perf-keys": perfKeys,
   "motion-timing": motionTiming,
   "page-warmup": pageWarmup,
+  "quiet-pacing": quietPacing,
+  "night-mode": nightMode,
   "message-actions": messageActions,
   "platform-surface": platformSurface,
   "deep-think": deepThink,
@@ -152,9 +168,11 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   contextCompaction,
   toolStreamDisplay,
   toolKind,
+  toolImages,
   modelDisplay,
   firstPerson,
   biqiNotices,
+  laserSettings,
   motionPreference,
   whiteboard: chatWhiteboard,
   friendlyError,
@@ -162,6 +180,8 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   perfKeys,
   motionTiming,
   pageWarmup,
+  quietPacing,
+  nightMode,
   messageActions,
   deepThink,
   platformSurface,
