@@ -1,75 +1,49 @@
-// Lock-screen hard redaction guard for notification display.
-//
-// K8-3 lock-screen notification center (apps/metre-web/src/components/
-// notifications/ only). No DOM access, no gateway access, no third-party
-// brand names. This is the single choke point between a NotificationItem
-// and anything rendered or handed to the OS while the Metre lock gate is
-// engaged (`metre-lock-gate.ts`, per K8-3-FRONTEND-DESIGN.md §4 row
-// "锁定与解锁": “锁定期间预览卡与通知不泄露会话正文”). Every call site --
-// desktop-notify-bridge.ts and metre-notification-center.ts -- MUST route
-// through redactForDisplay() rather than reading `title`/`body` directly;
-// nothing here depends on the caller remembering to check `sensitive` or
-// `locked` itself, so a careless call site cannot leak content.
-//
-// Redaction is fail-safe by construction: `sensitive` defaults closed in
-// notification-store.ts callers (any item without an explicit boolean
-// false is treated as sensitive -- see isExplicitlyNonSensitive below), so
-// a malformed or future notification kind is redacted rather than shown in
-// the clear.
+// Metre lock-screen hard guard: redacts notification title/summary whenever
+// the session is locked. This is the sole enforcement point for
+// K8-3-FRONTEND-DESIGN.md §3.2 L242 (锁定期间预览卡与通知不泄露会话正文):
+// when `locked === true`, the original title and summary are replaced
+// outright with a fixed, content-free placeholder -- never trimmed,
+// truncated, or partially shown, because any substring of the original
+// text (a snippet, a file path, a fragment of a message body) is still a
+// leak. Callers must redact before ever persisting or rendering a
+// notification while locked.
 
-import type { NotificationItem } from "./notification-store.js";
+import type { MetreNotification } from "./notification-store.js";
 
-export interface RedactedNotificationView {
-  readonly id: string;
-  readonly title: string;
-  readonly body: string;
-  readonly createdAt: number;
-  readonly read: boolean;
-  /** True when the original content was withheld because the screen is locked. */
-  readonly redacted: boolean;
-}
+const LOCKED_PLACEHOLDER = Object.freeze({
+  title: "会话已锁定",
+  summary: "解锁后查看",
+});
 
-const LOCKED_TITLE = "有新通知";
-const LOCKED_BODY = "解锁后查看详情";
-
-/**
- * Only an exact boolean `false` counts as "confirmed non-sensitive". Any
- * other value -- including a missing field on a malformed object, or a
- * truthy-but-wrong-typed value -- is treated as sensitive. This mirrors
- * settings-store.ts's strict-boolean pattern for its own fail-closed gate
- * (newMetreWebEnabled) and keeps this guard from being bypassable by a
- * malformed NotificationItem.
- */
-function isExplicitlyNonSensitive(item: NotificationItem): boolean {
-  return item.sensitive === false;
+export interface RedactOptions {
+  readonly locked: boolean;
 }
 
 /**
- * Produces the view model safe to render or hand to the OS notification
- * API for one item. When `locked` is true and the item is not confirmed
- * non-sensitive, `title`/`body` are replaced with brand-free locked-state
- * copy and `redacted` is true; the original content never reaches the
- * return value in that case.
+ * Returns a notification safe to surface given the current lock state.
+ * Unlocked, the notification passes through unchanged (same reference,
+ * so callers doing identity checks don't see spurious churn).
  */
-export function redactForDisplay(
-  item: NotificationItem,
-  locked: boolean,
-): RedactedNotificationView {
-  const mustRedact = locked && !isExplicitlyNonSensitive(item);
+export function redactNotification(
+  notification: MetreNotification,
+  options: RedactOptions,
+): MetreNotification {
+  if (!options.locked) {
+    return notification;
+  }
   return {
-    id: item.id,
-    title: mustRedact ? LOCKED_TITLE : item.title,
-    body: mustRedact ? LOCKED_BODY : item.body,
-    createdAt: item.createdAt,
-    read: item.read,
-    redacted: mustRedact,
+    ...notification,
+    title: LOCKED_PLACEHOLDER.title,
+    summary: LOCKED_PLACEHOLDER.summary,
   };
 }
 
-/** Maps a whole list through redactForDisplay, preserving order. */
-export function redactAllForDisplay(
-  items: readonly NotificationItem[],
-  locked: boolean,
-): readonly RedactedNotificationView[] {
-  return items.map((item) => redactForDisplay(item, locked));
+export function redactNotifications(
+  notifications: readonly MetreNotification[],
+  options: RedactOptions,
+): readonly MetreNotification[] {
+  if (!options.locked) {
+    return notifications;
+  }
+  return notifications.map((notification) => redactNotification(notification, options));
 }

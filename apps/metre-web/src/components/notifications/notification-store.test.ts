@@ -1,138 +1,162 @@
 import { describe, expect, it } from "vitest";
 import {
-  clearNotifications,
-  dismissNotification,
-  EMPTY_NOTIFICATION_QUEUE,
+  clearAllNotifications,
+  clearNotification,
+  EMPTY_NOTIFICATION_STATE,
   enqueueNotification,
   markAllNotificationsRead,
   markNotificationRead,
   MAX_NOTIFICATIONS,
-  type NotificationItem,
-  type NotificationQueueState,
+  unreadNotificationCount,
+  type EnqueueNotificationInput,
+  type NotificationState,
 } from "./notification-store.ts";
 
-function makeItem(overrides: Partial<NotificationItem> = {}): NotificationItem {
+function makeInput(overrides: Partial<EnqueueNotificationInput> = {}): EnqueueNotificationInput {
   return {
     id: "n1",
+    kind: "task_complete",
+    threadId: "t1",
     title: "title",
-    body: "body",
+    summary: "summary",
     createdAt: 1000,
-    read: false,
-    sensitive: true,
     ...overrides,
   };
 }
 
-describe("EMPTY_NOTIFICATION_QUEUE", () => {
-  it("starts empty with zero unread", () => {
-    expect(EMPTY_NOTIFICATION_QUEUE).toEqual({ items: [], unreadCount: 0 });
+describe("EMPTY_NOTIFICATION_STATE", () => {
+  it("starts with no items", () => {
+    expect(EMPTY_NOTIFICATION_STATE).toEqual({ items: [] });
   });
 });
 
 describe("enqueueNotification", () => {
-  it("appends a new item and increments unread count", () => {
-    const next = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem());
-    expect(next.items).toEqual([makeItem()]);
-    expect(next.unreadCount).toBe(1);
+  it("enqueues a fresh item at the front, unread with count 1", () => {
+    const next = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput());
+    expect(next.items).toHaveLength(1);
+    expect(next.items[0]).toMatchObject({ id: "n1", read: false, count: 1 });
   });
 
-  it("does not increment unread count for an already-read item", () => {
-    const next = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ read: true }));
-    expect(next.unreadCount).toBe(0);
+  it("merges a repeated (kind, threadId) pair into one entry at the front with an incremented count", () => {
+    const first = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ id: "n1", title: "first" }));
+    const withSecondThread = enqueueNotification(
+      first,
+      makeInput({ id: "n2", threadId: "t2", title: "other" }),
+    );
+    const merged = enqueueNotification(
+      withSecondThread,
+      makeInput({ id: "n3", threadId: "t1", title: "second" }),
+    );
+    expect(merged.items).toHaveLength(2);
+    expect(merged.items[0]?.threadId).toBe("t1");
+    expect(merged.items[0]?.title).toBe("second");
+    expect(merged.items[0]?.count).toBe(2);
   });
 
-  it("replaces a repeated id in place rather than appending a duplicate", () => {
-    const first = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a", title: "old" }));
-    const withSecond = enqueueNotification(first, makeItem({ id: "b", title: "middle" }));
-    const updated = enqueueNotification(withSecond, makeItem({ id: "a", title: "new" }));
-    expect(updated.items.map((item) => item.id)).toEqual(["a", "b"]);
-    expect(updated.items[0]?.title).toBe("new");
+  it("treats the same kind on a different threadId as a separate entry", () => {
+    const first = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ threadId: "t1" }));
+    const next = enqueueNotification(first, makeInput({ id: "n2", threadId: "t2" }));
+    expect(next.items).toHaveLength(2);
   });
 
-  it("replacing a repeated id recomputes unread count instead of double counting", () => {
-    const first = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a", read: false }));
-    const updated = enqueueNotification(first, makeItem({ id: "a", read: true }));
-    expect(updated.unreadCount).toBe(0);
-    expect(updated.items).toHaveLength(1);
+  it("treats a different kind on the same threadId as a separate entry", () => {
+    const first = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ kind: "task_complete" }));
+    const next = enqueueNotification(first, makeInput({ id: "n2", kind: "approval_prompt" }));
+    expect(next.items).toHaveLength(2);
   });
 
-  it("trims from the front once MAX_NOTIFICATIONS is exceeded, keeping the newest", () => {
-    let state: NotificationQueueState = EMPTY_NOTIFICATION_QUEUE;
+  it("merging refreshes title, summary, createdAt, and marks the entry unread again", () => {
+    const first = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ createdAt: 1 }));
+    const read = markNotificationRead(first, "n1");
+    const merged = enqueueNotification(
+      read,
+      makeInput({ id: "n1-again", title: "new title", summary: "new summary", createdAt: 2 }),
+    );
+    expect(merged.items[0]).toMatchObject({
+      title: "new title",
+      summary: "new summary",
+      createdAt: 2,
+      read: false,
+      count: 2,
+    });
+  });
+
+  it("truncates at MAX_NOTIFICATIONS, keeping the newest entries at the front", () => {
+    let state: NotificationState = EMPTY_NOTIFICATION_STATE;
     for (let i = 0; i < MAX_NOTIFICATIONS + 5; i += 1) {
-      state = enqueueNotification(state, makeItem({ id: `n${i}`, createdAt: i }));
+      state = enqueueNotification(state, makeInput({ id: `n${i}`, threadId: `t${i}`, createdAt: i }));
     }
     expect(state.items).toHaveLength(MAX_NOTIFICATIONS);
-    expect(state.items[0]?.id).toBe("n5");
-    expect(state.items.at(-1)?.id).toBe(`n${MAX_NOTIFICATIONS + 4}`);
+    expect(state.items[0]?.id).toBe(`n${MAX_NOTIFICATIONS + 4}`);
+    expect(state.items.at(-1)?.id).toBe("n5");
   });
 });
 
 describe("markNotificationRead", () => {
-  it("marks the matching item read and decrements unread count", () => {
-    const state = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a" }));
-    const next = markNotificationRead(state, "a");
-    expect(next.items[0]?.read).toBe(true);
-    expect(next.unreadCount).toBe(0);
-  });
-
-  it("returns the same state reference when the id is already read", () => {
-    const state = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a", read: true }));
-    const next = markNotificationRead(state, "a");
-    expect(next).toBe(state);
-  });
-
-  it("returns the same state reference when the id is not present", () => {
-    const state = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a" }));
-    const next = markNotificationRead(state, "missing");
-    expect(next).toBe(state);
-  });
-
-  it("leaves other items untouched", () => {
+  it("marks the matching item read and leaves others untouched", () => {
     const state = enqueueNotification(
-      enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a" })),
-      makeItem({ id: "b" }),
+      enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ id: "n1", threadId: "t1" })),
+      makeInput({ id: "n2", threadId: "t2" }),
     );
-    const next = markNotificationRead(state, "a");
-    expect(next.items.find((item) => item.id === "b")?.read).toBe(false);
-    expect(next.unreadCount).toBe(1);
+    const next = markNotificationRead(state, "n1");
+    expect(next.items.find((item) => item.id === "n1")?.read).toBe(true);
+    expect(next.items.find((item) => item.id === "n2")?.read).toBe(false);
+  });
+
+  it("is a no-op when the id is not present", () => {
+    const state = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput());
+    const next = markNotificationRead(state, "missing");
+    expect(next.items).toEqual(state.items);
   });
 });
 
 describe("markAllNotificationsRead", () => {
-  it("marks every item read and zeroes unread count", () => {
+  it("marks every item read", () => {
     const state = enqueueNotification(
-      enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a" })),
-      makeItem({ id: "b" }),
+      enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ id: "n1", threadId: "t1" })),
+      makeInput({ id: "n2", threadId: "t2" }),
     );
     const next = markAllNotificationsRead(state);
     expect(next.items.every((item) => item.read)).toBe(true);
-    expect(next.unreadCount).toBe(0);
-  });
-
-  it("returns the same state reference when already fully read", () => {
-    const state = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ read: true }));
-    const next = markAllNotificationsRead(state);
-    expect(next).toBe(state);
   });
 });
 
-describe("dismissNotification", () => {
-  it("removes the matching item and recomputes unread count", () => {
-    const state = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a" }));
-    const next = dismissNotification(state, "a");
-    expect(next.items).toHaveLength(0);
-    expect(next.unreadCount).toBe(0);
+describe("clearNotification", () => {
+  it("removes the matching item and leaves the rest", () => {
+    const state = enqueueNotification(
+      enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ id: "n1", threadId: "t1" })),
+      makeInput({ id: "n2", threadId: "t2" }),
+    );
+    const next = clearNotification(state, "n1");
+    expect(next.items.map((item) => item.id)).toEqual(["n2"]);
   });
 
-  it("returns the same state reference when the id is not present", () => {
-    const state = enqueueNotification(EMPTY_NOTIFICATION_QUEUE, makeItem({ id: "a" }));
-    const next = dismissNotification(state, "missing");
-    expect(next).toBe(state);
+  it("is a no-op when the id is not present", () => {
+    const state = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput());
+    const next = clearNotification(state, "missing");
+    expect(next.items).toEqual(state.items);
   });
 });
 
-describe("clearNotifications", () => {
-  it("returns the empty queue", () => {
-    expect(clearNotifications()).toEqual(EMPTY_NOTIFICATION_QUEUE);
+describe("clearAllNotifications", () => {
+  it("returns the empty state regardless of input", () => {
+    const state = enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput());
+    expect(clearAllNotifications(state)).toEqual(EMPTY_NOTIFICATION_STATE);
+  });
+});
+
+describe("unreadNotificationCount", () => {
+  it("is zero for the empty state", () => {
+    expect(unreadNotificationCount(EMPTY_NOTIFICATION_STATE)).toBe(0);
+  });
+
+  it("counts only unread items", () => {
+    const state = enqueueNotification(
+      enqueueNotification(EMPTY_NOTIFICATION_STATE, makeInput({ id: "n1", threadId: "t1" })),
+      makeInput({ id: "n2", threadId: "t2" }),
+    );
+    expect(unreadNotificationCount(state)).toBe(2);
+    const afterRead = markNotificationRead(state, "n1");
+    expect(unreadNotificationCount(afterRead)).toBe(1);
   });
 });
