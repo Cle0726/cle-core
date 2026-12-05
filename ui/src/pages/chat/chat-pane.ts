@@ -620,6 +620,7 @@ class ChatPane extends LitElement {
       if (this.planController === planController) {
         this.planController = null;
       }
+    });
     // K6-15 ask-user card: native controller; answers go through the real
     // composer via the page state (no DOM auto-clicking, no window globals).
     const storage = getSafeLocalStorage();
