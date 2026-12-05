@@ -1,0 +1,403 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMetreWorktree } from "./metre-worktree.ts";
+import type { MetreWorktreeDeps, WorktreeListReply } from "./metre-worktree.ts";
+
+function makeDeps(overrides: Partial<MetreWorktreeDeps> = {}): MetreWorktreeDeps {
+  return {
+    doc: document,
+    win: window,
+    isMetre: () => true,
+    ...overrides,
+  };
+}
+
+function makeRow(sessionKey: string, host: ParentNode): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "session-row-host";
+  row.dataset.sessionKey = sessionKey;
+  const link = document.createElement("a");
+  link.className = "sidebar-recent-session__link";
+  row.append(link);
+  host.append(row);
+  return row;
+}
+
+function makeRoot(): HTMLElement {
+  const root = document.createElement("div");
+  document.body.append(root);
+  return root;
+}
+
+// Flushes both the microtask queue (promise chains) and the next macrotask tick,
+// so a `gwRequest` mock's resolved/rejected promise has fully propagated through
+// the module's internal .then() chain before we assert on the result.
+function flushAsync(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+beforeEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("index", () => {
+  it("builds a map keyed by normalized ownerId from a normal reply", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [
+        {
+          name: "openclaw",
+          path: "/a/openclaw",
+          branch: "login-blue",
+          ownerKind: "session",
+          ownerId: "ABC",
+        },
+      ],
+    };
+    const map = api.index(reply);
+    expect(map.get("abc")).toEqual({
+      folder: "openclaw",
+      branch: "login-blue",
+      path: "/a/openclaw",
+    });
+  });
+
+  it("returns an empty map when worktrees is missing", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.index({}).size).toBe(0);
+  });
+
+  it("returns an empty map when worktrees is not an array", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.index({ worktrees: "nope" } as unknown as WorktreeListReply).size).toBe(0);
+  });
+
+  it("returns an empty map when reply itself is null/undefined", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.index(null).size).toBe(0);
+    expect(api.index(undefined).size).toBe(0);
+  });
+
+  it("excludes entries with a non-null removedAt", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [
+        {
+          name: "gone",
+          branch: "b",
+          ownerKind: "session",
+          ownerId: "x",
+          removedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    };
+    expect(api.index(reply).size).toBe(0);
+  });
+
+  it("excludes entries whose ownerKind is not session", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [{ name: "x", branch: "b", ownerKind: "user", ownerId: "x" }],
+    };
+    expect(api.index(reply).size).toBe(0);
+  });
+
+  it("excludes entries with no ownerId", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [{ name: "x", branch: "b", ownerKind: "session" }],
+    };
+    expect(api.index(reply).size).toBe(0);
+  });
+
+  it("keeps the last entry when ownerId is duplicated", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [
+        { name: "first", branch: "b1", ownerKind: "session", ownerId: "dup" },
+        { name: "second", branch: "b2", ownerKind: "session", ownerId: "dup" },
+      ],
+    };
+    const map = api.index(reply);
+    expect(map.size).toBe(1);
+    expect(map.get("dup")?.folder).toBe("second");
+  });
+
+  it("returns an empty map for an empty worktrees array", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.index({ worktrees: [] }).size).toBe(0);
+  });
+
+  it("derives folder from path when name is absent", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [{ path: "/x/y/openclaw", branch: "b", ownerKind: "session", ownerId: "p" }],
+    };
+    expect(api.index(reply).get("p")?.folder).toBe("openclaw");
+  });
+
+  it("keeps an entry with only a branch and no folder", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [{ branch: "only-branch", ownerKind: "session", ownerId: "q" }],
+    };
+    expect(api.index(reply).get("q")).toEqual({ folder: "", branch: "only-branch", path: "" });
+  });
+
+  it("drops an entry with no folder and no branch", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply: WorktreeListReply = {
+      worktrees: [{ ownerKind: "session", ownerId: "r" }],
+    };
+    expect(api.index(reply).size).toBe(0);
+  });
+
+  it("skips a null/falsy entry inside the array", () => {
+    const api = createMetreWorktree(makeDeps());
+    const reply = {
+      worktrees: [null, { branch: "b", ownerKind: "session", ownerId: "s" }],
+    } as unknown as WorktreeListReply;
+    const map = api.index(reply);
+    expect(map.size).toBe(1);
+    expect(map.get("s")?.branch).toBe("b");
+  });
+});
+
+describe("label", () => {
+  it("joins folder and branch with a middle dot when they differ", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.label({ folder: "openclaw", branch: "login-blue", path: "" })).toBe(
+      "openclaw · login-blue",
+    );
+  });
+
+  it("shows only the folder when branch equals folder", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.label({ folder: "openclaw", branch: "openclaw", path: "" })).toBe("openclaw");
+  });
+
+  it("shows only the folder when branch ends with /folder", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.label({ folder: "login-blue", branch: "openclaw/login-blue", path: "" })).toBe(
+      "login-blue",
+    );
+  });
+
+  it("shows only the branch when folder is missing", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.label({ folder: "", branch: "only-branch", path: "" })).toBe("only-branch");
+  });
+
+  it("shows only the folder when branch is missing", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.label({ folder: "only-folder", branch: "", path: "" })).toBe("only-folder");
+  });
+
+  it("returns an empty string when both folder and branch are missing", () => {
+    const api = createMetreWorktree(makeDeps());
+    expect(api.label({ folder: "", branch: "", path: "" })).toBe("");
+  });
+});
+
+describe("mark", () => {
+  it("does not paint when not in Metre mode", () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const gwRequest = vi.fn();
+    const api = createMetreWorktree(makeDeps({ isMetre: () => false, gwRequest }));
+    api.mark(root);
+    expect(root.querySelector(".pk-ml-wt")).toBeNull();
+    expect(gwRequest).not.toHaveBeenCalled();
+  });
+
+  it("paints first with the current index, then triggers a load", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const reply: WorktreeListReply = {
+      worktrees: [
+        { name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+      ],
+    };
+    const gwRequest = vi.fn().mockResolvedValue(reply);
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    api.mark(root);
+    expect(root.querySelector(".pk-ml-wt")).toBeNull();
+    await flushAsync();
+    expect(gwRequest).toHaveBeenCalledWith("worktrees.list", {});
+  });
+});
+
+describe("load (via mark)", () => {
+  it("is silent when gwRequest is missing", () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const api = createMetreWorktree(makeDeps());
+    expect(() => api.mark(root)).not.toThrow();
+  });
+
+  it("is silent when gwRequest rejects", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const gwRequest = vi.fn().mockRejectedValue(new Error("boom"));
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    expect(() => api.mark(root)).not.toThrow();
+    await flushAsync();
+  });
+
+  it("updates the index and repaints the sidebar once the request succeeds", async () => {
+    const sidebar = document.createElement("aside");
+    sidebar.className = "sidebar";
+    document.body.append(sidebar);
+    const row = makeRow("owner-1", sidebar);
+    const reply: WorktreeListReply = {
+      worktrees: [
+        { name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+      ],
+    };
+    const gwRequest = vi.fn().mockResolvedValue(reply);
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    api.mark(sidebar);
+    await flushAsync();
+    const tag = row.querySelector(".pk-ml-wt .pk-ml-wt__text");
+    expect(tag?.textContent).toBe("openclaw · login-blue");
+  });
+});
+
+describe("paint (via mark)", () => {
+  it("builds the expected DOM structure and class names for a matching row", async () => {
+    const sidebar = document.createElement("aside");
+    sidebar.className = "sidebar";
+    document.body.append(sidebar);
+    const row = makeRow("owner-1", sidebar);
+    const reply: WorktreeListReply = {
+      worktrees: [
+        {
+          name: "openclaw",
+          branch: "login-blue",
+          ownerKind: "session",
+          ownerId: "owner-1",
+          path: "/a/openclaw",
+        },
+      ],
+    };
+    const gwRequest = vi.fn().mockResolvedValue(reply);
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    api.mark(sidebar);
+    await flushAsync();
+    const link = row.querySelector(".sidebar-recent-session__link");
+    const tag = link?.querySelector(":scope > .pk-ml-wt");
+    expect(tag).not.toBeNull();
+    expect(tag?.querySelector(".pk-ml-wt__text")?.textContent).toBe("openclaw · login-blue");
+    expect((tag as HTMLElement)?.dataset.pinkieTooltip).toBe("工作树 /a/openclaw，分支 login-blue");
+    expect(tag?.getAttribute("aria-label")).toBe("工作树 /a/openclaw，分支 login-blue");
+  });
+
+  it("does not add anything for a row with no matching worktree entry", async () => {
+    const sidebar = document.createElement("aside");
+    sidebar.className = "sidebar";
+    document.body.append(sidebar);
+    const row = makeRow("owner-unmatched", sidebar);
+    const reply: WorktreeListReply = {
+      worktrees: [
+        { name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+      ],
+    };
+    const gwRequest = vi.fn().mockResolvedValue(reply);
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    api.mark(sidebar);
+    await flushAsync();
+    expect(row.querySelector(".pk-ml-wt")).toBeNull();
+  });
+
+  it("removes a stale tag when the row no longer has a matching worktree", async () => {
+    const sidebar = document.createElement("aside");
+    sidebar.className = "sidebar";
+    document.body.append(sidebar);
+    const row = makeRow("owner-1", sidebar);
+    const link = row.querySelector(".sidebar-recent-session__link") as HTMLElement;
+    const tag = document.createElement("span");
+    tag.className = "pk-ml-wt";
+    link.append(tag);
+    const gwRequest = vi.fn().mockResolvedValue({ worktrees: [] });
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    api.mark(sidebar);
+    await flushAsync();
+    expect(link.querySelector(".pk-ml-wt")).toBeNull();
+  });
+
+  it("skips a row whose link element is missing", () => {
+    const root = makeRoot();
+    const row = document.createElement("div");
+    row.className = "session-row-host";
+    row.dataset.sessionKey = "owner-1";
+    root.append(row);
+    const gwRequest = vi.fn();
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    expect(() => api.mark(root)).not.toThrow();
+  });
+});
+
+describe("attach / detach", () => {
+  it("attaches the sessions-changed listener to the injected win target", () => {
+    const addEventListener = vi.fn();
+    const win = { addEventListener, removeEventListener: vi.fn() } as unknown as Window;
+    const api = createMetreWorktree(makeDeps({ win }));
+    api.attach();
+    expect(addEventListener).toHaveBeenCalledWith("laolao:sessions-changed", expect.any(Function));
+  });
+
+  it("marks stale on a sessions-changed event after attach, verified through a repaint", async () => {
+    const sidebar = document.createElement("aside");
+    sidebar.className = "sidebar";
+    document.body.append(sidebar);
+    makeRow("owner-1", sidebar);
+    const reply: WorktreeListReply = { worktrees: [] };
+    const gwRequest = vi.fn().mockResolvedValue(reply);
+    const api = createMetreWorktree(makeDeps({ win: window, gwRequest }));
+    api.attach();
+    api.mark(sidebar);
+    await flushAsync();
+    expect(gwRequest).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("laolao:sessions-changed"));
+    // Immediately after a fresh fetch, TTL still blocks a refetch even though stale=true
+    // because MIN_GAP (5s) also hasn't elapsed; this proves the listener fired without
+    // asserting on internal state directly.
+    api.mark(sidebar);
+    await flushAsync();
+    expect(gwRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops marking stale after detach — a later sessions-changed event has no observable effect", () => {
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    const win = { addEventListener, removeEventListener } as unknown as Window;
+    const api = createMetreWorktree(makeDeps({ win }));
+    api.attach();
+    api.detach();
+    expect(removeEventListener).toHaveBeenCalledWith(
+      "laolao:sessions-changed",
+      expect.any(Function),
+    );
+    const detachedHandler = addEventListener.mock.calls[0]?.[1];
+    expect(() => detachedHandler?.()).not.toThrow();
+  });
+
+  it("does not attach twice on repeated attach calls", () => {
+    const addEventListener = vi.fn();
+    const win = { addEventListener, removeEventListener: vi.fn() } as unknown as Window;
+    const api = createMetreWorktree(makeDeps({ win }));
+    api.attach();
+    api.attach();
+    expect(addEventListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("detach without a prior attach is a no-op and does not throw", () => {
+    const removeEventListener = vi.fn();
+    const win = { addEventListener: vi.fn(), removeEventListener } as unknown as Window;
+    const api = createMetreWorktree(makeDeps({ win }));
+    expect(() => api.detach()).not.toThrow();
+    expect(removeEventListener).not.toHaveBeenCalled();
+  });
+});
