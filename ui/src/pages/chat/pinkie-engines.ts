@@ -35,6 +35,7 @@ import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
 import * as plan from "./plan-helpers.ts";
 import * as processCard from "./process-card-helpers.ts";
+import * as publicProgress from "./public-progress.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as selectionActions from "./selection-actions-helpers.ts";
 import * as sessionBoard from "./session-board-data.ts";
@@ -83,6 +84,7 @@ export {
   selectionActions,
   modelFamilyFolding,
   processCard,
+  publicProgress,
   streamFx,
   plan,
 };
@@ -121,6 +123,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "selection-actions",
   "model-family-folding",
   "process-card",
+  "public-progress",
   "desktop-apps-name",
   "plan",
   "first-person",
@@ -164,6 +167,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "selection-actions": selectionActions,
   "model-family-folding": modelFamilyFolding,
   "process-card": processCard,
+  "public-progress": publicProgress,
   "desktop-apps-name": desktopAppsName,
   plan,
   "first-person": firstPerson,
@@ -220,6 +224,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   selectionActions,
   modelFamilyFolding,
   processCard,
+  publicProgress,
   streamFx,
   plan,
   CLE_CORE_UI_ENGINES,
