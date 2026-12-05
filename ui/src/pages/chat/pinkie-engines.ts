@@ -3,6 +3,7 @@ import * as motionPreference from "../../lib/motion-preference.ts";
 import * as motionTiming from "../../lib/motion-timing.ts";
 import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
+import * as platformSurface from "../../lib/platform-surface.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -51,6 +52,7 @@ export {
   motionTiming,
   pageWarmup,
   messageActions,
+  platformSurface,
   deepThink,
   sideBySide,
   sessionBoard,
@@ -76,6 +78,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "motion-timing",
   "page-warmup",
   "message-actions",
+  "platform-surface",
   "deep-think",
   "side-by-side",
   "session-board",
@@ -105,6 +108,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "motion-timing": motionTiming,
   "page-warmup": pageWarmup,
   "message-actions": messageActions,
+  "platform-surface": platformSurface,
   "deep-think": deepThink,
   "side-by-side": sideBySide,
   "session-board": sessionBoard,
@@ -145,6 +149,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   pageWarmup,
   messageActions,
   deepThink,
+  platformSurface,
   sideBySide,
   sessionBoard,
   runStatusDescribe,
