@@ -1137,8 +1137,9 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       typed = input.value;
       setReady(Boolean(input.value.trim()), phase === "judge" ? "我自己判" : "检查");
     });
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && (rows === 1 || event.metaKey || event.ctrlKey)) {
+    input.addEventListener("keydown", (event: Event) => {
+      const keyEvent = event as KeyboardEvent;
+      if (keyEvent.key === "Enter" && (rows === 1 || keyEvent.metaKey || keyEvent.ctrlKey)) {
         event.preventDefault();
         void onCheck();
       }

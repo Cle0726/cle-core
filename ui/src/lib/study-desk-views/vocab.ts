@@ -713,9 +713,10 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
     if (!data) {
       return;
     }
-    const { counts, words } = data;
+    const view = data;
+    const { counts, words } = view;
     compactTitle.textContent = `今天到期 ${counts.due || 0} 个`;
-    const primary = data.exams?.find((exam) => exam.id === data.settings?.primary);
+    const primary = view.exams?.find((exam) => exam.id === view.settings?.primary);
     bookKicker.textContent = `生词本 · ${primary?.name || "单词和短语"}`;
     compactList.replaceChildren();
 
