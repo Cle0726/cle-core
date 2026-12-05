@@ -11,6 +11,8 @@ import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { ApprovalActionResult, ApprovalController } from "./approval-controller.ts";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval-queue-store.ts";
+import type { AskAnswerDetail } from "./metre-ask-card.ts";
+import "./metre-ask-card.ts";
 
 type ActionKind = "resolve" | "cancel";
 
@@ -23,6 +25,31 @@ function sourceLabel(source: ApprovalQueueItem["source"]): string {
     case "user_question":
       return "提问";
   }
+}
+
+/**
+ * The backend's only enforced ask_user contract is `{ question: string,
+ * options: unknown[] }` (see cle-core src/gateway/thread-runtime.ts
+ * parseAskToolResult/ParsedAskRecord) -- no multiSelect/allowFreeText
+ * flags exist, so this reads only those two fields and never assumes more.
+ */
+interface AskUserPayload {
+  readonly question: string;
+  readonly options: readonly string[];
+}
+
+function asAskUserPayload(payload: unknown): AskUserPayload | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+  const record = payload as { question?: unknown; options?: unknown };
+  if (typeof record.question !== "string" || !Array.isArray(record.options)) {
+    return null;
+  }
+  return {
+    question: record.question,
+    options: record.options.filter((option): option is string => typeof option === "string"),
+  };
 }
 
 @customElement("metre-approval-modal")
@@ -193,6 +220,10 @@ export class MetreApprovalModal extends LitElement {
   private renderPrimaryCard(item: ApprovalQueueItem): TemplateResult {
     const busy = this.busyRequestId === item.id;
     const error = this.errorByRequestId[item.id];
+    const askPayload = item.source === "user_question" ? asAskUserPayload(item.payload) : null;
+    if (askPayload) {
+      return this.renderAskCard(item, askPayload, busy, error);
+    }
     const body = typeof item.payload === "string" ? item.payload : JSON.stringify(item.payload ?? {});
     return html`
       <div class="approval-card">
@@ -262,6 +293,67 @@ export class MetreApprovalModal extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  private renderAskCard(
+    item: ApprovalQueueItem,
+    payload: AskUserPayload,
+    busy: boolean,
+    error: string | undefined,
+  ): TemplateResult {
+    return html`
+      <div class="approval-card">
+        <div class="approval-card__source">
+          ${sourceLabel(item.source)}
+          ${item.isDescendant
+            ? html`<span class="approval-card__badge">子会话${item.childTitle ? `：${item.childTitle}` : ""}</span>`
+            : nothing}
+        </div>
+        ${error ? html`<div class="approval-card__error">${error}</div>` : nothing}
+        <metre-ask-card
+          .question=${payload.question}
+          .options=${payload.options}
+          .busy=${busy}
+          @ask-answer=${(event: CustomEvent<AskAnswerDetail>) =>
+            this.runQuestionAnswer(item, event.detail.answer)}
+          @ask-skip=${() => this.runQuestionSkip(item)}
+        ></metre-ask-card>
+      </div>
+    `;
+  }
+
+  private async runQuestionAnswer(item: ApprovalQueueItem, answer: string): Promise<void> {
+    if (!this.controller) {
+      return;
+    }
+    this.busyRequestId = item.id;
+    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
+    const result = await this.controller.resolve(item.id, { answer }, { descendant: item.isDescendant });
+    this.busyRequestId = null;
+    if (!result.ok) {
+      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
+      return;
+    }
+    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
+    this.errorByRequestId = rest;
+    this.onQueueChanged?.();
+  }
+
+  private async runQuestionSkip(item: ApprovalQueueItem): Promise<void> {
+    if (!this.controller) {
+      return;
+    }
+    this.busyRequestId = item.id;
+    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
+    const result = await this.controller.cancel(item.id, undefined, { descendant: item.isDescendant });
+    this.busyRequestId = null;
+    if (!result.ok) {
+      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
+      return;
+    }
+    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
+    this.errorByRequestId = rest;
+    this.onQueueChanged?.();
   }
 
   private renderQueuedList(items: readonly ApprovalQueueItem[]): TemplateResult {

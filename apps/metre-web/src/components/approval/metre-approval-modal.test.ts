@@ -175,3 +175,71 @@ describe("metre-approval-modal", () => {
     expect(dialog.open).toBe(true);
   });
 });
+
+describe("metre-approval-modal / ask_user routing", () => {
+  it("renders metre-ask-card instead of the approve/reject card for a user_question item with a valid payload", async () => {
+    const queue = buildApprovalQueue([
+      record({ source: "user_question", payload: { question: "继续吗？", options: ["是", "否"] } }),
+    ]);
+    const { el } = await mountModal(queue);
+
+    const askCard = el.shadowRoot!.querySelector("metre-ask-card");
+    expect(askCard).toBeTruthy();
+    expect(el.shadowRoot!.querySelector(".approval-card__body")).toBeNull();
+  });
+
+  it("falls back to the generic card when a user_question payload fails the question/options contract", async () => {
+    const queue = buildApprovalQueue([record({ source: "user_question", payload: { not: "a question" } })]);
+    const { el } = await mountModal(queue);
+
+    expect(el.shadowRoot!.querySelector("metre-ask-card")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".approval-card__body")).toBeTruthy();
+  });
+
+  it("resolves with the chosen answer when the ask card fires ask-answer", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main");
+    const onQueueChanged = vi.fn();
+    const queue = buildApprovalQueue([
+      record({ source: "user_question", payload: { question: "选一个", options: ["A", "B"] } }),
+    ]);
+    const { el } = await mountModal(queue, controller, onQueueChanged);
+
+    const askCard = el.shadowRoot!.querySelector("metre-ask-card")!;
+    askCard.dispatchEvent(
+      new CustomEvent("ask-answer", { detail: { answer: "B" }, bubbles: true, composed: true }),
+    );
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      "thread.pending.resolve",
+      expect.objectContaining({ requestId: "req-1", resolution: { answer: "B" }, descendant: false }),
+    );
+    expect(onQueueChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels (skip) when the ask card fires ask-skip, with no reason field sent", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main");
+    const queue = buildApprovalQueue([
+      record({ source: "user_question", payload: { question: "跳过测试", options: [] } }),
+    ]);
+    const { el } = await mountModal(queue, controller);
+
+    const askCard = el.shadowRoot!.querySelector("metre-ask-card")!;
+    askCard.dispatchEvent(new CustomEvent("ask-skip", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith("thread.pending.cancel", {
+      threadId: "agent:main:main",
+      requestId: "req-1",
+      descendant: false,
+    });
+  });
+});
