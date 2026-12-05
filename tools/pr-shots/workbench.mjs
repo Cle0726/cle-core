@@ -114,14 +114,17 @@ await captureShots({
     await BASE_SETUP(args);
     const rail = args.page.locator(".chat-workspace-rail");
     await rail.first().waitFor({ state: "attached", timeout: 30_000 });
-    // Expand only when a collapsed icon is showing.
+    const toggle = args.page.locator(".chat-workspace-rail__collapse-toggle");
     if (await args.page.locator(".chat-workspace-rail__collapsed-icon").count()) {
-      const toggle = args.page.locator(".chat-workspace-rail__collapse-toggle");
-      if (await toggle.count()) {
-        await toggle.first().click();
-      }
+      await toggle.first().click();
     }
-    await args.page.waitForTimeout(400);
+    // Expanded means the collapsed affordance is gone and a section rendered.
+    await args.page.waitForFunction(
+      () => !document.querySelector(".chat-workspace-rail__collapsed-icon"),
+      null,
+      { timeout: 20_000 },
+    );
+    await args.page.waitForTimeout(300);
   },
 });
 

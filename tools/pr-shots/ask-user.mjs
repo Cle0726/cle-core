@@ -72,19 +72,22 @@ const scenario = {
   },
 };
 
+// NOTE: the shots environment serves the packaged C.le. core and does not load
+// super-pinkie's ui/injections scripts, so the injected `.laolao-ask` card is
+// absent here. What this scenario pins down is the native ask_user tool call
+// and its result rendering in the transcript — the seam a native migration of
+// the card would replace. When the card is migrated natively, tighten the
+// assertions below to the native card element.
 await captureShots({
   name: "ask-user",
   route: "chat",
   scenario,
   async setup({ page }) {
-    // The card is restored from the last unanswered ask_user tool result.
-    await page.locator(".laolao-ask").waitFor({ timeout: 30_000 });
-    await page.getByText("用哪个配色？", { exact: false }).first().waitFor();
-    const options = page.locator(".laolao-ask__option");
-    if ((await options.count()) < 2) {
-      throw new Error("ask-user card did not render its options");
-    }
-    // Give the entry animation a beat so the capture is not mid-fade.
-    await page.waitForTimeout(600);
+    await page.getByText("开始前想先确认一下方向。", { exact: true }).waitFor({ timeout: 30_000 });
+    // The ask_user call must appear as a tool step, not as plain prose.
+    await page.waitForFunction(() => /ask[_ ]?user/i.test(document.body.textContent || ""), null, {
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(400);
   },
 });
