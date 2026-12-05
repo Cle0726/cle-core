@@ -6,7 +6,6 @@ import "./styles/motion.css";
 import "./components/metre-app.js";
 import { MetreApp } from "./components/metre-app.js";
 import { GatewayClient } from "./transport/gateway-client.js";
-import { ThreadStreamClient } from "./transport/thread-stream-client.js";
 import type { SessionRow, SessionsListResult, ThreadEventEnvelope } from "./transport/rpc-types.js";
 import { isSessionRow } from "./transport/rpc-types.js";
 
@@ -81,13 +80,12 @@ export async function bootstrap(): Promise<void> {
     },
     url: resolveWebSocketUrl(config.basePath),
   });
-  const stream = new ThreadStreamClient({ rpc: gateway });
 
   let sessions: readonly SessionRow[] = [];
   const selectedKey: string | null = new URLSearchParams(location.search).get("session");
 
   const paint = () => {
-    app.model = { sessions, connection: gateway.getState(), selectedKey };
+    app.model = { sessions, connection: gateway.getState(), selectedKey, rpc: gateway };
   };
 
   const refreshSessions = async () => {
@@ -108,14 +106,13 @@ export async function bootstrap(): Promise<void> {
   });
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
     app.onThreadEvent(envelope);
-    void stream.ingestLive(envelope);
   });
 
   paint();
   gateway.start();
   await refreshSessions();
 
-  window.Pinkie = { metreWeb: { version: "pr1", ready: true } };
+  window.Pinkie = { metreWeb: { version: "pr2b", ready: true } };
 }
 
 void bootstrap();
