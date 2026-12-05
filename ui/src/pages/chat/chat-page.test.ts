@@ -84,6 +84,7 @@ describe("chat page split layout host", () => {
     document.body.replaceChildren();
     localStorage.clear();
     vi.unstubAllGlobals();
+    delete (window as unknown as { Pinkie?: unknown }).Pinkie;
   });
 
   it("renders one chrome-free active pane in classic mode", async () => {
@@ -269,5 +270,15 @@ describe("chat page split layout host", () => {
     expect(navigation.replace).toHaveBeenCalledWith("chat", {
       search: searchForSession("agent:main:work"),
     });
+  });
+
+  it("registers the chat usage sidebar API on connect", async () => {
+    const page = new ChatPage();
+    page.data = { sessionKey: "main" };
+    document.body.append(page);
+    await page.updateComplete;
+
+    const pinkie = (window as unknown as { Pinkie?: { chatUsage?: unknown } }).Pinkie;
+    expect(pinkie?.chatUsage).toBeDefined();
   });
 });
