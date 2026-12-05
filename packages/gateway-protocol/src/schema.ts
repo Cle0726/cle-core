@@ -12,6 +12,7 @@ export * from "./schema/artifacts.js";
 export * from "./schema/audit.js";
 export * from "./schema/channels.js";
 export * from "./schema/commands.js";
+export * from "./schema/community-plugins.js";
 export * from "./schema/config.js";
 export * from "./schema/crestodian.js";
 export * from "./schema/cron.js";
