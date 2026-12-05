@@ -87,7 +87,9 @@ export function communityPluginClient(client: Requester) {
       const p = await client.request<PreviewResult>("communityPlugins.preview", {
         sourceSpec: plugin.source,
       });
-      if (!Array.isArray(p.tools)) throw new Error("Preview tool list unavailable");
+      if (!Array.isArray(p.tools)) {
+        throw new Error("Preview tool list unavailable");
+      }
       return {
         token: p.token,
         plugin: {
