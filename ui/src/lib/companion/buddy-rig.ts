@@ -33,17 +33,37 @@ export type BuddyRigMoodConfig = {
 };
 
 export const BUDDY_RIG_MOODS: Readonly<Record<BuddyRigMood, BuddyRigMoodConfig>> = Object.freeze({
-  rest: Object.freeze({ breath: [0.25, 0.022], tail: [1, 6], wobble: 1, blink: true }),
-  typing: Object.freeze({ breath: [0.3, 0.022], tail: [1.5, 6.5], wobble: 1.2, blink: true }),
+  rest: Object.freeze({
+    breath: [0.25, 0.022] as const,
+    tail: [1, 6] as const,
+    wobble: 1,
+    blink: true,
+  }),
+  typing: Object.freeze({
+    breath: [0.3, 0.022] as const,
+    tail: [1.5, 6.5] as const,
+    wobble: 1.2,
+    blink: true,
+  }),
   working: Object.freeze({
-    breath: [0.32, 0.024],
-    tail: [2.4, 8],
+    breath: [0.32, 0.024] as const,
+    tail: [2.4, 8] as const,
     wobble: 1.4,
     blink: true,
-    nod: [1.1, 3.2],
+    nod: [1.1, 3.2] as const,
   }),
-  happy: Object.freeze({ breath: [0.4, 0.026], tail: [6.5, 10], wobble: 2, blink: false }),
-  sleepy: Object.freeze({ breath: [0.13, 0.04], tail: [0.35, 2.5], wobble: 0.5, blink: false }),
+  happy: Object.freeze({
+    breath: [0.4, 0.026] as const,
+    tail: [6.5, 10] as const,
+    wobble: 2,
+    blink: false,
+  }),
+  sleepy: Object.freeze({
+    breath: [0.13, 0.04] as const,
+    tail: [0.35, 2.5] as const,
+    wobble: 0.5,
+    blink: false,
+  }),
 });
 
 export type BuddyRigEyeInfo = {
@@ -614,7 +634,7 @@ export function createBuddyRigImageCache(
   const cache = new Map<string, Promise<BuddyRigPreparedImage>>();
   const warmQueue: string[] = [];
   let warming = false;
-  let warmTimer: ReturnType<typeof setTimeout> | null = null;
+  let warmTimer: ReturnType<typeof win.setTimeout> | null = null;
   let destroyed = false;
   let visBound = false;
 
