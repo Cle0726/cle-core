@@ -194,7 +194,7 @@ describe("tableOf", () => {
 
 describe("fileName", () => {
   it("strips forbidden characters and caps the length", () => {
-    expect(fileName('a/b:c*d?e"f<g>h|i')).toBe("abcdefghi.png");
+    expect(fileName('a/b:c*d?e"f<g>h|i')).toBe("a b c d e f g h i.png");
   });
 
   it("falls back to a default name when the title is empty", () => {
