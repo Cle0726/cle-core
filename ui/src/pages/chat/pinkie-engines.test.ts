@@ -16,6 +16,7 @@ import {
   runStatusDescribe,
   sessionBoard,
   sessionTitles,
+  motionPreference,
   friendlyError,
   tuningConfig,
   sideBySide,
@@ -49,6 +50,7 @@ describe("pinkie-engines K6 unified barrel", () => {
     expect(typeof toolKind.ofCommand).toBe("function");
     expect(typeof modelDisplay.splitModelTier).toBe("function");
     expect(typeof messageActions.isReadonlySessionKey).toBe("function");
+    expect(typeof motionPreference.rewriteReducedMotionQuery).toBe("function");
     expect(typeof friendlyError.friendlyRewriteError).toBe("function");
     expect(typeof tuningConfig.cleanTuningConfig).toBe("function");
     expect(typeof deepThink.resolveTierAsset).toBe("function");
@@ -131,6 +133,7 @@ describe("installPinkieEnginesSync", () => {
     expect(PINKIE_ENGINES_SYNC.toolKind).toBe(toolKind);
     expect(PINKIE_ENGINES_SYNC.modelDisplay).toBe(modelDisplay);
     expect(PINKIE_ENGINES_SYNC.messageActions).toBe(messageActions);
+    expect(PINKIE_ENGINES_SYNC.motionPreference).toBe(motionPreference);
     expect(PINKIE_ENGINES_SYNC.friendlyError).toBe(friendlyError);
     expect(PINKIE_ENGINES_SYNC.tuningConfig).toBe(tuningConfig);
     expect(PINKIE_ENGINES_SYNC.deepThink).toBe(deepThink);
