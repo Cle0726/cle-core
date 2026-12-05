@@ -44,6 +44,12 @@ describe("classifyControlUiRequest", () => {
         expected: { kind: "not-control-ui" as const },
       },
       {
+        name: "keeps the standalone Metre frontend outside the SPA catch-all",
+        pathname: "/metre/chat",
+        method: "GET",
+        expected: { kind: "not-control-ui" as const },
+      },
+      {
         name: "returns not-found for legacy ui routes",
         pathname: "/ui/settings",
         method: "GET",
@@ -86,6 +92,13 @@ describe("classifyControlUiRequest", () => {
       {
         name: "falls through unmatched paths",
         pathname: "/elsewhere/chat",
+        search: "",
+        method: "GET",
+        expected: { kind: "not-control-ui" as const },
+      },
+      {
+        name: "falls through the basePath-mounted Metre frontend",
+        pathname: "/openclaw/metre/",
         search: "",
         method: "GET",
         expected: { kind: "not-control-ui" as const },

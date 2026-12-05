@@ -1,0 +1,95 @@
+/* Metre semantic tokens. The single source of truth for day/night/high-contrast.
+   Only semantic custom properties; zero cascade hacks or dynamic color functions. */
+:root {
+  color-scheme: light;
+
+  --metre-bg: #f7f6f3;
+  --metre-surface: #ffffff;
+  --metre-card: #ffffff;
+  --metre-text: #1b1a18;
+  --metre-muted: #77736b;
+  --metre-sidebar-muted: #66625a;
+  --metre-line: #e4e2dc;
+  --metre-line-strong: #d3d0c8;
+  --metre-accent: #2f4bb0;
+  --metre-accent-soft: rgba(47, 75, 176, 0.1);
+  --metre-danger: #a8432f;
+  --metre-sidebar: #f0efeb;
+  --metre-sidebar-hover: #e8e6e0;
+  --metre-sidebar-active: #e1ded7;
+
+  --metre-v1: #2f4bb0;
+  --metre-v2: #6f8466;
+  --metre-v3: #7a7468;
+  --metre-v4: #b0463a;
+  --metre-v5: #b5b1a8;
+
+  --metre-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --metre-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --metre-mono: ui-monospace, "Cascadia Code", "Consolas", monospace;
+
+  --metre-recap-h: 52px;
+  --metre-tempo-period: 0s;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --metre-bg: #151514;
+  --metre-surface: #232321;
+  --metre-card: #1b1b1a;
+  --metre-text: #eceae4;
+  --metre-muted: #918d84;
+  --metre-sidebar-muted: #918d84;
+  --metre-line: #272725;
+  --metre-line-strong: #393835;
+  --metre-accent: #93a5ee;
+  --metre-accent-soft: rgba(147, 165, 238, 0.12);
+  --metre-danger: #d0705a;
+  --metre-sidebar: #111110;
+  --metre-sidebar-hover: #1c1c1b;
+  --metre-sidebar-active: #292927;
+
+  --metre-v1: #93a5ee;
+  --metre-v2: #8496e6;
+  --metre-v3: #918d84;
+  --metre-v4: #d0705a;
+  --metre-v5: #6c6964;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --metre-muted: #55514a;
+    --metre-line: #aaa79f;
+    --metre-line-strong: #77736b;
+  }
+
+  :root[data-theme="dark"] {
+    --metre-muted: #c4c0b7;
+    --metre-line: #6c6964;
+    --metre-line-strong: #918d84;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--metre-bg);
+  color: var(--metre-text);
+  font-family: var(--metre-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--metre-accent);
+  outline-offset: 2px;
+}

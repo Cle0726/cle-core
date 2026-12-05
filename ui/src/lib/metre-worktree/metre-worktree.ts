@@ -1,0 +1,208 @@
+/**
+ * Metre 侧栏会话行显示这个会话开的工作树「目录 · 分支」。
+ * 由历史全局脚本（laolao-metre-worktree.js）迁移为显式依赖注入的工厂函数，
+ * 详见本文件底部的 createMetreWorktree。import 本模块不会读写任何全局
+ * 对象，也不会自动挂监听器或拉取数据——这些都要调用方显式触发。
+ */
+
+export interface WorktreeListEntry {
+  name?: string;
+  path?: string;
+  branch?: string;
+  ownerKind?: string;
+  ownerId?: string;
+  removedAt?: string | number | null;
+}
+
+export interface WorktreeListReply {
+  worktrees?: WorktreeListEntry[];
+}
+
+export interface WorktreeInfo {
+  folder: string;
+  branch: string;
+  path: string;
+}
+
+export type WorktreeIndex = Map<string, WorktreeInfo>;
+
+export interface MetreWorktreeDeps {
+  doc: Document;
+  win: Window;
+  gwRequest?: (method: string, params?: unknown) => Promise<unknown>;
+  isMetre: () => boolean;
+  createEvent?: (type: string, detail?: unknown) => Event;
+}
+
+export interface MetreWorktreeApi {
+  mark(groups: ParentNode | null | undefined): void;
+  index(reply: WorktreeListReply | null | undefined): WorktreeIndex;
+  label(w: WorktreeInfo): string;
+  attach(): void;
+  detach(): void;
+}
+
+export const TTL = 30_000;
+export const MIN_GAP = 5_000;
+
+const SESSIONS_CHANGED_EVENT = "laolao:sessions-changed";
+
+function norm(key: unknown): string {
+  return String(key || "")
+    .trim()
+    .toLowerCase();
+}
+
+function index(reply: WorktreeListReply | null | undefined): WorktreeIndex {
+  const map: WorktreeIndex = new Map();
+  const worktrees = Array.isArray(reply?.worktrees) ? (reply as WorktreeListReply).worktrees! : [];
+  for (const w of worktrees) {
+    if (!w || w.ownerKind !== "session" || !w.ownerId || w.removedAt != null) {
+      continue;
+    }
+    const folder = String(
+      w.name ||
+        String(w.path || "")
+          .split(/[\\/]/)
+          .findLast((segment) => Boolean(segment)) ||
+        "",
+    ).trim();
+    if (folder || w.branch) {
+      map.set(norm(w.ownerId), {
+        folder,
+        branch: String(w.branch || "").trim(),
+        path: String(w.path || ""),
+      });
+    }
+  }
+  return map;
+}
+
+function label(w: WorktreeInfo): string {
+  const b = w.branch;
+  const f = w.folder;
+  if (f && b && (b === f || b.endsWith("/" + f))) {
+    return f;
+  }
+  return [f, b].filter(Boolean).join(" · ");
+}
+
+function paint(
+  doc: Document,
+  root: ParentNode | null | undefined,
+  byOwner: WorktreeIndex,
+  isMetre: () => boolean,
+): void {
+  if (!root || !isMetre()) {
+    return;
+  }
+  for (const n of root.querySelectorAll<HTMLElement>(".session-row-host[data-session-key]")) {
+    const link = n.querySelector<HTMLElement>(":scope > .sidebar-recent-session__link");
+    if (!link) {
+      continue;
+    }
+    const w = byOwner.get(norm(n.dataset.sessionKey));
+    let tag = link.querySelector<HTMLElement>(":scope > .pk-ml-wt");
+    if (!w) {
+      tag?.remove();
+      continue;
+    }
+    const text = label(w);
+    if (!tag) {
+      tag = doc.createElement("span");
+      tag.className = "pk-ml-wt";
+      tag.append(doc.createElement("span"));
+      (tag.firstChild as HTMLElement).className = "pk-ml-wt__text";
+      link.append(tag);
+    }
+    if (tag.firstChild && tag.firstChild.textContent !== text) {
+      tag.firstChild.textContent = text;
+    }
+    const tip = "工作树 " + (w.path || w.folder) + (w.branch ? "，分支 " + w.branch : "");
+    tag.dataset.pinkieTooltip = tip;
+    tag.setAttribute("aria-label", tip);
+  }
+}
+
+/**
+ * 创建一个 metre 工作树标注实例。零全局读写：所有外部能力都通过 deps
+ * 注入；import 本模块不会访问 window/document，也不会注册任何监听器
+ * 或自动拉取数据——这些都要调用方显式调用 attach() / mark() 来触发。
+ */
+export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
+  let byOwner: WorktreeIndex = new Map();
+  let fetchedAt = 0;
+  let stale = false;
+  let pending: Promise<void> | null = null;
+  let listener: (() => void) | null = null;
+
+  function sidebarRoot(): ParentNode {
+    return deps.doc.querySelector("aside.sidebar") || deps.doc;
+  }
+
+  function load(): Promise<void> | null {
+    const gw = deps.gwRequest;
+    if (pending || typeof gw !== "function") {
+      return pending;
+    }
+    if (fetchedAt && Date.now() - fetchedAt < (stale ? MIN_GAP : TTL)) {
+      return null;
+    }
+    pending = Promise.resolve()
+      .then(() => gw("worktrees.list", {}))
+      .then(
+        (reply) => index(reply as WorktreeListReply),
+        () => new Map<string, WorktreeInfo>(),
+      )
+      .then((map) => {
+        byOwner = map;
+        fetchedAt = Date.now();
+        stale = false;
+        pending = null;
+        paint(deps.doc, sidebarRoot(), byOwner, deps.isMetre);
+      });
+    return pending;
+  }
+
+  function mark(groups: ParentNode | null | undefined): void {
+    if (!deps.isMetre()) {
+      return;
+    }
+    paint(deps.doc, groups, byOwner, deps.isMetre);
+    load();
+  }
+
+  function attach(): void {
+    if (listener) {
+      return;
+    }
+    listener = () => {
+      stale = true;
+    };
+    try {
+      deps.win.addEventListener(SESSIONS_CHANGED_EVENT, listener);
+    } catch {
+      listener = null;
+    }
+  }
+
+  function detach(): void {
+    if (!listener) {
+      return;
+    }
+    try {
+      deps.win.removeEventListener(SESSIONS_CHANGED_EVENT, listener);
+    } catch {
+      // 兜底：移除失败也不抛出。
+    }
+    listener = null;
+  }
+
+  return {
+    mark,
+    index,
+    label,
+    attach,
+    detach,
+  };
+}
