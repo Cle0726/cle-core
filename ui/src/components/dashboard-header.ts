@@ -12,6 +12,10 @@ class DashboardHeader extends LitElement {
   @property() routeId?: NavigationRouteId;
   @property() basePath = "";
   @property() agentLabel = "";
+  // Lets a route's page override the breadcrumb's current-route label for
+  // an internal sub-section the route id alone doesn't capture (e.g.
+  // Skills' 插件 tab). `null`/unset falls back to the route's own title.
+  @property() routeLabelOverride: string | null = null;
   @property() overviewHref = "";
 
   private readonly handleOverviewClick = (event: MouseEvent) => {
@@ -32,7 +36,8 @@ class DashboardHeader extends LitElement {
   };
 
   override render() {
-    const label = this.routeId ? titleForRoute(this.routeId) : "";
+    const overrideLabel = this.routeLabelOverride?.trim();
+    const label = overrideLabel ? overrideLabel : this.routeId ? titleForRoute(this.routeId) : "";
     const rawAgentLabel = this.agentLabel.trim();
     // Skip the agent crumb when it repeats the brand crumb ("C.le. › C.le. › …"),
     // including the upstream default agent name.
