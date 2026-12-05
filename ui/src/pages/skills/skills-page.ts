@@ -26,6 +26,10 @@ import {
   type SkillMessageMap,
 } from "../../lib/skills/index.ts";
 import {
+  SKILLS_SECTION_LABEL_EVENT,
+  type SkillsSectionLabelDetail,
+} from "./section-label-event.ts";
+import {
   createSkillInstallController,
   type SkillInstallControllerApi,
   type SkillInstallSnapshot,
@@ -134,6 +138,7 @@ class SkillsPage extends LitElement {
       },
     });
     this.skillInstallSnapshot = this.skillInstallController.getSnapshot();
+    this.dispatchSectionLabel();
   }
 
   override willUpdate(changed: Map<PropertyKey, unknown>) {
@@ -299,6 +304,28 @@ class SkillsPage extends LitElement {
     }
   }
 
+  // The topbar breadcrumb derives its label from the route ("skills"), so it
+  // does not know about this page's internal 插件 sub-tab. Tell it via a
+  // bubbling event — same convention as COMMAND_PALETTE_TARGET_EVENT — so the
+  // breadcrumb mirrors the active section instead of staying stuck on 技能.
+  private changeSection(section: "skills" | "plugins") {
+    if (this.section === section) {
+      return;
+    }
+    this.section = section;
+    this.dispatchSectionLabel();
+  }
+
+  private dispatchSectionLabel() {
+    this.dispatchEvent(
+      new CustomEvent<SkillsSectionLabelDetail>(SKILLS_SECTION_LABEL_EVENT, {
+        detail: { label: this.section === "plugins" ? "插件" : null },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   override render() {
     const error = this.skillsError ?? this.agentsError;
     return html`
@@ -313,13 +340,13 @@ class SkillsPage extends LitElement {
       <nav class="market-tabs" aria-label="内容分类">
         <button
           class="btn ${this.section === "skills" ? "primary" : ""}"
-          @click=${() => (this.section = "skills")}
+          @click=${() => this.changeSection("skills")}
         >
           技能
         </button>
         <button
           class="btn ${this.section === "plugins" ? "primary" : ""}"
-          @click=${() => (this.section = "plugins")}
+          @click=${() => this.changeSection("plugins")}
         >
           插件
         </button>

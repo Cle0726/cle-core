@@ -36,6 +36,10 @@ import {
 import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
 import { renderDevicePairSetup } from "../pages/nodes/view-pairing.ts";
 import { pluginTabKey, pluginTabRefFromSearch } from "../pages/plugin/route.ts";
+import {
+  SKILLS_SECTION_LABEL_EVENT,
+  type SkillsSectionLabelDetail,
+} from "../pages/skills/section-label-event.ts";
 import { bootstrapApplication, type ApplicationRuntime } from "./bootstrap.ts";
 import {
   applicationContext,
@@ -386,6 +390,10 @@ class OpenClawShell extends LitElement {
   @state() private terminalClient: GatewayBrowserClient | null = null;
   @state() private activeSessionKey = "";
   @state() private agentLabel = "";
+  // Overrides the topbar breadcrumb's current-route label for routes whose
+  // page owns an internal sub-section the route id itself doesn't capture
+  // (e.g. Skills' 技能/插件 tabs). Cleared whenever the active route changes.
+  @state() private sectionLabelOverride: string | null = null;
   @state() private routeState: ShellRouteState = {};
   @state() private overlaySnapshot: ApplicationOverlaySnapshot = {
     updateAvailable: null,
@@ -424,6 +432,7 @@ class OpenClawShell extends LitElement {
     super.connectedCallback();
     this.startSubscriptions();
     this.addEventListener(COMMAND_PALETTE_TARGET_EVENT, this.handleCommandPaletteTarget);
+    this.addEventListener(SKILLS_SECTION_LABEL_EVENT, this.handleSkillsSectionLabel);
     document.addEventListener("keydown", this.handleDocumentKeydown);
   }
 
@@ -501,6 +510,7 @@ class OpenClawShell extends LitElement {
 
   override disconnectedCallback() {
     this.removeEventListener(COMMAND_PALETTE_TARGET_EVENT, this.handleCommandPaletteTarget);
+    this.removeEventListener(SKILLS_SECTION_LABEL_EVENT, this.handleSkillsSectionLabel);
     document.removeEventListener("keydown", this.handleDocumentKeydown);
     this.stopAgentsSubscription?.();
     this.stopAgentsSubscription = undefined;
@@ -648,6 +658,14 @@ class OpenClawShell extends LitElement {
     this.requestUpdate();
   };
 
+  private readonly handleSkillsSectionLabel = (event: Event) => {
+    const detail = (event as CustomEvent<SkillsSectionLabelDetail>).detail;
+    if (!detail) {
+      return;
+    }
+    this.sectionLabelOverride = detail.label;
+  };
+
   private readonly updateGatewayStatus = (snapshot: {
     connected: boolean;
     lastError: string | null;
@@ -730,6 +748,12 @@ class OpenClawShell extends LitElement {
   }
 
   private updateRouteState(routeState: ShellRouteState) {
+    if (routeState.routeId !== this.routeState.routeId && routeState.routeId !== "skills") {
+      // Leaving (or arriving somewhere other than) Skills invalidates any
+      // section-label override it dispatched — the next route's breadcrumb
+      // must fall back to its own default title.
+      this.sectionLabelOverride = null;
+    }
     this.routeState = routeState;
     const context = this.context;
     if (context) {
@@ -797,6 +821,7 @@ class OpenClawShell extends LitElement {
           .routeId=${activeRoute}
           .basePath=${context.basePath}
           .agentLabel=${this.agentLabel}
+          .routeLabelOverride=${this.sectionLabelOverride}
           .overviewHref=${pathForRoute("overview", context.basePath)}
           .searchDisabled=${false}
           .navDrawerOpen=${navDrawerOpen}
