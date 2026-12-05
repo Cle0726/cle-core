@@ -597,6 +597,56 @@ import {
   WorktreesGcParamsSchema,
   type WorktreesGcResult,
   WorktreesGcResultSchema,
+  type CommunityPluginPermissionKind,
+  CommunityPluginPermissionKindSchema,
+  type CommunityPluginPermissionEvidence,
+  CommunityPluginPermissionEvidenceSchema,
+  type CommunityPluginFileEntry,
+  CommunityPluginFileEntrySchema,
+  type CommunityPluginToolSummary,
+  CommunityPluginToolSummarySchema,
+  type CommunityPluginStatus,
+  CommunityPluginStatusSchema,
+  type InstalledCommunityPlugin,
+  InstalledCommunityPluginSchema,
+  type CommunityPluginsStatusParams,
+  CommunityPluginsStatusParamsSchema,
+  type CommunityPluginsStatusResult,
+  CommunityPluginsStatusResultSchema,
+  type CommunityPluginMarketEntry,
+  CommunityPluginMarketEntrySchema,
+  type CommunityPluginsMarketSearchParams,
+  CommunityPluginsMarketSearchParamsSchema,
+  type CommunityPluginsMarketSearchResult,
+  CommunityPluginsMarketSearchResultSchema,
+  type CommunityPluginsPreviewParams,
+  CommunityPluginsPreviewParamsSchema,
+  type CommunityPluginsPreviewResult,
+  CommunityPluginsPreviewResultSchema,
+  type CommunityPluginsConfirmParams,
+  CommunityPluginsConfirmParamsSchema,
+  type CommunityPluginsConfirmResult,
+  CommunityPluginsConfirmResultSchema,
+  type CommunityPluginsCancelParams,
+  CommunityPluginsCancelParamsSchema,
+  type CommunityPluginsCancelResult,
+  CommunityPluginsCancelResultSchema,
+  type CommunityPluginsListParams,
+  CommunityPluginsListParamsSchema,
+  type CommunityPluginsListResult,
+  CommunityPluginsListResultSchema,
+  type CommunityPluginsSetEnabledParams,
+  CommunityPluginsSetEnabledParamsSchema,
+  type CommunityPluginsSetEnabledResult,
+  CommunityPluginsSetEnabledResultSchema,
+  type CommunityPluginsRemoveParams,
+  CommunityPluginsRemoveParamsSchema,
+  type CommunityPluginsRemoveResult,
+  CommunityPluginsRemoveResultSchema,
+  type CommunityPluginsSetAgentAccessParams,
+  CommunityPluginsSetAgentAccessParamsSchema,
+  type CommunityPluginsSetAgentAccessResult,
+  CommunityPluginsSetAgentAccessResultSchema,
 } from "./schema.js";
 
 /** Normalized validation error shape exposed by every protocol validator. */
@@ -689,6 +739,30 @@ export const validateWorktreesRestoreParams = lazyCompile<WorktreesRestoreParams
   WorktreesRestoreParamsSchema,
 );
 export const validateWorktreesGcParams = lazyCompile<WorktreesGcParams>(WorktreesGcParamsSchema);
+export const validateCommunityPluginsStatusParams = lazyCompile<CommunityPluginsStatusParams>(
+  CommunityPluginsStatusParamsSchema,
+);
+export const validateCommunityPluginsMarketSearchParams =
+  lazyCompile<CommunityPluginsMarketSearchParams>(CommunityPluginsMarketSearchParamsSchema);
+export const validateCommunityPluginsPreviewParams = lazyCompile<CommunityPluginsPreviewParams>(
+  CommunityPluginsPreviewParamsSchema,
+);
+export const validateCommunityPluginsConfirmParams = lazyCompile<CommunityPluginsConfirmParams>(
+  CommunityPluginsConfirmParamsSchema,
+);
+export const validateCommunityPluginsCancelParams = lazyCompile<CommunityPluginsCancelParams>(
+  CommunityPluginsCancelParamsSchema,
+);
+export const validateCommunityPluginsListParams = lazyCompile<CommunityPluginsListParams>(
+  CommunityPluginsListParamsSchema,
+);
+export const validateCommunityPluginsSetEnabledParams =
+  lazyCompile<CommunityPluginsSetEnabledParams>(CommunityPluginsSetEnabledParamsSchema);
+export const validateCommunityPluginsRemoveParams = lazyCompile<CommunityPluginsRemoveParams>(
+  CommunityPluginsRemoveParamsSchema,
+);
+export const validateCommunityPluginsSetAgentAccessParams =
+  lazyCompile<CommunityPluginsSetAgentAccessParams>(CommunityPluginsSetAgentAccessParamsSchema);
 export const validateAgentsCreateParams = lazyCompile<AgentsCreateParams>(AgentsCreateParamsSchema);
 export const validateAgentsUpdateParams = lazyCompile<AgentsUpdateParams>(AgentsUpdateParamsSchema);
 export const validateAgentsDeleteParams = lazyCompile<AgentsDeleteParams>(AgentsDeleteParamsSchema);
@@ -1418,6 +1492,31 @@ export {
   WorktreesRestoreParamsSchema,
   WorktreesGcParamsSchema,
   WorktreesGcResultSchema,
+  CommunityPluginPermissionKindSchema,
+  CommunityPluginPermissionEvidenceSchema,
+  CommunityPluginFileEntrySchema,
+  CommunityPluginToolSummarySchema,
+  CommunityPluginStatusSchema,
+  InstalledCommunityPluginSchema,
+  CommunityPluginsStatusParamsSchema,
+  CommunityPluginsStatusResultSchema,
+  CommunityPluginMarketEntrySchema,
+  CommunityPluginsMarketSearchParamsSchema,
+  CommunityPluginsMarketSearchResultSchema,
+  CommunityPluginsPreviewParamsSchema,
+  CommunityPluginsPreviewResultSchema,
+  CommunityPluginsConfirmParamsSchema,
+  CommunityPluginsConfirmResultSchema,
+  CommunityPluginsCancelParamsSchema,
+  CommunityPluginsCancelResultSchema,
+  CommunityPluginsListParamsSchema,
+  CommunityPluginsListResultSchema,
+  CommunityPluginsSetEnabledParamsSchema,
+  CommunityPluginsSetEnabledResultSchema,
+  CommunityPluginsRemoveParamsSchema,
+  CommunityPluginsRemoveResultSchema,
+  CommunityPluginsSetAgentAccessParamsSchema,
+  CommunityPluginsSetAgentAccessResultSchema,
   ProtocolSchemas,
   MIN_CLIENT_PROTOCOL_VERSION,
   MIN_NODE_PROTOCOL_VERSION,
@@ -1691,6 +1790,31 @@ export type {
   WorktreesRestoreParams,
   WorktreesGcParams,
   WorktreesGcResult,
+  CommunityPluginPermissionKind,
+  CommunityPluginPermissionEvidence,
+  CommunityPluginFileEntry,
+  CommunityPluginToolSummary,
+  CommunityPluginStatus,
+  InstalledCommunityPlugin,
+  CommunityPluginsStatusParams,
+  CommunityPluginsStatusResult,
+  CommunityPluginMarketEntry,
+  CommunityPluginsMarketSearchParams,
+  CommunityPluginsMarketSearchResult,
+  CommunityPluginsPreviewParams,
+  CommunityPluginsPreviewResult,
+  CommunityPluginsConfirmParams,
+  CommunityPluginsConfirmResult,
+  CommunityPluginsCancelParams,
+  CommunityPluginsCancelResult,
+  CommunityPluginsListParams,
+  CommunityPluginsListResult,
+  CommunityPluginsSetEnabledParams,
+  CommunityPluginsSetEnabledResult,
+  CommunityPluginsRemoveParams,
+  CommunityPluginsRemoveResult,
+  CommunityPluginsSetAgentAccessParams,
+  CommunityPluginsSetAgentAccessResult,
 };
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values)];
