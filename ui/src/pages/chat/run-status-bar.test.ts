@@ -23,4 +23,23 @@ describe("run status bar", () => {
     render(renderRunStatusBar(describeRunStatus({ now: 2000 }), vi.fn()), root);
     expect(root.querySelector(".pk-run")).toBeNull();
   });
+
+  it("hides a sticker image instead of leaving a broken-image box when it fails to load", () => {
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    const root = document.createElement("div");
+    render(renderRunStatusBar(view, vi.fn()), root);
+    const dotFace = root.querySelector<HTMLImageElement>(".pk-run__dot-face");
+    const face = root.querySelector<HTMLImageElement>(".pk-run__face");
+    expect(dotFace).not.toBeNull();
+    expect(face).not.toBeNull();
+    expect(dotFace?.style.display).not.toBe("none");
+    expect(face?.style.display).not.toBe("none");
+    dotFace?.dispatchEvent(new Event("error"));
+    face?.dispatchEvent(new Event("error"));
+    expect(dotFace?.style.display).toBe("none");
+    expect(face?.style.display).toBe("none");
+  });
 });

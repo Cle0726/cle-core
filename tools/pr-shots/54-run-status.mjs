@@ -11,7 +11,9 @@ import {
 } from "../../ui/src/test-helpers/control-ui-e2e.ts";
 
 const outIndex = process.argv.indexOf("--out");
-if (outIndex >= 0 && !process.argv[outIndex + 1]) throw new Error("Missing --out directory");
+if (outIndex >= 0 && !process.argv[outIndex + 1]) {
+  throw new Error("Missing --out directory");
+}
 const output = path.resolve(outIndex >= 0 ? process.argv[outIndex + 1] : "pr-shots");
 mkdirSync(output, { recursive: true });
 const server = await startControlUiE2eServer();
@@ -41,6 +43,21 @@ async function readPinkieFile(file) {
     }
   }
 }
+// The real control UI can switch the status sticker to any of these (see
+// STICKERS in run-status-bar.ts); only mocking "working" left every other
+// state as an unmocked request, which the browser renders as a broken-image
+// box once the mode switch drives the bar to e.g. "thinking". Reuse the one
+// sticker file's bytes for all of them — pr-shots only needs a loadable PNG,
+// not pixel-accurate art per state.
+const STICKER_NAMES = ["asking", "done", "oops", "thinking", "working", "writing"];
+
+async function assertStickersLoaded(page) {
+  await page.waitForFunction(() => {
+    const imgs = Array.from(document.querySelectorAll(".pinkie-run-native img"));
+    return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+  });
+}
+
 try {
   const sticker = await readPinkieFile("ui/assets/laolao-pinkie-status-working.png");
   const engineCss = (await readPinkieFile("ui/injections/laolao-metre-engine.css")).toString(
@@ -56,9 +73,11 @@ try {
       recordVideo: { dir: output },
     });
     const page = await context.newPage();
-    await page.route("**/laolao-pinkie-status-working.png", (route) =>
-      route.fulfill({ status: 200, contentType: "image/png", body: sticker }),
-    );
+    for (const stickerName of STICKER_NAMES) {
+      await page.route(`**/laolao-pinkie-status-${stickerName}.png`, (route) =>
+        route.fulfill({ status: 200, contentType: "image/png", body: sticker }),
+      );
+    }
     const key = "agent:main:main";
     const gateway = await installMockGateway(page, {
       sessionKey: key,
@@ -108,6 +127,7 @@ try {
     }
     const text = await status.locator(".pk-run__text").textContent();
     assert.match(text, /第 2 步/);
+    await assertStickersLoaded(page);
     await page.screenshot({ path: path.join(output, `54-run-status-${name}.png`) });
     await context.close();
   }
