@@ -602,6 +602,34 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("Ask who I am.");
   });
 
+  it("keeps the cache prefix stable when workspace setup finishes", () => {
+    const config = {
+      workspaceDir: "/tmp/openclaw",
+      contextFiles: [{ path: "/tmp/openclaw/AGENTS.md", content: "Stable project instructions." }],
+    };
+    const pendingPrompt = buildAgentSystemPrompt({
+      ...config,
+      workspaceNotes: ["Reminder: commit your changes in this workspace after edits."],
+      bootstrapMode: "full",
+      bootstrapTruncationNotice: "Read any truncated workspace file directly.",
+      contextFiles: [
+        ...config.contextFiles,
+        { path: "/tmp/openclaw/BOOTSTRAP.md", content: "Ask who I am." },
+      ],
+    });
+    const completedPrompt = buildAgentSystemPrompt(config);
+    const [pendingPrefix, pendingContext] = pendingPrompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY);
+    const [completedPrefix, completedContext] = completedPrompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY);
+
+    expect(pendingPrefix).toBe(completedPrefix);
+    expect(pendingPrefix).toContain("Stable project instructions.");
+    expect(pendingContext).toContain("Reminder: commit your changes");
+    expect(pendingContext).toContain("## Bootstrap Pending");
+    expect(pendingContext).toContain("Read any truncated workspace file directly.");
+    expect(pendingContext).toContain("Ask who I am.");
+    expect(completedContext).not.toContain("## Bootstrap Pending");
+  });
+
   it("includes bootstrap truncation notice in system prompt without raw diagnostics", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",

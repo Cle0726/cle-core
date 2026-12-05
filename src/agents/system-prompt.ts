@@ -76,7 +76,7 @@ const CONTEXT_FILE_ORDER = new Map<string, number>([
   ["memory.md", 70],
 ]);
 
-const DYNAMIC_CONTEXT_FILE_BASENAMES = new Set(["heartbeat.md"]);
+const DYNAMIC_CONTEXT_FILE_BASENAMES = new Set(["bootstrap.md", "heartbeat.md"]);
 const DEFAULT_HEARTBEAT_PROMPT_CONTEXT_BLOCK =
   "Default heartbeat prompt:\n`Read HEARTBEAT.md if it exists (workspace context). Follow it strictly. Do not infer or repeat old tasks from prior chats. If nothing needs attention, reply HEARTBEAT_OK.`";
 const SYSTEM_PROMPT_STABLE_PREFIX_CACHE_LIMIT = 64;
@@ -1044,9 +1044,6 @@ export function buildAgentSystemPrompt(params: {
     displayWorkspaceDir,
     workspaceGuidance,
     workspaceOnlyGuidance,
-    workspaceNotes,
-    bootstrapMode: params.bootstrapMode,
-    bootstrapSystemPromptSections,
     docsPath: params.docsPath,
     sourcePath: params.sourcePath,
     skillsPrompt,
@@ -1183,7 +1180,6 @@ export function buildAgentSystemPrompt(params: {
       `Your working directory is: ${displayWorkspaceDir}`,
       workspaceGuidance,
       workspaceOnlyGuidance,
-      ...workspaceNotes,
       "",
       ...docsSection,
       params.sandboxInfo?.enabled ? "## Sandbox" : "",
@@ -1252,7 +1248,6 @@ export function buildAgentSystemPrompt(params: {
       ...buildTimeSection({
         userTimezone,
       }),
-      ...bootstrapSystemPromptSections,
       "## Workspace Files (injected)",
       "These user-editable files are loaded by OpenClaw and included below in Project Context.",
       "",
@@ -1294,7 +1289,11 @@ export function buildAgentSystemPrompt(params: {
 
   const lines = [stablePrefix];
 
+  // Workspace setup can finish between turns. Keep its guidance and files in the suffix
+  // so completing setup does not change the reusable workspace and tool context.
   lines.push(
+    ...(workspaceNotes.length > 0 ? ["## Workspace Notes", ...workspaceNotes] : []),
+    ...bootstrapSystemPromptSections,
     ...buildProjectContextSection({
       files: contextFiles.dynamic,
       heading: contextFiles.stable.length > 0 ? "# Dynamic Project Context" : "# Project Context",
