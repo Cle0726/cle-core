@@ -36,6 +36,14 @@ describe("resolveProcessGroupSpawnOptions", () => {
     expect(opts.detached).toBe(false);
   });
 
+  it("keeps shell: true on win32 so the claude.cmd PATH shim resolves via PATHEXT", () => {
+    // Regression: npm installs `claude` as claude.cmd on Windows. With
+    // shell:false, spawn looks for the literal extensionless `claude` and
+    // ENOENTs. The pre-PR adapter used shell: process.platform === "win32".
+    expect(resolveProcessGroupSpawnOptions("win32", {}).shell).toBe(true);
+    expect(resolveProcessGroupSpawnOptions("linux", {}).shell).toBe(false);
+  });
+
   it("never lets the caller opt into a shell", () => {
     expect(resolveProcessGroupSpawnOptions("linux", { shell: true }).shell).toBe(false);
   });

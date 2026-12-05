@@ -55,7 +55,10 @@ export function resolveProcessGroupSpawnOptions(
   return {
     ...options,
     detached: posix,
-    shell: false,
+    // Windows npm installs the CLI as `claude.cmd`; spawn needs shell:true
+    // there so PATHEXT resolves the shim. This preserves the pre-PR adapter
+    // behavior. The reap/watchdog commands below stay shell-free.
+    shell: platform === "win32",
     stdio: ["pipe", "pipe", "ignore"],
     windowsHide: true,
   };
