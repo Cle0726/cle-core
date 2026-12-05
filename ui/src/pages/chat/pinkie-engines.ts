@@ -1,4 +1,6 @@
+import * as motionPreference from "../../lib/motion-preference.ts";
 import * as friendlyError from "../../lib/friendly-error.ts";
+import * as perfKeys from "../../lib/perf-keys.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -9,8 +11,10 @@ import * as friendlyError from "../../lib/friendly-error.ts";
  */
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
+import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
+import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
 import * as linkViewer from "./link-viewer.ts";
@@ -29,16 +33,20 @@ import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridg
 export {
   chatResume,
   sessionTitles,
+  checkpoint,
   usageCacheBridge,
   registerUsageCacheMetrics,
+  artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
   firstPerson,
   biqiNotices,
+  motionPreference,
   friendlyError,
   tuningConfig,
+  perfKeys,
   messageActions,
   deepThink,
   linkViewer,
@@ -52,13 +60,17 @@ export {
 export const CLE_CORE_UI_ENGINES = Object.freeze([
   "chat-resume",
   "session-titles",
+  "checkpoint",
   "usage-cache-bridge",
+  "artifact-display",
   "context-compaction",
   "tool-stream-display",
   "tool-kind",
   "model-display",
+  "motion-preference",
   "friendly-error",
   "tuning-config",
+  "perf-keys",
   "message-actions",
   "deep-think",
   "link-viewer",
@@ -76,13 +88,17 @@ export type CleCoreUiEngineId = (typeof CLE_CORE_UI_ENGINES)[number];
 export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "chat-resume": chatResume,
   "session-titles": sessionTitles,
+  checkpoint,
   "usage-cache-bridge": usageCacheBridge,
+  "artifact-display": artifactDisplay,
   "context-compaction": contextCompaction,
   "tool-stream-display": toolStreamDisplay,
   "tool-kind": toolKind,
   "model-display": modelDisplay,
+  "motion-preference": motionPreference,
   "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
+  "perf-keys": perfKeys,
   "message-actions": messageActions,
   "deep-think": deepThink,
   "link-viewer": linkViewer,
@@ -108,15 +124,19 @@ export function hasCleCoreUiEngine(id: string): id is CleCoreUiEngineId {
 export const PINKIE_ENGINES_SYNC = Object.freeze({
   chatResume,
   sessionTitles,
+  checkpoint,
   usageCacheBridge,
+  artifactDisplay,
   contextCompaction,
   toolStreamDisplay,
   toolKind,
   modelDisplay,
   firstPerson,
   biqiNotices,
+  motionPreference,
   friendlyError,
   tuningConfig,
+  perfKeys,
   messageActions,
   deepThink,
   linkViewer,
