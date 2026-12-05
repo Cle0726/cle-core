@@ -393,7 +393,7 @@ export function tableOf(spec: ChartSpec, el: ElFactory): HTMLElement {
 
 /** Builds a safe download file name from a chart title. */
 export function fileName(title: string): string {
-  const cleaned = title.replace(/[\\/:*?"<>|\r\n]+/g, "").trim();
+  const cleaned = title.replace(/[\\/:*?"<>|\r\n]+/g, " ").trim();
   return `${cleaned.slice(0, 40) || "图表"}.png`;
 }
 
