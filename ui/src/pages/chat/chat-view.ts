@@ -47,6 +47,55 @@ import type { RunStatusActionId, RunStatusView } from "./run-status-describe.ts"
 import type { CompactionStatus, FallbackStatus } from "./tool-stream.ts";
 import "../../components/resizable-divider.ts";
 
+/**
+ * `renderChat()` runs on every re-render of a pane, so a `ref()` callback
+ * created inline inside it gets a new function identity each time. Lit's
+ * `ref` directive binds by callback identity, not by DOM node: a new
+ * identity makes it call the previous callback with `undefined` and the
+ * new one with the element on every re-render, which was tearing down and
+ * rebuilding the document-level immersion singleton on every message/
+ * stream update instead of only on real mount/unmount.
+ *
+ * Caching one stable callback (and its last-seen element) per `paneId`
+ * keeps the callback identity constant across re-renders of the same
+ * pane, so Lit only invokes it when the bound element actually changes.
+ */
+type ChatSectionMount = {
+  element: HTMLElement | null;
+  mounted: boolean;
+};
+
+const chatSectionMounts = new Map<string, ChatSectionMount>();
+const chatSectionRefs = new Map<string, (element: Element | undefined) => void>();
+
+function getChatSectionMount(paneId: string): ChatSectionMount {
+  let mount = chatSectionMounts.get(paneId);
+  if (!mount) {
+    mount = { element: null, mounted: false };
+    chatSectionMounts.set(paneId, mount);
+  }
+  return mount;
+}
+
+function getChatSectionRef(paneId: string): (element: Element | undefined) => void {
+  let callback = chatSectionRefs.get(paneId);
+  if (!callback) {
+    callback = (element) => {
+      const mount = getChatSectionMount(paneId);
+      mount.element = element instanceof HTMLElement ? element : null;
+      if (mount.element && !mount.mounted) {
+        mount.mounted = true;
+        ensureChatImmersion();
+      } else if (!mount.element && mount.mounted) {
+        mount.mounted = false;
+        releaseChatImmersion();
+      }
+    };
+    chatSectionRefs.set(paneId, callback);
+  }
+  return callback;
+}
+
 export type ChatProps = {
   paneId: string;
   sessionKey: string;
@@ -162,7 +211,7 @@ export function renderChat(props: ChatProps) {
   const splitRatio = props.splitRatio ?? 0.6;
   const sidebarOpen = Boolean(props.sidebarOpen && props.onCloseSidebar);
   const canCompose = props.connected && props.canSend;
-  let chatSection: HTMLElement | null = null;
+  const chatSectionMount = getChatSectionMount(props.paneId);
 
   const thread = renderChatThread({
     paneId: props.paneId,
@@ -204,7 +253,7 @@ export function renderChat(props: ChatProps) {
     isPaneBusy: props.isPaneBusy,
     onEditMessage: props.onEditMessage,
     onFocusComposer: () =>
-      chatSection
+      chatSectionMount.element
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
         ?.focus({ preventScroll: true }),
   });
@@ -263,14 +312,7 @@ export function renderChat(props: ChatProps) {
 
   return html`
     <section
-      ${ref((element) => {
-        chatSection = element instanceof HTMLElement ? element : null;
-        if (chatSection) {
-          ensureChatImmersion();
-        } else {
-          releaseChatImmersion();
-        }
-      })}
+      ${ref(getChatSectionRef(props.paneId))}
       class="card chat"
       style=${styleMap(
         props.chatMessageMaxWidth ? { "--chat-message-max-width": props.chatMessageMaxWidth } : {},
