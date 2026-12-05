@@ -98,12 +98,21 @@ import {
 } from "./run-lifecycle.ts";
 import { startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
+import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
 
 type ChatPageContext = ApplicationContext;
 type PaneSessionChangeOptions = { replace?: boolean };
+
+function runStatusStorage(kind: "localStorage" | "sessionStorage"): Storage | null {
+  try {
+    return window[kind];
+  } catch {
+    return null;
+  }
+}
 
 const CHAT_OPEN_DETAILS_SELECTOR =
   ".chat-controls__inline-select[open], .context-usage details[open], .agent-chat__talk-select[open], .agent-chat__attach-menu[open]";
@@ -156,6 +165,7 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
@@ -224,6 +234,7 @@ class ChatPane extends LitElement {
     const nextSessionRow = state.sessionsResult?.sessions.find((row) => row.key === nextSessionKey);
     const nextSessionLabel = resolveSessionDisplayName(nextSessionKey, nextSessionRow);
     resetChatStateForRouteSession(state, nextSessionKey);
+    void this.runStatusRuntime?.selectSession(nextSessionKey);
     this.markSessionRead(nextSessionRow);
     if (previousSessionKey !== nextSessionKey) {
       state.announceSessionSwitch?.(nextSessionKey, nextSessionLabel);
@@ -500,6 +511,37 @@ class ChatPane extends LitElement {
     };
     this.state = pageState;
     chatState.attach(pageState);
+    const runStatusRuntime = createRunStatusRuntime({
+      request: (method, params) => {
+        const client = this.state?.client;
+        return client
+          ? client.request(method, params)
+          : Promise.reject(new Error("gateway unavailable"));
+      },
+      onChange: () => this.requestUpdate(),
+      storage: runStatusStorage("localStorage"),
+      sessionStorage: runStatusStorage("sessionStorage"),
+      metre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+      emit: (name, detail) => {
+        if (this.active) {
+          window.dispatchEvent(new CustomEvent(name, { detail }));
+        }
+      },
+    });
+    this.runStatusRuntime = runStatusRuntime;
+    const runStatusTimer = window.setInterval(() => runStatusRuntime.tick(), 1000);
+    const updateRunStatusPlacement = () => this.requestUpdate();
+    window.addEventListener("resize", updateRunStatusPlacement);
+    window.addEventListener("laolao:modechange", updateRunStatusPlacement);
+    chatState.addCleanup(() => {
+      clearInterval(runStatusTimer);
+      window.removeEventListener("resize", updateRunStatusPlacement);
+      window.removeEventListener("laolao:modechange", updateRunStatusPlacement);
+      runStatusRuntime.dispose();
+      if (this.runStatusRuntime === runStatusRuntime) {
+        this.runStatusRuntime = null;
+      }
+    });
     // K6-1 chat-resume: recover history after backgrounding / reconnect. It
     // only re-fetches the current session and never stops or aborts a run.
     const resumeController = startChatResume({
@@ -675,6 +717,7 @@ class ChatPane extends LitElement {
     chatState.addCleanup(
       this.context.gateway.subscribe((snapshot) => {
         this.applyGatewaySnapshot(snapshot);
+        void runStatusRuntime.connection(snapshot.connected);
         this.resumeController?.onConnectionChange(snapshot.connected);
       }),
     );
@@ -682,6 +725,7 @@ class ChatPane extends LitElement {
       this.context.gateway.subscribeEvents((event) => {
         const state = this.state;
         if (state) {
+          runStatusRuntime.event(event);
           handlePageGatewayEvent(state, event);
         }
         this.compactionController?.handleGatewayEvent(
@@ -755,6 +799,8 @@ class ChatPane extends LitElement {
       }
     });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
+    void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
+    void runStatusRuntime.selectSession(pageState.sessionKey);
   }
 
   override willUpdate(changedProperties: Map<PropertyKey, unknown>) {
@@ -782,6 +828,25 @@ class ChatPane extends LitElement {
   }
 
   override updated() {
+    const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
+    const engine =
+      document.documentElement.getAttribute("data-pk-engine") === "on"
+        ? this.querySelector<HTMLElement>(".chat-main .pk-eng-input")
+        : null;
+    if (bar && engine) {
+      const rect = engine.getBoundingClientRect();
+      bar.style.position = "fixed";
+      bar.style.left = `${Math.round(rect.left)}px`;
+      bar.style.width = `${Math.round(rect.width)}px`;
+      bar.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`;
+      bar.style.visibility = rect.width ? "visible" : "hidden";
+    } else if (bar) {
+      bar.style.removeProperty("position");
+      bar.style.removeProperty("left");
+      bar.style.removeProperty("width");
+      bar.style.removeProperty("bottom");
+      bar.style.removeProperty("visibility");
+    }
     // The header <select> options arrive after the sessions list loads; a
     // .value template binding committed before the options exist leaves the
     // browser on the first option, so re-sync after every render.
@@ -1104,6 +1169,20 @@ class ChatPane extends LitElement {
       sending: state.chatSending,
       canAbort: hasAbortableSessionRun(state),
       runStatus: state.chatRunStatus,
+      pinkieRunStatus: this.runStatusRuntime?.view(),
+      onPinkieRunStatusAction: (id) => {
+        if (id === "stop") {
+          void state.handleAbortChat({ preserveDraft: true });
+        } else if (id === "skip") {
+          void this.runStatusRuntime?.skip();
+        } else {
+          const target = document.querySelector<HTMLElement>(
+            '.laolao-ask button, .laolao-ask input, [class*="approval"] button',
+          );
+          target?.scrollIntoView({ block: "nearest" });
+          target?.focus();
+        }
+      },
       compactionStatus: state.compactionStatus,
       fallbackStatus: state.fallbackStatus,
       messages: state.chatMessages,

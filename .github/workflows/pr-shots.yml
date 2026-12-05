@@ -117,6 +117,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Capture
         env:
+          GH_TOKEN: ${{ github.token }}
           SHOTS_SCRIPT: ${{ matrix.script }}
           SHOTS_MODE: ${{ inputs.mode || 'pinkie' }}
         run: node --import tsx "$SHOTS_SCRIPT" --out shots
