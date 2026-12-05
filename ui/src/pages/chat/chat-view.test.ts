@@ -45,6 +45,7 @@ import {
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
 import { renderWelcomeState } from "./components/chat-welcome.ts";
+import { describeRunStatus } from "./run-status-describe.ts";
 
 const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
   vi.fn(async (state: ChatHeaderTestState) => {
@@ -634,6 +635,29 @@ function renderChatView(overrides: Partial<Parameters<typeof renderChat>[0]> = {
   render(renderChat(createChatProps(overrides)), container);
   return container;
 }
+
+describe("run status composer integration", () => {
+  it("renders a plan status and invokes stop only after a click", () => {
+    const action = vi.fn();
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, startedAt: 1000 },
+      plan: {
+        items: [
+          { text: "一", status: "completed" },
+          { text: "二", status: "in_progress" },
+        ],
+      },
+    });
+    const container = renderChatView({ pinkieRunStatus: view, onPinkieRunStatusAction: action });
+    expect(
+      container.querySelector(".agent-chat__composer-shell .pk-run__text")?.textContent,
+    ).toContain("第 2 步");
+    expect(action).not.toHaveBeenCalled();
+    container.querySelector<HTMLButtonElement>('.pk-run__btn[data-act="stop"]')?.click();
+    expect(action).toHaveBeenCalledWith("stop");
+  });
+});
 
 function renderVoiceOptions(overrides: Partial<ChatRealtimeTalkOptionsProps> = {}) {
   const container = document.createElement("div");
@@ -1232,6 +1256,52 @@ describe("chat composer workbench", () => {
     toggle?.click();
 
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+  });
+
+  it("decorates the expanded workspace rail with the workspace-focus presenter", () => {
+    const container = renderChatView({
+      sessionWorkspace: {
+        collapsed: false,
+        sessionKey: "agent:main",
+        list: {
+          sessionKey: "agent:main",
+          root: "/workspace",
+          files: [
+            {
+              name: "AGENTS.md",
+              path: "/workspace/AGENTS.md",
+              kind: "modified",
+              missing: false,
+              size: 2048,
+            },
+          ],
+          browser: undefined,
+          artifacts: [],
+        },
+        loading: false,
+        error: null,
+        activeId: null,
+        onToggleCollapsed: () => undefined,
+        onRefresh: () => undefined,
+        onBrowsePath: () => undefined,
+        onCopyPath: () => undefined,
+        onOpenFile: () => undefined,
+        onSearch: () => undefined,
+        onOpenArtifact: () => undefined,
+      },
+    });
+
+    const rail = container.querySelector<HTMLElement>(".chat-workspace-rail");
+    expect(rail?.dataset.laolaoWorkspaceFocus).toBe("1");
+
+    const file = container.querySelector<HTMLElement>(".chat-workspace-rail__file");
+    expect(file?.dataset.laolaoFocusKind).toBe("internal");
+    expect(file?.dataset.laolaoFocusHidden).toBe("true");
+
+    const control = container.querySelector<HTMLElement>(".laolao-workspace-focus");
+    const toggle = control?.querySelector<HTMLButtonElement>(".laolao-workspace-focus__toggle");
+    expect(control?.hidden).toBe(false);
+    expect(toggle?.textContent).toContain("1");
   });
 
   it("keeps the secondary New session and Export controls suppressed in the composer", () => {

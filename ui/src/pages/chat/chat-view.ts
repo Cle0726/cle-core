@@ -42,6 +42,7 @@ import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./inpu
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
 import type { ChatRunUiStatus } from "./run-lifecycle.ts";
+import type { RunStatusActionId, RunStatusView } from "./run-status-describe.ts";
 import type { CompactionStatus, FallbackStatus } from "./tool-stream.ts";
 import "../../components/resizable-divider.ts";
 
@@ -56,6 +57,8 @@ export type ChatProps = {
   sending: boolean;
   canAbort?: boolean;
   runStatus?: ChatRunUiStatus | null;
+  pinkieRunStatus?: RunStatusView;
+  onPinkieRunStatusAction?: (id: RunStatusActionId) => void;
   compactionStatus?: CompactionStatus | null;
   fallbackStatus?: FallbackStatus | null;
   messages: unknown[];
@@ -142,6 +145,9 @@ export type ChatProps = {
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
   onClearReply?: () => void;
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
+  /** True while the chat pane has a run in flight; disables edit affordances. */
+  isPaneBusy?: boolean;
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
   sessionWorkspace?: SessionWorkspaceProps;
 };
 
@@ -194,6 +200,8 @@ export function renderChat(props: ChatProps) {
     onDraftChange: props.onDraftChange,
     onSend: props.onSend,
     onSetReply: props.onSetReply,
+    isPaneBusy: props.isPaneBusy,
+    onEditMessage: props.onEditMessage,
     onFocusComposer: () =>
       chatSection
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
@@ -210,6 +218,8 @@ export function renderChat(props: ChatProps) {
     sending: props.sending,
     canAbort: props.canAbort,
     runStatus: props.runStatus,
+    pinkieRunStatus: props.pinkieRunStatus,
+    onPinkieRunStatusAction: props.onPinkieRunStatusAction,
     compactionStatus: props.compactionStatus,
     fallbackStatus: props.fallbackStatus,
     messages: props.messages,

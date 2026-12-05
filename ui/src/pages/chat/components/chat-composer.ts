@@ -44,6 +44,8 @@ import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "../inp
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "../realtime-talk.ts";
 import { CHAT_RUN_STATUS_TOAST_DURATION_MS, type ChatRunUiStatus } from "../run-lifecycle.ts";
+import { renderRunStatusBar } from "../run-status-bar.ts";
+import type { RunStatusActionId, RunStatusView } from "../run-status-describe.ts";
 import type { CompactionStatus, FallbackStatus } from "../tool-stream.ts";
 
 const COMPACTION_TOAST_DURATION_MS = 5000;
@@ -76,6 +78,8 @@ type ChatComposerProps = {
   sending: boolean;
   canAbort?: boolean;
   runStatus?: ChatRunUiStatus | null;
+  pinkieRunStatus?: RunStatusView;
+  onPinkieRunStatusAction?: (id: RunStatusActionId) => void;
   compactionStatus?: CompactionStatus | null;
   fallbackStatus?: FallbackStatus | null;
   messages: unknown[];
@@ -2199,6 +2203,13 @@ export function renderChatComposer(props: ChatComposerProps) {
       : nothing}
 
     <div class="agent-chat__composer-shell">
+      ${props.pinkieRunStatus?.visible
+        ? html`<div class="pinkie-run-native-container">
+            ${renderRunStatusBar(props.pinkieRunStatus, (id) =>
+              props.onPinkieRunStatusAction?.(id),
+            )}
+          </div>`
+        : nothing}
       ${mobileRunStatusIndicator !== nothing && composerRunStatus
         ? html`
             <div

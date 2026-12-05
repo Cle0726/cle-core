@@ -43,7 +43,11 @@ import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import "./components/ask-user-card.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
-import { flushChatQueueForEvent, retryReconnectableQueuedChatSends } from "./chat-send.ts";
+import {
+  flushChatQueueForEvent,
+  handleEditChatMessage,
+  retryReconnectableQueuedChatSends,
+} from "./chat-send.ts";
 import {
   flushChatQueueAfterIdleSessionReconciliation,
   switchChatFastMode,
@@ -87,23 +91,38 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
+import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
 } from "./process-card-controller.ts";
+import { isChatPaneBusy } from "./message-actions-helpers.ts";
+import {
+  createPublicProgressController,
+  type PublicProgressController,
+} from "./public-progress-controller.ts";
 import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
 import { startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
+import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
 
 type ChatPageContext = ApplicationContext;
 type PaneSessionChangeOptions = { replace?: boolean };
+
+function runStatusStorage(kind: "localStorage" | "sessionStorage"): Storage | null {
+  try {
+    return window[kind];
+  } catch {
+    return null;
+  }
+}
 
 const CHAT_OPEN_DETAILS_SELECTOR =
   ".chat-controls__inline-select[open], .context-usage details[open], .agent-chat__talk-select[open], .agent-chat__attach-menu[open]";
@@ -156,10 +175,13 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
+  private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
   private processCardController: ProcessCardController | null = null;
+  private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
   private askUserController: AskUserControllerApi | null = null;
   private askUserCard: AskUserCardView | null = null;
@@ -224,6 +246,7 @@ class ChatPane extends LitElement {
     const nextSessionRow = state.sessionsResult?.sessions.find((row) => row.key === nextSessionKey);
     const nextSessionLabel = resolveSessionDisplayName(nextSessionKey, nextSessionRow);
     resetChatStateForRouteSession(state, nextSessionKey);
+    void this.runStatusRuntime?.selectSession(nextSessionKey);
     this.markSessionRead(nextSessionRow);
     if (previousSessionKey !== nextSessionKey) {
       state.announceSessionSwitch?.(nextSessionKey, nextSessionLabel);
@@ -439,6 +462,11 @@ class ChatPane extends LitElement {
     state.setChatMobileControlsOpen(false, { restoreFocus: true });
   };
 
+  /** K6-15 link viewer: delegate chat/markdown link clicks to the browser workspace. */
+  private readonly handleChatLinkClick = (event: MouseEvent) => {
+    this.linkViewerController?.handleClick(event);
+  };
+
   private readonly handleDocumentPointerdown = (event: PointerEvent) => {
     const state = this.state;
     if (!state) {
@@ -475,6 +503,7 @@ class ChatPane extends LitElement {
     super.connectedCallback();
     this.addEventListener("pointerdown", this.handlePaneFocus);
     this.addEventListener("focusin", this.handlePaneFocus);
+    this.addEventListener("click", this.handleChatLinkClick, true);
     document.addEventListener("keydown", this.handleDocumentKeydown, true);
     document.addEventListener("pointerdown", this.handleDocumentPointerdown, true);
     const chatState = this.chatState;
@@ -483,6 +512,60 @@ class ChatPane extends LitElement {
       document.removeEventListener("pointerdown", this.handleDocumentPointerdown, true);
       this.removeEventListener("pointerdown", this.handlePaneFocus);
       this.removeEventListener("focusin", this.handlePaneFocus);
+      this.removeEventListener("click", this.handleChatLinkClick, true);
+    });
+    // K6-15 link viewer: native click delegation. The legacy injection still
+    // owns the iframe preview dialog and the rail launcher until the visual
+    // cutover, so this controller is a no-op while a foreign legacy bridge is
+    // present. It adds no DOM observers and no window.__* globals.
+    const linkViewerController = createLinkViewerController({
+      browserBridge: () => {
+        const scope = globalThis as Record<string, unknown>;
+        const webkit = scope["webkit"] as
+          | {
+              messageHandlers?: {
+                laolaoBrowserWorkspace?: { postMessage: (message: unknown) => void };
+              };
+            }
+          | undefined;
+        const handler = webkit?.messageHandlers?.laolaoBrowserWorkspace;
+        if (handler && typeof handler.postMessage === "function") {
+          const send = handler.postMessage.bind(handler);
+          return { postMessage: (message) => send(message) };
+        }
+        const pywebview = scope["pywebview"] as
+          | { api?: { browser_workspace?: (payload: { action: string; url?: string }) => void } }
+          | undefined;
+        const doc = globalThis.document;
+        const isWindows = doc?.documentElement?.dataset?.["pinkiePlatform"] === "windows";
+        const api = pywebview?.api;
+        if (isWindows && typeof api?.browser_workspace === "function") {
+          return {
+            postMessage: (message) => {
+              if (message.action === "open") {
+                api.browser_workspace?.({ action: "open", url: message.url || "" });
+              }
+            },
+          };
+        }
+        return null;
+      },
+      platform: () => globalThis.document?.documentElement?.dataset?.["pinkiePlatform"] ?? "",
+      baseHref: () => globalThis.location?.href ?? "",
+      openExternal: (url) => {
+        const scope = globalThis as Record<string, unknown>;
+        const pywebview = scope["pywebview"] as
+          | { api?: { open_external?: (url: string) => void } }
+          | undefined;
+        pywebview?.api?.open_external?.(url);
+      },
+      showPreview: () => false,
+    });
+    this.linkViewerController = linkViewerController;
+    chatState.addCleanup(() => {
+      if (this.linkViewerController === linkViewerController) {
+        this.linkViewerController = null;
+      }
     });
     const pageState = createPageState(this.context, chatState.requestUpdate, this);
     pageState.createChatSession = async () => {
@@ -500,6 +583,37 @@ class ChatPane extends LitElement {
     };
     this.state = pageState;
     chatState.attach(pageState);
+    const runStatusRuntime = createRunStatusRuntime({
+      request: (method, params) => {
+        const client = this.state?.client;
+        return client
+          ? client.request(method, params)
+          : Promise.reject(new Error("gateway unavailable"));
+      },
+      onChange: () => this.requestUpdate(),
+      storage: runStatusStorage("localStorage"),
+      sessionStorage: runStatusStorage("sessionStorage"),
+      metre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+      emit: (name, detail) => {
+        if (this.active) {
+          window.dispatchEvent(new CustomEvent(name, { detail }));
+        }
+      },
+    });
+    this.runStatusRuntime = runStatusRuntime;
+    const runStatusTimer = window.setInterval(() => runStatusRuntime.tick(), 1000);
+    const updateRunStatusPlacement = () => this.requestUpdate();
+    window.addEventListener("resize", updateRunStatusPlacement);
+    window.addEventListener("laolao:modechange", updateRunStatusPlacement);
+    chatState.addCleanup(() => {
+      clearInterval(runStatusTimer);
+      window.removeEventListener("resize", updateRunStatusPlacement);
+      window.removeEventListener("laolao:modechange", updateRunStatusPlacement);
+      runStatusRuntime.dispose();
+      if (this.runStatusRuntime === runStatusRuntime) {
+        this.runStatusRuntime = null;
+      }
+    });
     // K6-1 chat-resume: recover history after backgrounding / reconnect. It
     // only re-fetches the current session and never stops or aborts a run.
     const resumeController = startChatResume({
@@ -599,6 +713,41 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
+    // K6-15 progress: one-time v3 settings migration + default assistant-name
+    // alias. The legacy laolao-progress.js still owns the pane marker class
+    // until the visual cutover; like the other controllers this is a no-op
+    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    const publicProgressController = createPublicProgressController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      getAssistantName: () => this.state?.assistantName ?? "",
+      getSettings: () =>
+        this.state?.settings ?? {
+          chatShowThinking: true,
+          chatShowToolCalls: true,
+          chatPersistCommentary: false,
+        },
+      applySettings: (next) => {
+        const state = this.state;
+        if (state) {
+          state.applySettings({ ...state.settings, ...next });
+        }
+      },
+      renameAssistant: (name) => {
+        const state = this.state;
+        if (state) {
+          state.assistantName = name;
+        }
+      },
+      requestUpdate: () => this.state?.requestUpdate?.(),
+    });
+    this.publicProgressController = publicProgressController;
+    chatState.addCleanup(() => {
+      publicProgressController.dispose();
+      if (this.publicProgressController === publicProgressController) {
+        this.publicProgressController = null;
+      }
+    });
+    publicProgressController.prepare();
     // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
     // still renders the card until the visual cutover, so this is a no-op
     // while its bridge is present. No DOM observer, no window.__* globals.
@@ -675,13 +824,18 @@ class ChatPane extends LitElement {
     chatState.addCleanup(
       this.context.gateway.subscribe((snapshot) => {
         this.applyGatewaySnapshot(snapshot);
+        void runStatusRuntime.connection(snapshot.connected);
         this.resumeController?.onConnectionChange(snapshot.connected);
+        if (snapshot.connected) {
+          this.publicProgressController?.prepare();
+        }
       }),
     );
     chatState.addCleanup(
       this.context.gateway.subscribeEvents((event) => {
         const state = this.state;
         if (state) {
+          runStatusRuntime.event(event);
           handlePageGatewayEvent(state, event);
         }
         this.compactionController?.handleGatewayEvent(
@@ -755,6 +909,8 @@ class ChatPane extends LitElement {
       }
     });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
+    void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
+    void runStatusRuntime.selectSession(pageState.sessionKey);
   }
 
   override willUpdate(changedProperties: Map<PropertyKey, unknown>) {
@@ -782,6 +938,25 @@ class ChatPane extends LitElement {
   }
 
   override updated() {
+    const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
+    const engine =
+      document.documentElement.getAttribute("data-pk-engine") === "on"
+        ? this.querySelector<HTMLElement>(".chat-main .pk-eng-input")
+        : null;
+    if (bar && engine) {
+      const rect = engine.getBoundingClientRect();
+      bar.style.position = "fixed";
+      bar.style.left = `${Math.round(rect.left)}px`;
+      bar.style.width = `${Math.round(rect.width)}px`;
+      bar.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`;
+      bar.style.visibility = rect.width ? "visible" : "hidden";
+    } else if (bar) {
+      bar.style.removeProperty("position");
+      bar.style.removeProperty("left");
+      bar.style.removeProperty("width");
+      bar.style.removeProperty("bottom");
+      bar.style.removeProperty("visibility");
+    }
     // The header <select> options arrive after the sessions list loads; a
     // .value template binding committed before the options exist leaves the
     // browser on the first option, so re-sync after every render.
@@ -1104,6 +1279,20 @@ class ChatPane extends LitElement {
       sending: state.chatSending,
       canAbort: hasAbortableSessionRun(state),
       runStatus: state.chatRunStatus,
+      pinkieRunStatus: this.runStatusRuntime?.view(),
+      onPinkieRunStatusAction: (id) => {
+        if (id === "stop") {
+          void state.handleAbortChat({ preserveDraft: true });
+        } else if (id === "skip") {
+          void this.runStatusRuntime?.skip();
+        } else {
+          const target = document.querySelector<HTMLElement>(
+            '.laolao-ask button, .laolao-ask input, [class*="approval"] button',
+          );
+          target?.scrollIntoView({ block: "nearest" });
+          target?.focus();
+        }
+      },
       compactionStatus: state.compactionStatus,
       fallbackStatus: state.fallbackStatus,
       messages: state.chatMessages,
@@ -1252,6 +1441,12 @@ class ChatPane extends LitElement {
         state.chatReplyTarget = target;
         state.requestUpdate?.();
       },
+      isPaneBusy: isChatPaneBusy({
+        chatRunId: state.chatRunId,
+        chatSending: state.chatSending,
+        chatStream: state.chatStream,
+      }),
+      onEditMessage: (detail) => void handleEditChatMessage(state, detail),
       onNewSession: () => void this.createSession(),
       onClearHistory: () => void clearChatHistory(state),
       agentsList: state.agentsList,
