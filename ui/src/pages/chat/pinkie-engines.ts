@@ -1,7 +1,8 @@
-import * as pinkieIcons from "../../lib/pinkie-icons.ts";
-import * as motionPreference from "../../lib/motion-preference.ts";
 import * as friendlyError from "../../lib/friendly-error.ts";
+import * as motionPreference from "../../lib/motion-preference.ts";
+import * as motionTiming from "../../lib/motion-timing.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
+import * as pinkieIcons from "../../lib/pinkie-icons.ts";
 /**
  * K6 unified Control UI pure-engine barrel and capability manifest.
  *
@@ -47,6 +48,7 @@ export {
   friendlyError,
   tuningConfig,
   perfKeys,
+  motionTiming,
   messageActions,
   pinkieIcons,
   deepThink,
@@ -71,6 +73,7 @@ export const CLE_CORE_UI_ENGINES = Object.freeze([
   "friendly-error",
   "tuning-config",
   "perf-keys",
+  "motion-timing",
   "message-actions",
   "pinkie-icons",
   "deep-think",
@@ -99,6 +102,7 @@ export const CLE_CORE_UI_ENGINE_MAP = Object.freeze({
   "friendly-error": friendlyError,
   "tuning-config": tuningConfig,
   "perf-keys": perfKeys,
+  "motion-timing": motionTiming,
   "message-actions": messageActions,
   "pinkie-icons": pinkieIcons,
   "deep-think": deepThink,
@@ -137,6 +141,7 @@ export const PINKIE_ENGINES_SYNC = Object.freeze({
   friendlyError,
   tuningConfig,
   perfKeys,
+  motionTiming,
   messageActions,
   pinkieIcons,
   deepThink,
