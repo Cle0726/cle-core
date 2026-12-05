@@ -145,6 +145,9 @@ export type ChatProps = {
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
   onClearReply?: () => void;
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
+  /** True while the chat pane has a run in flight; disables edit affordances. */
+  isPaneBusy?: boolean;
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
   sessionWorkspace?: SessionWorkspaceProps;
 };
 
@@ -197,6 +200,8 @@ export function renderChat(props: ChatProps) {
     onDraftChange: props.onDraftChange,
     onSend: props.onSend,
     onSetReply: props.onSetReply,
+    isPaneBusy: props.isPaneBusy,
+    onEditMessage: props.onEditMessage,
     onFocusComposer: () =>
       chatSection
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")

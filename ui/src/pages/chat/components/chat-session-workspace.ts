@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { ref } from "lit/directives/ref.js";
 import type { GatewayBrowserClient, GatewayHelloOk } from "../../../api/gateway.ts";
 import type { ArtifactDownloadResult, SessionWorkspaceListResult } from "../../../api/types.ts";
 import { icons } from "../../../components/icons.ts";
@@ -15,6 +16,10 @@ import {
   normalizeAgentId,
 } from "../../../lib/sessions/session-key.ts";
 import { normalizeOptionalString } from "../../../lib/string-coerce.ts";
+import {
+  createWorkspaceFocusPresenter,
+  type WorkspaceFocusPresenter,
+} from "../../../lib/workspace-focus/index.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 
 export type SessionWorkspaceProps = {
@@ -540,6 +545,11 @@ function renderWorkspaceRailSection(
   `;
 }
 
+// One presenter per mounted rail element; disposed when lit-html tears the
+// node down (ref callback fires with `undefined`) so the focus toggle's
+// click listener doesn't leak across session switches.
+const workspaceFocusPresenters = new WeakMap<HTMLElement, WorkspaceFocusPresenter>();
+
 export function renderSessionWorkspaceRail(
   sessionWorkspace: SessionWorkspaceProps | undefined,
 ): TemplateResult | typeof nothing {
@@ -934,6 +944,26 @@ export function renderSessionWorkspaceRail(
                 )}
               </div>
             `}
+      <span
+        class="chat-workspace-rail__focus-sentinel"
+        hidden
+        ${ref((element) => {
+          if (element === undefined) {
+            return;
+          }
+          const sentinel = element instanceof HTMLElement ? element : null;
+          const rail = sentinel?.closest<HTMLElement>(".chat-workspace-rail") ?? null;
+          if (!rail) {
+            return;
+          }
+          let presenter = workspaceFocusPresenters.get(rail);
+          if (!presenter) {
+            presenter = createWorkspaceFocusPresenter();
+            workspaceFocusPresenters.set(rail, presenter);
+          }
+          presenter.decorate(rail);
+        })}
+      ></span>
     </aside>
   `;
 }

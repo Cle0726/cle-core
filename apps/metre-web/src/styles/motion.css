@@ -1,0 +1,40 @@
+/* All transitions reference semantic duration tokens. Reduced-motion support
+   covers both the OS preference and the explicit application data attribute. */
+:root {
+  --motion-instant: 90ms;
+  --motion-fast: 160ms;
+  --motion-base: 220ms;
+  --motion-slow: 420ms;
+  --motion-shift: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-instant: 0s;
+    --motion-fast: 0s;
+    --motion-base: 0s;
+    --motion-slow: 0s;
+    --motion-shift: 0px;
+  }
+}
+
+:root[data-pinkie-reduce-motion] {
+  --motion-instant: 0s;
+  --motion-fast: 0s;
+  --motion-base: 0s;
+  --motion-slow: 0s;
+  --motion-shift: 0px;
+}
+
+.metre-fade {
+  transition: opacity var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.metre-slide {
+  transition: transform var(--motion-base) ease;
+}
+
+.metre-fade:hover,
+.metre-slide:hover {
+  transform: translateY(calc(-1 * var(--motion-shift)));
+}

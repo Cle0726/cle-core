@@ -1,6 +1,7 @@
 packages:
   - .
   - ui
+  - apps/metre-web
   - packages/*
   - extensions/*
   - examples/*

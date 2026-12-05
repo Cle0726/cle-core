@@ -1,0 +1,58 @@
+/* K6-26: Metre-mode chat display patches, ported from laolao-metre-display.css
+ * (build/quick-run/对比-主流-Metre-1124.md 第十四节). Only applies under
+ * data-laolao-mode="metre"; the other five modes are untouched.
+ *
+ * Of the source file's 7 blocks, only two are ported here:
+ * - B-I3 / B-I4 (thumbnail minimum box + crop): the target selector
+ *   (.chat-thread .chat-message-image) matches real cle-core markup.
+ * - B-I6 (broken-image placeholder): same selector, same reasoning.
+ *
+ * The rest are intentionally NOT ported (see metre-display.test.ts):
+ * - B-M1 (wide table min-width) is already covered by the equivalent
+ *   global rule in skin-redesign.css.
+ * - B-I2 (image viewer colors) is already migrated verbatim into
+ *   chat/image-viewer.css.
+ * - B-A1 (attachment card breakpoint) assumed a grid container and an
+ *   .is-media class; cle-core's .chat-assistant-attachments is a flex
+ *   column (grid-template-columns would be a no-op) and distinguishes
+ *   image/video cards with the data-laolao-material-kind attribute, not
+ *   a class — porting the source rule verbatim would be dead code that
+ *   also inverts the intended image/video exemption.
+ * - The queue-appear animation (pk-mq-born) exists only to give an
+ *   external injection script an animationstart hook; cle-core has no
+ *   such script and no listener, so the animation would be inert.
+ * - T3#5 / T3#6 (copy-button dedupe, user message footer/edit box)
+ *   target .pinkie-msg-row / .pinkie-msg-edit / [data-pinkie-editing],
+ *   which do not exist anywhere in cle-core's own message action row or
+ *   edit flow (.chat-message-actions-row is the real implementation). */
+
+/* B-I3 / B-I4: give the native 300×200 contain thumbnail a minimum box so
+   extreme aspect ratios don't collapse to a sliver; crop from the top
+   instead of letterboxing. Normal-ratio images are unaffected. */
+html[data-laolao-mode="metre"] .chat-thread .chat-message-image {
+  min-width: 120px;
+  min-height: 64px;
+  object-fit: cover;
+  object-position: 50% 0;
+  border: 1px solid var(--metre-line, var(--border));
+  background: var(--metre-surface, var(--bg-elevated));
+  box-sizing: border-box;
+}
+
+/* B-I6: only an <img> that failed to load paints ::after; a working image
+   never shows this placeholder. */
+html[data-laolao-mode="metre"] .chat-thread .chat-message-image {
+  position: relative;
+  color: transparent;
+}
+html[data-laolao-mode="metre"] .chat-thread .chat-message-image::after {
+  content: "图片打不开";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--metre-line-strong, var(--border-strong));
+  background: var(--metre-surface, var(--bg-elevated));
+  color: var(--metre-muted, var(--muted));
+  font: 400 12px/1.2 var(--metre-sans, system-ui, sans-serif);
+}

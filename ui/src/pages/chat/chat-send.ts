@@ -1392,3 +1392,29 @@ function escapeMarkdownInline(value: string): string {
 }
 
 export const flushChatQueueForEvent = flushChatQueue;
+
+/**
+ * Edit a user message and resend it. The backend `chat.edit` method is not
+ * wired yet (tracked separately); this calls it so the request shape is
+ * final and ready, and surfaces a connect-style error until it lands.
+ */
+export async function handleEditChatMessage(
+  state: ChatHost,
+  detail: { messageKey: string; entryId: string; text: string },
+): Promise<void> {
+  const text = detail.text.trim();
+  if (!text || !state.client) {
+    return;
+  }
+  const routing = resolveChatSendRouting(state, {});
+  try {
+    await state.client.request("chat.edit", {
+      sessionKey: routing.sessionKey,
+      ...(routing.sessionId ? { sessionId: routing.sessionId } : {}),
+      entryId: detail.entryId,
+      text,
+    });
+  } catch (err) {
+    setChatError(state, formatConnectError(err));
+  }
+}

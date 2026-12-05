@@ -43,7 +43,11 @@ import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import "./components/ask-user-card.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
-import { flushChatQueueForEvent, retryReconnectableQueuedChatSends } from "./chat-send.ts";
+import {
+  flushChatQueueForEvent,
+  handleEditChatMessage,
+  retryReconnectableQueuedChatSends,
+} from "./chat-send.ts";
 import {
   flushChatQueueAfterIdleSessionReconciliation,
   switchChatFastMode,
@@ -87,11 +91,17 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
+import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
 } from "./process-card-controller.ts";
+import { isChatPaneBusy } from "./message-actions-helpers.ts";
+import {
+  createPublicProgressController,
+  type PublicProgressController,
+} from "./public-progress-controller.ts";
 import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
@@ -168,8 +178,10 @@ class ChatPane extends LitElement {
   private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
+  private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
   private processCardController: ProcessCardController | null = null;
+  private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
   private askUserController: AskUserControllerApi | null = null;
   private askUserCard: AskUserCardView | null = null;
@@ -450,6 +462,11 @@ class ChatPane extends LitElement {
     state.setChatMobileControlsOpen(false, { restoreFocus: true });
   };
 
+  /** K6-15 link viewer: delegate chat/markdown link clicks to the browser workspace. */
+  private readonly handleChatLinkClick = (event: MouseEvent) => {
+    this.linkViewerController?.handleClick(event);
+  };
+
   private readonly handleDocumentPointerdown = (event: PointerEvent) => {
     const state = this.state;
     if (!state) {
@@ -486,6 +503,7 @@ class ChatPane extends LitElement {
     super.connectedCallback();
     this.addEventListener("pointerdown", this.handlePaneFocus);
     this.addEventListener("focusin", this.handlePaneFocus);
+    this.addEventListener("click", this.handleChatLinkClick, true);
     document.addEventListener("keydown", this.handleDocumentKeydown, true);
     document.addEventListener("pointerdown", this.handleDocumentPointerdown, true);
     const chatState = this.chatState;
@@ -494,6 +512,60 @@ class ChatPane extends LitElement {
       document.removeEventListener("pointerdown", this.handleDocumentPointerdown, true);
       this.removeEventListener("pointerdown", this.handlePaneFocus);
       this.removeEventListener("focusin", this.handlePaneFocus);
+      this.removeEventListener("click", this.handleChatLinkClick, true);
+    });
+    // K6-15 link viewer: native click delegation. The legacy injection still
+    // owns the iframe preview dialog and the rail launcher until the visual
+    // cutover, so this controller is a no-op while a foreign legacy bridge is
+    // present. It adds no DOM observers and no window.__* globals.
+    const linkViewerController = createLinkViewerController({
+      browserBridge: () => {
+        const scope = globalThis as Record<string, unknown>;
+        const webkit = scope["webkit"] as
+          | {
+              messageHandlers?: {
+                laolaoBrowserWorkspace?: { postMessage: (message: unknown) => void };
+              };
+            }
+          | undefined;
+        const handler = webkit?.messageHandlers?.laolaoBrowserWorkspace;
+        if (handler && typeof handler.postMessage === "function") {
+          const send = handler.postMessage.bind(handler);
+          return { postMessage: (message) => send(message) };
+        }
+        const pywebview = scope["pywebview"] as
+          | { api?: { browser_workspace?: (payload: { action: string; url?: string }) => void } }
+          | undefined;
+        const doc = globalThis.document;
+        const isWindows = doc?.documentElement?.dataset?.["pinkiePlatform"] === "windows";
+        const api = pywebview?.api;
+        if (isWindows && typeof api?.browser_workspace === "function") {
+          return {
+            postMessage: (message) => {
+              if (message.action === "open") {
+                api.browser_workspace?.({ action: "open", url: message.url || "" });
+              }
+            },
+          };
+        }
+        return null;
+      },
+      platform: () => globalThis.document?.documentElement?.dataset?.["pinkiePlatform"] ?? "",
+      baseHref: () => globalThis.location?.href ?? "",
+      openExternal: (url) => {
+        const scope = globalThis as Record<string, unknown>;
+        const pywebview = scope["pywebview"] as
+          | { api?: { open_external?: (url: string) => void } }
+          | undefined;
+        pywebview?.api?.open_external?.(url);
+      },
+      showPreview: () => false,
+    });
+    this.linkViewerController = linkViewerController;
+    chatState.addCleanup(() => {
+      if (this.linkViewerController === linkViewerController) {
+        this.linkViewerController = null;
+      }
     });
     const pageState = createPageState(this.context, chatState.requestUpdate, this);
     pageState.createChatSession = async () => {
@@ -641,6 +713,41 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
+    // K6-15 progress: one-time v3 settings migration + default assistant-name
+    // alias. The legacy laolao-progress.js still owns the pane marker class
+    // until the visual cutover; like the other controllers this is a no-op
+    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    const publicProgressController = createPublicProgressController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      getAssistantName: () => this.state?.assistantName ?? "",
+      getSettings: () =>
+        this.state?.settings ?? {
+          chatShowThinking: true,
+          chatShowToolCalls: true,
+          chatPersistCommentary: false,
+        },
+      applySettings: (next) => {
+        const state = this.state;
+        if (state) {
+          state.applySettings({ ...state.settings, ...next });
+        }
+      },
+      renameAssistant: (name) => {
+        const state = this.state;
+        if (state) {
+          state.assistantName = name;
+        }
+      },
+      requestUpdate: () => this.state?.requestUpdate?.(),
+    });
+    this.publicProgressController = publicProgressController;
+    chatState.addCleanup(() => {
+      publicProgressController.dispose();
+      if (this.publicProgressController === publicProgressController) {
+        this.publicProgressController = null;
+      }
+    });
+    publicProgressController.prepare();
     // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
     // still renders the card until the visual cutover, so this is a no-op
     // while its bridge is present. No DOM observer, no window.__* globals.
@@ -719,6 +826,9 @@ class ChatPane extends LitElement {
         this.applyGatewaySnapshot(snapshot);
         void runStatusRuntime.connection(snapshot.connected);
         this.resumeController?.onConnectionChange(snapshot.connected);
+        if (snapshot.connected) {
+          this.publicProgressController?.prepare();
+        }
       }),
     );
     chatState.addCleanup(
@@ -1331,6 +1441,12 @@ class ChatPane extends LitElement {
         state.chatReplyTarget = target;
         state.requestUpdate?.();
       },
+      isPaneBusy: isChatPaneBusy({
+        chatRunId: state.chatRunId,
+        chatSending: state.chatSending,
+        chatStream: state.chatStream,
+      }),
+      onEditMessage: (detail) => void handleEditChatMessage(state, detail),
       onNewSession: () => void this.createSession(),
       onClearHistory: () => void clearChatHistory(state),
       agentsList: state.agentsList,
