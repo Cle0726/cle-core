@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import {
+  CREDENTIAL_TOKEN_KEY,
+  NON_CREDENTIAL_TOKEN_KEYS,
+  SENSITIVE_KEY,
+  inspectRecord,
+  isSensitiveField,
+  replayJsonlRecording,
+  validateJsonlRecording,
+} from "./replay-redaction.ts";
+
+describe("agents-bridge recording redaction validator (K8 §3.6 S4)", () => {
+  it("matches real credential field names but keeps token-usage counters", () => {
+    for (const key of ["apiKey", "access_token", "refreshToken", "authorization", "cookie"]) {
+      expect(SENSITIVE_KEY.test(key) || CREDENTIAL_TOKEN_KEY.test(key)).toBe(true);
+      expect(isSensitiveField(key)).toBe(true);
+    }
+    for (const key of NON_CREDENTIAL_TOKEN_KEYS) {
+      expect(isSensitiveField(key)).toBe(false);
+    }
+    // The product's own regression: a bare `tokensUsed` must survive.
+    expect(isSensitiveField("tokensUsed")).toBe(false);
+    expect(isSensitiveField("turnTokenUsage")).toBe(false);
+  });
+
+  it("accepts a synthetic clean JSONL recording and replays every line", () => {
+    const jsonl = [
+      JSON.stringify({ kind: "item", threadId: "t1", itemId: "i1", phase: "start" }),
+      JSON.stringify({ type: "meta", provider: "claude", inputTokens: 12, outputTokens: 5 }),
+      JSON.stringify({
+        kind: "approval",
+        threadId: "t1",
+        approvalId: "a1",
+        status: "pending",
+        tokenUsage: { input: 3, output: 2 },
+      }),
+    ].join("\n");
+
+    const report = validateJsonlRecording(jsonl);
+    expect(report).toEqual({ lines: 3, findings: [], ok: true });
+    expect(replayJsonlRecording(jsonl)).toHaveLength(3);
+  });
+
+  it("reports credential-shaped keys and values with line and path", () => {
+    const jsonl = [
+      JSON.stringify({ kind: "item", threadId: "t1", ok: true }),
+      JSON.stringify({
+        kind: "tool",
+        threadId: "t1",
+        apiKey: "do-not-log",
+        nested: { secret: "x" },
+      }),
+      JSON.stringify({ kind: "tool", threadId: "t1", note: "sk-abcdefghijklmnopqrst" }),
+    ].join("\n");
+
+    const report = validateJsonlRecording(jsonl);
+    expect(report.ok).toBe(false);
+    expect(
+      report.findings.map((finding) => `${finding.line}:${finding.path}:${finding.reason}`),
+    ).toEqual([
+      "2:$.apiKey:sensitive-key",
+      "2:$.nested.secret:sensitive-key",
+      "3:$.note:credential-like-value",
+    ]);
+    expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
+  });
+
+  it("reports malformed JSONL lines without throwing", () => {
+    const report = validateJsonlRecording(`${JSON.stringify({ kind: "item" })}\nnot-json\n`);
+    expect(report.lines).toBe(2);
+    expect(report.findings).toEqual([{ line: 2, path: "$", reason: "credential-like-value" }]);
+  });
+
+  it("walks arrays and nested objects", () => {
+    const findings = inspectRecord(
+      { events: [{ id: 1, headers: { Authorization: "Bearer x" } }] },
+      "$",
+      [],
+      7,
+    );
+    expect(findings.some((finding) => finding.path === "$.events[0].headers.Authorization")).toBe(
+      true,
+    );
+    expect(findings.every((finding) => finding.line === 7)).toBe(true);
+  });
+});
