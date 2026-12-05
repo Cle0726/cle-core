@@ -6,6 +6,7 @@ import { applicationContext, type ApplicationContext } from "../../app/context.t
 import { loadSettings, patchSettings } from "../../app/settings.ts";
 import "../../components/resizable-divider.ts";
 import { t } from "../../i18n/index.ts";
+import { initChatUsage } from "../../lib/chat-usage/index.ts";
 import { readSessionDragData, sessionDragActive } from "../../lib/sessions/drag.ts";
 import { searchForSession } from "../../lib/sessions/index.ts";
 import "./chat-pane.ts";
@@ -76,6 +77,7 @@ export class ChatPage extends LitElement {
     this.addEventListener("dragleave", this.handleDragLeave);
     this.addEventListener("drop", this.handleDrop);
     window.addEventListener("dragend", this.handleWindowDragEnd);
+    initChatUsage();
     // K6-15 reading views: driven by split layout changes (no DOM observer).
     this.readingViewController = createReadingViewController({
       getPanes: () => {
