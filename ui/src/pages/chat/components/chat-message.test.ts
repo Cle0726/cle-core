@@ -1235,6 +1235,144 @@ describe("grouped chat rendering", () => {
     expect(container.querySelector(".chat-tool-msg-body")).toBeNull();
   });
 
+  it("classifies tool rows and shows the kind summary on the activity header", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const group: MessageGroup = {
+      kind: "group",
+      key: "tool-group",
+      role: "tool",
+      messages: [
+        {
+          key: "tool-message-1",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-1",
+            toolName: "web_search",
+            content: "Search results",
+            timestamp: 1000,
+          },
+        },
+        {
+          key: "tool-message-2",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-2",
+            toolName: "read_file",
+            content: "File contents",
+            timestamp: 1001,
+          },
+        },
+      ],
+      timestamp: 1000,
+      isStreaming: false,
+    };
+
+    renderMessageGroups(container, [group], {
+      isToolMessageExpanded: (id) => (id === "activity:tool-group" ? true : undefined),
+    });
+
+    // Each rendered tool row carries the resolved kind for styling/testing.
+    const rows = Array.from(container.querySelectorAll("[data-tool-kind]"));
+    expect(rows.map((row) => row.getAttribute("data-tool-kind"))).toEqual(["search", "read"]);
+
+    // The header keeps its native label and adds the classified summary.
+    const summary = expectElement(container, ".chat-activity-group__summary", HTMLButtonElement);
+    expect(summary.textContent).toContain("Activity: 2 tools");
+    const kindSummary = expectElement(container, ".chat-activity-group__kinds", HTMLElement);
+    expect(kindSummary.textContent).toContain("共 2 项工具调用");
+    expect(kindSummary.textContent).toContain("搜索 1");
+    expect(kindSummary.textContent).toContain("读取 1");
+  });
+
+  it("marks only the last tool row of a live group, without auto-expanding it", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const group: MessageGroup = {
+      kind: "group",
+      key: "live-tool-group",
+      role: "tool",
+      messages: [
+        {
+          key: "tool-message-1",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-1",
+            toolName: "read_file",
+            content: "File one",
+            timestamp: 1000,
+          },
+        },
+        {
+          key: "tool-message-2",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-2",
+            toolName: "run_command",
+            content: "Command output",
+            timestamp: 1001,
+          },
+        },
+      ],
+      timestamp: 1000,
+      isStreaming: true,
+    };
+
+    renderMessageGroups(container, [group], {
+      isToolMessageExpanded: (id) => (id === "activity:live-tool-group" ? true : undefined),
+    });
+
+    const live = Array.from(container.querySelectorAll("[data-tool-live]"));
+    expect(live).toHaveLength(1);
+    expect(live[0]?.getAttribute("data-tool-kind")).toBe("exec");
+    // Summary wording switches to the running form.
+    const kindSummary = expectElement(container, ".chat-activity-group__kinds", HTMLElement);
+    expect(kindSummary.textContent).toContain("工具实时输出");
+  });
+
+  it("never auto-expands a collapsed tool group and adds no live marker", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const group: MessageGroup = {
+      kind: "group",
+      key: "collapsed-tool-group",
+      role: "tool",
+      messages: [
+        {
+          key: "tool-message-1",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-1",
+            toolName: "read_file",
+            content: "File one",
+            timestamp: 1000,
+          },
+        },
+        {
+          key: "tool-message-2",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-2",
+            toolName: "run_command",
+            content: "Command output",
+            timestamp: 1001,
+          },
+        },
+      ],
+      timestamp: 1000,
+      isStreaming: true,
+    };
+
+    renderMessageGroups(container, [group], {
+      isToolMessageExpanded: (id) => (id === "activity:collapsed-tool-group" ? false : undefined),
+    });
+
+    // v2 safety: a collapsed group stays collapsed even while the run is live.
+    expect(container.querySelector(".chat-activity-group.is-open")).toBeNull();
+    expect(container.querySelector(".chat-activity-group__body")).toBeNull();
+    expect(container.querySelector("[data-tool-live]")).toBeNull();
+  });
+
   it("passes the effective default-expanded activity state to the toggle handler", () => {
     const container = document.createElement("div");
     document.body.append(container);

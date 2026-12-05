@@ -245,3 +245,29 @@ describe("shouldShowToolLiveBadge", () => {
     expect(shouldShowToolLiveBadge(-1, 0, true, true)).toBe(false);
   });
 });
+
+describe("K6-4c: cle-core tool identifiers classify without a Chinese label", () => {
+  // The Control UI renders `toolResult` rows from the raw tool name; the
+  // injected module only ever saw Pinkie's localized labels.
+  it("maps the read_file / run_command identifiers the chat carries", () => {
+    expect(classifyToolLabel("read_file").kind).toBe("read");
+    expect(classifyToolLabel("run_command").kind).toBe("exec");
+  });
+
+  it("keeps the ordered rules intact for existing labels", () => {
+    expect(classifyToolLabel("搜索网页").kind).toBe("search");
+    expect(classifyToolLabel("读取文件").kind).toBe("read");
+    expect(classifyToolLabel("执行命令").kind).toBe("exec");
+  });
+
+  it("prefers a known explicit kind over the extended regexes", () => {
+    expect(resolveToolRowKind("custom-kind", "read_file")).toEqual({
+      kind: "read",
+      label: "读取",
+    });
+    expect(resolveToolRowKind("memory", "run_command")).toEqual({
+      kind: "memory",
+      label: "项目记忆",
+    });
+  });
+});
