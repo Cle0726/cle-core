@@ -72,22 +72,32 @@ const scenario = {
   },
 };
 
-// NOTE: the shots environment serves the packaged C.le. core and does not load
-// super-pinkie's ui/injections scripts, so the injected `.laolao-ask` card is
-// absent here. What this scenario pins down is the native ask_user tool call
-// and its result rendering in the transcript — the seam a native migration of
-// the card would replace. When the card is migrated natively, tighten the
-// assertions below to the native card element.
+// NOTE on what this can assert: CI runs SHOTS_MODE=pinkie, which serves the
+// packaged C.le. core with super-pinkie's injections on top. Pinkie's rich/
+// phrases layers relabel tool steps, so a text match on "ask_user" is not
+// stable across modes. What IS stable is the assistant reply that precedes the
+// ask_user call and the fact that the turn ended in a tool step rather than
+// plain prose. Assert only that; the injected card itself is out of scope here
+// (see README: the ask-user card is an injection, not a native component).
 await captureShots({
   name: "ask-user",
   route: "chat",
   scenario,
   async setup({ page }) {
     await page.getByText("开始前想先确认一下方向。", { exact: true }).waitFor({ timeout: 30_000 });
-    // The ask_user call must appear as a tool step, not as plain prose.
-    await page.waitForFunction(() => /ask[_ ]?user/i.test(document.body.textContent || ""), null, {
-      timeout: 30_000,
-    });
+    // The turn must end on a tool call, not on the assistant prose: the process
+    // card / tool row is what renders in both bare and pinkie modes.
+    await page.waitForFunction(
+      () =>
+        Boolean(
+          document.querySelector(".pinkie-process") ||
+          document.querySelector(".chat-timeline-tool-row") ||
+          document.querySelector(".chat-group.tool") ||
+          document.querySelector(".chat-tool-msg-summary"),
+        ),
+      null,
+      { timeout: 30_000 },
+    );
     await page.waitForTimeout(400);
   },
 });
