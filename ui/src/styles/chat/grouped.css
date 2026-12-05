@@ -518,6 +518,19 @@ details.msg-meta:not([open]) .msg-meta__details {
   font-family: var(--font-mono, monospace);
 }
 
+.msg-meta__summary .msg-meta__model {
+  padding: 0 5px;
+  border-radius: var(--radius-sm, 4px);
+  opacity: 0.7;
+  transition: opacity var(--duration-fast) ease-out;
+}
+
+.msg-meta__summary:hover .msg-meta__model,
+.msg-meta__summary:focus-visible .msg-meta__model,
+.msg-meta[open] .msg-meta__summary .msg-meta__model {
+  opacity: 1;
+}
+
 .msg-meta__cost {
   color: var(--ok);
 }

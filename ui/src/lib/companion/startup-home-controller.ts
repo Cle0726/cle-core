@@ -269,7 +269,7 @@ export function createStartupHomeController(
   const recent = new Map<StartupHomeMode, StartupHomeRecentEntry[]>();
   const loadingRecent = new Set<StartupHomeMode>();
   const disposers: Array<() => void> = [];
-  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  const activeTimers = new Set<ReturnType<typeof win.setTimeout>>();
 
   let started = false;
   let destroyed = false;
@@ -280,7 +280,7 @@ export function createStartupHomeController(
   let scheduled = false;
   let scheduledRafId = 0;
   let materializeRafId = 0;
-  let materializeTimer: ReturnType<typeof setTimeout> | null = null;
+  let materializeTimer: ReturnType<typeof win.setTimeout> | null = null;
   let sendingNative = false;
   let creatingNative = false;
   let handedOff = false;
@@ -293,7 +293,7 @@ export function createStartupHomeController(
   let festivalDay: StoredFestivalDay | null = readStoredFestival(localStore);
   let loadingFestival = false;
 
-  const trackTimeout = (fn: () => void, ms: number): ReturnType<typeof setTimeout> => {
+  const trackTimeout = (fn: () => void, ms: number): ReturnType<typeof win.setTimeout> => {
     const id = win.setTimeout(() => {
       activeTimers.delete(id);
       fn();
@@ -302,7 +302,7 @@ export function createStartupHomeController(
     return id;
   };
 
-  const clearTrackedTimeout = (id: ReturnType<typeof setTimeout> | null): void => {
+  const clearTrackedTimeout = (id: ReturnType<typeof win.setTimeout> | null): void => {
     if (id === null) {
       return;
     }
@@ -473,7 +473,8 @@ export function createStartupHomeController(
     if (!input) {
       return false;
     }
-    const proto = win.HTMLTextAreaElement?.prototype;
+    const proto = (win as Window & { HTMLTextAreaElement?: typeof HTMLTextAreaElement })
+      .HTMLTextAreaElement?.prototype;
     const setter = proto ? Object.getOwnPropertyDescriptor(proto, "value")?.set : undefined;
     if (setter) {
       setter.call(input, text);

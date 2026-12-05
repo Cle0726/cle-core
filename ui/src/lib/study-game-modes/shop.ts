@@ -1824,9 +1824,9 @@ export function createShopMode(deps: ShopModeDeps = {}) {
         },
         dispose() {
           envRT.dispose();
-          bgTex.dispose();
-          plateTex.dispose();
-          haloTex.dispose();
+          bgTex.dispose?.();
+          plateTex.dispose?.();
+          haloTex.dispose?.();
           scene.traverse((o) => {
             o.geometry?.dispose?.();
             const m = o.material;

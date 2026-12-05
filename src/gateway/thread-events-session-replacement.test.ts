@@ -1,0 +1,342 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createEmptyPluginRegistry } from "../plugins/registry.js";
+import { sessionsHandlers } from "./server-methods/sessions.js";
+import { createThreadEventsHandlers } from "./server-methods/thread-events.js";
+import { createGatewayRuntimeState } from "./server-runtime-state.js";
+import type { GatewayWsClient } from "./server/ws-types.js";
+import {
+  emitGatewaySessionEndPluginHook,
+  performGatewaySessionReset,
+} from "./session-reset-service.js";
+import {
+  getDefaultThreadEventsSubsystem,
+  resetDefaultThreadEventsSubsystemForTests,
+  type ThreadEventsSubsystem,
+} from "./thread-events-subsystem.js";
+
+const testRuntimeConfig = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+vi.mock("../config/io.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/io.js")>();
+  return {
+    ...actual,
+    getRuntimeConfig: () => testRuntimeConfig.current,
+    loadConfig: () => testRuntimeConfig.current,
+  };
+});
+
+function invokeReplay(subsystem: ThreadEventsSubsystem, threadId: string, afterSequence?: number) {
+  const handler = createThreadEventsHandlers(subsystem)["thread.events.replay"];
+  let captured: unknown;
+  handler({
+    req: { type: "req", id: "replay", method: "thread.events.replay", params: {} },
+    params: afterSequence === undefined ? { threadId } : { threadId, afterSequence },
+    client: null,
+    isWebchatConnect: () => false,
+    respond: (_ok: boolean, payload?: unknown) => {
+      captured = payload;
+    },
+    context: {} as never,
+  });
+  return captured as {
+    threadId: string;
+    events: Array<{ sequence: number; kind: string; payload: Record<string, unknown> }>;
+    latestSequence: number;
+  };
+}
+
+async function writeCompactFixture(tmpDir: string) {
+  const transcriptPath = path.join(tmpDir, "sess-compact-1.jsonl");
+  const storePath = path.join(tmpDir, "sessions.json");
+  const lines = [
+    { type: "session", version: 1, id: "sess-compact-1" },
+    { type: "message", role: "user", text: "m1" },
+    { type: "message", role: "user", text: "m2" },
+    { type: "message", role: "user", text: "m3" },
+  ];
+  await fs.writeFile(transcriptPath, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  await fs.writeFile(
+    storePath,
+    JSON.stringify({
+      "agent:main:main": {
+        sessionId: "sess-compact-1",
+        updatedAt: Date.now(),
+        sessionFile: transcriptPath,
+      },
+    }),
+  );
+  return { storePath, transcriptPath };
+}
+
+function buildCompactContext(storePath: string) {
+  return {
+    broadcast: vi.fn(),
+    broadcastToConnIds: vi.fn(),
+    getSessionEventSubscriberConnIds: () => new Set(["conn-1"]),
+    loadGatewayModelCatalog: async () => ({ providers: [] }),
+    getRuntimeConfig: () => ({ session: { store: storePath } }),
+  } as never;
+}
+
+describe("thread events: session replacement", () => {
+  let tmpDir: string;
+
+  beforeEach(async () => {
+    resetDefaultThreadEventsSubsystemForTests();
+    testRuntimeConfig.current = {};
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "cle-k8-1-session-replace-"));
+  });
+
+  afterEach(async () => {
+    resetDefaultThreadEventsSubsystemForTests();
+    testRuntimeConfig.current = {};
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it("sessions.compact emits a session_replaced event only when compaction actually happens", async () => {
+    const { storePath } = await writeCompactFixture(tmpDir);
+    testRuntimeConfig.current = { session: { store: storePath } };
+    const respond = vi.fn();
+    await sessionsHandlers["sessions.compact"]({
+      req: {} as never,
+      params: { key: "agent:main:main", maxLines: 1 },
+      respond,
+      context: buildCompactContext(storePath),
+      client: null,
+      isWebchatConnect: () => false,
+    });
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ ok: true, compacted: true }),
+      undefined,
+    );
+
+    const afterFirst =
+      getDefaultThreadEventsSubsystem().events.replayAfter("agent:main:main").events;
+    const replaced = afterFirst.filter((e) => e.kind === "session_replaced");
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]?.payload).toMatchObject({
+      reason: "compaction",
+      previousSessionKey: "sess-compact-1",
+    });
+
+    const respond2 = vi.fn();
+    await sessionsHandlers["sessions.compact"]({
+      req: {} as never,
+      params: { key: "agent:main:main", maxLines: 50 },
+      respond: respond2,
+      context: buildCompactContext(storePath),
+      client: null,
+      isWebchatConnect: () => false,
+    });
+    expect(respond2).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ ok: true, compacted: false }),
+      undefined,
+    );
+    const afterSecond =
+      getDefaultThreadEventsSubsystem().events.replayAfter("agent:main:main").events;
+    expect(afterSecond.filter((e) => e.kind === "session_replaced")).toHaveLength(1);
+  });
+
+  it("daily rollover emits a midnight_rollover session_replaced event", async () => {
+    await emitGatewaySessionEndPluginHook({
+      cfg: {},
+      sessionKey: "agent:main:main",
+      sessionId: "sess-day-1",
+      storePath: "/tmp/s.json",
+      reason: "daily",
+      nextSessionId: "sess-day-2",
+    } as never);
+
+    const replay = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main");
+    const replaced = replay.events.filter((e) => e.kind === "session_replaced");
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]?.payload).toMatchObject({
+      reason: "midnight_rollover",
+      previousSessionKey: "sess-day-1",
+      newSessionKey: "sess-day-2",
+    });
+  });
+
+  it("new/reset emit new_session session_replaced events; other reasons emit none", async () => {
+    await emitGatewaySessionEndPluginHook({
+      cfg: {},
+      sessionKey: "agent:main:main",
+      sessionId: "sess-1",
+      storePath: "/tmp/s.json",
+      reason: "new",
+      nextSessionId: "sess-2",
+    } as never);
+    await emitGatewaySessionEndPluginHook({
+      cfg: {},
+      sessionKey: "agent:main:main",
+      sessionId: "sess-2",
+      storePath: "/tmp/s.json",
+      reason: "reset",
+      nextSessionId: "sess-3",
+    } as never);
+
+    const replay = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main");
+    const replaced = replay.events.filter((e) => e.kind === "session_replaced");
+    expect(replaced).toHaveLength(2);
+    expect(replaced.every((e) => e.payload.reason === "new_session")).toBe(true);
+    expect(replaced.map((e) => e.sequence)).toEqual([1, 2]);
+
+    for (const reason of ["deleted", "shutdown", "idle", "unknown"] as const) {
+      await emitGatewaySessionEndPluginHook({
+        cfg: {},
+        sessionKey: "agent:main:main",
+        sessionId: "sess-x",
+        storePath: "/tmp/s.json",
+        reason,
+        nextSessionId: "sess-y",
+      } as never);
+    }
+    const replayAfterOthers = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main");
+    expect(replayAfterOthers.events.filter((e) => e.kind === "session_replaced")).toHaveLength(2);
+  });
+
+  it("performGatewaySessionReset emits a replayable new_session session_replaced event", async () => {
+    const storePath = path.join(tmpDir, "sessions.json");
+    await fs.writeFile(
+      storePath,
+      JSON.stringify({
+        "agent:main:main": {
+          sessionId: "sess-before-reset",
+          updatedAt: Date.now(),
+        },
+      }),
+    );
+    testRuntimeConfig.current = { session: { store: storePath } };
+
+    const result = (await performGatewaySessionReset({
+      key: "agent:main:main",
+      reason: "reset",
+      commandSource: "test",
+    } as never)) as { entry: { sessionId: string } };
+
+    expect(result.entry.sessionId).toBeTruthy();
+    expect(result.entry.sessionId).not.toBe("sess-before-reset");
+
+    const replay = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main");
+    const replaced = replay.events.filter((e) => e.kind === "session_replaced");
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]?.payload).toMatchObject({
+      reason: "new_session",
+      previousSessionKey: "sess-before-reset",
+      newSessionKey: result.entry.sessionId,
+    });
+  });
+
+  it("end-to-end: unified sequence across all 3 sources broadcasts over WS and replays correctly", async () => {
+    const { storePath } = await writeCompactFixture(tmpDir);
+    testRuntimeConfig.current = { session: { store: storePath } };
+    const runtimeState = await createGatewayRuntimeState({
+      cfg: {},
+      bindHost: "127.0.0.1",
+      port: 0,
+      controlUiEnabled: false,
+      controlUiBasePath: "/",
+      openAiChatCompletionsEnabled: false,
+      openResponsesEnabled: false,
+      resolvedAuth: {} as never,
+      getResolvedAuth: () => ({}) as never,
+      isTerminalEnabled: () => false,
+      hooksConfig: () => null,
+      getHookClientIpConfig: () => ({}) as never,
+      pluginRegistry: createEmptyPluginRegistry(),
+      deps: {} as never,
+      log: { info: () => {}, warn: () => {} },
+      logHooks: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } as never,
+      logPlugins: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } as never,
+    } as never);
+
+    const sent: unknown[] = [];
+    const sock = {
+      bufferedAmount: 0,
+      sent,
+      send: vi.fn((raw: string) => sent.push(JSON.parse(raw))),
+      close: vi.fn(),
+    };
+    runtimeState.clients.add({
+      connId: "c-ui",
+      socket: sock as never,
+      connect: {
+        role: "operator",
+        scopes: ["operator.read"],
+        client: { id: "c-ui", version: "test", platform: "test", mode: "test" },
+        minProtocol: 1,
+        maxProtocol: 1,
+      },
+    } as unknown as GatewayWsClient);
+
+    try {
+      const respond = vi.fn();
+      await sessionsHandlers["sessions.compact"]({
+        req: {} as never,
+        params: { key: "agent:main:main", maxLines: 1 },
+        respond,
+        context: buildCompactContext(storePath),
+        client: null,
+        isWebchatConnect: () => false,
+      });
+
+      await emitGatewaySessionEndPluginHook({
+        cfg: {},
+        sessionKey: "agent:main:main",
+        sessionId: "sess-compact-1",
+        storePath: "/tmp/s.json",
+        reason: "daily",
+        nextSessionId: "sess-day-2",
+      } as never);
+      await emitGatewaySessionEndPluginHook({
+        cfg: {},
+        sessionKey: "agent:main:main",
+        sessionId: "sess-day-2",
+        storePath: "/tmp/s.json",
+        reason: "new",
+        nextSessionId: "sess-new-1",
+      } as never);
+      await emitGatewaySessionEndPluginHook({
+        cfg: {},
+        sessionKey: "agent:main:main",
+        sessionId: "sess-new-1",
+        storePath: "/tmp/s.json",
+        reason: "reset",
+        nextSessionId: "sess-reset-1",
+      } as never);
+
+      const replacedFrames = sent.filter(
+        (f) =>
+          typeof f === "object" &&
+          f !== null &&
+          (f as { payload?: { kind?: string } }).payload?.kind === "session_replaced",
+      ) as Array<{ payload: { kind: string; payload: { reason: string }; sequence: number } }>;
+      expect(replacedFrames).toHaveLength(4);
+      expect(replacedFrames.map((f) => f.payload.payload.reason)).toEqual([
+        "compaction",
+        "midnight_rollover",
+        "new_session",
+        "new_session",
+      ]);
+      expect(replacedFrames.map((f) => f.payload.sequence)).toEqual([1, 2, 3, 4]);
+
+      const fullReplay = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main");
+      const fullReplaced = fullReplay.events.filter((e) => e.kind === "session_replaced");
+      expect(fullReplaced.map((e) => e.sequence)).toEqual([1, 2, 3, 4]);
+
+      const tailReplay = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main", 2);
+      const tailReplaced = tailReplay.events.filter((e) => e.kind === "session_replaced");
+      expect(tailReplaced.map((e) => e.sequence)).toEqual([3, 4]);
+    } finally {
+      await new Promise<void>((resolve) => {
+        runtimeState.httpServer.close(() => resolve());
+      });
+      runtimeState.wss.close();
+    }
+  });
+});

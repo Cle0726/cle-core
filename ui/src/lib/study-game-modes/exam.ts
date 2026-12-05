@@ -1046,7 +1046,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       const row = el("div", "pke-modal__act");
       const cancelBtn = btn("再看看", "pks-pull pke-nav", () => {
         m.remove();
-        if (prevActive?.isConnected) {
+        if (prevActive instanceof HTMLElement && prevActive.isConnected) {
           prevActive.focus({ preventScroll: true });
         }
       });
