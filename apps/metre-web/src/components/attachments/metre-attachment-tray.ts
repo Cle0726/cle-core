@@ -1,0 +1,128 @@
+// Lightweight attachment tray for the Metre composer (dispatched K8-3 slice, scoped to
+// `apps/metre-web/src/components/attachments/`): renders the entries produced by
+// `../../state/attachment-state.ts` as a row of removable chips, grouped by nothing more
+// than insertion order, with each chip's kind label and sanitized display name. All
+// classification, cap enforcement, dedup, and sanitization logic lives in the state
+// module; this component only renders that model and forwards the user's remove intent
+// as a `CustomEvent`, so it stays a thin, declarative view and the branching stays
+// unit-testable without a DOM.
+//
+// Scope note: this file and its sibling state module are the full extent of this PR. It
+// is intentionally not wired into `metre-app.ts`, the composer, or any other K8-3
+// surface -- that integration lands with later K8-3 composer work.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property } from "lit/decorators.js";
+import {
+  ATTACHMENT_KIND_LABEL,
+  INITIAL_ATTACHMENT_MODEL,
+  type AttachmentModel,
+} from "../../state/attachment-state.js";
+
+export interface AttachmentRemovedEventDetail {
+  readonly id: string;
+}
+
+@customElement("metre-attachment-tray")
+export class MetreAttachmentTray extends LitElement {
+  @property({ attribute: false }) model: AttachmentModel = INITIAL_ATTACHMENT_MODEL;
+
+  static override styles = css`
+    :host {
+      display: block;
+    }
+    .tray {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px 0;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 220px;
+      padding: 4px 6px 4px 10px;
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 999px;
+      background: var(--metre-sidebar);
+      font-family: var(--metre-sans);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .kind {
+      flex: 0 0 auto;
+      color: var(--metre-accent);
+      font-weight: 600;
+    }
+    .name {
+      flex: 1 1 auto;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .remove {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      transition: background var(--motion-fast, 160ms) ease;
+    }
+    .remove:hover,
+    .remove:focus-visible {
+      background: var(--metre-accent-soft);
+      outline: none;
+    }
+  `;
+
+  private handleRemoveClick(id: string): void {
+    this.dispatchEvent(
+      new CustomEvent<AttachmentRemovedEventDetail>("attachment-removed", {
+        detail: { id },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  override render(): TemplateResult | typeof nothing {
+    if (this.model.entries.length === 0) {
+      return nothing;
+    }
+    return html`
+      <div class="tray" role="list" aria-label="附件">
+        ${this.model.entries.map(
+          (entry) => html`
+            <span class="chip" role="listitem">
+              <span class="kind">${ATTACHMENT_KIND_LABEL[entry.kind]}</span>
+              <span class="name" title=${entry.displayName}>${entry.displayName}</span>
+              <button
+                type="button"
+                class="remove"
+                aria-label=${`移除附件 ${entry.displayName}`}
+                @click=${() => this.handleRemoveClick(entry.file.id)}
+              >
+                ×
+              </button>
+            </span>
+          `,
+        )}
+      </div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "metre-attachment-tray": MetreAttachmentTray;
+  }
+}
