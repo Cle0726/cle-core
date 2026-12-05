@@ -47,6 +47,11 @@ import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
 import { findDeepThinkTier } from "../deep-think-helpers.ts";
 import { formatChatModelLabel } from "../model-display.ts";
+import {
+  resolveToolRowKind,
+  shouldShowToolLiveBadge,
+  summarizeToolKinds,
+} from "../tool-stream-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 import {
   renderExpandedToolCardContent,
@@ -775,6 +780,26 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
     const hasError = cards.some(isToolCardError) && group.turnSucceeded !== true;
     const activityDisclosureId = `activity:${group.key}`;
     const activityExpanded = opts.isToolMessageExpanded?.(activityDisclosureId) ?? hasError;
+    // K6-4c: classify the rows with the shared pure module. The run-live signal
+    // is cle-core's own `group.isStreaming` — the injection's
+    // `__pinkieActiveChatRuns` fallback does not exist here and must not be
+    // re-introduced (no new window globals).
+    const toolKinds = cards.map((card) =>
+      resolveToolRowKind(
+        null,
+        `${card.name} ${resolveToolDisplay({ name: card.name, args: card.args }).label ?? ""}`,
+      ),
+    );
+    const kindSummary = summarizeToolKinds(toolKinds, { active: group.isStreaming === true });
+    // v2 safety: a collapsed group is never auto-expanded, so it gets no live marker.
+    const toolRowLive =
+      activityExpanded &&
+      shouldShowToolLiveBadge(
+        Math.max(0, toolCount - 1),
+        toolCount,
+        true,
+        group.isStreaming === true,
+      );
 
     return html`
       <div class="chat-group tool chat-group--activity">
@@ -812,6 +837,9 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
               <span class="chat-activity-group__label"
                 >Activity: ${toolCount} tool${toolCount === 1 ? "" : "s"}</span
               >
+              ${activityExpanded
+                ? html`<span class="chat-activity-group__kinds">${kindSummary.text}</span>`
+                : nothing}
               <span
                 class="collapse-chevron ${activityExpanded ? "" : "collapse-chevron--collapsed"}"
                 aria-hidden="true"
@@ -825,7 +853,10 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
                       renderGroupedMessage(
                         item.message,
                         item.key,
-                        buildGroupedMessageRenderOptions(group, item, index, opts),
+                        {
+                          ...buildGroupedMessageRenderOptions(group, item, index, opts),
+                          toolRowLive: toolRowLive && index === group.messages.length - 1,
+                        },
                         opts.onOpenSidebar,
                       ),
                     )}
@@ -1030,17 +1061,26 @@ function renderMessageMeta(
     );
   }
 
-  // Model
-  if (meta.model) {
-    // K6-5c: readable name via the migrated model-display rules instead of the raw slug.
-    parts.push(html`<span class="msg-meta__model">${formatChatModelLabel(meta.model)}</span>`);
-  }
+  // K6-5c follow-up: the readable model name stays on the meta row beside the
+  // timestamp. Keeping it in the hover popover puts an absolutely-positioned
+  // capsule over the bubble's bottom edge.
+  const modelLabel = meta.model ? formatChatModelLabel(meta.model) : "";
 
-  if (parts.length === 0) {
+  if (parts.length === 0 && !modelLabel) {
     return renderChatTimestamp(timestamp);
   }
 
   const display = formatChatTimestampForDisplay(timestamp);
+  const metaRow = html`
+    ${renderChatTimestamp(timestamp, true)}
+    ${modelLabel ? html`<span class="msg-meta__model">${modelLabel}</span>` : nothing}
+  `;
+
+  // With no token/cost/context parts there is nothing to reveal: render the
+  // row directly so no empty .msg-meta__details box shows above the timestamp.
+  if (parts.length === 0) {
+    return html`<span class="msg-meta__summary">${metaRow}</span>`;
+  }
 
   return html`
     <details
@@ -1055,7 +1095,7 @@ function renderMessageMeta(
         aria-label=${`Message context for ${display.title}`}
         @click=${pinMessageMetaPreview}
       >
-        ${renderChatTimestamp(timestamp, true)}
+        ${metaRow}
       </summary>
       <span class="msg-meta__details">${parts}</span>
     </details>
@@ -1893,6 +1933,7 @@ function renderInlineToolCards(
     isToolExpanded?: (toolCardId: string) => boolean;
     onToggleToolExpanded?: (toolCardId: string) => void;
     turnSucceeded?: boolean;
+    toolRowLive?: boolean;
     canvasPluginSurfaceUrl?: string | null;
     embedSandboxMode?: EmbedSandboxMode;
     allowExternalEmbedUrls?: boolean;
@@ -1904,6 +1945,7 @@ function renderInlineToolCards(
         renderToolCard(card, {
           expanded: opts.isToolExpanded?.(`${opts.messageKey}:toolcard:${index}`) ?? false,
           turnSucceeded: opts.turnSucceeded,
+          toolRowLive: opts.toolRowLive === true && index === toolCards.length - 1,
           onToggleExpanded: opts.onToggleToolExpanded
             ? () => opts.onToggleToolExpanded?.(`${opts.messageKey}:toolcard:${index}`)
             : () => undefined,
@@ -2090,6 +2132,8 @@ export function renderGroupedMessage(
     showReasoning: boolean;
     showToolCalls?: boolean;
     turnSucceeded?: boolean;
+    /** K6-4c: render the "live row" marker on the last tool row of a running group. */
+    toolRowLive?: boolean;
     autoExpandToolCalls?: boolean;
     isToolMessageExpanded?: (messageId: string) => boolean | undefined;
     onToggleToolMessageExpanded?: (messageId: string, expanded?: boolean) => void;
@@ -2188,6 +2232,12 @@ export function renderGroupedMessage(
   const toolMessageDisclosureId = `toolmsg:${messageKey}`;
   const toolMessageExpanded = opts.isToolMessageExpanded?.(toolMessageDisclosureId) ?? false;
   const toolNames = [...new Set(toolCards.map((c) => c.name))];
+  // K6-4c: this rendered row represents one tool result, so classify it by its
+  // own tool name (falling back to the shared cards when the message has none).
+  const rowToolName =
+    typeof (message as Record<string, unknown> | null)?.["toolName"] === "string"
+      ? String((message as Record<string, unknown>)["toolName"])
+      : (toolCards[0]?.name ?? "");
   const singleToolCard = toolCards.length === 1 ? toolCards[0] : null;
   const toolMessageHasError = toolCards.some(isToolCardError) && opts.turnSucceeded !== true;
   const singleToolDisplay = singleToolCard
@@ -2264,6 +2314,11 @@ export function renderGroupedMessage(
                   : ""}"
                 type="button"
                 aria-expanded=${String(toolMessageExpanded)}
+                data-tool-kind=${resolveToolRowKind(
+                  null,
+                  [rowToolName, toolMessageLabel, toolSummaryLabel].filter(Boolean).join(" "),
+                ).kind}
+                data-tool-live=${opts.toolRowLive ? "1" : nothing}
                 @click=${(event: MouseEvent) => {
                   if (shouldToggleSelectableDisclosure(event)) {
                     opts.onToggleToolMessageExpanded?.(toolMessageDisclosureId);
@@ -2324,6 +2379,7 @@ export function renderGroupedMessage(
                               opts.allowExternalEmbedUrls ?? false,
                             )
                           : renderInlineToolCards(toolCards, {
+                              toolRowLive: opts.toolRowLive,
                               messageKey,
                               sessionKey: opts.sessionKey,
                               agentId: opts.agentId,
@@ -2363,6 +2419,7 @@ export function renderGroupedMessage(
                 : nothing}
             ${hasToolCards
               ? renderInlineToolCards(toolCards, {
+                  toolRowLive: opts.toolRowLive,
                   messageKey,
                   sessionKey: opts.sessionKey,
                   agentId: opts.agentId,

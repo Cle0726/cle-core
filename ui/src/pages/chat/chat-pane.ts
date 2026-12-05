@@ -1,5 +1,5 @@
 import { consume } from "@lit/context";
-import { html, LitElement } from "lit";
+import { html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { GatewaySessionRow } from "../../api/types.ts";
@@ -28,6 +28,9 @@ import {
   uiSessionEventMatches,
 } from "../../lib/sessions/session-key.ts";
 import { SessionUnreadPatchGuard } from "../../lib/sessions/unread.ts";
+import { getSafeLocalStorage } from "../../local-storage.ts";
+import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
+import type { AskUserCardView } from "./ask-user-controller.ts";
 import { refreshChatAvatar } from "./chat-avatar.ts";
 import {
   applyChatAgentsList,
@@ -38,6 +41,7 @@ import {
 import { guardChatPaneRender } from "./chat-pane-render-guard.ts";
 import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import { dismissRealtimeTalkError } from "./chat-realtime.ts";
+import "./components/ask-user-card.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
 import { flushChatQueueForEvent, retryReconnectableQueuedChatSends } from "./chat-send.ts";
 import {
@@ -83,6 +87,7 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
+import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
@@ -165,6 +170,9 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
   private processCardController: ProcessCardController | null = null;
+  private planController: PlanController | null = null;
+  private askUserController: AskUserControllerApi | null = null;
+  private askUserCard: AskUserCardView | null = null;
   private lastPushedRunActive = false;
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
@@ -233,6 +241,8 @@ class ChatPane extends LitElement {
       if (this.processCardController && !this.processCardController.isLegacyActive()) {
         this.processCardController.handleSessionSelected(nextSessionKey);
       }
+      this.planController?.handleSessionChange(nextSessionKey);
+      void this.planController?.refresh();
     }
     void state.loadAssistantIdentity();
     void refreshChatAvatar(state);
@@ -248,6 +258,17 @@ class ChatPane extends LitElement {
       scheduleChatScroll(state, true);
     };
     void historyLoad.then(scheduleHistoryScroll, scheduleHistoryScroll);
+    // K6-15 ask-user: restore an unanswered question after reload/session switch.
+    void historyLoad.then(
+      () => {
+        if (this.active && state.sessionKey === nextSessionKey) {
+          this.askUserController?.restoreFromHistory(
+            state.chatMessages as Parameters<AskUserControllerApi["restoreFromHistory"]>[0],
+          );
+        }
+      },
+      () => {},
+    );
     void historyLoad.then(
       () => this.sendPendingSkillWorkshopRevision(nextSessionKey),
       () => this.sendPendingSkillWorkshopRevision(nextSessionKey),
@@ -620,6 +641,63 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
+    // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
+    // still renders the card until the visual cutover, so this is a no-op
+    // while its bridge is present. No DOM observer, no window.__* globals.
+    const planController = createPlanController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isConnected: () => this.state?.connected === true,
+      isHostConnected: () => this.isConnected,
+      request: (method, params) => {
+        const client = this.context.gateway.snapshot.client;
+        if (!client) {
+          return Promise.reject(new Error("gateway not connected"));
+        }
+        return client.request(method, params);
+      },
+    });
+    this.planController = planController;
+    chatState.addCleanup(() => {
+      planController.dispose();
+      if (this.planController === planController) {
+        this.planController = null;
+      }
+    });
+    // K6-15 ask-user card: native controller; answers go through the real
+    // composer via the page state (no DOM auto-clicking, no window globals).
+    const storage = getSafeLocalStorage();
+    const askUserController = createAskUserController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+      readClosed: () => storage?.getItem("laolao:ask-user:closed:v1") ?? null,
+      writeClosed: (raw) => storage?.setItem("laolao:ask-user:closed:v1", raw),
+      onChange: (snapshot) => {
+        this.askUserCard = snapshot.card;
+        this.requestUpdate();
+      },
+      onAnswer: (text) => {
+        const state = this.state;
+        if (!state || state !== pageState) {
+          return;
+        }
+        state.handleChatDraftChange(text);
+        void state.handleSendChat();
+      },
+      onError: () => {
+        // No composer: keep the card open so the user can retry or dismiss.
+        this.askUserCard = null;
+        this.requestUpdate();
+      },
+    });
+    this.askUserController = askUserController;
+    chatState.addCleanup(() => {
+      askUserController.dispose();
+      if (this.askUserController === askUserController) {
+        this.askUserController = null;
+      }
+      this.askUserCard = null;
+      this.requestUpdate();
+    });
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (mediaDevices?.addEventListener) {
       const handleDeviceChange = () => void pageState.refreshRealtimeTalkInputs();
@@ -660,6 +738,14 @@ class ChatPane extends LitElement {
           event.payload as Parameters<RunNotifyHost["controller"]["handleGatewayEvent"]>[1],
         );
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
+        this.planController?.handleGatewayEvent({
+          ...(event.payload as Record<string, unknown> | null),
+          event: event.event,
+        });
+        this.askUserController?.handleGatewayEvent(
+          event.event,
+          event.payload as Parameters<AskUserControllerApi["handleGatewayEvent"]>[1],
+        );
       }),
     );
     this.applyApplicationConfig(this.context.config.current);
@@ -1289,7 +1375,20 @@ class ChatPane extends LitElement {
       onAssistantAttachmentLoaded: () => state.scrollToBottom(),
       basePath: state.basePath,
     };
-    return html`${this.renderPaneHeader(state)}${renderChat(props)}`;
+    const askCard = this.askUserCard;
+    return html`
+      ${this.renderPaneHeader(state)}${renderChat(props)}
+      ${askCard
+        ? html`<laolao-ask-card
+            .view=${askCard}
+            .handlers=${{
+              onPick: (labels: string[], other?: string) =>
+                this.askUserController?.submit(labels, other),
+              onLater: () => this.askUserController?.close("dismiss"),
+            }}
+          ></laolao-ask-card>`
+        : nothing}
+    `;
   }
 }
 

@@ -20,6 +20,8 @@ import {
   resolveToolDisplay,
   type EmbedSandboxMode,
 } from "../../../lib/chat/tool-display.ts";
+import { localizedChromeLabel } from "../phrases.ts";
+import { resolveToolRowKind } from "../tool-stream-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 
 type FullMessageRequest = NonNullable<SidebarContent["fullMessageRequest"]>;
@@ -245,7 +247,7 @@ export function renderRawOutputToggle(text: string) {
         <span class="chat-tool-card__raw-toggle-icon">${icons.chevronDown}</span>
       </button>
       <div class="chat-tool-card__raw-body" hidden>
-        ${renderToolDataBlock({ label: "Tool output", text })}
+        ${renderToolDataBlock({ label: localizedChromeLabel("Tool output"), text })}
       </div>
     </div>
   `;
@@ -269,18 +271,29 @@ function renderCollapsedToolSummary(params: {
   label: string;
   icon: ReturnType<typeof html> | undefined;
   name?: string;
+  toolName?: string;
   expanded: boolean;
   isError?: boolean;
+  live?: boolean;
   onToggleExpanded: () => void;
 }) {
-  const { label, icon, name, expanded, isError, onToggleExpanded } = params;
+  const { label, icon, name, toolName, expanded, isError, live, onToggleExpanded } = params;
   const displayLabel = formatCollapsedToolSummaryText(label) ?? label;
   const displayName = formatDistinctCollapsedToolSummaryText(name, displayLabel);
+  // K6-4c: the raw tool name is what `tool-stream-display` classifies against
+  // (cle-core ships English labels; the ordered rules also accept
+  // `web_search` / `read` style identifiers).
+  const toolKind = resolveToolRowKind(
+    null,
+    [toolName, displayLabel, displayName].filter(Boolean).join(" "),
+  );
   return html`
     <button
       class="chat-tool-msg-summary ${isError ? "chat-tool-msg-summary--error" : ""}"
       type="button"
       aria-expanded=${String(expanded)}
+      data-tool-kind=${toolKind.kind}
+      data-tool-live=${live ? "1" : nothing}
       @click=${(event: MouseEvent) => {
         if (shouldToggleSelectableDisclosure(event)) {
           onToggleExpanded();
@@ -335,6 +348,8 @@ export function renderToolCard(
   card: ToolCard,
   opts: {
     expanded: boolean;
+    /** K6-4c: last row of a still-running activity group. */
+    toolRowLive?: boolean;
     onToggleExpanded: (id: string) => void;
     turnSucceeded?: boolean;
     sessionKey?: string;
@@ -364,8 +379,10 @@ export function renderToolCard(
         label: summary.label,
         icon: renderToolIcon(display.icon),
         name: summary.name,
+        toolName: card.name,
         expanded: opts.expanded,
         isError,
+        live: opts.toolRowLive,
         onToggleExpanded: () => opts.onToggleExpanded(card.id),
       })}
       ${opts.expanded
@@ -448,7 +465,7 @@ export function renderExpandedToolCardContent(
         : nothing}
       ${hasInput
         ? renderToolDataBlock({
-            label: "Tool input",
+            label: localizedChromeLabel("Tool input"),
             text: card.inputText!,
           })
         : nothing}
@@ -456,13 +473,13 @@ export function renderExpandedToolCardContent(
         ? card.preview
           ? html`${visiblePreview} ${renderRawOutputToggle(card.outputText!)}`
           : renderToolDataBlock({
-              label: isError ? "Tool error" : "Tool output",
+              label: localizedChromeLabel(isError ? "Tool error" : "Tool output"),
               text: card.outputText!,
             })
         : isError
           ? renderToolDataBlock({
-              label: "Tool error",
-              text: "No output — tool failed.",
+              label: localizedChromeLabel("Tool error"),
+              text: localizedChromeLabel("No output — tool failed."),
             })
           : nothing}
     </div>
