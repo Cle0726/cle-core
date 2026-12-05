@@ -55,6 +55,21 @@ describe("projectTurnItems: ordering and passthrough", () => {
     ]);
     expect(items.map((item) => item.id)).toEqual(["sr-1", "cw-2", "ev-3"]);
   });
+
+  it("collapses a duplicated sequence to one item, keeping the later occurrence (reconnect overlap)", () => {
+    // A 30s disconnect/reconnect can transiently hand the projection an
+    // overlapping window: a buffered live envelope for a sequence the
+    // replay snapshot also covers. The timeline must still render exactly
+    // one item per sequence, not two.
+    const items = projectTurnItems([
+      envelope({ sequence: 1, kind: "message.updated", payload: { text: "first-pass" } }),
+      envelope({ sequence: 2, kind: "message.updated" }),
+      envelope({ sequence: 1, kind: "message.updated", payload: { text: "reconciled" } }),
+    ]);
+    expect(items.map((item) => item.sequence)).toEqual([1, 2]);
+    const first = items[0] as ThreadTurnItem & { type: "event" };
+    expect(first.envelope.payload).toEqual({ text: "reconciled" });
+  });
 });
 
 describe("projectTurnItems: session_replaced banner", () => {
