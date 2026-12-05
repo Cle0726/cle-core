@@ -1,0 +1,136 @@
+/**
+ * K6-15 plan: native runtime controller for the `pinkie.plan.get` RPC and
+ * plan-refresh gateway events, built on the pure projection in
+ * `plan-helpers.ts`.
+ *
+ * Coexistence: the legacy `laolao-plan.js` injection still renders the card
+ * and installs `window.__pinkiePlan` until the visual cutover. This controller
+ * is a zero-side-effect no-op while a foreign legacy bridge is present; it
+ * adds no DOM observer/CSS and no `window.__*` globals of its own. Cross-module
+ * consumers can reach the pure helpers through `window.Pinkie.enginesSync.plan`.
+ */
+import { isPlanGatewayEvent, type PlanData } from "./plan-helpers.ts";
+
+export type PlanRequest = <T = unknown>(
+  method: string,
+  params?: Record<string, unknown>,
+) => Promise<T>;
+
+export interface PlanControllerOptions {
+  getSessionKey: () => string;
+  isConnected: () => boolean;
+  request: PlanRequest;
+  /** False when the pane DOM has been detached (legacy checks `isConnected`). */
+  isHostConnected?: () => boolean;
+  /** Override legacy-presence detection (tests / explicit cutover). */
+  legacyActive?: () => boolean;
+}
+
+export interface PlanController {
+  refresh: () => Promise<void>;
+  getPlan: () => PlanData | null;
+  handleGatewayEvent: (payload: unknown) => void;
+  handleSessionChange: (sessionKey: string) => void;
+  isLegacyActive: () => boolean;
+  dispose: () => void;
+}
+
+function defaultLegacyActive(): boolean {
+  const scope = globalThis as Record<string, unknown>;
+  for (const key of ["__pinkiePlan"]) {
+    if (Object.hasOwn(scope, key)) {
+      const value = scope[key];
+      if (value !== undefined && value !== null) {
+        return true;
+      }
+    }
+  }
+  const pinkie = scope["Pinkie"];
+  if (pinkie && typeof pinkie === "object") {
+    const value = (pinkie as Record<string, unknown>)["plan"];
+    return value !== undefined && value !== null;
+  }
+  return false;
+}
+
+type PlanEvent = {
+  event?: string;
+  state?: string;
+  stream?: string;
+  name?: string;
+  toolName?: string;
+  sessionKey?: string;
+};
+
+/**
+ * Creates one controller per chat pane. `refresh()` is deliberately the only
+ * RPC entry point; callers decide when to schedule it from their existing
+ * lifecycle (connect, session switch, gateway event).
+ */
+export function createPlanController(options: PlanControllerOptions): PlanController {
+  const isHostConnected = options.isHostConnected ?? (() => true);
+  const legacyActive = options.legacyActive ?? defaultLegacyActive;
+  let disposed = false;
+  let currentKey = options.getSessionKey();
+  let plan: PlanData | null = null;
+  let busy = false;
+
+  const refresh = async (): Promise<void> => {
+    if (disposed || legacyActive() || busy || !options.isConnected() || !isHostConnected()) {
+      return;
+    }
+    const key = options.getSessionKey();
+    if (!key) {
+      return;
+    }
+    busy = true;
+    try {
+      const result = await options.request<{ plan?: PlanData } | null>("pinkie.plan.get", {
+        sessionKey: key,
+      });
+      // Ignore stale responses after a session switch or teardown.
+      if (!disposed && key === currentKey && key === options.getSessionKey() && isHostConnected()) {
+        plan = result?.plan ?? null;
+      }
+    } catch {
+      // Older gateways have no plan support; chat continues normally.
+    } finally {
+      busy = false;
+    }
+  };
+
+  const handleGatewayEvent = (payload: unknown): void => {
+    if (disposed || legacyActive() || !payload || typeof payload !== "object") {
+      return;
+    }
+    const event = payload as PlanEvent;
+    if (!isPlanGatewayEvent(event)) {
+      return;
+    }
+    if (event.sessionKey && event.sessionKey !== currentKey) {
+      return;
+    }
+    void refresh();
+  };
+
+  const handleSessionChange = (sessionKey: string): void => {
+    if (sessionKey === currentKey) {
+      return;
+    }
+    currentKey = sessionKey;
+    plan = null;
+    busy = false;
+  };
+
+  return {
+    refresh,
+    getPlan: () => plan,
+    handleGatewayEvent,
+    handleSessionChange,
+    isLegacyActive: legacyActive,
+    dispose: () => {
+      disposed = true;
+      plan = null;
+    },
+  };
+}
