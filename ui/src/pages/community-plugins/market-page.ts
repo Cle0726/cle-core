@@ -275,7 +275,7 @@ export class CommunityMarket extends LitElement {
             >
               ${p.enabled ? "停用" : "启用"}</button
             ><button
-              class="btn"
+              class="btn danger"
               ?disabled=${this.busy}
               @click=${() => {
                 this.removing = p.id;
@@ -285,7 +285,7 @@ export class CommunityMarket extends LitElement {
             </button>
             ${this.removing === p.id
               ? html`<button
-                    class="btn"
+                    class="btn danger"
                     ?disabled=${this.busy}
                     @click=${() => void this.mutate((api) => api.remove(p.id))}
                   >
