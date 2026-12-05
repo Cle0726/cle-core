@@ -1258,6 +1258,52 @@ describe("chat composer workbench", () => {
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
   });
 
+  it("decorates the expanded workspace rail with the workspace-focus presenter", () => {
+    const container = renderChatView({
+      sessionWorkspace: {
+        collapsed: false,
+        sessionKey: "agent:main",
+        list: {
+          sessionKey: "agent:main",
+          root: "/workspace",
+          files: [
+            {
+              name: "AGENTS.md",
+              path: "/workspace/AGENTS.md",
+              kind: "modified",
+              missing: false,
+              size: 2048,
+            },
+          ],
+          browser: undefined,
+          artifacts: [],
+        },
+        loading: false,
+        error: null,
+        activeId: null,
+        onToggleCollapsed: () => undefined,
+        onRefresh: () => undefined,
+        onBrowsePath: () => undefined,
+        onCopyPath: () => undefined,
+        onOpenFile: () => undefined,
+        onSearch: () => undefined,
+        onOpenArtifact: () => undefined,
+      },
+    });
+
+    const rail = container.querySelector<HTMLElement>(".chat-workspace-rail");
+    expect(rail?.dataset.laolaoWorkspaceFocus).toBe("1");
+
+    const file = container.querySelector<HTMLElement>(".chat-workspace-rail__file");
+    expect(file?.dataset.laolaoFocusKind).toBe("internal");
+    expect(file?.dataset.laolaoFocusHidden).toBe("true");
+
+    const control = container.querySelector<HTMLElement>(".laolao-workspace-focus");
+    const toggle = control?.querySelector<HTMLButtonElement>(".laolao-workspace-focus__toggle");
+    expect(control?.hidden).toBe(false);
+    expect(toggle?.textContent).toContain("1");
+  });
+
   it("keeps the secondary New session and Export controls suppressed in the composer", () => {
     const container = renderChatView({
       messages: [{ role: "assistant", content: "ready" }],
