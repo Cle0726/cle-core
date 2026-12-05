@@ -71,6 +71,17 @@ describe("GatewayClient handshake", () => {
     expect(frame.params.nonce).toBe("abc");
   });
 
+  it("requests only the operator.read scope on handshake", () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    socket.fire("open");
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    const frame = JSON.parse(socket.sent[0] ?? "{}") as { params: { scopes: string[] } };
+    expect(frame.params.scopes).toEqual(["operator.read"]);
+  });
+
   it("marks connected only after a successful connect response", () => {
     const socket = fakeSocket();
     const { ports } = createPorts(socket);

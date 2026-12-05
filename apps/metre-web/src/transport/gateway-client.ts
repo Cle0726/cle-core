@@ -192,7 +192,7 @@ export class GatewayClient {
           mode: "webchat",
         },
         role: "operator",
-        scopes: ["operator.read", "operator.write", "operator.approvals"],
+        scopes: ["operator.read"],
         caps: [],
         ...(this.ports.token ? { auth: { token: this.ports.token } } : {}),
         ...(this.connectNonce ? { nonce: this.connectNonce } : {}),
