@@ -1,0 +1,248 @@
+/* K6-26 · app sidebar surface skin layer.
+   Ported from super-pinkie ui/injections/laolao-sidebar-surface.css (skin only).
+   Adapted to cle-core: [data-theme-mode] instead of Pinkie night/plain-composer
+   flags, theme variables instead of hue-mixed literals, and no forced
+   declarations (native rules are overridden by specificity, not force).
+   Scope carve-out: autohide behaviour belongs to kx2, side-layout to kx7 — this
+   file only paints the surface. */
+
+:root {
+  --sb-ink: color-mix(in srgb, var(--accent) 22%, var(--text-strong));
+  --sb-muted: color-mix(in srgb, var(--accent) 18%, var(--muted));
+  --sb-hover: color-mix(in srgb, var(--accent) 9%, var(--bg-hover));
+  --sb-active: color-mix(in srgb, var(--accent) 10%, transparent);
+  --sb-status-waiting: #e0a030;
+  --sb-status-error: var(--danger, #d9534f);
+  --sb-status-running: var(--accent);
+  --sb-status-contrast: var(--text-strong);
+}
+
+.shell-nav {
+  background: transparent;
+  border-right: 0;
+}
+
+.sidebar {
+  position: relative;
+  /* Thin mist over the chat fog: soft vertical fade, no hard border, no stacked glass. */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, transparent), transparent 55%),
+    color-mix(in srgb, var(--accent) 4%, var(--panel));
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  backdrop-filter: blur(26px) saturate(1.15);
+  -webkit-backdrop-filter: blur(26px) saturate(1.15);
+}
+
+/* Right edge: a very faint light fade instead of a drawn line. */
+.sidebar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    color-mix(in srgb, var(--panel) 90%, white) 18%,
+    color-mix(in srgb, var(--panel) 70%, transparent) 82%,
+    transparent
+  );
+}
+
+.sidebar > .sidebar-shell {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 12px 12px 10px;
+  overflow: hidden;
+}
+
+/* Flat chrome: brand/nav/footer layers carry no borders, fills or extra glass. */
+.sidebar
+  :is(
+    .sidebar-shell,
+    .sidebar-shell__content,
+    .sidebar-shell__body,
+    .sidebar-shell__footer,
+    .sidebar-brand,
+    .sidebar-nav,
+    .sidebar-footer-bar,
+    .sidebar-footer-actions,
+    .nav-section
+  ) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.sidebar .sidebar-brand {
+  min-height: 50px;
+  padding: 0 2px;
+  gap: 8px;
+}
+
+/* Quiet entries: overview / more are two calm rows, no separators. */
+.sidebar .sidebar-nav {
+  padding: 2px 0 4px;
+}
+
+.sidebar .nav-section--more {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.sidebar :is(.nav-item, .laolao-classic-more) {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 10px;
+  color: var(--sb-ink);
+  font-size: 13px;
+}
+
+.sidebar :is(.nav-item__icon, .nav-section__chevron) {
+  color: var(--sb-muted);
+  opacity: 0.9;
+}
+
+/* Session rows: transparent, rounded, no borders; a sliding glow sits behind. */
+.sidebar :is(.sidebar-recent-session, .nav-item, .laolao-classic-more) {
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+  position: relative;
+}
+
+.sidebar .sidebar-recent-session {
+  margin: 1px 0;
+  z-index: 1;
+}
+
+.sidebar .sidebar-recent-session__name {
+  font-size: 13px;
+  color: var(--sb-ink);
+  transition:
+    color 0.2s ease,
+    transform 0.25s ease;
+  margin-left: 6px;
+}
+
+/* Current session: a small white card plus a dot that grows on the left. */
+.sidebar .sidebar-recent-session--active {
+  background: color-mix(in srgb, var(--panel) 86%, white);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--accent) 10%, transparent),
+    0 6px 14px -8px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+.sidebar .sidebar-recent-session::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    height 0.3s cubic-bezier(0.3, 1.4, 0.5, 1),
+    opacity 0.2s ease;
+}
+
+.sidebar .sidebar-recent-session--active::before {
+  opacity: 1;
+  height: 14px;
+}
+
+.sidebar .sidebar-recent-session--active .sidebar-recent-session__name {
+  font-weight: 600;
+  color: var(--sb-ink-active, color-mix(in srgb, var(--accent) 45%, var(--text-strong)));
+}
+
+/* Sliding hover glow (moved by the host component, not by an observer). */
+.sb-glide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 10px;
+  background: var(--sb-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--panel) 70%, transparent);
+  opacity: 0;
+  transition:
+    transform 0.16s ease-out,
+    width 0.16s ease-out,
+    height 0.16s ease-out,
+    opacity 0.2s ease;
+}
+
+.sb-glide.is-on {
+  opacity: 1;
+}
+
+.sb-glide.is-jump {
+  transition: opacity 0.2s ease;
+}
+
+.sidebar .sidebar-shell {
+  position: relative;
+}
+
+.sidebar :is(.sidebar-brand, .sidebar-shell__body, .sidebar-shell__footer) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Footer: icons only, lift slightly on hover. */
+.sidebar .sidebar-shell__footer {
+  padding: 8px 2px 0;
+}
+
+.sidebar .sidebar-footer-bar {
+  align-items: center;
+  gap: 4px;
+}
+
+.sidebar .sidebar-footer-bar > * {
+  background: transparent;
+  box-shadow: none;
+}
+
+.sidebar :is(.sidebar-brand__icon, .sidebar-footer-icon) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--sb-muted);
+  border-radius: 10px;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.sidebar :is(.sidebar-brand__icon, .sidebar-footer-icon):hover {
+  color: var(--accent);
+  background: var(--sb-hover);
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-glide {
+    transition: none;
+  }
+}
