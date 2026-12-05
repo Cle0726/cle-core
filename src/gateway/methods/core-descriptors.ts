@@ -285,6 +285,15 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "thread.pending.resolve", scope: "operator.approvals" },
   { name: "thread.pending.cancel", scope: "operator.approvals" },
   { name: "thread.background.list", scope: "operator.read" },
+  // K8-3 PR-0b: agents.bridge.* exposes the K8-2e AgentsBridge over the network.
+  // respondApproval mirrors exec/plugin approval scope; everything else that
+  // starts/drives/stops a session is operator.write, reads are operator.read.
+  { name: "agents.bridge.start", scope: "operator.write" },
+  { name: "agents.bridge.sendTurn", scope: "operator.write" },
+  { name: "agents.bridge.stop", scope: "operator.write" },
+  { name: "agents.bridge.respondApproval", scope: "operator.approvals" },
+  { name: "agents.bridge.getSession", scope: "operator.read" },
+  { name: "agents.bridge.listSessions", scope: "operator.read" },
 ] as const;
 
 const CORE_GATEWAY_METHOD_SPEC_BY_NAME: ReadonlyMap<string, CoreGatewayMethodSpec> = new Map(
