@@ -17,6 +17,7 @@ import type { BrowserConfig } from "./types.browser.js";
 import type { ChannelsConfig } from "./types.channels.js";
 import type { CliConfig } from "./types.cli.js";
 import type { CommitmentsConfig } from "./types.commitments.js";
+import type { CommunityPluginsConfig } from "./types.community-plugins.js";
 import type { CrestodianConfig } from "./types.crestodian.js";
 import type { CronConfig } from "./types.cron.js";
 import type { DiscoveryConfig, GatewayConfig, TalkConfig } from "./types.gateway.js";
@@ -193,6 +194,8 @@ export type OpenClawConfig = {
   skills?: SkillsConfig;
   /** Plugin registry/install/runtime configuration. */
   plugins?: PluginsConfig;
+  /** Tool-only DeepSeek Harness (dsh) community plugin compatibility layer. */
+  communityPlugins?: CommunityPluginsConfig;
   /** Per-surface policy keyed by channel/UI/runtime surface id. */
   surfaces?: Record<string, SurfaceConfigEntry>;
   /** Model providers, model catalog, pricing, and catalog merge policy. */
