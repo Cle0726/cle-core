@@ -99,6 +99,10 @@ import {
 } from "./process-card-controller.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
+  createPublicProgressController,
+  type PublicProgressController,
+} from "./public-progress-controller.ts";
+import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
@@ -177,6 +181,7 @@ class ChatPane extends LitElement {
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
   private processCardController: ProcessCardController | null = null;
+  private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
   private askUserController: AskUserControllerApi | null = null;
   private askUserCard: AskUserCardView | null = null;
@@ -708,6 +713,41 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
+    // K6-15 progress: one-time v3 settings migration + default assistant-name
+    // alias. The legacy laolao-progress.js still owns the pane marker class
+    // until the visual cutover; like the other controllers this is a no-op
+    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    const publicProgressController = createPublicProgressController({
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      getAssistantName: () => this.state?.assistantName ?? "",
+      getSettings: () =>
+        this.state?.settings ?? {
+          chatShowThinking: true,
+          chatShowToolCalls: true,
+          chatPersistCommentary: false,
+        },
+      applySettings: (next) => {
+        const state = this.state;
+        if (state) {
+          state.applySettings({ ...state.settings, ...next });
+        }
+      },
+      renameAssistant: (name) => {
+        const state = this.state;
+        if (state) {
+          state.assistantName = name;
+        }
+      },
+      requestUpdate: () => this.state?.requestUpdate?.(),
+    });
+    this.publicProgressController = publicProgressController;
+    chatState.addCleanup(() => {
+      publicProgressController.dispose();
+      if (this.publicProgressController === publicProgressController) {
+        this.publicProgressController = null;
+      }
+    });
+    publicProgressController.prepare();
     // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
     // still renders the card until the visual cutover, so this is a no-op
     // while its bridge is present. No DOM observer, no window.__* globals.
@@ -786,6 +826,9 @@ class ChatPane extends LitElement {
         this.applyGatewaySnapshot(snapshot);
         void runStatusRuntime.connection(snapshot.connected);
         this.resumeController?.onConnectionChange(snapshot.connected);
+        if (snapshot.connected) {
+          this.publicProgressController?.prepare();
+        }
       }),
     );
     chatState.addCleanup(
