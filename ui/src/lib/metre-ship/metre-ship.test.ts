@@ -384,3 +384,256 @@ describe("createMetreShip: 提交确认流程（commitAsk 与 commit）", () => 
     expect(ok.disabled).toBe(true);
   });
 });
+
+describe("createMetreShip: 开 PR 确认流程（prAsk 与 openPr）", () => {
+  it("填写 PR 标题后确认开 PR，默认勾选 draft，RPC 成功返回 https 链接时显示草稿 PR 文案与可点击链接，输入被清空", async () => {
+    const { ship, drawer, gwRequest } = await setupOpen(makeStatus(), {
+      "pinkie.engines.ship.openPr": () => ({ draft: true, url: "https://github.com/x/y/pull/1" }),
+    });
+    const prBtn = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "开 PR…",
+    ) as HTMLButtonElement;
+    click(prBtn);
+    const title = drawer.querySelector("input.pk-ship__input") as HTMLInputElement;
+    dispatchInput(title, "修复提交流程");
+    const ok = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "确认开 PR",
+    ) as HTMLButtonElement;
+    expect(ok.disabled).toBe(false);
+    click(ok);
+    await vi.waitFor(() => {
+      if (!drawer.querySelector(".pk-ship__done")) {
+        throw new Error("still waiting");
+      }
+    });
+    const call = gwRequest.mock.calls.find((c) => c[0] === "pinkie.engines.ship.openPr");
+    expect(call?.[1]).toEqual({
+      sessionKey: "agent:metre:aaa",
+      title: "修复提交流程",
+      body: "",
+      draft: true,
+      confirm: "pr-token",
+    });
+    const done = drawer.querySelector(".pk-ship__done") as HTMLElement;
+    expect(done.textContent).toContain("已开草稿 PR：");
+    const link = done.querySelector("a") as HTMLAnchorElement;
+    expect(link.href).toBe("https://github.com/x/y/pull/1");
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener noreferrer");
+    expect(ship.stateOf(drawer)?.title).toBe("");
+    expect(ship.stateOf(drawer)?.body).toBe("");
+  });
+
+  it("取消勾选 draft 后开 PR 成功，显示'已开 PR：'文案，且 draft 参数以 false 传给 RPC", async () => {
+    const { drawer, gwRequest } = await setupOpen(makeStatus(), {
+      "pinkie.engines.ship.openPr": () => ({
+        draft: false,
+        url: "https://github.com/x/y/pull/2",
+      }),
+    });
+    const prBtn = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "开 PR…",
+    ) as HTMLButtonElement;
+    click(prBtn);
+    const title = drawer.querySelector("input.pk-ship__input") as HTMLInputElement;
+    dispatchInput(title, "标题");
+    const draftBox = drawer.querySelector(
+      '.pk-ship__check input[type="checkbox"]',
+    ) as HTMLInputElement;
+    draftBox.checked = false;
+    draftBox.dispatchEvent(new Event("change"));
+    const ok = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "确认开 PR",
+    ) as HTMLButtonElement;
+    click(ok);
+    await vi.waitFor(() => {
+      if (!drawer.querySelector(".pk-ship__done")) {
+        throw new Error("still waiting");
+      }
+    });
+    const call = gwRequest.mock.calls.find((c) => c[0] === "pinkie.engines.ship.openPr");
+    expect(call?.[1]).toMatchObject({ draft: false });
+    expect(drawer.querySelector(".pk-ship__done")?.textContent).toContain("已开 PR：");
+  });
+
+  it("openPr 返回的 url 不是 https:// 开头时，不生成链接，而是把 url 原样拼进结果文案", async () => {
+    const { drawer } = await setupOpen(makeStatus(), {
+      "pinkie.engines.ship.openPr": () => ({ draft: true, url: "git@github.com:x/y.git" }),
+    });
+    const prBtn = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "开 PR…",
+    ) as HTMLButtonElement;
+    click(prBtn);
+    const title = drawer.querySelector("input.pk-ship__input") as HTMLInputElement;
+    dispatchInput(title, "标题");
+    const ok = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "确认开 PR",
+    ) as HTMLButtonElement;
+    click(ok);
+    await vi.waitFor(() => {
+      if (!drawer.querySelector(".pk-ship__done")) {
+        throw new Error("still waiting");
+      }
+    });
+    const done = drawer.querySelector(".pk-ship__done") as HTMLElement;
+    expect(done.textContent).toBe("已开草稿 PR：git@github.com:x/y.git");
+    expect(done.querySelector("a")).toBeNull();
+  });
+});
+
+describe("createMetreShip: 开 PR 流程（失败 / 取消 / 禁用态）", () => {
+  it("openPr RPC 失败时，显示'没开成：'前缀的错误结果，并保留标题与说明以便重试", async () => {
+    const { ship, drawer } = await setupOpen(makeStatus(), {
+      "pinkie.engines.ship.openPr": () => {
+        throw new Error("网络断了");
+      },
+    });
+    const prBtn = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "开 PR…",
+    ) as HTMLButtonElement;
+    click(prBtn);
+    const title = drawer.querySelector("input.pk-ship__input") as HTMLInputElement;
+    dispatchInput(title, "标题");
+    const body = drawer.querySelector("textarea.pk-ship__input") as HTMLTextAreaElement;
+    dispatchInput(body, "说明文字");
+    const ok = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "确认开 PR",
+    ) as HTMLButtonElement;
+    click(ok);
+    await vi.waitFor(() => {
+      if (!drawer.querySelector(".pk-ship__done")) {
+        throw new Error("still waiting");
+      }
+    });
+    expect(drawer.querySelector(".pk-ship__done")?.textContent).toBe("没开成：网络断了");
+    expect(ship.stateOf(drawer)?.title).toBe("标题");
+    expect(ship.stateOf(drawer)?.body).toBe("说明文字");
+  });
+
+  it("点击取消会关闭开 PR 确认框，回到操作按钮", async () => {
+    const { drawer } = await setupOpen(makeStatus());
+    const prBtn = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "开 PR…",
+    ) as HTMLButtonElement;
+    click(prBtn);
+    expect(drawer.querySelector(".pk-ship__ask")).not.toBeNull();
+    const cancel = Array.from(drawer.querySelectorAll(".pk-ship__ask .pk-ship__btn")).find(
+      (b) => b.textContent === "取消",
+    ) as HTMLButtonElement;
+    click(cancel);
+    expect(drawer.querySelector(".pk-ship__ask")).toBeNull();
+    expect(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn").length).toBe(2);
+  });
+
+  it("PR 标题输入框清空后，确认开 PR 按钮恢复禁用状态", async () => {
+    const { drawer } = await setupOpen(makeStatus());
+    const prBtn = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "开 PR…",
+    ) as HTMLButtonElement;
+    click(prBtn);
+    const title = drawer.querySelector("input.pk-ship__input") as HTMLInputElement;
+    const ok = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "确认开 PR",
+    ) as HTMLButtonElement;
+    dispatchInput(title, "有内容");
+    expect(ok.disabled).toBe(false);
+    dispatchInput(title, "");
+    expect(ok.disabled).toBe(true);
+  });
+});
+
+describe("createMetreShip: start()/dispose() 的监听注册与清理、decorate 幂等", () => {
+  it("start() 立即扫描已存在的 drawer 并挂面板，重复调用 start() 不会重复注册观察器", () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const drawer = makeDrawer();
+    const { observe } = makeObserve();
+    const ship = createMetreShip(makeDeps({ observe }));
+    ship.start();
+    expect(drawer.querySelector(".pk-ship")).not.toBeNull();
+    expect(observe).toHaveBeenCalledTimes(1);
+    ship.start();
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispose() 会断开观察器；再次调用 dispose() 是幂等的（不会重复 disconnect）", () => {
+    const { observe, disconnect } = makeObserve();
+    const ship = createMetreShip(makeDeps({ observe }));
+    ship.start();
+    ship.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    ship.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispose() 之后再调用 start()，会重新注册观察器", () => {
+    const { observe } = makeObserve();
+    const ship = createMetreShip(makeDeps({ observe }));
+    ship.start();
+    ship.dispose();
+    ship.start();
+    expect(observe).toHaveBeenCalledTimes(2);
+  });
+
+  it("对同一个已打开、key 与签名都未变化的 drawer 再次 decorate，不会重新触发 load（RPC 不会被再次调用）", async () => {
+    const { ship, drawer, gwRequest } = await setupOpen(makeStatus());
+    const callsAfterOpen = gwRequest.mock.calls.length;
+    ship.decorate(drawer);
+    await Promise.resolve();
+    expect(gwRequest.mock.calls.length).toBe(callsAfterOpen);
+  });
+
+  it("stateOf 对从未 decorate 过的 drawer 返回 null", () => {
+    const ship = createMetreShip(makeDeps());
+    const unrelated = document.createElement("div");
+    expect(ship.stateOf(unrelated)).toBeNull();
+  });
+});
+
+describe("createMetreShip: 兜底分支与 session 切换清理", () => {
+  it("deps.gwRequest 未提供时，load 会被拒绝为'还没连上本机服务'并显示在错误提示里", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const drawer = makeDrawer();
+    const ship = createMetreShip(makeDeps({ gwRequest: undefined }));
+    ship.decorate(drawer);
+    const state = await waitForLoaded(ship, drawer);
+    expect(state.error).toBe("还没连上本机服务");
+    expect(drawer.querySelector(".pk-ship__note--warn")?.textContent).toBe(
+      "读不到 git 状态：还没连上本机服务",
+    );
+  });
+
+  it("同一个 drawer 的 session key 变化后，旧的输入、结果与数据会被清空并重新加载新 session 的数据", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const drawer = makeDrawer();
+    const win = makeWin("https://example.test/chat?session=agent:metre:aaa");
+    const gwRequest = makeGw(makeStatus({ branch: "feature-a" }));
+    const ship = createMetreShip(makeDeps({ win, gwRequest }));
+    ship.decorate(drawer);
+    await waitForLoaded(ship, drawer);
+    const commitBtn = Array.from(drawer.querySelectorAll(".pk-ship__acts .pk-ship__btn")).find(
+      (b) => b.textContent === "提交…",
+    ) as HTMLButtonElement;
+    click(commitBtn);
+    const msg = drawer.querySelector(".pk-ship__input") as HTMLTextAreaElement;
+    dispatchInput(msg, "没提交完的话");
+    expect(ship.stateOf(drawer)?.message).toBe("没提交完的话");
+    win.location.href = "https://example.test/chat?session=agent:metre:bbb";
+    gwRequest.mockImplementation((method: string) => {
+      if (method === "pinkie.engines.ship.status") {
+        return Promise.resolve(makeStatus({ branch: "feature-b" }));
+      }
+      return Promise.reject(new Error("unexpected"));
+    });
+    ship.decorate(drawer);
+    await vi.waitFor(() => {
+      const state = ship.stateOf(drawer);
+      if (!state || state.loading || state.key !== "agent:metre:bbb") {
+        throw new Error("still switching");
+      }
+    });
+    const state = ship.stateOf(drawer) as ShipState;
+    expect(state.message).toBe("");
+    expect(state.ask).toBe("");
+    expect(state.data?.branch).toBe("feature-b");
+  });
+});
