@@ -134,10 +134,22 @@ function toTurnItem(envelope: ThreadEventEnvelope): ThreadTurnItem {
  * turn-items. Pure: same input always yields the same output, no I/O.
  * Invalid envelopes (failing the shared type guard) are silently dropped,
  * matching the transport layer's own validation boundary.
+ *
+ * Defensive dedup by sequence (last occurrence wins): ThreadStreamClient
+ * already guarantees unique sequences in steady state, but a reconnect can
+ * transiently hand this function an overlapping window (e.g. a snapshot
+ * replay and a buffered live envelope for the same sequence observed before
+ * reconciliation settles). Collapsing duplicates here keeps the rendered
+ * timeline consistent -- one turn-item per sequence -- regardless of how
+ * that transient overlap is shaped upstream.
  */
 export function projectTurnItems(events: readonly unknown[]): readonly ThreadTurnItem[] {
   const valid = events.filter(isThreadEventEnvelope);
-  const sorted = valid.toSorted((a, b) => a.sequence - b.sequence);
+  const bySequence = new Map<number, ThreadEventEnvelope>();
+  for (const envelope of valid) {
+    bySequence.set(envelope.sequence, envelope);
+  }
+  const sorted = [...bySequence.values()].toSorted((a, b) => a.sequence - b.sequence);
   return sorted.map(toTurnItem);
 }
 
