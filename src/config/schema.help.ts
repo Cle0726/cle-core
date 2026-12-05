@@ -1447,6 +1447,14 @@ export const FIELD_HELP: Record<string, string> = {
     "Per-plugin environment variable map injected for that plugin runtime context only. Use this to scope provider credentials to one plugin instead of sharing global process environment.",
   "plugins.entries.*.config":
     "Plugin-defined configuration payload interpreted by that plugin's own schema and validation rules. Use only documented fields from the plugin to prevent ignored or invalid settings.",
+  communityPlugins:
+    "Tool-only DeepSeek Harness (dsh) community plugin compatibility layer: lets narrowly-scoped third-party tool plugins register tools without installing dsh itself. Disabled by default; keep this off unless you have reviewed and explicitly consented to installed plugins' permissions.",
+  "communityPlugins.enabled":
+    "Enable or disable the community plugin system globally (default: false). When false, no installed community plugin tool is loaded even if previously installed and enabled.",
+  "communityPlugins.allow":
+    "Optional allowlist of community plugin IDs; when set, only listed plugins are eligible to load. Use this to lock a deployment to a reviewed set of plugins.",
+  "communityPlugins.deny":
+    "Optional denylist of community plugin IDs that are blocked even if allow includes them. Use deny rules for emergency rollback of a specific plugin.",
   "agents.list.*.identity.avatar":
     "Agent avatar (workspace-relative path, http(s) URL, or data URI).",
   "agents.defaults.model.primary": "Primary model (provider/model).",
