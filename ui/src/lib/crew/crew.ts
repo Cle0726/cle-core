@@ -116,7 +116,7 @@ export function summarize(family: unknown, metre = false): CrewSummary {
         ? back
           ? `碧琪分头在忙 · ${back}/${rows.length} 回来了`
           : `碧琪分成 ${rows.length} 路在忙`
-        : `${rows.length} 路都回来咯`;
+        : `${rows.length} 路都回来啦`;
   return {
     rows: shown,
     busy: busy.length,
