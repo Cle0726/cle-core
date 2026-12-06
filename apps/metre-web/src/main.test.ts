@@ -24,10 +24,106 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  extractBootstrapToken,
   mapScenarioConnectionState,
   mapScenarioSessions,
+  resolveBootstrapConfigPath,
   resolveScenarioThemeOverride,
+  resolveWebSocketUrl,
 } from "./main.js";
+
+describe("resolveBootstrapConfigPath", () => {
+  it("uses the root /metre prefix", () => {
+    expect(resolveBootstrapConfigPath("/metre/")).toBe("/metre/control-ui-config.json");
+  });
+
+  it("keeps a gateway base path prefix", () => {
+    expect(resolveBootstrapConfigPath("/gateway/metre/sessions/1")).toBe(
+      "/gateway/metre/control-ui-config.json",
+    );
+    expect(resolveBootstrapConfigPath("/gateway/metre")).toBe(
+      "/gateway/metre/control-ui-config.json",
+    );
+  });
+
+  it("falls back to /metre when no prefix is present", () => {
+    expect(resolveBootstrapConfigPath("/")).toBe("/metre/control-ui-config.json");
+  });
+});
+
+describe("resolveWebSocketUrl", () => {
+  const httpLoc = { protocol: "http:", host: "example.test" };
+
+  it("maps a root /metre base path to the host root", () => {
+    expect(resolveWebSocketUrl("/metre", httpLoc)).toBe("ws://example.test/");
+    expect(resolveWebSocketUrl("/metre/", httpLoc)).toBe("ws://example.test/");
+  });
+
+  it("strips the /metre suffix from a prefixed gateway base path", () => {
+    expect(resolveWebSocketUrl("/gateway/metre", httpLoc)).toBe("ws://example.test/gateway");
+  });
+
+  it("handles empty and already-stripped base paths", () => {
+    expect(resolveWebSocketUrl("", httpLoc)).toBe("ws://example.test/");
+    expect(resolveWebSocketUrl("/gateway", httpLoc)).toBe("ws://example.test/gateway");
+  });
+
+  it("uses wss: on https pages", () => {
+    expect(resolveWebSocketUrl("/metre", { protocol: "https:", host: "example.test" })).toBe(
+      "wss://example.test/",
+    );
+  });
+});
+
+describe("extractBootstrapToken", () => {
+  it("reads and scrubs a hash token", () => {
+    expect(extractBootstrapToken({ hash: "#token=abc123", search: "" })).toEqual({
+      token: "abc123",
+      cleanHash: "",
+      cleanSearch: "",
+      changed: true,
+    });
+  });
+
+  it("reads and scrubs a query token while preserving other params", () => {
+    expect(extractBootstrapToken({ hash: "", search: "?token=abc123&session=other" })).toEqual({
+      token: "abc123",
+      cleanHash: "",
+      cleanSearch: "?session=other",
+      changed: true,
+    });
+  });
+
+  it("prefers the hash token over the query token", () => {
+    expect(extractBootstrapToken({ hash: "#token=from-hash", search: "?token=from-query" })).toEqual({
+      token: "from-hash",
+      cleanHash: "",
+      cleanSearch: "",
+      changed: true,
+    });
+  });
+
+  it("preserves unrelated hash params and reports no token for empty values", () => {
+    expect(extractBootstrapToken({ hash: "#token=%20&tab=chat", search: "" })).toEqual({
+      cleanHash: "#tab=chat",
+      cleanSearch: "",
+      changed: true,
+    });
+  });
+
+  it("leaves URLs without a token unchanged", () => {
+    expect(extractBootstrapToken({ hash: "", search: "?session=abc" })).toEqual({
+      cleanHash: "",
+      cleanSearch: "?session=abc",
+      changed: false,
+    });
+    expect(extractBootstrapToken({ hash: "#tab=chat", search: "" })).toEqual({
+      cleanHash: "#tab=chat",
+      cleanSearch: "",
+      changed: false,
+    });
+  });
+});
 
 describe("resolveScenarioThemeOverride", () => {
   it("returns an empty override for a param-less query string -- never stomps persisted settings", () => {

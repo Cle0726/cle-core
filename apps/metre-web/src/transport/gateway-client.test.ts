@@ -56,6 +56,47 @@ function createPorts(socket: GatewaySocket) {
   };
 }
 
+function createManualPorts(sockets: GatewaySocket[]) {
+  const delays: number[] = [];
+  const timers = new Map<number, () => void>();
+  let nextHandle = 1;
+  const scheduler: Scheduler = {
+    setTimeout(fn: () => void, delay: number) {
+      const handle = nextHandle++;
+      timers.set(handle, fn);
+      delays.push(delay);
+      return handle;
+    },
+    clearTimeout(handle: unknown) {
+      timers.delete(handle as number);
+    },
+  };
+  let connectCount = 0;
+  const factory: GatewaySocketFactory = {
+    connect: vi.fn(() => {
+      const socket = sockets[connectCount] ?? sockets.at(-1);
+      if (!socket) {
+        throw new Error("test ran out of fake sockets");
+      }
+      connectCount += 1;
+      return socket;
+    }),
+  };
+  return {
+    ports: { socketFactory: factory, scheduler, url: "ws://localhost/ws" },
+    delays,
+    connectCount: () => connectCount,
+    fireLatestTimer: () => {
+      const handle = [...timers.keys()].at(-1);
+      const fn = handle === undefined ? undefined : timers.get(handle);
+      if (handle !== undefined) {
+        timers.delete(handle);
+      }
+      fn?.();
+    },
+  };
+}
+
 describe("GatewayClient handshake", () => {
   it("waits for connect.challenge before sending the connect request", () => {
     const socket = fakeSocket();
@@ -66,9 +107,14 @@ describe("GatewayClient handshake", () => {
     expect(socket.sent).toHaveLength(0);
     client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
     expect(socket.sent).toHaveLength(1);
-    const frame = JSON.parse(socket.sent[0] ?? "{}") as { method: string; params: { nonce: string } };
+    const frame = JSON.parse(socket.sent[0] ?? "{}") as {
+      method: string;
+      params: { client: { platform: string } };
+    };
     expect(frame.method).toBe("connect");
-    expect(frame.params.nonce).toBe("abc");
+    expect(frame.params.client.platform).toBe("web");
+    expect(Object.hasOwn(frame.params, "nonce")).toBe(false);
+    expect(client.getChallengeNonce()).toBe("abc");
   });
 
   it("requests only the operator.read scope on handshake", () => {
@@ -101,6 +147,56 @@ describe("GatewayClient handshake", () => {
     expect(client.getState()).toBe("connected");
     expect(states).toContain("connected");
   });
+
+  it("rejects requests until hello-ok arrives, then accepts them", async () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    socket.fire("open");
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+
+    // The connect request is in flight but no fake hello was installed.
+    expect(client.getHello()).toBeNull();
+    await expect(client.request("sessions.list", {})).rejects.toThrow("gateway not connected");
+
+    client.handleFrame({
+      type: "res",
+      id: "connect-1",
+      ok: true,
+      payload: { type: "hello-ok", protocol: 4 },
+    });
+    const promise = client.request("sessions.list", {});
+    const req = JSON.parse(socket.sent.at(-1) ?? "{}") as { id: string };
+    client.handleFrame({ type: "res", id: req.id, ok: true, payload: { sessions: [] } });
+    await expect(promise).resolves.toEqual({ sessions: [] });
+  });
+
+  it("closes the socket on connect rejection without going online or resetting backoff", () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient({
+      ...ports,
+      reconnectBaseDelayMs: 100,
+      reconnectMaxDelayMs: 1000,
+    });
+    const states: string[] = [];
+    client.onState((state) => states.push(state));
+    client.start();
+    socket.fire("open");
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    client.handleFrame({
+      type: "res",
+      id: "connect-1",
+      ok: false,
+      error: { code: "unauthorized", message: "nope" },
+    });
+
+    expect(socket.closed).toBe(true);
+    expect(client.getHello()).toBeNull();
+    expect(client.getState()).not.toBe("connected");
+    expect(states).not.toContain("connected");
+  });
 });
 
 describe("GatewayClient request correlation", () => {
@@ -125,7 +221,28 @@ describe("GatewayClient request correlation", () => {
 });
 
 describe("GatewayClient reconnect", () => {
-  it("backs off exponentially on socket close", () => {
+  it("backs off exponentially across actual reconnect attempts", () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, delays, fireLatestTimer, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient({
+      ...ports,
+      reconnectBaseDelayMs: 100,
+      reconnectMaxDelayMs: 1000,
+    });
+    const reconnectDelays = () => delays.filter((delay) => delay < 1000);
+    client.start();
+    first.fire("close");
+    expect(reconnectDelays().at(-1)).toBe(100);
+
+    // Let the first scheduled reconnect actually run, then disconnect again.
+    fireLatestTimer();
+    expect(connectCount()).toBe(2);
+    second.fire("close");
+    expect(reconnectDelays()).toEqual([100, 200]);
+  });
+
+  it("schedules one reconnect when error and close both fire on the same socket", () => {
     const socket = fakeSocket();
     const { ports, delays } = createPorts(socket);
     const client = new GatewayClient({
@@ -134,10 +251,9 @@ describe("GatewayClient reconnect", () => {
       reconnectMaxDelayMs: 1000,
     });
     client.start();
+    socket.fire("error");
     socket.fire("close");
-    socket.fire("close");
-    expect(delays).toContain(100);
-    expect(delays).toContain(200);
+    expect(delays.filter((delay) => delay < 1000)).toEqual([100]);
   });
 });
 
