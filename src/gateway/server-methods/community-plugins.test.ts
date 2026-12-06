@@ -222,6 +222,27 @@ describe("communityPlugins gateway methods", () => {
     });
   });
 
+  it("confirm checks permission kinds before calling the manager", async () => {
+    const service = buildService();
+    const handlers = createCommunityPluginsHandlers(service);
+    const rejected = await call(handlers, "communityPlugins.confirm", {
+      token: "abc123",
+      acceptedPermissions: ["bogus_perm"],
+    });
+    expect(rejected[0]).toBe(false);
+    expect(rejected[2]?.code).toBe("INVALID_REQUEST");
+    expect(service.manager.confirm).not.toHaveBeenCalled();
+
+    const accepted = await call(handlers, "communityPlugins.confirm", {
+      token: "abc123",
+      acceptedPermissions: ["filesystem", "network"],
+    });
+    expect(accepted[0]).toBe(true);
+    expect(service.manager.confirm).toHaveBeenCalledWith("abc123", {
+      acceptedPermissions: ["filesystem", "network"],
+    });
+  });
+
   it("surfaces a manager domain error as INVALID_REQUEST", async () => {
     const service = buildService({
       confirm: vi.fn(async () => {
