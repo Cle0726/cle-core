@@ -139,6 +139,13 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
     }
   });
 
+  it.each(themes)("$name: secondary text (--metre-muted) on every surface >= 4.5:1", ({ vars }) => {
+    for (const surface of ["--metre-bg", "--metre-surface", "--metre-card", "--metre-sidebar"]) {
+      const ratio = contrastRatio(vars["--metre-muted"], vars[surface]);
+      expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+    }
+  });
+
   it.each(themes)("$name: sidebar secondary text (--metre-sidebar-muted) >= 4.7:1", ({ vars }) => {
     for (const surface of ["--metre-sidebar", "--metre-sidebar-hover", "--metre-sidebar-active"]) {
       const ratio = contrastRatio(vars["--metre-sidebar-muted"], vars[surface]);
