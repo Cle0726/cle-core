@@ -160,6 +160,30 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
     }
   });
 
+  it("light: diff-panel addition text (--metre-v2) on bg/surface >= 4.5:1", () => {
+    for (const surface of ["--metre-bg", "--metre-surface"]) {
+      const ratio = contrastRatio(lightBase["--metre-v2"], lightBase[surface]);
+      expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+    }
+  });
+
+  it.each([
+    { name: "light", vars: lightBase },
+    { name: "dark", vars: darkBase },
+  ])("$name: accent text/fill readable on --metre-accent-soft >= 4.5:1", ({ vars }) => {
+    const soft = vars["--metre-accent-soft"];
+    const accentRatio = contrastRatio(vars["--metre-accent"], soft);
+    expect(accentRatio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+    const textRatio = contrastRatio(vars["--metre-text"], soft);
+    expect(textRatio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+  });
+
+  it("--metre-accent-soft is a precomposed solid color, never a transparent rgba()", () => {
+    expect(tokensCss).not.toMatch(/--metre-accent-soft:\s*rgba\(/);
+    expect(lightBase["--metre-accent-soft"]).toMatch(/^#[0-9a-f]{6}$/);
+    expect(darkBase["--metre-accent-soft"]).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
   it("high-contrast overrides never weaken the normal-mode ratio", () => {
     const pairs: ReadonlyArray<readonly [string, Record<string, string>, Record<string, string>]> = [
       ["light", lightBase, lightHc],
