@@ -12,7 +12,7 @@
 // `../tool-cards/`, `../../state/`, `../approval/`, `metre-app.ts`, or
 // legacy Control UI, per this PR's directory-isolation rule.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { buildThinkingBlockView, type ThinkingBlockView } from "./thinking-state.ts";
 
@@ -24,10 +24,19 @@ export class MetreThinkingPinEvent extends Event {
   }
 }
 
+/** Module-level counter for the anonymous fallback id, so instances never collide. */
+let anonBlockIdCounter = 0;
+
+/** Increments the shared counter and returns the next anonymous fallback id. */
+function nextAnonBlockId(): string {
+  anonBlockIdCounter += 1;
+  return `anon-${anonBlockIdCounter}`;
+}
+
 @customElement("metre-thinking-block")
 export class MetreThinkingBlock extends LitElement {
-  /** Opaque event id, used to build the header's stable DOM id for aria-controls. */
-  @property({ attribute: false }) id = "";
+  /** Opaque event id, used to build the header's stable DOM id for aria-controls. Attribute is `block-id` (not `id`) so this never shadows the native `HTMLElement.id`. */
+  @property({ attribute: "block-id" }) blockId = "";
   /** Raw envelope payload; the view model is derived from this, never stored pre-built. */
   @property({ attribute: false }) payload: unknown;
   /** Caller-supplied pinned state; a manual toggle always overrides this until payload id changes. */
@@ -36,6 +45,9 @@ export class MetreThinkingBlock extends LitElement {
   @property({ attribute: false }) reducedMotion = false;
 
   @state() private manualOverride: boolean | null = null;
+
+  /** Stable per-instance fallback used only while `blockId` is unset, so multiple unnamed instances never collide. */
+  private readonly fallbackBlockId = nextAnonBlockId();
 
   static override styles = css`
     :host {
@@ -143,8 +155,15 @@ export class MetreThinkingBlock extends LitElement {
     }
   `;
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("blockId") && changed.get("blockId") !== this.blockId) {
+      this.manualOverride = null;
+    }
+  }
+
   private get view(): ThinkingBlockView {
-    return buildThinkingBlockView(this.id, this.payload, {
+    const resolvedId = this.blockId !== "" ? this.blockId : this.fallbackBlockId;
+    return buildThinkingBlockView(resolvedId, this.payload, {
       pinned: this.pinned,
       manualOverride: this.manualOverride,
       reducedMotion: this.reducedMotion,
