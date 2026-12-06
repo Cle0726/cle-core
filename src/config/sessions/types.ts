@@ -446,6 +446,15 @@ export type SessionEntry = {
    * Never downgrade an existing `"bridge-v1"` stamp back to legacy.
    */
   agentRuntimeGeneration?: "bridge-v1";
+  /**
+   * The `agents-bridge` adapter's own provider-side thread id for this session's
+   * bridge-v1 turns (K8-1 P210 Part 2). Set once `AgentsBridge.startSession()` has
+   * been called for this session's `threadId` (`sessionKey ?? sessionId`); its
+   * presence is what lets a restarted process tell "already started, reuse
+   * `sendTurn`" apart from "never started, call `startSession` first" without
+   * re-querying the in-memory bridge, which does not survive a restart.
+   */
+  bridgeProviderThreadId?: string;
   label?: string;
   /** User-defined organization bucket for session lists; unrelated to chat groupId/groupChannel. */
   category?: string;
