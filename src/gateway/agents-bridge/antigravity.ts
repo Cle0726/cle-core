@@ -1,6 +1,7 @@
 // ACP client for an already installed official Antigravity ACP executable.
 // It never installs, authenticates, or reads the provider's credentials.
 import { spawn, type SpawnOptions } from "node:child_process";
+import path from "node:path";
 import { createInterface, type Interface as ReadlineInterface } from "node:readline";
 import {
   classifyAdapterFailure,
@@ -16,6 +17,45 @@ import { captureStderr, type StderrBuffer } from "./stderr-diagnostics.js";
 
 const ended = (status: AntigravityTurnStatus): boolean =>
   ["completed", "interrupted", "cancelled", "failed"].includes(status);
+
+const WINDOWS_CMD_SHIM = /\.(?:cmd|bat)$/i;
+
+const hasControlChar = (value: string): boolean =>
+  value.includes("\r") || value.includes("\n") || value.includes("\0");
+
+// Windows .cmd/.bat files cannot be launched directly with shell:false on
+// modern Node (EINVAL). Resolve an absolute cmd.exe explicitly so no user or
+// provider string ever reaches a shell parser.
+const resolveWindowsCmdExe = (env: NodeJS.ProcessEnv): string => {
+  const pick = (value: string | undefined): string | null => {
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    return trimmed && path.win32.isAbsolute(trimmed) && !hasControlChar(trimmed) ? trimmed : null;
+  };
+  const fromEnv = pick(env.ComSpec ?? env.COMSPEC);
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const systemRoot = pick(env.SystemRoot ?? env.SYSTEMROOT) ?? "C:\\Windows";
+  return path.win32.join(systemRoot, "System32", "cmd.exe");
+};
+
+const resolveAntigravitySpawnSpec = (
+  executable: string,
+  args: readonly string[],
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+): { command: string; args: readonly string[] } => {
+  if (hasControlChar(executable) || args.some(hasControlChar)) {
+    throw new Error("Invalid control character in Antigravity ACP command");
+  }
+  if (platform === "win32" && WINDOWS_CMD_SHIM.test(executable)) {
+    return {
+      command: resolveWindowsCmdExe(env),
+      args: ["/d", "/c", executable, ...args],
+    };
+  }
+  return { command: executable, args };
+};
 
 const unsupported = (operation: string): never => {
   throw new Error(`Antigravity ACP does not support ${operation}`);
@@ -76,6 +116,8 @@ export type AntigravityTransportOptions = {
   args?: readonly string[];
   spawnImpl?: AntigravitySpawn;
   timeout?: number;
+  env?: Record<string, string | undefined>;
+  platform?: NodeJS.Platform;
   onNotification?: (message: JsonRpcMessage) => void;
   onRequest?: (message: JsonRpcRequest) => void;
   onDisconnect?: (diagnostic?: string) => void;
@@ -86,6 +128,8 @@ export class AntigravityTransport {
   args: readonly string[];
   spawnImpl: AntigravitySpawn;
   timeout: number;
+  env: Record<string, string | undefined>;
+  platform: NodeJS.Platform;
   onNotification: (message: JsonRpcMessage) => void;
   onRequest: (message: JsonRpcRequest) => void;
   onDisconnect: (diagnostic?: string) => void;
@@ -102,6 +146,8 @@ export class AntigravityTransport {
     args = [],
     spawnImpl = defaultSpawn,
     timeout = 60000,
+    env = {},
+    platform = process.platform,
     onNotification = () => {},
     onRequest = () => {},
     onDisconnect = () => {},
@@ -110,6 +156,8 @@ export class AntigravityTransport {
     this.args = args;
     this.spawnImpl = spawnImpl;
     this.timeout = timeout;
+    this.env = { ...env };
+    this.platform = platform ?? process.platform;
     this.onNotification = onNotification;
     this.onRequest = onRequest;
     this.onDisconnect = onDisconnect;
@@ -134,7 +182,15 @@ export class AntigravityTransport {
   }
 
   async initialize(): Promise<AcpCapabilities> {
-    const child = this.spawnImpl(this.executable, this.args, {
+    const mergedEnv = Object.keys(this.env).length ? { ...process.env, ...this.env } : undefined;
+    const spec = resolveAntigravitySpawnSpec(
+      this.executable,
+      this.args,
+      this.platform,
+      mergedEnv ?? process.env,
+    );
+    const child = this.spawnImpl(spec.command, spec.args, {
+      ...(mergedEnv ? { env: mergedEnv } : {}),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       shell: false,
@@ -252,8 +308,13 @@ export class AntigravityTransport {
 
   close(): void {
     const child = this.child;
+    const lines = this.lines;
+    // Clear state first: kill() can synchronously fire an exit/error event, and a
+    // re-entrant close must neither re-kill nor tear down a replacement child.
     this.child = null;
     this.opening = null;
+    this.lines = undefined;
+    this.stderr = null;
     for (const entry of this.pending.values()) {
       if (entry.timer) {
         clearTimeout(entry.timer);
@@ -261,9 +322,16 @@ export class AntigravityTransport {
       entry.reject(new Error("ACP connection closed"));
     }
     this.pending.clear();
-    this.lines?.close();
-    child?.kill();
-    this.stderr = null;
+    try {
+      lines?.close();
+    } catch {
+      /* already closed/exited */
+    }
+    try {
+      child?.kill();
+    } catch {
+      /* already closed/exited */
+    }
   }
 }
 
@@ -546,7 +614,11 @@ export class AntigravityAdapter {
     const running = turn.status === "running";
     this.finish(state, turn, "interrupted");
     if (running && state.sessionId) {
-      this.transport.send({ method: "session/cancel", params: { sessionId: state.sessionId } });
+      try {
+        this.transport.send({ method: "session/cancel", params: { sessionId: state.sessionId } });
+      } catch {
+        // The transport may already be closed; cleanup must still proceed.
+      }
     }
   }
 
