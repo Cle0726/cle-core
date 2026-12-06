@@ -1,0 +1,135 @@
+/* @vitest-environment jsdom */
+import { html, render } from "lit";
+import { afterEach, describe, expect, it } from "vitest";
+import "./metre-timeline.ts";
+import type { MetreTimeline } from "./metre-timeline.ts";
+import type { MetreTurnItem } from "./metre-turn-item.ts";
+import type { ThreadTurnItem } from "../../state/thread-store.ts";
+
+function makeEventItem(sequence: number): ThreadTurnItem {
+  return {
+    type: "event",
+    id: `ev-${sequence}`,
+    sequence,
+    threadId: "t1",
+    kind: "assistant_message",
+    envelope: {
+      sequence,
+      threadId: "t1",
+      kind: "assistant_message",
+      payload: `item-${sequence}`,
+    },
+  };
+}
+
+async function mountTimeline(
+  items: readonly ThreadTurnItem[] = [],
+): Promise<{ container: HTMLDivElement; el: MetreTimeline }> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(html`<metre-timeline .items=${items}></metre-timeline>`, container);
+  const el = container.querySelector("metre-timeline") as MetreTimeline;
+  await el.updateComplete;
+  return { container, el };
+}
+
+/** jsdom never computes layout, so scrollHeight/clientHeight always read 0
+ * unless overridden on the instance -- scrollTop, in contrast, is a plain
+ * stored value jsdom already supports setting/reading. */
+function stubScrollMetrics(scrollEl: HTMLDivElement, scrollHeight: number, clientHeight: number): void {
+  Object.defineProperty(scrollEl, "scrollHeight", { value: scrollHeight, configurable: true });
+  Object.defineProperty(scrollEl, "clientHeight", { value: clientHeight, configurable: true });
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("metre-timeline: empty and populated rendering", () => {
+  it("shows the empty placeholder and no back-to-bottom button when there are no items", async () => {
+    const { el } = await mountTimeline([]);
+    expect(el.shadowRoot!.querySelector(".empty")?.textContent).toBe("暂无内容");
+    expect(el.shadowRoot!.querySelectorAll("metre-turn-item").length).toBe(0);
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
+  });
+
+  it("renders one metre-turn-item per item, passing each item through unmodified", async () => {
+    const items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    const { el } = await mountTimeline(items);
+    expect(el.shadowRoot!.querySelector(".empty")).toBeNull();
+    const rendered = el.shadowRoot!.querySelectorAll("metre-turn-item");
+    expect(rendered.length).toBe(3);
+    expect((rendered[0] as MetreTurnItem).item).toEqual(items[0]);
+    expect((rendered[2] as MetreTurnItem).item).toEqual(items[2]);
+  });
+});
+
+describe("metre-timeline: scroll anchor and back-to-bottom", () => {
+  it("shows the back-to-bottom button once a scroll event reports the user is away from the bottom", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0; // distanceFromBottom = 1000 - 0 - 200 = 800, well past tolerance
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    const button = el.shadowRoot!.querySelector(".back-to-bottom");
+    expect(button?.textContent?.trim()).toBe("回到底部");
+  });
+
+  it("does not show the button when the scroll position is within tolerance of the bottom", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 795; // distanceFromBottom = 1000 - 795 - 200 = 5, within the 24px tolerance
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
+  });
+
+  it("clicking back-to-bottom re-pins to the bottom, hides the button, and scrolls fully down", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).not.toBeNull();
+
+    const button = el.shadowRoot!.querySelector(".back-to-bottom") as HTMLButtonElement;
+    button.click();
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
+    expect(scrollEl.scrollTop).toBe(1000);
+  });
+
+  it("stays pinned to the bottom and autoscrolls when new items arrive while already at the bottom", async () => {
+    const { el } = await mountTimeline([makeEventItem(1)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 500, 200);
+    scrollEl.scrollTop = 0;
+
+    el.items = [makeEventItem(1), makeEventItem(2)];
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
+    expect(scrollEl.scrollTop).toBe(500);
+  });
+
+  it("keeps the back-to-bottom button visible when new items arrive after the user scrolled up", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).not.toBeNull();
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).not.toBeNull();
+  });
+});
