@@ -1,13 +1,30 @@
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
+//
+// K8-3 core wiring: also resolves the theme/contrast/motion attributes
+// (persisted settings + optional §5.3 scenario query override) and paints
+// them onto <html> before the gateway connects, so the shell never flashes
+// an unstyled or wrong-theme frame.
 
 import "./styles/tokens.css";
+import "./styles/app-surface.css";
+import "./styles/layout-shell.css";
 import "./styles/motion.css";
+import "./styles/theme-accessibility.css";
 import "./components/metre-app.js";
 import { MetreApp } from "./components/metre-app.js";
 import { GatewayClient } from "./transport/gateway-client.js";
 import type { SessionRow, SessionsListResult, ThreadEventEnvelope } from "./transport/rpc-types.js";
 import { isSessionRow } from "./transport/rpc-types.js";
+import {
+  applyThemeAttributes,
+  createThemeController,
+  type ScenarioThemeOverride,
+} from "./styles/theme-controller.js";
+import { readMetreSettings } from "./state/workspace-prefs-bridge.js";
+import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
+import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
+import type { GatewayConnectionState } from "./transport/gateway-client.js";
 
 interface MetreBootstrapConfig {
   readonly basePath: string;
@@ -46,12 +63,156 @@ function resolveWebSocketUrl(basePath: string): string {
   return `${scheme}//${location.host}${normalized}`;
 }
 
+/**
+ * Builds the §5.3 scenario theme override from the URL's query string.
+ *
+ * `parseScenarioQuery` always returns a concrete `theme`/`reducedMotion`/
+ * `highContrast` value (e.g. "day"/false/false) even when the corresponding
+ * query param is entirely absent -- those are production defaults, not a
+ * sentinel for "the URL said nothing". Blindly forwarding its result as a
+ * `ScenarioThemeOverride` would therefore silently override the user's
+ * persisted settings on every normal, param-less load. This checks the raw
+ * `URLSearchParams` presence of each param independently, so only a param
+ * the URL actually names is ever forwarded as an override.
+ *
+ * Exported (rather than kept private) purely so this one piece of new,
+ * pure, easy-to-get-silently-wrong logic is directly unit-testable without
+ * mounting the whole bootstrap -- same rationale as the pure helpers
+ * exported from components/metre-app.ts.
+ */
+export function resolveScenarioThemeOverride(search: string): ScenarioThemeOverride {
+  const parsed = parseScenarioQuery(search);
+  if (!parsed.ok) {
+    return {};
+  }
+  const params = new URLSearchParams(search);
+  const override: {
+    theme?: "day" | "night";
+    reducedMotion?: boolean;
+    highContrast?: boolean;
+  } = {};
+  if (params.has("theme")) {
+    override.theme = parsed.theme;
+  }
+  if (params.has("reducedMotion")) {
+    override.reducedMotion = parsed.reducedMotion;
+  }
+  if (params.has("highContrast")) {
+    override.highContrast = parsed.highContrast;
+  }
+  return override;
+}
+
+/**
+ * Maps a scenario's connection state onto the gateway's own enum. Scenario
+ * snapshots never observe "connecting" (no §5.3 scenario fixes content for
+ * that transient -- see scenario-app-model.ts's buildSessionsAndTimeline),
+ * so only the two steady states plus the one recovery state `mw-offline-
+ * recover` uses are mapped; the switch is exhaustive over the narrower
+ * `AppConnectionState` so an added scenario state fails to compile here
+ * instead of silently falling through.
+ */
+export function mapScenarioConnectionState(state: AppConnectionState): GatewayConnectionState {
+  switch (state) {
+    case "online":
+      return "connected";
+    case "reconnecting":
+      return "reconnecting";
+    case "offline":
+      return "disconnected";
+  }
+}
+
+/**
+ * Maps a scenario's session summaries onto the real `SessionRow[]` shape
+ * `metre-app.ts` renders. Only `key`/`label` are populated -- scenario
+ * fixtures carry no spawnedBy/model/activeRunIds data, and `metre-app.ts`'s
+ * current render path (sidebar list, connection banner, selected/empty
+ * stage switch) reads none of those optional fields, so leaving them
+ * undefined does not under-render anything it would otherwise show.
+ */
+export function mapScenarioSessions(sessions: readonly AppSessionSummary[]): readonly SessionRow[] {
+  return sessions.map((session) => ({ key: session.key, label: session.labelZh }));
+}
+
+/**
+ * §5.3 scenario-mode bootstrap: skips the gateway entirely (no WebSocket
+ * connection, no `/metre/control-ui-config.json` fetch) and renders a
+ * frozen, deterministic snapshot instead, for the screenshot/capture
+ * harness in tools/pr-shots/metre-web-suite.mjs.
+ *
+ * Only `sessions`/`connection`/`selectedKey` are mapped onto `app.model`.
+ * `buildScenarioAppSnapshot` also produces richer per-scenario UI-slot
+ * models (recapBar/tempoChip/engineMenu/workbench/approvalQueue/askUser/
+ * ensemble/compare/diff/offline/lockCurtain) but `metre-app.ts`'s current
+ * render() has no mount point for any of them yet (see that file's header
+ * -- only sidebar/timeline/offline-banner/telemetry/recap are wired, and
+ * recap's own model shape there is a different, incompatible
+ * `RecapBarModel` than the one this module projects) -- fabricating a
+ * render path for those slots here would be exactly the kind of unverified
+ * wiring this change intentionally avoids. Left for a dedicated slice.
+ *
+ * Awaits `updateComplete` before signaling ready so a capture script can
+ * never screenshot a pre-render frame.
+ */
+async function bootstrapScenario(
+  app: MetreApp,
+  scenarioId: NonNullable<ScenarioQuerySuccess["scenarioId"]>,
+  query: ScenarioQuerySuccess,
+): Promise<void> {
+  const loaded = loadScenarioFixture(scenarioId, {
+    theme: query.theme,
+    reducedMotion: query.reducedMotion,
+    highContrast: query.highContrast,
+    viewportHint: query.viewportHint,
+  });
+  const snapshot = buildScenarioAppSnapshot(loaded);
+
+  app.model = {
+    sessions: mapScenarioSessions(snapshot.sessions),
+    connection: mapScenarioConnectionState(snapshot.connectionState),
+    selectedKey: snapshot.selectedKey,
+  };
+
+  await app.updateComplete;
+  window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
+}
+
+/** Paints the resolved theme/contrast/motion attributes onto <html>, from
+ * persisted settings plus any §5.3 scenario query override, and keeps them
+ * in sync with later system-preference changes the controller observes. */
+function bindTheme(): void {
+  const settings = readMetreSettings(window.localStorage);
+  const controller = createThemeController({
+    contrastMode: settings.highContrast ? "high" : "normal",
+    motionMode: settings.reducedMotion ? "reduced" : "normal",
+    scenarioOverride: resolveScenarioThemeOverride(location.search),
+  });
+  applyThemeAttributes(document.documentElement, controller.getAttributes());
+  controller.onChange((attrs) => applyThemeAttributes(document.documentElement, attrs));
+}
+
 export async function bootstrap(): Promise<void> {
-  const config = await readBootstrap();
+  bindTheme();
+
   const app = document.querySelector<MetreApp>("metre-app");
   if (!app) {
     return;
   }
+
+  // §5.3 scenario mode: a `?scenario=<id>` query param with a recognized
+  // id takes over the bootstrap entirely (no gateway, no WebSocket) for
+  // the screenshot/capture harness. An unrecognized `scenario` value, or
+  // any other parseScenarioQuery failure, falls through to the normal
+  // live-gateway bootstrap below rather than failing closed -- a typo'd
+  // query param should never brick the real app.
+  const scenarioQuery = parseScenarioQuery(location.search);
+  if (scenarioQuery.ok && scenarioQuery.scenarioId !== null) {
+    await bootstrapScenario(app, scenarioQuery.scenarioId, scenarioQuery);
+    return;
+  }
+
+  const config = await readBootstrap();
 
   const gateway = new GatewayClient({
     socketFactory: {
@@ -133,7 +294,9 @@ export async function bootstrap(): Promise<void> {
   gateway.start();
   await refreshSessions();
 
-  window.Pinkie = { metreWeb: { version: "pr2c", ready: true } };
+  window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
 }
 
-void bootstrap();
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  void bootstrap();
+}
