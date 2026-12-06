@@ -144,9 +144,115 @@ describe("C.le. Metre lock gate (apply-metre-lock)", () => {
     });
   });
 
-  it("allows metre.board.snapshot on a non-release runtime without the plugin", () => {
-    globals[RELEASE_RUNTIME_KEY] = false;
+  describe("thread/bridge session targeting (K8-1/K8-2)", () => {
+    const threadEventMethods = [
+      "thread.events.replay",
+      "thread.events.subscribe",
+      "thread.events.resolvePending",
+    ];
+    const bridgeMethods = [
+      "agents.bridge.start",
+      "agents.bridge.sendTurn",
+      "agents.bridge.stop",
+      "agents.bridge.respondApproval",
+      "agents.bridge.getSession",
+    ];
+    const sessionMethods = [...threadEventMethods, ...bridgeMethods];
+    const runtimeCases = [
+      [
+        "release fallback",
+        () => {
+          globals[RELEASE_RUNTIME_KEY] = true;
+        },
+      ],
+      [
+        "locked live gate",
+        () => {
+          globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => true };
+        },
+      ],
+    ] as const;
 
-    expect(pinkieMetreLockBlock("metre.board.snapshot", {})).toBeUndefined();
+    for (const [runtime, setRuntime] of runtimeCases) {
+      describe(runtime, () => {
+        for (const method of threadEventMethods) {
+          it(`blocks ${method} with a Metre threadId`, () => {
+            setRuntime();
+            expect(pinkieMetreLockBlock(method, { threadId: "agent:metre:main" })).toBe(
+              PINKIE_METRE_LOCK_MESSAGE,
+            );
+          });
+        }
+
+        for (const method of bridgeMethods) {
+          it(`blocks ${method} with a Metre threadId`, () => {
+            setRuntime();
+            expect(pinkieMetreLockBlock(method, { threadId: "agent:metre:sub" })).toBe(
+              PINKIE_METRE_LOCK_MESSAGE,
+            );
+          });
+        }
+
+        it.each([
+          { parentThreadId: "agent:metre:main" },
+          { childThreadId: "agent:metre:child" },
+          { threadIds: ["agent:main:main", "agent:metre:main"] },
+        ] as const)("blocks session methods with Metre parent/child/threadIds %j", (params) => {
+          setRuntime();
+          for (const method of sessionMethods) {
+            expect(pinkieMetreLockBlock(method, params)).toBe(PINKIE_METRE_LOCK_MESSAGE);
+          }
+        });
+
+        it.each([{ threadId: "agent:main:main" }, { threadIds: ["agent:main:main"] }] as const)(
+          "allows session methods with non-Metre targets %j",
+          (params) => {
+            setRuntime();
+            for (const method of sessionMethods) {
+              expect(pinkieMetreLockBlock(method, params)).toBeUndefined();
+            }
+          },
+        );
+
+        it("allows non-Metre bridge descriptor methods", () => {
+          setRuntime();
+          expect(pinkieMetreLockBlock("agents.bridge.availability", {})).toBeUndefined();
+          expect(pinkieMetreLockBlock("agents.bridge.catalog", {})).toBeUndefined();
+        });
+
+        it("allows pinkie.metre.today without session/metre params", () => {
+          setRuntime();
+          expect(
+            pinkieMetreLockBlock("pinkie.metre.today", { date: "2026-11-18" }),
+          ).toBeUndefined();
+          expect(pinkieMetreLockBlock("pinkie.metre.today", undefined)).toBeUndefined();
+        });
+
+        it("does not treat Metre keys inside free-text fields as targets", () => {
+          setRuntime();
+          expect(
+            pinkieMetreLockBlock("thread.events.replay", {
+              threadId: "agent:main:main",
+              prompt: "inspect agent:metre:main",
+            }),
+          ).toBeUndefined();
+        });
+
+        it("allows guard methods even with a Metre threadId", () => {
+          setRuntime();
+          expect(
+            pinkieMetreLockBlock("pinkie.guard.metreUnlock", { threadId: "agent:metre:main" }),
+          ).toBeUndefined();
+        });
+      });
+    }
+
+    it("allows Metre threadIds when the live gate reports unlocked", () => {
+      globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => false };
+
+      for (const method of sessionMethods) {
+        expect(pinkieMetreLockBlock(method, { threadId: "agent:metre:main" })).toBeUndefined();
+      }
+    });
   });
 });

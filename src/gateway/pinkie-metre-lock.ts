@@ -33,6 +33,9 @@ const METRE_KEY_FIELDS = [
   "to",
   "sessionId",
   "id",
+  "threadId",
+  "parentThreadId",
+  "childThreadId",
 ] as const;
 
 // Free-text fields: mentioning "agent:metre" in a message is not a request to Metre.
@@ -161,12 +164,19 @@ export function pinkieMetreLockBlock(method: string, params: unknown): string | 
     return String(block);
   }
   // Defense in depth: a live gate from an older plugin may not know about the
-  // metre.* RPC family, so block it here whenever the gate reports itself locked.
+  // metre.* RPC family or the K8 thread/bridge RPCs that target Metre sessions
+  // via threadId / parentThreadId / childThreadId / threadIds. Block those here
+  // whenever the gate reports itself locked, but never block guard methods or
+  // a plain pinkie.metre.today (matching releaseFallbackBlock).
+  const m = String(method || "").trim();
+  const p = (params && typeof params === "object" ? params : {}) as Record<string, unknown>;
+  const allowToday =
+    m === "pinkie.metre.today" && !p.sessionKey && !p.folder && !p.scope && !hasMetre(p);
   if (
     gate?.isLocked?.() === true &&
-    String(method || "")
-      .trim()
-      .startsWith("metre.")
+    !GUARD_METHODS.has(m) &&
+    !allowToday &&
+    (m.startsWith("metre.") || hasMetre(p))
   ) {
     return PINKIE_METRE_LOCK_MESSAGE;
   }
