@@ -1,0 +1,244 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import "./metre-command-palette.js";
+import type {
+  MetreCommandPalette,
+  MetreCommandPaletteCandidate,
+} from "./metre-command-palette.js";
+
+const CANDIDATES: readonly MetreCommandPaletteCandidate[] = [
+  { id: "session-1", kind: "session", label: "部署流水线会话" },
+  { id: "action-new", kind: "action", label: "新建会话", shortcutKeys: ["Ctrl", "N"] },
+  { id: "session-2", kind: "session", label: "重构侧栏" },
+];
+
+function mountPalette(): MetreCommandPalette {
+  const el = document.createElement("metre-command-palette") as MetreCommandPalette;
+  document.body.appendChild(el);
+  return el;
+}
+
+function queryInput(el: MetreCommandPalette): HTMLInputElement | null | undefined {
+  return el.shadowRoot?.querySelector<HTMLInputElement>(".palette-input");
+}
+
+describe("metre-command-palette", () => {
+  let el: MetreCommandPalette;
+
+  beforeEach(() => {
+    el = mountPalette();
+    el.candidates = CANDIDATES;
+  });
+
+  afterEach(() => {
+    el.remove();
+  });
+
+  it("renders nothing while closed", async () => {
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".backdrop")).toBeNull();
+  });
+
+  it("renders an accessible dialog with a combobox input once opened", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const dialog = el.shadowRoot?.querySelector(".dialog");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute("role")).toBe("dialog");
+    expect(dialog?.getAttribute("aria-modal")).toBe("true");
+    const input = queryInput(el);
+    expect(input?.getAttribute("role")).toBe("combobox");
+    expect(input?.getAttribute("aria-controls")).toBe("metre-command-listbox");
+  });
+
+  it("renders every candidate unscored, in original order, for a blank query", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const labels = Array.from(el.shadowRoot?.querySelectorAll(".result-item .label") ?? []).map(
+      (node) => node.textContent?.trim(),
+    );
+    expect(labels).toEqual(CANDIDATES.map((candidate) => candidate.label));
+  });
+
+  it("shows a category badge derived from each candidate's kind", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const badges = Array.from(
+      el.shadowRoot?.querySelectorAll(".result-item .category-badge") ?? [],
+    ).map((node) => node.textContent?.trim());
+    expect(badges).toEqual(["会话", "操作", "会话"]);
+  });
+
+  it("shows a shortcut-keys badge only for candidates that supply one", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const items = Array.from(el.shadowRoot?.querySelectorAll(".result-item") ?? []);
+    expect(items[0]?.querySelectorAll("kbd").length).toBe(0);
+    const keys = Array.from(items[1]?.querySelectorAll("kbd") ?? []).map((n) => n.textContent);
+    expect(keys).toEqual(["Ctrl", "N"]);
+    expect(items[2]?.querySelectorAll("kbd").length).toBe(0);
+  });
+
+  it("filters results as the user types a query", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el);
+    expect(input).not.toBeNull();
+    if (!input) {
+      return;
+    }
+    input.value = "侧栏";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await el.updateComplete;
+    const labels = Array.from(el.shadowRoot?.querySelectorAll(".result-item .label") ?? []).map(
+      (node) => node.textContent?.trim(),
+    );
+    expect(labels).toEqual(["重构侧栏"]);
+  });
+
+  it("shows the empty state when no candidate matches the query", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el);
+    if (!input) {
+      throw new Error("input not found");
+    }
+    input.value = "zzzzzz";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelectorAll(".result-item").length).toBe(0);
+    expect(el.shadowRoot?.querySelector(".empty-state")?.textContent?.trim().length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("selects the first result by default when opened", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const items = el.shadowRoot?.querySelectorAll(".result-item") ?? [];
+    expect(items[0]?.classList.contains("selected")).toBe(true);
+    expect(items[1]?.classList.contains("selected")).toBe(false);
+  });
+
+  it("moves the selection with ArrowDown and wraps past the last row", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el);
+    if (!input) {
+      throw new Error("input not found");
+    }
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await el.updateComplete;
+    const items = el.shadowRoot?.querySelectorAll(".result-item") ?? [];
+    expect(items[0]?.classList.contains("selected")).toBe(true);
+  });
+
+  it("moves the selection with ArrowUp and wraps past the first row", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el);
+    if (!input) {
+      throw new Error("input not found");
+    }
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    const items = el.shadowRoot?.querySelectorAll(".result-item") ?? [];
+    expect(items[2]?.classList.contains("selected")).toBe(true);
+  });
+
+  it("dispatches metre-command-run with the selected candidate's id on Enter", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el);
+    if (!input) {
+      throw new Error("input not found");
+    }
+    let runId: string | null = null;
+    el.addEventListener("metre-command-run", (event) => {
+      runId = (event as CustomEvent<{ commandId: string }>).detail.commandId;
+    });
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(runId).toBe("session-1");
+  });
+
+  it("dispatches metre-command-run with the clicked candidate's id", async () => {
+    el.open = true;
+    await el.updateComplete;
+    let runId: string | null = null;
+    el.addEventListener("metre-command-run", (event) => {
+      runId = (event as CustomEvent<{ commandId: string }>).detail.commandId;
+    });
+    const items = el.shadowRoot?.querySelectorAll<HTMLElement>(".result-item") ?? [];
+    items[1]?.click();
+    expect(runId).toBe("action-new");
+  });
+
+  it("dispatches metre-command-close on Escape", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el);
+    if (!input) {
+      throw new Error("input not found");
+    }
+    let closeCount = 0;
+    el.addEventListener("metre-command-close", () => {
+      closeCount += 1;
+    });
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(closeCount).toBe(1);
+  });
+
+  it("dispatches metre-command-close when the backdrop is clicked directly", async () => {
+    el.open = true;
+    await el.updateComplete;
+    let closeCount = 0;
+    el.addEventListener("metre-command-close", () => {
+      closeCount += 1;
+    });
+    const backdrop = el.shadowRoot?.querySelector<HTMLElement>(".backdrop");
+    backdrop?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    expect(closeCount).toBe(1);
+  });
+
+  it("does not dispatch metre-command-close when the dialog panel itself is clicked", async () => {
+    el.open = true;
+    await el.updateComplete;
+    let closeCount = 0;
+    el.addEventListener("metre-command-close", () => {
+      closeCount += 1;
+    });
+    const dialog = el.shadowRoot?.querySelector<HTMLElement>(".dialog");
+    dialog?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    expect(closeCount).toBe(0);
+  });
+
+  it("resets the query and re-selects the first row each time it is reopened", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el);
+    if (!input) {
+      throw new Error("input not found");
+    }
+    input.value = "侧栏";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await el.updateComplete;
+    el.open = false;
+    await el.updateComplete;
+    el.open = true;
+    await el.updateComplete;
+    expect(queryInput(el)?.value).toBe("");
+    const labels = Array.from(el.shadowRoot?.querySelectorAll(".result-item .label") ?? []).map(
+      (node) => node.textContent?.trim(),
+    );
+    expect(labels).toEqual(CANDIDATES.map((candidate) => candidate.label));
+  });
+
+  it("carries no third-party brand name anywhere in its rendered shadow DOM", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const banned = /openclaw|claude|anthropic|gpt|openai|碧翠/i;
+    expect(el.shadowRoot?.innerHTML).not.toMatch(banned);
+  });
+});
