@@ -1,0 +1,233 @@
+// Metre topbar Lit view (K8-3 topbar). Thin renderer only: all branching on
+// title/running/pane/lock state lives in the pure topbar-state.ts helper
+// (fully unit tested); this component only wires DOM events and dispatches
+// typed CustomEvents for the host to act on. No direct global DOM access,
+// all colors via --metre-* tokens, no forced style overrides, zero third-party
+// brand words.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property } from "lit/decorators.js";
+import {
+  TOPBAR_PANE_MODES,
+  buildTopbarViewModel,
+  topbarPaneLabel,
+  type TopbarPaneMode,
+  type TopbarViewModelInput,
+} from "./topbar-state.ts";
+
+/** Fired when the user activates the hamburger button to toggle the main sidebar (#834). */
+export class TopbarSidebarToggleEvent extends Event {
+  static readonly type = "metre-topbar-sidebar-toggle";
+  constructor() {
+    super(TopbarSidebarToggleEvent.type, { bubbles: true, composed: true });
+  }
+}
+
+/** Fired when the user picks one of the topbar's own pane buttons (总谱 / 差异 / 工作台). */
+export class TopbarPaneSelectEvent extends CustomEvent<{ mode: TopbarPaneMode }> {
+  static readonly type = "metre-topbar-pane-select";
+  constructor(mode: TopbarPaneMode) {
+    super(TopbarPaneSelectEvent.type, { detail: { mode }, bubbles: true, composed: true });
+  }
+}
+
+/** Fired when the user activates the day/night theme toggle. */
+export class TopbarThemeToggleEvent extends Event {
+  static readonly type = "metre-topbar-theme-toggle";
+  constructor() {
+    super(TopbarThemeToggleEvent.type, { bubbles: true, composed: true });
+  }
+}
+
+/** Fired when the user activates the lock button to lock Metre. */
+export class TopbarLockEvent extends Event {
+  static readonly type = "metre-topbar-lock";
+  constructor() {
+    super(TopbarLockEvent.type, { bubbles: true, composed: true });
+  }
+}
+
+/** Fired when the user activates the "?" shortcuts-help entry. */
+export class TopbarShortcutsHelpEvent extends Event {
+  static readonly type = "metre-topbar-shortcuts-help";
+  constructor() {
+    super(TopbarShortcutsHelpEvent.type, { bubbles: true, composed: true });
+  }
+}
+
+@customElement("metre-topbar")
+export class MetreTopbar extends LitElement implements TopbarViewModelInput {
+  @property({ attribute: false }) sessionLabel: string | undefined = undefined;
+  @property({ type: Number }) runningCount = 0;
+  @property({ attribute: false }) activePaneMode: TopbarViewModelInput["activePaneMode"] = null;
+  @property({ type: Boolean }) locked = false;
+  @property({ type: String }) theme: "light" | "dark" = "light";
+  /** Whether the main sidebar is currently expanded, for the hamburger's aria-expanded. */
+  @property({ type: Boolean, attribute: "sidebar-expanded" }) sidebarExpanded = true;
+
+  static override styles = css`
+    :host {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 100%;
+      padding: 0 12px;
+      box-sizing: border-box;
+      background: var(--metre-surface);
+      border-bottom: 1px solid var(--metre-line);
+      color: var(--metre-text);
+    }
+    button {
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 13px;
+    }
+    button:hover:not(:disabled) {
+      background: var(--metre-sidebar-hover);
+    }
+    button:disabled {
+      color: var(--metre-muted);
+      cursor: not-allowed;
+    }
+    .topbar-nav-toggle {
+      flex: 0 0 auto;
+      font-size: 16px;
+      line-height: 1;
+      padding: 6px 10px;
+    }
+    .title {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .running-pill {
+      flex: 0 0 auto;
+      border-radius: 999px;
+      border: 1px solid var(--metre-line-strong);
+      padding: 4px 10px;
+      font-size: 12px;
+      color: var(--metre-accent);
+    }
+    .running-pill:hover:not(:disabled) {
+      background: var(--metre-accent-soft);
+    }
+    .pane-group {
+      flex: 0 0 auto;
+      display: flex;
+      gap: 4px;
+      border-left: 1px solid var(--metre-line);
+      border-right: 1px solid var(--metre-line);
+      padding: 0 8px;
+    }
+    .pane-button[aria-pressed="true"] {
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
+      font-weight: 600;
+    }
+    .actions {
+      flex: 0 0 auto;
+      display: flex;
+      gap: 2px;
+    }
+  `;
+
+  private onHamburgerClick(): void {
+    this.dispatchEvent(new TopbarSidebarToggleEvent());
+  }
+
+  private onPaneButtonClick(mode: TopbarPaneMode): void {
+    this.dispatchEvent(new TopbarPaneSelectEvent(mode));
+  }
+
+  private onRunningPillClick(): void {
+    this.dispatchEvent(new TopbarPaneSelectEvent("score"));
+  }
+
+  private onThemeClick(): void {
+    this.dispatchEvent(new TopbarThemeToggleEvent());
+  }
+
+  private onLockClick(): void {
+    this.dispatchEvent(new TopbarLockEvent());
+  }
+
+  private onShortcutsHelpClick(): void {
+    this.dispatchEvent(new TopbarShortcutsHelpEvent());
+  }
+
+  private renderPaneGroup(writeDisabled: boolean, activeTopbarPane: TopbarPaneMode | null): TemplateResult {
+    return html`
+      <div class="pane-group" role="group" aria-label="切换右栏视图">
+        ${TOPBAR_PANE_MODES.map(
+          (mode) => html`
+            <button
+              type="button"
+              class="pane-button"
+              aria-pressed=${activeTopbarPane === mode}
+              ?disabled=${writeDisabled}
+              @click=${() => this.onPaneButtonClick(mode)}
+            >
+              ${topbarPaneLabel(mode)}
+            </button>
+          `,
+        )}
+      </div>
+    `;
+  }
+
+  override render(): TemplateResult {
+    const model = buildTopbarViewModel({
+      sessionLabel: this.sessionLabel,
+      runningCount: this.runningCount,
+      activePaneMode: this.activePaneMode,
+      locked: this.locked,
+    });
+
+    return html`
+      <button
+        type="button"
+        class="topbar-nav-toggle"
+        aria-expanded=${this.sidebarExpanded}
+        aria-label="切换侧边栏"
+        @click=${this.onHamburgerClick}
+      >
+        ☰
+      </button>
+      <span class="title" title=${model.title}>${model.title}</span>
+      ${model.runningLabel
+        ? html`
+            <button
+              type="button"
+              class="running-pill"
+              ?disabled=${model.writeDisabled}
+              @click=${this.onRunningPillClick}
+            >
+              ${model.runningLabel}
+            </button>
+          `
+        : nothing}
+      ${this.renderPaneGroup(model.writeDisabled, model.activeTopbarPane)}
+      <div class="actions">
+        <button type="button" aria-label="切换日/夜主题" @click=${this.onThemeClick}>
+          ${this.theme === "dark" ? "☀" : "☽"}
+        </button>
+        <button type="button" aria-label="锁定 Metre" @click=${this.onLockClick}>\u{1F512}</button>
+        <button type="button" aria-label="快捷键一览" @click=${this.onShortcutsHelpClick}>?</button>
+      </div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "metre-topbar": MetreTopbar;
+  }
+}
