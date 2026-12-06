@@ -140,7 +140,14 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
   });
 
   it.each(themes)("$name: secondary text (--metre-muted) on every surface >= 4.5:1", ({ vars }) => {
-    for (const surface of ["--metre-bg", "--metre-surface", "--metre-card", "--metre-sidebar"]) {
+    for (const surface of [
+      "--metre-bg",
+      "--metre-surface",
+      "--metre-card",
+      "--metre-sidebar",
+      "--metre-sidebar-active",
+      "--metre-accent-soft",
+    ]) {
       const ratio = contrastRatio(vars["--metre-muted"], vars[surface]);
       expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
     }
@@ -160,10 +167,15 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
     }
   });
 
-  it("light: diff-panel addition text (--metre-v2) on bg/surface >= 4.5:1", () => {
-    for (const surface of ["--metre-bg", "--metre-surface"]) {
-      const ratio = contrastRatio(lightBase["--metre-v2"], lightBase[surface]);
-      expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+  it.each([
+    { name: "light", vars: lightBase },
+    { name: "dark", vars: darkBase },
+  ])("$name: diff-panel add/del/danger tokens (--metre-v2/--metre-v4/--metre-danger) on active/surface >= 4.5:1", ({ vars }) => {
+    for (const fg of ["--metre-v2", "--metre-v4", "--metre-danger"]) {
+      for (const surface of ["--metre-bg", "--metre-surface", "--metre-sidebar", "--metre-sidebar-active"]) {
+        const ratio = contrastRatio(vars[fg], vars[surface]);
+        expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+      }
     }
   });
 
