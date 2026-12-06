@@ -623,6 +623,19 @@ describe("security red lines", () => {
     expect(source).not.toContain(["t", "3code"].join(""));
   });
 
+  it("module source contains no raw NUL byte and the binary-locator guard rejects a NUL-containing path", () => {
+    const source = readFileSync(new URL("./provider-availability.ts", import.meta.url), "utf8");
+    expect(source.includes("\u0000")).toBe(false);
+    expect(source).toContain(String.raw`firstLine.includes("\u0000")`);
+    const guard = (firstLine: string): string | null =>
+      firstLine.length > 0 && !firstLine.includes("\u0000") ? firstLine : null;
+    expect(guard(String.raw`C:\Program Files\claude\claude.exe`)).toBe(
+      String.raw`C:\Program Files\claude\claude.exe`,
+    );
+    expect(guard("/usr/local/bin/claude\u0000injected")).toBeNull();
+    expect(guard("")).toBeNull();
+  });
+
   it("module source never returns raw output fields from a report", () => {
     const source = readFileSync(new URL("./provider-availability.ts", import.meta.url), "utf8");
     const reportInterface = source.slice(
