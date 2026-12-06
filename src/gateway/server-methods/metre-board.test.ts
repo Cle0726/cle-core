@@ -1,10 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorCodes } from "../../../packages/gateway-protocol/src/index.js";
+import { createEmptyPluginRegistry } from "../../plugins/registry-empty.js";
+import { setActivePluginRegistry } from "../../plugins/runtime.js";
+import {
+  CORE_GATEWAY_METHOD_SPECS,
+  resolveCoreOperatorGatewayMethodScope,
+} from "../methods/core-descriptors.js";
 import {
   countPendingQuestionsFromEvents,
   projectExternalVoicesFromEvents,
   type MetreBoardSnapshot,
 } from "../metre-board-projection.js";
+import { PINKIE_METRE_LOCK_MESSAGE } from "../pinkie-metre-lock.js";
+import { listGatewayMethods } from "../server-methods-list.js";
+import { coreGatewayHandlers, handleGatewayRequest } from "../server-methods.js";
 import {
   createThreadEventsSubsystem,
   getDefaultThreadEventsSubsystem,
@@ -13,6 +22,21 @@ import {
 } from "../thread-events-subsystem.js";
 import { createMetreBoardHandlers, metreBoardHandlers } from "./metre-board.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+const METRE_BOARD_METHODS = [
+  "metre.board.snapshot",
+  "metre.board.pendingCount",
+  "metre.board.externalVoices",
+] as const;
+
+const RELEASE_RUNTIME_KEY = Symbol.for("pinkie.metreLock.releaseRuntime.v1");
+const globals = globalThis as unknown as Record<symbol, unknown>;
+
+afterEach(() => {
+  delete globals[RELEASE_RUNTIME_KEY];
+  setActivePluginRegistry(createEmptyPluginRegistry());
+  resetDefaultThreadEventsSubsystemForTests();
+});
 
 type Reply = { ok: boolean; payload?: unknown; error?: unknown };
 
@@ -429,5 +453,101 @@ describe("metre board gateway handlers", () => {
       "default-thread",
     ]);
     resetDefaultThreadEventsSubsystemForTests();
+  });
+});
+
+describe("gateway catalog and scope boundary", () => {
+  it("registers all three metre board RPCs with operator.read scope", () => {
+    const methods = listGatewayMethods();
+    for (const name of METRE_BOARD_METHODS) {
+      expect(CORE_GATEWAY_METHOD_SPECS.some((spec) => spec.name === name)).toBe(true);
+      expect(methods).toContain(name);
+      expect(resolveCoreOperatorGatewayMethodScope(name)).toBe("operator.read");
+      expect(typeof coreGatewayHandlers[name]).toBe("function");
+    }
+  });
+
+  async function dispatch(params: {
+    readonly method: string;
+    readonly params?: Record<string, unknown>;
+    readonly scopes: readonly string[];
+  }) {
+    // Dispatch through the real lazy handler table: no extraHandlers override.
+    setActivePluginRegistry(createEmptyPluginRegistry());
+    const respond = vi.fn();
+    await handleGatewayRequest({
+      req: { type: "req", id: "req-1", method: params.method, params: params.params ?? {} },
+      respond,
+      client: {
+        connId: "conn-1",
+        connect: {
+          role: "operator",
+          scopes: [...params.scopes],
+          client: { id: "test", version: "1", platform: "test", mode: "test" },
+          minProtocol: 1,
+          maxProtocol: 1,
+        },
+      } as Parameters<typeof handleGatewayRequest>[0]["client"],
+      isWebchatConnect: () => false,
+      context: { logGateway: { warn: vi.fn() } } as unknown as Parameters<
+        typeof handleGatewayRequest
+      >[0]["context"],
+    });
+    return respond;
+  }
+
+  function okPayload(respond: ReturnType<typeof vi.fn>): Record<string, unknown> {
+    expect(respond).toHaveBeenCalledTimes(1);
+    const [ok, payload] = respond.mock.calls[0] ?? [];
+    expect(ok).toBe(true);
+    return payload as Record<string, unknown>;
+  }
+
+  function errorPayload(respond: ReturnType<typeof vi.fn>): Record<string, unknown> {
+    expect(respond).toHaveBeenCalledTimes(1);
+    const [ok, payload, error] = respond.mock.calls[0] ?? [];
+    expect(ok).toBe(false);
+    expect(payload).toBeUndefined();
+    return error as Record<string, unknown>;
+  }
+
+  it("dispatches metre.board.snapshot through the lazy core handler to the real projection", async () => {
+    const subsystem = getDefaultThreadEventsSubsystem();
+    subsystem.registerThread({ threadId: "board-thread" });
+    subsystem.events.append("board-thread", "user_question", { id: "q-1" }, { at: 1 });
+
+    const respond = await dispatch({
+      method: "metre.board.snapshot",
+      params: { now: 42 },
+      scopes: ["operator.read"],
+    });
+    const payload = okPayload(respond);
+    expect(payload.generatedAt).toBe(42);
+    expect(
+      (payload.pending as readonly unknown[]).map((item) => (item as { id: string }).id),
+    ).toEqual(["q-1"]);
+  });
+
+  it("rejects a metre board request without operator.read scope", async () => {
+    const respond = await dispatch({ method: "metre.board.pendingCount", scopes: [] });
+
+    expect(errorPayload(respond)).toMatchObject({
+      code: "INVALID_REQUEST",
+      message: "missing scope: operator.read",
+    });
+  });
+
+  it("blocks metre board requests on a locked release runtime before dispatch", async () => {
+    globals[RELEASE_RUNTIME_KEY] = true;
+
+    const respond = await dispatch({
+      method: "metre.board.externalVoices",
+      scopes: ["operator.read"],
+    });
+
+    expect(errorPayload(respond)).toMatchObject({
+      code: "INVALID_REQUEST",
+      message: PINKIE_METRE_LOCK_MESSAGE,
+    });
   });
 });
