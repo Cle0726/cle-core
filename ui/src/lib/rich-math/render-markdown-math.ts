@@ -80,3 +80,15 @@ export function renderMarkdownMath(root: ParentNode): void {
     }
   });
 }
+
+/**
+ * True when `root` still has at least one `.pk-math` placeholder that
+ * `renderMarkdownMath` has not (yet) typeset synchronously — i.e. KaTeX was
+ * cold and the on-demand import is still in flight. Callers that cache
+ * rendered HTML must check this *after* calling `renderMarkdownMath`: caching
+ * while this is true would persist the raw, un-typeset placeholder forever
+ * (see cle-core markdownCache katex-cache-fix).
+ */
+export function hasPendingMath(root: ParentNode): boolean {
+  return root.querySelectorAll<HTMLElement>(PENDING_MATH_SELECTOR).length > 0;
+}
