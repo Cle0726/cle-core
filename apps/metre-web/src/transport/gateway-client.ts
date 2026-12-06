@@ -39,6 +39,8 @@ export interface GatewayClientPorts {
   readonly token?: string;
   readonly clientId?: string;
   readonly clientVersion?: string;
+  readonly platform?: string;
+  readonly scopes?: readonly string[];
   readonly connectTimeoutMs?: number;
   readonly reconnectBaseDelayMs?: number;
   readonly reconnectMaxDelayMs?: number;
@@ -63,6 +65,7 @@ export class GatewayClient {
   private reconnectTimer: unknown = null;
   private connectTimer: unknown = null;
   private connectNonce: string | null = null;
+  private connectSent = false;
   private lastTickAt: number | null = null;
   private readonly eventListeners = new Set<(event: GatewayEventFrame) => void>();
   private readonly stateListeners = new Set<(state: GatewayConnectionState) => void>();
@@ -80,6 +83,10 @@ export class GatewayClient {
     return this.hello;
   }
 
+  getChallengeNonce(): string | null {
+    return this.connectNonce;
+  }
+
   start(): void {
     if (this.disposed) {
       return;
@@ -93,6 +100,8 @@ export class GatewayClient {
     this.clearReconnect();
     this.clearConnectTimeout();
     this.rejectAllPending(new Error("gateway client stopped"));
+    this.hello = null;
+    this.connectSent = false;
     this.closeSocket();
     this.updateState("disconnected");
   }
@@ -161,24 +170,36 @@ export class GatewayClient {
     this.updateState(this.reconnectAttempt > 0 ? "reconnecting" : "connecting");
     const socket = this.ports.socketFactory.connect(this.ports.url);
     this.socket = socket;
-    socket.addEventListener("open", () => this.handleOpen());
-    socket.addEventListener("message", (event) => this.handleFrame(event?.data));
-    socket.addEventListener("close", () => this.handleClose());
-    socket.addEventListener("error", () => this.handleClose());
+    this.hello = null;
     this.connectNonce = null;
+    this.connectSent = false;
+    socket.addEventListener("open", () => this.handleOpen(socket));
+    socket.addEventListener("message", (event) => {
+      if (this.socket === socket) {
+        this.handleFrame(event?.data);
+      }
+    });
+    socket.addEventListener("close", () => this.handleClose(socket));
+    socket.addEventListener("error", () => this.handleClose(socket));
     this.setConnectTimeout();
   }
 
-  private handleOpen(): void {
-    if (this.connectNonce === null) {
-      return; // wait for connect.challenge before sending the hello frame
+  private handleOpen(socket?: GatewaySocket): void {
+    if (socket && this.socket !== socket) {
+      return;
     }
-    this.clearConnectTimeout();
-    this.hello = {
-      type: "hello-ok",
-      protocol: PROTOCOL_VERSION,
-    };
-    this.reconnectAttempt = 0;
+    if (this.connectNonce === null || this.connectSent) {
+      return; // one connect request per socket, sent only after connect.challenge
+    }
+    if (!this.socket || this.socket.readyState !== 1) {
+      return;
+    }
+    this.connectSent = true;
+    const platform = this.ports.platform?.trim() || "web";
+    const scopes =
+      this.ports.scopes && this.ports.scopes.length > 0
+        ? [...this.ports.scopes]
+        : ["operator.read"];
     this.sendFrame({
       type: "req",
       id: `connect-${++this.generation}`,
@@ -189,13 +210,13 @@ export class GatewayClient {
         client: {
           id: this.ports.clientId ?? "openclaw-control-ui",
           version: this.ports.clientVersion ?? "metre-web",
+          platform,
           mode: "webchat",
         },
         role: "operator",
-        scopes: ["operator.read"],
+        scopes,
         caps: [],
         ...(this.ports.token ? { auth: { token: this.ports.token } } : {}),
-        ...(this.connectNonce ? { nonce: this.connectNonce } : {}),
       },
     });
   }
@@ -228,6 +249,8 @@ export class GatewayClient {
         this.socket?.close();
         return;
       }
+      this.clearConnectTimeout();
+      this.reconnectAttempt = 0;
       this.hello = frame.payload as GatewayHelloOk;
       this.updateState("connected");
       return;
@@ -245,11 +268,17 @@ export class GatewayClient {
     }
   }
 
-  private handleClose(): void {
+  private handleClose(socket?: GatewaySocket): void {
     if (this.disposed || this.intentionallyClosed) {
       return;
     }
+    if (socket && this.socket !== socket) {
+      return;
+    }
+    this.socket = null;
     this.hello = null;
+    this.connectSent = false;
+    this.clearConnectTimeout();
     this.rejectAllPending(new Error("gateway disconnected"));
     this.updateState("reconnecting");
     const base = this.ports.reconnectBaseDelayMs ?? RECONNECT_BASE_DELAY_MS;

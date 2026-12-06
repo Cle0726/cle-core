@@ -38,11 +38,73 @@ declare global {
   }
 }
 
-const BOOTSTRAP_PATH = "/metre/control-ui-config.json";
+/**
+ * Locates the gateway-provided bootstrap config next to the `/metre` prefix in
+ * the current path. The gateway can serve the shell at a bare `/metre/` or
+ * under an arbitrary base path (e.g. `/gateway/metre/sessions/1`), so the
+ * config path must follow the same prefix.
+ */
+export function resolveBootstrapConfigPath(pathname: string): string {
+  const marker = "/metre";
+  const index = pathname.indexOf(marker);
+  const base = index === -1 ? marker : pathname.slice(0, index + marker.length);
+  return `${base}/control-ui-config.json`;
+}
+
+/**
+ * Derives the gateway WebSocket URL from the bootstrap `basePath`. The gateway
+ * bootstrap returns `${gatewayBasePath}/metre`, while the WebSocket endpoint
+ * lives at `${gatewayBasePath}`, so the trailing `/metre` segment is removed.
+ */
+export function resolveWebSocketUrl(
+  basePath: string,
+  loc: Pick<Location, "protocol" | "host"> = location,
+): string {
+  const scheme = loc.protocol === "https:" ? "wss:" : "ws:";
+  const trimmed = basePath.replace(/\/+$/, "");
+  const gatewayPath = trimmed.endsWith("/metre")
+    ? trimmed.slice(0, -"/metre".length).replace(/\/+$/, "")
+    : trimmed;
+  return `${scheme}//${loc.host}${gatewayPath || "/"}`;
+}
+
+/**
+ * Extracts an optional bootstrap auth token from the URL hash (`#token=...`,
+ * preferred) or query string (`?token=...`) and reports params to scrub. The
+ * token must never be left in the address bar (history/backups/screenshots).
+ */
+export function extractBootstrapToken(loc: Pick<Location, "hash" | "search">): {
+  readonly token?: string;
+  readonly cleanHash: string;
+  readonly cleanSearch: string;
+  readonly changed: boolean;
+} {
+  const hash = loc.hash.startsWith("#") ? loc.hash.slice(1) : loc.hash;
+  const hashParams = new URLSearchParams(hash);
+  const searchParams = new URLSearchParams(loc.search);
+  const fromHash = hashParams.get("token")?.trim() ?? "";
+  const fromSearch = searchParams.get("token")?.trim() ?? "";
+  const token = fromHash || fromSearch || undefined;
+  const changed = hashParams.has("token") || searchParams.has("token");
+  if (changed) {
+    hashParams.delete("token");
+    searchParams.delete("token");
+  }
+  const cleanHash = hashParams.toString();
+  const cleanSearch = searchParams.toString();
+  return {
+    ...(token ? { token } : {}),
+    cleanHash: cleanHash ? `#${cleanHash}` : "",
+    cleanSearch: cleanSearch ? `?${cleanSearch}` : "",
+    changed,
+  };
+}
 
 async function readBootstrap(): Promise<MetreBootstrapConfig> {
   try {
-    const response = await fetch(BOOTSTRAP_PATH, { cache: "no-cache" });
+    const response = await fetch(resolveBootstrapConfigPath(location.pathname), {
+      cache: "no-cache",
+    });
     if (!response.ok) {
       throw new Error(`bootstrap ${response.status}`);
     }
@@ -55,12 +117,6 @@ async function readBootstrap(): Promise<MetreBootstrapConfig> {
   } catch {
     return { basePath: "", metreWebEnabled: false };
   }
-}
-
-function resolveWebSocketUrl(basePath: string): string {
-  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  const normalized = basePath ? basePath.replace(/\/+$/, "") : "";
-  return `${scheme}//${location.host}${normalized}`;
 }
 
 /**
@@ -213,6 +269,14 @@ export async function bootstrap(): Promise<void> {
   }
 
   const config = await readBootstrap();
+  const tokenInfo = extractBootstrapToken(location);
+  if (tokenInfo.changed) {
+    history.replaceState(
+      null,
+      "",
+      `${location.pathname}${tokenInfo.cleanSearch}${tokenInfo.cleanHash}`,
+    );
+  }
 
   const gateway = new GatewayClient({
     socketFactory: {
@@ -239,7 +303,9 @@ export async function bootstrap(): Promise<void> {
       setTimeout: (fn, delayMs) => window.setTimeout(fn, delayMs),
       clearTimeout: (handle) => window.clearTimeout(handle as number),
     },
-    url: resolveWebSocketUrl(config.basePath),
+    url: resolveWebSocketUrl(config.basePath, location),
+    ...(tokenInfo.token ? { token: tokenInfo.token } : {}),
+    platform: typeof navigator !== "undefined" && navigator.platform ? navigator.platform : "web",
   });
 
   let sessions: readonly SessionRow[] = [];
@@ -265,7 +331,12 @@ export async function bootstrap(): Promise<void> {
     }
   };
 
-  gateway.onState(() => paint());
+  gateway.onState((state) => {
+    paint();
+    if (state === "connected") {
+      void refreshSessions();
+    }
+  });
   gateway.onEvent((event) => {
     if (event.event === "sessions.changed") {
       void refreshSessions();
@@ -292,7 +363,6 @@ export async function bootstrap(): Promise<void> {
 
   paint();
   gateway.start();
-  await refreshSessions();
 
   window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
 }
