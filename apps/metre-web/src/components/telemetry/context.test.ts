@@ -11,7 +11,7 @@ describe("contextCapacityOf", () => {
   it("returns null when used is missing, non-finite, or negative", () => {
     expect(contextCapacityOf(null, 100)).toBeNull();
     expect(contextCapacityOf(undefined, 100)).toBeNull();
-    expect(contextCapacityOf(NaN, 100)).toBeNull();
+    expect(contextCapacityOf(Number.NaN, 100)).toBeNull();
     expect(contextCapacityOf(-1, 100)).toBeNull();
   });
 

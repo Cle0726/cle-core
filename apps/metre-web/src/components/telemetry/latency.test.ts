@@ -105,7 +105,7 @@ describe("formatLatencyMs", () => {
   it("renders em dash for null/undefined/non-finite/negative", () => {
     expect(formatLatencyMs(null)).toBe("—");
     expect(formatLatencyMs(undefined)).toBe("—");
-    expect(formatLatencyMs(NaN)).toBe("—");
+    expect(formatLatencyMs(Number.NaN)).toBe("—");
     expect(formatLatencyMs(-1)).toBe("—");
   });
 
