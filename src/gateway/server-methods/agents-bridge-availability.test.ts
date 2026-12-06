@@ -7,6 +7,12 @@ import { describe, expect, it, vi } from "vitest";
 import { ErrorCodes } from "../../../packages/gateway-protocol/src/index.js";
 import { PROBEABLE_EXTERNAL_PROVIDERS } from "../agents-bridge/provider-availability.js";
 import {
+  CORE_GATEWAY_METHOD_SPECS,
+  resolveCoreOperatorGatewayMethodScope,
+} from "../methods/core-descriptors.js";
+import { listGatewayMethods } from "../server-methods-list.js";
+import { coreGatewayHandlers } from "../server-methods.js";
+import {
   agentsBridgeAvailabilityHandlers,
   createAgentsBridgeAvailabilityHandlers,
 } from "./agents-bridge-availability.js";
@@ -482,5 +488,17 @@ describe("createAgentsBridgeAvailabilityHandlers", () => {
       expect(source).not.toContain("T3");
       expect(source).not.toContain("t3code");
     });
+  });
+});
+
+describe("gateway catalog and scope boundary", () => {
+  it("registers availability and catalog RPCs with operator.read scope", () => {
+    const methods = listGatewayMethods();
+    for (const name of ["agents.bridge.availability", "agents.bridge.catalog"] as const) {
+      expect(CORE_GATEWAY_METHOD_SPECS.some((spec) => spec.name === name)).toBe(true);
+      expect(methods).toContain(name);
+      expect(resolveCoreOperatorGatewayMethodScope(name)).toBe("operator.read");
+      expect(typeof coreGatewayHandlers[name]).toBe("function");
+    }
   });
 });
