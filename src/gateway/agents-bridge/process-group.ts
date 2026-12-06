@@ -111,31 +111,51 @@ export function buildWatchdogScript(
   pid: number,
   intervalMs: number,
   env: NodeJS.ProcessEnv = process.env,
+  parentPid: number = process.pid,
 ): string {
   if (!Number.isInteger(intervalMs) || intervalMs < 1) {
     throw new RangeError("watchdog interval must be a positive integer");
   }
+  if (!Number.isInteger(parentPid) || !PID.test(String(parentPid))) {
+    throw new RangeError("watchdog parent pid must be a positive integer");
+  }
   const { command, args } = buildReapCommand(platform, pid, "SIGKILL", env);
-  const quote = (value: string) => JSON.stringify(value);
+  const quoteWindows = (value: string) => `"${value.replace(/"/g, '""')}"`;
   const sleepSeconds = Math.max(1, Math.ceil(intervalMs / 1000));
   if (platform === "win32") {
+    const tasklist = getWindowsSystem32ExePath("tasklist.exe", env);
+    const findstr = getWindowsSystem32ExePath("findstr.exe", env);
+    const ping = getWindowsSystem32ExePath("ping.exe", env);
     return [
       "@echo off",
-      `rem watchdog interval ${intervalMs}ms`,
+      `rem watchdog interval ${intervalMs}ms parent=${parentPid} child=${pid}`,
       `:loop`,
-      `timeout /t ${sleepSeconds} /nobreak >nul`,
-      `${quote(command)} ${args.map(quote).join(" ")} >nul 2>&1`,
-      "goto :loop",
+      `${quoteWindows(tasklist)} /FI "PID eq ${parentPid}" /NH /FO CSV 2>nul | ${quoteWindows(findstr)} /C:",\\"${parentPid}\\"," >nul 2>&1`,
+      `if errorlevel 1 goto :reap`,
+      `${quoteWindows(tasklist)} /FI "PID eq ${pid}" /NH /FO CSV 2>nul | ${quoteWindows(findstr)} /C:",\\"${pid}\\"," >nul 2>&1`,
+      `if errorlevel 1 goto :cleanup`,
+      `${quoteWindows(ping)} -n ${sleepSeconds + 1} 127.0.0.1 >nul 2>&1`,
+      `goto :loop`,
+      `:reap`,
+      `${quoteWindows(command)} ${args.map(quoteWindows).join(" ")} >nul 2>&1`,
+      `:cleanup`,
+      `del /f /q "%~f0" >nul 2>&1`,
+      `exit /b 0`,
       "",
     ].join("\r\n");
   }
   return [
     "#!/bin/sh",
-    `# watchdog interval ${intervalMs}ms`,
-    `while :; do`,
+    `# watchdog interval ${intervalMs}ms parent=${parentPid} child=${pid}`,
+    `while kill -0 ${parentPid} 2>/dev/null; do`,
+    `  if ! kill -0 ${pid} 2>/dev/null; then`,
+    `    rm -f -- "$0" 2>/dev/null || :`,
+    `    exit 0`,
+    `  fi`,
     `  sleep ${sleepSeconds}`,
-    `  ${command} ${args.map(quote).join(" ")} >/dev/null 2>&1 || :`,
-    "done",
+    `done`,
+    `kill -KILL -- -${pid} >/dev/null 2>&1 || :`,
+    `rm -f -- "$0" 2>/dev/null || :`,
     "",
   ].join("\n");
 }
@@ -148,13 +168,15 @@ export type ClaudeProcessGroupOptions = {
   env?: NodeJS.ProcessEnv;
   stateDir?: string;
   watchdogIntervalMs?: number;
+  parentPid?: number;
   spawnImpl?: (...args: Parameters<typeof spawn>) => ChildProcess;
   spawnWatchdogImpl?: (
     command: string,
     args: string[],
     options: SpawnOptions,
-  ) => Pick<ChildProcess, "unref" | "pid">;
+  ) => Pick<ChildProcess, "unref" | "pid"> & Partial<Pick<ChildProcess, "kill">>;
   writeFileSyncImpl?: (path: string, data: string) => void;
+  unlinkSyncImpl?: (filePath: string) => void;
   reapImpl?: (pid: number, signal?: ProcessSignal) => Promise<void>;
 };
 
@@ -162,7 +184,8 @@ export class ClaudeProcessGroup {
   readonly platform: Platform;
   readonly options: ClaudeProcessGroupOptions;
   child: ChildProcess | null = null;
-  watchdog: Pick<ChildProcess, "unref" | "pid"> | null = null;
+  watchdog: (Pick<ChildProcess, "unref" | "pid"> & Partial<Pick<ChildProcess, "kill">>) | null =
+    null;
   scriptPath: string | null = null;
 
   constructor(options: ClaudeProcessGroupOptions) {
@@ -195,7 +218,13 @@ export class ClaudeProcessGroup {
       return;
     }
     const interval = this.options.watchdogIntervalMs ?? 1000;
-    const script = buildWatchdogScript(this.platform, pid, interval, this.options.env);
+    const script = buildWatchdogScript(
+      this.platform,
+      pid,
+      interval,
+      this.options.env,
+      this.options.parentPid ?? process.pid,
+    );
     const root = this.options.stateDir ?? resolveStateDir();
     const scriptPath = path.join(
       root,
@@ -212,14 +241,18 @@ export class ClaudeProcessGroup {
     const watchdogImpl =
       this.options.spawnWatchdogImpl ??
       ((command: string, args: string[], options: SpawnOptions) =>
-        spawn(command, args, options) as Pick<ChildProcess, "unref" | "pid">);
+        spawn(command, args, options) as Pick<ChildProcess, "unref" | "pid"> &
+          Partial<Pick<ChildProcess, "kill">>);
     this.watchdog = watchdogImpl(
-      this.platform === "win32" ? scriptPath : "/bin/sh",
-      this.platform === "win32" ? [] : [scriptPath],
+      this.platform === "win32"
+        ? getWindowsSystem32ExePath("cmd.exe", this.options.env)
+        : "/bin/sh",
+      this.platform === "win32" ? ["/d", "/c", scriptPath] : [scriptPath],
       {
         detached: true,
         stdio: "ignore",
         windowsHide: true,
+        shell: false,
       },
     );
     this.watchdog.unref();
@@ -227,27 +260,44 @@ export class ClaudeProcessGroup {
 
   async shutdown(signal: ProcessSignal = "SIGTERM"): Promise<void> {
     const child = this.child;
+    const watchdog = this.watchdog;
+    const scriptPath = this.scriptPath;
     this.child = null;
-    if (!child) {
-      return;
-    }
-    if (child.pid && Number.isInteger(child.pid)) {
-      const reap =
-        this.options.reapImpl ??
-        ((pid: number, sig?: ProcessSignal) =>
-          reapProcessGroup(this.platform, pid, {
-            signal: sig,
-            platform: this.platform,
-            env: this.options.env,
-          }));
-      await reap(child.pid, signal);
+    this.watchdog = null;
+    this.scriptPath = null;
+    if (child) {
+      if (child.pid && Number.isInteger(child.pid)) {
+        const reap =
+          this.options.reapImpl ??
+          ((pid: number, sig?: ProcessSignal) =>
+            reapProcessGroup(this.platform, pid, {
+              signal: sig,
+              platform: this.platform,
+              env: this.options.env,
+            }));
+        await reap(child.pid, signal);
+      }
+      try {
+        child.kill?.(signal);
+      } catch {
+        /* already gone */
+      }
     }
     try {
-      child.kill?.(signal);
+      watchdog?.kill?.("SIGTERM");
     } catch {
       /* already gone */
     }
-    this.watchdog = null;
-    this.scriptPath = null;
+    if (scriptPath) {
+      try {
+        if (this.options.unlinkSyncImpl) {
+          this.options.unlinkSyncImpl(scriptPath);
+        } else if (!this.options.writeFileSyncImpl) {
+          fs.rmSync(scriptPath, { force: true });
+        }
+      } catch {
+        /* already gone */
+      }
+    }
   }
 }
