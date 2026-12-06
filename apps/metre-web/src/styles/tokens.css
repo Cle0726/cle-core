@@ -7,21 +7,21 @@
   --metre-surface: #ffffff;
   --metre-card: #ffffff;
   --metre-text: #1b1a18;
-  --metre-muted: #6c6860;
+  --metre-muted: #625e57;
   --metre-sidebar-muted: #625f57;
   --metre-line: #e4e2dc;
   --metre-line-strong: #8f8d88;
   --metre-accent: #2f4bb0;
   --metre-accent-soft: #eaedf7;
-  --metre-danger: #a8432f;
+  --metre-danger: #9e3b30;
   --metre-sidebar: #f0efeb;
   --metre-sidebar-hover: #e8e6e0;
-  --metre-sidebar-active: #e1ded7;
+  --metre-sidebar-active: #e6e3dc;
 
   --metre-v1: #2f4bb0;
-  --metre-v2: #586d4f;
+  --metre-v2: #4e6346;
   --metre-v3: #7a7468;
-  --metre-v4: #b0463a;
+  --metre-v4: #9e3b30;
   --metre-v5: #b5b1a8;
 
   --metre-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
@@ -39,13 +39,13 @@
   --metre-surface: #232321;
   --metre-card: #1b1b1a;
   --metre-text: #eceae4;
-  --metre-muted: #918d84;
+  --metre-muted: #98948b;
   --metre-sidebar-muted: #98948a;
   --metre-line: #272725;
   --metre-line-strong: #6f6d67;
   --metre-accent: #93a5ee;
   --metre-accent-soft: #242732;
-  --metre-danger: #d0705a;
+  --metre-danger: #da7d68;
   --metre-sidebar: #111110;
   --metre-sidebar-hover: #1c1c1b;
   --metre-sidebar-active: #292927;
@@ -53,7 +53,7 @@
   --metre-v1: #93a5ee;
   --metre-v2: #8496e6;
   --metre-v3: #918d84;
-  --metre-v4: #d0705a;
+  --metre-v4: #da7d68;
   --metre-v5: #6c6964;
 }
 
