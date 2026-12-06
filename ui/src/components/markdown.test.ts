@@ -1127,14 +1127,14 @@ describe("C.le. chat math keeps TeX for the Pinkie renderer (Super Pinkie patch 
   const span = (tex: string, display = false) =>
     `<span class="pk-math${display ? " pk-math--display" : ""}">${tex}</span>`;
   const block = (tex: string) => `<div class="pk-math pk-math--block">${tex}</div>\n`;
-  const render = (text: string) => md.render(text);
+  const renderMd = (text: string) => md.render(text);
 
   it("renders inline $…$, $$…$$, \\(…\\) and \\[…\\] as pk-math spans", () => {
-    expect(render("$x^2$")).toBe(`<p>${span("x^2")}</p>\n`);
-    expect(render("$$a+b$$ 行内")).toBe(`<p>${span("a+b", true)} 行内</p>\n`);
-    expect(render("\\(a\\) 与 \\[b\\]")).toBe(`<p>${span("a")} 与 ${span("b", true)}</p>\n`);
-    expect(render("$a$x")).toBe(`<p>${span("a")}x</p>\n`);
-    expect(render("$$\nx\n$$ 尾巴")).toBe(`<p>${span("\nx\n", true)} 尾巴</p>\n`);
+    expect(renderMd("$x^2$")).toBe(`<p>${span("x^2")}</p>\n`);
+    expect(renderMd("$$a+b$$ 行内")).toBe(`<p>${span("a+b", true)} 行内</p>\n`);
+    expect(renderMd("\\(a\\) 与 \\[b\\]")).toBe(`<p>${span("a")} 与 ${span("b", true)}</p>\n`);
+    expect(renderMd("$a$x")).toBe(`<p>${span("a")}x</p>\n`);
+    expect(renderMd("$$\nx\n$$ 尾巴")).toBe(`<p>${span("\nx\n", true)} 尾巴</p>\n`);
   });
 
   it("leaves prices and unpaired dollars as text", () => {
@@ -1149,31 +1149,31 @@ describe("C.le. chat math keeps TeX for the Pinkie renderer (Super Pinkie patch 
       "$\n$",
       "$$\n未闭合",
     ]) {
-      expect(render(text), text).not.toContain("pk-math");
+      expect(renderMd(text), text).not.toContain("pk-math");
     }
-    expect(render("$5 到 $10")).toBe("<p>$5 到 $10</p>\n");
-    expect(render("$$\n未闭合")).toBe("<p>$$<br>\n未闭合</p>\n");
+    expect(renderMd("$5 到 $10")).toBe("<p>$5 到 $10</p>\n");
+    expect(renderMd("$$\n未闭合")).toBe("<p>$$<br>\n未闭合</p>\n");
   });
 
   it("keeps backslashes in TeX and escapes HTML-special characters", () => {
-    expect(render("$a\\$b$")).toBe(`<p>${span("a\\$b")}</p>\n`);
-    expect(render("$a\\\\$b$")).toBe(`<p>${span("a\\\\")}b$</p>\n`);
-    expect(render("$\\{a\\}\\\\b$")).toBe(`<p>${span("\\{a\\}\\\\b")}</p>\n`);
-    expect(render('$a<b & "c"$')).toBe(`<p>${span("a&lt;b &amp; &quot;c&quot;")}</p>\n`);
-    expect(render("\\$x\\$")).not.toContain("pk-math");
-    expect(render("`$x$`")).toBe("<p><code>$x$</code></p>\n");
+    expect(renderMd("$a\\$b$")).toBe(`<p>${span("a\\$b")}</p>\n`);
+    expect(renderMd("$a\\\\$b$")).toBe(`<p>${span("a\\\\")}b$</p>\n`);
+    expect(renderMd("$\\{a\\}\\\\b$")).toBe(`<p>${span("\\{a\\}\\\\b")}</p>\n`);
+    expect(renderMd('$a<b & "c"$')).toBe(`<p>${span("a&lt;b &amp; &quot;c&quot;")}</p>\n`);
+    expect(renderMd("\\$x\\$")).not.toContain("pk-math");
+    expect(renderMd("`$x$`")).toBe("<p><code>$x$</code></p>\n");
   });
 
   it("renders $$ and \\[ blocks on their own lines as pk-math blocks", () => {
-    expect(render("$$\na\\\\b\n$$")).toBe(block("a\\\\b"));
-    expect(render("\\[\nx\n\\]")).toBe(block("x"));
-    expect(render("$$ a $$")).toBe(block("a"));
-    expect(render("$$\nx<y\n$$")).toBe(block("x&lt;y"));
-    expect(render("$$x$$\n\n段落")).toBe(block("x") + "<p>段落</p>\n");
-    expect(render("- 列表\n  $$\n  y\n  $$")).toBe(`<ul>\n<li>列表${block("y")}</li>\n</ul>\n`);
-    expect(render("> $$\n> q\n> $$")).toBe(`<blockquote>\n${block("q")}</blockquote>\n`);
+    expect(renderMd("$$\na\\\\b\n$$")).toBe(block("a\\\\b"));
+    expect(renderMd("\\[\nx\n\\]")).toBe(block("x"));
+    expect(renderMd("$$ a $$")).toBe(block("a"));
+    expect(renderMd("$$\nx<y\n$$")).toBe(block("x&lt;y"));
+    expect(renderMd("$$x$$\n\n段落")).toBe(block("x") + "<p>段落</p>\n");
+    expect(renderMd("- 列表\n  $$\n  y\n  $$")).toBe(`<ul>\n<li>列表${block("y")}</li>\n</ul>\n`);
+    expect(renderMd("> $$\n> q\n> $$")).toBe(`<blockquote>\n${block("q")}</blockquote>\n`);
     // An indented code block stays code (cle-core's code_block renderer), never math.
-    const indented = render("    $$a$$");
+    const indented = renderMd("    $$a$$");
     expect(indented).toContain("<pre><code>$$a$$\n</code></pre>");
     expect(indented).not.toContain("pk-math");
   });

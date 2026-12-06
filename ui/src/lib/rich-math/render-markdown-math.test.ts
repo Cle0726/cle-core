@@ -104,3 +104,61 @@ describe("renderMarkdownMath on-demand KaTeX loader", () => {
     expect(node.querySelector("a")).toBeNull();
   });
 });
+
+describe("markdownCache does not freeze an un-typeset KaTeX placeholder (katex-cache-fix)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    katexImportSpy.mockClear();
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("re-renders fully typeset output once KaTeX warms up, instead of serving a stale cached placeholder", async () => {
+    // Both modules must come from this test's fresh module registry so the
+    // markdownCache (in markdown.ts) and the katexApi singleton (in
+    // render-markdown-math.ts) are reset together, exactly like a real
+    // cold app start.
+    const { toSanitizedMarkdownHtml } = await import("../../components/markdown.ts");
+    const { renderMarkdownMath, hasPendingMath } = await import("./render-markdown-math.ts");
+    const text = "能量 $E=mc^2$ 结尾";
+
+    // 1) KaTeX is cold: the first render must return the raw, un-typeset
+    //    .pk-math placeholder -- and (the fix) must not cache it, or it
+    //    would be served forever even after KaTeX finishes loading.
+    const first = toSanitizedMarkdownHtml(text);
+    expect(first).toContain('class="pk-math"');
+    expect(first).not.toContain("data-pk-done");
+
+    // 2) Warm up KaTeX for real (the same singleton loader markdown.ts
+    //    uses internally) via a throwaway node attached to the live
+    //    document -- the same "live document re-scan" path the loader
+    //    itself relies on once the on-demand import resolves.
+    const warmupHost = document.createElement("div");
+    document.body.append(warmupHost);
+    const warmupNode = document.createElement("span");
+    warmupNode.className = "pk-math";
+    warmupNode.textContent = "1";
+    warmupHost.append(warmupNode);
+    renderMarkdownMath(warmupHost);
+    await vi.waitFor(() => {
+      expect(hasPendingMath(warmupHost)).toBe(false);
+    });
+
+    // 3) Re-rendering the SAME text must now come back fully typeset.
+    //    Before the fix, step 1's un-typeset HTML would still be sitting in
+    //    markdownCache and this would be a stale cache hit identical to
+    //    `first` (no "data-pk-done").
+    const second = toSanitizedMarkdownHtml(text);
+    expect(second).toContain("data-pk-done");
+    expect(second).not.toBe(first);
+
+    // 4) A further render of the same, now fully-typeset text is a
+    //    legitimate cache hit: identical output, so the fix doesn't
+    //    regress the normal caching behavior.
+    const third = toSanitizedMarkdownHtml(text);
+    expect(third).toBe(second);
+  });
+});
