@@ -41,6 +41,13 @@ function verifyBuiltArtifacts(rootDir) {
         .map((e) => `dist/control-ui/assets/${e.name}`)
     : [];
   const errors = collectPreparedPrepackErrors(presentFiles, assets);
+  // The gateway (src/gateway/metre-web.ts) serves dist/metre-web alongside the
+  // Control UI; without it the published tarball silently ships a broken
+  // metre-web route, so fail the pack instead of shipping blind.
+  const metreWebIndex = "dist/metre-web/index.html";
+  if (!fs.existsSync(path.join(rootDir, metreWebIndex))) {
+    errors.push(`missing required prepared artifact: ${metreWebIndex}`);
+  }
   if (errors.length > 0) {
     throw new Error(`Missing prepared build artifacts:\n- ${errors.join("\n- ")}`);
   }
