@@ -227,6 +227,14 @@ const loadAgentsBridgeHandlers = lazyHandlerModule(
   () => import("./server-methods/agents-bridge.js"),
   (module) => module.agentsBridgeHandlers,
 );
+const loadAgentsBridgeAvailabilityHandlers = lazyHandlerModule(
+  () => import("./server-methods/agents-bridge-availability.js"),
+  (module) => module.agentsBridgeAvailabilityHandlers,
+);
+const loadMetreBoardHandlers = lazyHandlerModule(
+  () => import("./server-methods/metre-board.js"),
+  (module) => module.metreBoardHandlers,
+);
 const loadToolsCatalogHandlers = lazyHandlerModule(
   () => import("./server-methods/tools-catalog.js"),
   (module) => module.toolsCatalogHandlers,
@@ -545,6 +553,14 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
       "agents.bridge.listSessions",
     ],
     loadHandlers: loadAgentsBridgeHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["agents.bridge.availability", "agents.bridge.catalog"],
+    loadHandlers: loadAgentsBridgeAvailabilityHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["metre.board.snapshot", "metre.board.pendingCount", "metre.board.externalVoices"],
+    loadHandlers: loadMetreBoardHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["tools.catalog"],

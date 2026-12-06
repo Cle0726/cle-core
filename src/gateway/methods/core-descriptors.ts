@@ -294,6 +294,13 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "agents.bridge.respondApproval", scope: "operator.approvals" },
   { name: "agents.bridge.getSession", scope: "operator.read" },
   { name: "agents.bridge.listSessions", scope: "operator.read" },
+  // K8-2 / K8-4 read-only additions append here so previously advertised method
+  // indices stay stable for older clients.
+  { name: "agents.bridge.availability", scope: "operator.read" },
+  { name: "agents.bridge.catalog", scope: "operator.read" },
+  { name: "metre.board.snapshot", scope: "operator.read" },
+  { name: "metre.board.pendingCount", scope: "operator.read" },
+  { name: "metre.board.externalVoices", scope: "operator.read" },
 ] as const;
 
 const CORE_GATEWAY_METHOD_SPEC_BY_NAME: ReadonlyMap<string, CoreGatewayMethodSpec> = new Map(
