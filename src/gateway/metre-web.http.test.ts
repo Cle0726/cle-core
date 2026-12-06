@@ -20,10 +20,16 @@ async function withMetreRoot<T>(fn: (controlUiDist: string, metreDist: string) =
   }
 }
 
+type RunRequestOptions = {
+  kind?: "bundled" | "resolved";
+  basePath?: string;
+};
+
 function runRequest(
   url: string,
   controlUiRootPath: string,
   method: "GET" | "HEAD" | "POST" = "GET",
+  options: RunRequestOptions = {},
 ) {
   const { res, end, setHeader } = makeMockHttpResponse();
   const headers = new Map<string, string>();
@@ -31,7 +37,8 @@ function runRequest(
     headers.set(name.toLowerCase(), String(value));
   });
   return handleMetreWebHttpRequest({ url, method } as IncomingMessage, res, {
-    controlUiRoot: { kind: "resolved", path: controlUiRootPath },
+    basePath: options.basePath,
+    controlUiRoot: { kind: options.kind ?? "resolved", path: controlUiRootPath },
   }).then((handled) => ({ handled, res, end, headers }));
 }
 
@@ -116,6 +123,124 @@ describe("handleMetreWebHttpRequest", () => {
       };
       expect(payload.basePath).toBe("/metre");
       expect(payload.metreWebEnabled).toBe(true);
+    });
+  });
+
+  it("allows hardlinks for bundled roots but rejects them for resolved roots", async () => {
+    await withMetreRoot(async (controlUiDist, metreDist) => {
+      const indexSource = path.join(metreDist, "index-source.html");
+      const scriptSource = path.join(metreDist, "app-source.js");
+      await fs.writeFile(indexSource, "<html><body>metre</body></html>");
+      await fs.mkdir(path.join(metreDist, "assets"));
+      await fs.writeFile(scriptSource, "console.log('metre');");
+      await fs.link(indexSource, path.join(metreDist, "index.html"));
+      await fs.link(scriptSource, path.join(metreDist, "assets", "app.js"));
+
+      for (const url of ["/metre/", "/metre/assets/app.js"]) {
+        const bundled = await runRequest(url, controlUiDist, "GET", { kind: "bundled" });
+        expect(bundled.handled).toBe(true);
+        expect(bundled.res.statusCode).toBe(200);
+
+        const resolved = await runRequest(url, controlUiDist);
+        expect(resolved.handled).toBe(true);
+        expect(resolved.res.statusCode).toBe(404);
+      }
+    });
+  });
+
+  it("rewrites index asset URLs for a non-root basePath, including SPA fallback", async () => {
+    await withMetreRoot(async (controlUiDist, metreDist) => {
+      const html =
+        '<script type="module" src="/metre/assets/index.js"></script>' +
+        '<link rel="stylesheet" href="/metre/assets/index.css">';
+      await fs.writeFile(path.join(metreDist, "index.html"), html);
+
+      for (const url of ["/app/metre/", "/app/metre/threads/t-1"]) {
+        const { handled, res, end } = await runRequest(url, controlUiDist, "GET", {
+          basePath: "/app",
+        });
+        expect(handled).toBe(true);
+        expect(res.statusCode).toBe(200);
+        const body = String(end.mock.calls[0]?.[0]);
+        expect(body).toContain('src="/app/metre/assets/index.js"');
+        expect(body).toContain('href="/app/metre/assets/index.css"');
+        expect(body).not.toContain('src="/metre/assets/index.js"');
+        expect(body).not.toContain('href="/metre/assets/index.css"');
+      }
+    });
+  });
+
+  it("keeps index asset URLs unchanged without a basePath", async () => {
+    await withMetreRoot(async (controlUiDist, metreDist) => {
+      const html =
+        '<script type="module" src="/metre/assets/index.js"></script>' +
+        '<link rel="stylesheet" href="/metre/assets/index.css">';
+      await fs.writeFile(path.join(metreDist, "index.html"), html);
+
+      const { handled, res, end } = await runRequest("/metre/", controlUiDist);
+      expect(handled).toBe(true);
+      expect(res.statusCode).toBe(200);
+      const body = String(end.mock.calls[0]?.[0]);
+      expect(body).toContain('src="/metre/assets/index.js"');
+      expect(body).toContain('href="/metre/assets/index.css"');
+    });
+  });
+
+  it("returns an empty body for HEAD requests with the same headers", async () => {
+    await withMetreRoot(async (controlUiDist, metreDist) => {
+      await fs.writeFile(path.join(metreDist, "index.html"), "<html>metre</html>");
+      const get = await runRequest("/app/metre/", controlUiDist, "GET", { basePath: "/app" });
+      const head = await runRequest("/app/metre/", controlUiDist, "HEAD", { basePath: "/app" });
+      expect(head.handled).toBe(true);
+      expect(head.res.statusCode).toBe(200);
+      expect(String(head.end.mock.calls[0]?.[0] ?? "")).toBe("");
+      expect(head.headers.get("content-type")).toBe(get.headers.get("content-type"));
+      expect(head.headers.get("cache-control")).toBe(get.headers.get("cache-control"));
+    });
+  });
+
+  it("serves mjs, font, and wasm assets with the expected MIME types", async () => {
+    await withMetreRoot(async (controlUiDist, metreDist) => {
+      const assets = path.join(metreDist, "assets");
+      await fs.mkdir(assets);
+      const cases = [
+        ["index.mjs", "application/javascript; charset=utf-8"],
+        ["index.woff2", "font/woff2"],
+        ["index.woff", "font/woff"],
+        ["index.ttf", "font/ttf"],
+        ["index.otf", "font/otf"],
+        ["index.wasm", "application/wasm"],
+      ] as const;
+      for (const [name] of cases) {
+        await fs.writeFile(path.join(assets, name), "asset");
+      }
+
+      for (const [name, contentType] of cases) {
+        const { handled, res, headers } = await runRequest(`/metre/assets/${name}`, controlUiDist);
+        expect(handled).toBe(true);
+        expect(res.statusCode).toBe(200);
+        expect(headers.get("content-type")).toBe(contentType);
+      }
+    });
+  });
+
+  it("returns 404 for missing mjs and woff2 assets instead of the SPA fallback", async () => {
+    await withMetreRoot(async (controlUiDist, metreDist) => {
+      await fs.writeFile(path.join(metreDist, "index.html"), "<html>metre</html>");
+      for (const name of ["missing.mjs", "missing.woff2"]) {
+        const { handled, res } = await runRequest(`/metre/assets/${name}`, controlUiDist);
+        expect(handled).toBe(true);
+        expect(res.statusCode).toBe(404);
+      }
+    });
+  });
+
+  it("rejects backslash traversal sequences", async () => {
+    await withMetreRoot(async (controlUiDist, metreDist) => {
+      await fs.writeFile(path.join(metreDist, "index.html"), "<html>metre</html>");
+      const { handled, res } = await runRequest("/metre/%2e%2e%5cindex.html", controlUiDist);
+      expect(handled).toBe(true);
+      expect(res.statusCode).toBe(404);
     });
   });
 });
