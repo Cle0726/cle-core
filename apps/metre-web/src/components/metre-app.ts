@@ -382,12 +382,21 @@ export function resolveScenarioFromQuery(search: string): ScenarioAppSnapshot | 
   return buildScenarioAppSnapshot(loaded);
 }
 
+const SCENARIO_TURN_KIND_MAP: Readonly<Record<Exclude<AppTurnItem["kind"], "session-divider">, string>> =
+  Object.freeze({
+    message: "assistant_message",
+    thinking: "agent_thinking",
+    "tool-call": "tool_call",
+    "command-output": "command_output.delta",
+  });
+
 /** Maps one scenario-fixture turn-item onto the real thread-store shape
  * <metre-timeline>/<metre-turn-item> render, so scenario mode can feed the
- * exact same component the live gateway path uses. `sequence`/`threadId` are
- * irrelevant for a static scenario render (no replay/reconciliation happens
- * in this mode) and are filled with inert placeholders. */
-function toThreadTurnItem(item: AppTurnItem): ThreadTurnItem {
+ * exact same component the live gateway path uses and display localized
+ * Chinese event-kind labels. `sequence`/`threadId` are irrelevant for a
+ * static scenario render (no replay/reconciliation happens in this mode)
+ * and are filled with inert placeholders. */
+export function toThreadTurnItem(item: AppTurnItem): ThreadTurnItem {
   if (item.kind === "session-divider") {
     return {
       type: "session_replaced",
@@ -401,14 +410,87 @@ function toThreadTurnItem(item: AppTurnItem): ThreadTurnItem {
       text: item.summaryZh,
     };
   }
+  const mappedKind = SCENARIO_TURN_KIND_MAP[item.kind];
   return {
     type: "event",
     id: item.id,
     sequence: 0,
     threadId: "",
-    kind: item.kind,
-    envelope: { sequence: 0, threadId: "", kind: item.kind, at: item.atMs, payload: item.summaryZh },
+    kind: mappedKind,
+    envelope: { sequence: 0, threadId: "", kind: mappedKind, at: item.atMs, payload: item.summaryZh },
   };
+}
+
+/** Strips any trailing chevron glyph already baked into a fixture tempo label
+ * so the separate `[data-testid="tempo-arrow"]` indicator never renders a
+ * duplicate arrow (K8-3 #839). */
+export function stripTempoArrow(label: string): string {
+  return label.replace(/[\s∨⌄▾▼]+$/u, "");
+}
+
+/** Builds deterministic valid unified-diff text from a §5.3 DiffModel so
+ * `<metre-diff-panel>` renders real file-tree entries and hunks rather than
+ * an empty placeholder. Pure, deterministic, and brand-word-free. */
+export function buildScenarioDiffText(model: DiffModel): string {
+  const count = Math.max(model.fileCount, model.fileTreeStatusesZh.length);
+  if (count <= 0) {
+    return "";
+  }
+  const hunksPerModified = Math.max(1, model.hunkCount);
+  const sections: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const letter = String.fromCharCode(97 + (index % 26));
+    const suffix = index >= 26 ? `-${index + 1}` : "";
+    const filePath = `src/${letter}${suffix}.ts`;
+    const status = model.fileTreeStatusesZh[index] ?? "修改";
+    if (status.includes("新增")) {
+      sections.push(
+        [
+          `diff --git a/${filePath} b/${filePath}`,
+          "new file mode 100644",
+          "--- /dev/null",
+          `+++ b/${filePath}`,
+          "@@ -0,0 +1,2 @@",
+          "+export const status = \"新增文件\";",
+          "+export const ready = true;",
+        ].join("\n"),
+      );
+    } else if (status.includes("删除")) {
+      sections.push(
+        [
+          `diff --git a/${filePath} b/${filePath}`,
+          "deleted file mode 100644",
+          `--- a/${filePath}`,
+          "+++ /dev/null",
+          "@@ -1,2 +0,0 @@",
+          "-export const legacy = \"待清理内容\";",
+          "-export const enabled = false;",
+        ].join("\n"),
+      );
+    } else {
+      const hunkBlocks: string[] = [];
+      for (let h = 0; h < hunksPerModified; h += 1) {
+        const start = h * 10 + 1;
+        hunkBlocks.push(
+          [
+            `@@ -${start},3 +${start},3 @@`,
+            " 未改动行",
+            "-旧内容",
+            "+新内容",
+          ].join("\n"),
+        );
+      }
+      sections.push(
+        [
+          `diff --git a/${filePath} b/${filePath}`,
+          `--- a/${filePath}`,
+          `+++ b/${filePath}`,
+          ...hunkBlocks,
+        ].join("\n"),
+      );
+    }
+  }
+  return sections.join("\n");
 }
 
 /** Maps the scenario fixture's own recap-bar fields onto the real
@@ -569,13 +651,93 @@ export class MetreApp extends LitElement {
       font-size: 12.5px;
       color: var(--metre-danger);
     }
-    .metre-tempo {
+    .metre-stage {
+      flex: 1 1 auto;
+      min-height: 180px;
+    }
+    .scenario-topbar {
+      flex: none;
+      height: var(--topbar-h, 48px);
+      position: relative;
+      z-index: 20;
+    }
+    .layout--split {
+      position: relative;
+    }
+    .scenario-workbench {
+      flex: 0 0 auto;
+      width: clamp(320px, 38%, 480px);
+      border-left: 1px solid var(--metre-line);
+      background: var(--metre-surface);
+      min-height: 0;
+      overflow: hidden;
+    }
+    @media (max-width: 919px) {
+      .scenario-workbench {
+        position: absolute;
+        inset: 0 0 0 auto;
+        width: min(360px, 85vw);
+        z-index: 10;
+        box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+      }
+    }
+    .scenario-timeline {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      box-sizing: border-box;
+      flex: 1 1 auto;
+      overflow-y: auto;
+    }
+    .scenario-diff {
+      flex: 1 1 auto;
+      min-height: 0;
       display: flex;
+      flex-direction: column;
+    }
+    .scenario-diff metre-diff-panel {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    .scenario-compare {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 16px 24px;
+      box-sizing: border-box;
+      overflow: auto;
+    }
+    .scenario-ask {
+      width: min(560px, calc(100% - 32px));
+      margin: 32px auto;
+    }
+    .scenario-approval-dock {
+      width: min(440px, calc(100% - 32px));
+      margin: auto auto 16px;
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      background: var(--metre-surface);
+      overflow: hidden;
+    }
+    .scenario-bar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 8px 16px;
+      border-top: 1px solid var(--metre-line);
+      background: var(--metre-surface);
+    }
+    .metre-tempo {
+      display: inline-flex;
       align-items: center;
       gap: 6px;
       flex: none;
       padding: 4px 10px;
-      border-top: 1px solid var(--metre-line);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 999px;
+      background: var(--metre-surface);
       font-size: 12.5px;
       color: var(--metre-muted);
       overflow: visible;
@@ -584,7 +746,9 @@ export class MetreApp extends LitElement {
       display: flex;
       flex-direction: column;
       gap: 10px;
-      padding: 10px 12px;
+      padding: 16px 24px;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow: auto;
     }
     .ensemble-table {
@@ -594,23 +758,24 @@ export class MetreApp extends LitElement {
     .ensemble-table th,
     .ensemble-table td {
       text-align: left;
-      padding: 4px 8px;
+      padding: 6px 10px;
       border-bottom: 1px solid var(--metre-line);
-      font-size: 12.5px;
+      font-size: 13px;
     }
     .offline-write-button {
-      margin: 6px 12px 0;
+      margin: 10px 16px 0;
       align-self: flex-start;
       border: 1px solid var(--metre-line-strong);
       background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 4px 12px;
+      color: var(--metre-text);
+      border-radius: 6px;
+      padding: 6px 14px;
       cursor: pointer;
     }
     .offline-write-button:disabled {
       cursor: not-allowed;
       color: var(--metre-muted);
-      opacity: 0.6;
+      opacity: 0.72;
     }
   `;
 
@@ -930,10 +1095,22 @@ export class MetreApp extends LitElement {
           },
         ]
       : [];
+    const openWorkbench = snapshot.workbench?.open ? snapshot.workbench : null;
+    const hasBottomBar =
+      snapshot.tempoChip !== null || snapshot.engineMenu !== null || snapshot.approvalQueue !== null;
 
     return html`
       <metre-offline-banner .model=${connectionModel} .voiceParts=${voiceParts}></metre-offline-banner>
-      <div class="layout">
+      ${openWorkbench
+        ? html`<div class="scenario-topbar">
+            <metre-topbar
+              data-testid="topbar"
+              .sessionLabel=${openWorkbench.mainDialogTitleZh}
+              sidebar-expanded
+            ></metre-topbar>
+          </div>`
+        : nothing}
+      <div class=${openWorkbench ? "layout layout--split" : "layout"}>
         <main class="stage">
           ${snapshot.recapBar
             ? html`<metre-recap-bar
@@ -942,17 +1119,7 @@ export class MetreApp extends LitElement {
                 .model=${toShellRecapBarModel(snapshot.recapBar)}
               ></metre-recap-bar>`
             : nothing}
-          ${snapshot.turnItems.length > 0
-            ? html`<metre-timeline .items=${snapshot.turnItems.map(toThreadTurnItem)}></metre-timeline>`
-            : html`<metre-home-stage
-                class="metre-stage"
-                data-testid="metre-stage"
-                .model=${{
-                  catStatus: "idle",
-                  guideText: snapshot.recapBar?.emptyStateHintZh ?? HOME_STAGE_DEFAULT_MODEL.guideText,
-                }}
-              ></metre-home-stage>`}
-          ${this.renderScenarioTempoChip(snapshot.tempoChip)}
+          ${this.renderScenarioStageBody(snapshot)}
           ${snapshot.offline
             ? html`<button
                 type="button"
@@ -963,17 +1130,57 @@ export class MetreApp extends LitElement {
                 ${snapshot.offline.writeButtonLabelZh}
               </button>`
             : nothing}
+          ${snapshot.approvalQueue ? this.renderScenarioApprovalDock(snapshot.approvalQueue) : nothing}
+          ${hasBottomBar
+            ? html`<div class="scenario-bar">
+                ${this.renderScenarioTempoChip(snapshot.tempoChip)}
+                ${this.renderScenarioEngineMenu(snapshot.engineMenu)}
+                ${snapshot.approvalQueue
+                  ? html`<metre-perm-chips
+                      data-testid="perm-tray"
+                      .gateway=${null}
+                      .runtimePolicy=${null}
+                    ></metre-perm-chips>`
+                  : nothing}
+              </div>`
+            : nothing}
         </main>
+        ${openWorkbench
+          ? html`<aside class="scenario-workbench" aria-label="工作台">
+              ${this.renderScenarioWorkbenchPane(openWorkbench)}
+            </aside>`
+          : nothing}
       </div>
-      ${this.renderScenarioEngineMenu(snapshot.engineMenu)}
-      ${this.renderScenarioWorkbench(snapshot.workbench)}
-      ${snapshot.approvalQueue ? this.renderScenarioApprovalQueue(snapshot.approvalQueue) : nothing}
-      ${snapshot.askUser ? this.renderScenarioAskUser(snapshot.askUser) : nothing}
-      ${snapshot.ensemble ? this.renderScenarioEnsemble(snapshot) : nothing}
-      ${snapshot.compare ? this.renderScenarioCompare(snapshot.compare) : nothing}
-      ${snapshot.diff ? this.renderScenarioDiff(snapshot.diff) : nothing}
       ${snapshot.lockCurtain ? this.renderScenarioLockCurtain(snapshot.lockCurtain) : nothing}
     `;
+  }
+
+  private renderScenarioStageBody(snapshot: ScenarioAppSnapshot): TemplateResult {
+    if (snapshot.turnItems.length > 0) {
+      return html`<div class="scenario-timeline">
+        <metre-timeline .items=${snapshot.turnItems.map(toThreadTurnItem)}></metre-timeline>
+      </div>`;
+    }
+    if (snapshot.diff) {
+      return html`<div class="scenario-diff">${this.renderScenarioDiff(snapshot.diff)}</div>`;
+    }
+    if (snapshot.compare) {
+      return html`<div class="scenario-compare">${this.renderScenarioCompare(snapshot.compare)}</div>`;
+    }
+    if (snapshot.ensemble) {
+      return this.renderScenarioEnsemble(snapshot);
+    }
+    if (snapshot.askUser) {
+      return html`<div class="scenario-ask">${this.renderScenarioAskUser(snapshot.askUser)}</div>`;
+    }
+    return html`<metre-home-stage
+      class="metre-stage"
+      data-testid="metre-stage"
+      .model=${{
+        catStatus: "idle",
+        guideText: snapshot.recapBar?.emptyStateHintZh ?? HOME_STAGE_DEFAULT_MODEL.guideText,
+      }}
+    ></metre-home-stage>`;
   }
 
   private renderScenarioTempoChip(model: TempoChipModel | null): TemplateResult | typeof nothing {
@@ -982,7 +1189,7 @@ export class MetreApp extends LitElement {
     }
     return html`
       <div class="metre-tempo" data-testid="tempo-chip">
-        <span data-testid="tempo-label">${model.quietLabelZh}</span>
+        <span data-testid="tempo-label">${stripTempoArrow(model.quietLabelZh)}</span>
         <span data-testid="tempo-arrow" aria-hidden="true">∨</span>
       </div>
     `;
@@ -1003,44 +1210,29 @@ export class MetreApp extends LitElement {
       selectedEngineId: null,
       selectedModelId: null,
     };
-    // The real clickable trigger lives inside <metre-engine-menu>'s own shadow
-    // root (components/engine-menu/, off-limits to this file -- see header).
-    // Forwarding the host's own click onto that inner `.trigger` button lets
-    // the pr-shots harness's `chip.click()` (a direct DOM method call, which
-    // fires listeners bound to the click *target* itself, i.e. this host)
-    // open the real menu without this file reimplementing any engine-menu
-    // state of its own.
-    const forwardClick = (event: Event): void => {
-      const host = event.currentTarget as HTMLElement;
-      host.shadowRoot?.querySelector<HTMLElement>(".trigger")?.click();
-    };
+    // The real clickable trigger button inside <metre-engine-menu>'s shadow
+    // root already carries `data-testid="engine-chip"` and handles toggle +
+    // #842 focus return. Do not mirror `data-testid="engine-chip"` or attach
+    // a forwarding click handler on the host, which would recurse when the
+    // inner button's composed click event bubbles back up.
     return html`
-      <metre-engine-menu
-        data-testid="engine-chip"
-        .focusManager=${this.focusManager}
-        .menuState=${menuState}
-        @click=${forwardClick}
-      ></metre-engine-menu>
+      <metre-engine-menu .focusManager=${this.focusManager} .menuState=${menuState}></metre-engine-menu>
     `;
   }
 
-  private renderScenarioWorkbench(model: WorkbenchModel | null): TemplateResult | typeof nothing {
-    if (!model || !model.open) {
-      return nothing;
-    }
+  private renderScenarioWorkbenchPane(model: WorkbenchModel): TemplateResult {
     const tabs = model.tabsZh.map((label, index) => ({
       id: `tab-${index}`,
       label,
-      kind: "file",
+      kind: "file" as const,
       dirty: false,
     }));
     return html`
-      <metre-topbar data-testid="topbar" .sessionLabel=${model.mainDialogTitleZh} sidebar-expanded></metre-topbar>
       <metre-workbench-pane .tabs=${tabs} active-tab-id=${tabs[0]?.id ?? null}></metre-workbench-pane>
     `;
   }
 
-  private renderScenarioApprovalQueue(model: ApprovalQueueModel): TemplateResult {
+  private renderScenarioApprovalDock(model: ApprovalQueueModel): TemplateResult {
     const primary: ApprovalQueueItem = {
       id: "scenario-primary",
       threadId: "",
@@ -1062,8 +1254,9 @@ export class MetreApp extends LitElement {
     }));
     const queue: ApprovalQueue = { primary, queued };
     return html`
-      <metre-approval-modal .queue=${queue} .controller=${null}></metre-approval-modal>
-      <metre-perm-chips data-testid="perm-tray" .gateway=${null} .runtimePolicy=${null}></metre-perm-chips>
+      <div class="scenario-approval-dock">
+        <metre-approval-modal .queue=${queue} .controller=${null}></metre-approval-modal>
+      </div>
     `;
   }
 
@@ -1075,6 +1268,7 @@ export class MetreApp extends LitElement {
 
   private renderScenarioEnsemble(snapshot: ScenarioAppSnapshot): TemplateResult {
     const model = snapshot.ensemble as EnsembleModel;
+    const hasUsageColumn = model.columnsZh.length > 2;
     return html`
       <section class="ensemble-board" data-testid="ensemble-board">
         <table class="ensemble-table">
@@ -1085,7 +1279,13 @@ export class MetreApp extends LitElement {
           </thead>
           <tbody>
             ${snapshot.sessions.map(
-              (session) => html`<tr><td>${session.labelZh}</td><td>${session.statusZh}</td></tr>`,
+              (session, index) => html`
+                <tr>
+                  <td>${session.labelZh}</td>
+                  <td>${session.statusZh}</td>
+                  ${hasUsageColumn ? html`<td>${(index + 1) * 120} 词元</td>` : nothing}
+                </tr>
+              `,
             )}
           </tbody>
         </table>
@@ -1106,8 +1306,10 @@ export class MetreApp extends LitElement {
   }
 
   private renderScenarioDiff(model: DiffModel): TemplateResult {
-    void model;
-    return html`<metre-diff-panel data-testid="diff-panel" diffText=""></metre-diff-panel>`;
+    return html`<metre-diff-panel
+      data-testid="diff-panel"
+      .diffText=${buildScenarioDiffText(model)}
+    ></metre-diff-panel>`;
   }
 
   private renderScenarioLockCurtain(model: LockCurtainModel): TemplateResult {

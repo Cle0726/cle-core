@@ -22,12 +22,16 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  buildScenarioDiffText,
   deriveConnectionModel,
   MetreThreadBridge,
   resolveScenarioFromQuery,
   resolveWorkspaceShortcut,
   safetyControllerCacheKeyChanged,
+  stripTempoArrow,
+  toThreadTurnItem,
 } from "./metre-app.js";
+import { parseUnifiedDiff } from "./diff/diff-parser.js";
 import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection-state.js";
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
@@ -364,5 +368,44 @@ describe("safetyControllerCacheKeyChanged", () => {
   it("reports a change when the ports object identity changes even with the same selectedKey", () => {
     const cached = { basePorts: fakePorts(), approvalThreadId: "s1" };
     expect(safetyControllerCacheKeyChanged(cached, fakePorts(), "s1")).toBe(true);
+  });
+});
+
+describe("scenario rendering helpers", () => {
+  it("maps scenario turn-item kinds onto localized thread-store event kinds", () => {
+    expect(
+      toThreadTurnItem({ id: "m1", kind: "message", atMs: 1, summaryZh: "你好" }),
+    ).toMatchObject({ type: "event", kind: "assistant_message" });
+    expect(
+      toThreadTurnItem({ id: "t1", kind: "thinking", atMs: 2, summaryZh: "比对中" }),
+    ).toMatchObject({ type: "event", kind: "agent_thinking" });
+    expect(
+      toThreadTurnItem({ id: "c1", kind: "tool-call", atMs: 3, summaryZh: "读取文件" }),
+    ).toMatchObject({ type: "event", kind: "tool_call" });
+    expect(
+      toThreadTurnItem({ id: "o1", kind: "command-output", atMs: 4, summaryZh: "通过" }),
+    ).toMatchObject({ type: "event", kind: "command_output.delta" });
+    expect(
+      toThreadTurnItem({ id: "s1", kind: "session-divider", atMs: 5, summaryZh: "旧 → 新" }),
+    ).toMatchObject({ type: "session_replaced", label: "切换记录" });
+  });
+
+  it("strips baked-in trailing chevron glyphs from tempo chip labels so arrows never double", () => {
+    expect(stripTempoArrow("行进 ⌄")).toBe("行进");
+    expect(stripTempoArrow("行进 ∨")).toBe("行进");
+    expect(stripTempoArrow("稳步")).toBe("稳步");
+  });
+
+  it("builds valid unified diff text from DiffModel that parseUnifiedDiff parses into matching files", () => {
+    const diffText = buildScenarioDiffText({
+      fileCount: 3,
+      fileTreeStatusesZh: ["新增", "修改", "删除"],
+      hunkCount: 1,
+    });
+    const parsed = parseUnifiedDiff(diffText);
+    expect(parsed.files).toHaveLength(3);
+    expect(parsed.files.map((file) => file.status)).toEqual(["added", "modified", "deleted"]);
+    expect(parsed.files[1]?.hunks).toHaveLength(1);
+    expect(buildScenarioDiffText({ fileCount: 0, fileTreeStatusesZh: [], hunkCount: 0 })).toBe("");
   });
 });
