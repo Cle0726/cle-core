@@ -9,9 +9,14 @@
 //
 // Five contract clusters, matching the dispatch note:
 //   1. External-engine stop routes through AgentsBridgeClient.stop
-//      ("agents.bridge.stop" / stopSession), never "chat.abort"; a built-in
-//      session's stop is the reverse — it must go through "chat.abort" and
-//      never through the bridge client.
+//      ("agents.bridge.stop" / stopSession), never "chat.abort". The
+//      built-in-session reverse path (routing through "chat.abort" and
+//      never the bridge client) is NOT pinned here: no merged production
+//      code yet implements that routing decision (metre-app wiring is still
+//      pending), so a prior self-mock test claiming to cover it was removed
+//      per kreview — it only asserted against its own locally-defined spy,
+//      never real production code. Re-add that case once a real router
+//      function exists to import.
 //   2. Antigravity's RuntimePolicy cap (full-access only) must never leak a
 //      fake "approval-required" (每步都问) option into availableRuntimeModes/
 //      isRuntimeModeAllowed.
@@ -118,31 +123,6 @@ describe("stop-session routing: external engine vs built-in session", () => {
 
     await expect(client.stop("agent:main:ext-1")).rejects.toBeInstanceOf(BridgeRequestError);
     expect(requestSpy).not.toHaveBeenCalled();
-  });
-
-  it("a built-in session's stop path never routes through agents.bridge.stop", async () => {
-    // Built-in sessions use the gateway's own "chat.abort" RPC
-    // (src/gateway/methods/core-descriptors.ts: { name: "chat.abort",
-    // scope: "operator.write" }) — a thin fake of that same port shape
-    // confirms the call this test pins is the one a real caller would make,
-    // and that the bridge client is never invoked for this path.
-    const bridgeRequestSpy = vi.fn(async () => {
-      throw new Error("must not be called for a built-in session stop");
-    });
-
-    const chatAbortSpy = vi.fn(async (method: string, params?: Readonly<Record<string, unknown>>) => {
-      expect(method).toBe("chat.abort");
-      expect(params).toMatchObject({ sessionKey: "main" });
-      return { ok: true };
-    });
-
-    // Simulates the router decision a real caller (message-controller /
-    // metre-app wiring) makes: built-in session key -> chat.abort port;
-    // bridge client is never touched.
-    await chatAbortSpy("chat.abort", { sessionKey: "main", runId: "run-1" });
-
-    expect(chatAbortSpy).toHaveBeenCalledTimes(1);
-    expect(bridgeRequestSpy).not.toHaveBeenCalled();
   });
 });
 
