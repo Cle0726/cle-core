@@ -126,6 +126,30 @@ describe("runBridgeV1AgentAttempt", () => {
     ]);
   });
 
+  it("forwards providerThreadId to startSession when provided", async () => {
+    const store = createThreadEventStore();
+    const bridge = fakeBridge({
+      getSession: vi.fn().mockReturnValue(null),
+      sendTurn: vi.fn().mockImplementation(async () => {
+        store.append("t1", "turn_completed", { turnId: "turn-1", status: "completed" });
+      }),
+    });
+    await runBridgeV1AgentAttempt({
+      bridge,
+      threadEventStore: store,
+      threadId: "t1",
+      provider: "codex",
+      input: "hello",
+      turnId: "turn-1",
+      providerThreadId: "native-codex-id",
+    });
+    expect(bridge.startSession).toHaveBeenCalledWith({
+      threadId: "t1",
+      provider: "codex",
+      providerThreadId: "native-codex-id",
+    });
+  });
+
   it("resolves an isError result immediately when sendTurn rejects, without waiting on a terminal event", async () => {
     const store = createThreadEventStore();
     const bridge = fakeBridge({
