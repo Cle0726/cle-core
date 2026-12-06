@@ -85,7 +85,7 @@ describe("buildScenarioAppSnapshot: mw-timeline-stream turn items", () => {
     expect(snapshot.turnItems.length).toBe(6);
 
     const timestamps = snapshot.turnItems.map((item) => item.atMs);
-    const sorted = [...timestamps].sort((a, b) => a - b);
+    const sorted = timestamps.toSorted((a, b) => a - b);
     expect(timestamps).toEqual(sorted);
   });
 

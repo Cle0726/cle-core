@@ -335,7 +335,7 @@ function buildTimelineTurnItems(content: TimelineStreamContent): readonly AppTur
       summaryZh: `${content.sessionReplacedDivider.fromSessionLabelZh} → ${content.sessionReplacedDivider.toSessionLabelZh}`,
     },
   ];
-  return [...items].sort((a, b) => a.atMs - b.atMs);
+  return items.toSorted((a, b) => a.atMs - b.atMs);
 }
 
 function buildSessionsAndTimeline(
