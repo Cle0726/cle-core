@@ -437,6 +437,15 @@ export type SessionEntry = {
   cliSessionIds?: Record<string, string>;
   cliSessionBindings?: Record<string, CliSessionBinding>;
   claudeCliSessionId?: string;
+  /**
+   * Stamps which orchestration generation owns this session's provider
+   * execution routing (K8-1 P210). Undefined/legacy sessions with existing
+   * CLI session history keep running through the legacy `runCliAgent` /
+   * `runEmbeddedAgent` path for backward compatibility; `"bridge-v1"` routes
+   * through the three-adapter `agents-bridge-runtime.ts` singleton instead.
+   * Never downgrade an existing `"bridge-v1"` stamp back to legacy.
+   */
+  agentRuntimeGeneration?: "bridge-v1";
   label?: string;
   /** User-defined organization bucket for session lists; unrelated to chat groupId/groupChannel. */
   category?: string;
