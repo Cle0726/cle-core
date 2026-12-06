@@ -236,6 +236,7 @@ export async function inspectPluginPackage(root: string): Promise<PluginInspecti
       hostEvents: [],
       hasClientPart: false,
       permissions,
+      tools: [],
       supported: false,
       refusals: ["没有 package.json，不是 dsh 插件包。"],
       notes,
