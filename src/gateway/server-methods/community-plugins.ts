@@ -8,11 +8,13 @@ import {
   CommunityPluginError,
   parseSource,
   SourceError,
+  PERMISSION_KINDS,
   type CommunityPluginHost,
   type CommunityPluginManager,
   type InstallPreview,
   type InstalledPluginRecord,
   type LoadReport,
+  type PermissionKind,
 } from "../../../packages/dsh-compat/src/index.js";
 import {
   ErrorCodes,
@@ -56,6 +58,11 @@ function invalidParams(respond: Respond): void {
     undefined,
     errorShape(ErrorCodes.INVALID_REQUEST, "invalid communityPlugins parameters"),
   );
+}
+
+const PERMISSION_KIND_SET = new Set<string>(PERMISSION_KINDS);
+function isPermissionKind(value: string): value is PermissionKind {
+  return PERMISSION_KIND_SET.has(value);
 }
 
 /** Domain errors from the manager/source layer are refusals the caller can fix; anything else is a transport-level failure. */
@@ -207,10 +214,15 @@ export function createCommunityPluginsHandlers(
         invalidParams(respond);
         return;
       }
+      const acceptedPermissions = params.acceptedPermissions;
+      if (acceptedPermissions !== undefined) {
+        if (!acceptedPermissions.every(isPermissionKind)) {
+          invalidParams(respond);
+          return;
+        }
+      }
       try {
-        const record = await service.manager.confirm(params.token, {
-          acceptedPermissions: params.acceptedPermissions,
-        });
+        const record = await service.manager.confirm(params.token, { acceptedPermissions });
         respond(true, toInstalledPlugin(record), undefined);
       } catch (error) {
         respondDomainError(respond, error);
