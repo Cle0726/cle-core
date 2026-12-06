@@ -76,6 +76,9 @@ describe("C.le. Metre lock gate (apply-metre-lock)", () => {
       ["cron.add", { job: { agentId: "metre", payload: { message: "hi" } } }],
       ["sessions.list", { keys: ["agent:main:main", "agent:metre:x"] }],
       ["pinkie.metre.board", {}],
+      ["metre.board.snapshot", {}],
+      ["metre.board.pendingCount", {}],
+      ["metre.board.externalVoices", {}],
       ["pinkie.metre.today", { sessionKey: "agent:metre:main" }],
       ["pinkie.metre.today", { folder: "/tmp/x" }],
       ["pinkie.metre.today", { scope: "all" }],
@@ -111,5 +114,39 @@ describe("C.le. Metre lock gate (apply-metre-lock)", () => {
       expect(pinkieMetreLockBlock("x.y", nested(4))).toBe(PINKIE_METRE_LOCK_MESSAGE);
       expect(pinkieMetreLockBlock("x.y", nested(5))).toBeUndefined();
     });
+  });
+
+  describe("live gate with metre.* prefix defense in depth", () => {
+    for (const method of [
+      "metre.board.snapshot",
+      "metre.board.pendingCount",
+      "metre.board.externalVoices",
+    ]) {
+      it(`blocks ${method} when the live gate reports locked`, () => {
+        // Older live plugins do not include metre.* in checkGatewayRequest.
+        globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => true };
+
+        expect(pinkieMetreLockBlock(method, {})).toBe(PINKIE_METRE_LOCK_MESSAGE);
+      });
+    }
+
+    it("allows non-metre methods when the live gate reports locked", () => {
+      globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => true };
+
+      expect(pinkieMetreLockBlock("agents.bridge.availability", {})).toBeUndefined();
+      expect(pinkieMetreLockBlock("chat.send", { sessionKey: "agent:main:main" })).toBeUndefined();
+    });
+
+    it("allows metre board methods when the live gate reports unlocked", () => {
+      globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => false };
+
+      expect(pinkieMetreLockBlock("metre.board.snapshot", {})).toBeUndefined();
+    });
+  });
+
+  it("allows metre.board.snapshot on a non-release runtime without the plugin", () => {
+    globals[RELEASE_RUNTIME_KEY] = false;
+
+    expect(pinkieMetreLockBlock("metre.board.snapshot", {})).toBeUndefined();
   });
 });

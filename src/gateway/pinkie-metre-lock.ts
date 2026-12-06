@@ -55,6 +55,7 @@ const GUARD_METHODS = new Set([
 
 type MetreGate = {
   checkGatewayRequest?: (method: string, params: unknown) => unknown;
+  isLocked?: () => boolean;
 };
 
 const globals = globalThis as unknown as Record<symbol, unknown>;
@@ -145,6 +146,7 @@ function releaseFallbackBlock(method: string, params: unknown): string | undefin
   }
   const targetsMetre =
     m.startsWith("pinkie.metre.") ||
+    m.startsWith("metre.") ||
     (m.startsWith("agents.") && lowerTrim(p.id) === "metre") ||
     (m === "pinkie.quiet.set" && p.quiet === true) ||
     hasMetre(p);
@@ -157,6 +159,16 @@ export function pinkieMetreLockBlock(method: string, params: unknown): string | 
   const block = gate?.checkGatewayRequest?.(method, params);
   if (block) {
     return String(block);
+  }
+  // Defense in depth: a live gate from an older plugin may not know about the
+  // metre.* RPC family, so block it here whenever the gate reports itself locked.
+  if (
+    gate?.isLocked?.() === true &&
+    String(method || "")
+      .trim()
+      .startsWith("metre.")
+  ) {
+    return PINKIE_METRE_LOCK_MESSAGE;
   }
   if (gate || !isReleaseRuntime()) {
     return undefined;
