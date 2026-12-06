@@ -10,7 +10,7 @@
  * This adapter does not touch `attempt-execution.ts`'s `runAgentAttempt` call site --
  * per the repo's one-commit-per-piece rule it is a standalone, independently testable
  * piece first. Splicing `resolveAttemptExecutionRoute()`'s `"bridge-v1"` branch into the
- * real dispatch point is the next, separate commit.
+ * real dispatch point is a separate commit (P210 Part 2).
  */
 import type { AgentsBridge } from "../../gateway/agents-bridge/index.js";
 import type { ThreadEventEnvelope, ThreadEventStore } from "../../gateway/thread-events.js";
@@ -24,6 +24,13 @@ export type AwaitBridgeTurnResultParams = {
   /** Aborting cancels the turn via `bridge.stopSession()`; the promise still only
    * settles from a terminal thread event, never from the abort itself. */
   signal?: AbortSignal;
+  /**
+   * Fired synchronously for every incremental assistant-message chunk, before it is
+   * accumulated into the eventual terminal result -- lets a caller (P210 Part 2's
+   * `attempt-execution.ts` splice) forward live text to `onAgentEvent` so bridge-v1
+   * sessions keep streaming instead of only emitting one batch at the end.
+   */
+  onChunk?: (chunk: { text: string; isReasoning: boolean }) => void;
   now?: () => number;
 };
 
@@ -81,6 +88,7 @@ export function awaitBridgeTurnResult({
   threadEventStore,
   bridge,
   signal,
+  onChunk,
   now = Date.now,
 }: AwaitBridgeTurnResultParams): Promise<EmbeddedAgentRunResult> {
   const startedAt = now();
@@ -94,7 +102,12 @@ export function awaitBridgeTurnResult({
       if (reasoningText.length > 0) {
         payloads.push({ text: reasoningText, isReasoning: true });
       }
-      if (visibleText.length > 0 || payloads.length === 0) {
+      // A failure signal must never be silently dropped: even when a turn produced
+      // only reasoning text (so `payloads` is already non-empty), `isError` still
+      // forces a visible payload through. Previously this only fired when
+      // `payloads` was still empty, so a turn that reasoned but failed before
+      // producing any visible text lost its `isError` marker entirely.
+      if (isError || visibleText.length > 0 || payloads.length === 0) {
         payloads.push({ text: visibleText, ...(isError ? { isError: true } : {}) });
       }
       return payloads;
@@ -123,6 +136,7 @@ export function awaitBridgeTurnResult({
           } else {
             visibleText += chunk.text;
           }
+          onChunk?.(chunk);
         }
         return;
       }

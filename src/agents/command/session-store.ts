@@ -356,6 +356,64 @@ export async function clearCliSessionInStore(params: {
   return persisted ?? undefined;
 }
 
+/**
+ * Stamps `agentRuntimeGeneration: "bridge-v1"` (and, once known, the adapter's
+ * `bridgeProviderThreadId`) onto a session entry after a bridge-v1 turn, mirroring how
+ * `clearCliSessionInStore` patches CLI fields. A session already carrying the same stamp
+ * and provider thread id is left untouched -- this never re-persists a no-op, and it
+ * never downgrades an existing stamp (callers only ever reach this after routing through
+ * bridge-v1, so there is nothing to downgrade from).
+ */
+export async function persistBridgeV1SessionStamp(params: {
+  sessionKey: string;
+  sessionStore: Record<string, SessionEntry>;
+  storePath: string;
+  providerThreadId?: string;
+  expectedSessionId?: string;
+}): Promise<SessionEntry | undefined> {
+  const { sessionKey, sessionStore, storePath, providerThreadId, expectedSessionId } = params;
+  const entry = sessionStore[sessionKey];
+  if (!entry) {
+    return undefined;
+  }
+  if (
+    entry.agentRuntimeGeneration === "bridge-v1" &&
+    (!providerThreadId || entry.bridgeProviderThreadId === providerThreadId)
+  ) {
+    return undefined;
+  }
+
+  const next: SessionEntry = {
+    ...entry,
+    agentRuntimeGeneration: "bridge-v1",
+    updatedAt: Date.now(),
+  };
+  if (providerThreadId) {
+    next.bridgeProviderThreadId = providerThreadId;
+  }
+
+  const persisted = await patchSessionEntry(
+    {
+      storePath,
+      sessionKey,
+    },
+    (currentEntry, context) => {
+      if (
+        expectedSessionId &&
+        (!context.existingEntry || currentEntry.sessionId !== expectedSessionId)
+      ) {
+        return null;
+      }
+      return next;
+    },
+    { fallbackEntry: entry },
+  );
+  if (persisted) {
+    sessionStore[sessionKey] = persisted;
+  }
+  return persisted ?? undefined;
+}
+
 /** Records CLI compaction metadata on the persisted session entry. */
 export async function recordCliCompactionInStore(params: {
   provider: string;
