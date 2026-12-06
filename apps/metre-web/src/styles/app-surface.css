@@ -1,0 +1,146 @@
+/* App-surface styles for the K8-3 core interaction surfaces: timeline turn
+   cards, the composer input box/chips, the approval modal overlay, the thin
+   disconnect banner, the pinned-message bar, and the lock-screen layout.
+   Consumes only tokens.css / motion.css custom properties -- zero hardcoded
+   colors, zero forced-priority declarations, zero third-party brand names. These
+   not yet wired into any component render template; they are the additive,
+   zero-collision surface vocabulary for later wiring. */
+
+/* 1. Timeline turn cards -------------------------------------------------- */
+
+.metre-surface-timeline {
+  background: var(--metre-bg);
+}
+
+.metre-surface-timeline-card {
+  background: var(--metre-card);
+  border: 1px solid var(--metre-line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  color: var(--metre-text);
+  transition: border-color var(--motion-fast) ease;
+}
+
+.metre-surface-timeline-card__meta {
+  color: var(--metre-muted);
+  font-size: 0.8125rem;
+}
+
+.metre-surface-timeline-card:focus-visible {
+  outline: 2px solid var(--metre-accent);
+  outline-offset: 2px;
+}
+
+/* 2. Composer input box and chips ---------------------------------------- */
+
+.metre-surface-composer {
+  background: var(--metre-surface);
+  border-top: 1px solid var(--metre-line);
+}
+
+.metre-surface-composer-box {
+  background: var(--metre-card);
+  border: 1px solid var(--metre-line);
+  border-radius: 12px;
+  color: var(--metre-text);
+  transition: border-color var(--motion-fast) ease;
+}
+
+.metre-surface-composer-box:focus-within {
+  border-color: var(--metre-accent);
+}
+
+.metre-surface-composer-box:focus-visible {
+  outline: 2px solid var(--metre-accent);
+  outline-offset: 2px;
+}
+
+.metre-surface-composer-chip {
+  background: var(--metre-accent-soft);
+  color: var(--metre-accent);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.75rem;
+}
+
+.metre-surface-composer-chip:focus-visible {
+  outline: 2px solid var(--metre-accent);
+  outline-offset: 2px;
+}
+
+/* 3. Approval modal: pixel-perfect centering ----------------------------- */
+
+.metre-surface-approval-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--metre-accent-soft);
+}
+
+.metre-surface-approval-panel {
+  background: var(--metre-surface);
+  border: 1px solid var(--metre-line-strong);
+  border-radius: 14px;
+  color: var(--metre-text);
+}
+
+.metre-surface-approval-panel:focus-visible {
+  outline: 2px solid var(--metre-accent);
+  outline-offset: 2px;
+}
+
+/* 4. Thin disconnect banner ----------------------------------------------- */
+
+.metre-surface-offline-banner {
+  background: var(--metre-danger);
+  color: var(--metre-surface);
+  font-size: 0.8125rem;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--metre-line-strong);
+}
+
+.metre-surface-offline-banner:focus-visible {
+  outline: 2px solid var(--metre-surface);
+  outline-offset: 2px;
+}
+
+/* 5. Pinned-message bar --------------------------------------------------- */
+
+.metre-surface-pin-bar {
+  background: var(--metre-sidebar);
+  border-bottom: 1px solid var(--metre-line);
+  color: var(--metre-sidebar-muted);
+}
+
+.metre-surface-pin-bar__item {
+  color: var(--metre-text);
+}
+
+.metre-surface-pin-bar__item:focus-visible {
+  outline: 2px solid var(--metre-accent);
+  outline-offset: 2px;
+}
+
+/* 6. Lock-screen layout: pixel-perfect centering ------------------------- */
+
+.metre-surface-lock-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--metre-bg);
+}
+
+.metre-surface-lock-screen__panel {
+  background: var(--metre-surface);
+  border: 1px solid var(--metre-line-strong);
+  border-radius: 16px;
+  color: var(--metre-text);
+}
+
+.metre-surface-lock-screen__panel:focus-visible {
+  outline: 2px solid var(--metre-accent);
+  outline-offset: 2px;
+}
