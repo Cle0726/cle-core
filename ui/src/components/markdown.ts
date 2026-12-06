@@ -23,7 +23,7 @@ import { resolveControlUiBasePath } from "../app/browser.ts";
 import { i18n, t } from "../i18n/index.ts";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { truncateText } from "../lib/format.ts";
-import { renderMarkdownMath } from "../lib/rich-math/render-markdown-math.ts";
+import { hasPendingMath, renderMarkdownMath } from "../lib/rich-math/render-markdown-math.ts";
 import { normalizeLowercaseStringOrEmpty } from "../lib/string-coerce.ts";
 
 const allowedTags = [
@@ -1597,8 +1597,13 @@ export function toSanitizedMarkdownHtml(
     // Super Pinkie patch apply-chat-linebreaks: show it as readable wrapped text.
     rendered = toEscapedPlainTextHtml(appendMarkdownTruncationNotice(truncated));
   }
-  const sanitized = sanitizeRenderedMarkdown(rendered);
-  if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
+  const { html: sanitized, pendingMath } = sanitizeRenderedMarkdown(rendered);
+  // A `.pk-math` placeholder that KaTeX hasn't typeset yet (cold on-demand
+  // import still in flight) must never be cached: the cache would then
+  // permanently serve the raw, un-typeset placeholder HTML on every later
+  // render of the same text (e.g. after a virtual-list recycle), even once
+  // KaTeX has since finished loading (cle-core katex-cache-fix).
+  if (input.length <= MARKDOWN_CACHE_MAX_CHARS && !pendingMath) {
     setCachedMarkdown(cacheKey, sanitized);
   }
   return sanitized;
@@ -1608,15 +1613,20 @@ export function toSanitizedMarkdownHtml(
 // (see pkMathEscape above) survived DOMPurify, hand the fragment to the on-demand KaTeX
 // renderer (render-markdown-math.ts), which lazily imports the library only when a formula
 // is actually present. The HTML allowlist is never broadened for KaTeX's own markup.
-function sanitizeRenderedMarkdown(rendered: string): string {
+//
+// Returns `pendingMath: true` when at least one `.pk-math` node could not be
+// typeset synchronously (KaTeX was cold): the caller must skip caching that
+// result, see hasPendingMath() in render-markdown-math.ts.
+function sanitizeRenderedMarkdown(rendered: string): { html: string; pendingMath: boolean } {
   if (!rendered.includes('class="pk-math')) {
-    return DOMPurify.sanitize(rendered, sanitizeOptions);
+    return { html: DOMPurify.sanitize(rendered, sanitizeOptions), pendingMath: false };
   }
   const fragment = DOMPurify.sanitize(rendered, { ...sanitizeOptions, RETURN_DOM_FRAGMENT: true });
   renderMarkdownMath(fragment);
+  const pendingMath = hasPendingMath(fragment);
   const template = document.createElement("template");
   template.content.append(fragment);
-  return template.innerHTML;
+  return { html: template.innerHTML, pendingMath };
 }
 
 function toEscapedPlainTextHtml(value: string): string {
