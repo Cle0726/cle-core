@@ -1,0 +1,98 @@
+// Thin Lit view for the slash-command menu (K8-3-FRONTEND-DESIGN.md §3.4
+// row 6 「对话辅助层」/「斜杠菜单」). Purely a renderer over
+// slash-menu-state.ts: a caller (eventually ShortcutRouter's layer-6
+// "assist" handler, PR-4 scope -- see K8-3-FRONTEND-DESIGN.md §4 L291)
+// owns the SlashMenuState and the command set, feeds both in as
+// properties, and reacts to the `slash-select` event this component
+// dispatches. This component does not call the pure reducer itself and
+// does not listen for keyboard events -- that routing is explicitly out
+// of scope here; it only renders the already-filtered list and turns a
+// mouse click into a selection event.
+
+import { LitElement, css, html, type TemplateResult } from "lit";
+import { customElement, property } from "lit/decorators.js";
+import {
+  filterSlashCommands,
+  resolveHighlightedSlashCommand,
+  type SlashCommand,
+  type SlashMenuState,
+} from "./slash-menu-state.js";
+
+const CLOSED_STATE: SlashMenuState = Object.freeze({ isOpen: false, query: "", highlightedIndex: 0 });
+
+@customElement("metre-slash-menu-view")
+export class MetreSlashMenuView extends LitElement {
+  @property({ attribute: false }) state: SlashMenuState = CLOSED_STATE;
+  @property({ attribute: false }) commands: readonly SlashCommand[] = [];
+
+  static override styles = css`
+    :host {
+      display: block;
+    }
+    .menu {
+      min-width: 220px;
+      max-height: 260px;
+      overflow-y: auto;
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 8px;
+      background: var(--metre-surface);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+      padding: 4px;
+    }
+    .row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .row.highlighted {
+      background: var(--metre-accent-soft);
+    }
+    .row .label {
+      font-size: 13px;
+      color: var(--metre-text);
+    }
+    .row .hint {
+      font-size: 12px;
+      color: var(--metre-muted);
+    }
+    .empty {
+      padding: 10px;
+      font-size: 13px;
+      color: var(--metre-muted);
+    }
+  `;
+
+  override render(): TemplateResult {
+    if (!this.state.isOpen) {
+      return html``;
+    }
+    const visible = filterSlashCommands(this.commands, this.state.query);
+    const highlighted = resolveHighlightedSlashCommand(this.state, visible);
+    return html`
+      <div class="menu" role="listbox">
+        ${visible.length === 0
+          ? html`<div class="empty">无匹配命令</div>`
+          : visible.map(
+              (command) => html`
+                <div
+                  class=${command.id === highlighted?.id ? "row highlighted" : "row"}
+                  role="option"
+                  aria-selected=${command.id === highlighted?.id}
+                  @click=${() => this.handleSelect(command)}
+                >
+                  <span class="label">${command.label}</span>
+                  ${command.hint ? html`<span class="hint">${command.hint}</span>` : html``}
+                </div>
+              `,
+            )}
+      </div>
+    `;
+  }
+
+  private handleSelect(command: SlashCommand): void {
+    this.dispatchEvent(new CustomEvent("slash-select", { detail: { command }, bubbles: true, composed: true }));
+  }
+}

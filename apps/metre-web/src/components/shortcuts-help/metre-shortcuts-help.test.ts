@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import "./metre-shortcuts-help.js";
+import type { MetreShortcutsHelp } from "./metre-shortcuts-help.js";
+
+function mountDialog(): MetreShortcutsHelp {
+  const el = document.createElement("metre-shortcuts-help") as MetreShortcutsHelp;
+  document.body.appendChild(el);
+  return el;
+}
+
+describe("metre-shortcuts-help", () => {
+  let el: MetreShortcutsHelp;
+
+  beforeEach(() => {
+    el = mountDialog();
+  });
+
+  afterEach(() => {
+    el.remove();
+  });
+
+  it("renders nothing while closed", async () => {
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".backdrop")).toBeNull();
+  });
+
+  it("renders an accessible dialog once opened", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const dialog = el.shadowRoot?.querySelector(".dialog");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute("role")).toBe("dialog");
+    expect(dialog?.getAttribute("aria-modal")).toBe("true");
+  });
+
+  it("renders every group from the default cheat-sheet data", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const titles = Array.from(el.shadowRoot?.querySelectorAll(".group-title") ?? []).map(
+      (node) => node.textContent?.trim(),
+    );
+    expect(titles.length).toBe(el.groups.length);
+    expect(titles).toEqual(el.groups.map((group) => group.title));
+  });
+
+  it("renders every entry's description and at least one key per entry", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const entries = el.shadowRoot?.querySelectorAll(".entry") ?? [];
+    const expectedCount = el.groups.reduce((sum, group) => sum + group.entries.length, 0);
+    expect(entries.length).toBe(expectedCount);
+    for (const entry of Array.from(entries)) {
+      expect(entry.querySelector(".description")?.textContent?.trim().length).toBeGreaterThan(0);
+      expect(entry.querySelectorAll("kbd").length).toBeGreaterThan(0);
+    }
+  });
+
+  it("formats keys with the mac glyph set when platformOrUserAgent is mac", async () => {
+    el.open = true;
+    el.platformOrUserAgent = "MacIntel";
+    await el.updateComplete;
+    const firstEntryKeys = Array.from(
+      el.shadowRoot?.querySelector(".entry .keys")?.querySelectorAll("kbd") ?? [],
+    ).map((node) => node.textContent);
+    expect(firstEntryKeys).toContain("⌘");
+  });
+
+  it("formats keys with the non-mac labels when platformOrUserAgent is Windows", async () => {
+    el.open = true;
+    el.platformOrUserAgent = "Win32";
+    await el.updateComplete;
+    const firstEntryKeys = Array.from(
+      el.shadowRoot?.querySelector(".entry .keys")?.querySelectorAll("kbd") ?? [],
+    ).map((node) => node.textContent);
+    expect(firstEntryKeys).toContain("Ctrl");
+    expect(firstEntryKeys).not.toContain("⌘");
+  });
+
+  it("dispatches close-requested when the close button is clicked", async () => {
+    el.open = true;
+    await el.updateComplete;
+    let closeCount = 0;
+    el.addEventListener("close-requested", () => {
+      closeCount += 1;
+    });
+    const closeButton = el.shadowRoot?.querySelector<HTMLButtonElement>(".close-button");
+    closeButton?.click();
+    expect(closeCount).toBe(1);
+  });
+
+  it("dispatches close-requested when the backdrop is clicked directly", async () => {
+    el.open = true;
+    await el.updateComplete;
+    let closeCount = 0;
+    el.addEventListener("close-requested", () => {
+      closeCount += 1;
+    });
+    const backdrop = el.shadowRoot?.querySelector<HTMLElement>(".backdrop");
+    backdrop?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    expect(closeCount).toBe(1);
+  });
+
+  it("does not dispatch close-requested when the dialog panel itself is clicked", async () => {
+    el.open = true;
+    await el.updateComplete;
+    let closeCount = 0;
+    el.addEventListener("close-requested", () => {
+      closeCount += 1;
+    });
+    const dialog = el.shadowRoot?.querySelector<HTMLElement>(".dialog");
+    dialog?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    expect(closeCount).toBe(0);
+  });
+
+  it("carries no third-party brand name anywhere in its rendered shadow DOM", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const banned = /openclaw|claude|anthropic|gpt|openai|碧翠/i;
+    expect(el.shadowRoot?.innerHTML).not.toMatch(banned);
+  });
+});
