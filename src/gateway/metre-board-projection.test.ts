@@ -384,6 +384,190 @@ describe("pending 待答投影", () => {
     );
   });
 
+  it("pending_request 按 state 建单并在 resolved/cancelled 时准确清零", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "pending_request",
+        payload: { id: "p1", state: "pending", source: "approval", summary: "请授权" },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "pending_request",
+        payload: { id: "p2", state: "pending", source: "exec_approval", summary: "再授权" },
+      }),
+    ];
+    const pending = projectMetreBoardFromEvents({ events }).pending;
+    expect(pending.map((p) => p.id)).toEqual(["p1", "p2"]);
+
+    const resolved = projectMetreBoardFromEvents({
+      events: [
+        ...events,
+        ev({
+          sequence: 3,
+          threadId: "t1",
+          kind: "pending_request",
+          payload: { id: "p1", state: "resolved" },
+        }),
+      ],
+    });
+    expect(resolved.pending.map((p) => p.id)).toEqual(["p2"]);
+
+    const cancelled = projectMetreBoardFromEvents({
+      events: [
+        ...events,
+        ev({
+          sequence: 3,
+          threadId: "t1",
+          kind: "pending_request",
+          payload: { id: "p1", state: "resolved" },
+        }),
+        ev({
+          sequence: 4,
+          threadId: "t1",
+          kind: "pending_request",
+          payload: { id: "p2", state: "cancelled" },
+        }),
+      ],
+    });
+    expect(cancelled.pending).toEqual([]);
+  });
+
+  it("pending_request 非 pending 事件不会把声部拉回 wait", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "pending_request",
+        payload: { id: "p1", state: "pending", summary: "等待" },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "turn_completed",
+        payload: {},
+      }),
+      ev({
+        sequence: 3,
+        threadId: "t1",
+        kind: "pending_request",
+        payload: { id: "p1", state: "resolved", summary: "等待" },
+      }),
+      ev({
+        sequence: 4,
+        threadId: "t1",
+        kind: "pending_request",
+        payload: { id: "p2", state: "cancelled", summary: "取消" },
+      }),
+      ev({
+        sequence: 5,
+        threadId: "t1",
+        kind: "pending_request",
+        payload: { id: "p3", state: "completed", summary: "完成" },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.pending).toEqual([]);
+    // The pending event legitimately raised wait; resolved/cancelled/completed
+    // events must not raise it again after a terminal mark.
+    expect(snapshot.voices[0].requestAt).toBe(1001);
+    const withoutPending = projectMetreBoardFromEvents({ events: events.slice(1) });
+    expect(withoutPending.voices[0].mark).toBe("done");
+  });
+
+  it("approval_request 按 requestId 建单，completed/cancelled 清零且与 pendingRecords 同键不重复", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "approval_request",
+        payload: {
+          provider: "codex",
+          requestId: "claude:t1:raw-1",
+          id: "unrelated-payload-id",
+          status: "pending",
+          tool: "shell",
+        },
+      }),
+    ];
+    const records: BoardPendingInput[] = [
+      { id: "claude:t1:raw-1", threadId: "t1", source: "approval", summary: "审批" },
+    ];
+    const pending = projectMetreBoardFromEvents({ events, pendingRecords: records }).pending;
+    expect(pending.map((p) => p.id)).toEqual(["claude:t1:raw-1"]);
+    expect(pending[0].summary).toBe("审批");
+
+    const withoutRecords = projectMetreBoardFromEvents({ events }).pending;
+    expect(withoutRecords.map((p) => p.id)).toEqual(["claude:t1:raw-1"]);
+    expect(withoutRecords[0].summary).toBe("shell");
+
+    const done = projectMetreBoardFromEvents({
+      events: [
+        ...events,
+        ev({
+          sequence: 2,
+          threadId: "t1",
+          kind: "approval_request",
+          payload: { provider: "codex", requestId: "claude:t1:raw-1", status: "completed" },
+        }),
+      ],
+      pendingRecords: records,
+    });
+    expect(done.pending).toEqual([]);
+    // A completed approval must not raise wait again; the pending event already did.
+    expect(done.voices[0].requestAt).toBe(1001);
+    expect(
+      projectMetreBoardFromEvents({
+        events: [
+          ev({
+            sequence: 1,
+            threadId: "t1",
+            kind: "approval_request",
+            payload: { provider: "codex", requestId: "req-z", status: "completed" },
+          }),
+        ],
+      }).voices[0].mark,
+    ).toBe("done");
+
+    const cancelled = projectMetreBoardFromEvents({
+      events: [
+        ...events,
+        ev({
+          sequence: 2,
+          threadId: "t1",
+          kind: "approval_request",
+          payload: { provider: "codex", requestId: "claude:t1:raw-1", status: "cancelled" },
+        }),
+      ],
+      pendingRecords: records,
+    });
+    expect(cancelled.pending).toEqual([]);
+  });
+
+  it("approval_request 无摘要时回退等待审批文案", () => {
+    const pending = projectMetreBoardFromEvents({
+      events: [
+        ev({
+          sequence: 1,
+          threadId: "t1",
+          kind: "approval_request",
+          payload: { requestId: "req-1", status: "pending" },
+        }),
+      ],
+    }).pending;
+    expect(pending).toEqual([
+      {
+        id: "req-1",
+        threadId: "t1",
+        source: "approval",
+        summary: "等待审批",
+        createdAt: 1001,
+      },
+    ]);
+  });
+
   it("countPendingQuestionsFromEvents 与总谱 user_question 严格同数", () => {
     const events = [
       ev({ sequence: 1, threadId: "t1", kind: "ask_user", payload: { id: "q1" } }),
@@ -668,6 +852,119 @@ describe("外部声部同源", () => {
 
   it("没有外部事件时返回空数组", () => {
     expect(projectExternalVoicesFromEvents([])).toEqual([]);
+  });
+});
+
+describe("外部桥接引擎识别", () => {
+  const providers = ["claude", "codex", "antigravity"] as const;
+  const kinds = ["assistant_message", "provider_turn.updated"] as const;
+
+  it("三引擎通过 assistant_message / provider_turn.updated 均标记为 external 且进入外部声部", () => {
+    for (const provider of providers) {
+      for (const kind of kinds) {
+        const threadId = `${provider}-${kind}`;
+        const events = [
+          ev({
+            sequence: 1,
+            threadId,
+            kind,
+            payload: { provider, status: "running", text: "回复" },
+          }),
+        ];
+        const snapshot = projectMetreBoardFromEvents({ events });
+        expect(snapshot.voices[0]).toMatchObject({
+          threadId,
+          provider,
+          external: true,
+          mark: "run",
+        });
+        expect(projectExternalVoicesFromEvents(events).map((v) => v.threadId)).toEqual([threadId]);
+      }
+    }
+  });
+
+  it("threads 元数据 provider 同样触发 external，大小写与空格不敏感", () => {
+    const meta: BoardThreadMeta[] = [
+      { threadId: "c1", provider: " Claude " },
+      { threadId: "c2", provider: "CODEX" },
+      { threadId: "c3", provider: "antigravity" },
+    ];
+    const events = meta.map((entry, index) =>
+      ev({ sequence: index + 1, threadId: entry.threadId, kind: "dispatch", payload: {} }),
+    );
+    const external = projectExternalVoicesFromEvents(events, meta);
+    expect(external.map((v) => v.threadId)).toEqual(["c1", "c2", "c3"]);
+  });
+
+  it("显式 external: false 覆写 provider 推断", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "assistant_message",
+        payload: { provider: "claude", external: false },
+      }),
+    ];
+    const meta: BoardThreadMeta[] = [{ threadId: "t2", provider: "codex", external: false }];
+    const allEvents = [
+      ...events,
+      ev({ sequence: 2, threadId: "t2", kind: "dispatch", payload: {} }),
+    ];
+    expect(projectMetreBoardFromEvents({ events: allEvents, threads: meta }).voices).toMatchObject([
+      { threadId: "t1", provider: "claude", external: false },
+      { threadId: "t2", provider: "codex", external: false },
+    ]);
+    expect(projectExternalVoicesFromEvents(allEvents, meta)).toEqual([]);
+  });
+
+  it("普通 provider 字符串不被误判为 external", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "assistant_message",
+        payload: { provider: "provider-y" },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t2",
+        kind: "provider_turn.updated",
+        payload: { provider: "p", status: "running" },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).voices.map((v) => v.external)).toEqual([
+      false,
+      false,
+    ]);
+    expect(projectExternalVoicesFromEvents(events)).toEqual([]);
+  });
+
+  it("approval_request 与后台工作事件建立声部且待批时进入 wait", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "approval_request",
+        payload: { provider: "codex", requestId: "req-1", status: "pending" },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t2",
+        kind: "background_work",
+        payload: { provider: "antigravity", jobId: "job-1", status: "running" },
+      }),
+      ev({
+        sequence: 3,
+        threadId: "t-four",
+        kind: "provider_thread.updated",
+        payload: { provider: "claude", providerThreadId: "remote-1" },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.voices.map((v) => v.threadId)).toEqual(["t1", "t2", "t-four"]);
+    expect(snapshot.voices.every((v) => v.external)).toBe(true);
+    expect(snapshot.voices[0].mark).toBe("wait");
+    expect(snapshot.voices[0].requestAt).toBe(1001);
   });
 });
 
