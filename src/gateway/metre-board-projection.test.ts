@@ -968,6 +968,266 @@ describe("外部桥接引擎识别", () => {
   });
 });
 
+describe("内置网关事件投影补齐", () => {
+  it("run.aborted 结束声部、记录 aborted 状态且不算业务错误", () => {
+    const standalone = projectMetreBoardFromEvents({
+      events: [
+        ev({
+          sequence: 1,
+          threadId: "standalone",
+          kind: "run.aborted",
+          payload: { state: "aborted", lifecycleState: "aborted", stopReason: "cancelled" },
+        }),
+      ],
+    });
+    expect(standalone.voices).toHaveLength(1);
+    expect(standalone.voices[0]).toMatchObject({ mark: "done" });
+    expect(standalone.errors).toEqual([]);
+
+    const events = [
+      ev({ sequence: 1, threadId: "t1", kind: "run.started", payload: { state: "running" } }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "run.aborted",
+        payload: { state: "aborted", lifecycleState: "aborted", stopReason: "cancelled" },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.voices).toHaveLength(1);
+    expect(snapshot.voices[0]).toMatchObject({
+      mark: "run",
+      status: "aborted",
+      endedAt: 1002,
+    });
+    expect(snapshot.errors).toEqual([]);
+    expect(snapshot.measures.map((m) => m.label)).toEqual(["派发", "结束"]);
+
+    const cancelled = projectMetreBoardFromEvents({
+      events: [
+        ev({
+          sequence: 3,
+          threadId: "t2",
+          kind: "pending_request.cancelled",
+          payload: { state: "cancelled" },
+        }),
+      ],
+    });
+    expect(cancelled.voices).toHaveLength(1);
+    expect(isInfraErrorEvent(cancelled.voices[0] as never)).toBe(false);
+    expect(cancelled.errors).toEqual([]);
+  });
+
+  it("agent_lifecycle 的 phase 驱动 run/wait/fail/done 与时间轴标签", () => {
+    const threadIds = ["start", "wait", "fail", "end", "abort"];
+    const phases = ["start", "waiting", "error", "end", "running"];
+    const events = threadIds.map((threadId, index) =>
+      ev({
+        sequence: index + 1,
+        threadId,
+        kind: "agent_lifecycle",
+        payload: {
+          phase: phases[index],
+          ...(threadId === "abort" ? { aborted: true } : {}),
+        },
+      }),
+    );
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.voices.map((v) => [v.threadId, v.mark, v.status, v.endedAt])).toEqual([
+      ["start", "run", "start", null],
+      ["wait", "wait", "waiting", null],
+      ["fail", "fail", "error", null],
+      ["end", "done", "end", 1004],
+      ["abort", "done", "running", 1005],
+    ]);
+    expect(snapshot.errors.map((e) => e.threadId)).toEqual(["fail"]);
+    expect(snapshot.measures.map((m) => m.label)).toEqual(
+      ["派发", "等待", "错误", "结束", "结束"].filter((label) => label !== null),
+    );
+    expect(snapshot.measures.map((m) => m.threadId)).toEqual([
+      "start",
+      "wait",
+      "fail",
+      "end",
+      "abort",
+    ]);
+  });
+
+  it("agent_lifecycle 显式 endedAt 与显式 state 优先，error 文本也标失败", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [
+        ev({
+          sequence: 1,
+          threadId: "t1",
+          kind: "agent_lifecycle",
+          payload: { phase: "end", state: "completed", endedAt: 42 },
+        }),
+        ev({
+          sequence: 2,
+          threadId: "t2",
+          kind: "agent_lifecycle",
+          payload: { phase: "running", state: "failed", error: "代理失败" },
+        }),
+      ],
+    });
+    expect(snapshot.voices[0]).toMatchObject({ mark: "done", status: "completed", endedAt: 42 });
+    expect(snapshot.voices[1]).toMatchObject({ mark: "fail", status: "failed" });
+    expect(snapshot.errors).toHaveLength(1);
+    expect(snapshot.errors[0].reason).toBe("代理失败");
+  });
+
+  it("agent_thinking / agent_item / command_output.delta 建立运行中的声部", () => {
+    const events = [
+      ev({ sequence: 1, threadId: "t1", kind: "agent_thinking", payload: { data: {} } }),
+      ev({ sequence: 2, threadId: "t2", kind: "agent_item", payload: { data: {} } }),
+      ev({ sequence: 3, threadId: "tC", kind: "command_output.delta", payload: { data: {} } }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.voices.map((v) => [v.threadId, v.mark])).toEqual([
+      ["t1", "run"],
+      ["t2", "run"],
+      ["tC", "run"],
+    ]);
+    expect(snapshot.errors).toEqual([]);
+  });
+
+  it("失败的 built-in tool_call 进入 errors，正常的 tool_call 启动事件不报错误", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "tool_call",
+        payload: { stream: "tool", data: { name: "read", phase: "start" } },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t2",
+        kind: "tool_call",
+        payload: {
+          stream: "tool",
+          data: { name: "write_file", phase: "result", isError: true, error: "写入失败" },
+        },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.errors).toHaveLength(1);
+    expect(snapshot.errors[0]).toMatchObject({ threadId: "t2", reason: "写入失败" });
+    expect(snapshot.voices.map((v) => v.mark)).toEqual(["run", "fail"]);
+    expect(snapshot.measures.map((m) => m.label)).toEqual(["工具调用", "错误"]);
+  });
+
+  it("agent_patch 在 payload.data 下的计数与 diff 文本都产出文件变更", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "agent_patch",
+        payload: { stream: "patch", data: { path: "src/a.ts", added: 3, removed: 1 } },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t2",
+        kind: "agent_patch",
+        payload: {
+          stream: "patch",
+          data: { diff: "--- a/src/b.ts\n+++ b/src/b.ts\n@@ -0,0 +1,2 @@\n+a\n+b" },
+        },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.changes).toEqual([
+      { threadId: "t1", path: "src/a.ts", added: 3, removed: 1, at: 1001 },
+      { threadId: "t2", path: "src/b.ts", added: 2, removed: 0, at: 1002 },
+    ]);
+  });
+
+  it("审批摘要回退到 command / toolName 且原有字段优先级不变", () => {
+    // gateway-bridge 真实发出的 pending_request 信封。
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "pending_request",
+        payload: {
+          pendingId: "exec-1",
+          id: "exec-1",
+          state: "pending",
+          source: "exec_approval",
+          payload: {
+            approvalKind: "exec",
+            approvalId: "exec-1",
+            command: "npm publish",
+          },
+        },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t2",
+        kind: "pending_request",
+        payload: {
+          pendingId: "plugin-1",
+          id: "plugin-1",
+          state: "pending",
+          source: "session_action_approval",
+          payload: {
+            approvalKind: "plugin",
+            approvalId: "plugin-1",
+            toolName: "sessions.compact",
+          },
+        },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.pending.map((p) => [p.id, p.source, p.summary])).toEqual([
+      ["exec-1", "approval", "npm publish"],
+      ["plugin-1", "approval", "sessions.compact"],
+    ]);
+
+    // pendingRecords 兜底（如定型待答记录只带 command / toolName）。
+    const fallback = projectMetreBoardFromEvents({
+      events: [],
+      pendingRecords: [
+        {
+          id: "exec-2",
+          threadId: "tC",
+          source: "exec_approval",
+          state: "pending",
+          payload: { command: "npm test" },
+        },
+        {
+          id: "plugin-2",
+          threadId: "tC",
+          source: "session_action_approval",
+          payload: { toolName: "sessions.compact" },
+        },
+      ],
+    });
+    expect(fallback.pending.map((p) => [p.id, p.summary])).toEqual([
+      ["exec-2", "npm test"],
+      ["plugin-2", "sessions.compact"],
+    ]);
+
+    const withPriority = projectMetreBoardFromEvents({
+      events: [
+        ev({
+          sequence: 3,
+          threadId: "tC",
+          kind: "pending_request",
+          payload: {
+            id: "exec-3",
+            state: "pending",
+            source: "exec_approval",
+            summary: "优先摘要",
+            question: "优先问题",
+            payload: { command: "后备命令" },
+          },
+        }),
+      ],
+    });
+    expect(withPriority.pending[0].summary).toBe("优先摘要");
+  });
+});
+
 describe("源码内容红线", () => {
   it("源码不含第三方品牌词或竞品字样", () => {
     const text = sourceText().toLowerCase();

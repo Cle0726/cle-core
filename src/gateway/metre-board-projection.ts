@@ -459,16 +459,23 @@ function pendingSourceOf(value: unknown): "user_question" | "approval" {
 
 function pendingSummaryOf(payload: UnknownRecord): string {
   return (
-    deepString(payload, [
-      "summary",
-      "question",
-      "text",
-      "message",
-      "prompt",
-      "title",
-      "description",
-      "reason",
-    ]) ?? ""
+    deepString(
+      payload,
+      [
+        "summary",
+        "question",
+        "text",
+        "message",
+        "prompt",
+        "title",
+        "description",
+        "reason",
+        "command",
+        "toolName",
+        "toolname",
+      ],
+      2,
+    ) ?? ""
   );
 }
 
@@ -486,6 +493,8 @@ function isStartKind(kind: string): boolean {
 
 function isEndKind(kind: string): boolean {
   return (
+    kind === "aborted" ||
+    kind.endsWith("aborted") ||
     kind === "end" ||
     kind === "done" ||
     kind === "finished" ||
@@ -543,7 +552,50 @@ function isMessageReceivedKind(kind: string): boolean {
 }
 
 function isLifecycleKind(kind: string): boolean {
-  return kind === "lifecycle";
+  return kind === "lifecycle" || kind === "agentlifecycle";
+}
+
+function isToolActivityKind(kind: string): boolean {
+  return kind === "agentthinking" || kind === "agentitem" || kind === "commandoutputdelta";
+}
+
+function lifecyclePhaseOf(payload: UnknownRecord): string {
+  return normalForMatch(deepString(payload, ["phase", "state", "status"], 1));
+}
+
+function lifecycleAbortedOf(payload: UnknownRecord): boolean {
+  return (
+    deepBoolean(payload, ["aborted"], 1) === true ||
+    ["aborted", "cancelled", "canceled"].includes(lifecyclePhaseOf(payload))
+  );
+}
+
+function lifecycleSignalsOf(payload: UnknownRecord): string[] {
+  const detail = isRecord(payload.detail) ? payload.detail : null;
+  const data = isRecord(payload.data) ? payload.data : null;
+  const candidates = [
+    stringOf(payload, ["phase"]),
+    stringOf(payload, ["state", "status"]),
+    detail ? stringOf(detail, ["phase", "state", "status"]) : null,
+    data ? stringOf(data, ["phase", "state", "status"]) : null,
+  ];
+  return candidates.map((value) => normalForMatch(value)).filter(Boolean);
+}
+
+function lifecycleHasSignal(payload: UnknownRecord, tokens: readonly string[]): boolean {
+  return lifecycleSignalsOf(payload).some((signal) => tokens.includes(signal));
+}
+
+function lifecycleErrorOf(payload: UnknownRecord): boolean {
+  return lifecycleHasSignal(payload, ["error", "failed", "failure"]);
+}
+
+function lifecycleEndedAtOf(event: ThreadEventEnvelope, payload: UnknownRecord): number {
+  return (
+    finiteNumber(
+      deepOf(payload, ["endedAt", "ended_at", "finishedAt", "completedAt"], finiteNumber, 1),
+    ) ?? event.at
+  );
 }
 
 /** 明确的基础设施错误谓词：这类事件不进错误列表，也不会把声部标成失败。 */
@@ -626,6 +678,14 @@ function isBusinessErrorEvent(event: ThreadEventEnvelope, kind: string): boolean
     return true;
   }
   if (kind === "toolresult" || kind.endsWith("toolresult")) {
+    return toolFailureReason(payloadOf(event)) !== null;
+  }
+  if (isLifecycleKind(kind)) {
+    if (lifecycleErrorOf(payloadOf(event))) {
+      return true;
+    }
+  }
+  if (kind === "toolcall" || kind.endsWith("toolcall")) {
     return toolFailureReason(payloadOf(event)) !== null;
   }
   return false;
@@ -765,6 +825,24 @@ function measureLabel(event: ThreadEventEnvelope, kind: string): string | null {
   if (isInfraErrorEvent(event)) {
     return null;
   }
+  if (isLifecycleKind(kind)) {
+    const payload = payloadOf(event);
+    if (lifecycleErrorOf(payload)) {
+      return "错误";
+    }
+    if (
+      lifecycleAbortedOf(payload) ||
+      lifecycleHasSignal(payload, ["end", "ended", "done", "completed", "finished"])
+    ) {
+      return "结束";
+    }
+    if (lifecycleHasSignal(payload, ["waiting", "interrupted", "queued"])) {
+      return "等待";
+    }
+    if (lifecycleHasSignal(payload, ["start", "started", "running", "inprogress"])) {
+      return "派发";
+    }
+  }
   if (isStartKind(kind)) {
     return "派发";
   }
@@ -854,7 +932,8 @@ function projectPending(
       id,
       threadId,
       source: pendingSourceOf(record.source ?? nested.source),
-      summary: stringOf(record, ["summary"]) ?? pendingSummaryOf(nested),
+      summary:
+        stringOf(record, ["summary"]) ?? (pendingSummaryOf(nested) || pendingSummaryOf(record)),
       createdAt: finiteNumber(record.createdAt) ?? finiteNumber(nested.createdAt),
     });
   }
@@ -885,6 +964,7 @@ function projectPending(
         summary: pendingSummaryOf(payload),
         createdAt:
           finiteNumber(deepOf(payload, ["createdAt", "created_at", "at"], finiteNumber, 1)) ??
+          finiteNumber(deepOf(payload, ["createdAtMs", "ts"], finiteNumber, 1)) ??
           event.at,
       });
     } else if (isPendingClearedKind(kind)) {
@@ -939,7 +1019,8 @@ function projectPending(
           id,
           threadId: stringOf(record, ["threadId", "thread_id"]) ?? event.threadId,
           source: pendingSourceOf(record.source ?? nested.source),
-          summary: stringOf(record, ["summary"]) ?? pendingSummaryOf(nested),
+          summary:
+            stringOf(record, ["summary"]) ?? (pendingSummaryOf(nested) || pendingSummaryOf(record)),
           createdAt: finiteNumber(record.createdAt) ?? event.at,
         });
       }
@@ -979,7 +1060,7 @@ export function projectMetreBoardFromEvents(
 ): MetreBoardSnapshot {
   const now = finiteNumber(input?.now) ?? Date.now();
   const events = sortedEvents(input?.events);
-  if (events.length === 0) {
+  if (events.length === 0 && !(input?.pendingRecords && input.pendingRecords.length > 0)) {
     return emptySnapshot(now);
   }
 
@@ -1062,6 +1143,7 @@ export function projectMetreBoardFromEvents(
       isLifecycleKind(kind) ||
       isAskKind(kind) ||
       isExternalReplyKind(kind) ||
+      isToolActivityKind(kind) ||
       isPendingCreatedKind(kind) ||
       isPendingClearedKind(kind) ||
       isMessageReceivedKind(kind) ||
@@ -1097,7 +1179,9 @@ export function projectMetreBoardFromEvents(
     if (provider !== null) {
       voice.provider = provider;
     }
-    const status = stringOf(payload, ["status", "state"]);
+    const status =
+      stringOf(payload, ["status", "state"]) ??
+      (isLifecycleKind(kind) ? stringOf(payload, ["phase"]) : null);
     if (status !== null) {
       voice.status = status;
     }
@@ -1119,14 +1203,6 @@ export function projectMetreBoardFromEvents(
 
     const activityState = normalForMatch(stringOf(payload, ["status", "state"]));
     if (
-      isStartKind(kind) ||
-      kind === "assistantmessage" ||
-      (kind === "providerturnupdated" &&
-        (activityState === "running" || activityState === "inprogress"))
-    ) {
-      voice.mark = higherMark(voice.mark, "run");
-    }
-    if (
       isAskKind(kind) ||
       isPendingCreatedKind(kind) ||
       (kind === "pendingrequest" && (!activityState || activityState === "pending")) ||
@@ -1135,13 +1211,32 @@ export function projectMetreBoardFromEvents(
       voice.mark = higherMark(voice.mark, "wait");
       voice.requestAt = event.at;
     }
-    if (isExternalReplyKind(kind)) {
+    if (
+      isExternalReplyKind(kind) ||
+      isToolActivityKind(kind) ||
+      isStartKind(kind) ||
+      kind === "assistantmessage" ||
+      kind === "toolcall" ||
+      kind.endsWith("toolcall") ||
+      (kind === "providerturnupdated" &&
+        (activityState === "running" || activityState === "inprogress"))
+    ) {
       voice.mark = higherMark(voice.mark, "run");
     }
     if (isLifecycleKind(kind)) {
-      const state = normalForMatch(deepString(payload, ["state", "status"], 1));
-      if (["waiting", "interrupted", "queued"].includes(state)) {
+      if (lifecycleErrorOf(payload) || isBusinessErrorEvent(event, kind)) {
+        voice.mark = higherMark(voice.mark, "fail");
+      }
+      if (
+        lifecycleAbortedOf(payload) ||
+        lifecycleHasSignal(payload, ["end", "ended", "done", "completed", "finished"])
+      ) {
+        voice.mark = higherMark(voice.mark, "done");
+        voice.endedAt = lifecycleEndedAtOf(event, payload);
+      } else if (lifecycleHasSignal(payload, ["waiting", "interrupted", "queued"])) {
         voice.mark = higherMark(voice.mark, "wait");
+      } else if (lifecycleHasSignal(payload, ["start", "started", "running", "inprogress"])) {
+        voice.mark = higherMark(voice.mark, "run");
       }
     }
     if (isBusinessErrorEvent(event, kind)) {
@@ -1149,10 +1244,7 @@ export function projectMetreBoardFromEvents(
     }
     if (isEndKind(kind)) {
       voice.mark = higherMark(voice.mark, "done");
-      voice.endedAt =
-        finiteNumber(
-          deepOf(payload, ["endedAt", "ended_at", "finishedAt", "completedAt"], finiteNumber, 1),
-        ) ?? event.at;
+      voice.endedAt = lifecycleEndedAtOf(event, payload);
     }
     if (usageKind(kind)) {
       addUsage(voice.usage, usageFromPayload(payload));
@@ -1227,6 +1319,6 @@ export function projectMetreBoardFromEvents(
     errors,
     usage: usageSummary(usage),
     rawCount: events.length,
-    lastSequence: finiteNumber(events[events.length - 1].sequence) ?? 0,
+    lastSequence: events.length > 0 ? (finiteNumber(events[events.length - 1].sequence) ?? 0) : 0,
   };
 }
