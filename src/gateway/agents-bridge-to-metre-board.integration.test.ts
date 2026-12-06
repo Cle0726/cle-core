@@ -24,6 +24,7 @@ import {
   type MetreBoardSnapshot,
   type ProjectMetreBoardInput,
 } from "./metre-board-projection.js";
+import { createAgentsBridgeHandlers } from "./server-methods/agents-bridge.js";
 import { createMetreBoardHandlers } from "./server-methods/metre-board.js";
 import type { GatewayRequestHandlers, RespondFn } from "./server-methods/types.js";
 import {
@@ -55,8 +56,11 @@ function collect(handlers: GatewayRequestHandlers, method: string, params: unkno
   return replies;
 }
 
-function snapshot(handlers: GatewayRequestHandlers): MetreBoardSnapshot {
-  return collect(handlers, "metre.board.snapshot")[0].payload as MetreBoardSnapshot;
+function snapshot(
+  handlers: GatewayRequestHandlers,
+  params: Record<string, unknown> = {},
+): MetreBoardSnapshot {
+  return collect(handlers, "metre.board.snapshot", params)[0].payload as MetreBoardSnapshot;
 }
 
 function externalVoices(handlers: GatewayRequestHandlers): readonly BoardVoiceView[] {
@@ -155,9 +159,31 @@ function createHarness(): {
     lifecycleTracker: subsystem.lifecycle,
     pendingRequestStore: subsystem.pending,
     continuationTracker: subsystem.continuation,
+    registerThread: (input) => subsystem.registerThread(input),
     now: () => 1_700_000_000_000,
   });
   return { subsystem, bridge, handlers: createMetreBoardHandlers(subsystem), adapters };
+}
+
+function callHandler(
+  handlers: GatewayRequestHandlers,
+  method: string,
+  params: unknown = {},
+): Promise<Reply[]> {
+  const replies: Reply[] = [];
+  const respond: RespondFn = (ok, payload, error) => {
+    replies.push({
+      ok,
+      ...(payload !== undefined ? { payload } : {}),
+      ...(error ? { error } : {}),
+    });
+  };
+  const handler = handlers[method];
+  if (!handler) {
+    throw new Error(`missing handler: ${method}`);
+  }
+  const result = handler({ params, respond } as never);
+  return Promise.resolve(result).then(() => replies);
 }
 
 /** Give the bridge's async pump time to drain queued adapter events. */
@@ -187,6 +213,72 @@ beforeEach(() => {
 });
 
 describe("agents-bridge → metre-board 全链路后端集成", () => {
+  it("agents.bridge.start 自动登记外部线程：列表、快照、externalVoices 与父线程审批冒泡一致", async () => {
+    const { bridge, handlers, adapters, subsystem } = createHarness();
+    const bridgeHandlers = createAgentsBridgeHandlers(bridge);
+    const threadId = "agent:metre:external-review";
+    const parentThreadId = "agent:metre:main";
+    const title = "外部审校";
+
+    const startReplies = await callHandler(bridgeHandlers, "agents.bridge.start", {
+      threadId,
+      provider: "claude",
+      parentThreadId,
+      title,
+    });
+    expect(startReplies[0]?.ok).toBe(true);
+
+    const sendReplies = await callHandler(bridgeHandlers, "agents.bridge.sendTurn", {
+      threadId,
+      turnId: "turn-external-review",
+      input: "请审校",
+    });
+    expect(sendReplies[0]?.ok).toBe(true);
+
+    adapters.claude.push(
+      createAdapterEvent("message.updated", { threadId, text: "审校完成", index: 0 }),
+    );
+    adapters.claude.push(
+      createAdapterEvent("runtime_request.updated", {
+        threadId,
+        requestId: "external-approval-1",
+        status: "pending",
+      }),
+    );
+    await flushBridge();
+
+    expect(subsystem.listThreads()).toContainEqual({
+      threadId,
+      parentThreadId,
+      title,
+    });
+
+    const expectedVoice = {
+      threadId,
+      external: true,
+      provider: "claude",
+      parentThreadId,
+      title,
+    };
+    expect(snapshot(handlers).voices).toContainEqual(expect.objectContaining(expectedVoice));
+    expect(snapshot(handlers, { parentThreadId }).voices).toContainEqual(
+      expect.objectContaining(expectedVoice),
+    );
+    expect(externalVoices(handlers)).toContainEqual(expect.objectContaining(expectedVoice));
+
+    const childRequests = subsystem.childRequests.list(parentThreadId);
+    expect(childRequests).toHaveLength(1);
+    expect(childRequests[0]).toMatchObject({
+      threadId,
+      childThreadId: threadId,
+      childTitle: title,
+      source: "session_action_approval",
+      state: "pending",
+    });
+
+    await bridge.closeAll();
+  });
+
   it("三引擎并发会话的 assistant_message / provider_turn.updated / turn_completed 汇入外部声部", async () => {
     const { bridge, handlers, adapters, subsystem } = createHarness();
     const providers = ["claude", "codex", "antigravity"] as const;
