@@ -1,0 +1,143 @@
+/* @vitest-environment jsdom */
+import { html, render } from "lit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WorkbenchTab } from "./workbench-tabs-store.ts";
+import { MetreWorkbenchPane } from "./metre-workbench-pane.ts";
+
+function makeTab(overrides: Partial<WorkbenchTab> = {}): WorkbenchTab {
+  return {
+    id: "t1",
+    kind: "file",
+    label: "app.ts",
+    path: "src/app.ts",
+    dirty: false,
+    lastActivatedAt: 0,
+    ...overrides,
+  };
+}
+
+async function mountPane(
+  tabs: readonly WorkbenchTab[],
+  activeTabId: string | null,
+): Promise<{ container: HTMLDivElement; el: MetreWorkbenchPane }> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(
+    html`<metre-workbench-pane .tabs=${tabs} active-tab-id=${activeTabId ?? ""}>
+      <div class="pane-content">content</div>
+    </metre-workbench-pane>`,
+    container,
+  );
+  const el = container.querySelector("metre-workbench-pane") as MetreWorkbenchPane;
+  await el.updateComplete;
+  return { container, el };
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("metre-workbench-pane", () => {
+  it("exposes the data-testid=metre-board / class=metre-board root required by the PR-5 shots suite", async () => {
+    const { el } = await mountPane([], null);
+    const board = el.shadowRoot!.querySelector('[data-testid="metre-board"]');
+    expect(board).not.toBeNull();
+    expect(board!.classList.contains("metre-board")).toBe(true);
+  });
+
+  it("renders the empty-state panel and no tab bar when there are no tabs", async () => {
+    const { el } = await mountPane([], null);
+    expect(el.shadowRoot!.querySelector(".tab-bar")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".empty-state")).not.toBeNull();
+    expect(el.shadowRoot!.querySelector(".content")).toBeNull();
+  });
+
+  it("renders a tab per open tab plus a back-to-chat control, and the content slot", async () => {
+    const tabs = [makeTab({ id: "t1", label: "app.ts" }), makeTab({ id: "t2", label: "term", kind: "terminal" })];
+    const { el } = await mountPane(tabs, "t1");
+    const tabEls = el.shadowRoot!.querySelectorAll(".tab");
+    expect(tabEls).toHaveLength(2);
+    expect(el.shadowRoot!.querySelector(".back-to-chat")).not.toBeNull();
+    expect(el.shadowRoot!.querySelector(".content")).not.toBeNull();
+    expect(el.shadowRoot!.querySelector(".empty-state")).toBeNull();
+  });
+
+  it("marks the active tab aria-selected=true and others false", async () => {
+    const tabs = [makeTab({ id: "t1" }), makeTab({ id: "t2", label: "other.ts", path: "src/other.ts" })];
+    const { el } = await mountPane(tabs, "t2");
+    const tabEls = el.shadowRoot!.querySelectorAll(".tab");
+    expect(tabEls[0]!.getAttribute("aria-selected")).toBe("false");
+    expect(tabEls[1]!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("shows a dirty dot only for dirty tabs", async () => {
+    const tabs = [makeTab({ id: "t1", dirty: true }), makeTab({ id: "t2", label: "clean.ts", path: "src/clean.ts" })];
+    const { el } = await mountPane(tabs, "t1");
+    const tabEls = el.shadowRoot!.querySelectorAll(".tab");
+    expect(tabEls[0]!.querySelector(".dirty-dot")).not.toBeNull();
+    expect(tabEls[1]!.querySelector(".dirty-dot")).toBeNull();
+  });
+
+  it("dispatches workbench-tab-select with the clicked tab's id, bubbling and composed", async () => {
+    const tabs = [makeTab({ id: "t1" }), makeTab({ id: "t2", label: "other.ts", path: "src/other.ts" })];
+    const { el } = await mountPane(tabs, "t1");
+    const handler = vi.fn();
+    el.addEventListener("workbench-tab-select", handler);
+    const secondTab = el.shadowRoot!.querySelectorAll(".tab")[1] as HTMLElement;
+    secondTab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(handler).toHaveBeenCalledTimes(1);
+    const event = handler.mock.calls[0]![0] as CustomEvent<{ tabId: string }>;
+    expect(event.detail.tabId).toBe("t2");
+    expect(event.bubbles).toBe(true);
+    expect(event.composed).toBe(true);
+  });
+
+  it("dispatches workbench-tab-close from the per-tab close button without also firing tab-select", async () => {
+    const tabs = [makeTab({ id: "t1" })];
+    const { el } = await mountPane(tabs, "t1");
+    const selectHandler = vi.fn();
+    const closeHandler = vi.fn();
+    el.addEventListener("workbench-tab-select", selectHandler);
+    el.addEventListener("workbench-tab-close", closeHandler);
+    const closeButton = el.shadowRoot!.querySelector(".tab-close") as HTMLElement;
+    closeButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(closeHandler).toHaveBeenCalledTimes(1);
+    const event = closeHandler.mock.calls[0]![0] as CustomEvent<{ tabId: string }>;
+    expect(event.detail.tabId).toBe("t1");
+    expect(selectHandler).not.toHaveBeenCalled();
+  });
+
+  it("dispatches workbench-close from the back-to-chat button", async () => {
+    const tabs = [makeTab({ id: "t1" })];
+    const { el } = await mountPane(tabs, "t1");
+    const handler = vi.fn();
+    el.addEventListener("workbench-close", handler);
+    const backButton = el.shadowRoot!.querySelector(".back-to-chat") as HTMLElement;
+    backButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("never writes host state itself -- changing tabs/activeTabId only happens via property updates", async () => {
+    const tabs = [makeTab({ id: "t1" })];
+    const { el } = await mountPane(tabs, "t1");
+    const handler = vi.fn();
+    el.addEventListener("workbench-tab-select", handler);
+    const firstTab = el.shadowRoot!.querySelectorAll(".tab")[0] as HTMLElement;
+    firstTab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    // Clicking does not mutate the element's own tabs/activeTabId properties;
+    // the host is expected to react to the event and pass new properties down.
+    expect(el.activeTabId).toBe("t1");
+    expect(el.tabs).toBe(tabs);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves focus with ArrowRight/ArrowLeft across tabs, wrapping at the ends", async () => {
+    const tabs = [makeTab({ id: "t1" }), makeTab({ id: "t2", label: "other.ts", path: "src/other.ts" })];
+    const { el } = await mountPane(tabs, "t1");
+    const tabEls = el.shadowRoot!.querySelectorAll<HTMLElement>(".tab");
+    tabEls[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(el.shadowRoot!.activeElement).toBe(tabEls[1]);
+    tabEls[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(el.shadowRoot!.activeElement).toBe(tabEls[0]);
+  });
+});

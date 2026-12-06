@@ -1,0 +1,250 @@
+// Thin Lit view for the workbench side panel (K8-3 layer-4 shell,
+// K8-3-FRONTEND-DESIGN.md components/workbench/): renders the open-tabs bar
+// (file/terminal tabs with dirty indicators and per-tab close) plus a
+// content slot for whatever the active tab actually renders, or an empty
+// state panel when no tabs are open. All tab bookkeeping (open/close/
+// activate/LRU eviction) lives in the sibling pure module
+// (`workbench-tabs-store.ts`); this component only renders that model and
+// forwards every user intent as a `CustomEvent` -- it never writes host
+// state directly.
+//
+// Scope note: this file and its test are the full extent of this PR. It is
+// intentionally not wired into `metre-app.ts`, `main.ts`, or any other
+// K8-3 surface -- that integration lands with later K8-3 work.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property } from "lit/decorators.js";
+import type { WorkbenchTab } from "./workbench-tabs-store.js";
+
+export interface WorkbenchTabSelectEventDetail {
+  readonly tabId: string;
+}
+
+export interface WorkbenchTabCloseEventDetail {
+  readonly tabId: string;
+}
+
+@customElement("metre-workbench-pane")
+export class MetreWorkbenchPane extends LitElement {
+  /** Open tabs to render in the tab bar; empty shows the empty-state panel. */
+  @property({ attribute: false }) tabs: readonly WorkbenchTab[] = [];
+
+  /** Id of the currently active tab, or null when none is active. */
+  @property({ attribute: "active-tab-id" }) activeTabId: string | null = null;
+
+  static override styles = css`
+    :host {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      height: 100%;
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      font-family: var(--metre-sans);
+    }
+    .tab-bar {
+      display: flex;
+      align-items: stretch;
+      gap: 2px;
+      flex-shrink: 0;
+      border-bottom: 1px solid var(--metre-line-strong);
+      background: var(--metre-sidebar);
+      overflow-x: auto;
+    }
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border: none;
+      border-right: 1px solid var(--metre-line);
+      background: transparent;
+      color: var(--metre-muted);
+      padding: 6px 6px 6px 12px;
+      cursor: pointer;
+      font-size: 0.85em;
+      white-space: nowrap;
+      max-width: 220px;
+    }
+    .tab[aria-selected="true"] {
+      color: var(--metre-text);
+      background: var(--metre-surface);
+    }
+    .tab:hover {
+      color: var(--metre-text);
+    }
+    .tab:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: -2px;
+    }
+    .tab-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1 1 auto;
+    }
+    .dirty-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--metre-accent);
+      flex-shrink: 0;
+    }
+    .tab-close {
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .tab-close:hover {
+      background: var(--metre-line);
+      color: var(--metre-text);
+    }
+    .back-to-chat {
+      margin-left: auto;
+      flex-shrink: 0;
+      border: none;
+      border-left: 1px solid var(--metre-line);
+      background: transparent;
+      color: var(--metre-muted);
+      cursor: pointer;
+      padding: 6px 12px;
+      font-size: 0.85em;
+    }
+    .back-to-chat:hover {
+      color: var(--metre-text);
+      background: var(--metre-line);
+    }
+    .back-to-chat:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: -2px;
+    }
+    .content {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
+    }
+    .empty-state {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      color: var(--metre-muted);
+      font-size: 0.9em;
+      text-align: center;
+      padding: 24px;
+    }
+  `;
+
+  private dispatchTabSelect(tabId: string): void {
+    this.dispatchEvent(
+      new CustomEvent<WorkbenchTabSelectEventDetail>("workbench-tab-select", {
+        detail: { tabId },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private dispatchTabClose(tabId: string, event: Event): void {
+    event.stopPropagation();
+    this.dispatchEvent(
+      new CustomEvent<WorkbenchTabCloseEventDetail>("workbench-tab-close", {
+        detail: { tabId },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private dispatchWorkbenchClose(): void {
+    this.dispatchEvent(new CustomEvent<void>("workbench-close", { bubbles: true, composed: true }));
+  }
+
+  private handleTabKeydown(event: KeyboardEvent, index: number): void {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      const tab = this.tabs[index];
+      if (tab) {
+        this.dispatchTabSelect(tab.id);
+      }
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+      return;
+    }
+    if (this.tabs.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 1 : -1;
+    const nextIndex = (index + delta + this.tabs.length) % this.tabs.length;
+    const buttons = this.renderRoot.querySelectorAll<HTMLButtonElement>(".tab");
+    buttons[nextIndex]?.focus();
+  }
+
+  private renderTabBar(): TemplateResult | typeof nothing {
+    if (this.tabs.length === 0) {
+      return nothing;
+    }
+    return html`
+      <div class="tab-bar" role="tablist" aria-label="工作台标签栏">
+        ${this.tabs.map((tab, index) => {
+          const selected = tab.id === this.activeTabId;
+          return html`
+            <div
+              class="tab"
+              role="tab"
+              aria-selected=${selected}
+              tabindex=${selected ? 0 : -1}
+              title=${tab.label}
+              @click=${() => this.dispatchTabSelect(tab.id)}
+              @keydown=${(event: KeyboardEvent) => this.handleTabKeydown(event, index)}
+            >
+              <span class="tab-label">${tab.label}</span>
+              ${tab.dirty ? html`<span class="dirty-dot" aria-label="未保存"></span>` : nothing}
+              <button
+                type="button"
+                class="tab-close"
+                aria-label="关闭${tab.label}"
+                @click=${(event: Event) => this.dispatchTabClose(tab.id, event)}
+              >
+                &times;
+              </button>
+            </div>
+          `;
+        })}
+        <button
+          type="button"
+          class="back-to-chat"
+          aria-label="返回对话"
+          @click=${() => this.dispatchWorkbenchClose()}
+        >
+          返回对话
+        </button>
+      </div>
+    `;
+  }
+
+  private renderBody(): TemplateResult {
+    if (this.tabs.length === 0) {
+      return html`<div class="empty-state">尚未打开任何文件或终端</div>`;
+    }
+    return html`<div class="content"><slot></slot></div>`;
+  }
+
+  override render(): TemplateResult {
+    return html`
+      <div class="board metre-board" data-testid="metre-board">${this.renderTabBar()}${this.renderBody()}</div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "metre-workbench-pane": MetreWorkbenchPane;
+  }
+}
