@@ -1,0 +1,376 @@
+// Strongly typed client for K8-1d thread-events gateway RPCs
+// (`thread.events.replay`, `thread.pending.list`, `thread.pending.cancel`),
+// the exec-approvals config RPCs (`exec.approvals.get`/`set`), and the
+// release-build Metre developer-unlock gate (`pinkie.guard.metreStatus`/
+// `metreUnlock`/`metreLock`), following the same `ports` shape and
+// disconnected-write-rejection convention as `bridge-client.ts`.
+//
+// Zero credential storage or printing: the Metre unlock code is never held
+// on this client instance (it is forwarded to `ports.rpc.request` and
+// discarded) and never appears in a log statement or thrown error message.
+// Write operations (cancelPending/setExecApprovals/metreUnlock/metreLock)
+// reject immediately with a Chinese-language reason while the transport is
+// not `"connected"`, rather than being queued or silently dropped. Read
+// operations (replayEvents/listPending/getExecApprovals/getMetreStatus) are
+// always attempted; the transport itself may still reject them.
+
+import type { PendingRequestRecord, ThreadEventEnvelope, ThreadEventsReplayResult } from "./rpc-types.js";
+
+export type ThreadRpcConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
+
+export interface ThreadRpc {
+  request(method: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+}
+
+export interface ThreadRpcClientPorts {
+  readonly rpc: ThreadRpc;
+  /** Current transport connection; write ops reject while this is not "connected". */
+  getConnectionState(): ThreadRpcConnectionState;
+}
+
+export class ThreadRpcRequestError extends Error {
+  readonly code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = "ThreadRpcRequestError";
+    this.code = code;
+  }
+}
+
+export interface ListPendingOptions {
+  readonly includeDescendants?: boolean;
+  readonly at?: number;
+}
+
+export interface PendingListResult {
+  readonly threadId: string;
+  readonly pending: readonly PendingRequestRecord[];
+  readonly descendants?: readonly PendingRequestRecord[];
+}
+
+export interface CancelPendingOptions {
+  readonly reason?: string;
+  readonly at?: number;
+  readonly descendant?: boolean;
+}
+
+export interface CancelPendingResult {
+  readonly threadId: string;
+  readonly request: PendingRequestRecord;
+}
+
+/** Opaque exec-approvals file body; this client forwards it without interpreting its shape. */
+export type ExecApprovalsFileLike = Readonly<Record<string, unknown>>;
+
+export interface ExecApprovalsPayload {
+  readonly path: string | null;
+  readonly exists: boolean;
+  readonly hash: string | null;
+  readonly file: ExecApprovalsFileLike;
+}
+
+export interface MetreUnlockOptions {
+  readonly sessionKey?: string;
+}
+
+/**
+ * `pinkie.guard.*` is dispatched entirely through the Super Pinkie plugin
+ * bridge -- cle-core has no backend handler and therefore no formally
+ * specified response schema here. Known fields are extracted defensively;
+ * `raw` preserves the full payload verbatim so nothing the plugin sends is
+ * silently dropped.
+ */
+export interface MetreGuardStatus {
+  readonly locked: boolean;
+  readonly lockedUntil: number | null;
+  readonly cooldownMs: number | null;
+  readonly message?: string;
+  readonly raw: Readonly<Record<string, unknown>>;
+}
+
+const DISCONNECTED_WRITE_REASON = "网关未连接，暂不可执行该操作";
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function asFiniteNumberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function isThreadEventEnvelope(candidate: unknown): candidate is ThreadEventEnvelope {
+  if (!isPlainRecord(candidate)) {
+    return false;
+  }
+  return (
+    typeof candidate.sequence === "number" &&
+    Number.isInteger(candidate.sequence) &&
+    typeof candidate.threadId === "string" &&
+    candidate.threadId.length > 0 &&
+    typeof candidate.kind === "string" &&
+    candidate.kind.length > 0
+  );
+}
+
+function isPendingRequestRecord(candidate: unknown): candidate is PendingRequestRecord {
+  if (!isPlainRecord(candidate)) {
+    return false;
+  }
+  return (
+    typeof candidate.id === "string" &&
+    candidate.id.length > 0 &&
+    typeof candidate.threadId === "string" &&
+    candidate.threadId.length > 0 &&
+    typeof candidate.source === "string" &&
+    typeof candidate.state === "string" &&
+    typeof candidate.createdAt === "number"
+  );
+}
+
+/** Parses a `ThreadEventsReplayResult`; returns `null` for any shape it cannot trust. */
+export function parseReplayResult(raw: unknown): ThreadEventsReplayResult | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  const { threadId, mode, lastSequence } = raw;
+  if (
+    typeof threadId !== "string" ||
+    !threadId ||
+    (mode !== "snapshot" && mode !== "delta") ||
+    typeof lastSequence !== "number"
+  ) {
+    return null;
+  }
+  const events = Array.isArray(raw.events) ? raw.events.filter(isThreadEventEnvelope) : [];
+  return {
+    threadId,
+    mode,
+    events,
+    lastSequence,
+    synchronized: true,
+  };
+}
+
+/** Parses a `thread.pending.list` response; returns `null` for any shape it cannot trust. */
+export function parsePendingListResult(raw: unknown): PendingListResult | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  const { threadId } = raw;
+  if (typeof threadId !== "string" || !threadId || !Array.isArray(raw.pending)) {
+    return null;
+  }
+  const pending = raw.pending.filter(isPendingRequestRecord);
+  const result: {
+    threadId: string;
+    pending: readonly PendingRequestRecord[];
+    descendants?: readonly PendingRequestRecord[];
+  } = {
+    threadId,
+    pending,
+  };
+  if (Array.isArray(raw.descendants)) {
+    result.descendants = raw.descendants.filter(isPendingRequestRecord);
+  }
+  return result;
+}
+
+/** Parses a `thread.pending.cancel` response; returns `null` for any shape it cannot trust. */
+function parseCancelResult(raw: unknown): CancelPendingResult | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  const { threadId, request } = raw;
+  if (typeof threadId !== "string" || !threadId || !isPendingRequestRecord(request)) {
+    return null;
+  }
+  return { threadId, request };
+}
+
+/** Parses an `exec.approvals.get`/`set` response; returns `null` for any shape it cannot trust. */
+export function parseExecApprovalsPayload(raw: unknown): ExecApprovalsPayload | null {
+  if (!isPlainRecord(raw) || typeof raw.exists !== "boolean" || !isPlainRecord(raw.file)) {
+    return null;
+  }
+  return {
+    path: typeof raw.path === "string" ? raw.path : null,
+    exists: raw.exists,
+    hash: typeof raw.hash === "string" ? raw.hash : null,
+    file: raw.file,
+  };
+}
+
+/** Parses a `pinkie.guard.*` response defensively; returns `null` only for a non-object payload. */
+export function parseMetreGuardStatus(raw: unknown): MetreGuardStatus | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  return {
+    locked: raw.locked === true,
+    lockedUntil: asFiniteNumberOrNull(raw.lockedUntil),
+    cooldownMs: asFiniteNumberOrNull(raw.cooldownMs ?? raw.cooldown),
+    ...(typeof raw.message === "string" ? { message: raw.message } : {}),
+    raw,
+  };
+}
+
+function toThreadRpcError(error: unknown): ThreadRpcRequestError {
+  if (error instanceof ThreadRpcRequestError) {
+    return error;
+  }
+  if (error instanceof Error) {
+    return new ThreadRpcRequestError(error.message);
+  }
+  return new ThreadRpcRequestError(String(error));
+}
+
+/**
+ * Strongly typed client for `thread.events.replay`, `thread.pending.list`,
+ * `thread.pending.cancel`, `exec.approvals.get`/`set`, and
+ * `pinkie.guard.metreStatus`/`metreUnlock`/`metreLock`. Every write method
+ * (cancelPending/setExecApprovals/metreUnlock/metreLock) throws a
+ * {@link ThreadRpcRequestError} carrying a Chinese-language reason, without
+ * touching the transport at all, whenever `ports.getConnectionState()` is
+ * not `"connected"`.
+ */
+export class ThreadRpcClient {
+  constructor(private readonly ports: ThreadRpcClientPorts) {}
+
+  private assertWritable(): void {
+    if (this.ports.getConnectionState() !== "connected") {
+      throw new ThreadRpcRequestError(DISCONNECTED_WRITE_REASON, "DISCONNECTED");
+    }
+  }
+
+  /** Read-only: attempted regardless of connection state; the transport itself may still reject it. */
+  async replayEvents(threadId: string, afterSequence?: number): Promise<ThreadEventsReplayResult> {
+    try {
+      const raw = await this.ports.rpc.request("thread.events.replay", {
+        threadId,
+        ...(afterSequence !== undefined ? { afterSequence } : {}),
+      });
+      const result = parseReplayResult(raw);
+      if (!result) {
+        throw new ThreadRpcRequestError("thread.events.replay 返回了无法解析的事件回放结果");
+      }
+      return result;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  /** Read-only: attempted regardless of connection state; the transport itself may still reject it. */
+  async listPending(threadId: string, options?: ListPendingOptions): Promise<PendingListResult> {
+    try {
+      const raw = await this.ports.rpc.request("thread.pending.list", { threadId, ...options });
+      const result = parsePendingListResult(raw);
+      if (!result) {
+        throw new ThreadRpcRequestError("thread.pending.list 返回了无法解析的待处理请求列表");
+      }
+      return result;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  async cancelPending(
+    threadId: string,
+    requestId: string,
+    options?: CancelPendingOptions,
+  ): Promise<CancelPendingResult> {
+    this.assertWritable();
+    try {
+      const raw = await this.ports.rpc.request("thread.pending.cancel", {
+        threadId,
+        requestId,
+        ...options,
+      });
+      const result = parseCancelResult(raw);
+      if (!result) {
+        throw new ThreadRpcRequestError("thread.pending.cancel 返回了无法解析的结果");
+      }
+      return result;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  /** Read-only: attempted regardless of connection state; the transport itself may still reject it. */
+  async getExecApprovals(): Promise<ExecApprovalsPayload> {
+    try {
+      const raw = await this.ports.rpc.request("exec.approvals.get", {});
+      const payload = parseExecApprovalsPayload(raw);
+      if (!payload) {
+        throw new ThreadRpcRequestError("exec.approvals.get 返回了无法解析的配置快照");
+      }
+      return payload;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  async setExecApprovals(file: ExecApprovalsFileLike, baseHash: string): Promise<ExecApprovalsPayload> {
+    this.assertWritable();
+    try {
+      const raw = await this.ports.rpc.request("exec.approvals.set", { file, baseHash });
+      const payload = parseExecApprovalsPayload(raw);
+      if (!payload) {
+        throw new ThreadRpcRequestError("exec.approvals.set 返回了无法解析的配置快照");
+      }
+      return payload;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  /** Read-only: attempted regardless of connection state; the transport itself may still reject it. */
+  async getMetreStatus(): Promise<MetreGuardStatus> {
+    try {
+      const raw = await this.ports.rpc.request("pinkie.guard.metreStatus", {});
+      const status = parseMetreGuardStatus(raw);
+      if (!status) {
+        throw new ThreadRpcRequestError("pinkie.guard.metreStatus 返回了无法解析的状态");
+      }
+      return status;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  /**
+   * Unlocks the release-build Metre developer gate. The unlock code is
+   * forwarded to the transport as the RPC request's `code` field and never
+   * retained on this client instance, logged, or included in a thrown
+   * error message.
+   */
+  async metreUnlock(unlockCode: string, options?: MetreUnlockOptions): Promise<MetreGuardStatus> {
+    this.assertWritable();
+    try {
+      const raw = await this.ports.rpc.request("pinkie.guard.metreUnlock", {
+        code: unlockCode,
+        ...options,
+      });
+      const status = parseMetreGuardStatus(raw);
+      if (!status) {
+        throw new ThreadRpcRequestError("pinkie.guard.metreUnlock 返回了无法解析的状态");
+      }
+      return status;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  async metreLock(): Promise<MetreGuardStatus> {
+    this.assertWritable();
+    try {
+      const raw = await this.ports.rpc.request("pinkie.guard.metreLock", {});
+      const status = parseMetreGuardStatus(raw);
+      if (!status) {
+        throw new ThreadRpcRequestError("pinkie.guard.metreLock 返回了无法解析的状态");
+      }
+      return status;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+}
