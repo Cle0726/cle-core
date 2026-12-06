@@ -1,4 +1,5 @@
-// K8-3 PR-2b integration tests for the metre-app <-> thread-store wiring.
+// K8-3 PR-2b/PR-2c tests for the metre-app <-> thread-store wiring and the
+// a11y/offline/shell/telemetry layer wiring added in this slice.
 //
 // Covers the two consistency properties required by
 // briefs/cle-core-1120/K8-3-FRONTEND-DESIGN.md §4 L289 for PR-2b:
@@ -8,12 +9,24 @@
 //  2. Dual-client same-session consistency: two independent bridges against
 //     the same gateway state converge to an identical projection.
 //
-// MetreThreadBridge is deliberately framework-free (see components/metre-app.ts),
-// so these tests exercise it directly without mounting any Lit component or
-// touching the DOM.
+// Plus this slice's own pure logic:
+//  3. resolveWorkspaceShortcut: shortcut-action -> workspace effect mapping.
+//  4. deriveConnectionModel: GatewayConnectionState -> ConnectionModel step,
+//     including the "never shows offline before the first successful
+//     connect" guard.
+//
+// MetreThreadBridge/resolveWorkspaceShortcut/deriveConnectionModel are all
+// deliberately framework-free (see components/metre-app.ts), so these tests
+// exercise them directly without mounting any Lit component or touching the
+// DOM.
 
 import { describe, expect, it } from "vitest";
-import { MetreThreadBridge } from "./metre-app.js";
+import {
+  deriveConnectionModel,
+  MetreThreadBridge,
+  resolveWorkspaceShortcut,
+} from "./metre-app.js";
+import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection-state.js";
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 
@@ -145,5 +158,116 @@ describe("MetreThreadBridge dual-client same-session consistency", () => {
     const bannerB = itemsBFinal.find((item) => item.type === "session_replaced");
     expect(bannerA).toBeDefined();
     expect(bannerA).toEqual(bannerB);
+  });
+});
+
+describe("resolveWorkspaceShortcut", () => {
+  const baseEvent = { key: "", shiftKey: false };
+
+  it("toggles the sidebar on toggle-sidebar, regardless of session state", () => {
+    const effect = resolveWorkspaceShortcut("toggle-sidebar", baseEvent, {
+      visibleSessionKeys: [],
+      selectedKey: null,
+    });
+    expect(effect).toEqual({ kind: "toggle-sidebar" });
+  });
+
+  it("resolves jump-session to the nth visible session by digit", () => {
+    const effect = resolveWorkspaceShortcut(
+      "jump-session",
+      { key: "2", shiftKey: false },
+      { visibleSessionKeys: ["s1", "s2", "s3"], selectedKey: "s1" },
+    );
+    expect(effect).toEqual({ kind: "jump", key: "s2" });
+  });
+
+  it("resolves jump-session to none when the digit is out of range", () => {
+    const effect = resolveWorkspaceShortcut(
+      "jump-session",
+      { key: "9", shiftKey: false },
+      { visibleSessionKeys: ["s1", "s2"], selectedKey: "s1" },
+    );
+    expect(effect).toEqual({ kind: "none" });
+  });
+
+  it("resolves cycle-session forward without shift", () => {
+    const effect = resolveWorkspaceShortcut(
+      "cycle-session",
+      { key: "Tab", shiftKey: false },
+      { visibleSessionKeys: ["s1", "s2", "s3"], selectedKey: "s1" },
+    );
+    expect(effect).toEqual({ kind: "jump", key: "s2" });
+  });
+
+  it("resolves cycle-session backward with shift", () => {
+    const effect = resolveWorkspaceShortcut(
+      "cycle-session",
+      { key: "Tab", shiftKey: true },
+      { visibleSessionKeys: ["s1", "s2", "s3"], selectedKey: "s1" },
+    );
+    expect(effect).toEqual({ kind: "jump", key: "s3" });
+  });
+
+  it("resolves cycle-session to none on an empty visible list", () => {
+    const effect = resolveWorkspaceShortcut(
+      "cycle-session",
+      { key: "Tab", shiftKey: false },
+      { visibleSessionKeys: [], selectedKey: null },
+    );
+    expect(effect).toEqual({ kind: "none" });
+  });
+
+  it.each(["escape", "submit", "shortcut-help", "command-palette", "new-session", "none"] as const)(
+    "resolves %s to none -- no mounted UI claims it in this slice",
+    (action) => {
+      const effect = resolveWorkspaceShortcut(action, baseEvent, {
+        visibleSessionKeys: ["s1"],
+        selectedKey: "s1",
+      });
+      expect(effect).toEqual({ kind: "none" });
+    },
+  );
+});
+
+describe("deriveConnectionModel", () => {
+  it("stays online and never flags hasEverConnected until the first connect succeeds", () => {
+    const step = deriveConnectionModel(INITIAL_CONNECTION_MODEL, "connecting", false);
+    expect(step).toEqual({ model: INITIAL_CONNECTION_MODEL, hasEverConnected: false });
+  });
+
+  it("marks hasEverConnected true on the first observed connected state", () => {
+    const step = deriveConnectionModel(INITIAL_CONNECTION_MODEL, "connected", false);
+    expect(step.hasEverConnected).toBe(true);
+    expect(step.model.status).toBe("online");
+  });
+
+  it("does not flash offline for a disconnect observed before any successful connect", () => {
+    const step = deriveConnectionModel(INITIAL_CONNECTION_MODEL, "disconnected", false);
+    expect(step.model.status).toBe("online");
+    expect(step.hasEverConnected).toBe(false);
+  });
+
+  it("goes offline on disconnected after having connected at least once", () => {
+    const step = deriveConnectionModel(INITIAL_CONNECTION_MODEL, "disconnected", true);
+    expect(step.model.status).toBe("offline");
+    expect(step.hasEverConnected).toBe(true);
+  });
+
+  it("starts reconnecting on a reconnecting/connecting gateway state after having connected once", () => {
+    const step = deriveConnectionModel(INITIAL_CONNECTION_MODEL, "reconnecting", true);
+    expect(step.model.status).toBe("reconnecting");
+  });
+
+  it("leaves an already-reconnecting/offline model untouched while still not connected", () => {
+    const reconnecting = startReconnecting(3, 12345);
+    const step = deriveConnectionModel(reconnecting, "reconnecting", true);
+    expect(step.model).toEqual(reconnecting);
+  });
+
+  it("returns to online from offline/reconnecting once the gateway reports connected", () => {
+    const reconnecting = startReconnecting(2, null);
+    const step = deriveConnectionModel(reconnecting, "connected", true);
+    expect(step.model.status).toBe("online");
+    expect(step.model.attempt).toBe(0);
   });
 });
