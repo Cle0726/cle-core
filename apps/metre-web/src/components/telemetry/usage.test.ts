@@ -42,7 +42,7 @@ describe("formatTokenCount", () => {
   it("renders em dash for null/undefined/NaN", () => {
     expect(formatTokenCount(null)).toBe("—");
     expect(formatTokenCount(undefined)).toBe("—");
-    expect(formatTokenCount(NaN)).toBe("—");
+    expect(formatTokenCount(Number.NaN)).toBe("—");
   });
 
   it("renders small counts as-is", () => {
