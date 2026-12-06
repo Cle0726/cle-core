@@ -1,0 +1,224 @@
+/* @vitest-environment jsdom */
+import { html, render } from "lit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  describeVoiceStatus,
+  MetreEnsembleBoard,
+  type EnsembleBoardModel,
+  type EnsembleBoardOpenPendingDetail,
+  type EnsembleBoardSelectThreadDetail,
+  type EnsembleVoiceView,
+} from "./metre-ensemble-board.ts";
+
+function makeVoice(overrides: Partial<EnsembleVoiceView> = {}): EnsembleVoiceView {
+  return {
+    threadId: "t1",
+    parentThreadId: null,
+    title: "主线任务",
+    external: false,
+    provider: null,
+    mark: "run",
+    endedAt: null,
+    ...overrides,
+  };
+}
+
+function makeModel(overrides: Partial<EnsembleBoardModel> = {}): EnsembleBoardModel {
+  return {
+    voices: [],
+    pendingCount: 0,
+    loading: false,
+    stale: false,
+    ...overrides,
+  };
+}
+
+async function mountBoard(
+  model: EnsembleBoardModel,
+): Promise<{ container: HTMLDivElement; el: MetreEnsembleBoard }> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(html`<metre-ensemble-board .model=${model}></metre-ensemble-board>`, container);
+  const el = container.querySelector("metre-ensemble-board") as MetreEnsembleBoard;
+  await el.updateComplete;
+  return { container, el };
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("describeVoiceStatus", () => {
+  it("maps each mark to its Chinese label", () => {
+    expect(describeVoiceStatus({ mark: "run", endedAt: null })).toBe("正在运行");
+    expect(describeVoiceStatus({ mark: "wait", endedAt: null })).toBe("等待审批");
+    expect(describeVoiceStatus({ mark: "fail", endedAt: null })).toBe("出错");
+  });
+
+  it("splits the done mark into 已完成 when it ran, and 安静 when it never ended", () => {
+    expect(describeVoiceStatus({ mark: "done", endedAt: 1000 })).toBe("已完成");
+    expect(describeVoiceStatus({ mark: "done", endedAt: null })).toBe("安静");
+  });
+});
+
+describe("metre-ensemble-board", () => {
+  it("shows the loading copy and no voice list while loading", async () => {
+    const { el } = await mountBoard(makeModel({ loading: true }));
+    expect(el.shadowRoot!.querySelector(".loading")?.textContent).toContain("正在读取总谱");
+    expect(el.shadowRoot!.querySelector(".voice-list")).toBeNull();
+  });
+
+  it("shows the empty-state message when there are no voices", async () => {
+    const { el } = await mountBoard(makeModel());
+    expect(el.shadowRoot!.querySelector(".empty-state")?.textContent).toContain("当前没有活跃声部");
+  });
+
+  it("shows the stale banner only when model.stale is true", async () => {
+    const stale = await mountBoard(makeModel({ stale: true, voices: [makeVoice()] }));
+    expect(stale.el.shadowRoot!.querySelector(".stale-banner")?.textContent).toContain(
+      "连接已断开",
+    );
+
+    const fresh = await mountBoard(makeModel({ voices: [makeVoice()] }));
+    expect(fresh.el.shadowRoot!.querySelector(".stale-banner")).toBeNull();
+  });
+
+  it("renders the pending count badge and highlights it only when pendingCount > 0", async () => {
+    const none = await mountBoard(makeModel({ pendingCount: 0 }));
+    const noneBadge = none.el.shadowRoot!.querySelector(".pending-badge")!;
+    expect(noneBadge.textContent).toContain("0");
+    expect(noneBadge.classList.contains("has-pending")).toBe(false);
+
+    const some = await mountBoard(makeModel({ pendingCount: 3 }));
+    const someBadge = some.el.shadowRoot!.querySelector(".pending-badge")!;
+    expect(someBadge.textContent).toContain("3");
+    expect(someBadge.classList.contains("has-pending")).toBe(true);
+  });
+
+  it("sorts voices by mark priority (fail, wait, run, done) then by title", async () => {
+    const voices = [
+      makeVoice({ threadId: "a", title: "B声部", mark: "done", endedAt: 1 }),
+      makeVoice({ threadId: "b", title: "A声部", mark: "fail" }),
+      makeVoice({ threadId: "c", title: "C声部", mark: "wait" }),
+      makeVoice({ threadId: "d", title: "D声部", mark: "run" }),
+    ];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const titles = Array.from(el.shadowRoot!.querySelectorAll(".voice-item .title")).map(
+      (node) => node.textContent,
+    );
+    expect(titles).toEqual(["A声部", "C声部", "D声部", "B声部"]);
+  });
+
+  it("marks a voice with a parentThreadId as nested with the ↳ marker", async () => {
+    const voices = [makeVoice({ threadId: "child", parentThreadId: "parent" })];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const item = el.shadowRoot!.querySelector(".voice-item")!;
+    expect(item.classList.contains("nested")).toBe(true);
+    expect(item.querySelector(".nested-marker")).not.toBeNull();
+  });
+
+  it("shows the external engine badge with the provider name only for external voices", async () => {
+    const voices = [
+      makeVoice({ threadId: "ext", external: true, provider: "Claude" }),
+      makeVoice({ threadId: "int", title: "内置" }),
+    ];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const items = el.shadowRoot!.querySelectorAll(".voice-item");
+    expect(items[0]!.querySelector(".badge-external")?.textContent).toBe("Claude");
+    expect(items[1]!.querySelector(".badge-external")).toBeNull();
+  });
+
+  it("toggles the pending-only filter when the pending badge is clicked", async () => {
+    const voices = [
+      makeVoice({ threadId: "w", title: "待审", mark: "wait" }),
+      makeVoice({ threadId: "r", title: "运行中", mark: "run" }),
+    ];
+    const { el } = await mountBoard(makeModel({ voices, pendingCount: 1 }));
+    expect(el.shadowRoot!.querySelectorAll(".voice-item")).toHaveLength(2);
+
+    const badge = el.shadowRoot!.querySelector(".pending-badge") as HTMLButtonElement;
+    badge.click();
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelectorAll(".voice-item")).toHaveLength(1);
+    expect(el.shadowRoot!.querySelector(".voice-item .title")?.textContent).toBe("待审");
+
+    badge.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelectorAll(".voice-item")).toHaveLength(2);
+  });
+
+  it("shows the pending-only empty message when the filter clears the list", async () => {
+    const voices = [makeVoice({ mark: "run" })];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const badge = el.shadowRoot!.querySelector(".pending-badge") as HTMLButtonElement;
+    badge.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".empty-state")?.textContent).toContain("没有待答事项");
+  });
+
+  it("dispatches metre-board-refresh when the refresh button is clicked", async () => {
+    const { el } = await mountBoard(makeModel());
+    const handler = vi.fn();
+    el.addEventListener("metre-board-refresh", handler);
+    (el.shadowRoot!.querySelector(".refresh-btn") as HTMLButtonElement).click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispatches metre-board-select-thread with the clicked voice's threadId, bubbling and composed", async () => {
+    const voices = [makeVoice({ threadId: "t-42" })];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const handler = vi.fn();
+    el.addEventListener("metre-board-select-thread", (event) =>
+      handler((event as CustomEvent<EnsembleBoardSelectThreadDetail>).detail),
+    );
+    (el.shadowRoot!.querySelector(".voice-item") as HTMLElement).dispatchEvent(
+      new MouseEvent("click", { bubbles: true, composed: true }),
+    );
+    expect(handler).toHaveBeenCalledWith({ threadId: "t-42" });
+  });
+
+  it("dispatches metre-board-open-pending with the voice's threadId when its action button is clicked, without also selecting it", async () => {
+    const voices = [makeVoice({ threadId: "t-wait", mark: "wait" })];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const openHandler = vi.fn();
+    const selectHandler = vi.fn();
+    el.addEventListener("metre-board-open-pending", (event) =>
+      openHandler((event as CustomEvent<EnsembleBoardOpenPendingDetail>).detail),
+    );
+    el.addEventListener("metre-board-select-thread", selectHandler);
+    (el.shadowRoot!.querySelector(".pending-action") as HTMLButtonElement).click();
+    expect(openHandler).toHaveBeenCalledWith({ threadId: "t-wait" });
+    expect(selectHandler).not.toHaveBeenCalled();
+  });
+
+  it("only shows the pending-action button for voices marked wait", async () => {
+    const voices = [makeVoice({ threadId: "w", mark: "wait" }), makeVoice({ threadId: "r", mark: "run" })];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const items = el.shadowRoot!.querySelectorAll(".voice-item");
+    expect(items[0]!.querySelector(".pending-action")).not.toBeNull();
+    expect(items[1]!.querySelector(".pending-action")).toBeNull();
+  });
+
+  it("moves focus between voice items on ArrowDown/ArrowUp and selects the focused one on Enter", async () => {
+    const voices = [
+      makeVoice({ threadId: "a", title: "A", mark: "fail" }),
+      makeVoice({ threadId: "b", title: "B", mark: "run" }),
+    ];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const handler = vi.fn();
+    el.addEventListener("metre-board-select-thread", (event) =>
+      handler((event as CustomEvent<EnsembleBoardSelectThreadDetail>).detail),
+    );
+    const list = el.shadowRoot!.querySelector(".voice-list") as HTMLElement;
+
+    list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await el.updateComplete;
+    const items = el.shadowRoot!.querySelectorAll(".voice-item");
+    expect(items[1]!.getAttribute("aria-selected")).toBe("true");
+    expect(items[0]!.getAttribute("aria-selected")).toBe("false");
+
+    list.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(handler).toHaveBeenCalledWith({ threadId: "b" });
+  });
+});
