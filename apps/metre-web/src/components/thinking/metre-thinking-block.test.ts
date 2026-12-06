@@ -7,18 +7,31 @@ async function mountBlock(
   payload: unknown,
   pinned = false,
   reducedMotion = false,
+  blockId = "th-1",
 ): Promise<{ container: HTMLDivElement; el: MetreThinkingBlock }> {
   const container = document.createElement("div");
   document.body.append(container);
   render(
     html`<metre-thinking-block
-      id="th-1"
+      block-id=${blockId}
       .payload=${payload}
       .pinned=${pinned}
       .reducedMotion=${reducedMotion}
     ></metre-thinking-block>`,
     container,
   );
+  const el = container.querySelector("metre-thinking-block") as MetreThinkingBlock;
+  await el.updateComplete;
+  return { container, el };
+}
+
+/** Mounts a block with no `block-id` attribute at all, to exercise the anonymous fallback id. */
+async function mountBlockWithoutId(
+  payload: unknown,
+): Promise<{ container: HTMLDivElement; el: MetreThinkingBlock }> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(html`<metre-thinking-block .payload=${payload}></metre-thinking-block>`, container);
   const el = container.querySelector("metre-thinking-block") as MetreThinkingBlock;
   await el.updateComplete;
   return { container, el };
@@ -127,5 +140,100 @@ describe("metre-thinking-block", () => {
     await el.updateComplete;
     expect(header.getAttribute("aria-expanded")).toBe("false");
     expect(el.shadowRoot!.querySelector(".body")).toBeNull();
+  });
+
+  it("never shadows the native HTMLElement.id, and keeps block-id as a distinct attribute", async () => {
+    const { el } = await mountBlock({ status: "thinking", text: "x" }, false, false, "th-42");
+    expect(el.id).toBe("");
+    expect(el.getAttribute("block-id")).toBe("th-42");
+  });
+
+  it("gives two instances with different block-id values non-colliding header/body ids and aria-controls", async () => {
+    const a = await mountBlock({ status: "thinking", text: "甲" }, false, false, "alpha");
+    const b = await mountBlock({ status: "thinking", text: "乙" }, false, false, "beta");
+
+    const headerA = a.el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    const bodyA = a.el.shadowRoot!.querySelector(".body") as HTMLElement;
+    const headerB = b.el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    const bodyB = b.el.shadowRoot!.querySelector(".body") as HTMLElement;
+
+    expect(headerA.id).not.toBe(headerB.id);
+    expect(bodyA.id).not.toBe(bodyB.id);
+    expect(headerA.getAttribute("aria-controls")).toBe(bodyA.id);
+    expect(headerB.getAttribute("aria-controls")).toBe(bodyB.id);
+  });
+
+  it("gives two instances with no block-id at all distinct, non-colliding ids via the anonymous fallback", async () => {
+    const a = await mountBlockWithoutId({ status: "thinking", text: "甲" });
+    const b = await mountBlockWithoutId({ status: "thinking", text: "乙" });
+
+    const headerA = a.el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    const bodyA = a.el.shadowRoot!.querySelector(".body") as HTMLElement;
+    const headerB = b.el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    const bodyB = b.el.shadowRoot!.querySelector(".body") as HTMLElement;
+
+    expect(headerA.id).not.toBe(headerB.id);
+    expect(bodyA.id).not.toBe(bodyB.id);
+    expect(headerA.getAttribute("aria-controls")).toBe(bodyA.id);
+    expect(headerB.getAttribute("aria-controls")).toBe(bodyB.id);
+  });
+
+  /**
+   * Renders the same template shape with a bound `.blockId` property, so lit-html
+   * updates the existing custom element in place (same template identity) instead of
+   * tearing it down and mounting a new instance — the scenario willUpdate() targets.
+   */
+  function renderTurn(container: HTMLDivElement, blockId: string, payload: unknown): void {
+    render(html`<metre-thinking-block .blockId=${blockId} .payload=${payload}></metre-thinking-block>`, container);
+  }
+
+  it("resets manualOverride when block-id changes to a different value", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+
+    renderTurn(container, "turn-1", { status: "done", text: "first" });
+    const el = container.querySelector("metre-thinking-block") as MetreThinkingBlock;
+    await el.updateComplete;
+
+    // Manually expand the auto-collapsed "done" block.
+    const header = el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    header.click();
+    await el.updateComplete;
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+
+    // Same element instance, different block-id and a settled status: the stale
+    // manual override must not leak into the new turn's block.
+    renderTurn(container, "turn-2", { status: "done", text: "second" });
+    await el.updateComplete;
+    expect(container.querySelector("metre-thinking-block")).toBe(el);
+    const headerAfter = el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    expect(headerAfter.getAttribute("aria-expanded")).toBe("false");
+    expect(el.shadowRoot!.querySelector(".body")).toBeNull();
+
+    document.body.innerHTML = "";
+  });
+
+  it("does not reset manualOverride when block-id stays the same across re-renders", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+
+    renderTurn(container, "turn-1", { status: "done", text: "first" });
+    const el = container.querySelector("metre-thinking-block") as MetreThinkingBlock;
+    await el.updateComplete;
+
+    const header = el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    header.click();
+    await el.updateComplete;
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+
+    // Same block-id, updated payload text: manual override should persist.
+    renderTurn(container, "turn-1", { status: "done", text: "first-updated" });
+    await el.updateComplete;
+    expect(container.querySelector("metre-thinking-block")).toBe(el);
+    const headerAfter = el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+    expect(headerAfter.getAttribute("aria-expanded")).toBe("true");
+
+    document.body.innerHTML = "";
   });
 });
