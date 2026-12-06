@@ -266,11 +266,18 @@ function createHarness() {
 }
 
 /** Minimal no-event runtime for startSession-focused unit tests. */
-function createFakeClaudeSpawnRuntime(ensureThread?: () => unknown): SessionRuntime {
+function createFakeClaudeSpawnRuntime(
+  ensureThread?: () => unknown,
+  options?: {
+    resumeThread?: () => unknown;
+    events?: AdapterEvent[];
+  },
+): SessionRuntime {
   const noop = () => undefined;
+  const emittedEvents = options?.events ?? [];
   return {
     ensureThread: ensureThread ?? (() => ({ providerThreadId: "fake-provider-thread" })),
-    resumeThread: noop,
+    resumeThread: options?.resumeThread ?? noop,
     startTurn: noop,
     steerTurn: noop,
     interruptTurn: noop,
@@ -279,13 +286,10 @@ function createFakeClaudeSpawnRuntime(ensureThread?: () => unknown): SessionRunt
     rollbackThread: noop,
     forkThread: noop,
     events: {
-      [Symbol.asyncIterator]() {
-        return {
-          next: async (): Promise<IteratorResult<AdapterEvent>> => ({
-            done: true,
-            value: undefined,
-          }),
-        };
+      async *[Symbol.asyncIterator]() {
+        for (const event of emittedEvents) {
+          yield event;
+        }
       },
     },
   };
@@ -329,6 +333,134 @@ describe("agents-bridge thread registration", () => {
         title: "  ",
       });
       expect(registerThread).toHaveBeenCalledWith({ threadId: "self-parent-review" });
+    } finally {
+      await bridge.closeAll();
+    }
+  });
+
+  it("resumes a requested provider thread, normalizes native ids, and tracks provider_session updates", async () => {
+    const threadEventStore = createThreadEventStore();
+    const registerThread = vi.fn();
+    const codexRuntime = createFakeClaudeSpawnRuntime(undefined, {
+      resumeThread: () => ({ thread: { id: "codex-native-id" } }),
+      events: [
+        {
+          kind: "provider_session.updated",
+          threadId: "resumed-codex-thread",
+          providerThreadId: "rotated-codex-id",
+        },
+      ],
+    });
+    const ensureThread = vi.fn(codexRuntime.ensureThread);
+    const resumeThread = vi.fn(codexRuntime.resumeThread);
+    const bridge = createAgentsBridge({
+      adapters: { codex: { ...codexRuntime, ensureThread, resumeThread } },
+      threadEventStore,
+      registerThread,
+    });
+    try {
+      const session = await bridge.startSession({
+        threadId: "resumed-codex-thread",
+        provider: "codex",
+        providerThreadId: "  codex-native-id  ",
+        policy: { cwd: "/tmp/work" },
+      });
+      expect(ensureThread).not.toHaveBeenCalled();
+      expect(resumeThread).toHaveBeenCalledWith({
+        threadId: "resumed-codex-thread",
+        providerThreadId: "codex-native-id",
+        policy: { cwd: "/tmp/work" },
+      });
+      expect(session.providerThreadId).toBe("codex-native-id");
+      expect(registerThread).toHaveBeenCalledWith({ threadId: "resumed-codex-thread" });
+      await waitFor(
+        () => bridge.getSession("resumed-codex-thread")?.providerThreadId === "rotated-codex-id",
+      );
+      expect(bridge.getSession("resumed-codex-thread")?.providerThreadId).toBe("rotated-codex-id");
+    } finally {
+      await bridge.closeAll();
+    }
+  });
+
+  it("keeps the requested provider thread id when the Claude adapter does not echo one", async () => {
+    const threadEventStore = createThreadEventStore();
+    const resumeThread = vi.fn(() => undefined);
+    const bridge = createAgentsBridge({
+      adapters: {
+        claude: createFakeClaudeSpawnRuntime(undefined, {
+          resumeThread,
+          events: [],
+        }),
+      },
+      threadEventStore,
+    });
+    try {
+      const session = await bridge.startSession({
+        threadId: "resumed-claude-thread",
+        provider: "claude",
+        providerThreadId: "  claude-native-id  ",
+        model: "claude-sonnet-4-6",
+      });
+      expect(resumeThread).toHaveBeenCalledWith({
+        threadId: "resumed-claude-thread",
+        providerThreadId: "claude-native-id",
+        policy: {},
+        model: "claude-sonnet-4-6",
+      });
+      expect(session.providerThreadId).toBe("claude-native-id");
+    } finally {
+      await bridge.closeAll();
+    }
+  });
+
+  it("prefers an echoed providerThreadId from Claude/Antigravity over the requested id", async () => {
+    const threadEventStore = createThreadEventStore();
+    const bridge = createAgentsBridge({
+      adapters: {
+        antigravity: createFakeClaudeSpawnRuntime(undefined, {
+          resumeThread: () => ({ providerThreadId: "  anti-native-id  " }),
+          events: [],
+        }),
+      },
+      threadEventStore,
+    });
+    try {
+      const session = await bridge.startSession({
+        threadId: "resumed-anti-thread",
+        provider: "antigravity",
+        providerThreadId: "stale-anti-id",
+      });
+      expect(session.providerThreadId).toBe("anti-native-id");
+    } finally {
+      await bridge.closeAll();
+    }
+  });
+
+  it("does not register a thread when resumeThread throws", async () => {
+    const threadEventStore = createThreadEventStore();
+    const registerThread = vi.fn();
+    const bridge = createAgentsBridge({
+      adapters: {
+        claude: createFakeClaudeSpawnRuntime(undefined, {
+          resumeThread: () => {
+            throw new Error("resumeThread failed");
+          },
+          events: [],
+        }),
+      },
+      threadEventStore,
+      registerThread,
+    });
+    try {
+      await expect(
+        bridge.startSession({
+          threadId: "failed-resume",
+          provider: "claude",
+          providerThreadId: "some-native-id",
+        }),
+      ).rejects.toThrow("resumeThread failed");
+      expect(registerThread).not.toHaveBeenCalled();
+      expect(bridge.getSession("failed-resume")).toBeNull();
     } finally {
       await bridge.closeAll();
     }

@@ -684,6 +684,14 @@ export function runAgentAttempt(params: {
         : injectTimestamp(effectivePrompt, timestampOptsFromConfig(params.cfg));
     const bridge = getDefaultAgentsBridge();
     const threadEventStore = getDefaultThreadEventsSubsystem().events;
+    const bridgeProcessCwd = params.cwd ? resolveUserPath(params.cwd) : params.workspaceDir;
+    const bridgeProviderThreadId = params.sessionEntry?.bridgeProviderThreadId?.trim() || undefined;
+    const bridgeParentThreadId =
+      params.sessionEntry?.parentSessionKey?.trim() || params.spawnedBy?.trim() || undefined;
+    const bridgeTitle =
+      params.sessionEntry?.label?.trim() || params.sessionEntry?.displayName?.trim() || undefined;
+    let streamedAssistantText = "";
+    let streamedThinkingText = "";
     return runBridgeV1AgentAttempt({
       bridge,
       threadEventStore,
@@ -692,12 +700,26 @@ export function runAgentAttempt(params: {
       input: bridgePrompt,
       model: params.modelOverride,
       abortSignal: params.opts.abortSignal,
+      ...(bridgeProcessCwd ? { policy: { cwd: bridgeProcessCwd } } : {}),
+      ...(bridgeProviderThreadId ? { providerThreadId: bridgeProviderThreadId } : {}),
+      ...(bridgeParentThreadId && bridgeParentThreadId !== bridgeThreadId
+        ? { parentThreadId: bridgeParentThreadId }
+        : {}),
+      ...(bridgeTitle ? { title: bridgeTitle } : {}),
       onChunk: (chunk) => {
+        if (chunk.isReasoning) {
+          streamedThinkingText += chunk.text;
+        } else {
+          streamedAssistantText += chunk.text;
+        }
         emitAgentEvent({
           runId: params.runId,
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
           stream: chunk.isReasoning ? "thinking" : "assistant",
-          data: { text: chunk.text, delta: chunk.text },
+          data: {
+            text: chunk.isReasoning ? streamedThinkingText : streamedAssistantText,
+            delta: chunk.text,
+          },
         });
       },
     }).then(async (result) => {
