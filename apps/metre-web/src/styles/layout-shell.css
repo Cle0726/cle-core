@@ -1,0 +1,87 @@
+/* apps/metre-web/src/styles/layout-shell.css
+ * K8-3-FRONTEND-DESIGN.md §3.2 L240-241 / §3.3 L248 / §5.2：
+ * 响应式三栈外壳的 z-index 阶梯、停靠/浮层断点与音乐厅舞台最小高度契约。
+ * 零 important 强制优先级声明、零第三方品牌词。本文件路径严格限定在 styles/layout-shell.{css,test.ts}，
+ * 未触碰 tokens.css / motion.css / metre-app.ts，接入留给后续 PR。
+ *
+ * 数值与以下已合入文件保持严格一致，新增/调整时请同步修改：
+ *   - z-index 阶梯同 components/permissions/floating-anchor.ts 的 Z_INDEX_LAYERS；
+ *   - 停靠/浮层断点与宽度同 components/panes/pane-split-store.ts 的
+ *     SPLIT_BREAKPOINT / PANEL_MIN / CHAT_MIN / PANEL_MAX_ABSOLUTE / DEFAULT_PANEL_RATIO；
+ *   - 顶栏高度变量名沿用已在 components/panes/metre-split-layout.ts 统一的 --topbar-h
+ *     号（未新开二套记法）。
+ */
+
+:root {
+  /* ---------- z-index 阶梯 ---------- */
+  --metre-z-content: 1;
+  --metre-z-bar: 20;
+  --metre-z-docked-sidebar: 40;
+  --metre-z-narrow-overlay: 60;
+  --metre-z-floating-menu: 120;
+  --metre-z-approval-modal: 200;
+  --metre-z-lock-curtain: 300;
+
+  /* ---------- 停靠/浮层断点与宽度契约 ---------- */
+  --metre-split-breakpoint: 920px;
+  --metre-panel-min: 400px;
+  --metre-chat-min: 520px;
+  --metre-panel-max: 900px;
+  --metre-panel-ratio: 0.42;
+
+  /* ---------- 1024×700 类级紧减屏：音乐厅舞台净高保底 ---------- */
+  --metre-stage-min-h: 180px;
+}
+
+.metre-layer-content {
+  z-index: var(--metre-z-content);
+}
+
+.metre-layer-bar {
+  z-index: var(--metre-z-bar);
+}
+
+.metre-layer-docked-sidebar {
+  z-index: var(--metre-z-docked-sidebar);
+}
+
+.metre-layer-floating-menu {
+  z-index: var(--metre-z-floating-menu);
+}
+
+.metre-layer-approval-modal {
+  z-index: var(--metre-z-approval-modal);
+}
+
+.metre-layer-lock-curtain {
+  z-index: var(--metre-z-lock-curtain);
+}
+
+/* 1440×900 一类宽屏：停靠副栈模式，主栈/副栈双边最小宽度契约。 */
+@media (min-width: 920px) {
+  .metre-shell[data-split-mode="dock"] .metre-shell-panel {
+    min-width: var(--metre-panel-min);
+    max-width: var(--metre-panel-max);
+  }
+
+  .metre-shell[data-split-mode="dock"] .metre-shell-main {
+    min-width: var(--metre-chat-min);
+  }
+}
+
+/* 1024×700 一类紧减屏：保音乐厅舞台净高，不被回顾顶栏/工具条挤没。 */
+.metre-shell-stage {
+  min-height: var(--metre-stage-min-h);
+}
+
+/* 820×1180 一类端屏：副栈退化为浮层，顶部永远让出顶栏高度，绝不盖住 #834 汉堡键。 */
+@media (max-width: 919px) {
+  .metre-shell[data-split-mode="overlay"] .metre-shell-panel {
+    position: absolute;
+    top: var(--topbar-h, 0px);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--metre-z-narrow-overlay);
+  }
+}
