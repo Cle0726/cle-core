@@ -143,6 +143,41 @@ jobs:
             .artifacts/release-pack/*.sha256
           if-no-files-found: error
 
+  metre-web:
+    name: metre-web (lint & test & build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24.16.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+
+      - name: Enable Corepack & pnpm 11.2.2
+        shell: bash
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.2.2 --activate
+
+      - name: Install dependencies (frozen lockfile)
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      - name: Run metre-web unit tests
+        shell: bash
+        run: pnpm --filter metre-web test
+
+      - name: Lint metre-web (oxlint)
+        shell: bash
+        run: npx oxlint -c .oxlintrc.json apps/metre-web
+
+      - name: Build metre-web
+        shell: bash
+        run: pnpm --filter metre-web build
+
   pinkie-reverse-test:
     name: Super Pinkie Reverse Test (C7)
     needs: build-and-test

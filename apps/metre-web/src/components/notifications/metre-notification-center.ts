@@ -1,0 +1,182 @@
+// Thin Lit view over notification-store.ts (K8-3 notifications slice).
+//
+// Renders the queue and delegates every state transition (mark-read,
+// mark-all-read, clear, clear-all) back to the caller via events -- this
+// component owns no notification state itself, same rule as
+// metre-turn-item.ts. The lock-screen redaction in notification-redactor.ts
+// MUST be applied by the caller before `items` reaches this component: it
+// is rendered as-is here, with no fallback redaction, so a caller forgetting
+// to redact is a caller bug, not something this view can mask.
+
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { customElement, property } from "lit/decorators.js";
+import type { MetreNotification, NotificationKind } from "./notification-store.js";
+
+const KIND_LABELS: Readonly<Record<NotificationKind, string>> = Object.freeze({
+  task_complete: "任务完成",
+  approval_prompt: "待你审批",
+  disconnect_anomaly: "连接异常",
+});
+
+/** Human-readable label for a notification kind. */
+export function describeNotificationKind(kind: NotificationKind): string {
+  return KIND_LABELS[kind] ?? kind;
+}
+
+export interface NotificationActionDetail {
+  readonly id: string;
+}
+
+@customElement("metre-notification-center")
+export class MetreNotificationCenter extends LitElement {
+  @property({ attribute: false }) items: readonly MetreNotification[] = [];
+
+  static override styles = css`
+    :host {
+      display: block;
+    }
+    .empty {
+      padding: 16px;
+      color: var(--metre-muted);
+      text-align: center;
+    }
+    .toolbar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--metre-line);
+    }
+    .toolbar button {
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-surface);
+      border-radius: 4px;
+      padding: 2px 8px;
+      cursor: pointer;
+      color: var(--metre-text);
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--metre-line);
+    }
+    li[data-read="false"] {
+      background: var(--metre-accent-soft);
+    }
+    .body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .kind {
+      font-size: 12px;
+      color: var(--metre-muted);
+    }
+    .title {
+      font-weight: 600;
+      color: var(--metre-text);
+    }
+    .summary {
+      font-size: 13px;
+      color: var(--metre-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .count {
+      font-size: 12px;
+      color: var(--metre-accent);
+    }
+    .actions {
+      display: flex;
+      gap: 4px;
+    }
+    .actions button {
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      color: var(--metre-muted);
+    }
+  `;
+
+  override render(): TemplateResult {
+    if (this.items.length === 0) {
+      return html`<div class="empty" role="status">暂无通知</div>`;
+    }
+    return html`
+      <div class="toolbar">
+        <button type="button" @click=${this.handleMarkAllRead}>全部标为已读</button>
+        <button type="button" @click=${this.handleClearAll}>清空</button>
+      </div>
+      <ul aria-label="通知列表">
+        ${this.items.map((item) => this.renderItem(item))}
+      </ul>
+    `;
+  }
+
+  private renderItem(item: MetreNotification): TemplateResult {
+    return html`
+      <li data-read=${item.read} aria-label=${item.title}>
+        <div class="body">
+          <span class="kind">${describeNotificationKind(item.kind)}</span>
+          <span class="title">
+            ${item.title}
+            ${item.count > 1 ? html`<span class="count">· ${item.count}</span>` : nothing}
+          </span>
+          <span class="summary">${item.summary}</span>
+        </div>
+        <div class="actions">
+          ${!item.read
+            ? html`<button
+                type="button"
+                aria-label="标为已读"
+                @click=${() => this.handleMarkRead(item.id)}
+              >
+                已读
+              </button>`
+            : nothing}
+          <button type="button" aria-label="清除" @click=${() => this.handleClear(item.id)}>
+            ✕
+          </button>
+        </div>
+      </li>
+    `;
+  }
+
+  private handleMarkRead(id: string): void {
+    this.dispatchEvent(
+      new CustomEvent<NotificationActionDetail>("notification-mark-read", {
+        detail: { id },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private handleMarkAllRead(): void {
+    this.dispatchEvent(new CustomEvent("notification-mark-all-read", { bubbles: true, composed: true }));
+  }
+
+  private handleClear(id: string): void {
+    this.dispatchEvent(
+      new CustomEvent<NotificationActionDetail>("notification-clear", {
+        detail: { id },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private handleClearAll(): void {
+    this.dispatchEvent(new CustomEvent("notification-clear-all", { bubbles: true, composed: true }));
+  }
+}
