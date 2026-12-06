@@ -53,6 +53,13 @@ describe("source scan", () => {
 });
 
 describe("inspectPluginPackage", () => {
+  it("reports an empty dir without package.json as unsupported with no tools", async () => {
+    const dir = await tmp();
+    const result = await inspectPluginPackage(dir);
+    expect(result.supported).toBe(false);
+    expect(result.tools).toEqual([]);
+  });
+
   it("accepts a tool-only plugin with no extra permissions", async () => {
     const dir = await writeEchoPlugin(await tmp());
     const result = await inspectPluginPackage(dir);

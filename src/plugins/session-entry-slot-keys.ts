@@ -68,6 +68,8 @@ const SESSION_ENTRY_RESERVED_SLOT_KEY_LIST = [
   "providerOverride",
   "modelOverride",
   "agentRuntimeOverride",
+  "agentRuntimeGeneration",
+  "bridgeProviderThreadId",
   "modelOverrideSource",
   "modelOverrideFallbackOriginProvider",
   "modelOverrideFallbackOriginModel",
