@@ -152,6 +152,7 @@ export class MetreEngineMenu extends LitElement {
       <button
         type="button"
         class="trigger"
+        data-testid="engine-chip"
         aria-haspopup="menu"
         aria-expanded=${this.menuOpen}
         @click=${() => this.toggleMenu()}

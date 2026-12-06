@@ -195,6 +195,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       <button
         type="button"
         class="topbar-nav-toggle"
+        data-testid="topbar-nav-toggle"
         aria-expanded=${this.sidebarExpanded}
         aria-label="切换侧边栏"
         @click=${this.onHamburgerClick}
