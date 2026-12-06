@@ -133,7 +133,8 @@ export class MetreTelemetryBar extends LitElement {
     }
     @media (prefers-reduced-motion: reduce) {
       * {
-        transition: none !important;
+        transition: none;
+        animation: none;
       }
     }
   `;

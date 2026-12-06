@@ -242,11 +242,10 @@ describe("metre-telemetry-bar compact mode layout", () => {
 });
 
 describe("metre-telemetry-bar hygiene", () => {
-  it("never emits !important in its stylesheet outside the reduced-motion override", () => {
+  it("never emits !important anywhere in its stylesheet", () => {
     const ctor = customElements.get("metre-telemetry-bar") as unknown as { styles: unknown };
     const css = String(ctor.styles);
-    const importantCount = (css.match(/!important/g) ?? []).length;
-    expect(importantCount).toBe(1);
+    expect(css).not.toContain("!important");
     expect(css).toContain("prefers-reduced-motion");
   });
 
