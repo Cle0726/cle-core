@@ -146,6 +146,16 @@ const LOGGED_OUT_MARKERS = [
 
 const LOGGED_IN_MARKERS = ["logged in", "signed in", "已登录"] as const;
 
+const JSON_LOGIN_FALSE_PATTERN = /"(?:logged_?in|authenticated|signed_?in)"\s*:\s*false\b/i;
+const JSON_LOGIN_TRUE_PATTERN = /"(?:logged_?in|authenticated|signed_?in)"\s*:\s*true\b/i;
+const UNSUPPORTED_SUBCOMMAND_PATTERNS = [
+  "unknown command",
+  "unknown subcommand",
+  "unrecognized option",
+  "unknown option",
+  "invalid command",
+] as const;
+
 function assertProvider(value: unknown): asserts value is ExternalProviderName {
   if (
     typeof value !== "string" ||
@@ -162,13 +172,79 @@ function normalizeTimeout(value: number | undefined): number {
 }
 
 /** Only non-secret routing / locale variables are forwarded to the child. */
-function safeChildEnv(): NodeJS.ProcessEnv {
-  return {
-    PATH: process.env.PATH ?? "",
-    HOME: process.env.HOME ?? "",
-    LANG: process.env.LANG ?? "C.UTF-8",
-    USERPROFILE: process.env.USERPROFILE ?? "",
+export function safeChildEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const childEnv: NodeJS.ProcessEnv = {
+    PATH: env.PATH ?? "",
+    HOME: env.HOME ?? "",
+    LANG: env.LANG ?? "C.UTF-8",
+    USERPROFILE: env.USERPROFILE ?? "",
   };
+  const OS_ROUTING_ENV_KEYS = [
+    "SystemRoot",
+    "WINDIR",
+    "PATHEXT",
+    "ComSpec",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "XDG_CONFIG_HOME",
+    "XDG_STATE_HOME",
+  ] as const;
+  for (const key of OS_ROUTING_ENV_KEYS) {
+    const value = env[key];
+    if (typeof value === "string" && value.length > 0) {
+      childEnv[key] = value;
+    }
+  }
+  return childEnv;
+}
+
+/**
+ * Selects a platform-appropriate executable path from a binary locator's
+ * output without ever interpreting the payload as a shell command.
+ */
+export function selectResolvedBinaryPath(
+  stdout: string,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const lines = (typeof stdout === "string" ? stdout : "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const firstLine = lines[0] ?? "";
+  if (firstLine.length === 0 || firstLine.includes("\u0000")) {
+    return null;
+  }
+  if (platform !== "win32") {
+    return firstLine;
+  }
+  const safeLines = lines.filter((line) => !line.includes("\u0000"));
+  for (const extension of [".exe", ".cmd", ".bat", ".com"] as const) {
+    const match = safeLines.find((line) => line.toLowerCase().endsWith(extension));
+    if (match !== undefined) {
+      return match;
+    }
+  }
+  return firstLine;
+}
+
+/**
+ * Builds a `shell: false` exec spec. On Windows, `.cmd`/`.bat` shims must be
+ * dispatched through ComSpec with quoting-disabled flags; arguments are still
+ * passed as an array so the caller's strings are not reparsed by a shell.
+ */
+export function buildOfficialExecSpec(
+  binaryPath: string,
+  args: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+  comSpec: string | undefined = process.env.ComSpec,
+): { command: string; args: readonly string[] } {
+  if (platform === "win32" && /\.(?:cmd|bat)$/i.test(binaryPath)) {
+    return {
+      command: comSpec?.trim() || "cmd.exe",
+      args: ["/d", "/c", binaryPath, ...args],
+    };
+  }
+  return { command: binaryPath, args };
 }
 
 function runOfficialCommand(
@@ -178,9 +254,10 @@ function runOfficialCommand(
 ): Promise<ProviderExecResult> {
   return new Promise((resolve) => {
     try {
+      const spec = buildOfficialExecSpec(binaryPath, args);
       execFile(
-        binaryPath,
-        [...args],
+        spec.command,
+        [...spec.args],
         {
           timeout: timeoutMs,
           maxBuffer: MAX_OUTPUT_CHARS,
@@ -189,7 +266,16 @@ function runOfficialCommand(
           env: safeChildEnv(),
         },
         (error, stdout, stderr) => {
-          const exitCode = typeof error?.code === "number" ? error.code : error ? 1 : 0;
+          let exitCode: number;
+          if (error?.killed === true || Boolean(error?.signal)) {
+            exitCode = 124;
+          } else if (typeof error?.code === "number") {
+            exitCode = error.code;
+          } else if (error) {
+            exitCode = -1;
+          } else {
+            exitCode = 0;
+          }
           resolve({
             exitCode,
             stdout: typeof stdout === "string" ? stdout : "",
@@ -198,7 +284,7 @@ function runOfficialCommand(
         },
       );
     } catch {
-      resolve({ exitCode: 1, stdout: "", stderr: "" });
+      resolve({ exitCode: -1, stdout: "", stderr: "" });
     }
   });
 }
@@ -213,8 +299,7 @@ async function defaultResolveBinary(binaryName: string, timeoutMs: number): Prom
   if (result.exitCode !== 0) {
     return null;
   }
-  const firstLine = result.stdout.split(/\r?\n/, 1)[0]?.trim() ?? "";
-  return firstLine.length > 0 && !firstLine.includes("\u0000") ? firstLine : null;
+  return selectResolvedBinaryPath(result.stdout);
 }
 
 function getExecutor(deps: ProviderProbeDeps): Executor {
@@ -309,11 +394,23 @@ export function classifyLoginCheckResult(result: {
   if (LOGGED_OUT_MARKERS.some((marker) => text.includes(marker))) {
     return false;
   }
+  if (JSON_LOGIN_FALSE_PATTERN.test(text)) {
+    return false;
+  }
+  if (JSON_LOGIN_TRUE_PATTERN.test(text)) {
+    return true;
+  }
   if (LOGGED_IN_MARKERS.some((marker) => text.includes(marker))) {
     return true;
   }
   if (result.exitCode === 0) {
     return true;
+  }
+  if (
+    result.exitCode !== 0 &&
+    UNSUPPORTED_SUBCOMMAND_PATTERNS.some((marker) => text.includes(marker))
+  ) {
+    return null;
   }
   if (result.exitCode === 1) {
     return false;
