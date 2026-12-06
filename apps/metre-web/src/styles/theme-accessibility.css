@@ -1,0 +1,117 @@
+/* Theme accessibility overlay: strengthens WCAG contrast under high-contrast
+   mode and freezes motion under reduced-motion mode. Layered on top of
+   tokens.css / motion.css -- this file never edits either of those; it only
+   adds new semantic tokens (--metre-border, --metre-focus-ring) and
+   attribute/media overrides that a future settings toggle and component
+   layer can consume.
+   Zero cascade hacks, zero forced-specificity overrides, zero third-party
+   brand names. */
+
+:root {
+  --metre-border: var(--metre-line-strong);
+  --metre-focus-ring: var(--metre-accent);
+}
+
+/* ------------------------------------------------------------------------ */
+/* High contrast: explicit data attribute + OS-level media query.          */
+/* Both paths land on identical values, so a screenshot taken via either   */
+/* trigger is pixel-identical. Light and dark stay distinct so the         */
+/* override never bleeds across themes. All ratios below are verified      */
+/* against every surface the token actually paints on in the live UI:     */
+/* body text (--metre-text) >= 7:1 (WCAG AAA), border/secondary controls   */
+/* (--metre-muted / --metre-border / --metre-accent / --metre-focus-ring)  */
+/* >= 4.5:1.                                                               */
+/* ------------------------------------------------------------------------ */
+
+:root[data-contrast="high"] {
+  --metre-text: #000000;
+  --metre-muted: #2b2a28;
+  --metre-border: #1b1a18;
+  --metre-accent: #0f2a7a;
+  --metre-focus-ring: #0f2a7a;
+}
+
+:root[data-contrast="high"][data-theme="dark"] {
+  --metre-text: #ffffff;
+  --metre-muted: #d8d5cc;
+  --metre-border: #e4e1d8;
+  --metre-accent: #b9c6ff;
+  --metre-focus-ring: #b9c6ff;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --metre-text: #000000;
+    --metre-muted: #2b2a28;
+    --metre-border: #1b1a18;
+    --metre-accent: #0f2a7a;
+    --metre-focus-ring: #0f2a7a;
+  }
+
+  :root[data-theme="dark"] {
+    --metre-text: #ffffff;
+    --metre-muted: #d8d5cc;
+    --metre-border: #e4e1d8;
+    --metre-accent: #b9c6ff;
+    --metre-focus-ring: #b9c6ff;
+  }
+}
+
+/* Equal specificity to tokens.css's own :focus-visible rule; this overlay
+   is loaded after tokens.css, so the dedicated --metre-focus-ring token
+   (which tracks --metre-accent by default, and only diverges from it
+   under high contrast) takes over the ring color without editing
+   tokens.css itself. */
+:focus-visible {
+  outline: 2px solid var(--metre-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Reduced motion: explicit data attribute + OS-level media query.         */
+/* Durations flatten to a near-zero duration (not exactly 0s) so an        */
+/* element that waits on a transitionend/animationend event to settle its  */
+/* final state still fires that event instead of silently skipping it,    */
+/* while remaining visually instantaneous.                                 */
+/* ------------------------------------------------------------------------ */
+
+:root[data-reduced-motion="1"] {
+  --motion-instant: 0.01ms;
+  --motion-fast: 0.01ms;
+  --motion-base: 0.01ms;
+  --motion-slow: 0.01ms;
+  --motion-shift: 0px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-instant: 0.01ms;
+    --motion-fast: 0.01ms;
+    --motion-base: 0.01ms;
+    --motion-slow: 0.01ms;
+    --motion-shift: 0px;
+  }
+}
+
+/* Any element mid-fade/mid-slide when either trigger is active must land
+   on its resting state immediately -- never stranded at a fractional
+   opacity or an offset transform, which is exactly what produces a
+   half-transparent or half-shifted screenshot. */
+
+:root[data-reduced-motion="1"] .metre-fade,
+:root[data-reduced-motion="1"] .metre-slide {
+  animation: none;
+  transition-duration: var(--motion-instant);
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metre-fade,
+  .metre-slide {
+    animation: none;
+    transition-duration: var(--motion-instant);
+    opacity: 1;
+    transform: none;
+  }
+}
