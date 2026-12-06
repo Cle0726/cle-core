@@ -297,4 +297,6 @@ export async function bootstrap(): Promise<void> {
   window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
 }
 
-void bootstrap();
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  void bootstrap();
+}
