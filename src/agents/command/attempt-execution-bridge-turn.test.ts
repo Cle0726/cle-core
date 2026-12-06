@@ -110,6 +110,27 @@ describe("awaitBridgeTurnResult", () => {
     expect(result.payloads).toEqual([{ text: "partial", isError: true }]);
   });
 
+  it("still surfaces isError when turn_failed follows only reasoning text (no visible text)", async () => {
+    // Regression for the kreview-flagged buildPayloads() boundary bug: when a turn
+    // fails after producing only reasoning text, `payloads` is already non-empty
+    // (the reasoning entry) by the time `turn_failed` fires, so the failure signal
+    // must not be swallowed by an `payloads.length === 0` guard.
+    const store = createThreadEventStore();
+    const promise = awaitBridgeTurnResult({
+      threadId: "t1",
+      turnId: "turn-1",
+      bridge: fakeBridge(),
+      threadEventStore: store,
+    });
+    store.append("t1", "assistant_message", { turnId: "turn-1", thinking: "pondering..." });
+    store.append("t1", "turn_failed", { turnId: "turn-1", status: "failed" });
+    const result = await promise;
+    expect(result.payloads).toEqual([
+      { text: "pondering...", isReasoning: true },
+      { text: "", isError: true },
+    ]);
+  });
+
   it("marks meta.aborted when turn_failed status is interrupted", async () => {
     const store = createThreadEventStore();
     const promise = awaitBridgeTurnResult({
@@ -233,5 +254,61 @@ describe("awaitBridgeTurnResult", () => {
     store.append("t1", "turn_failed", { turnId: "turn-1", status: "interrupted" });
     const result = await promise;
     expect(result.meta.aborted).toBe(true);
+  });
+
+  it("invokes onChunk synchronously for every assistant_message chunk, visible and reasoning alike", async () => {
+    const store = createThreadEventStore();
+    const chunks: Array<{ text: string; isReasoning: boolean }> = [];
+    const promise = awaitBridgeTurnResult({
+      threadId: "t1",
+      turnId: "turn-1",
+      bridge: fakeBridge(),
+      threadEventStore: store,
+      onChunk: (chunk) => chunks.push(chunk),
+    });
+    store.append("t1", "assistant_message", { turnId: "turn-1", thinking: "thinking..." });
+    store.append("t1", "assistant_message", { turnId: "turn-1", text: "Hello" });
+    store.append("t1", "assistant_message", { turnId: "turn-1", delta: ", world." });
+    store.append("t1", "turn_completed", { turnId: "turn-1", status: "completed" });
+    await promise;
+    expect(chunks).toEqual([
+      { text: "thinking...", isReasoning: true },
+      { text: "Hello", isReasoning: false },
+      { text: ", world.", isReasoning: false },
+    ]);
+  });
+
+  it("never calls onChunk for an event belonging to a different turn or thread", async () => {
+    const store = createThreadEventStore();
+    const chunks: Array<{ text: string; isReasoning: boolean }> = [];
+    const promise = awaitBridgeTurnResult({
+      threadId: "t1",
+      turnId: "turn-2",
+      bridge: fakeBridge(),
+      threadEventStore: store,
+      onChunk: (chunk) => chunks.push(chunk),
+    });
+    store.append("t-other", "assistant_message", { turnId: "turn-2", text: "wrong thread" });
+    store.append("t1", "assistant_message", { turnId: "turn-1", text: "wrong turn" });
+    store.append("t1", "assistant_message", { turnId: "turn-2", text: "right" });
+    store.append("t1", "turn_completed", { turnId: "turn-2", status: "completed" });
+    await promise;
+    expect(chunks).toEqual([{ text: "right", isReasoning: false }]);
+  });
+
+  it("does not call onChunk for an empty/unrecognized assistant_message payload", async () => {
+    const store = createThreadEventStore();
+    const chunks: Array<{ text: string; isReasoning: boolean }> = [];
+    const promise = awaitBridgeTurnResult({
+      threadId: "t1",
+      turnId: "turn-1",
+      bridge: fakeBridge(),
+      threadEventStore: store,
+      onChunk: (chunk) => chunks.push(chunk),
+    });
+    store.append("t1", "assistant_message", { turnId: "turn-1", text: "" });
+    store.append("t1", "turn_completed", { turnId: "turn-1", status: "completed" });
+    await promise;
+    expect(chunks).toEqual([]);
   });
 });

@@ -17,10 +17,12 @@ import { persistSessionTranscriptTurn } from "../../config/sessions/session-acce
 import { readTailAssistantTextFromSessionTranscript } from "../../config/sessions/transcript.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import { getDefaultAgentsBridge } from "../../gateway/agents-bridge-runtime.js";
 import {
   injectTimestamp,
   timestampOptsFromConfig,
 } from "../../gateway/server-methods/agent-timestamp.js";
+import { getDefaultThreadEventsSubsystem } from "../../gateway/thread-events-subsystem.js";
 import { emitAgentAuditEvent, emitAgentEvent } from "../../infra/agent-events.js";
 import { emitTrustedDiagnosticEvent } from "../../infra/diagnostic-events.js";
 import { readErrorName } from "../../infra/errors.js";
@@ -56,13 +58,17 @@ import { resolveAgentRunAbortLifecycleFields } from "../run-termination.js";
 import { buildAgentRuntimeAuthPlan } from "../runtime-plan/auth.js";
 import type { AgentMessage } from "../runtime/index.js";
 import { buildUsageWithNoCost } from "../stream-message-shared.js";
+import { runBridgeV1AgentAttempt } from "./attempt-execution-bridge-dispatch.js";
+import { resolveBridgeProviderName } from "./attempt-execution-bridge-provider.js";
+import { isBridgeV1RolloutEnabled } from "./attempt-execution-bridge-rollout.js";
+import { resolveAttemptExecutionRoute } from "./attempt-execution-bridge.js";
 import {
   buildClaudeCliFallbackContextPrelude,
   claudeCliSessionTranscriptHasContent,
   resolveFallbackRetryPrompt,
 } from "./attempt-execution.helpers.js";
 import { resolveAgentRunContext } from "./run-context.js";
-import { clearCliSessionInStore } from "./session-store.js";
+import { clearCliSessionInStore, persistBridgeV1SessionStamp } from "./session-store.js";
 import type { AgentCommandOpts } from "./types.js";
 
 export {
@@ -652,6 +658,67 @@ export function runAgentAttempt(params: {
     (agentHarnessPolicy.runtime === "openclaw" && agentHarnessPolicy.runtimeSource !== "implicit"
       ? "openclaw"
       : undefined);
+
+  // K8-1 P210 Part 2: gated bridge-v1 dispatch, spliced ahead of the legacy
+  // CLI/embedded branches below. Zero behavior change unless both the route
+  // resolves to "bridge-v1" AND the rollout gate is enabled -- every existing
+  // claude-cli/codex-cli/embedded session falls straight through unchanged.
+  const bridgeRoute = !isRawModelRun ? resolveAttemptExecutionRoute(params.sessionEntry) : "legacy";
+  const bridgeProviderName = !isRawModelRun
+    ? resolveBridgeProviderName({
+        isCliExecutionProvider,
+        cliExecutionProvider,
+        harnessRuntime: agentHarnessPolicy.runtime,
+      })
+    : undefined;
+  if (
+    !isRawModelRun &&
+    bridgeRoute === "bridge-v1" &&
+    bridgeProviderName !== undefined &&
+    isBridgeV1RolloutEnabled({ sessionEntry: params.sessionEntry })
+  ) {
+    const bridgeThreadId = params.sessionKey ?? params.sessionId;
+    const bridgePrompt =
+      params.opts.inputProvenance?.kind === "inter_session"
+        ? effectivePrompt
+        : injectTimestamp(effectivePrompt, timestampOptsFromConfig(params.cfg));
+    const bridge = getDefaultAgentsBridge();
+    const threadEventStore = getDefaultThreadEventsSubsystem().events;
+    return runBridgeV1AgentAttempt({
+      bridge,
+      threadEventStore,
+      threadId: bridgeThreadId,
+      provider: bridgeProviderName,
+      input: bridgePrompt,
+      model: params.modelOverride,
+      abortSignal: params.opts.abortSignal,
+      onChunk: (chunk) => {
+        emitAgentEvent({
+          runId: params.runId,
+          ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+          stream: chunk.isReasoning ? "thinking" : "assistant",
+          data: { text: chunk.text, delta: chunk.text },
+        });
+      },
+    }).then(async (result) => {
+      if (params.sessionKey && params.sessionStore && params.storePath) {
+        // Local in-memory read -- bridge.getSession is synchronous and reflects
+        // the session this same call just ensured, no extra provider round trip.
+        const snapshot = bridge.getSession(bridgeThreadId);
+        await persistBridgeV1SessionStamp({
+          sessionKey: params.sessionKey,
+          sessionStore: params.sessionStore,
+          storePath: params.storePath,
+          ...(typeof snapshot?.providerThreadId === "string"
+            ? { providerThreadId: snapshot.providerThreadId }
+            : {}),
+          expectedSessionId: params.sessionId,
+        });
+      }
+      return result;
+    });
+  }
+
   if (!isRawModelRun && isCliExecutionProvider) {
     const cliSessionBinding = getCliSessionBinding(params.sessionEntry, cliExecutionProvider);
     const cliProcessCwd = params.cwd ? resolveUserPath(params.cwd) : params.workspaceDir;
