@@ -1,0 +1,93 @@
+/* 计量模式代码样式：仅在 metre 模式生效，其他模式保持原样。 */
+
+html[data-laolao-mode="metre"][data-pinkie-night]:not(#_mc)
+  .chat-group
+  :is(.chat-bubble, .chat-group-content)
+  :is(code, pre, .cm-code-block) {
+  background-color: var(--metre-surface, #2c2b28);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+/* 差异行整行垫底：增删标记不随内容宽度收缩。 */
+html[data-laolao-mode="metre"]:not(#_mc)
+  .chat-text
+  pre
+  code.language-diff
+  :is(.hljs-addition, .hljs-deletion) {
+  display: inline-block;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+/* 日间差异行配色。 */
+html[data-laolao-mode="metre"]:not(#_mc) .chat-text pre code.language-diff .hljs-addition {
+  background: rgba(78, 122, 62, 0.1);
+  color: #3e6431;
+}
+
+html[data-laolao-mode="metre"]:not(#_mc) .chat-text pre code.language-diff .hljs-deletion {
+  background: rgba(181, 72, 58, 0.09);
+  color: #9a3b2f;
+}
+
+html[data-laolao-mode="metre"]:not(#_mc) .chat-text pre code.language-diff .hljs-meta {
+  color: #7a5416;
+}
+
+html[data-laolao-mode="metre"]:not(#_mc)
+  .chat-text
+  pre
+  code.language-diff
+  :is(.hljs-comment, .hljs-section) {
+  color: var(--metre-muted, #73726c);
+}
+
+/* 夜间差异行配色。 */
+html[data-laolao-mode="metre"][data-pinkie-night]:not(#_mc)
+  .chat-text
+  pre
+  code.language-diff
+  .hljs-addition {
+  background: rgba(190, 226, 172, 0.12);
+  color: #bee2ac;
+}
+
+html[data-laolao-mode="metre"][data-pinkie-night]:not(#_mc)
+  .chat-text
+  pre
+  code.language-diff
+  .hljs-deletion {
+  background: rgba(255, 189, 178, 0.12);
+  color: #ffbdb2;
+}
+
+html[data-laolao-mode="metre"][data-pinkie-night]:not(#_mc)
+  .chat-text
+  pre
+  code.language-diff
+  .hljs-meta {
+  color: #e3c690;
+}
+
+html[data-laolao-mode="metre"][data-pinkie-night]:not(#_mc)
+  .chat-text
+  pre
+  code.language-diff
+  :is(.hljs-comment, .hljs-section) {
+  color: var(--metre-muted, #a3a19a);
+}
+
+/* 双向文本按段落方向排版；表格单元格保留自身对齐；代码固定左到右并隔离。 */
+html[data-laolao-mode="metre"] .chat-text :is(p, li, blockquote, h1, h2, h3, h4, h5, h6) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+html[data-laolao-mode="metre"] .chat-text :is(td, th) {
+  unicode-bidi: plaintext;
+}
+
+html[data-laolao-mode="metre"] .chat-text :is(pre, code) {
+  unicode-bidi: isolate;
+  direction: ltr;
+}
