@@ -1,0 +1,712 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  countPendingQuestionsFromEvents,
+  estimateLineDelta,
+  isInfraErrorEvent,
+  projectExternalVoicesFromEvents,
+  projectMetreBoardFromEvents,
+  type BoardPendingInput,
+  type BoardThreadMeta,
+  type ProjectMetreBoardInput,
+} from "./metre-board-projection.js";
+import type { ThreadEventEnvelope } from "./thread-events.js";
+
+function ev(
+  overrides: Partial<ThreadEventEnvelope> & { sequence: number; threadId: string; kind: string },
+): ThreadEventEnvelope {
+  return {
+    id: `event-${overrides.sequence}`,
+    at: 1000 + overrides.sequence,
+    payload: null,
+    ...overrides,
+  };
+}
+
+function forbiddenBrandWords(): string[] {
+  // 逐段拼接，避免这些竞品字样本身出现在源码里。
+  const parts = [
+    ["open", "ai"],
+    ["chat", "gpt"],
+    ["gem", "ini"],
+    ["anth", "ropic"],
+    ["mis", "tral"],
+    ["lla", "ma"],
+    ["code", "max"],
+    ["t", "3"],
+  ];
+  return parts.map(([first, second]) => `${first}${second}`);
+}
+
+function sourceText(): string {
+  return readFileSync(new URL("./metre-board-projection.ts", import.meta.url), "utf8");
+}
+
+describe("estimateLineDelta", () => {
+  it("完全相同的内容没有增删", () => {
+    expect(estimateLineDelta("a\nb\nc", "a\nb\nc")).toEqual({ added: 0, removed: 0 });
+  });
+
+  it("纯追加只算新增行", () => {
+    expect(estimateLineDelta("a\nb", "a\nb\nc\nd")).toEqual({ added: 2, removed: 0 });
+  });
+
+  it("纯删除只算删除行", () => {
+    expect(estimateLineDelta("a\nb\nc", "a")).toEqual({ added: 0, removed: 2 });
+  });
+
+  it("替换中间行同时算增删", () => {
+    expect(estimateLineDelta("head\nold\ntail", "head\nnew\ntail")).toEqual({
+      added: 1,
+      removed: 1,
+    });
+  });
+
+  it("空值与缺失值按空文本处理", () => {
+    expect(estimateLineDelta(null, "x")).toEqual({ added: 1, removed: 0 });
+    expect(estimateLineDelta(undefined, undefined)).toEqual({ added: 0, removed: 0 });
+    expect(estimateLineDelta("x", "")).toEqual({ added: 0, removed: 1 });
+  });
+});
+
+describe("projectMetreBoardFromEvents 空输入", () => {
+  it("无输入返回零占位空快照", () => {
+    const snapshot = projectMetreBoardFromEvents({ now: 42 });
+    expect(snapshot).toEqual({
+      generatedAt: 42,
+      voices: [],
+      plan: [],
+      pending: [],
+      changes: [],
+      measures: [],
+      errors: [],
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+      rawCount: 0,
+      lastSequence: 0,
+    });
+  });
+
+  it("空事件数组与 null 输入都返回空快照", () => {
+    expect(projectMetreBoardFromEvents({ events: [], now: 1 }).rawCount).toBe(0);
+    expect(projectMetreBoardFromEvents(null).voices).toEqual([]);
+  });
+
+  it("只用 threads 元数据且无事件时依然为空快照", () => {
+    const meta: BoardThreadMeta[] = [{ threadId: "t1", title: "标题" }];
+    const snapshot = projectMetreBoardFromEvents({ threads: meta, now: 7 });
+    expect(snapshot.voices).toEqual([]);
+    expect(snapshot.rawCount).toBe(0);
+  });
+});
+
+describe("五问逐项投影", () => {
+  const flow = [
+    ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: { title: "主声部" } }),
+    ev({ sequence: 2, threadId: "t1", kind: "tool.call", payload: { tool: "read", path: "a.ts" } }),
+    ev({
+      sequence: 3,
+      threadId: "t1",
+      kind: "plan.updated",
+      payload: { steps: [{ id: "s1", text: "步一" }] },
+    }),
+    ev({
+      sequence: 4,
+      threadId: "t1",
+      kind: "agent_patch",
+      payload: { path: "a.ts", before: "a\nb", after: "a\nb\nc" },
+    }),
+    ev({
+      sequence: 5,
+      threadId: "t1",
+      kind: "ask_user",
+      payload: { id: "q1", question: "继续吗？" },
+    }),
+    ev({
+      sequence: 6,
+      threadId: "t1",
+      kind: "llm_output",
+      payload: { usage: { inputTokens: 8, outputTokens: 4 } },
+    }),
+  ];
+
+  it("声部来自派发事件", () => {
+    const voice = projectMetreBoardFromEvents({ events: flow }).voices[0];
+    expect(voice.threadId).toBe("t1");
+    expect(voice.title).toBe("主声部");
+    expect(voice.external).toBe(false);
+  });
+
+  it("计划来自最近一次 plan.updated", () => {
+    expect(projectMetreBoardFromEvents({ events: flow }).plan).toEqual([
+      { id: "s1", text: "步一", state: "pending" },
+    ]);
+  });
+
+  it("待答来自 ask_user", () => {
+    expect(projectMetreBoardFromEvents({ events: flow }).pending).toEqual([
+      { id: "q1", threadId: "t1", source: "user_question", summary: "继续吗？", createdAt: 1005 },
+    ]);
+  });
+
+  it("文件变更来自 agent_patch", () => {
+    expect(projectMetreBoardFromEvents({ events: flow }).changes).toEqual([
+      { threadId: "t1", path: "a.ts", added: 1, removed: 0, at: 1004 },
+    ]);
+  });
+
+  it("小节时间轴包含关键事件且跳过未知事件", () => {
+    const withUnknown = [
+      ev({ sequence: 99, threadId: "t1", kind: "totally.unknown", payload: {} }),
+      ...flow,
+    ];
+    const measures = projectMetreBoardFromEvents({ events: withUnknown }).measures;
+    const labels = measures.map((m) => m.label);
+    expect(labels).toContain("派发");
+    expect(labels).toContain("工具调用");
+    expect(labels).toContain("提问");
+    expect(labels).toContain("文件变更");
+    expect(measures.some((m) => m.kind === "totally.unknown")).toBe(false);
+  });
+
+  it("用量只来自事件流", () => {
+    expect(projectMetreBoardFromEvents({ events: flow }).usage).toEqual({
+      inputTokens: 8,
+      outputTokens: 4,
+      totalTokens: 12,
+      points: 0,
+    });
+  });
+});
+
+describe("排序与确定性", () => {
+  const events = [
+    ev({ sequence: 5, threadId: "t2", kind: "agent_error", payload: { error: "失败" } }),
+    ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {} }),
+    ev({
+      sequence: 3,
+      threadId: "t1",
+      kind: "plan.updated",
+      payload: { steps: [{ id: "old", text: "旧" }] },
+    }),
+    ev({
+      sequence: 4,
+      threadId: "t1",
+      kind: "plan.updated",
+      payload: { steps: [{ id: "new", text: "新" }] },
+    }),
+    ev({
+      sequence: 2,
+      threadId: "t1",
+      kind: "tool.call",
+      payload: { tool: "write", path: "x.ts" },
+    }),
+  ];
+
+  it("乱序输入按 sequence 升序投影得到同样的快照", () => {
+    const forward = projectMetreBoardFromEvents({ events: [...events].toReversed(), now: 10 });
+    const backward = projectMetreBoardFromEvents({ events, now: 10 });
+    expect(forward).toEqual(backward);
+    expect(forward.lastSequence).toBe(5);
+    expect(forward.rawCount).toBe(5);
+  });
+
+  it("同 sequence 的事件保持输入相对顺序（稳定排序）", () => {
+    const tied = [
+      ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {} }),
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "plan.updated",
+        payload: { steps: [{ text: "先" }] },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events: tied }).plan[0].text).toBe("先");
+  });
+});
+
+describe("VoiceMark 优先级", () => {
+  const marks: Array<["done" | "run" | "fail" | "wait", string]> = [
+    ["done", "turn.end"],
+    ["run", "dispatch"],
+    ["fail", "agent_error"],
+    ["wait", "ask_user"],
+  ];
+
+  function applyAll(order: number[]): string {
+    const events = order.map((index, position) =>
+      ev({
+        sequence: position + 1,
+        threadId: "t1",
+        kind: marks[index][1],
+        payload: { id: `q${position}` },
+      }),
+    );
+    return projectMetreBoardFromEvents({ events }).voices[0].mark;
+  }
+
+  it("wait 覆盖 fail / run / done", () => {
+    expect(applyAll([3, 2, 1, 0])).toBe("wait");
+  });
+
+  it("fail 覆盖 run / done 但不覆盖 wait", () => {
+    expect(applyAll([2, 1, 0])).toBe("fail");
+    expect(applyAll([2, 3])).toBe("wait");
+  });
+
+  it("run 覆盖 done 但不覆盖更高优先级", () => {
+    expect(applyAll([1, 0])).toBe("run");
+    expect(applyAll([1, 2])).toBe("fail");
+  });
+
+  it("只有结束事件时为 done 且 doing=false", () => {
+    const voice = projectMetreBoardFromEvents({
+      events: [ev({ sequence: 1, threadId: "t1", kind: "turn.end", payload: {} })],
+    }).voices[0];
+    expect(voice.mark).toBe("done");
+    expect(voice.doing).toBe(false);
+  });
+
+  it("run 状态时 doing=true", () => {
+    const voice = projectMetreBoardFromEvents({
+      events: [ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {} })],
+    }).voices[0];
+    expect(voice.doing).toBe(true);
+  });
+});
+
+describe("plan.updated 全量替换", () => {
+  it("只取最大 sequence 的计划，兼容 title/status 字段", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "plan.updated",
+        payload: {
+          steps: [
+            { id: "a", title: "旧甲", status: "done" },
+            { id: "b", text: "旧乙" },
+          ],
+        },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "plan.updated",
+        payload: { steps: [{ id: "c", text: "新丙", state: "active" }] },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).plan).toEqual([
+      { id: "c", text: "新丙", state: "active" },
+    ]);
+  });
+
+  it("无 steps 数组时计划为空", () => {
+    expect(
+      projectMetreBoardFromEvents({
+        events: [ev({ sequence: 1, threadId: "t1", kind: "plan.updated", payload: {} })],
+      }).plan,
+    ).toEqual([]);
+  });
+});
+
+describe("pending 待答投影", () => {
+  it("ask_user 创建 user_question，message_received 清除对应线程待答", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "ask_user",
+        payload: { id: "q1", question: "确认？" },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t2",
+        kind: "ask_user",
+        payload: { id: "q2", question: "保留？" },
+      }),
+      ev({ sequence: 3, threadId: "t1", kind: "message_received", payload: { text: "好的" } }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.pending.map((p) => p.id)).toEqual(["q2"]);
+  });
+
+  it("pending_request.created/resolved/cancelled 驱动待答生命周期", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "pending_request.created",
+        payload: { id: "a1", source: "approval", summary: "授权？" },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "pending_request.created",
+        payload: { id: "a2", source: "user_question", summary: "选择？" },
+      }),
+      ev({ sequence: 3, threadId: "t1", kind: "pending_request.resolved", payload: { id: "a1" } }),
+      ev({ sequence: 4, threadId: "t1", kind: "pending_request.cancelled", payload: { id: "a2" } }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).pending).toEqual([]);
+    expect(
+      projectMetreBoardFromEvents({ events: events.filter((e) => e.sequence < 4) }).pending.map(
+        (p) => p.id,
+      ),
+    ).toEqual(["a2"]);
+  });
+
+  it("pendingRecords 已定型记录合并去重", () => {
+    const records: BoardPendingInput[] = [
+      { id: "r1", threadId: "t1", source: "approval", summary: "审批" },
+      { id: "r2", threadId: "t1", source: "user_question", summary: "问询" },
+      { id: "r1", threadId: "t1", source: "approval", summary: "重复" },
+    ];
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "pending_request.created",
+        payload: { id: "r1", source: "approval" },
+      }),
+    ];
+    const pending = projectMetreBoardFromEvents({ events, pendingRecords: records }).pending;
+    expect(pending.map((p) => p.id)).toEqual(["r1", "r2"]);
+    expect(pending[0].summary).toBe("审批");
+  });
+
+  it("已解决/已取消的定型记录不进入待答", () => {
+    const records: BoardPendingInput[] = [
+      { id: "r1", threadId: "t1", state: "resolved" },
+      { id: "r2", threadId: "t1", state: "cancelled" },
+    ];
+    expect(projectMetreBoardFromEvents({ events: [], pendingRecords: records }).pending).toEqual(
+      [],
+    );
+  });
+
+  it("countPendingQuestionsFromEvents 与总谱 user_question 严格同数", () => {
+    const events = [
+      ev({ sequence: 1, threadId: "t1", kind: "ask_user", payload: { id: "q1" } }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "pending_request.created",
+        payload: { id: "a1", source: "approval" },
+      }),
+      ev({
+        sequence: 3,
+        threadId: "t2",
+        kind: "pending_request.created",
+        payload: { id: "q2", source: "user_question" },
+      }),
+      ev({ sequence: 4, threadId: "t2", kind: "message_received", payload: {} }),
+      ev({
+        sequence: 5,
+        threadId: "t1",
+        kind: "pending_request.cancelled",
+        payload: { id: "a1" },
+      }),
+    ];
+    const records: BoardPendingInput[] = [
+      { id: "r1", threadId: "x3", source: "user_question", summary: "外部" },
+    ];
+    const snapshotPending = projectMetreBoardFromEvents({
+      events,
+      pendingRecords: records,
+    }).pending.filter((p) => p.source === "user_question");
+    expect(countPendingQuestionsFromEvents(events, records)).toBe(snapshotPending.length);
+    expect(countPendingQuestionsFromEvents(events, records)).toBe(2);
+  });
+
+  it("定型待答记录也会计入徽标（即使没有事件流）", () => {
+    expect(
+      countPendingQuestionsFromEvents([], [{ id: "x", threadId: "t1", source: "user_question" }]),
+    ).toBe(1);
+    expect(countPendingQuestionsFromEvents([])).toBe(0);
+  });
+});
+
+describe("文件变更与行数估算", () => {
+  it("tool.call 写文件事件带 before/after 时估算行数", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "tool.call",
+        payload: {
+          tool: "write_file",
+          path: "src/a.ts",
+          before: "a\nb",
+          after: "a\nb\nc",
+        },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).changes).toEqual([
+      { threadId: "t1", path: "src/a.ts", added: 1, removed: 0, at: 1001 },
+    ]);
+  });
+
+  it("tool.result 的 diff 文本也能产出变更", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "tool.result",
+        payload: { tool: "apply_patch", diff: "--- a\nx\n-y\n+z\n" },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).changes[0]).toMatchObject({
+      added: 1,
+      removed: 1,
+    });
+  });
+
+  it("读文件工具不产生变更记录", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "tool.call",
+        payload: { tool: "read_file", path: "a.ts" },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).changes).toEqual([]);
+  });
+
+  it("缺少路径时变更记录为空", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "agent_patch",
+        payload: { before: "a", after: "b" },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).changes).toEqual([]);
+  });
+});
+
+describe("业务错误与基础设施错误隔离", () => {
+  const infraEvents = [
+    ev({
+      sequence: 1,
+      threadId: "t1",
+      kind: "gateway.disconnect",
+      payload: { reason: "网络中断" },
+    }),
+    ev({ sequence: 2, threadId: "t1", kind: "storage.error", payload: {} }),
+    ev({ sequence: 3, threadId: "t1", kind: "agent_error", payload: { error: "存储错误" } }),
+  ];
+
+  it("isInfraErrorEvent 明确识别网关与存储类事件", () => {
+    expect(infraEvents.every((event) => isInfraErrorEvent(event))).toBe(true);
+  });
+
+  it("基础设施错误不进入 errors 也不把声部标失败", () => {
+    const snapshot = projectMetreBoardFromEvents({ events: infraEvents });
+    expect(snapshot.errors).toEqual([]);
+    expect(snapshot.voices).toEqual([]);
+  });
+
+  it("业务态声部错误进入 errors 并标 fail", () => {
+    const events = [
+      ev({ sequence: 1, threadId: "t1", kind: "agent_error", payload: { error: "模型调用失败" } }),
+      ev({
+        sequence: 2,
+        threadId: "t2",
+        kind: "tool.result",
+        payload: { tool: "write", isError: true, error: "写入失败" },
+      }),
+      ev({ sequence: 3, threadId: "x3", kind: "turn.failed", payload: { reason: "回合失败" } }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.errors).toHaveLength(3);
+    expect(snapshot.errors.map((e) => e.kind)).toEqual([
+      "agent_error",
+      "tool.result",
+      "turn.failed",
+    ]);
+    expect(snapshot.voices.map((v) => v.mark)).toEqual(["fail", "fail", "fail"]);
+  });
+
+  it("业务错误不会伪装成基础设施错误", () => {
+    const event = ev({
+      sequence: 1,
+      threadId: "t1",
+      kind: "agent_error",
+      payload: { error: "模型调用失败" },
+    });
+    expect(isInfraErrorEvent(event)).toBe(false);
+  });
+});
+
+describe("用量严格来自事件流", () => {
+  it("外部 threads 行的 tokens 不被计入", () => {
+    const meta: BoardThreadMeta[] = [{ threadId: "t1", model: "m", provider: "p" }];
+    const events = [
+      ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {} }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "usage",
+        payload: { input_tokens: 5, output_tokens: 2, points: 3 },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events, threads: meta });
+    expect(snapshot.usage).toEqual({ inputTokens: 5, outputTokens: 2, totalTokens: 7, points: 3 });
+    expect(snapshot.voices[0].usage).toEqual(snapshot.usage);
+  });
+
+  it("没有 usage/llm_output 事件时即使有外部行 usage 也为零", () => {
+    const meta: BoardThreadMeta[] = [{ threadId: "t1", title: "标题" }];
+    const events = [ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {} })];
+    expect(projectMetreBoardFromEvents({ events, threads: meta }).usage).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      points: 0,
+    });
+  });
+
+  it("多个 usage 事件累加", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "llm_output",
+        payload: { usage: { inputTokens: 3, outputTokens: 1 } },
+      }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "usage",
+        payload: { inputTokens: 2, outputTokens: 4, totalTokens: 10, points: 1 },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).usage).toEqual({
+      inputTokens: 5,
+      outputTokens: 5,
+      totalTokens: 14,
+      points: 1,
+    });
+  });
+});
+
+describe("声部元数据与默认文案", () => {
+  it("title 缺失时默认新会话", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {} })],
+    });
+    expect(snapshot.voices[0].title).toBe("新会话");
+    expect(snapshot.voices[0].provider).toBeNull();
+  });
+
+  it("threads 元数据补充标题与模型", () => {
+    const meta: BoardThreadMeta[] = [
+      {
+        threadId: "t1",
+        title: "声部甲",
+        model: "model-x",
+        provider: "provider-y",
+        parentThreadId: "root",
+      },
+    ];
+    const snapshot = projectMetreBoardFromEvents({
+      events: [ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {} })],
+      threads: meta,
+    });
+    expect(snapshot.voices[0]).toMatchObject({
+      title: "声部甲",
+      model: "model-x",
+      provider: "provider-y",
+      parentThreadId: "root",
+    });
+  });
+
+  it("外部回复事件标记 external", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "external_agent.reply",
+        payload: { provider: "ext", text: "回复" },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).voices[0].external).toBe(true);
+  });
+});
+
+describe("外部声部同源", () => {
+  const events = [
+    ev({ sequence: 1, threadId: "inner", kind: "dispatch", payload: { title: "内部" } }),
+    ev({
+      sequence: 2,
+      threadId: "outer",
+      kind: "external_agent.reply",
+      payload: { provider: "ext" },
+    }),
+    ev({
+      sequence: 3,
+      threadId: "outer2",
+      kind: "lifecycle",
+      payload: { external: true, state: "waiting" },
+    }),
+  ];
+
+  it("projectExternalVoicesFromEvents 与总谱 external 声部同源同数", () => {
+    const snapshot = projectMetreBoardFromEvents({ events });
+    const external = projectExternalVoicesFromEvents(events);
+    expect(external).toEqual(snapshot.voices.filter((v) => v.external));
+    expect(external.map((v) => v.threadId)).toEqual(["outer", "outer2"]);
+  });
+
+  it("外部声部也支持 threads 元数据补充", () => {
+    const meta: BoardThreadMeta[] = [{ threadId: "outer", external: true, title: "外部甲" }];
+    const external = projectExternalVoicesFromEvents(events, meta);
+    expect(external.find((v) => v.threadId === "outer")?.title).toBe("外部甲");
+  });
+
+  it("没有外部事件时返回空数组", () => {
+    expect(projectExternalVoicesFromEvents([])).toEqual([]);
+  });
+});
+
+describe("源码内容红线", () => {
+  it("源码不含第三方品牌词或竞品字样", () => {
+    const text = sourceText().toLowerCase();
+    for (const word of forbiddenBrandWords()) {
+      expect(text).not.toContain(word);
+    }
+  });
+
+  it("源码不含 window.__ 或 globalThis.__", () => {
+    const text = sourceText();
+    expect(text).not.toContain("window.__");
+    expect(text).not.toContain("globalThis.__");
+  });
+
+  it("测试用例本身也不含第三方品牌词", () => {
+    const text = readFileSync(new URL(import.meta.url), "utf8").toLowerCase();
+    for (const word of forbiddenBrandWords()) {
+      expect(text).not.toContain(word);
+    }
+  });
+});
+
+describe("容错输入", () => {
+  it("奇怪的 payload 不抛异常", () => {
+    const events = [
+      ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: "string" }),
+      ev({ sequence: 2, threadId: "t1", kind: "plan.updated", payload: 42 }),
+      ev({ sequence: 3, threadId: "t1", kind: "agent_patch", payload: [] }),
+      ev({ sequence: 4, threadId: "t1", kind: "weird.unknown.kind", payload: { a: 1 } }),
+    ];
+    expect(() => projectMetreBoardFromEvents({ events })).not.toThrow();
+    expect(projectMetreBoardFromEvents({ events }).plan).toEqual([]);
+  });
+
+  it("ProjectMetreBoardInput 全部字段缺省时也可调用", () => {
+    const input: ProjectMetreBoardInput = {};
+    expect(projectMetreBoardFromEvents(input).rawCount).toBe(0);
+  });
+});
