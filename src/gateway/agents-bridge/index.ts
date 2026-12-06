@@ -122,6 +122,15 @@ export type AgentsBridgeOptions = {
   lifecycleTracker?: ThreadLifecycleTracker;
   pendingRequestStore?: PendingRequestStore;
   continuationTracker?: ContinuationWakeTracker;
+  /**
+   * Optional K8-1 hook: registers a successfully started external thread with the
+   * thread-events subsystem so board snapshots and child-request bubbling see it.
+   */
+  registerThread?: (input: {
+    threadId: string;
+    parentThreadId?: string;
+    title?: string;
+  }) => unknown;
   now?: () => number;
 };
 
@@ -236,6 +245,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
     lifecycleTracker,
     pendingRequestStore,
     continuationTracker,
+    registerThread,
     now = () => Date.now(),
   } = options;
 
@@ -558,6 +568,16 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
           ? { providerThreadId: params.providerThreadId }
           : {}),
       })) as { providerThreadId?: string | null } | undefined;
+      // Register only after ensureThread succeeds: a failed start must not leave a
+      // ghost thread visible to the board or to child-request approval bubbling.
+      const parentThreadId =
+        typeof params.parentThreadId === "string" ? params.parentThreadId.trim() : "";
+      const title = typeof params.title === "string" ? params.title.trim() : "";
+      registerThread?.({
+        threadId,
+        ...(parentThreadId && parentThreadId !== threadId ? { parentThreadId } : {}),
+        ...(title ? { title } : {}),
+      });
       if (typeof ensured?.providerThreadId === "string") {
         session.providerThreadId = ensured.providerThreadId;
       }

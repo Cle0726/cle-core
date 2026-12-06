@@ -29,6 +29,7 @@ export function getDefaultAgentsBridge(): AgentsBridge {
       lifecycleTracker: subsystem.lifecycle,
       pendingRequestStore: subsystem.pending,
       continuationTracker: subsystem.continuation,
+      registerThread: (input) => subsystem.registerThread(input),
     };
     defaultBridge = createAgentsBridge(options);
   }

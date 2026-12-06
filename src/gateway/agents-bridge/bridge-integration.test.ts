@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createChildRequestProjection } from "../child-requests.js";
 import { createContinuationWakeTracker } from "../continuation-wake.js";
 import { createPendingRequestStore } from "../pending-requests.js";
@@ -17,11 +17,13 @@ import {
   createClaudeAdapter,
   createCodexAdapter,
   createExternalProviderAdapter,
+  type AdapterEvent,
   type AntigravityChild,
   type AntigravitySpawn,
   type ClaudeSpawnImpl,
   type CodexChildProcess,
   type CodexSpawn,
+  type SessionRuntime,
 } from "./index.js";
 
 async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
@@ -262,6 +264,103 @@ function createHarness() {
     },
   };
 }
+
+/** Minimal no-event runtime for startSession-focused unit tests. */
+function createFakeClaudeSpawnRuntime(ensureThread?: () => unknown): SessionRuntime {
+  const noop = () => undefined;
+  return {
+    ensureThread: ensureThread ?? (() => ({ providerThreadId: "fake-provider-thread" })),
+    resumeThread: noop,
+    startTurn: noop,
+    steerTurn: noop,
+    interruptTurn: noop,
+    respondToRuntimeRequest: noop,
+    readThreadSnapshot: () => ({}),
+    rollbackThread: noop,
+    forkThread: noop,
+    events: {
+      [Symbol.asyncIterator]() {
+        return {
+          next: async (): Promise<IteratorResult<AdapterEvent>> => ({
+            done: true,
+            value: undefined,
+          }),
+        };
+      },
+    },
+  };
+}
+
+describe("agents-bridge thread registration", () => {
+  it("registers a started thread with trimmed parent/title and omits a self-parent", async () => {
+    const threadEventStore = createThreadEventStore();
+    const registerThread = vi.fn();
+    const lifecycleTracker = createThreadLifecycleTracker(threadEventStore);
+    const pendingRequestStore = createPendingRequestStore({ threadEventStore });
+    const continuationTracker = createContinuationWakeTracker(threadEventStore);
+    const bridge = createAgentsBridge({
+      adapters: { claude: createFakeClaudeSpawnRuntime() },
+      threadEventStore,
+      lifecycleTracker,
+      pendingRequestStore,
+      continuationTracker,
+      registerThread,
+    });
+    try {
+      const session = await bridge.startSession({
+        threadId: "external-review",
+        provider: "claude",
+        parentThreadId: "  agent:metre:main  ",
+        title: "  外部审校  ",
+      });
+      expect(session.status).toBe("open");
+      expect(registerThread).toHaveBeenCalledTimes(1);
+      expect(registerThread).toHaveBeenCalledWith({
+        threadId: "external-review",
+        parentThreadId: "agent:metre:main",
+        title: "外部审校",
+      });
+
+      registerThread.mockClear();
+      await bridge.startSession({
+        threadId: "self-parent-review",
+        provider: "claude",
+        parentThreadId: " self-parent-review ",
+        title: "  ",
+      });
+      expect(registerThread).toHaveBeenCalledWith({ threadId: "self-parent-review" });
+    } finally {
+      await bridge.closeAll();
+    }
+  });
+
+  it("does not register a thread when ensureThread throws", async () => {
+    const threadEventStore = createThreadEventStore();
+    const registerThread = vi.fn();
+    const brokenRuntime = createFakeClaudeSpawnRuntime(() => {
+      throw new Error("ensureThread failed");
+    });
+    const bridge = createAgentsBridge({
+      adapters: { claude: brokenRuntime },
+      threadEventStore,
+      registerThread,
+    });
+    try {
+      await expect(
+        bridge.startSession({
+          threadId: "failed-ensure",
+          provider: "claude",
+          parentThreadId: "agent:metre:main",
+          title: "外部审校",
+        }),
+      ).rejects.toThrow("ensureThread failed");
+      expect(registerThread).not.toHaveBeenCalled();
+      expect(bridge.getSession("failed-ensure")).toBeNull();
+    } finally {
+      await bridge.closeAll();
+    }
+  });
+});
 
 describe("agents-bridge barrel and factory", () => {
   it("lists all three official external providers and rejects unknown providers with RangeError", () => {
