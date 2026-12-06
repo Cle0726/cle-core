@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildOfficialExecSpec,
   classifyLoginCheckResult,
   EXTERNAL_SUBSCRIPTION_BADGE_ZH,
   getProviderInstallGuidanceZh,
@@ -16,6 +17,8 @@ import {
   probeAllExternalProviders,
   probeExternalProviderAvailability,
   PROBEABLE_EXTERNAL_PROVIDERS,
+  safeChildEnv,
+  selectResolvedBinaryPath,
   toExternalProviderCatalogItem,
   type ExternalProviderAvailability,
   type ProviderExecResult,
@@ -220,6 +223,147 @@ describe("classifyLoginCheckResult", () => {
     });
     assertNoSecrets(JSON.stringify(result));
     expect(result).toBe(true);
+  });
+
+  it("honors JSON login status booleans ahead of a zero exit code", () => {
+    expect(
+      classifyLoginCheckResult({ exitCode: 0, stdout: '{"loggedIn": false}', stderr: "" }),
+    ).toBe(false);
+    expect(
+      classifyLoginCheckResult({ exitCode: 0, stdout: '{"authenticated": false}', stderr: "" }),
+    ).toBe(false);
+    expect(
+      classifyLoginCheckResult({ exitCode: 0, stdout: '{"signed_in": false}', stderr: "" }),
+    ).toBe(false);
+    expect(
+      classifyLoginCheckResult({ exitCode: 0, stdout: '{"loggedIn": true}', stderr: "" }),
+    ).toBe(true);
+  });
+
+  it("reports an unsupported status subcommand or flag as unknown", () => {
+    expect(
+      classifyLoginCheckResult({
+        exitCode: 1,
+        stdout: 'unknown command "auth"',
+        stderr: "",
+      }),
+    ).toBeNull();
+    expect(
+      classifyLoginCheckResult({ exitCode: 1, stdout: "", stderr: "unrecognized option --status" }),
+    ).toBeNull();
+  });
+
+  it("returns null for a spawn failure exit code", () => {
+    expect(classifyLoginCheckResult({ exitCode: -1, stdout: "", stderr: "" })).toBeNull();
+  });
+});
+
+describe("selectResolvedBinaryPath", () => {
+  it("returns the first trimmed line on darwin and linux", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      expect(selectResolvedBinaryPath("/usr/local/bin/claude\nignored", platform)).toBe(
+        "/usr/local/bin/claude",
+      );
+    }
+  });
+
+  it("prefers a .cmd shim over an extensionless Unix shim on win32", () => {
+    expect(selectResolvedBinaryPath("/usr/local/bin/claude\nC:\\bin\\claude.cmd", "win32")).toBe(
+      "C:\\bin\\claude.cmd",
+    );
+  });
+
+  it("prefers .exe over .cmd, .bat and .com on win32", () => {
+    expect(
+      selectResolvedBinaryPath(
+        "C:\\bin\\claude.bat\nC:\\bin\\claude.cmd\nC:\\bin\\claude.exe\nC:\\bin\\claude.com",
+        "win32",
+      ),
+    ).toBe("C:\\bin\\claude.exe");
+  });
+
+  it("rejects NUL-containing paths", () => {
+    expect(selectResolvedBinaryPath("/usr/local/bin/claude\u0000injected", "linux")).toBeNull();
+    expect(selectResolvedBinaryPath("C:\\bin\\claude\u0000injected", "win32")).toBeNull();
+  });
+});
+
+describe("buildOfficialExecSpec", () => {
+  it("wraps .cmd and .bat shims through ComSpec on win32", () => {
+    expect(
+      buildOfficialExecSpec(
+        "C:\\bin\\claude.cmd",
+        ["auth", "status"],
+        "win32",
+        "C:\\Windows\\System32\\cmd.exe",
+      ),
+    ).toEqual({
+      command: "C:\\Windows\\System32\\cmd.exe",
+      args: ["/d", "/c", "C:\\bin\\claude.cmd", "auth", "status"],
+    });
+    expect(buildOfficialExecSpec("claude.bat", ["--version"], "win32", undefined)).toEqual({
+      command: "cmd.exe",
+      args: ["/d", "/c", "claude.bat", "--version"],
+    });
+  });
+
+  it("leaves .exe and POSIX binaries untouched", () => {
+    expect(buildOfficialExecSpec("C:\\bin\\claude.exe", ["--version"], "win32", "cmd.exe")).toEqual(
+      {
+        command: "C:\\bin\\claude.exe",
+        args: ["--version"],
+      },
+    );
+    expect(
+      buildOfficialExecSpec("/usr/local/bin/claude", ["--version"], "linux", "cmd.exe"),
+    ).toEqual({
+      command: "/usr/local/bin/claude",
+      args: ["--version"],
+    });
+  });
+});
+
+describe("safeChildEnv", () => {
+  it("forwards only non-secret OS routing variables", () => {
+    const childEnv = safeChildEnv({
+      PATH: "/usr/bin",
+      HOME: "/home/test",
+      LANG: "en_US.UTF-8",
+      USERPROFILE: "C:\\Users\\test",
+      SystemRoot: "C:\\Windows",
+      WINDIR: "C:\\Windows",
+      PATHEXT: ".COM;.EXE;.BAT;.CMD",
+      ComSpec: "C:\\Windows\\System32\\cmd.exe",
+      APPDATA: "C:\\Users\\test\\AppData\\Roaming",
+      LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local",
+      XDG_CONFIG_HOME: "/home/test/.config",
+      XDG_STATE_HOME: "/home/test/.local/state",
+      OPENAI_API_KEY: "secret-openai",
+      ANTHROPIC_API_KEY: "secret-anthropic",
+      GITHUB_TOKEN: "secret-github",
+    });
+    expect(childEnv).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/test",
+      LANG: "en_US.UTF-8",
+      USERPROFILE: "C:\\Users\\test",
+      SystemRoot: "C:\\Windows",
+      WINDIR: "C:\\Windows",
+      PATHEXT: ".COM;.EXE;.BAT;.CMD",
+      ComSpec: "C:\\Windows\\System32\\cmd.exe",
+      APPDATA: "C:\\Users\\test\\AppData\\Roaming",
+      LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local",
+      XDG_CONFIG_HOME: "/home/test/.config",
+      XDG_STATE_HOME: "/home/test/.local/state",
+    });
+  });
+
+  it("omits empty routing variables and supplies locale defaults", () => {
+    const childEnv = safeChildEnv({ SystemRoot: "", XDG_CONFIG_HOME: "/xdg/config" });
+    expect(childEnv.PATH).toBe("");
+    expect(childEnv.LANG).toBe("C.UTF-8");
+    expect(childEnv.SystemRoot).toBeUndefined();
+    expect(childEnv.XDG_CONFIG_HOME).toBe("/xdg/config");
   });
 });
 
