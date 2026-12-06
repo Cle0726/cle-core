@@ -22,13 +22,20 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  buildScenarioDiffText,
   deriveConnectionModel,
   MetreThreadBridge,
+  resolveScenarioFromQuery,
   resolveWorkspaceShortcut,
+  safetyControllerCacheKeyChanged,
+  stripTempoArrow,
+  toThreadTurnItem,
 } from "./metre-app.js";
+import { parseUnifiedDiff } from "./diff/diff-parser.js";
 import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection-state.js";
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
+import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
 
 const THREAD_ID = "t1";
 
@@ -269,5 +276,136 @@ describe("deriveConnectionModel", () => {
     const step = deriveConnectionModel(reconnecting, "connected", true);
     expect(step.model.status).toBe("online");
     expect(step.model.attempt).toBe(0);
+  });
+});
+
+// K8-3 terminal-assembly slice (this file's own addition): scenario-mode URL
+// resolution and the safety-controller rebuild policy. Both are pure/DOM-free
+// by design (see metre-app.ts file header), so -- same rationale as
+// MetreThreadBridge/resolveWorkspaceShortcut/deriveConnectionModel above --
+// these are exercised directly without mounting any Lit component.
+
+describe("resolveScenarioFromQuery", () => {
+  it("returns null for an empty query string", () => {
+    expect(resolveScenarioFromQuery("")).toBeNull();
+  });
+
+  it("returns null when the query carries no scenario param at all", () => {
+    expect(resolveScenarioFromQuery("?theme=night")).toBeNull();
+  });
+
+  it("returns null for an unknown scenario id rather than throwing", () => {
+    expect(resolveScenarioFromQuery("?scenario=not-a-real-scenario")).toBeNull();
+  });
+
+  it("returns null for an invalid theme value even with a known scenario id", () => {
+    expect(resolveScenarioFromQuery("?scenario=mw-home-recap&theme=dusk")).toBeNull();
+  });
+
+  it("builds a snapshot for a known scenario id with default theme/motion/contrast", () => {
+    const snapshot = resolveScenarioFromQuery("?scenario=mw-home-recap");
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.recapBar).not.toBeNull();
+    expect(snapshot?.sessions.length).toBeGreaterThan(0);
+  });
+
+  it("is pure: the same query string always yields a deep-equal snapshot", () => {
+    const first = resolveScenarioFromQuery("?scenario=mw-timeline-stream&theme=night");
+    const second = resolveScenarioFromQuery("?scenario=mw-timeline-stream&theme=night");
+    expect(first).toEqual(second);
+  });
+
+  it("accepts a leading-? and a bare query string identically", () => {
+    const withLeadingMark = resolveScenarioFromQuery("?scenario=mw-diff-panel");
+    const bare = resolveScenarioFromQuery("scenario=mw-diff-panel");
+    expect(withLeadingMark).toEqual(bare);
+  });
+});
+
+describe("safetyControllerCacheKeyChanged", () => {
+  function fakePorts(): SafetyControllerPorts {
+    return {
+      lockPort: { request: async () => ({}) },
+      approvalPort: { request: async () => ({}) },
+      approvalThreadId: "ignored-at-this-layer",
+      execApprovalsGateway: { get: async () => ({ file: { version: 1 } }), set: async () => ({ file: { version: 1 } }) },
+      runtimePolicy: { maxRuntimeMode: "full-access" },
+    };
+  }
+
+  it("reports no change from a null cache when basePorts is also null", () => {
+    expect(safetyControllerCacheKeyChanged(null, null, null)).toBe(false);
+  });
+
+  it("reports a change from a null cache once real ports are supplied", () => {
+    expect(safetyControllerCacheKeyChanged(null, fakePorts(), null)).toBe(true);
+  });
+
+  it("reports a change when ports go from present to null (safety layer being torn down)", () => {
+    const ports = fakePorts();
+    const cached = { basePorts: ports, approvalThreadId: "s1" };
+    expect(safetyControllerCacheKeyChanged(cached, null, "s1")).toBe(true);
+  });
+
+  it("reports no change when the same ports object and the same selectedKey recur", () => {
+    const ports = fakePorts();
+    const cached = { basePorts: ports, approvalThreadId: "s1" };
+    expect(safetyControllerCacheKeyChanged(cached, ports, "s1")).toBe(false);
+  });
+
+  it("reports a change when selectedKey changes even though the ports object is unchanged", () => {
+    const ports = fakePorts();
+    const cached = { basePorts: ports, approvalThreadId: "s1" };
+    expect(safetyControllerCacheKeyChanged(cached, ports, "s2")).toBe(true);
+  });
+
+  it("treats a null selectedKey as the empty-string approvalThreadId, matching the real override", () => {
+    const ports = fakePorts();
+    const cached = { basePorts: ports, approvalThreadId: "" };
+    expect(safetyControllerCacheKeyChanged(cached, ports, null)).toBe(false);
+  });
+
+  it("reports a change when the ports object identity changes even with the same selectedKey", () => {
+    const cached = { basePorts: fakePorts(), approvalThreadId: "s1" };
+    expect(safetyControllerCacheKeyChanged(cached, fakePorts(), "s1")).toBe(true);
+  });
+});
+
+describe("scenario rendering helpers", () => {
+  it("maps scenario turn-item kinds onto localized thread-store event kinds", () => {
+    expect(
+      toThreadTurnItem({ id: "m1", kind: "message", atMs: 1, summaryZh: "你好" }),
+    ).toMatchObject({ type: "event", kind: "assistant_message" });
+    expect(
+      toThreadTurnItem({ id: "t1", kind: "thinking", atMs: 2, summaryZh: "比对中" }),
+    ).toMatchObject({ type: "event", kind: "agent_thinking" });
+    expect(
+      toThreadTurnItem({ id: "c1", kind: "tool-call", atMs: 3, summaryZh: "读取文件" }),
+    ).toMatchObject({ type: "event", kind: "tool_call" });
+    expect(
+      toThreadTurnItem({ id: "o1", kind: "command-output", atMs: 4, summaryZh: "通过" }),
+    ).toMatchObject({ type: "event", kind: "command_output.delta" });
+    expect(
+      toThreadTurnItem({ id: "s1", kind: "session-divider", atMs: 5, summaryZh: "旧 → 新" }),
+    ).toMatchObject({ type: "session_replaced", label: "切换记录" });
+  });
+
+  it("strips baked-in trailing chevron glyphs from tempo chip labels so arrows never double", () => {
+    expect(stripTempoArrow("行进 ⌄")).toBe("行进");
+    expect(stripTempoArrow("行进 ∨")).toBe("行进");
+    expect(stripTempoArrow("稳步")).toBe("稳步");
+  });
+
+  it("builds valid unified diff text from DiffModel that parseUnifiedDiff parses into matching files", () => {
+    const diffText = buildScenarioDiffText({
+      fileCount: 3,
+      fileTreeStatusesZh: ["新增", "修改", "删除"],
+      hunkCount: 1,
+    });
+    const parsed = parseUnifiedDiff(diffText);
+    expect(parsed.files).toHaveLength(3);
+    expect(parsed.files.map((file) => file.status)).toEqual(["added", "modified", "deleted"]);
+    expect(parsed.files[1]?.hunks).toHaveLength(1);
+    expect(buildScenarioDiffText({ fileCount: 0, fileTreeStatusesZh: [], hunkCount: 0 })).toBe("");
   });
 });
