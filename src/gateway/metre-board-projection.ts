@@ -508,6 +508,12 @@ function isAskKind(kind: string): boolean {
   );
 }
 
+const EXTERNAL_BRIDGE_PROVIDERS = new Set(["claude", "codex", "antigravity"]);
+
+function isExternalBridgeProvider(provider: string | null): boolean {
+  return provider !== null && EXTERNAL_BRIDGE_PROVIDERS.has(provider.trim().toLowerCase());
+}
+
 function isExternalReplyKind(kind: string): boolean {
   return (
     kind.includes("external") &&
@@ -520,14 +526,7 @@ function isExternalReplyKind(kind: string): boolean {
 }
 
 function isPendingCreatedKind(kind: string): boolean {
-  return (
-    kind === "pendingrequestcreated" ||
-    (kind === "pendingrequest" && readString(finiteStringPendingState(kind)) === null)
-  );
-}
-
-function finiteStringPendingState(_kind: string): null {
-  return null;
+  return kind === "pendingrequestcreated";
 }
 
 function isPendingClearedKind(kind: string): boolean {
@@ -900,6 +899,29 @@ function projectPending(
           byId.delete(id);
         }
       }
+    } else if (kind === "approvalrequest") {
+      const id = deepString(payload, ["requestId", "request_id", "id"], 1);
+      if (id === null) {
+        continue;
+      }
+      const status = normalForMatch(stringOf(payload, ["status", "state"]));
+      if (status && status !== "pending") {
+        byId.delete(id);
+        continue;
+      }
+      if (!byId.has(id)) {
+        const threadId = deepString(payload, ["threadId", "thread_id"], 1) ?? event.threadId;
+        byId.set(id, {
+          id,
+          threadId,
+          source: pendingSourceOf(payload.source),
+          summary:
+            pendingSummaryOf(payload) || deepString(payload, ["tool", "toolCall"], 1) || "等待审批",
+          createdAt:
+            finiteNumber(deepOf(payload, ["createdAt", "created_at", "at"], finiteNumber, 1)) ??
+            event.at,
+        });
+      }
     } else if (kind === "pendingrequest") {
       const record = isRecord(event.payload) ? event.payload : {};
       const state = normalForMatch(stringOf(record, ["state", "status"]));
@@ -1048,6 +1070,11 @@ export function projectMetreBoardFromEvents(
       kind === "planupdated" ||
       kind.includes("patch") ||
       kind.includes("tool") ||
+      kind === "assistantmessage" ||
+      kind === "approvalrequest" ||
+      kind === "backgroundwork" ||
+      kind === "providerturnupdated" ||
+      kind === "providerthreadupdated" ||
       kind === "pendingrequest";
     if (!voiceRelated || !event.threadId) {
       continue;
@@ -1075,7 +1102,12 @@ export function projectMetreBoardFromEvents(
       voice.status = status;
     }
     const explicitExternal = deepBoolean(payload, ["external", "isExternal"], 1);
-    if (explicitExternal === true || isExternalReplyKind(kind) || kind.includes("external")) {
+    if (
+      explicitExternal === true ||
+      isExternalReplyKind(kind) ||
+      kind.includes("external") ||
+      (explicitExternal !== false && isExternalBridgeProvider(provider))
+    ) {
       voice.external = true;
     }
     if (voice.startedAt === null) {
@@ -1085,13 +1117,20 @@ export function projectMetreBoardFromEvents(
         ) ?? event.at;
     }
 
-    if (isStartKind(kind)) {
+    const activityState = normalForMatch(stringOf(payload, ["status", "state"]));
+    if (
+      isStartKind(kind) ||
+      kind === "assistantmessage" ||
+      (kind === "providerturnupdated" &&
+        (activityState === "running" || activityState === "inprogress"))
+    ) {
       voice.mark = higherMark(voice.mark, "run");
     }
     if (
       isAskKind(kind) ||
       isPendingCreatedKind(kind) ||
-      (kind === "pendingrequest" && deepBoolean(payload, ["external"], 1) === null)
+      (kind === "pendingrequest" && (!activityState || activityState === "pending")) ||
+      (kind === "approvalrequest" && (!activityState || activityState === "pending"))
     ) {
       voice.mark = higherMark(voice.mark, "wait");
       voice.requestAt = event.at;
@@ -1151,6 +1190,8 @@ export function projectMetreBoardFromEvents(
       voice.status = status;
     }
     if (readBoolean(meta.external) === true) {
+      voice.external = true;
+    } else if (readBoolean(meta.external) !== false && isExternalBridgeProvider(provider)) {
       voice.external = true;
     }
     const mark = meta.mark;
