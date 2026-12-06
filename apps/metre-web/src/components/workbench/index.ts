@@ -16,3 +16,9 @@ export {
 
 export type { WorkbenchShortcutGuardDeps } from "./workbench-shortcut-guard.js";
 export { createWorkbenchShortcutGuard } from "./workbench-shortcut-guard.js";
+
+export type {
+  WorkbenchTabCloseEventDetail,
+  WorkbenchTabSelectEventDetail,
+} from "./metre-workbench-pane.js";
+export { MetreWorkbenchPane } from "./metre-workbench-pane.js";
