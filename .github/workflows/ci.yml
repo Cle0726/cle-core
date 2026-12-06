@@ -92,6 +92,10 @@ jobs:
         shell: bash
         run: node --test test/scripts/cle-build-identity.node-test.mjs
 
+      - name: Verify metre-web pack guard
+        shell: bash
+        run: node --test test/scripts/cle-metre-web-pack.node-test.mjs
+
       - name: Run built artifact smoke tests
         shell: bash
         run: |

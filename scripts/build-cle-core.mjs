@@ -30,4 +30,18 @@ const build = spawnSync(process.execPath, ["scripts/build-all.mjs"], {
   stdio: "inherit",
   env: { ...process.env, ...identity },
 });
-process.exit(build.status ?? 1);
+if (build.status !== 0) {
+  process.exit(build.status ?? 1);
+}
+
+// apps/metre-web is a standalone frontend (dist/metre-web) that the gateway
+// serves alongside the Control UI (src/gateway/metre-web.ts); pack-cle-core.mjs
+// refuses to pack without it, so build it right here, cross-platform.
+console.error("[build-cle-core] building apps/metre-web (dist/metre-web)...");
+const windows = process.platform === "win32";
+const metreWeb = spawnSync(windows ? "pnpm.cmd" : "pnpm", ["--filter", "metre-web", "build"], {
+  stdio: "inherit",
+  env: { ...process.env, ...identity },
+  shell: windows,
+});
+process.exit(metreWeb.status ?? 1);
