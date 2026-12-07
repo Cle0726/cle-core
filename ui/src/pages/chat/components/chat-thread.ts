@@ -3,7 +3,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { guard } from "lit/directives/guard.js";
 import { ref } from "lit/directives/ref.js";
 import { repeat } from "lit/directives/repeat.js";
-import type { SessionsListResult } from "../../../api/types.ts";
+import type { ModelCatalogEntry, SessionsListResult } from "../../../api/types.ts";
 import { resolveLocalUserName } from "../../../app/user-identity.ts";
 import { icons } from "../../../components/icons.ts";
 import {
@@ -32,10 +32,13 @@ import { pinkieEarlierHistory, pinkieLegacyHistoryView } from "../chat-timeline-
 import type { TimelineItem } from "../chat-timeline.ts";
 import { sessionDeepThinkTier } from "../deep-think-helpers.ts";
 import { DeletedMessages } from "../deleted-messages.ts";
+import { entryIdOf } from "../message-actions-helpers.ts";
+import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import { getOrCreateSessionCacheValue } from "../session-cache.ts";
 import {
+  editingMessageSignature,
   getAssistantAttachmentAvailabilityRenderVersion,
   renderStreamGroup,
 } from "./chat-message.ts";
@@ -115,10 +118,17 @@ type ChatThreadProps = {
   onFocusComposer?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
   /** K6-8d native side-by-side comparison panel, rendered at the end of the thread. */
   sideBySidePanel?: SideBySidePanelView | null;
   sideBySidePanelHandlers?: SideBySidePanelHandlers;
+  messageActions?: MessageActionsRuntime;
+  messageActionsVersion?: number;
+  messageActionModels?: ModelCatalogEntry[];
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -677,6 +687,16 @@ export function renderChatThread(input: ChatThreadProps) {
     searchQuery: state.searchQuery,
     historyRenderLimit,
   });
+  const precedingUsers = new Map<unknown, string>();
+  let precedingUser = "";
+  for (const message of props.messages) {
+    const role = (message as { role?: unknown } | null)?.role;
+    if (role === "user") {
+      precedingUser = entryIdOf(message);
+    } else if (role === "assistant") {
+      precedingUsers.set(message, precedingUser);
+    }
+  }
   syncToolCardExpansionState(props.sessionKey, chatItems, Boolean(props.autoExpandToolCalls));
   const expandedToolCards = getExpandedToolCards(props.sessionKey);
   const toggleToolCardExpanded = (toolCardId: string) => {
@@ -732,6 +752,10 @@ export function renderChatThread(input: ChatThreadProps) {
             stableBooleanMapSignature(expandedToolCards),
             getAssistantAttachmentAvailabilityRenderVersion(),
             props.sessionKey,
+            props.isPaneBusy,
+            props.messageActionsVersion,
+            props.messageActionModels,
+            editingMessageSignature(props.sessionKey),
             props.fullMessageAgentId,
             showReasoning,
             props.showToolCalls,
@@ -843,6 +867,12 @@ export function renderChatThread(input: ChatThreadProps) {
                         },
                         isPaneBusy: props.isPaneBusy,
                         onEditMessage: props.onEditMessage,
+                        messageActions: props.messageActions,
+                        messageActionModels: props.messageActionModels,
+                        precedingUserEntryId:
+                          precedingUsers.get(
+                            (group as unknown as MessageGroup).messages[0]?.message,
+                          ) ?? "",
                       }),
                   );
                 }

@@ -4,6 +4,8 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { setMetreWebEnabled } from "../infra/metre-web-preference.js";
+import { withTempDir } from "../test-utils/temp-dir.js";
 import { handleMetreWebHttpRequest, resolveMetreWebRoot } from "./metre-web.js";
 import { makeMockHttpResponse } from "./test-http-response.js";
 
@@ -23,6 +25,7 @@ async function withMetreRoot<T>(fn: (controlUiDist: string, metreDist: string) =
 type RunRequestOptions = {
   kind?: "bundled" | "resolved";
   basePath?: string;
+  metreWebStateDir?: string;
 };
 
 function runRequest(
@@ -39,6 +42,7 @@ function runRequest(
   return handleMetreWebHttpRequest({ url, method } as IncomingMessage, res, {
     basePath: options.basePath,
     controlUiRoot: { kind: options.kind ?? "resolved", path: controlUiRootPath },
+    metreWebStateDir: options.metreWebStateDir,
   }).then((handled) => ({ handled, res, end, headers }));
 }
 
@@ -109,20 +113,46 @@ describe("handleMetreWebHttpRequest", () => {
     });
   });
 
-  it("serves bootstrap config with metreWebEnabled", async () => {
+  it("serves bootstrap config with metreWebEnabled false by default (fail closed)", async () => {
     await withMetreRoot(async (controlUiDist) => {
-      const { handled, res, end } = await runRequest(
-        "/metre/control-ui-config.json",
-        controlUiDist,
-      );
-      expect(handled).toBe(true);
-      expect(res.statusCode).toBe(200);
-      const payload = JSON.parse(String(end.mock.calls[0]?.[0])) as {
-        basePath: string;
-        metreWebEnabled: boolean;
-      };
-      expect(payload.basePath).toBe("/metre");
-      expect(payload.metreWebEnabled).toBe(true);
+      await withTempDir("openclaw-metre-web-http-", async (stateDir) => {
+        const { handled, res, end } = await runRequest(
+          "/metre/control-ui-config.json",
+          controlUiDist,
+          "GET",
+          { metreWebStateDir: stateDir },
+        );
+        expect(handled).toBe(true);
+        expect(res.statusCode).toBe(200);
+        const payload = JSON.parse(String(end.mock.calls[0]?.[0])) as {
+          basePath: string;
+          metreWebEnabled: boolean;
+        };
+        expect(payload.basePath).toBe("/metre");
+        expect(payload.metreWebEnabled).toBe(false);
+      });
+    });
+  });
+
+  it("serves bootstrap config with metreWebEnabled true once the preference is set", async () => {
+    await withMetreRoot(async (controlUiDist) => {
+      await withTempDir("openclaw-metre-web-http-", async (stateDir) => {
+        await setMetreWebEnabled(true, stateDir);
+        const { handled, res, end } = await runRequest(
+          "/metre/control-ui-config.json",
+          controlUiDist,
+          "GET",
+          { metreWebStateDir: stateDir },
+        );
+        expect(handled).toBe(true);
+        expect(res.statusCode).toBe(200);
+        const payload = JSON.parse(String(end.mock.calls[0]?.[0])) as {
+          basePath: string;
+          metreWebEnabled: boolean;
+        };
+        expect(payload.basePath).toBe("/metre");
+        expect(payload.metreWebEnabled).toBe(true);
+      });
     });
   });
 
