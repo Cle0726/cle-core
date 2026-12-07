@@ -121,7 +121,26 @@ describe("parseProviderAvailabilityReport", () => {
       statusLabelZh: "可用",
       guidanceZh: null,
       checkedAt: 1000,
+      models: [],
+      capabilities: null,
     });
+  });
+
+  it("always reports no models and no capabilities -- a single-provider probe never carries them", () => {
+    const snapshot = parseProviderAvailabilityReport(
+      makeReportPayload({
+        models: ["claude-3-opus"],
+        capabilities: {
+          supportsEffort: true,
+          supportsInterject: true,
+          supportsModelSelection: true,
+          supportsApproval: true,
+        },
+      }),
+      0,
+    );
+    expect(snapshot?.models).toEqual([]);
+    expect(snapshot?.capabilities).toBeNull();
   });
 
   it("rejects a non-object payload", () => {
@@ -148,9 +167,11 @@ describe("parseProviderAvailabilityReport", () => {
     expect(Object.keys(snapshot as object).toSorted()).toEqual(
       [
         "available",
+        "capabilities",
         "checkedAt",
         "displayName",
         "guidanceZh",
+        "models",
         "provider",
         "statusLabelZh",
         "status",
@@ -208,7 +229,43 @@ describe("parseProviderCatalogItem", () => {
       statusLabelZh: "可用",
       guidanceZh: null,
       checkedAt: 500,
+      models: [],
+      capabilities: null,
     });
+  });
+
+  it("parses real models and capabilities off a catalog item", () => {
+    const snapshot = parseProviderCatalogItem(
+      makeCatalogItemPayload({
+        models: ["codex-mini", "codex-large"],
+        capabilities: {
+          supportsEffort: true,
+          supportsInterject: false,
+          supportsModelSelection: true,
+          supportsApproval: false,
+        },
+      }),
+      0,
+    );
+    expect(snapshot?.models).toEqual(["codex-mini", "codex-large"]);
+    expect(snapshot?.capabilities).toEqual({
+      supportsEffort: true,
+      supportsInterject: false,
+      supportsModelSelection: true,
+      supportsApproval: false,
+    });
+  });
+
+  it("drops a non-string/malformed model id and an unrecognized capabilities shape", () => {
+    const snapshot = parseProviderCatalogItem(
+      makeCatalogItemPayload({
+        models: ["ok-model", 42, "../../etc/passwd", "", "a".repeat(100)],
+        capabilities: { supportsEffort: true },
+      }),
+      0,
+    );
+    expect(snapshot?.models).toEqual(["ok-model"]);
+    expect(snapshot?.capabilities).toBeNull();
   });
 
   it("rejects a non-object payload and an unknown provider", () => {

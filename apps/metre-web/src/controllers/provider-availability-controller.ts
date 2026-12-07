@@ -14,9 +14,24 @@ export type ExternalProviderName = "claude" | "codex" | "antigravity";
 /** Backend's four-state availability verdict for one external provider. */
 export type ProviderBackendStatus = "available" | "needs-login" | "not-installed" | "unavailable";
 
+/**
+ * Per-provider capability flags mirroring the backend's
+ * `ExternalProviderCapabilities` (K8-3 W4). `null` when the source snapshot
+ * did not carry them (e.g. a degraded/unknown-method fallback).
+ */
+export interface ProviderCapabilities {
+  readonly supportsEffort: boolean;
+  readonly supportsInterject: boolean;
+  readonly supportsModelSelection: boolean;
+  readonly supportsApproval: boolean;
+}
+
 export interface ProviderAvailabilitySnapshot {
   readonly provider: ExternalProviderName;
   readonly status: ProviderBackendStatus;
+  /** Real, backend-validated model ids for this provider; empty when it has none selectable or the source didn't carry them. */
+  readonly models?: readonly string[];
+  readonly capabilities?: ProviderCapabilities | null;
 }
 
 export type ProviderCatalogSnapshot = readonly ProviderAvailabilitySnapshot[];
@@ -75,6 +90,9 @@ export interface ProviderMenuEntry {
   /** Chinese hint naming only the abstract state -- never a specific engine's brand name. */
   readonly hintZh: string;
   readonly canLaunchNow: boolean;
+  /** Carried through from the snapshot unchanged; empty when the source didn't carry models. */
+  readonly models: readonly string[];
+  readonly capabilities: ProviderCapabilities | null;
 }
 
 const HINT_ZH: Readonly<Record<ProviderBackendStatus, string>> = Object.freeze({
@@ -110,6 +128,8 @@ export function toProviderMenuEntry(snapshot: ProviderAvailabilitySnapshot): Pro
     badge: describeProviderBadge(snapshot.status),
     hintZh: describeProviderHintZh(snapshot.status),
     canLaunchNow: canLaunchProviderNow(snapshot.status),
+    models: snapshot.models ?? [],
+    capabilities: snapshot.capabilities ?? null,
   };
 }
 
