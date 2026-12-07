@@ -26,12 +26,27 @@ import {
   applyThemeAttributes,
   createThemeController,
   type AttributeTarget,
+  type ResolvedThemeAttributes,
   type ScenarioThemeOverride,
   type ThemeMode,
 } from "./styles/theme-controller.js";
-import { readMetreSettings, type StorageLike } from "./state/workspace-prefs-bridge.js";
+import {
+  readMetreSettings,
+  writeMetreSettings,
+  type StorageLike,
+} from "./state/workspace-prefs-bridge.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import type { BoardControllerState } from "./controllers/board-controller.js";
+import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
+import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
+import type { EngineDescriptor, EngineMenuState } from "./components/engine-menu/engine-menu-state.js";
+import type { MetreSettingsState } from "./components/settings/settings-store.js";
+import type { ExportConfirmDetail } from "./components/export/metre-export-dialog.js";
+import {
+  MetreLockController,
+  type MetreLockStatus,
+} from "./components/approval/metre-lock-controller.js";
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
@@ -201,6 +216,108 @@ export function mapScenarioSessions(sessions: readonly AppSessionSummary[]): rea
   return sessions.map((session) => ({ key: session.key, label: session.labelZh }));
 }
 
+const BUILT_IN_ENGINE_ID = "built-in";
+
+/**
+ * Projects `BoardControllerState` from `LiveShellFacade` (#342/#349) onto
+ * `<metre-ensemble-board>`'s `EnsembleBoardModel`. Defense-in-depth: while
+ * locked, voices and pendingCount are always cleared even if a stale snapshot
+ * reference were supplied.
+ */
+export function projectBoardStateToEnsembleModel(state: BoardControllerState): EnsembleBoardModel {
+  if (state.status === "locked") {
+    return { voices: [], pendingCount: 0, loading: false, stale: false };
+  }
+  const voices = (state.snapshot?.voices ?? []).map((voice) => ({
+    threadId: voice.threadId,
+    parentThreadId: voice.parentThreadId,
+    title: voice.title,
+    external: voice.external,
+    provider: voice.provider,
+    mark: voice.mark,
+    endedAt: voice.endedAt,
+  }));
+  return {
+    voices,
+    pendingCount: state.pendingCount,
+    loading: state.status === "loading",
+    stale: state.status === "stale",
+  };
+}
+
+/**
+ * Projects `ProviderMenuEntry[]` from `LiveShellFacade` (#333/#349) onto
+ * `<metre-engine-menu>`'s `EngineMenuState`, always leading with the built-in
+ * engine and using brand-free Chinese labels for external adapters. Preserves
+ * an existing selection only while that engine remains present and available.
+ */
+export function projectProvidersToEngineMenu(
+  entries: readonly ProviderMenuEntry[],
+  current?: EngineMenuState | null,
+): EngineMenuState {
+  const engines: EngineDescriptor[] = [
+    {
+      id: BUILT_IN_ENGINE_ID,
+      label: "内置引擎",
+      kind: "built-in",
+      available: true,
+      models: [],
+    },
+    ...entries.map((entry, index): EngineDescriptor => ({
+      id: entry.provider,
+      label: `外部引擎 ${index + 1}`,
+      kind: "external-adapter",
+      available: entry.canLaunchNow,
+      models: [],
+    })),
+  ];
+  const prevId = current?.selectedEngineId ?? null;
+  const preserved = prevId ? engines.find((e) => e.id === prevId && e.available) : undefined;
+  return {
+    engines,
+    selectedEngineId: preserved ? preserved.id : BUILT_IN_ENGINE_ID,
+    selectedModelId: preserved ? (current?.selectedModelId ?? null) : null,
+  };
+}
+
+/**
+ * Combines the live theme (`"light" | "dark"`) with the user's persisted
+ * accessibility settings (`highContrast` / `reducedMotion`) into the exact
+ * `ResolvedThemeAttributes` shape `applyThemeAttributes` expects.
+ */
+export function resolveSettingsThemeAttributes(
+  theme: "light" | "dark",
+  settings: MetreSettingsState,
+): ResolvedThemeAttributes {
+  return {
+    theme,
+    contrast: settings.highContrast ? "high" : "normal",
+    reducedMotion: settings.reducedMotion ? "1" : "0",
+  };
+}
+
+/** Triggers a local browser file download for a redacted session export. */
+function triggerRedactedFileDownload(detail: ExportConfirmDetail): void {
+  if (typeof document === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") {
+    return;
+  }
+  const mimeType =
+    detail.format === "json" ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8";
+  const blob = new Blob([detail.content], { type: mimeType });
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = detail.filename;
+    anchor.rel = "noopener";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 /**
  * §5.3 scenario-mode bootstrap: skips the gateway entirely (no WebSocket
  * connection, no `/metre/control-ui-config.json` fetch) and renders a
@@ -346,6 +463,12 @@ export interface LiveShellActionPorts {
    * what was actually painted onto `themeTarget`. Optional so a host/test that does not care can
    * omit it; the toggle itself never depends on this being present. */
   readonly onThemeChanged?: (theme: "light" | "dark") => void;
+  /** Optional callback invoked after `pinkie.guard.metreLock` succeeds so the
+   * host can immediately refresh lock status and show `<metre-lock-gate>`. */
+  readonly onLockRequested?: () => void;
+  /** Optional handler invoked when `<metre-export-dialog>` emits a redacted
+   * `metre-export-confirm` payload (browser download in `bootstrap()`, spy in tests). */
+  readonly onExportConfirm?: (detail: ExportConfirmDetail) => void;
 }
 
 export interface LiveShellActionHandle {
@@ -510,9 +633,32 @@ export function bindLiveShellActions(
     if (!ports.threadRpc) {
       return;
     }
-    void ports.threadRpc.metreLock().catch(() => {
-      // Safe fallback: no error-surfacing UI slot for a failed lock call yet.
-    });
+    void ports.threadRpc
+      .metreLock()
+      .then(() => {
+        ports.onLockRequested?.();
+      })
+      .catch(() => {
+        // Safe fallback: no error-surfacing UI slot for a failed lock call yet.
+      });
+  };
+
+  const handleExportConfirm = (event: Event): void => {
+    const detail = (event as CustomEvent<ExportConfirmDetail>).detail;
+    if (
+      !detail ||
+      detail.redacted !== true ||
+      typeof detail.filename !== "string" ||
+      detail.filename.length === 0 ||
+      typeof detail.content !== "string"
+    ) {
+      return;
+    }
+    try {
+      ports.onExportConfirm?.(detail);
+    } catch {
+      // Safe fallback: a failed download must never crash the shell.
+    }
   };
 
   target.addEventListener("metre-send-message", handleSendMessage);
@@ -520,6 +666,7 @@ export function bindLiveShellActions(
   target.addEventListener("metre-new-session", handleNewSession);
   target.addEventListener("metre-topbar-theme-toggle", handleThemeToggle);
   target.addEventListener("metre-topbar-lock", handleLock);
+  target.addEventListener("metre-export-confirm", handleExportConfirm);
 
   return {
     dispose(): void {
@@ -528,6 +675,7 @@ export function bindLiveShellActions(
       target.removeEventListener("metre-new-session", handleNewSession);
       target.removeEventListener("metre-topbar-theme-toggle", handleThemeToggle);
       target.removeEventListener("metre-topbar-lock", handleLock);
+      target.removeEventListener("metre-export-confirm", handleExportConfirm);
     },
   };
 }
@@ -605,6 +753,38 @@ export async function bootstrap(): Promise<void> {
 
   let sessions: readonly SessionRow[] = [];
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
+  let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
+  let selectedEngineMenu: EngineMenuState | null = null;
+  let lockStatus: MetreLockStatus | null = null;
+
+  // K8-3/K8-4 live-shell data facade (#349): composes provider-availability
+  // and metre-board state under the gateway's own connection lifecycle.
+  const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
+  const lockController = new MetreLockController(gateway);
+
+  let refreshSessions: () => Promise<void> = async () => {};
+  let refreshLockStatus: () => Promise<void> = async () => {};
+
+  const handleSettingsChange = (next: MetreSettingsState): void => {
+    currentSettings = next;
+    writeMetreSettings(window.localStorage, next);
+    applyThemeAttributes(
+      document.documentElement,
+      resolveSettingsThemeAttributes(theme, currentSettings),
+    );
+    paint();
+  };
+
+  const handleEngineMenuChange = (next: EngineMenuState): void => {
+    selectedEngineMenu = next;
+    paint();
+  };
+
+  const handleLockUnlocked = (): void => {
+    void refreshLockStatus();
+    void refreshSessions();
+    void liveFacade.refreshBoard();
+  };
 
   const paint = () => {
     app.model = {
@@ -614,11 +794,23 @@ export async function bootstrap(): Promise<void> {
       rpc: gateway,
       onManualRetry: () => gateway.start(),
       theme,
+      locked: Boolean(lockStatus?.locked),
+      lockStatus,
+      lockController,
+      onLockUnlocked: handleLockUnlocked,
+      settings: currentSettings,
+      onSettingsChange: handleSettingsChange,
+      boardSnapshot: projectBoardStateToEnsembleModel(liveFacade.getBoardState()),
+      engineMenuState: projectProvidersToEngineMenu(
+        liveFacade.getProviderMenuEntries(),
+        selectedEngineMenu,
+      ),
+      onEngineMenuChange: handleEngineMenuChange,
     };
   };
   requestRepaint = paint;
 
-  const refreshSessions = async () => {
+  refreshSessions = async () => {
     try {
       const payload = (await gateway.request("sessions.list", {})) as SessionsListResult;
       sessions = (payload.sessions ?? []).filter(isSessionRow);
@@ -628,10 +820,19 @@ export async function bootstrap(): Promise<void> {
     }
   };
 
+  refreshLockStatus = async () => {
+    const result = await lockController.fetchStatus();
+    if (result.ok && result.status) {
+      lockStatus = result.status;
+      paint();
+    }
+  };
+
   gateway.onState((state) => {
     paint();
     if (state === "connected") {
       void refreshSessions();
+      void refreshLockStatus();
     }
   });
   gateway.onEvent((event) => {
@@ -640,9 +841,8 @@ export async function bootstrap(): Promise<void> {
     }
   });
 
-  // K8-3/K8-4 live-shell data facade (#349): composes provider-availability
-  // and metre-board state under the gateway's own connection lifecycle.
-  const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
+  const unsubBoard = liveFacade.onBoardStateChange(() => paint());
+  const unsubProviders = liveFacade.onProviderStateChange(() => paint());
   liveFacade.hostConnected();
 
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
@@ -693,9 +893,17 @@ export async function bootstrap(): Promise<void> {
       theme = next;
       paint();
     },
+    onLockRequested: () => {
+      void refreshLockStatus();
+    },
+    onExportConfirm: (detail) => {
+      triggerRedactedFileDownload(detail);
+    },
   });
 
   const disposeLiveShell = () => {
+    unsubBoard();
+    unsubProviders();
     liveFacade.dispose();
     actionsHandle.dispose();
   };
