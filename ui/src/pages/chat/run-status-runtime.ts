@@ -146,6 +146,7 @@ export function createRunStatusRuntime(options: Options) {
     entry,
     refresh,
     onChange: options.onChange,
+    metre: options.metre,
   });
   function view(now = Date.now()): RunStatusView {
     if (!SESSION.test(key) || key.includes(":subagent:")) {
