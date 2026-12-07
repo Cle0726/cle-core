@@ -300,6 +300,10 @@ function renderCollapsedToolSummary(params: {
         }
       }}
     >
+      ${live
+        ? html`<span class="chat-tool-live-badge">${localizedChromeLabel("Running")}</span>`
+        : nothing}
+      <span class="chat-tool-dot" data-kind=${toolKind.kind}></span>
       <span class="chat-tool-msg-summary__icon">${icon}</span>
       <span class="chat-tool-msg-summary__label">${displayLabel}</span>
       ${displayName

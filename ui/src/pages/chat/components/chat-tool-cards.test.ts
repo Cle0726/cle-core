@@ -94,6 +94,28 @@ describe("tool-cards", () => {
     container.remove();
   });
 
+  it("stamps a kind dot and, when live, a pulsing badge on the collapsed row", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    render(
+      renderToolCard(
+        {
+          id: "msg:live:call-live",
+          name: "web_search",
+          args: { query: "openclaw" },
+        },
+        { expanded: false, toolRowLive: true, onToggleExpanded: vi.fn() },
+      ),
+      container,
+    );
+
+    const summary = container.querySelector(".chat-tool-msg-summary");
+    expect(summary?.getAttribute("data-tool-kind")).toBe("search");
+    expect(summary?.querySelector(".chat-tool-dot")?.getAttribute("data-kind")).toBe("search");
+    expect(summary?.querySelector(".chat-tool-live-badge")).not.toBeNull();
+    container.remove();
+  });
+
   it("renders expanded cards with inline input and output sections", () => {
     const container = document.createElement("div");
     const toggle = vi.fn();
