@@ -13,6 +13,7 @@ import {
   EXTERNAL_SUBSCRIPTION_BADGE_ZH,
   getProviderInstallGuidanceZh,
   getProviderLoginGuidanceZh,
+  normalizeExecFileExitCode,
   parseVersionSummary,
   probeAllExternalProviders,
   probeExternalProviderAvailability,
@@ -137,6 +138,37 @@ describe("Chinese guidance helpers", () => {
   it("rejects an unsupported provider in install guidance", () => {
     expect(() => getProviderInstallGuidanceZh("" as "claude")).toThrow(RangeError);
   });
+});
+
+describe("normalizeExecFileExitCode", () => {
+  it("treats a missing callback error as a clean exit", () => {
+    expect(normalizeExecFileExitCode(null)).toBe(0);
+    expect(normalizeExecFileExitCode(undefined)).toBe(0);
+  });
+
+  it("maps killed or signaled children to the timeout code", () => {
+    expect(normalizeExecFileExitCode({ killed: true, signal: "SIGTERM" })).toBe(124);
+    expect(normalizeExecFileExitCode({ signal: "SIGKILL" })).toBe(124);
+  });
+
+  it("lets killed/timeout take precedence over a numeric exit code", () => {
+    expect(normalizeExecFileExitCode({ killed: true, code: 1 })).toBe(124);
+  });
+
+  it.each([
+    [{ code: 0 }, 0],
+    [{ code: 1 }, 1],
+    [{ code: 2 }, 2],
+  ] as const)("preserves a finite numeric exit code for %o", (error, expected) => {
+    expect(normalizeExecFileExitCode(error)).toBe(expected);
+  });
+
+  it.each([{ code: "ENOENT" }, { code: "EACCES" }, {}, { code: Number.NaN }])(
+    "degrades an unusable error to -1 for %o",
+    (error) => {
+      expect(normalizeExecFileExitCode(error)).toBe(-1);
+    },
+  );
 });
 
 describe("parseVersionSummary", () => {
@@ -555,6 +587,28 @@ describe("probeExternalProviderAvailability error handling", () => {
     );
     expect(Number.isFinite(report.checkedAt)).toBe(true);
   });
+
+  it.each(['{"loggedIn": tru', '{"authenticated":', '{"loggedIn": null}'])(
+    "treats truncated JSON login output %j as unknown without throwing",
+    async (stdout) => {
+      const report = await probeExternalProviderAvailability(
+        "claude",
+        fakeDeps({
+          run: (args) =>
+            args[0] === "--version"
+              ? { exitCode: 0, stdout: "2.1.45", stderr: "" }
+              : { exitCode: 0, stdout, stderr: "" },
+        }),
+      );
+      expect(report).toMatchObject({
+        installed: true,
+        loggedIn: null,
+        status: "unknown",
+        version: "2.1.45",
+      });
+      expect(report.loginGuidanceZh).toBeTruthy();
+    },
+  );
 
   it("rejects an invalid provider with RangeError", async () => {
     await expect(
