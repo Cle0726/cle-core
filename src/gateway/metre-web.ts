@@ -159,8 +159,8 @@ async function sendConfig(
   try {
     metreWebEnabled = (await loadMetreWebConfig(opts.metreWebStateDir)).enabled;
   } catch {
-    // Fail closed: an unreadable preference must never expose the frontend by accident.
-    metreWebEnabled = defaultMetreWebEnabled();
+    // Fail closed: an unreadable preference must never expose the frontend by accident;
+    // metreWebEnabled already holds defaultMetreWebEnabled() from its declaration above.
   }
   res.statusCode = 200;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
