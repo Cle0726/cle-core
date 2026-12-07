@@ -256,3 +256,23 @@ describe("metre-timeline: unread count", () => {
     expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
   });
 });
+
+describe("metre-timeline: background jobs strip (W3)", () => {
+  it("omits the background strip when backgroundJobs is empty and renders active jobs when populated", async () => {
+    const { el } = await mountTimeline([makeEventItem(1)]);
+    expect(el.shadowRoot!.querySelector('[data-testid="timeline-background-strip"]')).toBeNull();
+
+    el.backgroundJobs = [
+      { jobId: "job-1", detail: "编译任务", startedAt: 100 },
+      { jobId: "job-2", startedAt: 200 },
+    ];
+    await el.updateComplete;
+
+    const strip = el.shadowRoot!.querySelector('[data-testid="timeline-background-strip"]');
+    expect(strip).not.toBeNull();
+    expect(strip?.getAttribute("role")).toBe("status");
+    expect(strip?.textContent).toContain("后台任务（2）");
+    expect(strip?.textContent).toContain("job-1 · 编译任务");
+    expect(strip?.textContent).toContain("job-2");
+  });
+});
