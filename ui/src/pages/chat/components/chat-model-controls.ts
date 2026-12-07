@@ -1,5 +1,5 @@
 // Chat-owned model, reasoning, and speed picker.
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type {
   GatewaySessionRow,
@@ -22,6 +22,7 @@ import {
   formatThinkingOverrideLabel,
   resolveChatThinkingSelectState,
 } from "../../../lib/chat/thinking.ts";
+import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { modelSelectionPatch } from "../model-family-folding.ts";
 import {
   familyForModelRef,
@@ -33,6 +34,12 @@ import {
   type FamilySliderStop,
   type FoldedModelOption,
 } from "../model-picker-family.ts";
+import {
+  resolveNineTier,
+  selectNineTier,
+  writeEnhancement,
+  writeTierChoice,
+} from "../reasoning-tiers.ts";
 
 // Ported from the injection's model-option click handler (laolao-model-picker.js):
 // selecting a model re-runs `modelSelectionPatch`. A plain model keeps the workbuddy
@@ -98,7 +105,16 @@ type ChatModelPickerDraft = {
    *  ladder stays put while dragging routes the model between endpoints. */
   familyStops?: FamilySliderStop[];
   familyStopsKey?: string;
+  /** Nine-tier slider: the tier picked in this draft ("" = back to default). */
+  tier?: string;
 };
+
+/** The nine-tier slider belongs to the Pinkie skin; plain C.le. keeps the native ladder. */
+function pinkieTiersActive(): boolean {
+  return (
+    typeof document !== "undefined" && document.documentElement.hasAttribute("data-laolao-mode")
+  );
+}
 
 type ChatModelPickerDraftStore = {
   delete: () => void;
@@ -724,7 +740,23 @@ function renderChatModelReasoningSelect(params: {
   );
   const triggerTitle = `${triggerModel} · ${triggerThinking}`;
   const triggerLabel = triggerTitle;
-  const sliderStops = familyStops ?? nativeStops;
+  const nine =
+    pinkieTiersActive() && (familyStops !== null || nativeStops.length > 1)
+      ? resolveNineTier({
+          catalog,
+          selectedModelValue,
+          selectedThinkingValue,
+          thinkingDefaultValue,
+          nativeStops,
+          familyStops,
+          family: selectedFamily,
+          storage: getSafeLocalStorage(),
+          sessionKey,
+          draftTier: draftNow?.tier,
+          metre: document.documentElement.getAttribute("data-laolao-mode") === "metre",
+        })
+      : null;
+  const sliderStops = nine?.stops ?? familyStops ?? nativeStops;
   // A family slider moves between endpoints, so it stays usable even when the current
   // endpoint is fixed and exposes no native levels of its own.
   const thinkingDisabled = familyStops ? thinkingBlocked : params.thinkingDisabled;
@@ -740,9 +772,12 @@ function renderChatModelReasoningSelect(params: {
       : "";
   const familyTierIndex = familyStops ? familyStops.findIndex((s) => s.value === familyTier) : -1;
   const defaultStopIndex = sliderStops.findIndex((option) => option.value === thinkingDefaultValue);
-  const hasThinkingOverride = selectedThinkingValue !== "" || familyTierIndex >= 0;
-  const overrideStopIndex =
-    familyTierIndex >= 0
+  const hasThinkingOverride = nine
+    ? nine.explicit || selectedThinkingValue !== "" || familyTierIndex >= 0
+    : selectedThinkingValue !== "" || familyTierIndex >= 0;
+  const overrideStopIndex = nine
+    ? sliderStops.findIndex((option) => option.value === nine.tier)
+    : familyTierIndex >= 0
       ? familyTierIndex
       : sliderStops.findIndex((option) => option.value === selectedThinkingValue);
   const sliderIndex = Math.max(hasThinkingOverride ? overrideStopIndex : defaultStopIndex, 0);
@@ -750,6 +785,20 @@ function renderChatModelReasoningSelect(params: {
   // A family slider routes the model to the endpoint that carries the tier (and sets the
   // level that endpoint implies) instead of only writing the thinking level.
   const applyFamilyTier = (draft: ChatModelPickerDraft, tier: string) => {
+    if (nine) {
+      const picked = selectNineTier({
+        catalog,
+        selectedModelValue: draft.modelValue || selectedModelValue,
+        selectedThinkingValue,
+        thinkingDefaultValue,
+        nativeValues: nine.natives,
+        tier,
+      });
+      draft.modelValue = picked.model;
+      draft.thinkingValue = picked.thinking;
+      draft.tier = tier;
+      return;
+    }
     if (!selectedFamily || !familyStops) {
       draft.thinkingValue = tier;
       return;
@@ -773,9 +822,11 @@ function renderChatModelReasoningSelect(params: {
   );
   const reasoningValueLabel = hasThinkingOverride
     ? formatCombinedPickerThinkingLabel(
-        familyStops && familyTierIndex >= 0
-          ? (familyStops[familyTierIndex]?.label ?? formatThinkingOverrideLabel(familyTier))
-          : (selectedThinkingOption?.label ?? formatThinkingOverrideLabel(selectedThinkingValue)),
+        nine
+          ? (sliderStops[overrideStopIndex]?.label ?? formatThinkingOverrideLabel(nine.tier))
+          : familyStops && familyTierIndex >= 0
+            ? (familyStops[familyTierIndex]?.label ?? formatThinkingOverrideLabel(familyTier))
+            : (selectedThinkingOption?.label ?? formatThinkingOverrideLabel(selectedThinkingValue)),
       )
     : `Default (${defaultLevelLabel})`;
   const onSliderDrag = (event: Event) => {
@@ -800,7 +851,7 @@ function renderChatModelReasoningSelect(params: {
     }
     const input = event.currentTarget as HTMLInputElement;
     const stop = sliderStops[Number(input.value)];
-    if (!stop || (!familyStops && stop.value === selectedThinkingValue)) {
+    if (!stop || (!familyStops && !nine && stop.value === selectedThinkingValue)) {
       return;
     }
     const draft = ensureChatModelPickerDraft(draftStore, {
@@ -1049,6 +1100,7 @@ function renderChatModelReasoningSelect(params: {
                                 thinkingValue: initialThinkingValue,
                               });
                               draft.thinkingValue = "";
+                              draft.tier = "";
                               onRequestUpdate?.();
                             }}
                           >
@@ -1069,6 +1121,7 @@ function renderChatModelReasoningSelect(params: {
                                         ? "chat-controls__reasoning-dot--default"
                                         : ""}"
                                       data-stop=${stop.value}
+                                      data-pinkie-route=${nine?.routes[stop.value] ?? nothing}
                                     ></span>`,
                                 )}
                               </div>
@@ -1085,11 +1138,13 @@ function renderChatModelReasoningSelect(params: {
                                 .value=${String(sliderIndex)}
                                 style=${`--reasoning-fill: ${sliderFillPercent(sliderIndex)}%`}
                                 data-chat-thinking-slider="true"
+                                data-pinkie-native-values=${nine ? nine.natives.join(",") : nothing}
+                                title=${nine?.tooltip || nothing}
                                 data-chat-thinking-values=${sliderStops
                                   .map((stop) => stop.value)
                                   .join(",")}
                                 aria-label=${t("chat.selectors.thinkingLevel")}
-                                aria-valuetext=${reasoningValueLabel}
+                                aria-valuetext=${nine?.tooltip || reasoningValueLabel}
                                 ?disabled=${thinkingDisabled}
                                 @input=${onSliderDrag}
                                 @change=${onSliderCommit}
@@ -1285,6 +1340,18 @@ function renderChatModelReasoningSelect(params: {
                   if (switched === false) {
                     return;
                   }
+                }
+                if (nine && draft.tier !== undefined) {
+                  // The tier is the user's choice; the wire level is what was just sent.
+                  const storage = getSafeLocalStorage();
+                  writeEnhancement(storage, sessionKey, draft.tier);
+                  writeTierChoice(
+                    storage,
+                    sessionKey,
+                    draft.tier
+                      ? { tier: draft.tier, model: draft.modelValue, backend: draft.thinkingValue }
+                      : null,
+                  );
                 }
                 draftStore.delete();
               } finally {
