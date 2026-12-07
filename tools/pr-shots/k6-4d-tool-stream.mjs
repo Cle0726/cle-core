@@ -104,15 +104,11 @@ await captureShots({
       .waitFor({ timeout: 30_000 });
     await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
 
-    // The two history tool calls land in one multi-row activity group, which
-    // collapses by default (chat-message.ts: activityExpanded defaults to
-    // hasError). Expand it so each row's kind dot is actually painted before
-    // asserting on it — a collapsed shot wouldn't show the dots to a human
-    // reviewer either.
-    await page.locator(".chat-activity-group__summary").first().click();
-
-    // History tool groups already carry a kind dot per row; the live group
-    // (sent below) adds the pulsing badge on top of that same marker.
+    // Each history tool call (assistant turn with one inline tool call, then
+    // its own result) renders as its own standalone chat-tool-msg-summary
+    // button — there is no shared multi-row chat-activity-group here, so
+    // there is nothing to expand. The kind dot lives inside that always-
+    // visible button.
     await page.locator('[data-tool-kind="search"] .chat-tool-dot').first().waitFor();
     await page.locator('[data-tool-kind="read"] .chat-tool-dot').first().waitFor();
 
