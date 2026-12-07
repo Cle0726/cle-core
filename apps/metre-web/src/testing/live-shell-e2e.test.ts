@@ -816,3 +816,109 @@ describe("场景6（W1）：旧会话 chat.history 载入、乐观回显与断�
     ).toEqual(["user_message:无 K1 路径测试", "assistant_message:收到，已处理"]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 场景7（W2）：助手增量合并成一条 + 重连后与 chat.history 去重 + 未知 kind 推进序号
+// ---------------------------------------------------------------------------
+
+describe("场景7（W2）：流式助手增量合并与丰富事件类型投影", () => {
+  it("同 run 的多条 assistant_message 增量合并为一条，重连后与落盘历史去重且未知 kind 正常推进序号", async () => {
+    const env = createEnvironment();
+    const { harness, threadBridge } = env;
+
+    const replayLog: ThreadEventEnvelope[] = [];
+    const persisted: Array<Record<string, unknown>> = [];
+
+    harness.onRequest("chat.history", () => ({
+      sessionKey: THREAD_ID,
+      messages: [...persisted],
+    }));
+    harness.onRequest("thread.events.replay", (params) => {
+      const after = (params?.afterSequence as number | undefined) ?? 0;
+      return {
+        threadId: THREAD_ID,
+        mode: after > 0 ? "delta" : "snapshot",
+        events: replayLog.filter((ev) => ev.sequence > after),
+        lastSequence: replayLog.at(-1)?.sequence ?? 0,
+        synchronized: true,
+      };
+    });
+
+    harness.connectAndHandshake();
+    await threadBridge.sync(THREAD_ID);
+
+    const streamEvents: ThreadEventEnvelope[] = [
+      {
+        sequence: 1,
+        threadId: THREAD_ID,
+        kind: "assistant_message",
+        commandId: "run-w2",
+        at: 1000,
+        payload: { runId: "run-w2", stream: "assistant", data: { text: "正在", delta: "正在" } },
+      },
+      {
+        sequence: 2,
+        threadId: THREAD_ID,
+        kind: "assistant_message",
+        commandId: "run-w2",
+        at: 1050,
+        payload: { runId: "run-w2", stream: "assistant", data: { text: "正在检查", delta: "检查" } },
+      },
+      {
+        sequence: 3,
+        threadId: THREAD_ID,
+        kind: "assistant_message",
+        commandId: "run-w2",
+        at: 1100,
+        payload: { runId: "run-w2", stream: "assistant", data: { text: "正在检查完成。", delta: "完成。" } },
+      },
+      {
+        sequence: 4,
+        threadId: THREAD_ID,
+        kind: "agent_patch",
+        at: 1200,
+        payload: { data: { modified: ["src/app.ts"], summary: "修改 1 个文件" } },
+      },
+      {
+        sequence: 5,
+        threadId: THREAD_ID,
+        kind: "future.experimental.kind",
+        at: 1300,
+        payload: { ignored: true },
+      },
+    ];
+    replayLog.push(...streamEvents);
+    for (const ev of streamEvents) {
+      harness.gateway.handleFrame({ type: "event", event: "thread.event", payload: ev });
+    }
+    await flushAsync();
+
+    // 3 条同 run 助手增量合并成 1 条，总计 3 条（合并后的助手消息 + patch + 未知 kind）。
+    const items = threadBridge.projectedItems(THREAD_ID);
+    expect(items).toHaveLength(3);
+    expect(items[0]?.type).toBe("event");
+    expect((items[0] as { type: "event"; envelope: { payload: { text?: string } } }).envelope.payload.text).toBe(
+      "正在检查完成。",
+    );
+    expect((items[1] as { type: "event"; kind: string }).kind).toBe("agent_patch");
+    expect((items[2] as { type: "event"; kind: string; sequence: number }).kind).toBe("future.experimental.kind");
+    expect(items[2]?.sequence).toBe(5);
+
+    // 重连后 chat.history 返回同一条已落盘的完整助手消息 -> 与合并后的 live 助手消息去重为零重复。
+    persisted.push({
+      id: "hist-a1",
+      role: "assistant",
+      runId: "run-w2",
+      content: "正在检查完成。",
+      timestamp: 1100,
+    });
+    harness.disconnectAbruptly();
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    const afterReconnect = await threadBridge.handleConnectionRestored(THREAD_ID);
+    expect(afterReconnect).toHaveLength(3);
+    expect(
+      afterReconnect.filter((i) => i.type === "event" && i.kind === "assistant_message"),
+    ).toHaveLength(1);
+  });
+});
