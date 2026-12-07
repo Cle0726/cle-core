@@ -18,6 +18,7 @@ import { classifyMetreWebRequest, normalizeMetreBasePath } from "./metre-web-rou
 
 const STATIC_ASSET_EXTENSIONS = new Set([
   ".js",
+  ".mjs",
   ".css",
   ".json",
   ".map",
@@ -30,6 +31,11 @@ const STATIC_ASSET_EXTENSIONS = new Set([
   ".ico",
   ".txt",
   ".webmanifest",
+  ".woff2",
+  ".woff",
+  ".ttf",
+  ".otf",
+  ".wasm",
 ]);
 
 export interface MetreWebRequestOptions {
@@ -49,6 +55,7 @@ function contentTypeForExt(ext: string): string {
     case ".html":
       return "text/html; charset=utf-8";
     case ".js":
+    case ".mjs":
       return "application/javascript; charset=utf-8";
     case ".css":
       return "text/css; charset=utf-8";
@@ -72,6 +79,16 @@ function contentTypeForExt(ext: string): string {
       return "text/plain; charset=utf-8";
     case ".webmanifest":
       return "application/manifest+json; charset=utf-8";
+    case ".woff2":
+      return "font/woff2";
+    case ".woff":
+      return "font/woff";
+    case ".ttf":
+      return "font/ttf";
+    case ".otf":
+      return "font/otf";
+    case ".wasm":
+      return "application/wasm";
     default:
       return "application/octet-stream";
   }
@@ -85,7 +102,7 @@ function applySecurityHeaders(res: ServerResponse): void {
 }
 
 function isSafeRelativePath(relPath: string): boolean {
-  if (!relPath) {
+  if (!relPath || relPath.includes("\\") || relPath.includes("\0")) {
     return false;
   }
   const normalized = path.posix.normalize(relPath);
@@ -144,14 +161,37 @@ function sendConfig(req: IncomingMessage, res: ServerResponse, opts: MetreWebReq
   );
 }
 
-function openSafeFile(rootReal: string, filePath: string): { path: string; fd: number } | null {
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("'", "&#39;");
+}
+
+function rewriteMetreIndexHtmlBasePath(html: string, normalizedBasePath: string): string {
+  if (!normalizedBasePath) {
+    return html;
+  }
+  const prefixed = `${escapeHtmlAttribute(normalizedBasePath)}/metre/`;
+  return html
+    .replaceAll('src="/metre/', `src="${prefixed}`)
+    .replaceAll('href="/metre/', `href="${prefixed}`);
+}
+
+function openSafeFile(
+  rootReal: string,
+  filePath: string,
+  rejectHardlinks: boolean,
+): { path: string; fd: number } | null {
   const opened = openRootFileSync({
     absolutePath: filePath,
     rootPath: rootReal,
     rootRealPath: rootReal,
     boundaryLabel: "metre web root",
     skipLexicalRootCheck: true,
-    rejectHardlinks: true,
+    rejectHardlinks,
   });
   if (!opened.ok) {
     return matchRootFileOpenFailure(opened, {
@@ -164,7 +204,13 @@ function openSafeFile(rootReal: string, filePath: string): { path: string; fd: n
   return { path: opened.path, fd: opened.fd };
 }
 
-function serveFile(req: IncomingMessage, res: ServerResponse, filePath: string, fd: number): void {
+function serveFile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  filePath: string,
+  fd: number,
+  basePath?: string,
+): void {
   res.setHeader("Content-Type", contentTypeForExt(path.extname(filePath).toLowerCase()));
   res.setHeader("Cache-Control", "no-cache");
   if (req.method === "HEAD") {
@@ -172,8 +218,16 @@ function serveFile(req: IncomingMessage, res: ServerResponse, filePath: string, 
     res.end();
     return;
   }
+  const body = fs.readFileSync(fd);
   res.statusCode = 200;
-  res.end(fs.readFileSync(fd));
+  if (path.basename(filePath).toLowerCase() === "index.html") {
+    const normalizedBasePath = normalizeMetreBasePath(basePath);
+    if (normalizedBasePath) {
+      res.end(rewriteMetreIndexHtmlBasePath(body.toString("utf8"), normalizedBasePath));
+      return;
+    }
+  }
+  res.end(body);
 }
 
 /** Returns true if this request belongs to /metre/ and has been fully handled. */
@@ -219,6 +273,7 @@ export async function handleMetreWebHttpRequest(
     respondPlainText(res, 503, "Metre Web assets not available.");
     return true;
   }
+  const rejectHardlinks = opts.controlUiRoot?.kind !== "bundled";
 
   let decodedRel: string;
   try {
@@ -237,10 +292,10 @@ export async function handleMetreWebHttpRequest(
     respondNotFound(res);
     return true;
   }
-  const safeFile = openSafeFile(rootReal, filePath);
+  const safeFile = openSafeFile(rootReal, filePath, rejectHardlinks);
   if (safeFile) {
     try {
-      serveFile(req, res, safeFile.path, safeFile.fd);
+      serveFile(req, res, safeFile.path, safeFile.fd, opts.basePath);
       return true;
     } finally {
       fs.closeSync(safeFile.fd);
@@ -251,10 +306,10 @@ export async function handleMetreWebHttpRequest(
     return true;
   }
   const indexPath = path.join(root, "index.html");
-  const safeIndex = openSafeFile(rootReal, indexPath);
+  const safeIndex = openSafeFile(rootReal, indexPath, rejectHardlinks);
   if (safeIndex) {
     try {
-      serveFile(req, res, safeIndex.path, safeIndex.fd);
+      serveFile(req, res, safeIndex.path, safeIndex.fd, opts.basePath);
       return true;
     } finally {
       fs.closeSync(safeIndex.fd);
