@@ -7,6 +7,7 @@ import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
+import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
@@ -31,6 +32,8 @@ installPinkieEnginesSync();
 // Inert when a legacy injection already installed its own.
 installDomWatch();
 installTokenFormat();
+// K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
+installPinkieTuning();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
