@@ -2,11 +2,17 @@
 // 把 styles/layout-shell.css 已落地的 z-index 阶梯、停靠/浮层断点与音乐厅舞台最小
 // 高度契约，包成一个独立可复用的插槽式 Lit 外壳 <metre-live-layout>。
 //
-// 三栈：左侧侧栏（sidebar）/ 中间舞台（stage）/ 右侧工作台（workbench），外加永远
-// 固定首行的顶栏（topbar）、永远固定末行的输入栏（composer），以及审批/锁定/命令
-// 面板共用的顶层遮罩（overlay）。纯展示组件：是否显示侧栏/工作台、走停靠还是浮层
-// 完全由调用者通过属性控制，这里不读窗口宽度、不碰网关、不持有会话状态——和
-// metre-recap-bar.ts / metre-home-stage.ts 同样的 model-vs-view 分层。
+// 1:1 还原真实 Metre 桌面布局：停靠模式（>= 920px）是三根贯穿视口全高的列，
+// .stack-sidebar / .stack-center / .stack-workbench 并排占满 .row-body；顶栏与
+// 输入栏只属于中间列（.stack-center: .row-topbar → .stack-stage → .row-composer），
+// 不再横跨侧栏或工作台。侧栏从顶部图标一路画到底部 METRE 胶囊/设置齿轮，工作台
+// 从总谱标题一路画到底部滚动卡片，均以 1px 发丝线与中间列分隔。
+//
+// 六个插槽保持不变：topbar/sidebar/stage/workbench/composer/overlay；响应式属性
+// sidebarOpen/workbenchOpen/splitMode 与导出 LIVE_LAYOUT_BREAKPOINT_PX 不变。
+// 纯展示组件：是否显示侧栏/工作台、走停靠还是浮层完全由调用者通过属性控制，
+// 这里不读窗口宽度、不碰网关、不持有会话状态——和 metre-recap-bar.ts /
+// metre-home-stage.ts 同样的 model-vs-view 分层。
 //
 // 严格文件边界：本文件与其单测是这次改动的全部范围，不碰
 // metre-app.ts / main.ts / layout-shell.css / tokens.css；只读引用
@@ -58,6 +64,8 @@ export class MetreLiveLayout extends LitElement {
       box-sizing: border-box;
       height: 100%;
       min-height: 0;
+      background: var(--metre-bg);
+      color: var(--metre-text);
       font-family: var(--metre-sans);
     }
     /* .shell 由宿主 flex 列拉伸，不再用百分比 height：WebKit 在 <metre-app> 这类
@@ -68,14 +76,11 @@ export class MetreLiveLayout extends LitElement {
       flex-direction: column;
       flex: 1 1 auto;
       min-height: 0;
-    }
-    /* 顶栏永远是第一行、固定高度（flex: none），绝不会被 .row-body 里的内容
-       撑爆或挤到底部。 */
-    .row-topbar {
-      flex: none;
       position: relative;
-      z-index: var(--metre-z-bar, 20);
+      overflow: hidden;
     }
+    /* .row-body 是贯穿视口全高的 flex row：三列（sidebar / center / workbench）
+       都是它的同级子节点，顶栏和输入栏不再横跨侧栏或工作台。 */
     .row-body {
       flex: 1 1 auto;
       min-height: 0;
@@ -83,11 +88,30 @@ export class MetreLiveLayout extends LitElement {
       position: relative;
       overflow: hidden;
     }
+    /* 中间列自上而下只放顶栏、对话舞台、输入栏；min-height: 0 让舞台在窄屏
+       收缩，但 stage 自身保留 --metre-stage-min-h 的音乐厅净高。 */
+    .stack-center {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--metre-bg);
+    }
+    .row-topbar {
+      flex: none;
+      position: relative;
+      z-index: var(--metre-z-bar, 20);
+    }
     .stack-sidebar,
     .stack-workbench {
       flex: none;
       min-height: 0;
       overflow: auto;
+      /* WebKit 在 min-height: 100vh 的不定高父级里不会让插槽内容自动拉伸到
+         列底，显式 flex 列让整页侧栏/工作台填满三栈的视口全高。 */
+      display: flex;
+      flex-direction: column;
     }
     .stack-sidebar[hidden],
     .stack-workbench[hidden] {
@@ -101,6 +125,8 @@ export class MetreLiveLayout extends LitElement {
     }
     .row-composer {
       flex: none;
+      position: relative;
+      z-index: 10;
     }
     /* 审批/锁定/命令面板共用的顶层遮罩：覆盖整壳，.layer-overlay 自身为 pointer-events: none，
        空层不拦截点击；::slotted(*) 给插槽里挂载的遮罩内容恢复 pointer-events: auto（继承进其 shadow root）。 */
@@ -119,24 +145,28 @@ export class MetreLiveLayout extends LitElement {
        侧栏单独按 --metre-sidebar-width 收缩；工作台与舞台的 min-width 用
        37vw 封顶，保证 920px~1024px 三栈同开时仍有空间，不会被 row-body
        的 overflow: hidden 裁掉；1440px+ 时 37vw 大于令牌值，仍保留
-       400px / 520px 的最小宽度。断点字面量须与 LIVE_LAYOUT_BREAKPOINT_PX
+       390px / 520px 的最小宽度。断点字面量须与 LIVE_LAYOUT_BREAKPOINT_PX
        （= pane-split-store.ts 的 SPLIT_BREAKPOINT）保持一致。 */
     @media (min-width: 920px) {
       .shell[data-split-mode="dock"] .stack-sidebar {
         position: relative;
         flex: 0 0 auto;
-        width: min(var(--metre-sidebar-width, 260px), 24vw);
-        min-width: 220px;
-        max-width: 320px;
+        width: min(var(--metre-sidebar-width, 240px), 24vw);
+        min-width: 210px;
+        max-width: 300px;
+        border-right: 1px solid var(--metre-line);
+        background: var(--metre-sidebar);
+      }
+      .shell[data-split-mode="dock"] .stack-center {
+        min-width: min(var(--metre-chat-min, 520px), 37vw);
       }
       .shell[data-split-mode="dock"] .stack-workbench {
         position: relative;
-        flex: 0 1 var(--metre-panel-min, 400px);
-        min-width: min(var(--metre-panel-min, 400px), 37vw);
+        flex: 0 1 var(--metre-panel-min, 390px);
+        min-width: min(var(--metre-panel-min, 390px), 37vw);
         max-width: var(--metre-panel-max, 900px);
-      }
-      .shell[data-split-mode="dock"] .stack-stage {
-        min-width: min(var(--metre-chat-min, 520px), 37vw);
+        border-left: 1px solid var(--metre-line);
+        background: var(--metre-bg);
       }
     }
 
@@ -158,19 +188,19 @@ export class MetreLiveLayout extends LitElement {
   override render(): TemplateResult {
     return html`
       <div class="shell" data-split-mode=${this.splitMode}>
-        <div class="row-topbar"><slot name="topbar"></slot></div>
         <div class="row-body">
           <div class="stack-sidebar" ?hidden=${!this.sidebarOpen}>
             <slot name="sidebar"></slot>
           </div>
-          <div class="stack-stage">
-            <slot name="stage"></slot>
+          <div class="stack-center">
+            <div class="row-topbar"><slot name="topbar"></slot></div>
+            <div class="stack-stage"><slot name="stage"></slot></div>
+            <div class="row-composer"><slot name="composer"></slot></div>
           </div>
           <div class="stack-workbench" ?hidden=${!this.workbenchOpen}>
             <slot name="workbench"></slot>
           </div>
         </div>
-        <div class="row-composer"><slot name="composer"></slot></div>
         <div class="layer-overlay"><slot name="overlay"></slot></div>
       </div>
     `;
