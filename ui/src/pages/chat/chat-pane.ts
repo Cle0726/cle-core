@@ -16,6 +16,10 @@ import {
 import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
+import {
+  createContextCompactDom,
+  type ContextCompactDomHandle,
+} from "../../lib/composer-extensions/context-compact.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { resolveSessionKey, scopedAgentParamsForSession } from "../../lib/sessions/index.ts";
@@ -40,8 +44,8 @@ import {
 } from "./chat-history.ts";
 import { guardChatPaneRender } from "./chat-pane-render-guard.ts";
 import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
-import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import "./components/ask-user-card.ts";
+import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
 import {
   flushChatQueueForEvent,
@@ -185,6 +189,7 @@ class ChatPane extends LitElement {
   private messageActionsHistory: unknown[] | null = null;
   private messageActionsKey = "";
   private compactionController: ContextCompactionController | null = null;
+  private compactDom: ContextCompactDomHandle | null = null;
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
@@ -701,6 +706,18 @@ class ChatPane extends LitElement {
       compactionController.dispose();
       if (this.compactionController === compactionController) {
         this.compactionController = null;
+      }
+    });
+    // K6-3d context-compact DOM: renders the button/viewer/notice that the
+    // K6-3c controller above is data-only for. No-ops while legacy
+    // laolao-context-compact.js is still active (defaultIsLegacyActive).
+    const compactDom = createContextCompactDom({ controller: compactionController });
+    compactDom.mount();
+    this.compactDom = compactDom;
+    chatState.addCleanup(() => {
+      compactDom.dispose();
+      if (this.compactDom === compactDom) {
+        this.compactDom = null;
       }
     });
     const sideBySideController = startSideBySideController({

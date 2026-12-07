@@ -55,6 +55,7 @@ export * from "./live-voice.ts";
 export * from "./shot.ts";
 export * from "./bang.ts";
 export * from "./web-gpt-collab.ts";
+export * from "./context-compact.ts";
 
 /** Shared deps for every controller `createComposerExtensions` wires up. */
 export interface ComposerExtensionsDeps {
