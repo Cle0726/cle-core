@@ -233,6 +233,87 @@ async function runAdapterTraps(
   });
 }
 
+describe("antigravity transport", () => {
+  it("routes Windows .cmd shims through absolute cmd.exe with shell:false", async () => {
+    const calls: Array<{
+      command: string;
+      args: readonly string[];
+      options: SpawnOptions;
+    }> = [];
+    const spawnImpl: AntigravitySpawn = (command, args, options) => {
+      calls.push({ command, args, options });
+      return spawnFake(command, args, options);
+    };
+    const transport = new AntigravityTransport({
+      spawnImpl,
+      platform: "win32",
+      executable: "C:\\Tools\\agy_acp_server.cmd",
+      args: ["--stdio", "--verbose"],
+      env: { ComSpec: "D:\\Bin\\cmd.exe", AGY_TEST: "custom" },
+    });
+    try {
+      await transport.open();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.command).toBe("D:\\Bin\\cmd.exe");
+      expect(calls[0]?.args).toEqual([
+        "/d",
+        "/c",
+        "C:\\Tools\\agy_acp_server.cmd",
+        "--stdio",
+        "--verbose",
+      ]);
+      expect(calls[0]?.options.shell).toBe(false);
+      expect(calls[0]?.options.env?.AGY_TEST).toBe("custom");
+    } finally {
+      transport.close();
+    }
+  });
+
+  it("rejects control characters in a Windows .cmd shim and its arguments", async () => {
+    for (const executable of [
+      "C:\\Tools\\agy_acp_server\r\n.cmd",
+      "C:\\Tools\\agy_acp_server\0.cmd",
+      "C:\\Tools\\bad.cmd\n",
+    ]) {
+      const transport = new AntigravityTransport({
+        platform: "win32",
+        executable,
+      });
+      await expect(transport.initialize()).rejects.toThrow(/Invalid control character/);
+    }
+    const transport = new AntigravityTransport({
+      platform: "win32",
+      executable: "C:\\Tools\\agy_acp_server.cmd",
+      args: ["--pipe\r\ncalc"],
+    });
+    await expect(transport.initialize()).rejects.toThrow(/Invalid control character/);
+  });
+
+  it("close() clears state and delivers onDisconnect when kill() throws", () => {
+    const disconnects: Array<string | undefined> = [];
+    const transport = new AntigravityTransport({ onDisconnect: (d) => disconnects.push(d) });
+    const child = {
+      stdin: { destroyed: false, write: () => true, on: () => {} },
+      stdout: {} as AntigravityChild["stdout"],
+      stderr: null,
+      on: () => {},
+      kill: () => {
+        throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+      },
+    } as unknown as AntigravityChild;
+    transport.child = child;
+    transport.stderr = { text: () => "" } as NonNullable<typeof transport.stderr>;
+    const pending = transport.request("session/prompt", { sessionId: "native" }, { timeout: 0 });
+    transport.close();
+    expect(transport.child).toBeNull();
+    expect(transport.opening).toBeNull();
+    expect(transport.lines).toBeUndefined();
+    expect(transport.stderr).toBeNull();
+    expect(disconnects).toEqual([]);
+    return expect(pending).rejects.toThrow(/closed/);
+  });
+});
+
 describe("antigravity adapter", () => {
   it("ACP fake process passes all adapter traps", async () => {
     await runAdapterTraps(async () => {
@@ -331,6 +412,23 @@ describe("antigravity adapter", () => {
       await runtime.interruptTurn({ threadId: "parent", turnId: "turn" });
       await runtime.transport.request("test/release");
       await starting;
+      expect((await runtime.readThreadSnapshot({ threadId: "parent" })).turnStatus).toBe(
+        "interrupted",
+      );
+    } finally {
+      runtime.close();
+    }
+  });
+
+  it("interruptTurn resolves when the transport closed before session/cancel", async () => {
+    const runtime = new AntigravityAdapter({ spawnImpl: spawnFake });
+    try {
+      await runtime.ensureThread({ threadId: "parent", policy: { cwd: process.cwd() } });
+      await runtime.startTurn({ threadId: "parent", turnId: "turn" });
+      runtime.transport.close();
+      await expect(
+        runtime.interruptTurn({ threadId: "parent", turnId: "turn" }),
+      ).resolves.toBeUndefined();
       expect((await runtime.readThreadSnapshot({ threadId: "parent" })).turnStatus).toBe(
         "interrupted",
       );
