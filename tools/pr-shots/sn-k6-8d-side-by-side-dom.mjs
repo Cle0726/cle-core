@@ -52,6 +52,23 @@ await captureShots({
     // event directly rather than waiting on CSS visibility.
     await page.locator(".pinkie-sbs-toggle").dispatchEvent("click");
     await page.locator(".pinkie-sbs-models").waitFor();
+    // The picker row mounts immediately on arm, but its <option>s only
+    // populate once chatModelCatalog resolves from the async chat.metadata
+    // / models.list fetch (side-by-side-helpers.ts
+    // sideBySideModelOptionsFromCatalog) — waiting on the container alone
+    // races that fetch on a cold CI runner. Wait for the actual option
+    // values before selecting.
+    // <option> elements inside a <select> are never Playwright-"visible"
+    // (only the <select> box paints) — wait for them to be attached to the
+    // DOM instead, which is what actually signals the catalog has arrived.
+    await page
+      .locator('.pinkie-sbs-pick__select option[value="openai/gpt-5.5"]')
+      .first()
+      .waitFor({ state: "attached" });
+    await page
+      .locator('.pinkie-sbs-pick__select option[value="anthropic/claude-opus-5.5"]')
+      .first()
+      .waitFor({ state: "attached" });
     await page.locator(".pinkie-sbs-pick__select").nth(0).selectOption("openai/gpt-5.5");
     await page.locator(".pinkie-sbs-pick__select").nth(1).selectOption("anthropic/claude-opus-5.5");
   },
@@ -111,6 +128,23 @@ await captureShots({
     // event directly rather than waiting on CSS visibility.
     await page.locator(".pinkie-sbs-toggle").dispatchEvent("click");
     await page.locator(".pinkie-sbs-models").waitFor();
+    // The picker row mounts immediately on arm, but its <option>s only
+    // populate once chatModelCatalog resolves from the async chat.metadata
+    // / models.list fetch (side-by-side-helpers.ts
+    // sideBySideModelOptionsFromCatalog) — waiting on the container alone
+    // races that fetch on a cold CI runner. Wait for the actual option
+    // values before selecting.
+    // <option> elements inside a <select> are never Playwright-"visible"
+    // (only the <select> box paints) — wait for them to be attached to the
+    // DOM instead, which is what actually signals the catalog has arrived.
+    await page
+      .locator('.pinkie-sbs-pick__select option[value="openai/gpt-5.5"]')
+      .first()
+      .waitFor({ state: "attached" });
+    await page
+      .locator('.pinkie-sbs-pick__select option[value="anthropic/claude-opus-5.5"]')
+      .first()
+      .waitFor({ state: "attached" });
     await page.locator(".pinkie-sbs-pick__select").nth(0).selectOption("openai/gpt-5.5");
     await page.locator(".pinkie-sbs-pick__select").nth(1).selectOption("anthropic/claude-opus-5.5");
     await page
