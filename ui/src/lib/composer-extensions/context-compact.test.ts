@@ -299,6 +299,30 @@ describe("createContextCompactDom — context-ring viewer", () => {
     expect(document.querySelector(".laolao-context-viewer")).toBeNull();
   });
 
+  it("keeps an already-built viewer through a transient re-render that briefly yields a second composer-meta slot", () => {
+    // Regression for cle-core#437 C7 (M5 b6 real page: K2 Esc): a Lit
+    // re-render (meta swap, Metre board toggling, a model-switch rebuild)
+    // can momentarily leave more than one `.agent-chat__composer-meta` node
+    // in the document without ever detaching the original meta -- or the
+    // viewer still mounted inside it -- from the DOM. The old `metas.length
+    // !== 1` deletion check nuked that still-valid, still-attached viewer
+    // during the transient window, so a closed viewer could vanish and no
+    // longer intercept Esc. Only an orphaned viewer (whose owning meta left
+    // the document) may be pruned; a viewer still inside a live meta must
+    // survive even while the slot count is momentarily not exactly one.
+    document.body.innerHTML = '<div class="agent-chat__composer-meta"></div>';
+    const controller = makeController();
+    mountDom(controller);
+    const viewer = document.querySelector(".laolao-context-viewer");
+    expect(viewer).not.toBeNull();
+    const stray = document.createElement("div");
+    stray.className = "agent-chat__composer-meta";
+    document.body.append(stray);
+    controller.emit(baseSnapshot());
+    expect(document.querySelector(".laolao-context-viewer")).toBe(viewer);
+    expect(document.querySelectorAll(".laolao-context-viewer").length).toBe(1);
+  });
+
   it("leaves a previously-built viewer in place (stops updating it) once the session key goes empty", () => {
     document.body.innerHTML = '<div class="agent-chat__composer-meta"></div>';
     const controller = makeController();

@@ -276,8 +276,21 @@ export function createContextCompactDom(
 
   const renderViewer = (): void => {
     const metas = doc.querySelectorAll(".agent-chat__composer-meta");
+    const metaSet = new Set(Array.from(metas));
+    // Prune only viewers that no longer belong to any live composer-meta
+    // slot. A transient Lit re-render can momentarily yield zero or two
+    // `.agent-chat__composer-meta` nodes for a single paint (meta swap,
+    // Metre board toggling, a model-switch rebuild) without the existing
+    // meta -- and the viewer still inside it -- ever being removed from the
+    // document. Treating `metas.length !== 1` as a deletion signal nuked
+    // that still-valid viewer during the empty window, so the real-page
+    // Esc test (closed-viewer-must-not-eat-Esc) intermittently found no
+    // viewer at all. Only an orphaned viewer (its owning meta is gone, or
+    // was never a current meta) is removed here; whether to *build or
+    // update* one still requires exactly one meta, enforced below.
     doc.querySelectorAll(".laolao-context-viewer").forEach((node) => {
-      if (!node.closest(".agent-chat__composer-meta") || metas.length !== 1) {
+      const owner = (node as HTMLElement).closest(".agent-chat__composer-meta");
+      if (!owner || !metaSet.has(owner)) {
         node.remove();
         panelOf(node as ViewerElement)?.remove();
       }
