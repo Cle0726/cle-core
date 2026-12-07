@@ -5,9 +5,22 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { setMetreWebEnabled } from "../infra/metre-web-preference.js";
+import { closeOpenClawStateDatabaseForTest } from "../state/openclaw-state-db.js";
 import { withTempDir } from "../test-utils/temp-dir.js";
 import { handleMetreWebHttpRequest, resolveMetreWebRoot } from "./metre-web.js";
 import { makeMockHttpResponse } from "./test-http-response.js";
+
+// Closes the cached shared-state handle before the temp dir is removed: on Windows an
+// open sqlite/-shm file fails the directory's unlink with EBUSY.
+async function withMetreWebStateDir<T>(run: (stateDir: string) => Promise<T>): Promise<T> {
+  return withTempDir("openclaw-metre-web-http-", async (stateDir) => {
+    try {
+      return await run(stateDir);
+    } finally {
+      closeOpenClawStateDatabaseForTest();
+    }
+  });
+}
 
 async function withMetreRoot<T>(fn: (controlUiDist: string, metreDist: string) => Promise<T>) {
   const dist = await fs.mkdtemp(path.join(os.tmpdir(), "metre-web-"));
@@ -115,7 +128,7 @@ describe("handleMetreWebHttpRequest", () => {
 
   it("serves bootstrap config with metreWebEnabled false by default (fail closed)", async () => {
     await withMetreRoot(async (controlUiDist) => {
-      await withTempDir("openclaw-metre-web-http-", async (stateDir) => {
+      await withMetreWebStateDir(async (stateDir) => {
         const { handled, res, end } = await runRequest(
           "/metre/control-ui-config.json",
           controlUiDist,
@@ -136,7 +149,7 @@ describe("handleMetreWebHttpRequest", () => {
 
   it("serves bootstrap config with metreWebEnabled true once the preference is set", async () => {
     await withMetreRoot(async (controlUiDist) => {
-      await withTempDir("openclaw-metre-web-http-", async (stateDir) => {
+      await withMetreWebStateDir(async (stateDir) => {
         await setMetreWebEnabled(true, stateDir);
         const { handled, res, end } = await runRequest(
           "/metre/control-ui-config.json",
