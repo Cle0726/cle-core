@@ -100,7 +100,7 @@ import {
 // directly from "./metre-app.js"); the implementation itself now lives in
 // state/connection-state.ts alongside the other pure ConnectionModel logic.
 export { deriveConnectionModel };
-import { buildSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
+import { buildSessionTree, flattenSessionTree, type SessionFilter } from "../state/session-tree-store.js";
 import {
   projectTurnItems,
   ThreadHistoryState,
@@ -133,7 +133,12 @@ import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
 import "./sidebar/metre-sidebar-panel.js";
-import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
+import type {
+  SidebarFilterChangeEventDetail,
+  SidebarRenameEventDetail,
+  SidebarSessionEventDetail,
+  SidebarSessionMeta,
+} from "./sidebar/metre-sidebar-panel.js";
 import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
@@ -295,6 +300,32 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Optional sidebar management actions (pin/archive/rename/delete/filter),
+   * backed by `SidebarManagementBridge` (#426, W7-WIRE). Absent/null keeps
+   * every row action and the status filter unmounted -- same
+   * absent-means-not-wired-yet contract as `recap`/`telemetrySummary`. */
+  readonly sidebarActions?: SidebarActionsPort | null;
+}
+
+/**
+ * Minimal port this file needs from `SidebarManagementBridge` to drive the
+ * sidebar's pin/archive/rename/delete/filter actions and reflect their
+ * live state (pending keys, per-row error, current filter) back into the
+ * panel. Structurally compatible with `SidebarManagementSnapshot` plus the
+ * bridge's five mutating methods -- this file never imports the bridge
+ * class itself, only this port shape, so main.ts stays the single place
+ * that constructs the real bridge.
+ */
+export interface SidebarActionsPort {
+  readonly filter: SessionFilter;
+  readonly metaByKey: ReadonlyMap<string, SidebarSessionMeta>;
+  readonly pendingKeys: ReadonlySet<string>;
+  readonly lastErrorByKey: ReadonlyMap<string, string>;
+  setFilter(filter: SessionFilter): void;
+  togglePin(key: string): void;
+  toggleArchive(key: string): void;
+  renameSession(key: string, label: string | null): void;
+  deleteSession(key: string): void;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -913,11 +944,25 @@ export class MetreApp extends LitElement {
           slot="sidebar"
           .roots=${roots}
           .selectedKey=${selectedKey}
+          .filter=${this.model.sidebarActions?.filter ?? "all"}
+          .metaByKey=${this.model.sidebarActions?.metaByKey ?? new Map()}
+          .pendingSessionKeys=${this.model.sidebarActions?.pendingKeys ?? new Set()}
+          .lastErrorByKey=${this.model.sidebarActions?.lastErrorByKey ?? new Map()}
           @metre-sidebar-select=${(event: CustomEvent<SidebarSessionEventDetail>) =>
             this.emitSessionJump(event.detail.key)}
           @metre-sidebar-new=${() =>
             this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }))}
           @metre-sidebar-close=${() => this.setSidebarCollapsed(true)}
+          @metre-sidebar-toggle-pin=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.togglePin(event.detail.key)}
+          @metre-sidebar-toggle-archive=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.toggleArchive(event.detail.key)}
+          @metre-sidebar-rename=${(event: CustomEvent<SidebarRenameEventDetail>) =>
+            this.model.sidebarActions?.renameSession(event.detail.key, event.detail.label)}
+          @metre-sidebar-delete=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.deleteSession(event.detail.key)}
+          @metre-sidebar-filter-change=${(event: CustomEvent<SidebarFilterChangeEventDetail>) =>
+            this.model.sidebarActions?.setFilter(event.detail.filter)}
         >
           <div class="sidebar-footer" slot="footer" role="status">
             ${connectionLabel(this.model.connection)}
