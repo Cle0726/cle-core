@@ -105,7 +105,7 @@ import {
 } from "../state/thread-store.js";
 import type { GatewayConnectionState } from "../transport/gateway-client.js";
 import { ChatHistoryLoader } from "../transport/chat-history-client.js";
-import type { SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
+import type { BackgroundWorkRecord, SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { ThreadStreamClient, type ThreadRpc } from "../transport/thread-stream-client.js";
 import { SafetyAndA11yController, type SafetyControllerPorts } from "../controllers/safety-controller.js";
 import { nthVisibleSessionKey, stepSessionKey, type StepDirection } from "./sidebar/index.js";
@@ -261,6 +261,8 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Optional active background jobs for the selected session (`thread.background.list`). */
+  readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -1142,6 +1144,19 @@ export class MetreApp extends LitElement {
     }
   }
 
+  /** Reconciles a single thread (used by multi-session reconnect catch-up for primary & watched threads). */
+  async syncThread(threadId: string): Promise<readonly ThreadTurnItem[]> {
+    const bridge = this.ensureBridge();
+    if (!bridge) {
+      return [];
+    }
+    const items = await bridge.handleConnectionRestored(threadId);
+    if (threadId === this.model.selectedKey) {
+      this.items = items;
+    }
+    return items;
+  }
+
   override updated(changed: PropertyValues): void {
     if (!changed.has("model")) {
       return;
@@ -1457,7 +1472,10 @@ export class MetreApp extends LitElement {
             .usage=${this.model.telemetrySummary.usage}
           ></metre-telemetry-bar>`
         : nothing}
-      <metre-timeline .items=${this.items}></metre-timeline>
+      <metre-timeline
+        .items=${this.items}
+        .backgroundJobs=${this.model.backgroundJobs ?? []}
+      ></metre-timeline>
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
     `;
   }

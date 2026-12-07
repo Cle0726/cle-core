@@ -11,6 +11,7 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { shouldStickToBottom, type ThreadTurnItem } from "../../state/thread-store.js";
+import type { BackgroundWorkRecord } from "../../transport/rpc-types.js";
 import "./metre-turn-item.js";
 
 /** Pixel tolerance for treating the viewport as "at the bottom". */
@@ -40,6 +41,8 @@ export function isScrolledAwayFromBottom(
 @customElement("metre-timeline")
 export class MetreTimeline extends LitElement {
   @property({ attribute: false }) items: readonly ThreadTurnItem[] = [];
+  /** Active background jobs for this thread (`thread.background.list`); renders nothing when empty. */
+  @property({ attribute: false }) backgroundJobs: readonly BackgroundWorkRecord[] = [];
 
   @query(".scroll") private scrollEl?: HTMLDivElement;
 
@@ -101,6 +104,22 @@ export class MetreTimeline extends LitElement {
       font-size: 11px;
       line-height: 18px;
     }
+    .background-strip {
+      flex: none;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--metre-line);
+      background: var(--metre-surface);
+      color: var(--metre-muted);
+      font-size: 12.5px;
+    }
+    .background-strip__title {
+      color: var(--metre-accent);
+      font-weight: 600;
+    }
     @media (prefers-reduced-motion: no-preference) {
       .scroll {
         scroll-behavior: smooth;
@@ -110,6 +129,18 @@ export class MetreTimeline extends LitElement {
 
   override render(): TemplateResult {
     return html`
+      ${this.backgroundJobs.length > 0
+        ? html`
+            <div class="background-strip" role="status" data-testid="timeline-background-strip">
+              <span class="background-strip__title">后台任务（${this.backgroundJobs.length}）</span>
+              <span>
+                ${this.backgroundJobs
+                  .map((job) => (job.detail ? `${job.jobId} · ${job.detail}` : job.jobId))
+                  .join("；")}
+              </span>
+            </div>
+          `
+        : nothing}
       <div class="scroll" @scroll=${() => this.handleScroll()}>
         ${this.items.length === 0
           ? html`<div class="empty">暂无内容</div>`

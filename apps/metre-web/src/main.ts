@@ -36,6 +36,7 @@ import {
   type StorageLike,
 } from "./state/workspace-prefs-bridge.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
+import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
@@ -340,6 +341,23 @@ export function resolveVisibleApprovalQueue(
     return null;
   }
   return queue;
+}
+
+/**
+ * Extracts secondary-pane thread IDs (currently visible board voices) for
+ * concurrent reconnect catch-up. Returns an empty list while locked so no
+ * stale snapshot references leak behind the lock curtain.
+ */
+export function resolveSecondaryPaneThreadIds(
+  boardState: BoardControllerState,
+  locked = false,
+): readonly string[] {
+  if (locked || boardState.status === "locked" || !boardState.snapshot) {
+    return [];
+  }
+  return boardState.snapshot.voices
+    .map((voice) => voice.threadId)
+    .filter((id) => typeof id === "string" && id.trim().length > 0);
 }
 
 /**
@@ -861,13 +879,29 @@ export async function bootstrap(): Promise<void> {
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
   let refreshApprovals: () => Promise<void> = async () => {};
+  let runReconnectCatchup: () => Promise<void> = async () => {};
+
+  const reconnectCatchup = new ThreadReconnectCatchup({
+    rpc: gateway,
+    replayThread: (threadId) => app.syncThread(threadId),
+    isLocked: () => Boolean(lockStatus?.locked),
+    onUpdated: () => {
+      if (disposed) {
+        return;
+      }
+      if (selectedKey && !lockStatus?.locked) {
+        approvalQueue = reconnectCatchup.getCachedApprovalQueue(selectedKey);
+      }
+      paint();
+    },
+  });
 
   const syncApprovalController = (nextKey: string | null): void => {
     if (nextKey === approvalThreadId) {
       return;
     }
     approvalThreadId = nextKey;
-    approvalQueue = null;
+    approvalQueue = reconnectCatchup.getCachedApprovalQueue(nextKey);
     approvalRefreshSeq += 1;
     approvalController = nextKey ? new ApprovalController(gateway, nextKey) : null;
   };
@@ -889,7 +923,10 @@ export async function bootstrap(): Promise<void> {
   };
 
   const handleLockUnlocked = (): void => {
-    void refreshLockStatus().then(() => refreshApprovals());
+    void refreshLockStatus().then(() => {
+      void refreshApprovals();
+      void runReconnectCatchup();
+    });
     void refreshSessions();
     void liveFacade.refreshBoard();
   };
@@ -928,6 +965,7 @@ export async function bootstrap(): Promise<void> {
         selectedEngineMenu,
       ),
       onEngineMenuChange: handleEngineMenuChange,
+      backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
     };
   };
   requestRepaint = paint;
@@ -955,6 +993,7 @@ export async function bootstrap(): Promise<void> {
       if (lockStatus.locked) {
         approvalRefreshSeq += 1;
         approvalQueue = null;
+        reconnectCatchup.clearPendingForLock();
       }
       paint();
     }
@@ -983,18 +1022,31 @@ export async function bootstrap(): Promise<void> {
         return;
       }
       approvalQueue = next.primary ? next : null;
+      reconnectCatchup.setPendingQueue(targetKey, approvalQueue);
       paint();
     } catch {
       // Safe fallback when connected to a gateway without thread.pending.list.
     }
   };
 
+  runReconnectCatchup = async () => {
+    if (disposed || gateway.getState() !== "connected") {
+      return;
+    }
+    const locked = Boolean(lockStatus?.locked);
+    await reconnectCatchup.catchUp({
+      selectedKey,
+      secondaryPaneThreadIds: resolveSecondaryPaneThreadIds(liveFacade.getBoardState(), locked),
+      sidebarSessions: sessions,
+    });
+  };
+
   gateway.onState((state) => {
     paint();
     if (state === "connected") {
-      void refreshSessions();
       void refreshLockStatus();
       void refreshApprovals();
+      void refreshSessions().then(() => runReconnectCatchup());
     }
   });
   gateway.onEvent((event) => {
@@ -1010,8 +1062,15 @@ export async function bootstrap(): Promise<void> {
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
     app.onThreadEvent(envelope);
     liveFacade.notifyThreadEvent();
+    if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
+      paint();
+    }
     if (isApprovalRelatedThreadEvent(envelope)) {
-      void refreshApprovals();
+      if (envelope.threadId === selectedKey) {
+        void refreshApprovals();
+      } else if (!lockStatus?.locked) {
+        void reconnectCatchup.refreshPendingForThread(envelope.threadId);
+      }
     }
   });
 
@@ -1030,6 +1089,11 @@ export async function bootstrap(): Promise<void> {
     history.replaceState(null, "", url);
     paint();
     void refreshApprovals();
+    void reconnectCatchup.refreshBackgroundForThread(detail.key).then(() => {
+      if (!disposed && selectedKey === detail.key) {
+        paint();
+      }
+    });
   });
 
   const threadRpc = new ThreadRpcClient({

@@ -875,4 +875,52 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(timeline.items).toHaveLength(3);
     expect(timeline.items[2]?.envelope?.payload?.text).toBe("刚发出的消息");
   });
+
+  it("forwards model.backgroundJobs to metre-timeline and exposes syncThread for background catch-up", async () => {
+    const rpc: ThreadRpc = {
+      request: vi.fn(async (method: string, params: Readonly<Record<string, unknown>>) => {
+        if (method === "chat.history") {
+          return { sessionKey: String(params.sessionKey ?? ""), messages: [] };
+        }
+        return {
+          threadId: String(params.threadId ?? ""),
+          mode: "snapshot",
+          events: [
+            {
+              sequence: 1,
+              threadId: String(params.threadId ?? ""),
+              kind: "assistant_message",
+              payload: { role: "assistant", text: `已补齐 ${String(params.threadId ?? "")}` },
+            },
+          ],
+          lastSequence: 1,
+          synchronized: true,
+        };
+      }),
+    };
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [
+        { key: "agent:metre:a", label: "A" },
+        { key: "agent:metre:b", label: "B" },
+      ],
+      connection: "connected",
+      selectedKey: "agent:metre:a",
+      rpc,
+      backgroundJobs: [{ jobId: "bg-1", detail: "后台编译", startedAt: 100 }],
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const timeline = app.shadowRoot!.querySelector("metre-timeline") as HTMLElement & {
+      backgroundJobs: ReadonlyArray<{ jobId: string }>;
+    };
+    expect(timeline.backgroundJobs).toEqual([{ jobId: "bg-1", detail: "后台编译", startedAt: 100 }]);
+
+    const syncedB = await app.syncThread("agent:metre:b");
+    expect(syncedB).toHaveLength(1);
+    expect(
+      (syncedB[0] as { type: "event"; envelope: { payload: { text?: string } } }).envelope.payload.text,
+    ).toBe("已补齐 agent:metre:b");
+  });
 });
