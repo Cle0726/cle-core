@@ -148,6 +148,7 @@ const LOGGED_IN_MARKERS = ["logged in", "signed in", "已登录"] as const;
 
 const JSON_LOGIN_FALSE_PATTERN = /"(?:logged_?in|authenticated|signed_?in)"\s*:\s*false\b/i;
 const JSON_LOGIN_TRUE_PATTERN = /"(?:logged_?in|authenticated|signed_?in)"\s*:\s*true\b/i;
+const JSON_LOGIN_KEY_PATTERN = /"(?:logged_?in|authenticated|signed_?in)"/i;
 const UNSUPPORTED_SUBCOMMAND_PATTERNS = [
   "unknown command",
   "unknown subcommand",
@@ -247,6 +248,26 @@ export function buildOfficialExecSpec(
   return { command: binaryPath, args };
 }
 
+/**
+ * Normalizes an `execFile` callback error into a sanitized numeric exit code.
+ * A killed / signaled child maps to the conventional timeout code, and any
+ * error without a finite numeric code degrades to a spawn-style failure.
+ */
+export function normalizeExecFileExitCode(
+  error: { killed?: boolean; signal?: unknown; code?: unknown } | null | undefined,
+): number {
+  if (!error) {
+    return 0;
+  }
+  if (error.killed === true || Boolean(error.signal)) {
+    return 124;
+  }
+  if (typeof error.code === "number" && Number.isFinite(error.code)) {
+    return error.code;
+  }
+  return -1;
+}
+
 function runOfficialCommand(
   binaryPath: string,
   args: readonly string[],
@@ -266,16 +287,7 @@ function runOfficialCommand(
           env: safeChildEnv(),
         },
         (error, stdout, stderr) => {
-          let exitCode: number;
-          if (error?.killed === true || Boolean(error?.signal)) {
-            exitCode = 124;
-          } else if (typeof error?.code === "number") {
-            exitCode = error.code;
-          } else if (error) {
-            exitCode = -1;
-          } else {
-            exitCode = 0;
-          }
+          const exitCode = normalizeExecFileExitCode(error);
           resolve({
             exitCode,
             stdout: typeof stdout === "string" ? stdout : "",
@@ -402,6 +414,12 @@ export function classifyLoginCheckResult(result: {
   }
   if (LOGGED_IN_MARKERS.some((marker) => text.includes(marker))) {
     return true;
+  }
+  // A JSON login key whose value was neither `true` nor `false` (e.g.
+  // truncated `{"loggedIn": tru`, `{"authenticated":`, or `{"loggedIn": null}`)
+  // is not a login assertion; never let exitCode 0 turn it into `ready`.
+  if (JSON_LOGIN_KEY_PATTERN.test(text)) {
+    return null;
   }
   if (result.exitCode === 0) {
     return true;
