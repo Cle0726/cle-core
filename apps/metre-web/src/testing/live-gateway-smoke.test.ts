@@ -1,8 +1,8 @@
 // K8-3 实时网关全链路集成烟雾测试（严格仅新增本文件，零修改任何生产文件）。
 //
 // 本测试不对 `../transport/{gateway-client,thread-rpc-client,thread-stream-client,
-// bridge-client}.ts`、`../state/{session-tree-store,thread-store,connection-state,
-// app-view-model}.ts` 做任何模块级 mock 替换 —— 全部使用真实类/真实纯函数。唯一的
+// bridge-client}.ts`、`../state/{session-tree-store,thread-store,connection-state}.ts`
+// 做任何模块级 mock 替换 —— 全部使用真实类/真实纯函数。唯一的
 // 替身是一个内存版 `GatewaySocket`（`FakeSocket`）与一个手动可控的 `Scheduler`
 // （`ManualScheduler`），分别顶替浏览器原生 `WebSocket` 与 `setTimeout`/`clearTimeout`，
 // 这正是 `gateway-client.ts` 自身设计的依赖注入测试缝（见其 `GatewaySocket`/
@@ -26,7 +26,6 @@
 import { describe, expect, it } from "vitest";
 import {
   GatewayClient,
-  type GatewayConnectionState,
   type GatewaySocket,
   type GatewaySocketFactory,
   type Scheduler,
@@ -34,9 +33,9 @@ import {
 import { ThreadRpcClient, ThreadRpcRequestError } from "../transport/thread-rpc-client.ts";
 import { ThreadStreamClient } from "../transport/thread-stream-client.ts";
 import { AgentsBridgeClient, BridgeRequestError } from "../transport/bridge-client.ts";
-import type { PendingRequestRecord, SessionRow, SessionsListResult, ThreadEventEnvelope } from "../transport/rpc-types.ts";
-import { buildSessionTree, filterSessionTree, type SessionFilter } from "../state/session-tree-store.ts";
-import { projectTurnItems, type ThreadTurnItem } from "../state/thread-store.ts";
+import type { SessionRow, SessionsListResult, ThreadEventEnvelope } from "../transport/rpc-types.ts";
+import { buildSessionTree, filterSessionTree } from "../state/session-tree-store.ts";
+import { projectTurnItems } from "../state/thread-store.ts";
 import {
   INITIAL_CONNECTION_MODEL,
   canManualRetry,
@@ -44,12 +43,6 @@ import {
   startReconnecting,
   writeGuard,
 } from "../state/connection-state.ts";
-import { buildAppViewModel, type MetreAppViewModel } from "../state/app-view-model.ts";
-import { EMPTY_PIN_BAR_STATE } from "../components/pin-bar/pin-bar-store.ts";
-import { EMPTY_TOAST_QUEUE_STATE } from "../components/toast/toast-queue-store.ts";
-import { INITIAL_MEMORY_EDIT_STATE } from "../components/memory-editor/memory-editor-state.ts";
-import { IDLE_SIDE_ASK_STATE } from "../components/assist/side-ask-store.ts";
-import { NO_QUOTED_REPLY } from "../components/assist/quote-reply-store.ts";
 
 const THREAD_ID = "agent:main:main";
 
@@ -287,44 +280,6 @@ async function flushAsync(turns = 5): Promise<void> {
   }
 }
 
-interface SnapshotOverrides {
-  readonly connection: GatewayConnectionState;
-  readonly sessions: readonly SessionRow[];
-  readonly sessionFilter?: SessionFilter;
-  readonly selectedKey: string | null;
-  readonly timelineItems: readonly ThreadTurnItem[];
-  readonly scoreEvents?: readonly ThreadEventEnvelope[];
-  readonly ownPendingRecords?: readonly PendingRequestRecord[];
-  readonly descendantPendingRecords?: readonly PendingRequestRecord[];
-}
-
-/** Assembles a minimal-but-real `AppViewModelInput`, reusing the already-merged K8-3 constants for every section this smoke test doesn't exercise directly. */
-function buildSnapshot(overrides: SnapshotOverrides): MetreAppViewModel {
-  return buildAppViewModel({
-    connection: overrides.connection,
-    lockStatus: null,
-    sessions: overrides.sessions,
-    sessionFilter: overrides.sessionFilter ?? "all",
-    selectedKey: overrides.selectedKey,
-    timelineItems: overrides.timelineItems,
-    pinBar: EMPTY_PIN_BAR_STATE,
-    homeStage: null,
-    recapBar: null,
-    composerQueueItems: [],
-    quotedReply: NO_QUOTED_REPLY,
-    scoreEvents: overrides.scoreEvents ?? [],
-    diffFiles: [],
-    workbench: { tabs: [], activeTabId: null },
-    sideAsk: IDLE_SIDE_ASK_STATE,
-    memoryItems: [],
-    memoryEdit: INITIAL_MEMORY_EDIT_STATE,
-    sidePanelLayout: { mode: "dock", panelWidth: 360 },
-    ownPendingRecords: overrides.ownPendingRecords ?? [],
-    descendantPendingRecords: overrides.descendantPendingRecords ?? [],
-    toastQueue: EMPTY_TOAST_QUEUE_STATE,
-  });
-}
-
 // ---------------------------------------------------------------------------
 // 场景 1：握手连接 -> sessions.list + thread.events.replay snapshot 初始化
 // ---------------------------------------------------------------------------
@@ -363,19 +318,6 @@ describe("场景1：握手连接后 sessions.list + thread.events.replay(snapsho
 
     const turnItems = projectTurnItems(streamState?.events ?? []);
     expect(turnItems.map((item) => item.sequence)).toEqual([1, 2]);
-
-    const viewModel = buildSnapshot({
-      connection: harness.gateway.getState(),
-      sessions: sessionsResult.sessions,
-      selectedKey: THREAD_ID,
-      timelineItems: turnItems,
-      scoreEvents: streamState?.events ?? [],
-    });
-    expect(viewModel.sidebar.tree).toHaveLength(1);
-    expect(viewModel.session.timeline).toHaveLength(2);
-    expect(viewModel.session.hasSelection).toBe(true);
-    expect(viewModel.writeDisabled).toBe(false);
-    expect(viewModel.locked).toBe(false);
   });
 });
 

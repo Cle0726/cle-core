@@ -1,0 +1,66 @@
+// Pure, DOM-free decision functions behind the three notification-worthy
+// triggers notification-store.ts documents (task completion, approval
+// prompts, disconnect anomalies). Extracted out of main.ts's bootstrap()
+// closure (K8-3 W12) so this logic is directly unit-testable without a real
+// gateway/WebSocket, same rationale as bindLiveShellActions in main.ts.
+
+import type { GatewayConnectionState } from "../../transport/gateway-client.js";
+import type { ThreadEventEnvelope } from "../../transport/rpc-types.js";
+import type { MetreBoardMarkView, MetreBoardVoiceView } from "../../controllers/board-controller.js";
+
+/**
+ * Disconnect-anomaly trigger: fires only on a connected -> reconnecting/
+ * disconnected transition, not on every retry tick while already offline,
+ * and never while still connecting for the first time (there is no prior
+ * "connected" to have dropped from).
+ */
+export function isDisconnectAnomalyTransition(
+  previous: GatewayConnectionState,
+  next: GatewayConnectionState,
+): boolean {
+  return previous === "connected" && (next === "reconnecting" || next === "disconnected");
+}
+
+/** Approval-prompt trigger: delegates to the existing kind-string heuristic
+ * already used to decide whether a thread event should refresh the approval
+ * queue (`isApprovalRelatedThreadEvent` in main.ts) -- a notification is
+ * only ever as broad as the refresh it rides alongside. */
+export function isApprovalPromptThreadEvent(envelope: Pick<ThreadEventEnvelope, "kind">): boolean {
+  const kind = envelope.kind.toLowerCase();
+  return (
+    kind === "pending_request" ||
+    kind.startsWith("pending_request.") ||
+    kind.includes("approval") ||
+    kind.includes("user_question")
+  );
+}
+
+export interface TaskCompletionSignal {
+  readonly threadId: string;
+  readonly title: string;
+}
+
+/**
+ * Task-complete trigger: diffs a fresh board snapshot's voices against the
+ * previously-seen `mark` per threadId, returning one signal per voice that
+ * just transitioned away from "run" into "done" -- the only real completion
+ * signal available today (no `agent_lifecycle`/`turn_failed` event kind
+ * exists anywhere in this codebase, verified by a full-repo search before
+ * writing this). Mutates `lastMarkByThreadId` in place (every voice's
+ * current mark is recorded, matched or not) so the next call only sees
+ * genuinely new transitions.
+ */
+export function detectTaskCompletions(
+  voices: readonly MetreBoardVoiceView[],
+  lastMarkByThreadId: Map<string, MetreBoardMarkView>,
+): readonly TaskCompletionSignal[] {
+  const signals: TaskCompletionSignal[] = [];
+  for (const voice of voices) {
+    const previousMark = lastMarkByThreadId.get(voice.threadId);
+    if (previousMark === "run" && voice.mark === "done") {
+      signals.push({ threadId: voice.threadId, title: voice.title });
+    }
+    lastMarkByThreadId.set(voice.threadId, voice.mark);
+  }
+  return signals;
+}

@@ -1,0 +1,99 @@
+/* @vitest-environment jsdom */
+// Component-level coverage for metre-notification-center.ts (K8-3 W12
+// wiring): rendering + all four state-transition event dispatches. This
+// component owns no notification state itself -- every action here must
+// forward as an event rather than mutate anything locally.
+
+import { html, render } from "lit";
+import { afterEach, describe, expect, it } from "vitest";
+import "./metre-notification-center.ts";
+import { MetreNotificationCenter, describeNotificationKind } from "./metre-notification-center.ts";
+import type { MetreNotification } from "./notification-store.ts";
+
+async function mountCenter(items: readonly MetreNotification[] = []): Promise<{
+  container: HTMLDivElement;
+  el: MetreNotificationCenter;
+}> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(html`<metre-notification-center .items=${items}></metre-notification-center>`, container);
+  const el = container.querySelector("metre-notification-center") as MetreNotificationCenter;
+  await el.updateComplete;
+  return { container, el };
+}
+
+const SAMPLE: MetreNotification = {
+  id: "n1",
+  kind: "approval_prompt",
+  threadId: "agent:main:main",
+  title: "待你审批",
+  summary: "有新的待审批请求",
+  createdAt: 0,
+  read: false,
+  count: 1,
+};
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("metre-notification-center", () => {
+  it("renders the empty state when items is empty", async () => {
+    const { el } = await mountCenter([]);
+    expect(el.shadowRoot!.querySelector(".empty")?.textContent).toBe("暂无通知");
+  });
+
+  it("renders one list item per notification with its kind label and summary", async () => {
+    const { el } = await mountCenter([SAMPLE]);
+    const item = el.shadowRoot!.querySelector("li")!;
+    expect(item.getAttribute("data-read")).toBe("false");
+    expect(item.querySelector(".kind")!.textContent).toBe(describeNotificationKind("approval_prompt"));
+    expect(item.querySelector(".summary")!.textContent).toBe(SAMPLE.summary);
+  });
+
+  it("shows the merge count only when greater than one", async () => {
+    const { el: single } = await mountCenter([SAMPLE]);
+    expect(single.shadowRoot!.querySelector(".count")).toBeNull();
+
+    const { el: merged } = await mountCenter([{ ...SAMPLE, count: 3 }]);
+    expect(merged.shadowRoot!.querySelector(".count")!.textContent).toBe("· 3");
+  });
+
+  it("dispatches notification-mark-read with the item's id, and hides the mark-read button once read", async () => {
+    const { el } = await mountCenter([SAMPLE]);
+    let seenId: string | undefined;
+    el.addEventListener("notification-mark-read", (event) => {
+      seenId = (event as CustomEvent<{ id: string }>).detail.id;
+    });
+    el.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="标为已读"]')!.click();
+    expect(seenId).toBe("n1");
+
+    const { el: readEl } = await mountCenter([{ ...SAMPLE, read: true }]);
+    expect(readEl.shadowRoot!.querySelector('[aria-label="标为已读"]')).toBeNull();
+  });
+
+  it("dispatches notification-clear with the item's id", async () => {
+    const { el } = await mountCenter([SAMPLE]);
+    let seenId: string | undefined;
+    el.addEventListener("notification-clear", (event) => {
+      seenId = (event as CustomEvent<{ id: string }>).detail.id;
+    });
+    el.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="清除"]')!.click();
+    expect(seenId).toBe("n1");
+  });
+
+  it("dispatches notification-mark-all-read and notification-clear-all from the toolbar", async () => {
+    const { el } = await mountCenter([SAMPLE]);
+    const seen: string[] = [];
+    el.addEventListener("notification-mark-all-read", () => seen.push("mark-all"));
+    el.addEventListener("notification-clear-all", () => seen.push("clear-all"));
+    const toolbarButtons = Array.from(
+      el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".toolbar button"),
+    );
+    expect(toolbarButtons).toHaveLength(2);
+    for (const button of toolbarButtons) {
+      button.click();
+    }
+    expect(seen).toStrictEqual(["mark-all", "clear-all"]);
+  });
+});

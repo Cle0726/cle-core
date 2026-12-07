@@ -4,7 +4,8 @@
  *
  * 纯展示 + 事件派发组件：不持有 composer 的队列/附件/引擎菜单等业务状态机，那些
  * 已在 `composer-controls.ts`（发送/双 Esc/IME 守卫）与 `composer-tempo.ts`（节拍档位）
- * 落地，并由 `../controllers/composer-controller.ts` 收拢成单一入口；本组件只复用
+ * 落地，并由宿主 `metre-app.ts` 直接持有草稿状态（`composerDraft`）与事件转发
+ * （见其 `handleComposerAbort`）接进 live 路径，不经由单独的收拢控制器；本组件只复用
  * `composer-controls.ts` 的 `isSendableKeydown` 纯函数判断「这是不是一次真实的 Enter 提
  * 交」，剩下的输入框/插槽/按钮渲染与事件派发是这个文件自己的事。
  *
