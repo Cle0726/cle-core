@@ -21,16 +21,30 @@
 // ScenarioThemeOverride would silently stomp the user's persisted settings
 // on every normal, param-less load. Only a param the URL actually names
 // must ever reach the override.
+//
+// - `bindLiveShellActions`, which wires the five real-connect-mode shell
+//   actions `<metre-app>` bubbles (send/abort/new-session/theme-toggle/lock)
+//   to the live gateway via injected ports (no DOM/global touch), covering:
+//   send (including empty-text ignore and session-key fallback/resolution
+//   failure), abort, new-session clearing selection, theme toggle
+//   (day<->night, persisted), lock passthrough to `ThreadRpcClient`,
+//   exception safety for every write, and `dispose()` unsubscribing.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  bindLiveShellActions,
+  type LiveShellEventTarget,
   extractBootstrapToken,
   mapScenarioConnectionState,
   mapScenarioSessions,
   resolveBootstrapConfigPath,
   resolveScenarioThemeOverride,
+  resolveStoredThemeMode,
   resolveWebSocketUrl,
 } from "./main.js";
+import { createMemoryStorage } from "./state/workspace-prefs-bridge.js";
+import { createThemeController } from "./styles/theme-controller.js";
+import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 
 describe("resolveBootstrapConfigPath", () => {
   it("uses the root /metre prefix", () => {
@@ -174,6 +188,39 @@ describe("resolveScenarioThemeOverride", () => {
   });
 });
 
+// K8-3 live-shell theme persistence closing the loop `bindTheme()` itself
+// cannot be unit-tested for (it touches window/document directly -- see
+// file header): this pins the pure composition `bindTheme()` performs --
+// `resolveStoredThemeMode`'s output feeding straight into
+// `createThemeController`'s `themeMode` -- so a reload genuinely repaints
+// the user's last explicit choice, and confirms a `?theme=` scenario
+// override still wins outright over that persisted mode.
+describe("resolveStoredThemeMode feeding createThemeController on reload", () => {
+  it("passes the persisted night mode through to the resolved dark theme", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("pk.metre.theme.mode", "night");
+    const controller = createThemeController({ themeMode: resolveStoredThemeMode(storage) });
+    expect(controller.getAttributes().theme).toBe("dark");
+  });
+
+  it("passes the persisted day mode through to the resolved light theme", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("pk.metre.theme.mode", "day");
+    const controller = createThemeController({ themeMode: resolveStoredThemeMode(storage) });
+    expect(controller.getAttributes().theme).toBe("light");
+  });
+
+  it("lets a ?theme= scenario override win outright over the persisted mode", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("pk.metre.theme.mode", "night");
+    const controller = createThemeController({
+      themeMode: resolveStoredThemeMode(storage),
+      scenarioOverride: resolveScenarioThemeOverride("?theme=day"),
+    });
+    expect(controller.getAttributes().theme).toBe("light");
+  });
+});
+
 describe("mapScenarioConnectionState", () => {
   it("maps 'online' to 'connected'", () => {
     expect(mapScenarioConnectionState("online")).toBe("connected");
@@ -209,5 +256,227 @@ describe("mapScenarioSessions", () => {
       { key: "a", label: "甲" },
       { key: "b", label: "乙" },
     ]);
+  });
+});
+
+/** Minimal real `EventTarget`-backed double satisfying `LiveShellEventTarget` --
+ * a plain DOM `EventTarget` already has the right shape, so this just gives
+ * tests a named type without reaching for `document.createElement`. */
+class FakeShellTarget extends EventTarget implements LiveShellEventTarget {}
+
+function dispatchDetail(target: EventTarget, type: string, detail?: unknown): void {
+  target.dispatchEvent(new CustomEvent(type, { detail }));
+}
+
+describe("bindLiveShellActions", () => {
+  function createHarness(
+    options: { withThreadRpc?: boolean; isThemeCurrentlyDark?: () => boolean } = {},
+  ) {
+    const target = new FakeShellTarget();
+    const requestMock = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({}));
+    const themeStorage = createMemoryStorage();
+    const setAttribute = vi.fn();
+    const themeTarget = { setAttribute };
+    const refreshSessions = vi.fn(async () => {});
+    const setSelectedKey = vi.fn();
+    let selectedKey: string | null = "session-1";
+    const getSelectedKey = vi.fn(() => selectedKey);
+    const isThemeCurrentlyDark = vi.fn(options.isThemeCurrentlyDark ?? (() => false));
+    const threadRpc = options.withThreadRpc
+      ? new ThreadRpcClient({ rpc: { request: requestMock }, getConnectionState: () => "connected" })
+      : undefined;
+    const handle = bindLiveShellActions(target, {
+      rpc: { request: requestMock },
+      ...(threadRpc ? { threadRpc } : {}),
+      getSelectedKey,
+      setSelectedKey: (key) => {
+        selectedKey = key;
+        setSelectedKey(key);
+      },
+      refreshSessions,
+      themeTarget,
+      themeStorage,
+      isThemeCurrentlyDark,
+    });
+    return {
+      target,
+      requestMock,
+      themeStorage,
+      setAttribute,
+      refreshSessions,
+      setSelectedKey,
+      getSelectedKey,
+      isThemeCurrentlyDark,
+      handle,
+    };
+  }
+
+  it("sends chat.send with the event's own key, the text, and a fresh idempotencyKey, then refreshes sessions", async () => {
+    const { target, requestMock, refreshSessions } = createHarness();
+    dispatchDetail(target, "metre-send-message", { key: "session-9", text: "hello" });
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(requestMock).toHaveBeenCalledWith("chat.send", {
+      sessionKey: "session-9",
+      message: "hello",
+      idempotencyKey: expect.any(String),
+    });
+    await vi.waitFor(() => expect(refreshSessions).toHaveBeenCalledTimes(1));
+  });
+
+  it("falls back to the currently selected session when the event carries no key", async () => {
+    const { target, requestMock, getSelectedKey } = createHarness();
+    dispatchDetail(target, "metre-send-message", { key: null, text: "hi" });
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(getSelectedKey).toHaveBeenCalled();
+    expect(requestMock).toHaveBeenCalledWith("chat.send", expect.objectContaining({ sessionKey: "session-1" }));
+  });
+
+  it("ignores a send with no session to address (no event key, no selection)", async () => {
+    const { target, requestMock, getSelectedKey } = createHarness();
+    getSelectedKey.mockReturnValue(null);
+    dispatchDetail(target, "metre-send-message", { key: null, text: "hi" });
+    await Promise.resolve();
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores blank/whitespace-only text without calling the transport", async () => {
+    const { target, requestMock } = createHarness();
+    dispatchDetail(target, "metre-send-message", { key: "session-1", text: "   " });
+    await Promise.resolve();
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores a malformed send event (missing detail or non-string text)", async () => {
+    const { target, requestMock } = createHarness();
+    dispatchDetail(target, "metre-send-message", undefined);
+    dispatchDetail(target, "metre-send-message", { key: "session-1", text: 123 });
+    await Promise.resolve();
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+
+  it("swallows a send failure rather than throwing, and still attempted the request", async () => {
+    const { target, requestMock } = createHarness();
+    requestMock.mockRejectedValueOnce(new Error("boom"));
+    expect(() => dispatchDetail(target, "metre-send-message", { key: "session-1", text: "hi" })).not.toThrow();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+  });
+
+  it("sends chat.abort with the event's key when present", async () => {
+    const { target, requestMock } = createHarness();
+    dispatchDetail(target, "metre-abort-turn", { key: "session-7" });
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(requestMock).toHaveBeenCalledWith("chat.abort", { sessionKey: "session-7" });
+  });
+
+  it("ignores an abort with no key, without calling the transport", async () => {
+    const { target, requestMock } = createHarness();
+    dispatchDetail(target, "metre-abort-turn", { key: null });
+    dispatchDetail(target, "metre-abort-turn", undefined);
+    await Promise.resolve();
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+
+  it("swallows an abort failure rather than throwing", async () => {
+    const { target, requestMock } = createHarness();
+    requestMock.mockRejectedValueOnce(new Error("boom"));
+    expect(() => dispatchDetail(target, "metre-abort-turn", { key: "session-7" })).not.toThrow();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+  });
+
+  it("clears the selected session on metre-new-session", () => {
+    const { target, setSelectedKey } = createHarness();
+    dispatchDetail(target, "metre-new-session");
+    expect(setSelectedKey).toHaveBeenCalledWith(null);
+  });
+
+  it("toggles the theme from day to night and persists it", () => {
+    const { target, setAttribute, themeStorage } = createHarness();
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "dark");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("night");
+  });
+
+  it("toggles the theme back from night to day on a second activation", () => {
+    const { target, setAttribute, themeStorage } = createHarness();
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(setAttribute).toHaveBeenLastCalledWith("data-theme", "light");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("day");
+  });
+
+  it("on the very first toggle with no stored mode yet, flips from the DOM's actually-painted dark theme to light -- not from an assumed day baseline", () => {
+    const { target, setAttribute, themeStorage, isThemeCurrentlyDark } = createHarness({
+      isThemeCurrentlyDark: () => true,
+    });
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBeNull();
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(isThemeCurrentlyDark).toHaveBeenCalled();
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "light");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("day");
+  });
+
+  it("on the very first toggle with no stored mode yet and a light DOM, flips to dark", () => {
+    const { target, setAttribute, themeStorage, isThemeCurrentlyDark } = createHarness({
+      isThemeCurrentlyDark: () => false,
+    });
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(isThemeCurrentlyDark).toHaveBeenCalled();
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "dark");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("night");
+  });
+
+  it("once a mode is already stored, a later toggle ignores the DOM fallback entirely", () => {
+    const { target, setAttribute, themeStorage, isThemeCurrentlyDark } = createHarness({
+      isThemeCurrentlyDark: () => true,
+    });
+    themeStorage.setItem("pk.metre.theme.mode", "day");
+    isThemeCurrentlyDark.mockClear();
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(isThemeCurrentlyDark).not.toHaveBeenCalled();
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "dark");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("night");
+  });
+
+  it("calls pinkie.guard.metreLock through the injected ThreadRpcClient on metre-topbar-lock", async () => {
+    const { target, requestMock } = createHarness({ withThreadRpc: true });
+    requestMock.mockResolvedValue({ locked: true });
+    dispatchDetail(target, "metre-topbar-lock");
+    await vi.waitFor(() =>
+      expect(requestMock).toHaveBeenCalledWith("pinkie.guard.metreLock", {}),
+    );
+  });
+
+  it("is a safe no-op for metre-topbar-lock when no ThreadRpcClient was supplied", async () => {
+    const { target, requestMock } = createHarness();
+    expect(() => dispatchDetail(target, "metre-topbar-lock")).not.toThrow();
+    await Promise.resolve();
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+
+  it("swallows a lock failure rather than throwing", async () => {
+    const { target, requestMock } = createHarness({ withThreadRpc: true });
+    requestMock.mockRejectedValueOnce(new Error("boom"));
+    expect(() => dispatchDetail(target, "metre-topbar-lock")).not.toThrow();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+  });
+
+  it("dispose() removes every listener so later events are ignored", async () => {
+    const { target, requestMock, setSelectedKey, setAttribute, handle } = createHarness();
+    handle.dispose();
+    dispatchDetail(target, "metre-send-message", { key: "session-1", text: "hi" });
+    dispatchDetail(target, "metre-abort-turn", { key: "session-1" });
+    dispatchDetail(target, "metre-new-session");
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    dispatchDetail(target, "metre-topbar-lock");
+    await Promise.resolve();
+    expect(requestMock).not.toHaveBeenCalled();
+    expect(setSelectedKey).not.toHaveBeenCalled();
+    expect(setAttribute).not.toHaveBeenCalled();
+  });
+
+  it("dispose() is idempotent", () => {
+    const { handle } = createHarness();
+    handle.dispose();
+    expect(() => handle.dispose()).not.toThrow();
   });
 });
