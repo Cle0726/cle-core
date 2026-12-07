@@ -492,7 +492,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
       return;
     }
     if (
-      event.kind === "provider_thread.updated" &&
+      (event.kind === "provider_thread.updated" || event.kind === "provider_session.updated") &&
       session &&
       typeof event.providerThreadId === "string"
     ) {
@@ -545,6 +545,8 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
       return snapshotOf(existing);
     }
     const runtime = ensureAdapter(params.provider);
+    const requestedProviderThreadId =
+      typeof params.providerThreadId === "string" ? params.providerThreadId.trim() : "";
     const session: ManagedSession = {
       threadId,
       provider: params.provider,
@@ -560,15 +562,19 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
     };
     sessions.set(threadId, session);
     try {
-      const ensured = (await runtime.ensureThread({
-        threadId,
-        policy: params.policy ?? {},
-        ...(params.model !== undefined ? { model: params.model } : {}),
-        ...(params.providerThreadId !== undefined
-          ? { providerThreadId: params.providerThreadId }
-          : {}),
-      })) as { providerThreadId?: string | null } | undefined;
-      // Register only after ensureThread succeeds: a failed start must not leave a
+      const ensured = (await (requestedProviderThreadId
+        ? runtime.resumeThread({
+            threadId,
+            providerThreadId: requestedProviderThreadId,
+            policy: params.policy ?? {},
+            ...(params.model !== undefined ? { model: params.model } : {}),
+          })
+        : runtime.ensureThread({
+            threadId,
+            policy: params.policy ?? {},
+            ...(params.model !== undefined ? { model: params.model } : {}),
+          }))) as { providerThreadId?: string | null; thread?: { id?: string | null } } | undefined;
+      // Register only after thread start succeeds: a failed start must not leave a
       // ghost thread visible to the board or to child-request approval bubbling.
       const parentThreadId =
         typeof params.parentThreadId === "string" ? params.parentThreadId.trim() : "";
@@ -578,8 +584,13 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
         ...(parentThreadId && parentThreadId !== threadId ? { parentThreadId } : {}),
         ...(title ? { title } : {}),
       });
-      if (typeof ensured?.providerThreadId === "string") {
-        session.providerThreadId = ensured.providerThreadId;
+      const providerThreadId = [ensured?.providerThreadId, ensured?.thread?.id]
+        .map((value) => (typeof value === "string" ? value.trim() : ""))
+        .find((value) => value.length > 0);
+      if (providerThreadId) {
+        session.providerThreadId = providerThreadId;
+      } else if (requestedProviderThreadId) {
+        session.providerThreadId = requestedProviderThreadId;
       }
       return snapshotOf(session);
     } catch (error) {
