@@ -39,9 +39,11 @@ import {
   mapScenarioSessions,
   resolveBootstrapConfigPath,
   resolveScenarioThemeOverride,
+  resolveStoredThemeMode,
   resolveWebSocketUrl,
 } from "./main.js";
 import { createMemoryStorage } from "./state/workspace-prefs-bridge.js";
+import { createThemeController } from "./styles/theme-controller.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 
 describe("resolveBootstrapConfigPath", () => {
@@ -186,6 +188,39 @@ describe("resolveScenarioThemeOverride", () => {
   });
 });
 
+// K8-3 live-shell theme persistence closing the loop `bindTheme()` itself
+// cannot be unit-tested for (it touches window/document directly -- see
+// file header): this pins the pure composition `bindTheme()` performs --
+// `resolveStoredThemeMode`'s output feeding straight into
+// `createThemeController`'s `themeMode` -- so a reload genuinely repaints
+// the user's last explicit choice, and confirms a `?theme=` scenario
+// override still wins outright over that persisted mode.
+describe("resolveStoredThemeMode feeding createThemeController on reload", () => {
+  it("passes the persisted night mode through to the resolved dark theme", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("pk.metre.theme.mode", "night");
+    const controller = createThemeController({ themeMode: resolveStoredThemeMode(storage) });
+    expect(controller.getAttributes().theme).toBe("dark");
+  });
+
+  it("passes the persisted day mode through to the resolved light theme", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("pk.metre.theme.mode", "day");
+    const controller = createThemeController({ themeMode: resolveStoredThemeMode(storage) });
+    expect(controller.getAttributes().theme).toBe("light");
+  });
+
+  it("lets a ?theme= scenario override win outright over the persisted mode", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("pk.metre.theme.mode", "night");
+    const controller = createThemeController({
+      themeMode: resolveStoredThemeMode(storage),
+      scenarioOverride: resolveScenarioThemeOverride("?theme=day"),
+    });
+    expect(controller.getAttributes().theme).toBe("light");
+  });
+});
+
 describe("mapScenarioConnectionState", () => {
   it("maps 'online' to 'connected'", () => {
     expect(mapScenarioConnectionState("online")).toBe("connected");
@@ -234,7 +269,9 @@ function dispatchDetail(target: EventTarget, type: string, detail?: unknown): vo
 }
 
 describe("bindLiveShellActions", () => {
-  function createHarness(options: { withThreadRpc?: boolean } = {}) {
+  function createHarness(
+    options: { withThreadRpc?: boolean; isThemeCurrentlyDark?: () => boolean } = {},
+  ) {
     const target = new FakeShellTarget();
     const requestMock = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({}));
     const themeStorage = createMemoryStorage();
@@ -244,6 +281,7 @@ describe("bindLiveShellActions", () => {
     const setSelectedKey = vi.fn();
     let selectedKey: string | null = "session-1";
     const getSelectedKey = vi.fn(() => selectedKey);
+    const isThemeCurrentlyDark = vi.fn(options.isThemeCurrentlyDark ?? (() => false));
     const threadRpc = options.withThreadRpc
       ? new ThreadRpcClient({ rpc: { request: requestMock }, getConnectionState: () => "connected" })
       : undefined;
@@ -258,8 +296,19 @@ describe("bindLiveShellActions", () => {
       refreshSessions,
       themeTarget,
       themeStorage,
+      isThemeCurrentlyDark,
     });
-    return { target, requestMock, themeStorage, setAttribute, refreshSessions, setSelectedKey, getSelectedKey, handle };
+    return {
+      target,
+      requestMock,
+      themeStorage,
+      setAttribute,
+      refreshSessions,
+      setSelectedKey,
+      getSelectedKey,
+      isThemeCurrentlyDark,
+      handle,
+    };
   }
 
   it("sends chat.send with the event's own key, the text, and a fresh idempotencyKey, then refreshes sessions", async () => {
@@ -353,6 +402,39 @@ describe("bindLiveShellActions", () => {
     dispatchDetail(target, "metre-topbar-theme-toggle");
     expect(setAttribute).toHaveBeenLastCalledWith("data-theme", "light");
     expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("day");
+  });
+
+  it("on the very first toggle with no stored mode yet, flips from the DOM's actually-painted dark theme to light -- not from an assumed day baseline", () => {
+    const { target, setAttribute, themeStorage, isThemeCurrentlyDark } = createHarness({
+      isThemeCurrentlyDark: () => true,
+    });
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBeNull();
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(isThemeCurrentlyDark).toHaveBeenCalled();
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "light");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("day");
+  });
+
+  it("on the very first toggle with no stored mode yet and a light DOM, flips to dark", () => {
+    const { target, setAttribute, themeStorage, isThemeCurrentlyDark } = createHarness({
+      isThemeCurrentlyDark: () => false,
+    });
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(isThemeCurrentlyDark).toHaveBeenCalled();
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "dark");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("night");
+  });
+
+  it("once a mode is already stored, a later toggle ignores the DOM fallback entirely", () => {
+    const { target, setAttribute, themeStorage, isThemeCurrentlyDark } = createHarness({
+      isThemeCurrentlyDark: () => true,
+    });
+    themeStorage.setItem("pk.metre.theme.mode", "day");
+    isThemeCurrentlyDark.mockClear();
+    dispatchDetail(target, "metre-topbar-theme-toggle");
+    expect(isThemeCurrentlyDark).not.toHaveBeenCalled();
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "dark");
+    expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("night");
   });
 
   it("calls pinkie.guard.metreLock through the injected ThreadRpcClient on metre-topbar-lock", async () => {

@@ -21,6 +21,7 @@ import {
   createThemeController,
   type AttributeTarget,
   type ScenarioThemeOverride,
+  type ThemeMode,
 } from "./styles/theme-controller.js";
 import { readMetreSettings, type StorageLike } from "./state/workspace-prefs-bridge.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
@@ -238,10 +239,20 @@ async function bootstrapScenario(
 
 /** Paints the resolved theme/contrast/motion attributes onto <html>, from
  * persisted settings plus any §5.3 scenario query override, and keeps them
- * in sync with later system-preference changes the controller observes. */
+ * in sync with later system-preference changes the controller observes.
+ *
+ * The theme axis itself now also reads the day/night choice persisted at
+ * `pk.metre.theme.mode` (the same key `bindLiveShellActions`'s topbar toggle
+ * writes -- see `resolveStoredThemeMode`) so a reload genuinely keeps the
+ * user's last explicit choice instead of re-deriving it from the OS
+ * preference every time. A `?theme=` scenario override still wins outright
+ * over this persisted mode -- `resolveThemeAttributes` already applies the
+ * override after the mode/system resolution, and nothing here touches that
+ * precedence. */
 function bindTheme(): void {
   const settings = readMetreSettings(window.localStorage);
   const controller = createThemeController({
+    themeMode: resolveStoredThemeMode(window.localStorage),
     contrastMode: settings.highContrast ? "high" : "normal",
     motionMode: settings.reducedMotion ? "reduced" : "normal",
     scenarioOverride: resolveScenarioThemeOverride(location.search),
@@ -290,6 +301,14 @@ export interface LiveShellActionPorts {
    * that state has no theme field yet (only contrast/motion/send-key/grayscale) and this slice
    * must not modify that file to add one. */
   readonly themeStorage: StorageLike;
+  /** Reads whether the dark theme is currently actually painted (`document.documentElement`'s
+   * `data-theme` attribute in the real bootstrap). Used only as `handleThemeToggle`'s first-click
+   * fallback -- when `pk.metre.theme.mode` has never been written yet, the toggle must flip from
+   * whatever is genuinely on screen (which may already be dark, e.g. from a dark OS preference)
+   * rather than assuming a "day" baseline, or a dark-system user's first click would flip the
+   * stored preference to night while leaving the screen exactly as dark as before. Injected so
+   * this stays testable without touching `document` directly (see main.test.ts). */
+  readonly isThemeCurrentlyDark: () => boolean;
 }
 
 export interface LiveShellActionHandle {
@@ -299,12 +318,32 @@ export interface LiveShellActionHandle {
 
 const LIVE_SHELL_THEME_STORAGE_KEY = "pk.metre.theme.mode";
 
-function readStoredThemeIsNight(storage: StorageLike): boolean {
+/** Raw, fail-safe read of the persisted theme-mode value. `null` covers both
+ * "never written" and a storage access failure -- callers treat those the
+ * same way (defer to system/DOM, never throw), matching
+ * workspace-prefs-bridge.ts's own fail-safe-read contract. */
+function readRawThemeMode(storage: StorageLike): string | null {
   try {
-    return storage.getItem(LIVE_SHELL_THEME_STORAGE_KEY) === "night";
+    return storage.getItem(LIVE_SHELL_THEME_STORAGE_KEY);
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** True only once an explicit choice was actually persisted -- i.e. the
+ * stored value is one of the four recognized tokens. `handleThemeToggle`
+ * uses this to tell "the user toggled before" apart from "first click
+ * ever", since only the latter must fall back to the painted DOM theme
+ * instead of assuming a "day" baseline (see that function and the file
+ * header's K8-3 note). */
+function isStoredThemeModeSet(storage: StorageLike): boolean {
+  const raw = readRawThemeMode(storage);
+  return raw === "light" || raw === "dark" || raw === "day" || raw === "night";
+}
+
+function readStoredThemeIsNight(storage: StorageLike): boolean {
+  const raw = readRawThemeMode(storage);
+  return raw === "night" || raw === "dark";
 }
 
 function writeStoredThemeIsNight(storage: StorageLike, isNight: boolean): void {
@@ -313,6 +352,27 @@ function writeStoredThemeIsNight(storage: StorageLike, isNight: boolean): void {
   } catch {
     // Best-effort persistence only, matching workspace-prefs-bridge.ts's writeRaw contract.
   }
+}
+
+/**
+ * Maps the value persisted at `pk.metre.theme.mode` onto the `ThemeMode`
+ * contract `createThemeController` expects, for `bindTheme`'s initial-paint
+ * resolution. Accepts both the legacy `"day"`/`"night"` tokens
+ * `bindLiveShellActions`'s topbar toggle writes and the controller's own
+ * `"light"`/`"dark"` vocabulary, so either persistence scheme round-trips.
+ * A missing key, or any other value (storage failure, corrupted/legacy
+ * data), defers to `"system"` -- the same default `bindTheme` already used
+ * before this slice, now reached only when nothing valid was persisted.
+ */
+export function resolveStoredThemeMode(storage: StorageLike): ThemeMode {
+  const raw = readRawThemeMode(storage);
+  if (raw === "light" || raw === "day") {
+    return "light";
+  }
+  if (raw === "dark" || raw === "night") {
+    return "dark";
+  }
+  return "system";
 }
 
 /** A per-send idempotency key. `crypto.randomUUID` when available (real browsers); a
@@ -381,7 +441,10 @@ export function bindLiveShellActions(
   };
 
   const handleThemeToggle = (): void => {
-    const next = !readStoredThemeIsNight(ports.themeStorage);
+    const currentIsNight = isStoredThemeModeSet(ports.themeStorage)
+      ? readStoredThemeIsNight(ports.themeStorage)
+      : ports.isThemeCurrentlyDark();
+    const next = !currentIsNight;
     writeStoredThemeIsNight(ports.themeStorage, next);
     ports.themeTarget.setAttribute("data-theme", next ? "dark" : "light");
   };
@@ -548,6 +611,7 @@ export async function bootstrap(): Promise<void> {
     refreshSessions: () => refreshSessions(),
     themeTarget: document.documentElement,
     themeStorage: window.localStorage,
+    isThemeCurrentlyDark: () => document.documentElement.dataset.theme === "dark",
   });
 
   paint();
