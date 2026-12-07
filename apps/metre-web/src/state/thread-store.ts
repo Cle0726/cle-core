@@ -178,3 +178,14 @@ export function shouldStickToBottom(input: ScrollAnchorInput): boolean {
   }
   return input.wasAtBottom;
 }
+
+export {
+  filterUnconfirmedOptimistic,
+  historyMessageToTurnItem,
+  mergeThreadTimeline,
+  optimisticMessageToTurnItem,
+  ThreadHistoryState,
+  type MergeThreadTimelineInput,
+  type OptimisticUserMessage,
+  type ThreadHistoryStateOptions,
+} from "./thread-history.js";
