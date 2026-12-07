@@ -829,4 +829,50 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(gate!.onCancel).toBe(onLockCancel);
     expect(gate!.dismissible).toBe(true);
   });
+
+  it("loads chat.history on session select and immediately echoes optimistic user messages via recordOptimisticUserMessage", async () => {
+    const rpc: ThreadRpc = {
+      request: vi.fn(async (method: string) => {
+        if (method === "chat.history") {
+          return {
+            sessionKey: "agent:metre:old-dom",
+            messages: [
+              { id: "m1", role: "user", content: "历史问题" },
+              { id: "m2", role: "assistant", content: "历史答案" },
+            ],
+          };
+        }
+        return {
+          threadId: "agent:metre:old-dom",
+          mode: "snapshot",
+          events: [],
+          lastSequence: 0,
+          synchronized: true,
+        };
+      }),
+    };
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [{ key: "agent:metre:old-dom", label: "旧会话" }],
+      connection: "connected",
+      selectedKey: "agent:metre:old-dom",
+      rpc,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    await vi.waitFor(() => {
+      const timeline = app.shadowRoot!.querySelector("metre-timeline") as
+        | (HTMLElement & { items: readonly unknown[] })
+        | null;
+      expect(timeline?.items).toHaveLength(2);
+    });
+
+    app.recordOptimisticUserMessage("agent:metre:old-dom", "刚发出的消息", "idem-dom-1");
+    await app.updateComplete;
+    const timeline = app.shadowRoot!.querySelector("metre-timeline") as HTMLElement & {
+      items: ReadonlyArray<{ type: string; envelope?: { payload?: { text?: string } } }>;
+    };
+    expect(timeline.items).toHaveLength(3);
+    expect(timeline.items[2]?.envelope?.payload?.text).toBe("刚发出的消息");
+  });
 });
