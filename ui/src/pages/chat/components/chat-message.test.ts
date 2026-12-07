@@ -1280,7 +1280,7 @@ describe("grouped chat rendering", () => {
     const dots = Array.from(container.querySelectorAll(".chat-tool-dot"));
     expect(dots.map((dot) => dot.getAttribute("data-kind"))).toEqual(["search", "read"]);
 
-    // The header keeps its native label and adds the classified summary.",
+    // The header keeps its native label and adds the classified summary.
     const summary = expectElement(container, ".chat-activity-group__summary", HTMLButtonElement);
     expect(summary.textContent).toContain("Activity: 2 tools");
     const kindSummary = expectElement(container, ".chat-activity-group__kinds", HTMLElement);
