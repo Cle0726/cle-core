@@ -16,10 +16,11 @@
 //  - a11y/: ShortcutRouter arbitrates global keydown into layer-agnostic
 //    actions; the "workspace" layer here resolves them via the pure
 //    `resolveWorkspaceShortcut` (toggle sidebar, jump/cycle session using
-//    sidebar/keyboard-nav.ts). Actions with no mounted UI yet
-//    (command-palette, new-session, shortcut-help) correctly resolve to
-//    "none" so the router reports them unhandled rather than swallowing
-//    the keystroke silently. A second "overlay" layer (priority 3, above
+//    sidebar/keyboard-nav.ts, and -- as of the Phase 1 terminal shell below --
+//    toggling the command palette overlay). Actions with no mounted UI yet
+//    (new-session, shortcut-help) correctly resolve to "none" so the router
+//    reports them unhandled rather than swallowing the keystroke silently.
+//    A second "overlay" layer (priority 3, above
 //    "workspace") is registered here too: it is the generic Escape-closes-
 //    the-top-overlay wiring that <metre-engine-menu>'s own EngineMenuController
 //    relies on (#842) -- the controller only pushes/pops this file's shared
@@ -65,6 +66,20 @@
 // FocusManager (a11y/) now has its first consumer in this slice: the
 // engine-menu scenario slot (and any future overlay) pushes/pops it via
 // the shared "overlay" ShortcutRouter layer above.
+//
+// K8-3 live-shell terminal assembly, Phase 1 (this file's own addition):
+// the real-time `render()` path -- `scenarioSnapshot === null` -- now
+// assembles the already-merged standalone layers (`<metre-live-layout>`,
+// `<metre-topbar>`, `<metre-sidebar-panel>`, `<metre-composer-bar>` +
+// `<metre-tempo-chip>`, `<metre-telemetry-bar>`, `<metre-ensemble-board>` /
+// `<metre-diff-panel>` / `<metre-workbench-pane>`, `<metre-command-palette>`)
+// into one real shell, strictly in place of the old PR-2b placeholder
+// markup (bare `<aside class="sidebar">` + `<main class="stage">`). The
+// `renderScenario*` methods below this slice's `render()` branch, and every
+// `.scenario-*` style, are untouched -- scenario mode keeps rendering its
+// own, deliberately separate, §5.3 fixture-driven markup. `activePaneMode`
+// (which of 总谱/差异/工作台 occupies the right-hand workbench slot) and
+// `paletteOpen` are new local `@state()` fields private to this live path.
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -82,13 +97,7 @@ import {
   INITIAL_CONNECTION_MODEL,
   type ConnectionModel,
 } from "../state/connection-state.js";
-import {
-  buildSessionTree,
-  filterSessionTree,
-  flattenSessionTree,
-  type SessionFilter,
-  type SessionTreeNode,
-} from "../state/session-tree-store.js";
+import { buildSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
 import { projectTurnItems, type ThreadTurnItem } from "../state/thread-store.js";
 import type { GatewayConnectionState } from "../transport/gateway-client.js";
 import type { SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
@@ -98,17 +107,7 @@ import { nthVisibleSessionKey, stepSessionKey, type StepDirection } from "./side
 import "./offline/metre-offline-banner.js";
 import "./shell/index.js";
 import type { HomeStageModel, RecapBarModel } from "./shell/index.js";
-import {
-  cacheHitRatePercent,
-  contextUsedPercent,
-  contextWatermark,
-  formatCostUsd,
-  formatLatencyMs,
-  formatTokenCount,
-  type ContextCapacity,
-  type LatencySummary,
-  type UsageTotals,
-} from "./telemetry/index.js";
+import type { ContextCapacity, LatencySummary, UsageTotals } from "./telemetry/index.js";
 import "./thread/metre-timeline.js";
 import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
@@ -119,11 +118,30 @@ import type { MetreLockStatus } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval/approval-queue-store.js";
 import "./permissions/metre-perm-chips.js";
 import "./topbar/metre-topbar.js";
+import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
+import type { TopbarPaneMode } from "./topbar/topbar-state.js";
 import "./workbench/metre-workbench-pane.js";
 import "./usage-popover/metre-usage-popover.js";
 import "./compare/metre-compare.js";
 import type { CompareModel as RealCompareModel } from "../state/compare-state.js";
 import "./diff/metre-diff-panel.js";
+import "./shell/metre-live-layout.js";
+import "./sidebar/metre-sidebar-panel.js";
+import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
+import "./composer/metre-composer-bar.js";
+import type {
+  ComposerInputEventDetail,
+  ComposerSubmitEventDetail,
+} from "./composer/metre-composer-bar.js";
+import "./composer/metre-tempo-chip.js";
+import "./telemetry/metre-telemetry-bar.js";
+import "./ensemble/metre-ensemble-board.js";
+import type { EnsembleBoardModel } from "./ensemble/metre-ensemble-board.js";
+import "./search/metre-command-palette.js";
+import type {
+  CommandRunEventDetail,
+  MetreCommandPaletteCandidate,
+} from "./search/metre-command-palette.js";
 import { parseScenarioQuery, loadScenarioFixture } from "../testing/scenario-loader.js";
 import {
   buildScenarioAppSnapshot,
@@ -170,15 +188,19 @@ export interface MetreAppModel {
    * error -- same contract as `recap`/`telemetrySummary`. The `approvalThreadId`
    * inside is ignored: this file always overrides it with the live `selectedKey`. */
   readonly safety?: SafetyControllerPorts | null;
+  /** UI theme for the topbar's day/night toggle display. Defaults to "light"
+   * when absent so existing callers keep working unchanged. */
+  readonly theme?: "light" | "dark";
+  /** Present once Metre-lock is engaged; defaults to false (unlocked) when
+   * absent, same safe-degrade contract as the other optional fields above. */
+  readonly locked?: boolean;
+  /** True while the engine is mid-turn for the selected session; toggles the
+   * composer's submit button to an explicit "停止". Defaults to false. */
+  readonly streaming?: boolean;
+  /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
+   * empty string (renders an empty diff panel) when absent. */
+  readonly diffText?: string;
 }
-
-const FILTERS: ReadonlyArray<{ readonly id: SessionFilter; readonly label: string }> = [
-  { id: "all", label: "全部" },
-  { id: "running", label: "在跑" },
-  { id: "waiting", label: "等你" },
-  { id: "unread", label: "未读" },
-  { id: "error", label: "出错" },
-];
 
 /** Static copy for the empty (no session selected) stage. No live data is
  * wired into the cat status / guide text yet -- see file header. */
@@ -251,6 +273,7 @@ export class MetreThreadBridge {
 
 export type WorkspaceShortcutEffect =
   | { readonly kind: "toggle-sidebar" }
+  | { readonly kind: "toggle-palette" }
   | { readonly kind: "jump"; readonly key: string }
   | { readonly kind: "none" };
 
@@ -264,10 +287,11 @@ export interface WorkspaceShortcutContext {
  * layer should do, decoupled from LitElement/DOM so it is directly
  * unit-testable (same rationale as MetreThreadBridge above). "jump-session"
  * and "cycle-session" resolve a target key via the sidebar's own
- * keyboard-nav helpers; actions with no mounted UI yet in metre-app.ts
- * (command-palette, new-session, shortcut-help, escape, submit) correctly
- * resolve to "none" so the router reports them unhandled rather than
- * silently swallowing the keystroke.
+ * keyboard-nav helpers; "command-palette" toggles the Phase 1 overlay slot's
+ * `<metre-command-palette>` (see the file header); actions with no mounted
+ * UI yet in metre-app.ts (new-session, shortcut-help, escape, submit)
+ * correctly resolve to "none" so the router reports them unhandled rather
+ * than silently swallowing the keystroke.
  */
 export function resolveWorkspaceShortcut(
   action: ShortcutAction,
@@ -277,6 +301,8 @@ export function resolveWorkspaceShortcut(
   switch (action) {
     case "toggle-sidebar":
       return { kind: "toggle-sidebar" };
+    case "command-palette":
+      return { kind: "toggle-palette" };
     case "jump-session": {
       const digit = Number(event.key);
       const key = nthVisibleSessionKey(context.visibleSessionKeys, digit);
@@ -504,6 +530,34 @@ function toShellRecapBarModel(bar: ScenarioRecapBarModel): RecapBarModel {
   return { month: "", lines, short: lines.length <= 1 };
 }
 
+/**
+ * Pure toggle for the topbar's own pane-select affordance (总谱/差异/工作台):
+ * selecting the pane that is already active closes the workbench slot (the
+ * same "click the same nav item again to collapse it" affordance
+ * `pane-controller.ts`'s wider six-surface `togglePane` uses); selecting any
+ * other pane switches straight to it without passing through a closed
+ * intermediate state. Kept pure/DOM-free so it is directly unit-testable,
+ * same rationale as `resolveWorkspaceShortcut`/`deriveConnectionModel` above.
+ */
+export function nextTopbarPaneMode(
+  current: TopbarPaneMode | null,
+  selected: TopbarPaneMode,
+): TopbarPaneMode | null {
+  return current === selected ? null : selected;
+}
+
+/**
+ * Pure session-label lookup shared by the topbar title and the command
+ * palette's session candidates: resolves `key`'s label from `sessions`,
+ * falling back to the raw key itself when the matching row carries no (or
+ * an empty) label, or when no row matches at all -- the key the caller
+ * asked about is always a safe, non-empty string to show, never a crash.
+ */
+export function resolveSessionLabel(sessions: readonly SessionRow[], key: string): string {
+  const row = sessions.find((session) => session.key === key);
+  return row?.label || key;
+}
+
 @customElement("metre-app")
 export class MetreApp extends LitElement {
   @property({ attribute: false }) model: MetreAppModel = {
@@ -517,10 +571,18 @@ export class MetreApp extends LitElement {
    * left null -- see `resolveScenarioFromQuery` and the file header. */
   @property({ attribute: false }) scenarioSnapshot: ScenarioAppSnapshot | null = null;
 
-  @state() private filter: SessionFilter = "all";
   @state() private items: readonly ThreadTurnItem[] = [];
   @state() private sidebarCollapsed = false;
   @state() private connectionModel: ConnectionModel = INITIAL_CONNECTION_MODEL;
+  /** Which of 总谱/差异/工作台 occupies the right-hand workbench slot; null
+   * keeps the workbench slot closed. Toggled by the topbar's pane buttons. */
+  @state() private activePaneMode: TopbarPaneMode | null = null;
+  /** Whether `<metre-command-palette>` is open in the overlay slot. Toggled
+   * by Cmd/Ctrl+K via the workspace ShortcutRouter layer. */
+  @state() private paletteOpen = false;
+  /** The composer's uncommitted draft text; owned here since
+   * `<metre-composer-bar>` never mutates its own `value` property. */
+  @state() private composerDraft = "";
 
   private bridge: MetreThreadBridge | null = null;
   private bridgeRpc: ThreadRpc | null = null;
@@ -562,68 +624,24 @@ export class MetreApp extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
     }
-    .sidebar {
-      background: var(--metre-sidebar);
-      border-right: 1px solid var(--metre-line);
-      display: flex;
-      flex-direction: column;
-      overflow-y: auto;
-      overflow-x: hidden;
-      flex-shrink: 0;
-      transition: width var(--motion-base, 220ms) ease;
+    .live-shell {
+      flex: 1 1 auto;
+      min-height: 0;
     }
-    .brand {
-      font-family: var(--metre-serif);
-      padding: 16px;
-      border-bottom: 1px solid var(--metre-line);
-    }
-    .filters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--metre-line);
-    }
-    .filters button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 2px 8px;
-      cursor: pointer;
-    }
-    .filters button[aria-pressed="true"] {
-      border-color: var(--metre-accent);
-      color: var(--metre-accent);
-    }
-    ul {
-      list-style: none;
-      margin: 0;
-      padding: 4px 0;
-    }
-    li button {
-      display: block;
-      width: 100%;
-      border: 0;
-      background: transparent;
-      text-align: left;
-      padding: 6px 12px;
-      cursor: pointer;
-      color: var(--metre-text);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    li button:hover {
-      background: var(--metre-sidebar-hover);
-    }
-    li button[aria-current="true"] {
-      background: var(--metre-sidebar-active);
-    }
-    .connection {
-      padding: 6px 12px;
+    .sidebar-footer {
+      padding: 4px 10px 8px;
       color: var(--metre-sidebar-muted);
       font-size: 12px;
-      border-top: 1px solid var(--metre-line);
+    }
+    .composer-dock {
+      padding: 10px 14px;
+      box-sizing: border-box;
+    }
+    .workbench-slot {
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
     }
     .stage {
       display: flex;
@@ -632,18 +650,6 @@ export class MetreApp extends LitElement {
       min-width: 0;
       flex: 1 1 auto;
       overflow: hidden;
-    }
-    .telemetry {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 6px 12px;
-      font-size: 12px;
-      color: var(--metre-muted);
-      border-bottom: 1px solid var(--metre-line);
-    }
-    .telemetry [data-watermark="high"] {
-      color: var(--metre-danger);
     }
     .write-guard {
       margin: 0;
@@ -892,112 +898,193 @@ export class MetreApp extends LitElement {
     if (this.scenarioSnapshot) {
       return this.renderScenario(this.scenarioSnapshot);
     }
+    return this.renderLive();
+  }
+
+  /** The real-time shell: assembles the already-merged standalone layers
+   * into `<metre-live-layout>`'s six named slots -- see the file header. */
+  private renderLive(): TemplateResult {
     const roots = buildSessionTree(this.model.sessions);
-    const visible = filterSessionTree(roots, this.filter);
     const guard = writeGuard(this.connectionModel.status);
+    const selectedKey = this.model.selectedKey;
+    const runningCount = this.model.sessions.filter((session) => session.hasActiveRun === true).length;
+
     return html`
       <metre-offline-banner
         .model=${this.connectionModel}
         @retry-requested=${() => this.model.onManualRetry?.()}
       ></metre-offline-banner>
-      <div class="layout">
-        <aside
-          class="sidebar"
-          aria-label="会话列表"
-          aria-hidden=${this.sidebarCollapsed}
-          style="width: ${this.sidebarCollapsed ? "0" : "260"}px"
+      <metre-live-layout
+        class="live-shell"
+        ?sidebar-open=${!this.sidebarCollapsed}
+        ?workbench-open=${this.activePaneMode !== null}
+      >
+        <metre-topbar
+          slot="topbar"
+          .sessionLabel=${this.currentSessionLabel()}
+          .runningCount=${runningCount}
+          .activePaneMode=${this.activePaneMode}
+          .locked=${Boolean(this.model.locked)}
+          .theme=${this.model.theme ?? "light"}
+          ?sidebar-expanded=${!this.sidebarCollapsed}
+          @metre-topbar-sidebar-toggle=${() => this.toggleSidebar()}
+          @metre-topbar-pane-select=${(event: TopbarPaneSelectEvent) => this.handleTopbarPaneSelect(event)}
+        ></metre-topbar>
+        <metre-sidebar-panel
+          slot="sidebar"
+          .roots=${roots}
+          .selectedKey=${selectedKey}
+          @metre-sidebar-select=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.emitSessionJump(event.detail.key)}
+          @metre-sidebar-new=${() =>
+            this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }))}
+          @metre-sidebar-close=${() => this.setSidebarCollapsed(true)}
         >
-          <div class="brand">总谱</div>
-          <div class="filters" role="group" aria-label="会话筛选">
-            ${FILTERS.map(
-              (item) => html`
-                <button
-                  type="button"
-                  aria-pressed=${this.filter === item.id}
-                  @click=${() => this.setFilter(item.id)}
-                >
-                  ${item.label}
-                </button>
-              `,
-            )}
+          <div class="sidebar-footer" slot="footer" role="status">
+            ${connectionLabel(this.model.connection)}
           </div>
-          <ul>
-            ${visible.map((node) => this.renderNode(node))}
-          </ul>
-          <div class="connection" role="status">${connectionLabel(this.model.connection)}</div>
-        </aside>
-        <main class="stage">
-          ${this.model.selectedKey
-            ? html`
-                ${this.renderTelemetry()}
-                <metre-timeline .items=${this.items}></metre-timeline>
-                ${guard.disabled
-                  ? html`<p class="write-guard" role="status">${guard.reason}</p>`
-                  : nothing}
-              `
-            : html`
-                ${this.model.recap
-                  ? html`<metre-recap-bar
-                      .model=${this.model.recap}
-                      @metre-recap-close=${() => this.handleRecapClose()}
-                    ></metre-recap-bar>`
-                  : nothing}
-                <metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>
-              `}
-        </main>
-      </div>
+        </metre-sidebar-panel>
+        <div slot="stage">${this.renderLiveStage(selectedKey, guard)}</div>
+        <div slot="composer" class="composer-dock">
+          <metre-composer-bar
+            .value=${this.composerDraft}
+            ?streaming=${Boolean(this.model.streaming)}
+            ?disabled=${guard.disabled}
+            @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
+              this.composerDraft = event.detail.value;
+            }}
+            @metre-composer-submit=${(event: CustomEvent<ComposerSubmitEventDetail>) =>
+              this.handleComposerSubmit(event)}
+            @metre-composer-abort=${() => this.handleComposerAbort()}
+          >
+            <metre-tempo-chip slot="tempo"></metre-tempo-chip>
+          </metre-composer-bar>
+        </div>
+        ${this.activePaneMode !== null
+          ? html`<div
+              slot="workbench"
+              class="workbench-slot"
+              @workbench-close=${() => {
+                this.activePaneMode = null;
+              }}
+            >
+              ${this.renderWorkbenchSlot()}
+            </div>`
+          : nothing}
+        ${this.paletteOpen
+          ? html`<metre-command-palette
+              slot="overlay"
+              open
+              .candidates=${this.commandPaletteCandidates()}
+              @metre-command-run=${(event: CustomEvent<CommandRunEventDetail>) =>
+                this.handleCommandRun(event)}
+              @metre-command-close=${() => {
+                this.paletteOpen = false;
+              }}
+            ></metre-command-palette>`
+          : nothing}
+      </metre-live-layout>
     `;
   }
 
-  private renderTelemetry(): TemplateResult | typeof nothing {
-    const summary = this.model.telemetrySummary;
-    if (!summary) {
-      return nothing;
+  private renderLiveStage(
+    selectedKey: string | null,
+    guard: { readonly disabled: boolean; readonly reason: string | null },
+  ): TemplateResult {
+    if (!selectedKey) {
+      return html`
+        ${this.model.recap
+          ? html`<metre-recap-bar
+              .model=${this.model.recap}
+              @metre-recap-close=${() => this.handleRecapClose()}
+            ></metre-recap-bar>`
+          : nothing}
+        <metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>
+      `;
     }
-    const { usage, latency, context } = summary;
-    const hitRate = cacheHitRatePercent(usage.cacheRead, usage.input);
     return html`
-      <div class="telemetry" role="status" aria-label="用量与上下文摘要">
-        <span>${formatTokenCount(usage.input + usage.output)} tok</span>
-        <span>${formatCostUsd(usage.costUsd)}</span>
-        ${hitRate !== null ? html`<span>缓存命中 ${hitRate}%</span>` : nothing}
-        ${context
-          ? html`<span data-watermark=${contextWatermark(context)}
-              >${contextUsedPercent(context)}%</span
-            >`
-          : nothing}
-        ${latency.avgTotalMs !== null
-          ? html`<span
-              >首字 ${formatLatencyMs(latency.avgFirstTokenMs)} · 总时
-              ${formatLatencyMs(latency.avgTotalMs)}</span
-            >`
-          : nothing}
-      </div>
+      ${this.model.telemetrySummary
+        ? html`<metre-telemetry-bar
+            .context=${this.model.telemetrySummary.context}
+            .latency=${this.model.telemetrySummary.latency}
+            .usage=${this.model.telemetrySummary.usage}
+          ></metre-telemetry-bar>`
+        : nothing}
+      <metre-timeline .items=${this.items}></metre-timeline>
+      ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
     `;
   }
 
-  private setFilter(filter: SessionFilter): void {
-    this.filter = filter;
+  private renderWorkbenchSlot(): TemplateResult | typeof nothing {
+    switch (this.activePaneMode) {
+      case "diff":
+        return html`<metre-diff-panel .diffText=${this.model.diffText ?? ""}></metre-diff-panel>`;
+      case "workbench":
+        return html`<metre-workbench-pane .tabs=${[]} .activeTabId=${null}></metre-workbench-pane>`;
+      case "score":
+        return html`<metre-ensemble-board .model=${this.ensembleBoardModel()}></metre-ensemble-board>`;
+      default:
+        return nothing;
+    }
   }
 
-  private renderNode(node: SessionTreeNode): TemplateResult {
-    const label = node.session.label || node.session.key;
-    return html`
-      <li>
-        <button
-          type="button"
-          aria-current=${this.model.selectedKey === node.session.key}
-          style=${`padding-left: ${12 + node.depth * 14}px`}
-          title=${node.session.key}
-          @click=${() => this.emitSessionJump(node.session.key)}
-        >
-          ${label}
-        </button>
-        ${node.children.length > 0
-          ? html`<ul>${node.children.map((child) => this.renderNode(child))}</ul>`
-          : nothing}
-      </li>
-    `;
+  /** Minimal, currently-always-empty ensemble model: no board-snapshot
+   * projection is wired into `model` yet -- same absent-means-not-wired-yet
+   * contract as `recap`/`telemetrySummary` (see file header). */
+  private ensembleBoardModel(): EnsembleBoardModel {
+    return { voices: [], pendingCount: 0, loading: false, stale: false };
+  }
+
+  private commandPaletteCandidates(): readonly MetreCommandPaletteCandidate[] {
+    return this.visibleSessionKeys().map((key) => ({
+      id: key,
+      kind: "session" as const,
+      label: resolveSessionLabel(this.model.sessions, key),
+    }));
+  }
+
+  private currentSessionLabel(): string | undefined {
+    const key = this.model.selectedKey;
+    return key ? resolveSessionLabel(this.model.sessions, key) : undefined;
+  }
+
+  private toggleSidebar(): void {
+    this.sidebarCollapsed = !this.sidebarCollapsed;
+  }
+
+  private setSidebarCollapsed(collapsed: boolean): void {
+    this.sidebarCollapsed = collapsed;
+  }
+
+  private handleTopbarPaneSelect(event: TopbarPaneSelectEvent): void {
+    this.activePaneMode = nextTopbarPaneMode(this.activePaneMode, event.detail.mode);
+  }
+
+  private handleComposerSubmit(event: CustomEvent<ComposerSubmitEventDetail>): void {
+    const text = event.detail.value;
+    this.composerDraft = "";
+    this.dispatchEvent(
+      new CustomEvent<{ key: string | null; text: string }>("metre-send-message", {
+        detail: { key: this.model.selectedKey, text },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private handleComposerAbort(): void {
+    this.dispatchEvent(
+      new CustomEvent<{ key: string | null }>("metre-abort-turn", {
+        detail: { key: this.model.selectedKey },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private handleCommandRun(event: CustomEvent<CommandRunEventDetail>): void {
+    this.paletteOpen = false;
+    this.emitSessionJump(event.detail.commandId);
   }
 
   private handleWorkspaceShortcut(action: ShortcutAction, event: ShortcutKeyEvent): boolean {
@@ -1009,6 +1096,9 @@ export class MetreApp extends LitElement {
       case "toggle-sidebar":
         this.sidebarCollapsed = !this.sidebarCollapsed;
         return true;
+      case "toggle-palette":
+        this.paletteOpen = !this.paletteOpen;
+        return true;
       case "jump":
         this.emitSessionJump(effect.key);
         return true;
@@ -1019,8 +1109,7 @@ export class MetreApp extends LitElement {
 
   private visibleSessionKeys(): readonly string[] {
     const roots = buildSessionTree(this.model.sessions);
-    const visible = filterSessionTree(roots, this.filter);
-    return flattenSessionTree(visible).map((node) => node.session.key);
+    return flattenSessionTree(roots).map((node) => node.session.key);
   }
 
   /** Bubbles a request to change the selected session up to the host

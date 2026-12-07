@@ -25,7 +25,9 @@ import {
   buildScenarioDiffText,
   deriveConnectionModel,
   MetreThreadBridge,
+  nextTopbarPaneMode,
   resolveScenarioFromQuery,
+  resolveSessionLabel,
   resolveWorkspaceShortcut,
   safetyControllerCacheKeyChanged,
   stripTempoArrow,
@@ -179,6 +181,14 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "toggle-sidebar" });
   });
 
+  it("toggles the command palette on command-palette, regardless of session state", () => {
+    const effect = resolveWorkspaceShortcut("command-palette", baseEvent, {
+      visibleSessionKeys: [],
+      selectedKey: null,
+    });
+    expect(effect).toEqual({ kind: "toggle-palette" });
+  });
+
   it("resolves jump-session to the nth visible session by digit", () => {
     const effect = resolveWorkspaceShortcut(
       "jump-session",
@@ -224,7 +234,7 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "none" });
   });
 
-  it.each(["escape", "submit", "shortcut-help", "command-palette", "new-session", "none"] as const)(
+  it.each(["escape", "submit", "shortcut-help", "new-session", "none"] as const)(
     "resolves %s to none -- no mounted UI claims it in this slice",
     (action) => {
       const effect = resolveWorkspaceShortcut(action, baseEvent, {
@@ -407,5 +417,47 @@ describe("scenario rendering helpers", () => {
     expect(parsed.files.map((file) => file.status)).toEqual(["added", "modified", "deleted"]);
     expect(parsed.files[1]?.hunks).toHaveLength(1);
     expect(buildScenarioDiffText({ fileCount: 0, fileTreeStatusesZh: [], hunkCount: 0 })).toBe("");
+  });
+});
+
+// K8-3 live-shell terminal assembly, Phase 1 (this file's own addition):
+// the topbar pane-toggle and session-label pure helpers the real-time
+// render path uses -- see metre-app.ts's file header.
+
+describe("nextTopbarPaneMode", () => {
+  it("opens a pane from closed", () => {
+    expect(nextTopbarPaneMode(null, "score")).toBe("score");
+  });
+
+  it("switches straight from one open pane to a different one", () => {
+    expect(nextTopbarPaneMode("score", "diff")).toBe("diff");
+  });
+
+  it("closes the pane when the already-active pane is selected again", () => {
+    expect(nextTopbarPaneMode("workbench", "workbench")).toBeNull();
+  });
+});
+
+describe("resolveSessionLabel", () => {
+  const sessions = [
+    { key: "s1", label: "第一个会话" },
+    { key: "s2", label: "" },
+    { key: "s3" },
+  ];
+
+  it("returns the matching session's label when present and non-empty", () => {
+    expect(resolveSessionLabel(sessions, "s1")).toBe("第一个会话");
+  });
+
+  it("falls back to the raw key when the matching row's label is empty", () => {
+    expect(resolveSessionLabel(sessions, "s2")).toBe("s2");
+  });
+
+  it("falls back to the raw key when the matching row carries no label field", () => {
+    expect(resolveSessionLabel(sessions, "s3")).toBe("s3");
+  });
+
+  it("falls back to the raw key when no row matches at all", () => {
+    expect(resolveSessionLabel(sessions, "unknown-key")).toBe("unknown-key");
   });
 });
