@@ -332,6 +332,7 @@ export type WorkspaceShortcutEffect =
   | { readonly kind: "toggle-sidebar" }
   | { readonly kind: "toggle-palette" }
   | { readonly kind: "toggle-shortcuts-help" }
+  | { readonly kind: "new-session" }
   | { readonly kind: "jump"; readonly key: string }
   | { readonly kind: "none" };
 
@@ -362,6 +363,8 @@ export function resolveWorkspaceShortcut(
       return { kind: "toggle-palette" };
     case "shortcut-help":
       return { kind: "toggle-shortcuts-help" };
+    case "new-session":
+      return { kind: "new-session" };
     case "jump-session": {
       const digit = Number(event.key);
       const key = nthVisibleSessionKey(context.visibleSessionKeys, digit);
@@ -1525,6 +1528,9 @@ export class MetreApp extends LitElement {
         return true;
       case "toggle-shortcuts-help":
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
+        return true;
+      case "new-session":
+        this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
         return true;
       case "jump":
         this.emitSessionJump(effect.key);

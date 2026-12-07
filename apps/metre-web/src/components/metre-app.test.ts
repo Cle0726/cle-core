@@ -260,7 +260,15 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "toggle-shortcuts-help" });
   });
 
-  it.each(["escape", "submit", "new-session", "none"] as const)(
+  it("resolves new-session to new-session, regardless of session state", () => {
+    const effect = resolveWorkspaceShortcut("new-session", baseEvent, {
+      visibleSessionKeys: [],
+      selectedKey: null,
+    });
+    expect(effect).toEqual({ kind: "new-session" });
+  });
+
+  it.each(["escape", "submit", "none"] as const)(
     "resolves %s to none -- handled by higher layers or not claimed by workspace",
     (action) => {
       const effect = resolveWorkspaceShortcut(action, baseEvent, {

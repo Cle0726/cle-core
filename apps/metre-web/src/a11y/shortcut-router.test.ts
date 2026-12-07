@@ -68,8 +68,11 @@ describe("classifyShortcutAction", () => {
     expect(classifyShortcutAction(key({ key: "k", metaKey: true }))).toBe("command-palette");
   });
 
-  it("maps Ctrl/Cmd+N to 'new-session'", () => {
+  it("maps Ctrl/Cmd+N to 'new-session' without Shift/Alt", () => {
     expect(classifyShortcutAction(key({ key: "n", ctrlKey: true }))).toBe("new-session");
+    expect(classifyShortcutAction(key({ key: "N", metaKey: true }))).toBe("new-session");
+    expect(classifyShortcutAction(key({ key: "n", ctrlKey: true, shiftKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "n", ctrlKey: true, altKey: true }))).toBe("none");
   });
 
   it("maps Ctrl/Cmd+1..9 to 'jump-session' but not +0", () => {

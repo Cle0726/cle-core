@@ -147,8 +147,7 @@ const ROWS: readonly Row[] = [
     id: "new-session-mod-n",
     legacy: { keys: "Ctrl/⌘ + N", source: "原生 app-shell 新建会话" },
     expected: "new-session",
-    status: "missing",
-    note: "分类器认得 new-session，但 workspace 层不处理（resolveWorkspaceShortcut 返回 none），按了没反应；入口只有侧栏按钮",
+    status: "wired",
     probe: () => workspace(ev({ key: "n", ctrlKey: true })),
   },
   {
@@ -298,7 +297,6 @@ describe("T2 键位对照核验表", () => {
   it("缺口清单（对着这份清单派单，补上一项就把对应行改成 wired）", () => {
     const gaps = ROWS.filter((row) => row.status !== "wired").map((row) => `${row.status}:${row.id}`);
     expect(gaps).toStrictEqual([
-      "missing:new-session-mod-n",
       "missing:find-in-thread",
       "missing:send-key-preference-modifier",
       "logic-only:esc-stop-running-turn",
