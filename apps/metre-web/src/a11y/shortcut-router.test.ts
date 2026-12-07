@@ -75,6 +75,14 @@ describe("classifyShortcutAction", () => {
     expect(classifyShortcutAction(key({ key: "n", ctrlKey: true, altKey: true }))).toBe("none");
   });
 
+  it("maps Ctrl/Cmd+F to 'find-in-thread' outside editors and without Shift/Alt", () => {
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true }))).toBe("find-in-thread");
+    expect(classifyShortcutAction(key({ key: "F", metaKey: true }))).toBe("find-in-thread");
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true, shiftKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true, altKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true, isEditorTarget: true }))).toBe("none");
+  });
+
   it("maps Ctrl/Cmd+1..9 to 'jump-session' but not +0", () => {
     expect(classifyShortcutAction(key({ key: "1", ctrlKey: true }))).toBe("jump-session");
     expect(classifyShortcutAction(key({ key: "9", metaKey: true }))).toBe("jump-session");

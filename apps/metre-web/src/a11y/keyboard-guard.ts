@@ -141,7 +141,8 @@ function pushShadowAncestors(start: Element, out: Element[], seen: Set<Element>)
       current = current.parentElement;
       continue;
     }
-    const rootNode = typeof current.getRootNode === "function" ? current.getRootNode() : null;
+    const rootNode: Node | null =
+      typeof current.getRootNode === "function" ? current.getRootNode() : null;
     current = isShadowRootNode(rootNode) && isElementNode(rootNode.host) ? rootNode.host : null;
   }
 }

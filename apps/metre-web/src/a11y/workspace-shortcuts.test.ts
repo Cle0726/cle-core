@@ -107,4 +107,83 @@ describe("workspace keyboard wiring on <metre-app>", () => {
     expect(event.defaultPrevented).toBe(true);
     expect(app.shadowRoot!.querySelector("metre-shortcuts-help")).not.toBeNull();
   });
+
+  it("opens <metre-find-bar> on Ctrl/Cmd+F, guards '?' inside find input, and closes on Escape", async () => {
+    const app = await mountApp("s1");
+    expect(app.shadowRoot!.querySelector("metre-find-bar")).toBeNull();
+
+    const openEvent = new KeyboardEvent("keydown", {
+      key: "f",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(openEvent);
+    await app.updateComplete;
+
+    expect(openEvent.defaultPrevented).toBe(true);
+    const findBar = app.shadowRoot!.querySelector("metre-find-bar");
+    expect(findBar).not.toBeNull();
+    await findBar!.updateComplete;
+
+    // Typing '?' inside the find input must stay text input and never open shortcuts help.
+    const findInput = findBar!.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+    const questionInFind = new KeyboardEvent("keydown", {
+      key: "?",
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    findInput.dispatchEvent(questionInFind);
+    await app.updateComplete;
+    expect(questionInFind.defaultPrevented).toBe(false);
+    expect(app.shadowRoot!.querySelector("metre-shortcuts-help")).toBeNull();
+
+    // Opening command palette on top: first Esc closes palette only, second Esc closes find bar.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await app.updateComplete;
+    expect(app.shadowRoot!.querySelector("metre-command-palette")).not.toBeNull();
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await app.updateComplete;
+    expect(app.shadowRoot!.querySelector("metre-command-palette")).toBeNull();
+    expect(app.shadowRoot!.querySelector("metre-find-bar")).not.toBeNull();
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await app.updateComplete;
+    expect(app.shadowRoot!.querySelector("metre-find-bar")).toBeNull();
+  });
+
+  it("does not open <metre-find-bar> on home stage (no selected session) or inside workbench editor", async () => {
+    const homeApp = await mountApp(null);
+    const homeFind = new KeyboardEvent("keydown", {
+      key: "f",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(homeFind);
+    await homeApp.updateComplete;
+    expect(homeFind.defaultPrevented).toBe(false);
+    expect(homeApp.shadowRoot!.querySelector("metre-find-bar")).toBeNull();
+    homeApp.remove();
+
+    const app = await mountApp("s1");
+    const editorHost = document.createElement("div");
+    editorHost.className = "monaco-editor";
+    document.body.append(editorHost);
+    const editorFind = new KeyboardEvent("keydown", {
+      key: "f",
+      metaKey: true,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    editorHost.dispatchEvent(editorFind);
+    await app.updateComplete;
+    expect(editorFind.defaultPrevented).toBe(false);
+    expect(app.shadowRoot!.querySelector("metre-find-bar")).toBeNull();
+  });
 });

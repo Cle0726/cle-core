@@ -182,8 +182,7 @@ const ROWS: readonly Row[] = [
     id: "find-in-thread",
     legacy: { keys: "Ctrl/⌘ + F", source: "laolao-metre-find.js onKey()" },
     expected: "open-find-bar",
-    status: "missing",
-    note: "新前台没有会话内查找；Ctrl/⌘+F 落到浏览器自带查找，且快捷键一览里也没有这一行",
+    status: "wired",
     probe: () => workspace(ev({ key: "f", ctrlKey: true })),
   },
   {
@@ -297,7 +296,6 @@ describe("T2 键位对照核验表", () => {
   it("缺口清单（对着这份清单派单，补上一项就把对应行改成 wired）", () => {
     const gaps = ROWS.filter((row) => row.status !== "wired").map((row) => `${row.status}:${row.id}`);
     expect(gaps).toStrictEqual([
-      "missing:find-in-thread",
       "missing:send-key-preference-modifier",
       "logic-only:esc-stop-running-turn",
       "logic-only:esc-double-clear",
@@ -308,11 +306,21 @@ describe("T2 键位对照核验表", () => {
     const text = flattenShortcutEntries()
       .map((entry) => entry.keys.join("+"))
       .join("|");
-    for (const needle of ["Ctrl/Cmd+K", "Ctrl/Cmd+N", "Ctrl/Cmd+1..9", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl/Cmd+B", "?", "Ctrl/Cmd+/", "Esc", "Enter"]) {
+    for (const needle of [
+      "Ctrl/Cmd+K",
+      "Ctrl/Cmd+N",
+      "Ctrl/Cmd+F",
+      "Ctrl/Cmd+1..9",
+      "Ctrl+Tab",
+      "Ctrl+Shift+Tab",
+      "Ctrl/Cmd+B",
+      "?",
+      "Ctrl/Cmd+/",
+      "Esc",
+      "Enter",
+    ]) {
       expect(text, needle).toContain(needle);
     }
-    // 一览里没有 Ctrl/Cmd+F：与 find-in-thread 缺失一致。
-    expect(text).not.toContain("Ctrl/Cmd+F");
   });
 
   it("composerEscAction 的状态机本身与旧版一致（running 一次即停；空闲 500ms 内连按清空）", () => {

@@ -150,6 +150,9 @@ import type {
   CommandRunEventDetail,
   MetreCommandPaletteCandidate,
 } from "./search/metre-command-palette.js";
+import "./search/metre-find-bar.js";
+import type { MetreFindBar } from "./search/metre-find-bar.js";
+import { ThreadFindController } from "./search/thread-find-controller.js";
 import "./shortcuts-help/metre-shortcuts-help.js";
 import "./settings/metre-settings-panel.js";
 import {
@@ -333,6 +336,7 @@ export type WorkspaceShortcutEffect =
   | { readonly kind: "toggle-palette" }
   | { readonly kind: "toggle-shortcuts-help" }
   | { readonly kind: "new-session" }
+  | { readonly kind: "open-find-bar" }
   | { readonly kind: "jump"; readonly key: string }
   | { readonly kind: "none" };
 
@@ -365,6 +369,8 @@ export function resolveWorkspaceShortcut(
       return { kind: "toggle-shortcuts-help" };
     case "new-session":
       return { kind: "new-session" };
+    case "find-in-thread":
+      return context.selectedKey ? { kind: "open-find-bar" } : { kind: "none" };
     case "jump-session": {
       const digit = Number(event.key);
       const key = nthVisibleSessionKey(context.visibleSessionKeys, digit);
@@ -782,6 +788,7 @@ export class MetreApp extends LitElement {
   /** The composer's uncommitted draft text; owned here since
    * `<metre-composer-bar>` never mutates its own `value` property. */
   @state() private composerDraft = "";
+  @state() private findBarOpen = false;
 
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
@@ -797,6 +804,18 @@ export class MetreApp extends LitElement {
    * engine menu's #842 Escape/focus-return contract). */
   private readonly focusManager = new FocusManager();
   private unregisterOverlayLayer: (() => void) | null = null;
+  private readonly findController = new ThreadFindController({
+    router: this.shortcutRouter,
+    onOpenChange: (open) => {
+      this.findBarOpen = open;
+    },
+    onRefocus: () => {
+      this.shadowRoot?.querySelector<MetreFindBar>("metre-find-bar")?.focusInput();
+    },
+    onFallbackAction: (action, event) => this.handleWorkspaceShortcut(action, event),
+  });
+  private readonly resolveFindScope = (): Element | null =>
+    this.shadowRoot?.querySelector("metre-timeline") ?? null;
   private narrowMediaQuery: MediaQueryList | null = null;
   private safety: SafetyAndA11yController | null = null;
   private safetyCache: { readonly basePorts: SafetyControllerPorts; readonly approvalThreadId: string } | null =
@@ -1047,6 +1066,7 @@ export class MetreApp extends LitElement {
     }
     this.addEventListener("metre-open-settings", this.handleOpenSettingsEvent);
     this.addEventListener("metre-open-export", this.handleOpenExportEvent);
+    this.findController.connect();
     window.addEventListener("keydown", this.handleWindowKeydown, true);
     this.maybeLoadScenarioFromUrl();
   }
@@ -1063,6 +1083,7 @@ export class MetreApp extends LitElement {
     this.unregisterWorkspaceLayer = null;
     this.unregisterOverlayLayer?.();
     this.unregisterOverlayLayer = null;
+    this.findController.disconnect();
     this.safety?.dispose();
     this.safety = null;
     this.safetyCache = null;
@@ -1131,6 +1152,7 @@ export class MetreApp extends LitElement {
 
     if (!key) {
       this.syncedKey = null;
+      this.findController.close(false);
       if (this.items.length > 0) {
         this.items = [];
       }
@@ -1424,6 +1446,15 @@ export class MetreApp extends LitElement {
           ></metre-telemetry-bar>`
         : nothing}
       <metre-timeline .items=${this.items}></metre-timeline>
+      ${this.findBarOpen
+        ? html`<metre-find-bar
+            open
+            .theme=${this.model.theme ?? "light"}
+            .scopeResolver=${this.resolveFindScope}
+            .refreshKey=${this.items}
+            @metre-find-close=${() => this.findController.close(true)}
+          ></metre-find-bar>`
+        : nothing}
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
     `;
   }
@@ -1530,7 +1561,11 @@ export class MetreApp extends LitElement {
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
         return true;
       case "new-session":
+        this.findController.close(false);
         this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
+        return true;
+      case "open-find-bar":
+        this.findController.open();
         return true;
       case "jump":
         this.emitSessionJump(effect.key);

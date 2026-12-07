@@ -3,7 +3,7 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import "../components/composer/metre-composer-bar.ts";
 import type { MetreComposerBar } from "../components/composer/metre-composer-bar.ts";
-import { classifyShortcutAction } from "./shortcut-router.ts";
+import { classifyShortcutAction, type ShortcutKeyEvent } from "./shortcut-router.ts";
 import {
   deepActiveElement,
   hasOpenModal,
@@ -16,8 +16,8 @@ function captureShortcutEvent(
   target: EventTarget,
   init: KeyboardEventInit,
   root: ParentNode | null = null,
-) {
-  let captured: ReturnType<typeof toShortcutKeyEvent> | null = null;
+): ShortcutKeyEvent | null {
+  let captured: ShortcutKeyEvent | null = null;
   const listener = (event: KeyboardEvent): void => {
     captured = toShortcutKeyEvent(event, root);
   };
