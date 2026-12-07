@@ -15,6 +15,19 @@
 // always attempted; the transport itself may still reject them.
 
 import type { PendingRequestRecord, ThreadEventEnvelope, ThreadEventsReplayResult } from "./rpc-types.js";
+import {
+  parseChatHistoryResult,
+  type ChatHistoryMessage,
+  type ChatHistoryOptions,
+  type ChatHistoryResult,
+} from "./chat-history-client.js";
+
+export {
+  parseChatHistoryResult,
+  type ChatHistoryMessage,
+  type ChatHistoryOptions,
+  type ChatHistoryResult,
+};
 
 export type ThreadRpcConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
 
@@ -259,6 +272,25 @@ export class ThreadRpcClient {
   private assertWritable(): void {
     if (this.ports.getConnectionState() !== "connected") {
       throw new ThreadRpcRequestError(DISCONNECTED_WRITE_REASON, "DISCONNECTED");
+    }
+  }
+
+  /** Read-only: attempted regardless of connection state; the transport itself may still reject it. */
+  async getChatHistory(sessionKey: string, options?: ChatHistoryOptions): Promise<ChatHistoryResult> {
+    try {
+      const raw = await this.ports.rpc.request("chat.history", {
+        sessionKey,
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+        ...(options?.offset !== undefined ? { offset: options.offset } : {}),
+        ...(options?.maxChars !== undefined ? { maxChars: options.maxChars } : {}),
+      });
+      const result = parseChatHistoryResult(raw, sessionKey);
+      if (!result) {
+        throw new ThreadRpcRequestError("chat.history 返回了无法解析的历史消息结果");
+      }
+      return result;
+    } catch (error) {
+      throw toThreadRpcError(error);
     }
   }
 
