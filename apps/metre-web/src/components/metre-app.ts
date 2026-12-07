@@ -128,6 +128,7 @@ import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
 import type { TopbarPaneMode } from "./topbar/topbar-state.js";
 import "./workbench/metre-workbench-pane.js";
+import type { WorkbenchTab } from "./workbench/workbench-tabs-store.js";
 import "./diff/metre-diff-panel.js";
 import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
@@ -257,6 +258,12 @@ export interface MetreAppModel {
   /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
    * empty string (renders an empty diff panel) when absent. */
   readonly diffText?: string;
+  /** Optional live workbench tabs for `<metre-workbench-pane>`. */
+  readonly workbenchTabs?: readonly WorkbenchTab[];
+  /** Active tab id inside `<metre-workbench-pane>`. */
+  readonly workbenchActiveTabId?: string | null;
+  /** Active tab text content rendered inside `<metre-workbench-pane>`'s default slot. */
+  readonly workbenchActiveContent?: string | null;
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
@@ -553,6 +560,16 @@ export class MetreApp extends LitElement {
       min-height: 0;
       display: flex;
       flex-direction: column;
+    }
+    .workbench-content {
+      margin: 0;
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--metre-text);
     }
     .overlay-backdrop {
       position: fixed;
@@ -1163,7 +1180,12 @@ export class MetreApp extends LitElement {
       case "diff":
         return html`<metre-diff-panel .diffText=${this.model.diffText ?? ""}></metre-diff-panel>`;
       case "workbench":
-        return html`<metre-workbench-pane .tabs=${[]} .activeTabId=${null}></metre-workbench-pane>`;
+        return html`<metre-workbench-pane
+          .tabs=${this.model.workbenchTabs ?? []}
+          .activeTabId=${this.model.workbenchActiveTabId ?? null}
+        >${this.model.workbenchActiveContent != null
+          ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
+          : nothing}</metre-workbench-pane>`;
       case "score":
         return html`<metre-ensemble-board
           .model=${this.ensembleBoardModel()}
