@@ -2,8 +2,9 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installTokenFormat } from "./lib/token-format-boot.ts";
+import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
+import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 
@@ -19,6 +20,9 @@ const isProd = (import.meta as ViteImportMeta).env?.PROD === true;
 const currentControlUiBuildId = OPENCLAW_CONTROL_UI_BUILD_ID || "dev";
 
 syncDocumentPublicAssetLinks();
+// K6-17: keep html[data-pinkie-night] in step with the native theme before first paint.
+// Inert when a legacy injection already installed window.__pinkieNight.
+installNightMode();
 installPinkieEnginesSync();
 installTokenFormat();
 // K6-17: install the native icon registry under window.PinkieIcons.
