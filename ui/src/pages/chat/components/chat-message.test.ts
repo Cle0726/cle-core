@@ -1276,7 +1276,11 @@ describe("grouped chat rendering", () => {
     const rows = Array.from(container.querySelectorAll("[data-tool-kind]"));
     expect(rows.map((row) => row.getAttribute("data-tool-kind"))).toEqual(["search", "read"]);
 
-    // The header keeps its native label and adds the classified summary.
+    // Each row also carries a colored kind dot, matched to the same kind.
+    const dots = Array.from(container.querySelectorAll(".chat-tool-dot"));
+    expect(dots.map((dot) => dot.getAttribute("data-kind"))).toEqual(["search", "read"]);
+
+    // The header keeps its native label and adds the classified summary.",
     const summary = expectElement(container, ".chat-activity-group__summary", HTMLButtonElement);
     expect(summary.textContent).toContain("Activity: 2 tools");
     const kindSummary = expectElement(container, ".chat-activity-group__kinds", HTMLElement);
@@ -1325,6 +1329,12 @@ describe("grouped chat rendering", () => {
     const live = Array.from(container.querySelectorAll("[data-tool-live]"));
     expect(live).toHaveLength(1);
     expect(live[0]?.getAttribute("data-tool-kind")).toBe("exec");
+    // Only the live row gets the pulsing badge; the dot still marks every row.
+    const badges = Array.from(container.querySelectorAll(".chat-tool-live-badge"));
+    expect(badges).toHaveLength(1);
+    expect(live[0]?.querySelector(".chat-tool-live-badge")).not.toBeNull();
+    const dots = Array.from(container.querySelectorAll(".chat-tool-dot"));
+    expect(dots.map((dot) => dot.getAttribute("data-kind"))).toEqual(["read", "exec"]);
     // Summary wording switches to the running form.
     const kindSummary = expectElement(container, ".chat-activity-group__kinds", HTMLElement);
     expect(kindSummary.textContent).toContain("工具实时输出");
