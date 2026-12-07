@@ -98,8 +98,13 @@ import {
   type ConnectionModel,
 } from "../state/connection-state.js";
 import { buildSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
-import { projectTurnItems, type ThreadTurnItem } from "../state/thread-store.js";
+import {
+  projectTurnItems,
+  ThreadHistoryState,
+  type ThreadTurnItem,
+} from "../state/thread-store.js";
 import type { GatewayConnectionState } from "../transport/gateway-client.js";
+import { ChatHistoryLoader } from "../transport/chat-history-client.js";
 import type { SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { ThreadStreamClient, type ThreadRpc } from "../transport/thread-stream-client.js";
 import { SafetyAndA11yController, type SafetyControllerPorts } from "../controllers/safety-controller.js";
@@ -287,18 +292,33 @@ export interface MetreThreadBridgePorts {
  */
 export class MetreThreadBridge {
   private readonly stream: ThreadStreamClient;
+  private readonly historyLoader: ChatHistoryLoader;
+  private readonly history = new ThreadHistoryState();
 
   constructor(ports: MetreThreadBridgePorts) {
     this.stream = new ThreadStreamClient({ rpc: ports.rpc });
+    this.historyLoader = new ChatHistoryLoader(ports.rpc);
   }
 
-  /** Currently retained items for a thread. Never triggers network I/O. */
+  /** Currently retained items (history + live + optimistic echo) for a thread. Never triggers I/O. */
   projectedItems(threadId: string): readonly ThreadTurnItem[] {
-    return projectTurnItems(this.stream.getState(threadId).events);
+    const live = projectTurnItems(this.stream.getState(threadId).events);
+    this.history.pruneConfirmed(threadId, live);
+    return this.history.project(threadId, live);
   }
 
-  /** Full reconciliation for a thread -- used on selection and on reconnect. */
+  /** Records a local optimistic user message so it appears immediately before the gateway echoes it. */
+  recordOptimisticUserMessage(threadId: string, text: string, idempotencyKey?: string): readonly ThreadTurnItem[] {
+    this.history.addOptimisticUserMessage(threadId, text, {
+      idempotencyKey,
+      afterSequence: this.stream.getState(threadId).lastSequence,
+    });
+    return this.projectedItems(threadId);
+  }
+
+  /** Loads persisted `chat.history` first, then reconciles `thread.events.replay`. */
   async sync(threadId: string): Promise<readonly ThreadTurnItem[]> {
+    await this.historyLoader.load(threadId, (messages) => this.history.setHistory(threadId, messages));
     await this.stream.sync(threadId);
     return this.projectedItems(threadId);
   }
@@ -1110,6 +1130,18 @@ export class MetreApp extends LitElement {
     });
   }
 
+  /** Called by the bootstrap right before `chat.send` to echo the user message optimistically. */
+  recordOptimisticUserMessage(threadId: string, text: string, idempotencyKey?: string): void {
+    const bridge = this.ensureBridge();
+    if (!bridge) {
+      return;
+    }
+    const items = bridge.recordOptimisticUserMessage(threadId, text, idempotencyKey);
+    if (threadId === this.model.selectedKey) {
+      this.items = items;
+    }
+  }
+
   override updated(changed: PropertyValues): void {
     if (!changed.has("model")) {
       return;
@@ -1142,6 +1174,7 @@ export class MetreApp extends LitElement {
     }
     if (key !== this.syncedKey) {
       this.syncedKey = key;
+      this.items = bridge.projectedItems(key);
       void bridge.sync(key).then((items) => {
         if (key === this.model.selectedKey) {
           this.items = items;
