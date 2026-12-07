@@ -97,13 +97,16 @@ export class MetreLiveLayout extends LitElement {
     .row-composer {
       flex: none;
     }
-    /* 审批/锁定/命令面板共用的顶层遮罩：覆盖整壳，自身不拦截点击，交给插槛里
-       真正的遮罩内容自行声明 pointer-events。 */
+    /* 审批/锁定/命令面板共用的顶层遮罩：覆盖整壳，.layer-overlay 自身为 pointer-events: none，
+       空层不拦截点击；::slotted(*) 给插槽里挂载的遮罩内容恢复 pointer-events: auto（继承进其 shadow root）。 */
     .layer-overlay {
       position: absolute;
       inset: 0;
       z-index: var(--metre-z-approval-modal, 200);
       pointer-events: none;
+    }
+    .layer-overlay ::slotted(*) {
+      pointer-events: auto;
     }
 
     /* 1440×900 一类宽屏：停靠模式，复用 layout-shell.css 的
