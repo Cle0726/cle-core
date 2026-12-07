@@ -16,6 +16,27 @@ import "./metre-turn-item.js";
 /** Pixel tolerance for treating the viewport as "at the bottom". */
 const BOTTOM_TOLERANCE_PX = 24;
 
+/** Geometry snapshot of the scroll container, read directly off the DOM element. */
+export interface ScrollMetrics {
+  readonly scrollTop: number;
+  readonly scrollHeight: number;
+  readonly clientHeight: number;
+}
+
+/**
+ * Pure, DOM-free check for whether the scroll container is further than
+ * `thresholdPx` from the bottom of its content. Shared by the scroll
+ * handler (to decide stick/lock) and by tests (to assert the boundary
+ * without mounting a component).
+ */
+export function isScrolledAwayFromBottom(
+  metrics: ScrollMetrics,
+  thresholdPx: number = BOTTOM_TOLERANCE_PX,
+): boolean {
+  const distance = metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight;
+  return distance > thresholdPx;
+}
+
 @customElement("metre-timeline")
 export class MetreTimeline extends LitElement {
   @property({ attribute: false }) items: readonly ThreadTurnItem[] = [];
@@ -23,6 +44,9 @@ export class MetreTimeline extends LitElement {
   @query(".scroll") private scrollEl?: HTMLDivElement;
 
   @state() private pinnedToBottom = true;
+
+  /** Count of items that arrived while the timeline was locked away from the bottom. */
+  @state() private unreadCount = 0;
 
   private wasAtBottom = true;
   private isUserScrolledUp = false;
@@ -52,6 +76,9 @@ export class MetreTimeline extends LitElement {
       bottom: 12px;
       left: 50%;
       transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       border: 1px solid var(--metre-line-strong);
       background: var(--metre-surface);
       color: var(--metre-accent);
@@ -60,6 +87,24 @@ export class MetreTimeline extends LitElement {
       font-size: 13px;
       cursor: pointer;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    }
+    .unread-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--metre-accent);
+      color: var(--metre-surface);
+      font-size: 11px;
+      line-height: 18px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .scroll {
+        scroll-behavior: smooth;
+      }
     }
   `;
 
@@ -76,6 +121,9 @@ export class MetreTimeline extends LitElement {
         ? html`
             <button type="button" class="back-to-bottom" @click=${() => this.handleBackToBottom()}>
               回到底部
+              ${this.unreadCount > 0
+                ? html`<span class="unread-badge">${this.unreadCount}</span>`
+                : nothing}
             </button>
           `
         : nothing}
@@ -86,17 +134,25 @@ export class MetreTimeline extends LitElement {
     this.scrollToBottom();
   }
 
-  override updated(changed: PropertyValues): void {
+  // Computed in willUpdate (before render), not updated (after render): a
+  // property write here is reflected in the SAME render pass, so the
+  // unread badge shows immediately rather than one update cycle late.
+  override willUpdate(changed: PropertyValues): void {
     if (changed.has("items")) {
       const nextItemCount = this.items.length;
+      const arrived = Math.max(0, nextItemCount - this.previousItemCount);
       this.pinnedToBottom = shouldStickToBottom({
         wasAtBottom: this.wasAtBottom,
         isUserScrolledUp: this.isUserScrolledUp,
         previousItemCount: this.previousItemCount,
         nextItemCount,
       });
+      this.unreadCount = this.pinnedToBottom ? 0 : this.unreadCount + arrived;
       this.previousItemCount = nextItemCount;
     }
+  }
+
+  override updated(): void {
     if (this.pinnedToBottom) {
       this.scrollToBottom();
     }
@@ -107,17 +163,23 @@ export class MetreTimeline extends LitElement {
     if (!el) {
       return;
     }
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const atBottom = distanceFromBottom <= BOTTOM_TOLERANCE_PX;
+    const atBottom = !isScrolledAwayFromBottom(
+      { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight },
+      BOTTOM_TOLERANCE_PX,
+    );
     this.wasAtBottom = atBottom;
     this.isUserScrolledUp = !atBottom;
     this.pinnedToBottom = atBottom;
+    if (atBottom) {
+      this.unreadCount = 0;
+    }
   }
 
   private handleBackToBottom(): void {
     this.wasAtBottom = true;
     this.isUserScrolledUp = false;
     this.pinnedToBottom = true;
+    this.unreadCount = 0;
     this.scrollToBottom();
   }
 
