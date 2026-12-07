@@ -1,10 +1,10 @@
 // Build identity of C.le. Core.
 //
-// C.le. Core tracks its own release version (`CLE_CORE_VERSION`, currently 2027.1.1)
+// C.le. Core tracks its own release version (`CLE_CORE_VERSION`, currently 2027.1.2)
 // while keeping the upstream OpenClaw import reference (`UPSTREAM`) for source diffing
 // and cache-busting Control UI build IDs (`${version}-${commit.slice(0, 12)}`).
 
-export const CLE_CORE_VERSION = "2027.1.1";
+export const CLE_CORE_VERSION = "2027.1.2";
 
 export const UPSTREAM = Object.freeze({
   version: "2026.7.1-2",
