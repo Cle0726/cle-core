@@ -40,6 +40,7 @@ import {
   sideBySideFailureReason,
   sideBySideLostMessage,
   sideBySideModelLabel,
+  sideBySideModelOptionsFromCatalog,
   sideBySidePairStorageKey,
   sideBySidePanelPhase,
   sideBySideQuestionFor,
@@ -465,6 +466,21 @@ describe("panel view model", () => {
     expect(sideBySideModelLabel("p/a", names)).toBe("模型甲");
     expect(sideBySideModelLabel("p/b", names)).toBe("p/b");
     expect(sideBySideModelLabel("p/b", null)).toBe("p/b");
+  });
+
+  it("maps the catalog to {value, label} options qualified as provider/id, matching the legacy injection's options()", () => {
+    const catalog = [
+      { id: "a", name: "模型甲", provider: "p" },
+      { id: "b", name: "", provider: "p" },
+    ];
+    expect(sideBySideModelOptionsFromCatalog(catalog)).toEqual([
+      { value: "p/a", label: "模型甲" },
+      { value: "p/b", label: "b" },
+    ]);
+  });
+
+  it("returns an empty list for an empty catalog", () => {
+    expect(sideBySideModelOptionsFromCatalog([])).toEqual([]);
   });
 
   it("only keeps a composer question when there is no entry id", () => {

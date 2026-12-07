@@ -2,6 +2,36 @@
 // rules for the "并排答" comparison. No DOM, storage or gateway access lives here;
 // the chat UI wires these helpers into its paint loop and gateway calls.
 
+import type { ModelCatalogEntry } from "../../api/types.ts";
+
+export type SideBySideModelOption = {
+  value: string;
+  label: string;
+};
+
+/**
+ * Pure replica of the legacy injection's `options(key)` catalog mapping
+ * (`laolao-side-by-side.js`): one {value, label} entry per catalog model,
+ * value qualified as `${provider}/${id}`, label falling back to the id when
+ * the catalog entry has no display name.
+ *
+ * Deliberately does NOT reuse `model-ref.ts`'s `buildCatalogDisplayLookup` /
+ * `buildChatModelOptionFromLookup` (used by the model picker): that pair
+ * adds cross-provider name-collision qualification the legacy injection
+ * never had, which would make picked values diverge from the legacy
+ * `${provider}/${id}` pairing. Callers pass an already availability-filtered
+ * catalog (mirrors the legacy injection's external `catalog.present()`
+ * filtering before this mapping ever runs).
+ */
+export function sideBySideModelOptionsFromCatalog(
+  catalog: readonly ModelCatalogEntry[],
+): SideBySideModelOption[] {
+  return catalog.map((entry) => ({
+    value: `${entry.provider}/${entry.id}`,
+    label: entry.name || entry.id,
+  }));
+}
+
 export const SIDE_BY_SIDE_MESSAGES = {
   BUSY: "这轮跑完再改",
   WAIT: "先在上面的两栏里选一边，或者都不要，再发下一句",
