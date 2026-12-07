@@ -178,11 +178,93 @@ export class MetrePermChips extends LitElement {
     }
     .pk-perm-pop {
       position: fixed;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
       border: 1px solid var(--metre-line-strong, #ccc);
       background: var(--metre-surface, #fff);
+      color: var(--metre-text, #111);
       border-radius: 8px;
+      padding: 8px;
       overflow: auto;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
       z-index: ${Z_INDEX_LAYERS.floatingMenu};
+    }
+    .pk-perm-pop__item {
+      border: 1px solid var(--metre-line-strong, #ccc);
+      background: var(--metre-surface, #fff);
+      color: var(--metre-text, #111);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .pk-perm-pop__item:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .pk-perm-pop__item[aria-checked="true"] {
+      border-color: var(--metre-accent, #3366ff);
+      color: var(--metre-accent, #3366ff);
+    }
+    .pk-perm-allow__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--metre-line, #eee);
+      font-size: 12px;
+    }
+    .pk-perm-allow__pattern {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--metre-text, #111);
+    }
+    .pk-perm-allow__remove {
+      flex: 0 0 auto;
+      border: 1px solid var(--metre-line-strong, #ccc);
+      background: var(--metre-surface, #fff);
+      color: var(--metre-text, #111);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .pk-perm-allow__remove:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .pk-perm-allow__input {
+      box-sizing: border-box;
+      width: 100%;
+      border: 1px solid var(--metre-line-strong, #ccc);
+      border-radius: 6px;
+      background: var(--metre-bg, #fff);
+      color: var(--metre-text, #111);
+      padding: 6px 8px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .pk-perm-allow__add {
+      border: 1px solid var(--metre-accent, #3366ff);
+      background: var(--metre-surface, #fff);
+      color: var(--metre-accent, #3366ff);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+      align-self: flex-end;
+    }
+    .pk-perm-allow__add:disabled {
+      opacity: 0.5;
+      cursor: default;
     }
     .pk-perm-note {
       font-size: 12px;
@@ -277,9 +359,18 @@ export class MetrePermChips extends LitElement {
   }
 
   private placementFor(contentWidth: number, contentHeight: number): FloatingAnchorPlacement {
-    const { viewport, avoidRects } = this.layoutInputs;
     const rect = this.getBoundingClientRect();
     const anchor = makeRect(rect.left, rect.top, rect.width, rect.height);
+    // Anchor the popover to this chip itself, using the real window size: layoutInputs.viewport
+    // is only a test-injected default (a fixed 1024x700), never the live page, and with an empty
+    // avoidRects the floating-anchor geometry has nothing nearby to hug, so it was opening at a
+    // generic spot disconnected from the chip. Folding the chip's own rect into avoidRects makes
+    // "hug the nearest avoidRects edge" hug the chip's own top/bottom edge instead.
+    const viewport: Viewport = {
+      width: window.innerWidth || this.layoutInputs.viewport.width,
+      height: window.innerHeight || this.layoutInputs.viewport.height,
+    };
+    const avoidRects = [...this.layoutInputs.avoidRects, anchor];
     return computeFloatingAnchorPlacement({ anchorRect: anchor, avoidRects, contentWidth, contentHeight, viewport });
   }
 
@@ -299,6 +390,7 @@ export class MetrePermChips extends LitElement {
           (level) => html`
             <button
               type="button"
+              class="pk-perm-pop__item"
               role="menuitemradio"
               aria-checked=${String(this.level === level.id)}
               title=${level.hint}
@@ -329,18 +421,19 @@ export class MetrePermChips extends LitElement {
         ${(this.allowlistView?.entries ?? []).map(
           (entry) => html`
             <div class="pk-perm-allow__row">
-              <span>${entry.pattern}</span>
-              <button type="button" ?disabled=${this.busy || this.disabled} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
+              <span class="pk-perm-allow__pattern">${entry.pattern}</span>
+              <button type="button" class="pk-perm-allow__remove" ?disabled=${this.busy || this.disabled} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
             </div>
           `,
         )}
         <input
           type="text"
+          class="pk-perm-allow__input"
           .value=${this.allowlistInput}
           ?disabled=${this.busy || this.disabled}
           @input=${(event: Event) => (this.allowlistInput = (event.target as HTMLInputElement).value)}
         />
-        <button type="button" ?disabled=${this.busy || this.disabled} @click=${() => this.addAllowlistPattern(false)}>加进清单</button>
+        <button type="button" class="pk-perm-allow__add" ?disabled=${this.busy || this.disabled} @click=${() => this.addAllowlistPattern(false)}>加进清单</button>
         ${this.allowlistNote ? html`<p class="pk-perm-note">${this.allowlistNote}</p>` : nothing}
       </div>
     `;
@@ -362,6 +455,7 @@ export class MetrePermChips extends LitElement {
           (chip) => html`
             <button
               type="button"
+              class="pk-perm-pop__item"
               data-chip-id=${chip.id}
               @click=${() => {
                 this.openMenu = null;
