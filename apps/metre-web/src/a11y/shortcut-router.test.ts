@@ -44,9 +44,14 @@ describe("classifyShortcutAction", () => {
     expect(classifyShortcutAction(key({ key: "Enter" }))).toBe("submit");
   });
 
-  it("maps bare '?' to 'shortcut-help' but not when a modifier is held", () => {
+  it("maps bare '?' to 'shortcut-help' only outside typing/editor/modal contexts without modifiers", () => {
     expect(classifyShortcutAction(key({ key: "?" }))).toBe("shortcut-help");
     expect(classifyShortcutAction(key({ key: "?", ctrlKey: true }))).not.toBe("shortcut-help");
+    expect(classifyShortcutAction(key({ key: "?", altKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", repeat: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", isTypingTarget: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", isEditorTarget: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", isModalOpen: true }))).toBe("none");
   });
 
   it("maps Ctrl+/ (or Cmd+/) to 'shortcut-help'", () => {

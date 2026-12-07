@@ -86,6 +86,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import {
   FocusManager,
   ShortcutRouter,
+  toShortcutKeyEvent,
   type ShortcutAction,
   type ShortcutKeyEvent,
 } from "../a11y/index.js";
@@ -811,15 +812,10 @@ export class MetreApp extends LitElement {
   };
 
   private readonly handleWindowKeydown = (event: KeyboardEvent): void => {
-    const shortcutEvent: ShortcutKeyEvent = {
-      key: event.key,
-      metaKey: event.metaKey,
-      ctrlKey: event.ctrlKey,
-      shiftKey: event.shiftKey,
-      isComposing: event.isComposing,
-      keyCode: event.keyCode,
-    };
-    if (this.shortcutRouter.dispatch(shortcutEvent)) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (this.shortcutRouter.dispatch(toShortcutKeyEvent(event, this.shadowRoot))) {
       event.preventDefault();
     }
   };
