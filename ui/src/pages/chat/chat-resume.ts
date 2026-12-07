@@ -202,7 +202,7 @@ function hasForeignActiveRunRegistry(g: PinkieBridgeGlobalScope): boolean {
   return runs instanceof Map && !ownedActiveRunMaps.has(runs);
 }
 
-function defaultLegacyResumeActive(): boolean {
+export function defaultLegacyResumeActive(): boolean {
   if (typeof globalThis === "undefined") {
     return false;
   }
@@ -424,6 +424,64 @@ function releasePinkieRunStateBridge(entry: BridgeControllerEntry): void {
   deliveredQueueIds.clear();
 }
 
+// ---------------------------------------------------------------------------
+// K6-1d: native dispatch of the three `window` events `laolao-resume.js`
+// previously only *listened* for and never produced itself for a native run:
+// `pinkie:gateway-reconnected`, `pinkie:history-rebuilding` (dispatched from
+// chat-history.ts's loadChatHistoryUncached — see isRetryableStartupUnavailable),
+// and `pinkie:app-background`. Tracked once at module scope, not per pane, so a
+// split-pane layout (two independent controllers observing the same connection
+// and document-visibility state) never double-fires what legacy fired exactly
+// once. Skipped while legacy laolao-resume.js is still loaded (the same
+// `isLegacyResumeActive()` coexistence guard used everywhere else in this
+// module), so native and legacy can never both dispatch for one transition.
+// ---------------------------------------------------------------------------
+let nativeGatewayWasConnected = false;
+let nativeDocumentWasHidden = false;
+
+export function dispatchNativePinkieEvent(name: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(name));
+}
+
+/** Call from every controller's onConnectionChange(next) with the same `next`. */
+function notifyNativeGatewayConnectionChange(
+  nextConnected: boolean,
+  isLegacyResumeActive: () => boolean,
+): void {
+  if (!nextConnected) {
+    nativeGatewayWasConnected = false;
+    return;
+  }
+  if (!nativeGatewayWasConnected && !isLegacyResumeActive()) {
+    dispatchNativePinkieEvent("pinkie:gateway-reconnected");
+  }
+  nativeGatewayWasConnected = true;
+}
+
+/** Call from every controller's handleVisibilityChange with the same hidden state. */
+function notifyNativeDocumentVisibilityChange(
+  hidden: boolean,
+  isLegacyResumeActive: () => boolean,
+): void {
+  if (!hidden) {
+    nativeDocumentWasHidden = false;
+    return;
+  }
+  if (!nativeDocumentWasHidden && !isLegacyResumeActive()) {
+    dispatchNativePinkieEvent("pinkie:app-background");
+  }
+  nativeDocumentWasHidden = true;
+}
+
+/** Test-only: module-level dispatch dedup state otherwise outlives any one controller/test. */
+export function resetNativeResumeDispatchStateForTest(): void {
+  nativeGatewayWasConnected = false;
+  nativeDocumentWasHidden = false;
+}
+
 export function createChatResumeController(options: ChatResumeOptions): ChatResumeController {
   const doc = options.document ?? (typeof document !== "undefined" ? document : undefined);
   const win = options.window ?? (typeof window !== "undefined" ? window : undefined);
@@ -526,11 +584,13 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
       return;
     }
     if (visibilityState() === "hidden") {
+      notifyNativeDocumentVisibilityChange(true, isLegacyResumeActive);
       if (hiddenSince === null) {
         hiddenSince = now();
       }
       return;
     }
+    notifyNativeDocumentVisibilityChange(false, isLegacyResumeActive);
     attemptResume("visibility");
   };
 
@@ -680,6 +740,11 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     const previous = connected;
     connected = next;
     if (next) {
+      // Mirrors legacy laolao-resume.js's own gateway-store callback trigger
+      // ("not connected before -> connected now"), which fires on the very
+      // first connect too -- a broader condition than the reconnect-only
+      // guard just below, so this uses its own module-level dedup state.
+      notifyNativeGatewayConnectionChange(true, isLegacyResumeActive);
       // Only a reconnect after this controller already observed a live
       // connection is a recovery trigger; the initial connect is not.
       if (previous === false && hasConnectedOnce) {
@@ -690,6 +755,7 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
       onRunStateChange(options.isRunActive?.() === true);
       return;
     }
+    notifyNativeGatewayConnectionChange(false, isLegacyResumeActive);
     if (previous === true) {
       // connected: true -> false. Remember the outage until a recovery runs.
       disconnected = true;
