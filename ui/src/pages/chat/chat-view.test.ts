@@ -209,6 +209,7 @@ vi.mock("./chat-thread.ts", async (importOriginal) => {
 });
 
 vi.mock("./components/chat-message.ts", () => ({
+  editingMessageSignature: () => "[]",
   getAssistantAttachmentAvailabilityRenderVersion: () => assistantAttachmentRenderVersionMock.value,
   renderMessageGroup: renderMessageGroupMock,
   renderStreamGroup: (parts: Array<{ kind: string; text?: string }>) => {
