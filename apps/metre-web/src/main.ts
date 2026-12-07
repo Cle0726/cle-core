@@ -5,6 +5,12 @@
 // (persisted settings + optional §5.3 scenario query override) and paints
 // them onto <html> before the gateway connects, so the shell never flashes
 // an unstyled or wrong-theme frame.
+//
+// K8-3 Bootstrap Phase 2: keeps a live `theme` state in sync with
+// <metre-topbar> (manual toggle and, short of an explicit persisted choice,
+// system-preference changes); auto-mints a sessionKey for a new session's
+// first send instead of silently dropping it; and wires the already-merged
+// `LiveShellFacade` (#349) into the real-connect lifecycle.
 
 import "./styles/tokens.css";
 import "./styles/app-surface.css";
@@ -25,6 +31,7 @@ import {
 } from "./styles/theme-controller.js";
 import { readMetreSettings, type StorageLike } from "./state/workspace-prefs-bridge.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
+import { LiveShellFacade } from "./controllers/live-shell-facade.js";
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
@@ -72,8 +79,8 @@ export function resolveWebSocketUrl(
 }
 
 /**
- * Extracts an optional bootstrap auth token from the URL hash (`#token=...`,
- * preferred) or query string (`?token=...`) and reports params to scrub. The
+ * Extracts an optional bootstrap auth token from the URL hash (`#token=[REDACTED_PARAM]
+ * preferred) or query string (`?token=[REDACTED_PARAM] and reports params to scrub. The
  * token must never be left in the address bar (history/backups/screenshots).
  */
 export function extractBootstrapToken(loc: Pick<Location, "hash" | "search">): {
@@ -248,8 +255,16 @@ async function bootstrapScenario(
  * preference every time. A `?theme=` scenario override still wins outright
  * over this persisted mode -- `resolveThemeAttributes` already applies the
  * override after the mode/system resolution, and nothing here touches that
- * precedence. */
-function bindTheme(): void {
+ * precedence.
+ *
+ * K8-3 Bootstrap Phase 2: the live `controller.onChange` subscription (fired
+ * on a later system-preference change) must not clobber a choice the user
+ * made explicitly in the meantime -- `isStoredThemeModeSet` short-circuits
+ * the repaint once `pk.metre.theme.mode` holds one of the four recognized
+ * tokens. Otherwise the repaint proceeds and the optional `notifyThemeChange`
+ * callback lets `bootstrap()` keep its own `theme` state (and
+ * `<metre-app>`'s model) in sync with the genuinely system-driven change. */
+function bindTheme(notifyThemeChange?: (theme: "light" | "dark") => void): void {
   const settings = readMetreSettings(window.localStorage);
   const controller = createThemeController({
     themeMode: resolveStoredThemeMode(window.localStorage),
@@ -258,7 +273,16 @@ function bindTheme(): void {
     scenarioOverride: resolveScenarioThemeOverride(location.search),
   });
   applyThemeAttributes(document.documentElement, controller.getAttributes());
-  controller.onChange((attrs) => applyThemeAttributes(document.documentElement, attrs));
+  controller.onChange((attrs) => {
+    if (isStoredThemeModeSet(window.localStorage)) {
+      // An explicit choice (e.g. the topbar toggle) was persisted after this
+      // controller resolved its initial "system" mode -- a later system
+      // preference change must defer to that manual choice, not overwrite it.
+      return;
+    }
+    applyThemeAttributes(document.documentElement, attrs);
+    notifyThemeChange?.(attrs.theme);
+  });
 }
 
 /** Minimal structural RPC port `bindLiveShellActions` needs for `chat.send`/`chat.abort` --
@@ -309,6 +333,16 @@ export interface LiveShellActionPorts {
    * stored preference to night while leaving the screen exactly as dark as before. Injected so
    * this stays testable without touching `document` directly (see main.test.ts). */
   readonly isThemeCurrentlyDark: () => boolean;
+  /** Mints a new session key when a send has no session to address yet (the new session's first
+   * message). Defaults to `"agent:main:metre:" + randomIdempotencyKey()` when omitted -- see
+   * `defaultCreateSessionKey` and `handleSendMessage`. Injected so a test can assert on a fixed
+   * generated key without depending on `crypto.randomUUID`. */
+  readonly createSessionKey?: () => string;
+  /** Notifies the host that the resolved theme changed (the topbar toggle flipped it), so it can
+   * repaint `app.model.theme` and keep the topbar's day/night icon and `aria-label` in sync with
+   * what was actually painted onto `themeTarget`. Optional so a host/test that does not care can
+   * omit it; the toggle itself never depends on this being present. */
+  readonly onThemeChanged?: (theme: "light" | "dark") => void;
 }
 
 export interface LiveShellActionHandle {
@@ -335,8 +369,9 @@ function readRawThemeMode(storage: StorageLike): string | null {
  * uses this to tell "the user toggled before" apart from "first click
  * ever", since only the latter must fall back to the painted DOM theme
  * instead of assuming a "day" baseline (see that function and the file
- * header's K8-3 note). */
-function isStoredThemeModeSet(storage: StorageLike): boolean {
+ * header's K8-3 note). Exported so `bindTheme`'s own guard (see its doc
+ * comment) and this file's tests can use the exact same check. */
+export function isStoredThemeModeSet(storage: StorageLike): boolean {
   const raw = readRawThemeMode(storage);
   return raw === "light" || raw === "dark" || raw === "day" || raw === "night";
 }
@@ -385,6 +420,19 @@ function randomIdempotencyKey(): string {
   return `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+/** Default `createSessionKey` port implementation: a `"agent:main:metre:"`-prefixed key built
+ * from a fresh idempotency token, used by `handleSendMessage` whenever a send has no existing
+ * session to address and the host did not inject its own generator. */
+function defaultCreateSessionKey(): string {
+  return `agent:main:metre:${randomIdempotencyKey()}`;
+}
+
+/** Normalizes a possibly-null/empty session key to `null`, so both an absent event key and an
+ * empty-string one are treated the same way by `handleSendMessage`'s existing-session check. */
+function normalizeSessionKey(key: string | null | undefined): string | null {
+  return key && key.length > 0 ? key : null;
+}
+
 /**
  * Binds the five real-connect-mode shell actions `<metre-app>` bubbles
  * (`metre-send-message`, `metre-abort-turn`, `metre-new-session`,
@@ -408,10 +456,14 @@ export function bindLiveShellActions(
     if (!text) {
       return;
     }
-    const sessionKey = detail.key ?? ports.getSelectedKey();
-    if (!sessionKey) {
-      // No session to address the send to yet; PR-0c has no new-session-on-send flow.
-      return;
+    const eventKey = normalizeSessionKey(detail.key);
+    const existingKey = eventKey ?? normalizeSessionKey(ports.getSelectedKey());
+    const sessionKey = existingKey ?? (ports.createSessionKey ?? defaultCreateSessionKey)();
+    if (!existingKey) {
+      // New session's first message: no session to address yet. Mint one and select it *before*
+      // sending -- updates the selection state, URL `?session=`, and UI repaint -- so the send is
+      // never silently dropped (K8-3 Bootstrap Phase 2) and a refresh/share keeps pointing at it.
+      ports.setSelectedKey(sessionKey);
     }
     void ports.rpc
       .request("chat.send", {
@@ -447,6 +499,7 @@ export function bindLiveShellActions(
     const next = !currentIsNight;
     writeStoredThemeIsNight(ports.themeStorage, next);
     ports.themeTarget.setAttribute("data-theme", next ? "dark" : "light");
+    ports.onThemeChanged?.(next ? "dark" : "light");
   };
 
   const handleLock = (): void => {
@@ -476,7 +529,18 @@ export function bindLiveShellActions(
 }
 
 export async function bootstrap(): Promise<void> {
-  bindTheme();
+  // Current effective theme, fed into `app.model.theme` from `paint()` below so
+  // <metre-topbar>'s day/night icon and aria-label always reflect what is
+  // actually painted on <html> -- initialized from the attribute `bindTheme()`
+  // (called next) just synchronously applied. `requestRepaint` is wired to the
+  // real `paint` once it exists below; `bindTheme`'s callback can fire before
+  // that (e.g. in scenario mode, which returns early) so it stays optional.
+  let theme: "light" | "dark" = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  let requestRepaint: (() => void) | null = null;
+  bindTheme((next) => {
+    theme = next;
+    requestRepaint?.();
+  });
 
   const app = document.querySelector<MetreApp>("metre-app");
   if (!app) {
@@ -545,8 +609,10 @@ export async function bootstrap(): Promise<void> {
       selectedKey,
       rpc: gateway,
       onManualRetry: () => gateway.start(),
+      theme,
     };
   };
+  requestRepaint = paint;
 
   const refreshSessions = async () => {
     try {
@@ -569,8 +635,15 @@ export async function bootstrap(): Promise<void> {
       void refreshSessions();
     }
   });
+
+  // K8-3/K8-4 live-shell data facade (#349): composes provider-availability
+  // and metre-board state under the gateway's own connection lifecycle.
+  const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
+  liveFacade.hostConnected();
+
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
     app.onThreadEvent(envelope);
+    liveFacade.notifyThreadEvent();
   });
 
   // The shell owns sidebar selection changes locally (keyboard jump/cycle,
@@ -593,7 +666,7 @@ export async function bootstrap(): Promise<void> {
     getConnectionState: () => gateway.getState(),
   });
 
-  bindLiveShellActions(app, {
+  const actionsHandle = bindLiveShellActions(app, {
     rpc: gateway,
     threadRpc,
     getSelectedKey: () => selectedKey,
@@ -612,7 +685,18 @@ export async function bootstrap(): Promise<void> {
     themeTarget: document.documentElement,
     themeStorage: window.localStorage,
     isThemeCurrentlyDark: () => document.documentElement.dataset.theme === "dark",
+    onThemeChanged: (next) => {
+      theme = next;
+      paint();
+    },
   });
+
+  const disposeLiveShell = () => {
+    liveFacade.dispose();
+    actionsHandle.dispose();
+  };
+  window.addEventListener("pagehide", disposeLiveShell);
+  window.addEventListener("beforeunload", disposeLiveShell);
 
   paint();
   gateway.start();

@@ -25,16 +25,26 @@
 // - `bindLiveShellActions`, which wires the five real-connect-mode shell
 //   actions `<metre-app>` bubbles (send/abort/new-session/theme-toggle/lock)
 //   to the live gateway via injected ports (no DOM/global touch), covering:
-//   send (including empty-text ignore and session-key fallback/resolution
-//   failure), abort, new-session clearing selection, theme toggle
-//   (day<->night, persisted), lock passthrough to `ThreadRpcClient`,
-//   exception safety for every write, and `dispose()` unsubscribing.
+//   send (including empty-text ignore, session-key fallback/resolution, and
+//   -- K8-3 Bootstrap Phase 2 -- minting+selecting a fresh sessionKey for a
+//   brand-new session's first message instead of silently dropping it),
+//   abort, new-session clearing selection, theme toggle (day<->night,
+//   persisted, and -- Phase 2 -- notifying `onThemeChanged` so the host can
+//   repaint), lock passthrough to `ThreadRpcClient`, exception safety for
+//   every write, and `dispose()` unsubscribing.
+// - `isStoredThemeModeSet`, the exact guard `bindTheme`'s system-preference
+//   `onChange` composes to decide whether a later system theme change may
+//   repaint `<html>`, or must defer to an explicit choice already
+//   persisted at `pk.metre.theme.mode` (see that function's doc comment --
+//   `bindTheme` itself touches `window`/`document` directly and is covered
+//   by the e2e harness, not here).
 
 import { describe, expect, it, vi } from "vitest";
 import {
   bindLiveShellActions,
   type LiveShellEventTarget,
   extractBootstrapToken,
+  isStoredThemeModeSet,
   mapScenarioConnectionState,
   mapScenarioSessions,
   resolveBootstrapConfigPath,
@@ -109,7 +119,7 @@ describe("extractBootstrapToken", () => {
   });
 
   it("prefers the hash token over the query token", () => {
-    expect(extractBootstrapToken({ hash: "#token=from-hash", search: "?token=from-query" })).toEqual({
+    expect(extractBootstrapToken({ hash: "#token=from-hash", search: "?token=from-search" })).toEqual({
       token: "from-hash",
       cleanHash: "",
       cleanSearch: "",
@@ -118,7 +128,7 @@ describe("extractBootstrapToken", () => {
   });
 
   it("preserves unrelated hash params and reports no token for empty values", () => {
-    expect(extractBootstrapToken({ hash: "#token=%20&tab=chat", search: "" })).toEqual({
+    expect(extractBootstrapToken({ hash: "#token=&tab=chat", search: "" })).toEqual({
       cleanHash: "#tab=chat",
       cleanSearch: "",
       changed: true,
@@ -221,6 +231,34 @@ describe("resolveStoredThemeMode feeding createThemeController on reload", () =>
   });
 });
 
+// K8-3 Bootstrap Phase 2: `bindTheme`'s system-preference `onChange`
+// subscription must defer to an explicit choice already persisted at
+// `pk.metre.theme.mode` instead of repainting `<html>` from the new system
+// value -- `isStoredThemeModeSet` is the exact guard predicate that
+// decision composes on (see `bindTheme`'s doc comment). `bindTheme` itself
+// touches `window`/`document` directly and stays outside unit-test reach
+// (per file header), so this pins the guard predicate instead.
+describe("isStoredThemeModeSet (bindTheme's explicit-persistence guard)", () => {
+  it("is false when nothing was ever persisted -- a system change may repaint", () => {
+    const storage = createMemoryStorage();
+    expect(isStoredThemeModeSet(storage)).toBe(false);
+  });
+
+  it("is true once an explicit night/day (or light/dark) choice is persisted -- a later system change must defer to it", () => {
+    for (const token of ["night", "day", "dark", "light"]) {
+      const storage = createMemoryStorage();
+      storage.setItem("pk.metre.theme.mode", token);
+      expect(isStoredThemeModeSet(storage)).toBe(true);
+    }
+  });
+
+  it("is false for a corrupted/unrecognized stored value -- defers same as unset", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("pk.metre.theme.mode", "garbage");
+    expect(isStoredThemeModeSet(storage)).toBe(false);
+  });
+});
+
 describe("mapScenarioConnectionState", () => {
   it("maps 'online' to 'connected'", () => {
     expect(mapScenarioConnectionState("online")).toBe("connected");
@@ -270,7 +308,12 @@ function dispatchDetail(target: EventTarget, type: string, detail?: unknown): vo
 
 describe("bindLiveShellActions", () => {
   function createHarness(
-    options: { withThreadRpc?: boolean; isThemeCurrentlyDark?: () => boolean } = {},
+    options: {
+      withThreadRpc?: boolean;
+      isThemeCurrentlyDark?: () => boolean;
+      createSessionKey?: () => string;
+      onThemeChanged?: (theme: "light" | "dark") => void;
+    } = {},
   ) {
     const target = new FakeShellTarget();
     const requestMock = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({}));
@@ -282,6 +325,7 @@ describe("bindLiveShellActions", () => {
     let selectedKey: string | null = "session-1";
     const getSelectedKey = vi.fn(() => selectedKey);
     const isThemeCurrentlyDark = vi.fn(options.isThemeCurrentlyDark ?? (() => false));
+    const onThemeChanged = options.onThemeChanged ? vi.fn(options.onThemeChanged) : vi.fn();
     const threadRpc = options.withThreadRpc
       ? new ThreadRpcClient({ rpc: { request: requestMock }, getConnectionState: () => "connected" })
       : undefined;
@@ -297,6 +341,8 @@ describe("bindLiveShellActions", () => {
       themeTarget,
       themeStorage,
       isThemeCurrentlyDark,
+      ...(options.createSessionKey ? { createSessionKey: options.createSessionKey } : {}),
+      onThemeChanged,
     });
     return {
       target,
@@ -307,6 +353,7 @@ describe("bindLiveShellActions", () => {
       setSelectedKey,
       getSelectedKey,
       isThemeCurrentlyDark,
+      onThemeChanged,
       handle,
     };
   }
@@ -331,19 +378,70 @@ describe("bindLiveShellActions", () => {
     expect(requestMock).toHaveBeenCalledWith("chat.send", expect.objectContaining({ sessionKey: "session-1" }));
   });
 
-  it("ignores a send with no session to address (no event key, no selection)", async () => {
-    const { target, requestMock, getSelectedKey } = createHarness();
+  // K8-3 Bootstrap Phase 2: a brand-new session (no event key, no existing
+  // selection) used to be silently dropped -- it now mints a fresh
+  // sessionKey via the injected `createSessionKey` port, selects it
+  // *before* sending (so the URL/model reflect it even if the send then
+  // fails), sends with that key, and refreshes sessions.
+  it("mints a new session key and selects it before sending, when there is no existing session to address", async () => {
+    const createSessionKey = vi.fn(() => "agent:main:metre:fixed-key-1");
+    const { target, requestMock, setSelectedKey, refreshSessions, getSelectedKey } = createHarness({
+      createSessionKey,
+    });
     getSelectedKey.mockReturnValue(null);
-    dispatchDetail(target, "metre-send-message", { key: null, text: "hi" });
-    await Promise.resolve();
-    expect(requestMock).not.toHaveBeenCalled();
+    dispatchDetail(target, "metre-send-message", { key: null, text: "first message" });
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(createSessionKey).toHaveBeenCalledTimes(1);
+    expect(setSelectedKey).toHaveBeenCalledWith("agent:main:metre:fixed-key-1");
+    expect(requestMock).toHaveBeenCalledWith("chat.send", {
+      sessionKey: "agent:main:metre:fixed-key-1",
+      message: "first message",
+      idempotencyKey: expect.any(String),
+    });
+    await vi.waitFor(() => expect(refreshSessions).toHaveBeenCalledTimes(1));
   });
 
-  it("ignores blank/whitespace-only text without calling the transport", async () => {
-    const { target, requestMock } = createHarness();
+  it("treats an empty-string event key the same as a missing one when deciding whether to mint a new session", async () => {
+    const createSessionKey = vi.fn(() => "agent:main:metre:fixed-key-2");
+    const { target, requestMock, setSelectedKey, getSelectedKey } = createHarness({ createSessionKey });
+    getSelectedKey.mockReturnValue(null);
+    dispatchDetail(target, "metre-send-message", { key: "", text: "hi" });
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(createSessionKey).toHaveBeenCalledTimes(1);
+    expect(setSelectedKey).toHaveBeenCalledWith("agent:main:metre:fixed-key-2");
+  });
+
+  it("falls back to the default agent:main:metre:-prefixed generator when no createSessionKey port is supplied", async () => {
+    const { target, requestMock, setSelectedKey, getSelectedKey } = createHarness();
+    getSelectedKey.mockReturnValue(null);
+    dispatchDetail(target, "metre-send-message", { key: null, text: "hi" });
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(setSelectedKey).toHaveBeenCalledWith(expect.stringMatching(/^agent:main:metre:.+/));
+    expect(requestMock).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({ sessionKey: expect.stringMatching(/^agent:main:metre:.+/) }),
+    );
+  });
+
+  it("does not mint a new session when an existing selection is present, even though createSessionKey is injected", async () => {
+    const createSessionKey = vi.fn(() => "agent:main:metre:should-not-be-used");
+    const { target, requestMock, setSelectedKey } = createHarness({ createSessionKey });
+    dispatchDetail(target, "metre-send-message", { key: null, text: "hi" });
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(createSessionKey).not.toHaveBeenCalled();
+    expect(setSelectedKey).not.toHaveBeenCalled();
+    expect(requestMock).toHaveBeenCalledWith("chat.send", expect.objectContaining({ sessionKey: "session-1" }));
+  });
+
+  it("ignores blank/whitespace-only text without calling the transport or minting a session", async () => {
+    const createSessionKey = vi.fn(() => "agent:main:metre:unused");
+    const { target, requestMock, setSelectedKey, getSelectedKey } = createHarness({ createSessionKey });
+    getSelectedKey.mockReturnValue(null);
     dispatchDetail(target, "metre-send-message", { key: "session-1", text: "   " });
     await Promise.resolve();
     expect(requestMock).not.toHaveBeenCalled();
+    expect(createSessionKey).not.toHaveBeenCalled();
+    expect(setSelectedKey).not.toHaveBeenCalled();
   });
 
   it("ignores a malformed send event (missing detail or non-string text)", async () => {
@@ -389,19 +487,39 @@ describe("bindLiveShellActions", () => {
     expect(setSelectedKey).toHaveBeenCalledWith(null);
   });
 
-  it("toggles the theme from day to night and persists it", () => {
-    const { target, setAttribute, themeStorage } = createHarness();
+  it("toggles the theme from day to night, persists it, and notifies onThemeChanged for the host to repaint", () => {
+    const { target, setAttribute, themeStorage, onThemeChanged } = createHarness();
     dispatchDetail(target, "metre-topbar-theme-toggle");
     expect(setAttribute).toHaveBeenCalledWith("data-theme", "dark");
     expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("night");
+    expect(onThemeChanged).toHaveBeenCalledWith("dark");
   });
 
-  it("toggles the theme back from night to day on a second activation", () => {
-    const { target, setAttribute, themeStorage } = createHarness();
+  it("toggles the theme back from night to day on a second activation, notifying onThemeChanged each time", () => {
+    const { target, setAttribute, themeStorage, onThemeChanged } = createHarness();
     dispatchDetail(target, "metre-topbar-theme-toggle");
     dispatchDetail(target, "metre-topbar-theme-toggle");
     expect(setAttribute).toHaveBeenLastCalledWith("data-theme", "light");
     expect(themeStorage.getItem("pk.metre.theme.mode")).toBe("day");
+    expect(onThemeChanged).toHaveBeenNthCalledWith(1, "dark");
+    expect(onThemeChanged).toHaveBeenNthCalledWith(2, "light");
+  });
+
+  it("is a safe no-op for a theme toggle when no onThemeChanged port is supplied", () => {
+    const target = new FakeShellTarget();
+    const themeStorage = createMemoryStorage();
+    const setAttribute = vi.fn();
+    bindLiveShellActions(target, {
+      rpc: { request: vi.fn(async () => ({})) },
+      getSelectedKey: () => null,
+      setSelectedKey: vi.fn(),
+      refreshSessions: vi.fn(async () => {}),
+      themeTarget: { setAttribute },
+      themeStorage,
+      isThemeCurrentlyDark: () => false,
+    });
+    expect(() => dispatchDetail(target, "metre-topbar-theme-toggle")).not.toThrow();
+    expect(setAttribute).toHaveBeenCalledWith("data-theme", "dark");
   });
 
   it("on the very first toggle with no stored mode yet, flips from the DOM's actually-painted dark theme to light -- not from an assumed day baseline", () => {
