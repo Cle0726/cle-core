@@ -1,4 +1,5 @@
-// K8-4: read-only gateway RPCs over the pure metre-board projection.
+// K8-4: gateway RPCs over the pure metre-board projection (reads) plus the K2 control
+// writes `metre.board.pause / stopAll / resume` (operator.write; see core-descriptors).
 //
 // The handlers never invent sample data: every figure comes from the injected thread
 // events subsystem (thread registry, event envelopes and pending records). Validation
@@ -6,6 +7,15 @@
 // rather than an uncaught exception.
 
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
+import { getDefaultAgentsBridge } from "../agents-bridge-runtime.js";
+import type { AgentsBridge } from "../agents-bridge/index.js";
+import {
+  METRE_BOARD_CONTROL_KIND,
+  hasBoardControlEvents,
+  reduceBoardControl,
+  type BoardControlAction,
+  type BoardControlState,
+} from "../metre-board-control.js";
 import {
   countPendingQuestionsFromEvents,
   projectExternalVoicesFromEvents,
@@ -203,15 +213,214 @@ function toInvalidRequest(error: unknown) {
   return errorShape(ErrorCodes.INVALID_REQUEST, message);
 }
 
+/** Context of the calling request, forwarded so a built-in abort runs as the same client. */
+export type MetreBoardAbortContext = Record<string, unknown>;
+
+export type MetreBoardControlDeps = {
+  /** External-engine bridge (voices stop via `stopSession`, never `chat.abort`). */
+  bridge?: AgentsBridge | (() => AgentsBridge);
+  /** Abort one built-in (gateway chat) session. Resolve false / throw when it could not be stopped. */
+  abortSession?: (threadId: string, request: MetreBoardAbortContext) => Promise<boolean>;
+};
+
+const ACTIVE_LIFECYCLE_STATES = new Set(["queued", "running", "waiting"]);
+
+async function defaultAbortSession(
+  threadId: string,
+  request: MetreBoardAbortContext,
+): Promise<boolean> {
+  const { chatHandlers } = await import("./chat.js");
+  let ok = false;
+  await chatHandlers["chat.abort"]({
+    ...(request as never),
+    params: { sessionKey: threadId },
+    respond: (accepted: boolean) => {
+      ok = accepted;
+    },
+  } as never);
+  return ok;
+}
+
+function controlStateOf(current: ThreadEventsSubsystem, parentThreadId: string): BoardControlState {
+  return reduceBoardControl(current.events.replayAfter(parentThreadId)?.events ?? []);
+}
+
+/** Dispatch of new work is paused when the thread or any registered ancestor is paused. */
+export function isBoardDispatchPaused(
+  current: ThreadEventsSubsystem,
+  threadId: string | undefined,
+): boolean {
+  if (!threadId) {
+    return false;
+  }
+  const registrations = current.listThreads();
+  const seen = new Set<string>();
+  let cursor: string | undefined = threadId;
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    if (controlStateOf(current, cursor).paused) {
+      return true;
+    }
+    cursor = registrations.find((entry) => entry.threadId === cursor)?.parentThreadId;
+  }
+  return false;
+}
+
 export function createMetreBoardHandlers(
   subsystemOrGetter?: ThreadEventsSubsystem | (() => ThreadEventsSubsystem),
+  deps: MetreBoardControlDeps = {},
 ): GatewayRequestHandlers {
   const resolveSubsystem = () =>
     typeof subsystemOrGetter === "function"
       ? subsystemOrGetter()
       : (subsystemOrGetter ?? getDefaultThreadEventsSubsystem());
 
+  const resolveBridge = () =>
+    typeof deps.bridge === "function" ? deps.bridge() : (deps.bridge ?? getDefaultAgentsBridge());
+  const abortSession = deps.abortSession ?? defaultAbortSession;
+
+  /** Validate the parent thread of a control request; replies and returns null when invalid. */
+  function readControlTarget(
+    current: ThreadEventsSubsystem,
+    params: unknown,
+    respond: RespondFn,
+  ): string | null {
+    const raw = paramRecord(params).parentThreadId;
+    if (typeof raw !== "string" || raw.trim() === "") {
+      reject(respond, "parentThreadId is required");
+      return null;
+    }
+    const parentThreadId = raw.trim();
+    if (!current.listThreads().some((entry) => entry.threadId === parentThreadId)) {
+      reject(respond, `unknown thread ${parentThreadId}`);
+      return null;
+    }
+    return parentThreadId;
+  }
+
+  function appendControl(
+    current: ThreadEventsSubsystem,
+    parentThreadId: string,
+    action: BoardControlAction,
+    extra: Record<string, unknown> = {},
+  ) {
+    return current.events.append(parentThreadId, METRE_BOARD_CONTROL_KIND, { action, ...extra });
+  }
+
   return {
+    "metre.board.pause": ({ params, respond }) => {
+      try {
+        const current = resolveSubsystem();
+        const parentThreadId = readControlTarget(current, params, respond);
+        if (parentThreadId === null) {
+          return;
+        }
+        const before = controlStateOf(current, parentThreadId);
+        if (before.paused) {
+          respond(true, { changed: false, control: before });
+          return;
+        }
+        appendControl(current, parentThreadId, "pause");
+        respond(true, { changed: true, control: controlStateOf(current, parentThreadId) });
+      } catch (error) {
+        if (!isDomainError(error)) {
+          throw error;
+        }
+        respond(false, undefined, toInvalidRequest(error));
+      }
+    },
+
+    "metre.board.resume": ({ params, respond }) => {
+      try {
+        const current = resolveSubsystem();
+        const parentThreadId = readControlTarget(current, params, respond);
+        if (parentThreadId === null) {
+          return;
+        }
+        const before = controlStateOf(current, parentThreadId);
+        if (!before.paused && before.lastStop === null) {
+          respond(true, { changed: false, control: before });
+          return;
+        }
+        appendControl(current, parentThreadId, "resume");
+        respond(true, { changed: true, control: controlStateOf(current, parentThreadId) });
+      } catch (error) {
+        if (!isDomainError(error)) {
+          throw error;
+        }
+        respond(false, undefined, toInvalidRequest(error));
+      }
+    },
+
+    "metre.board.stopAll": async ({ params, respond, ...request }) => {
+      try {
+        const current = resolveSubsystem();
+        const parentThreadId = readControlTarget(current, params, respond);
+        if (parentThreadId === null) {
+          return;
+        }
+        const before = controlStateOf(current, parentThreadId);
+        const { threadIds } = resolveThreadIds(current, { parentThreadId });
+        const bridge = resolveBridge();
+        const externalOpen = new Set(
+          bridge
+            .listSessions()
+            .filter((session) => session.status !== "closed")
+            .map((session) => session.threadId),
+        );
+        const builtin = threadIds.filter(
+          (id) =>
+            !externalOpen.has(id) &&
+            ACTIVE_LIFECYCLE_STATES.has(current.lifecycle.getState(id).state),
+        );
+        const external = threadIds.filter((id) => externalOpen.has(id));
+        const targets = [...builtin, ...external];
+
+        // Idempotent: already stopped and nothing is running again -> no new event, no calls.
+        if (targets.length === 0 && before.paused && before.lastStop !== null) {
+          respond(true, { changed: false, stopped: [], failed: [], control: before });
+          return;
+        }
+
+        const stopped: string[] = [];
+        const failed: string[] = [];
+        for (const id of external) {
+          try {
+            await bridge.stopSession(id, { reason: "metre_board_stop_all" });
+            stopped.push(id);
+          } catch {
+            failed.push(id);
+          }
+        }
+        for (const id of builtin) {
+          try {
+            if (await abortSession(id, request as MetreBoardAbortContext)) {
+              stopped.push(id);
+            } else {
+              failed.push(id);
+            }
+          } catch {
+            failed.push(id);
+          }
+        }
+        appendControl(current, parentThreadId, "stopAll", {
+          stoppedThreadIds: stopped,
+          failedThreadIds: failed,
+        });
+        respond(true, {
+          changed: true,
+          stopped,
+          failed,
+          control: controlStateOf(current, parentThreadId),
+        });
+      } catch (error) {
+        if (!isDomainError(error)) {
+          throw error;
+        }
+        respond(false, undefined, toInvalidRequest(error));
+      }
+    },
+
     "metre.board.snapshot": ({ params, respond }) => {
       const parsedScope = readScope(paramRecord(params), respond);
       if (!parsedScope.ok) {
@@ -224,14 +433,18 @@ export function createMetreBoardHandlers(
       try {
         const current = resolveSubsystem();
         const data = collectBoardData(current, parsedScope.scope);
+        const projected = projectMetreBoardFromEvents({
+          events: data.events,
+          threads: data.threads,
+          pendingRecords: data.pendingRecords,
+          ...(now !== undefined ? { now } : {}),
+        });
+        // `control` is only present once a pause / stopAll / resume has been recorded.
         respond(
           true,
-          projectMetreBoardFromEvents({
-            events: data.events,
-            threads: data.threads,
-            pendingRecords: data.pendingRecords,
-            ...(now !== undefined ? { now } : {}),
-          }),
+          hasBoardControlEvents(data.events)
+            ? { ...projected, control: reduceBoardControl(data.events) }
+            : projected,
         );
       } catch (error) {
         if (!isDomainError(error)) {
