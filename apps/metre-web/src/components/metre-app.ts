@@ -154,10 +154,7 @@ import type {
 } from "./search/metre-command-palette.js";
 import "./shortcuts-help/metre-shortcuts-help.js";
 import "./settings/metre-settings-panel.js";
-import {
-  DEFAULT_METRE_SETTINGS,
-  type MetreSettingsState,
-} from "./settings/settings-store.js";
+import type { MetreSettingsState } from "./settings/settings-store.js";
 import "./export/metre-export-dialog.js";
 import "./error-boundary/metre-error-card.js";
 import type { RawErrorInput } from "./error-boundary/error-zh-mapper.js";
@@ -191,6 +188,36 @@ export {
   resolveScenarioFromQuery,
   stripTempoArrow,
   toThreadTurnItem,
+};
+// Re-exported for existing test imports (`./metre-app.test.ts` imports these
+// directly from "./metre-app.js"); the implementations now live in their own
+// modules alongside the other framework-free logic they belong with (W0,
+// K8-3 dispatch 12-07).
+import {
+  type ActiveLiveOverlay,
+  canRenderLiveApprovalModal,
+  canRenderLiveLockGate,
+  closeLiveOverlay,
+  toggleLiveOverlay,
+} from "./metre-app/live-overlays.js";
+import {
+  type CommandPaletteSelection,
+  resolveCommandPaletteAction,
+} from "./search/command-palette-actions.js";
+import { projectLiveEnsembleBoardModel } from "./ensemble/board-projection.js";
+import { resolveEffectiveSettings } from "./settings/settings-resolve.js";
+import { safetyControllerCacheKeyChanged } from "../controllers/safety-controller-cache.js";
+export {
+  type ActiveLiveOverlay,
+  canRenderLiveApprovalModal,
+  canRenderLiveLockGate,
+  closeLiveOverlay,
+  toggleLiveOverlay,
+  type CommandPaletteSelection,
+  resolveCommandPaletteAction,
+  projectLiveEnsembleBoardModel,
+  resolveEffectiveSettings,
+  safetyControllerCacheKeyChanged,
 };
 
 export interface MetreTelemetrySummary {
@@ -400,146 +427,6 @@ export function resolveSplitMode(viewportWidth: number): SplitMode {
 /** Maps a `(max-width: 919px)` matchMedia boolean onto `<metre-live-layout>`'s `SplitMode`. */
 export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
   return matchesNarrow ? "overlay" : "dock";
-}
-
-/** Mutually-exclusive live-mode modal/panel overlays owned by `MetreApp`. */
-export type ActiveLiveOverlay = "palette" | "shortcuts-help" | "settings" | "export" | null;
-
-/** Toggles one exclusive live overlay: re-selecting the open one closes it;
- * selecting another switches straight to it without stacking two dialogs. */
-export function toggleLiveOverlay(
-  current: ActiveLiveOverlay,
-  target: Exclude<ActiveLiveOverlay, null>,
-): ActiveLiveOverlay {
-  return current === target ? null : target;
-}
-
-/** Closes either any open live overlay (when `target` is omitted) or only the
- * matching overlay (leaving a different open overlay undisturbed). */
-export function closeLiveOverlay(
-  current: ActiveLiveOverlay,
-  target?: Exclude<ActiveLiveOverlay, null>,
-): ActiveLiveOverlay {
-  if (!target || current === target) {
-    return null;
-  }
-  return current;
-}
-
-const PALETTE_ACTION_SHORTCUTS_HELP = "action:shortcuts-help";
-const PALETTE_ACTION_SETTINGS = "action:settings";
-const PALETTE_ACTION_EXPORT = "action:export";
-
-export type CommandPaletteSelection =
-  | { readonly kind: "open-overlay"; readonly overlay: Exclude<ActiveLiveOverlay, null> }
-  | { readonly kind: "jump"; readonly key: string };
-
-/** Routes a `<metre-command-palette>` selection between built-in live overlay
- * actions and session jumps. Pure and directly unit-testable. */
-export function resolveCommandPaletteAction(commandId: string): CommandPaletteSelection {
-  switch (commandId) {
-    case PALETTE_ACTION_SHORTCUTS_HELP:
-      return { kind: "open-overlay", overlay: "shortcuts-help" };
-    case PALETTE_ACTION_SETTINGS:
-      return { kind: "open-overlay", overlay: "settings" };
-    case PALETTE_ACTION_EXPORT:
-      return { kind: "open-overlay", overlay: "export" };
-    default:
-      return { kind: "jump", key: commandId };
-  }
-}
-
-const EMPTY_ENSEMBLE_BOARD_MODEL: EnsembleBoardModel = Object.freeze({
-  voices: [],
-  pendingCount: 0,
-  loading: false,
-  stale: false,
-});
-
-function isEnsembleBoardModel(
-  value: MetreBoardSnapshotView | EnsembleBoardModel,
-): value is EnsembleBoardModel {
-  return "pendingCount" in value && "loading" in value && "stale" in value;
-}
-
-/** Projects either a `#342`/`#349` `MetreBoardSnapshotView` or an already-shaped
- * `EnsembleBoardModel` onto `<metre-ensemble-board>`'s view model; null/undefined
- * cleanly degrades to an empty board without fabricating data. */
-export function projectLiveEnsembleBoardModel(
-  source: MetreBoardSnapshotView | EnsembleBoardModel | null | undefined,
-): EnsembleBoardModel {
-  if (!source) {
-    return EMPTY_ENSEMBLE_BOARD_MODEL;
-  }
-  if (isEnsembleBoardModel(source)) {
-    return source;
-  }
-  return {
-    voices: source.voices.map((voice) => ({
-      threadId: voice.threadId,
-      parentThreadId: voice.parentThreadId,
-      title: voice.title,
-      external: voice.external,
-      provider: voice.provider,
-      mark: voice.mark,
-      endedAt: voice.endedAt,
-    })),
-    pendingCount: source.pending.length,
-    loading: false,
-    stale: false,
-  };
-}
-
-/** Resolves the settings snapshot displayed in `<metre-settings-panel>`: prefers
- * an in-flight local user edit/reset draft over the last host-supplied
- * `model.settings`, falling back to `DEFAULT_METRE_SETTINGS` when neither exists. */
-export function resolveEffectiveSettings(
-  modelSettings: MetreSettingsState | null | undefined,
-  localDraft: MetreSettingsState | null,
-): MetreSettingsState {
-  return localDraft ?? modelSettings ?? DEFAULT_METRE_SETTINGS;
-}
-
-/** Live approval modal gate: requires both a primary pending item AND an active
- * `ApprovalController` so buttons can never degrade to silent no-ops. */
-export function canRenderLiveApprovalModal(
-  queue: ApprovalQueue | null | undefined,
-  controller: ApprovalController | null | undefined,
-): boolean {
-  return Boolean(queue?.primary && controller);
-}
-
-/** Live lock gate guard: requires both `status.locked === true` AND an active
- * `MetreLockController` so an un-unlockable dead-end curtain can never trap input. */
-export function canRenderLiveLockGate(
-  status: MetreLockStatus | null | undefined,
-  controller: MetreLockController | null | undefined,
-): boolean {
-  return Boolean(status?.locked && controller);
-}
-
-/**
- * Decides whether a cached SafetyAndA11yController must be rebuilt: whenever
- * the caller-supplied ports object identity changes, or the resolved
- * `approvalThreadId` (always `selectedKey ?? ""`, never the value embedded in
- * `basePorts`) changes. Kept as a pure, DOM-free decision so the rebuild
- * policy is directly unit-testable without constructing a real controller --
- * `ApprovalController`'s threadId is fixed at construction time, so there is
- * no in-place setter and a changed id always means a fresh controller.
- */
-export function safetyControllerCacheKeyChanged(
-  cached: { readonly basePorts: SafetyControllerPorts; readonly approvalThreadId: string } | null,
-  basePorts: SafetyControllerPorts | null,
-  selectedKey: string | null,
-): boolean {
-  const approvalThreadId = selectedKey ?? "";
-  if (!cached) {
-    return basePorts !== null;
-  }
-  if (basePorts === null) {
-    return true;
-  }
-  return cached.basePorts !== basePorts || cached.approvalThreadId !== approvalThreadId;
 }
 
 /**
