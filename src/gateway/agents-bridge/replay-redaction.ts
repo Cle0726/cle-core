@@ -31,7 +31,7 @@ export const NON_CREDENTIAL_TOKEN_KEYS = new Set([
 export type RedactionFinding = Readonly<{
   line: number;
   path: string;
-  reason: "sensitive-key" | "credential-like-value";
+  reason: "sensitive-key" | "credential-like-value" | "personal-path";
 }>;
 
 export type RedactionReport = Readonly<{
@@ -55,25 +55,47 @@ const CREDENTIAL_VALUE_PATTERNS = [
   /eyJ[a-z0-9_-]{10,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{10,}/i,
 ];
 
-/** Recursively walk JSON-shaped values and report credential-like fields/values. */
+// Backslash runs also cover paths embedded as JSON-escaped text inside a value.
+// Preserve the prefix and separators, replacing only the home-directory name.
+const WINDOWS_HOME_PATH =
+  /\b[a-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?users[\\/]+([^\\/\r\n"'<>|]+)/gi;
+const POSIX_HOME_PATH = /\/(?:Users|home)\/([^/\\\r\n"'<>|]+)/g;
+
+export function redactPersonalPaths(value: string): string {
+  const redact = (match: string, username: string) =>
+    `${match.slice(0, -username.length)}[redacted]`;
+  return value.replace(WINDOWS_HOME_PATH, redact).replace(POSIX_HOME_PATH, redact);
+}
+
+/** Recursively walk JSON-shaped values and report sensitive fields and values. */
 export function inspectRecord(
   value: unknown,
   path = "$",
   findings: RedactionFinding[] = [],
   line = 0,
 ): RedactionFinding[] {
+  if (typeof value === "string") {
+    if (CREDENTIAL_VALUE_PATTERNS.some((re) => re.test(value))) {
+      findings.push({ line, path, reason: "credential-like-value" });
+    }
+    if (redactPersonalPaths(value) !== value) {
+      findings.push({ line, path, reason: "personal-path" });
+    }
+    return findings;
+  }
   if (Array.isArray(value)) {
     value.forEach((item, index) => inspectRecord(item, `${path}[${index}]`, findings, line));
     return findings;
   }
   if (value && typeof value === "object") {
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      const childPath = `${path}.${key}`;
+      const redactedKey = redactPersonalPaths(key);
+      const childPath = `${path}.${redactedKey}`;
+      if (redactedKey !== key) {
+        findings.push({ line, path: childPath, reason: "personal-path" });
+      }
       if (isSensitiveField(key)) {
         findings.push({ line, path: childPath, reason: "sensitive-key" });
-      }
-      if (typeof child === "string" && CREDENTIAL_VALUE_PATTERNS.some((re) => re.test(child))) {
-        findings.push({ line, path: childPath, reason: "credential-like-value" });
       }
       inspectRecord(child, childPath, findings, line);
     }
