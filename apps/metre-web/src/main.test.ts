@@ -44,6 +44,8 @@ import {
   bindLiveShellActions,
   type LiveShellEventTarget,
   extractBootstrapToken,
+  isApprovalRelatedThreadEvent,
+  isSelectedSessionStreaming,
   isStoredThemeModeSet,
   mapScenarioConnectionState,
   mapScenarioSessions,
@@ -53,8 +55,10 @@ import {
   resolveScenarioThemeOverride,
   resolveSettingsThemeAttributes,
   resolveStoredThemeMode,
+  resolveVisibleApprovalQueue,
   resolveWebSocketUrl,
 } from "./main.js";
+import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
 import { DEFAULT_METRE_SETTINGS } from "./components/settings/settings-store.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
@@ -686,6 +690,35 @@ describe("bindLiveShellActions", () => {
     });
     expect(onExportConfirm).not.toHaveBeenCalled();
   });
+
+  it("forwards metre-board-refresh safely and unsubscribes on dispose", () => {
+    const target = new FakeShellTarget();
+    const onBoardRefresh = vi.fn();
+    const handle = bindLiveShellActions(target, {
+      rpc: { request: vi.fn().mockResolvedValue({}) },
+      getSelectedKey: () => null,
+      setSelectedKey: vi.fn(),
+      refreshSessions: vi.fn(),
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+      onBoardRefresh,
+    });
+
+    dispatchDetail(target, "metre-board-refresh", undefined);
+    expect(onBoardRefresh).toHaveBeenCalledTimes(1);
+
+    // Throwing handler is safely contained and never crashes the shell.
+    onBoardRefresh.mockImplementationOnce(() => {
+      throw new Error("refresh failed");
+    });
+    expect(() => dispatchDetail(target, "metre-board-refresh", undefined)).not.toThrow();
+
+    handle.dispose();
+    onBoardRefresh.mockClear();
+    dispatchDetail(target, "metre-board-refresh", undefined);
+    expect(onBoardRefresh).not.toHaveBeenCalled();
+  });
 });
 
 describe("Phase 2b live-shell projections", () => {
@@ -798,5 +831,121 @@ describe("Phase 2b live-shell projections", () => {
       contrast: "normal",
       reducedMotion: "0",
     });
+    expect(
+      resolveSettingsThemeAttributes("dark", {
+        ...DEFAULT_METRE_SETTINGS,
+        highContrast: false,
+        reducedMotion: false,
+      }),
+    ).toEqual({ theme: "dark", contrast: "normal", reducedMotion: "0" });
+    expect(
+      resolveSettingsThemeAttributes("light", {
+        ...DEFAULT_METRE_SETTINGS,
+        highContrast: true,
+        reducedMotion: false,
+      }),
+    ).toEqual({ theme: "light", contrast: "high", reducedMotion: "0" });
+  });
+
+  it("derives selected-session streaming state from sessions and unlocked board snapshots", () => {
+    const idleBoard: BoardControllerState = {
+      status: "ready",
+      snapshot: null,
+      pendingCount: 0,
+      lastFetchedAt: 0,
+      onlyPending: false,
+      externalOnly: false,
+      errorMessageZh: null,
+    };
+    const runningVoiceBoard: BoardControllerState = {
+      ...idleBoard,
+      snapshot: {
+        generatedAt: 100,
+        voices: [
+          {
+            threadId: "agent:metre:s2",
+            parentThreadId: null,
+            title: "声部2",
+            model: "m1",
+            external: false,
+            provider: null,
+            mark: "run",
+            status: "running",
+            doing: true,
+            startedAt: 50,
+            endedAt: null,
+            requestAt: 60,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+          },
+        ],
+        plan: [],
+        pending: [],
+        changes: [],
+        measures: [],
+        errors: [],
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+        rawCount: 1,
+        lastSequence: 1,
+      },
+    };
+
+    expect(isSelectedSessionStreaming(null, [{ key: "agent:metre:s1", hasActiveRun: true }], idleBoard)).toBe(
+      false,
+    );
+    expect(
+      isSelectedSessionStreaming("agent:metre:s1", [{ key: "agent:metre:s1", hasActiveRun: true }], idleBoard),
+    ).toBe(true);
+    expect(
+      isSelectedSessionStreaming(
+        "agent:metre:s1",
+        [{ key: "agent:metre:s1", activeRunIds: ["run-1"] }],
+        idleBoard,
+      ),
+    ).toBe(true);
+    expect(
+      isSelectedSessionStreaming("agent:metre:s2", [{ key: "agent:metre:s2" }], runningVoiceBoard),
+    ).toBe(true);
+    // Unrelated running session does not mark selected session streaming.
+    expect(
+      isSelectedSessionStreaming("agent:metre:s1", [{ key: "agent:metre:s1" }], runningVoiceBoard),
+    ).toBe(false);
+    // Defense-in-depth: locked board never leaks streaming state from a stale snapshot.
+    expect(
+      isSelectedSessionStreaming(
+        "agent:metre:s2",
+        [{ key: "agent:metre:s2" }],
+        { ...runningVoiceBoard, status: "locked" },
+      ),
+    ).toBe(false);
+  });
+
+  it("gates live approval queue visibility against Metre lock and empty queues", () => {
+    const populated: ApprovalQueue = {
+      primary: {
+        id: "req-1",
+        threadId: "agent:metre:s1",
+        source: "exec_approval",
+        state: "pending",
+        createdAt: 100,
+        payload: { command: "echo hi" },
+        isDescendant: false,
+      },
+      queued: [],
+    };
+    expect(resolveVisibleApprovalQueue(populated, false)).toBe(populated);
+    expect(resolveVisibleApprovalQueue(populated, true)).toBeNull();
+    expect(resolveVisibleApprovalQueue({ primary: null, queued: [] }, false)).toBeNull();
+    expect(resolveVisibleApprovalQueue(null, false)).toBeNull();
+  });
+
+  it("recognizes gateway approval and user-question thread event kinds without matching text deltas", () => {
+    expect(isApprovalRelatedThreadEvent({ kind: "pending_request" })).toBe(true);
+    expect(isApprovalRelatedThreadEvent({ kind: "pending_request.created" })).toBe(true);
+    expect(isApprovalRelatedThreadEvent({ kind: "pending_request.resolved" })).toBe(true);
+    expect(isApprovalRelatedThreadEvent({ kind: "exec_approval" })).toBe(true);
+    expect(isApprovalRelatedThreadEvent({ kind: "user_question" })).toBe(true);
+    expect(isApprovalRelatedThreadEvent({ kind: "assistant_delta" })).toBe(false);
+    expect(isApprovalRelatedThreadEvent({ kind: "tool_call" })).toBe(false);
+    expect(isApprovalRelatedThreadEvent({ kind: "session_replaced" })).toBe(false);
   });
 });
