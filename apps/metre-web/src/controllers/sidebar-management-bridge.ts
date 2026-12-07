@@ -169,6 +169,18 @@ export class SidebarManagementBridge {
     };
   }
 
+  /**
+   * Raw pinned/archived flags for every known session, unfiltered by the
+   * bridge's own `filter`/`keyword` -- unlike `getSnapshot().groups`, a host
+   * that does its own status-filtered rendering (e.g. `<metre-sidebar-panel>`
+   * via `roots` + `metaByKey`) needs this un-narrowed view so a session
+   * excluded by the bridge's current filter still reports its true
+   * pinned/archived state once that filter changes.
+   */
+  getMetaByKey(): ReadonlyMap<string, SidebarSessionMeta> {
+    return this.metaByKey;
+  }
+
   private isPinned(key: string): boolean {
     return this.metaByKey.get(key)?.pinned === true;
   }

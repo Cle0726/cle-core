@@ -37,6 +37,11 @@ import {
 } from "./state/workspace-prefs-bridge.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import {
+  SidebarManagementBridge,
+  type SidebarSessionRow,
+} from "./controllers/sidebar-management-bridge.js";
+import type { SidebarActionsPort } from "./components/metre-app.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
@@ -858,6 +863,51 @@ export async function bootstrap(): Promise<void> {
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
 
+  // W7-WIRE (#426): sidebar pin/archive/rename/delete + status filter,
+  // backed by the gateway's sessions.patch/sessions.delete via the bridge.
+  // lastErrorByKey is tracked here (not inside the bridge, which only keeps
+  // one global lastError) so a failed row keeps its own inline message even
+  // while another row's action is in flight or just succeeded.
+  const sidebarBridge = new SidebarManagementBridge(gateway);
+  let sidebarLastErrorByKey: ReadonlyMap<string, string> = new Map();
+  const runSidebarAction = (key: string, action: () => Promise<{ ok: boolean; error?: string }>): void => {
+    void action().then((result) => {
+      if (disposed) {
+        return;
+      }
+      const next = new Map(sidebarLastErrorByKey);
+      if (result.ok) {
+        next.delete(key);
+      } else {
+        next.set(key, result.error ?? "操作失败，请重试");
+      }
+      sidebarLastErrorByKey = next;
+      paint();
+    });
+  };
+  const sidebarActions: SidebarActionsPort = {
+    get filter() {
+      return sidebarBridge.getSnapshot().filter;
+    },
+    get metaByKey() {
+      return sidebarBridge.getMetaByKey();
+    },
+    get pendingKeys() {
+      return new Set(sidebarBridge.getSnapshot().pendingKeys);
+    },
+    get lastErrorByKey() {
+      return sidebarLastErrorByKey;
+    },
+    setFilter: (filter) => {
+      sidebarBridge.setFilter(filter);
+    },
+    togglePin: (key) => runSidebarAction(key, () => sidebarBridge.togglePin(key)),
+    toggleArchive: (key) => runSidebarAction(key, () => sidebarBridge.toggleArchive(key)),
+    renameSession: (key, label) => runSidebarAction(key, () => sidebarBridge.renameSession(key, label)),
+    deleteSession: (key) => runSidebarAction(key, () => sidebarBridge.deleteSession(key)),
+  };
+  const unsubSidebar = sidebarBridge.subscribe(() => paint());
+
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
   let refreshApprovals: () => Promise<void> = async () => {};
@@ -928,6 +978,7 @@ export async function bootstrap(): Promise<void> {
         selectedEngineMenu,
       ),
       onEngineMenuChange: handleEngineMenuChange,
+      sidebarActions,
     };
   };
   requestRepaint = paint;
@@ -939,6 +990,7 @@ export async function bootstrap(): Promise<void> {
         return;
       }
       sessions = (payload.sessions ?? []).filter(isSessionRow);
+      sidebarBridge.syncSessions(sessions as readonly SidebarSessionRow[]);
       paint();
     } catch {
       // PR-1 keeps last known tree on transient read failure.
@@ -1081,6 +1133,7 @@ export async function bootstrap(): Promise<void> {
     approvalRefreshSeq += 1;
     unsubBoard();
     unsubProviders();
+    unsubSidebar();
     liveFacade.dispose();
     actionsHandle.dispose();
   };

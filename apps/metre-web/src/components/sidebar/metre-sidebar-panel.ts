@@ -1,8 +1,10 @@
 // Thin Lit view for the sidebar panel: assembles this directory's pure logic
 // modules (badges / keyword-filter / pin-archive / keyboard-nav) into a single
 // reusable `<metre-sidebar-panel>` element. No gateway access, no global
-// state, not wired into metre-app.ts yet (lands in a later increment per the
-// file-boundary rules for this slice).
+// state -- pin/archive/rename/delete/filter are all controlled props plus
+// bubbling events; the host (metre-app.ts, wired from main.ts's
+// SidebarManagementBridge per #426/W7-WIRE) owns the actual RPC calls and
+// feeds metaByKey/pendingSessionKeys/lastErrorByKey/filter back down.
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -10,9 +12,15 @@ import { classifySessionRowBadge, type SessionStatusBadge } from "./badges.js";
 import { stepSessionKey } from "./keyboard-nav.js";
 import { filterSessionTreeByKeyword } from "./keyword-filter.js";
 import { groupSidebarSessions, type SidebarGroup, type SidebarSessionMeta } from "./pin-archive.js";
-import { flattenSessionTree, type SessionTreeNode } from "../../state/session-tree-store.js";
+import {
+  filterSessionTree,
+  flattenSessionTree,
+  type SessionFilter,
+  type SessionTreeNode,
+} from "../../state/session-tree-store.js";
 
 export type { SidebarSessionMeta } from "./pin-archive.js";
+export type { SessionFilter } from "../../state/session-tree-store.js";
 
 /** Fired when the user clicks the "new conversation" button. */
 export const SIDEBAR_NEW_EVENT = "metre-sidebar-new";
@@ -22,11 +30,26 @@ export const SIDEBAR_SELECT_EVENT = "metre-sidebar-select";
 export const SIDEBAR_TOGGLE_PIN_EVENT = "metre-sidebar-toggle-pin";
 /** Fired when the user toggles a session's archived state. */
 export const SIDEBAR_TOGGLE_ARCHIVE_EVENT = "metre-sidebar-toggle-archive";
+/** Fired when the user commits a rename (Enter or blur); `label: null` clears a custom label. */
+export const SIDEBAR_RENAME_EVENT = "metre-sidebar-rename";
+/** Fired when the user confirms deleting a session (second click on the armed delete button). */
+export const SIDEBAR_DELETE_EVENT = "metre-sidebar-delete";
+/** Fired when the user changes the status filter dropdown. */
+export const SIDEBAR_FILTER_CHANGE_EVENT = "metre-sidebar-filter-change";
 /** Fired when the user collapses the sidebar on a narrow screen. */
 export const SIDEBAR_CLOSE_EVENT = "metre-sidebar-close";
 
 export interface SidebarSessionEventDetail {
   readonly key: string;
+}
+
+export interface SidebarRenameEventDetail {
+  readonly key: string;
+  readonly label: string | null;
+}
+
+export interface SidebarFilterChangeEventDetail {
+  readonly filter: SessionFilter;
 }
 
 const STATUS_BADGE_LABEL: Record<SessionStatusBadge, string | null> = {
@@ -37,16 +60,40 @@ const STATUS_BADGE_LABEL: Record<SessionStatusBadge, string | null> = {
   idle: null,
 };
 
+const FILTER_OPTIONS: readonly { readonly value: SessionFilter; readonly label: string }[] = [
+  { value: "all", label: "全部" },
+  { value: "running", label: "在跑" },
+  { value: "waiting", label: "等你" },
+  { value: "unread", label: "未读" },
+  { value: "error", label: "出错" },
+];
+
 @customElement("metre-sidebar-panel")
 export class MetreSidebarPanel extends LitElement {
   @property({ attribute: false }) roots: readonly SessionTreeNode[] = [];
   @property({ attribute: false }) metaByKey: ReadonlyMap<string, SidebarSessionMeta> = new Map();
   @property({ attribute: false }) pendingSessionKeys: ReadonlySet<string> = new Set();
   @property({ attribute: false }) selectedKey: string | null = null;
+  /** Controlled status filter; the host persists the choice across repaints. */
+  @property({ attribute: false }) filter: SessionFilter = "all";
+  /** Inline Chinese error text to show under a row whose last action failed. */
+  @property({ attribute: false }) lastErrorByKey: ReadonlyMap<string, string> = new Map();
 
   @state() private keyword = "";
   @state() private archivedExpanded = false;
   @state() private focusedKey: string | null = null;
+  @state() private renamingKey: string | null = null;
+  @state() private renameDraft = "";
+  @state() private deleteArmedKey: string | null = null;
+  /** Right-click context menu: the targeted row's key plus the viewport
+   * position to anchor it at. Null when no menu is open. */
+  @state() private contextMenu: { readonly key: string; readonly x: number; readonly y: number } | null = null;
+
+  /** Guards against a programmatic blur (triggered by Enter/Escape) double-committing a rename. */
+  private renameCommitted = false;
+  /** Refreshed every render so the context menu (opened outside the normal
+   * row render path) can still show the row's current display label. */
+  private readonly labelByKey = new Map<string, string>();
 
   /** Recomputed on every render; read by the list's keydown handler. */
   private visibleKeys: readonly string[] = [];
@@ -128,6 +175,24 @@ export class MetreSidebarPanel extends LitElement {
     .filter-clear:hover {
       color: var(--metre-text);
     }
+    .status-filter-row {
+      display: flex;
+    }
+    .filter-select {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid var(--metre-line);
+      border-radius: 6px;
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      font: inherit;
+      font-size: 12px;
+      padding: 4px 6px;
+    }
+    .filter-select:focus {
+      outline: none;
+      border-color: var(--metre-accent);
+    }
     .list {
       flex: 1 1 auto;
       overflow: auto;
@@ -191,6 +256,22 @@ export class MetreSidebarPanel extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .rename-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      box-sizing: border-box;
+      border: 1px solid var(--metre-accent);
+      border-radius: 6px;
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      font: inherit;
+      font-size: 13px;
+      padding: 5px 6px;
+      margin: 2px 0;
+    }
+    .rename-input:focus {
+      outline: none;
+    }
     .badges {
       flex: 0 0 auto;
       display: inline-flex;
@@ -242,6 +323,24 @@ export class MetreSidebarPanel extends LitElement {
       background: var(--metre-sidebar-active);
       color: var(--metre-text);
     }
+    .action-btn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .action-btn:disabled:hover {
+      background: transparent;
+      color: var(--metre-sidebar-muted);
+    }
+    .action-btn-danger:hover {
+      color: var(--metre-danger);
+      background: transparent;
+    }
+    .row-error {
+      margin: 0 10px 6px;
+      color: var(--metre-danger);
+      font-size: 11.5px;
+      line-height: 1.4;
+    }
     .empty {
       color: var(--metre-sidebar-muted);
       font-size: 12.5px;
@@ -270,10 +369,41 @@ export class MetreSidebarPanel extends LitElement {
       color: var(--metre-text);
       border-color: var(--metre-accent);
     }
+    .context-menu {
+      position: fixed;
+      min-width: 120px;
+      background: var(--metre-surface);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+      padding: 4px;
+      z-index: 20;
+    }
+    .context-menu-item {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      border: 0;
+      background: transparent;
+      color: var(--metre-text);
+      font: inherit;
+      font-size: 12.5px;
+      text-align: left;
+      padding: 6px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .context-menu-item:hover {
+      background: var(--metre-sidebar-active);
+    }
+    .context-menu-item.danger:hover {
+      color: var(--metre-danger);
+    }
   `;
 
   override render(): TemplateResult {
-    const filteredRoots = filterSessionTreeByKeyword(this.roots, this.keyword);
+    const statusFiltered = filterSessionTree(this.roots, this.filter);
+    const filteredRoots = filterSessionTreeByKeyword(statusFiltered, this.keyword);
     const flat = flattenSessionTree(filteredRoots);
     const groups = groupSidebarSessions(flat, this.metaByKey);
     const pinnedGroup = groups.find((group) => group.id === "pinned");
@@ -286,6 +416,10 @@ export class MetreSidebarPanel extends LitElement {
       ...(this.archivedExpanded ? (archivedGroup?.nodes.map((node) => node.session.key) ?? []) : []),
     ];
     this.visibleKeys = visible;
+    this.labelByKey.clear();
+    for (const node of flat) {
+      this.labelByKey.set(node.session.key, node.session.label || node.session.key);
+    }
 
     const rovingCandidate = this.focusedKey ?? this.selectedKey ?? null;
     const rovingKey =
@@ -312,6 +446,21 @@ export class MetreSidebarPanel extends LitElement {
                 </button>`
               : nothing}
           </div>
+          <div class="status-filter-row">
+            <select
+              class="filter-select"
+              aria-label="状态筛选"
+              .value=${this.filter}
+              @change=${this.handleFilterChange}
+            >
+              ${FILTER_OPTIONS.map(
+                (option) =>
+                  html`<option value=${option.value} ?selected=${option.value === this.filter}>
+                    ${option.label}
+                  </option>`,
+              )}
+            </select>
+          </div>
         </div>
         <div class="list" role="listbox" aria-label="会话列表" @keydown=${this.handleListKeydown}>
           ${flat.length === 0
@@ -328,6 +477,39 @@ export class MetreSidebarPanel extends LitElement {
             收起
           </button>
         </div>
+      </div>
+      ${this.renderContextMenu()}
+    `;
+  }
+
+  private renderContextMenu(): TemplateResult {
+    const menu = this.contextMenu;
+    if (!menu) {
+      return html``;
+    }
+    const meta = this.metaByKey.get(menu.key);
+    const pinned = meta?.pinned === true;
+    const archived = meta?.archived === true;
+    const label = this.labelByKey.get(menu.key) ?? menu.key;
+    return html`
+      <div
+        class="context-menu"
+        role="menu"
+        aria-label="会话操作菜单"
+        style="left: ${menu.x}px; top: ${menu.y}px;"
+      >
+        <button type="button" class="context-menu-item" role="menuitem" @click=${() => this.fromContextMenu(() => this.emitTogglePin(menu.key))}>
+          ${pinned ? "取消置顶" : "置顶"}
+        </button>
+        <button type="button" class="context-menu-item" role="menuitem" @click=${() => this.fromContextMenu(() => this.emitToggleArchive(menu.key))}>
+          ${archived ? "取消归档" : "归档"}
+        </button>
+        <button type="button" class="context-menu-item" role="menuitem" @click=${() => this.fromContextMenu(() => this.startRename(menu.key, label))}>
+          重命名
+        </button>
+        <button type="button" class="context-menu-item danger" role="menuitem" @click=${() => this.fromContextMenu(() => this.handleDeleteClick(menu.key))}>
+          删除
+        </button>
       </div>
     `;
   }
@@ -372,44 +554,88 @@ export class MetreSidebarPanel extends LitElement {
     const meta = this.metaByKey.get(key);
     const pinned = meta?.pinned === true;
     const archived = meta?.archived === true;
+    const pending = this.pendingSessionKeys.has(key);
+    const errorText = this.lastErrorByKey.get(key) ?? null;
+    const renaming = this.renamingKey === key;
+
     return html`
       <li role="none">
         <div class="row" aria-selected=${this.selectedKey === key}>
-          <button
-            type="button"
-            class="row-main"
-            role="option"
-            data-key=${key}
-            tabindex=${key === rovingKey ? 0 : -1}
-            title=${key}
-            aria-selected=${this.selectedKey === key}
-            @click=${() => this.emitSelect(key)}
-            @focus=${() => {
-              this.focusedKey = key;
-            }}
-          >
-            <span class="name">${label}</span>
-            ${this.renderBadges(node)}
-          </button>
-          <span class="row-actions">
-            <button
-              type="button"
-              class="action-btn"
-              aria-label=${pinned ? "取消置顶" : "置顶"}
-              @click=${() => this.emitTogglePin(key)}
-            >
-              ${pinned ? "取消置顶" : "置顶"}
-            </button>
-            <button
-              type="button"
-              class="action-btn"
-              aria-label=${archived ? "取消归档" : "归档"}
-              @click=${() => this.emitToggleArchive(key)}
-            >
-              ${archived ? "取消归档" : "归档"}
-            </button>
-          </span>
+          ${renaming
+            ? html`
+                <input
+                  class="rename-input"
+                  type="text"
+                  data-key=${key}
+                  aria-label="重命名会话"
+                  .value=${this.renameDraft}
+                  @input=${this.handleRenameInput}
+                  @keydown=${(event: KeyboardEvent) => this.handleRenameKeydown(event, key)}
+                  @blur=${() => this.commitRename(key)}
+                />
+                <span class="row-actions">
+                  <button type="button" class="action-btn" @click=${() => this.cancelRename()}>取消</button>
+                </span>
+              `
+            : html`
+                <button
+                  type="button"
+                  class="row-main"
+                  role="option"
+                  data-key=${key}
+                  tabindex=${key === rovingKey ? 0 : -1}
+                  title=${key}
+                  aria-selected=${this.selectedKey === key}
+                  @click=${() => this.emitSelect(key)}
+                  @focus=${() => {
+                    this.focusedKey = key;
+                  }}
+                  @contextmenu=${(event: MouseEvent) => this.openContextMenu(event, key)}
+                >
+                  <span class="name">${label}</span>
+                  ${this.renderBadges(node)}
+                </button>
+                <span class="row-actions">
+                  <button
+                    type="button"
+                    class="action-btn"
+                    ?disabled=${pending}
+                    aria-label=${pinned ? "取消置顶" : "置顶"}
+                    @click=${() => this.emitTogglePin(key)}
+                  >
+                    ${pinned ? "取消置顶" : "置顶"}
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn"
+                    ?disabled=${pending}
+                    aria-label=${archived ? "取消归档" : "归档"}
+                    @click=${() => this.emitToggleArchive(key)}
+                  >
+                    ${archived ? "取消归档" : "归档"}
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn"
+                    ?disabled=${pending}
+                    aria-label="重命名"
+                    @click=${() => this.startRename(key, label)}
+                  >
+                    重命名
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn action-btn-danger"
+                    ?disabled=${pending}
+                    aria-label=${this.deleteArmedKey === key ? "确认删除" : "删除"}
+                    @click=${() => this.handleDeleteClick(key)}
+                  >
+                    ${this.deleteArmedKey === key ? "确认删除" : "删除"}
+                  </button>
+                </span>
+              `}
         </div>
+        ${errorText ? html`<p class="row-error" role="alert">${errorText}</p>` : nothing}
       </li>
     `;
   }
@@ -444,6 +670,17 @@ export class MetreSidebarPanel extends LitElement {
     }
     event.stopPropagation();
     (event.target as HTMLInputElement).blur();
+  };
+
+  private readonly handleFilterChange = (event: Event): void => {
+    const value = (event.target as HTMLSelectElement).value as SessionFilter;
+    this.dispatchEvent(
+      new CustomEvent<SidebarFilterChangeEventDetail>(SIDEBAR_FILTER_CHANGE_EVENT, {
+        detail: { filter: value },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   };
 
   private readonly toggleArchivedGroup = (): void => {
@@ -495,6 +732,71 @@ export class MetreSidebarPanel extends LitElement {
     }
   };
 
+  private startRename(key: string, currentLabel: string): void {
+    this.deleteArmedKey = null;
+    this.renamingKey = key;
+    this.renameDraft = currentLabel;
+    this.renameCommitted = false;
+    this.updateComplete.then(() => {
+      const input = this.renderRoot.querySelector<HTMLInputElement>(`.rename-input[data-key="${key}"]`);
+      input?.focus();
+      input?.select();
+    });
+  }
+
+  private readonly handleRenameInput = (event: Event): void => {
+    this.renameDraft = (event.target as HTMLInputElement).value;
+  };
+
+  private readonly handleRenameKeydown = (event: KeyboardEvent, key: string): void => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      this.commitRename(key);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelRename();
+    }
+  };
+
+  /** Fires the rename event once (Enter and the resulting blur share this guard). */
+  private commitRename(key: string): void {
+    if (this.renameCommitted) {
+      return;
+    }
+    this.renameCommitted = true;
+    const trimmed = this.renameDraft.trim();
+    this.dispatchEvent(
+      new CustomEvent<SidebarRenameEventDetail>(SIDEBAR_RENAME_EVENT, {
+        detail: { key, label: trimmed.length > 0 ? trimmed : null },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    this.renamingKey = null;
+  }
+
+  private cancelRename(): void {
+    this.renameCommitted = true;
+    this.renamingKey = null;
+  }
+
+  /** First click arms the "确认删除" state; a second click on the same key fires the event. */
+  private handleDeleteClick(key: string): void {
+    if (this.deleteArmedKey !== key) {
+      this.deleteArmedKey = key;
+      return;
+    }
+    this.deleteArmedKey = null;
+    this.dispatchEvent(
+      new CustomEvent<SidebarSessionEventDetail>(SIDEBAR_DELETE_EVENT, {
+        detail: { key },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   private readonly emitNew = (): void => {
     this.dispatchEvent(new CustomEvent<void>(SIDEBAR_NEW_EVENT, { bubbles: true, composed: true }));
   };
@@ -532,6 +834,50 @@ export class MetreSidebarPanel extends LitElement {
   private readonly emitClose = (): void => {
     this.dispatchEvent(new CustomEvent<void>(SIDEBAR_CLOSE_EVENT, { bubbles: true, composed: true }));
   };
+
+  private openContextMenu(event: MouseEvent, key: string): void {
+    event.preventDefault();
+    this.deleteArmedKey = null;
+    this.contextMenu = { key, x: event.clientX, y: event.clientY };
+  }
+
+  private closeContextMenu(): void {
+    this.contextMenu = null;
+  }
+
+  /** Runs a context-menu action's own emit/start call, then closes the menu. */
+  private fromContextMenu(run: () => void): void {
+    this.closeContextMenu();
+    run();
+  }
+
+  private readonly handleDocumentPointerDown = (event: PointerEvent): void => {
+    if (!this.contextMenu) {
+      return;
+    }
+    if (event.composedPath().includes(this)) {
+      return;
+    }
+    this.closeContextMenu();
+  };
+
+  private readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
+    if (this.contextMenu && event.key === "Escape") {
+      this.closeContextMenu();
+    }
+  };
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    document.addEventListener("pointerdown", this.handleDocumentPointerDown);
+    document.addEventListener("keydown", this.handleDocumentKeydown);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    document.removeEventListener("pointerdown", this.handleDocumentPointerDown);
+    document.removeEventListener("keydown", this.handleDocumentKeydown);
+  }
 }
 
 declare global {
