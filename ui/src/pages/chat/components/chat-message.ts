@@ -715,7 +715,11 @@ export type RenderMessageGroupOptions = {
   onDelete?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>;
 };
 
 type GroupedMessageRenderOptions = Parameters<typeof renderGroupedMessage>[2];
@@ -2148,6 +2152,10 @@ function renderMessageActionButtons(
 
 const editingMessageKeysBySession = new Map<string, Set<string>>();
 
+export function editingMessageSignature(sessionKey: string): string {
+  return JSON.stringify([...(editingMessageKeysBySession.get(sessionKey) ?? [])].toSorted());
+}
+
 function getEditingMessageKeys(sessionKey: string): Set<string> {
   let keys = editingMessageKeysBySession.get(sessionKey);
   if (!keys) {
@@ -2205,7 +2213,11 @@ function renderEditBox(
   entryId: string,
   text: string,
   busy: boolean,
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>,
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>,
   onRequestUpdate?: () => void,
 ) {
   const close = () => {
@@ -2213,9 +2225,9 @@ function renderEditBox(
     onRequestUpdate?.();
   };
   const submit = (area: HTMLTextAreaElement | null) => {
-    const send = area?.closest(".chat-edit-box")?.querySelector<HTMLButtonElement>(
-      ".chat-edit-box__send",
-    );
+    const send = area
+      ?.closest(".chat-edit-box")
+      ?.querySelector<HTMLButtonElement>(".chat-edit-box__send");
     if (busy || send?.disabled) {
       return;
     }
@@ -2228,17 +2240,20 @@ function renderEditBox(
       if (send) {
         send.disabled = true;
       }
-      void result.then((ok) => {
-        if (ok) {
-          close();
-        } else if (send) {
-          send.disabled = false;
-        }
-      }, () => {
-        if (send) {
-          send.disabled = false;
-        }
-      });
+      void result.then(
+        (ok) => {
+          if (ok) {
+            close();
+          } else if (send) {
+            send.disabled = false;
+          }
+        },
+        () => {
+          if (send) {
+            send.disabled = false;
+          }
+        },
+      );
     } else if (result !== false) {
       close();
     }
@@ -2309,7 +2324,11 @@ export function renderGroupedMessage(
     deepThinkTier?: string | null;
     /** True while the chat pane has a run in flight; disables edit affordances. */
     isPaneBusy?: boolean;
-    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
+    onEditMessage?: (detail: {
+      messageKey: string;
+      entryId: string;
+      text: string;
+    }) => void | boolean | Promise<boolean>;
   },
   onOpenSidebar?: (content: SidebarContent) => void,
 ) {

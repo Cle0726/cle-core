@@ -36,6 +36,7 @@ import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import { getOrCreateSessionCacheValue } from "../session-cache.ts";
 import {
+  editingMessageSignature,
   getAssistantAttachmentAvailabilityRenderVersion,
   renderStreamGroup,
 } from "./chat-message.ts";
@@ -113,7 +114,11 @@ type ChatThreadProps = {
   onFocusComposer?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -727,6 +732,8 @@ export function renderChatThread(input: ChatThreadProps) {
             stableBooleanMapSignature(expandedToolCards),
             getAssistantAttachmentAvailabilityRenderVersion(),
             props.sessionKey,
+            props.isPaneBusy,
+            editingMessageSignature(props.sessionKey),
             props.fullMessageAgentId,
             showReasoning,
             props.showToolCalls,
