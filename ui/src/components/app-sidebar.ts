@@ -64,6 +64,7 @@ import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
 import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
+import { SessionBoardController } from "../pages/chat/session-board-controller.ts";
 import { pluginTabKey, pluginTabSearch } from "../pages/plugin/route.ts";
 import { icons, type IconName } from "./icons.ts";
 
@@ -182,6 +183,25 @@ class AppSidebar extends LitElement {
   private stopAgentSelectionSubscription: (() => void) | undefined;
   private stopGatewaySubscription: (() => void) | undefined;
   private stopRunNotifySubscription: (() => void) | undefined;
+  private stopSessionBoardEvents: (() => void) | undefined;
+  private readonly sessionBoard = new SessionBoardController({
+    requestUpdate: () => this.requestUpdate(),
+    getClient: () => this.gatewayClient,
+    openSession: (key) => {
+      // The desktop shell publishes its own session opener; plain browsers navigate here.
+      const bridge = (
+        globalThis as unknown as Record<
+          string,
+          { openSession?: (key: string) => unknown } | undefined
+        >
+      )["__pinkieNativeBridge"];
+      if (typeof bridge?.openSession === "function") {
+        bridge.openSession(key);
+        return;
+      }
+      this.selectSession(key);
+    },
+  });
   private customizeMenuTrigger: HTMLElement | null = null;
   private sessionMenuTrigger: HTMLElement | null = null;
   private sessionGroupMenuTrigger: HTMLElement | null = null;
@@ -217,6 +237,9 @@ class AppSidebar extends LitElement {
     this.stopGatewaySubscription = undefined;
     this.stopRunNotifySubscription?.();
     this.stopRunNotifySubscription = undefined;
+    this.stopSessionBoardEvents?.();
+    this.stopSessionBoardEvents = undefined;
+    this.sessionBoard.detach();
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -251,8 +274,14 @@ class AppSidebar extends LitElement {
     this.stopAgentSelectionSubscription = context.agentSelection.subscribe(() => {
       this.requestUpdate();
     });
+    this.sessionBoard.attach();
+    this.sessionBoard.handleConnection(context.gateway.snapshot.connected);
+    this.stopSessionBoardEvents = context.gateway.subscribeEvents((event) => {
+      this.sessionBoard.handleGatewayEvent(event);
+    });
     this.stopGatewaySubscription = context.gateway.subscribe((snapshot) => {
       this.updateGatewayClient(snapshot);
+      this.sessionBoard.handleConnection(snapshot.connected);
       this.requestUpdate();
     });
     const runNotifyStore = getRunNotifyStore();
@@ -264,6 +293,7 @@ class AppSidebar extends LitElement {
 
   override updated() {
     this.startSubscriptions();
+    this.sessionBoard.layout(this);
   }
 
   private readonly updateSessions = (snapshot: {
@@ -274,6 +304,7 @@ class AppSidebar extends LitElement {
     this.sessionsResult = snapshot.result;
     this.sessionsAgentId = snapshot.agentId;
     this.sessionsLoading = snapshot.loading;
+    this.sessionBoard.noteSessionsChanged();
     if (snapshot.result) {
       for (const row of snapshot.result.sessions) {
         if (row.key && !this.sessionCreatedOrder.has(row.key)) {
@@ -1429,6 +1460,7 @@ class AppSidebar extends LitElement {
     const hasCategorySections = sections.some((section) => section.category !== undefined);
     return html`
       <section class="sidebar-sessions ${this.collapsed ? "sidebar-sessions--collapsed" : ""}">
+        ${this.collapsed ? nothing : this.sessionBoard.renderPill()}
         ${this.collapsed
           ? html`<openclaw-tooltip .content=${newSessionTitle}
               >${newSessionControl}</openclaw-tooltip
@@ -1755,7 +1787,7 @@ class AppSidebar extends LitElement {
           </div>
         </div>
         ${this.renderCustomizeMenu()} ${this.renderSessionMenu()} ${this.renderSessionGroupMenu()}
-        ${this.renderSessionSortMenu()}
+        ${this.renderSessionSortMenu()} ${this.sessionBoard.renderPanel()}
       </aside>
     `;
   }

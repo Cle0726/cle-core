@@ -7,6 +7,7 @@
 @import "./styles/activity.css";
 @import "./styles/chat.css";
 @import "./styles/chat/run-status.css";
+@import "./styles/chat/session-board.css";
 @import "./styles/chat/tool-images.css";
 @import "./styles/chat/biqi-notices.css";
 @import "./styles/chat/image-viewer.css";
