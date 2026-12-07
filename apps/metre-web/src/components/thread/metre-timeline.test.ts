@@ -225,4 +225,24 @@ describe("metre-timeline: unread count", () => {
     expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
     expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
   });
+
+  it("resets the stale unread count when the item list shrinks while locked away from the bottom (session switch)", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("1");
+
+    // Switching to a different, shorter session's item list -- not new unread
+    // messages, so the stale badge from the old session must not survive.
+    el.items = [makeEventItem(101)];
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+  });
 });
