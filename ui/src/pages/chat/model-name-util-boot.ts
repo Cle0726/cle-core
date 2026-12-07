@@ -49,11 +49,21 @@ export function installModelNameUtil(
   if (pinkie !== existingPinkie) {
     target.Pinkie = pinkie;
   }
+  // Unlike the sibling boot installers, this bridge must stay writable and
+  // configurable: `ui/injections/laolao-model-name-util.js` carries no
+  // presence guard and unconditionally runs `ns.modelNameUtil =
+  // Object.freeze(...)` whenever it loads. On the real page the native
+  // bundle installs first, so a locked-down (non-writable/non-configurable)
+  // property here made that later plain assignment throw
+  // `TypeError: Cannot assign to read only property 'modelNameUtil'` in
+  // strict mode, breaking page load for every C7 reverse-test scenario. The
+  // two implementations are behavior-matched, so letting the legacy script
+  // overwrite the native bridge afterward is harmless.
   Object.defineProperty(pinkie, "modelNameUtil", {
     value: MODEL_NAME_UTIL,
-    writable: false,
+    writable: true,
     enumerable: true,
-    configurable: false,
+    configurable: true,
   });
   return true;
 }

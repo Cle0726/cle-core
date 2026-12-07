@@ -59,4 +59,21 @@ describe("installModelNameUtil", () => {
     expect(installModelNameUtil(target)).toBe(false);
     expect(target.Pinkie).toBe("legacy-string-marker");
   });
+
+  it("lets the legacy injection's unguarded plain assignment overwrite the native bridge without throwing (regression for C7 TypeError: Cannot assign to read only property 'modelNameUtil')", () => {
+    const target: Record<string, unknown> = {};
+    installModelNameUtil(target);
+    const pinkie = target.Pinkie as Record<string, unknown>;
+    // ui/injections/laolao-model-name-util.js has no presence guard: on the
+    // real page it always runs `ns.modelNameUtil = Object.freeze({...})` as
+    // a plain assignment, even after the native bridge installed first.
+    const legacyReplacement = Object.freeze({
+      joinVersionDigits: () => [],
+      normalizeLabel: (s: string) => s,
+    });
+    expect(() => {
+      pinkie.modelNameUtil = legacyReplacement;
+    }).not.toThrow();
+    expect(pinkie.modelNameUtil).toBe(legacyReplacement);
+  });
 });
