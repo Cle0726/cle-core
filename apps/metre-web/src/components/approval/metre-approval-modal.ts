@@ -27,6 +27,39 @@ function sourceLabel(source: ApprovalQueueItem["source"]): string {
   }
 }
 
+/** Formats the child-thread pill label without duplicating an existing `子会话：` prefix. */
+export function formatDescendantBadge(childTitle?: string): string {
+  const trimmed = childTitle?.trim() ?? "";
+  if (!trimmed) {
+    return "子会话";
+  }
+  if (trimmed.startsWith("子会话：") || trimmed.startsWith("子会话:")) {
+    return trimmed;
+  }
+  return `子会话：${trimmed}`;
+}
+
+/** Extracts human-readable approval card text from structured gateway payloads before JSON fallback. */
+export function formatApprovalPayload(payload: unknown): string {
+  if (typeof payload === "string") {
+    return payload;
+  }
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    for (const key of ["command", "summary", "description", "text", "action", "question"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim().length > 0) {
+        return value.trim();
+      }
+    }
+  }
+  try {
+    return JSON.stringify(payload ?? {});
+  } catch {
+    return "";
+  }
+}
+
 /**
  * The backend's only enforced ask_user contract is `{ question: string,
  * options: unknown[] }` (see cle-core src/gateway/thread-runtime.ts
@@ -212,8 +245,8 @@ export class MetreApprovalModal extends LitElement {
     return html`
       <dialog class="approval-dialog" aria-label="审批请求">
         ${primary ? this.renderPrimaryCard(primary) : nothing}
+        ${primary && this.queue.queued.length > 0 ? this.renderQueuedList(this.queue.queued) : nothing}
       </dialog>
-      ${this.queue.queued.length > 0 ? this.renderQueuedList(this.queue.queued) : nothing}
     `;
   }
 
@@ -224,13 +257,13 @@ export class MetreApprovalModal extends LitElement {
     if (askPayload) {
       return this.renderAskCard(item, askPayload, busy, error);
     }
-    const body = typeof item.payload === "string" ? item.payload : JSON.stringify(item.payload ?? {});
+    const body = formatApprovalPayload(item.payload);
     return html`
       <div class="approval-card">
         <div class="approval-card__source">
           ${sourceLabel(item.source)}
           ${item.isDescendant
-            ? html`<span class="approval-card__badge">子会话${item.childTitle ? `：${item.childTitle}` : ""}</span>`
+            ? html`<span class="approval-card__badge">${formatDescendantBadge(item.childTitle)}</span>`
             : nothing}
         </div>
         <div class="approval-card__body">${body}</div>
@@ -306,7 +339,7 @@ export class MetreApprovalModal extends LitElement {
         <div class="approval-card__source">
           ${sourceLabel(item.source)}
           ${item.isDescendant
-            ? html`<span class="approval-card__badge">子会话${item.childTitle ? `：${item.childTitle}` : ""}</span>`
+            ? html`<span class="approval-card__badge">${formatDescendantBadge(item.childTitle)}</span>`
             : nothing}
         </div>
         ${error ? html`<div class="approval-card__error">${error}</div>` : nothing}

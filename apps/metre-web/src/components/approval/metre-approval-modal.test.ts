@@ -2,10 +2,10 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-approval-modal.ts";
+import { formatApprovalPayload, formatDescendantBadge, type MetreApprovalModal } from "./metre-approval-modal.ts";
 import { ApprovalController, type ApprovalRequestPort } from "./approval-controller.ts";
 import { buildApprovalQueue } from "./approval-queue-store.ts";
 import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
-import type { MetreApprovalModal } from "./metre-approval-modal.ts";
 
 function record(overrides: Partial<PendingRequestRecord> = {}): PendingRequestRecord {
   return {
@@ -241,5 +241,40 @@ describe("metre-approval-modal / ask_user routing", () => {
       requestId: "req-1",
       descendant: false,
     });
+  });
+
+  it("keeps queued approvals inside dialog.approval-dialog so they never overlap the topbar", async () => {
+    const queue = buildApprovalQueue([
+      record({ id: "req-1", createdAt: 100, payload: { command: "rm -rf build/tmp" } }),
+      record({ id: "req-2", createdAt: 200, source: "user_question", payload: { question: "继续？", options: ["是"] } }),
+    ]);
+    const { el } = await mountModal(queue);
+
+    const dialog = el.shadowRoot!.querySelector("dialog.approval-dialog")!;
+    const queueList = dialog.querySelector(".approval-queue-rest");
+    expect(queueList).not.toBeNull();
+    // Never render a sibling .approval-queue-rest outside <dialog> in slot="overlay".
+    expect(el.shadowRoot!.querySelectorAll(":scope > .approval-queue-rest").length).toBe(0);
+    // Structured command payload renders cleanly without raw JSON braces.
+    expect(dialog.querySelector(".approval-card__body")?.textContent?.trim()).toBe("rm -rf build/tmp");
+  });
+
+  it("deduplicates an existing 子会话： prefix in descendant badges and formats structured payloads", async () => {
+    expect(formatDescendantBadge("子会话：清理构建缓存")).toBe("子会话：清理构建缓存");
+    expect(formatDescendantBadge("清理构建缓存")).toBe("子会话：清理构建缓存");
+    expect(formatDescendantBadge("")).toBe("子会话");
+    expect(formatApprovalPayload({ command: "git status" })).toBe("git status");
+    expect(formatApprovalPayload({ summary: "更新依赖" })).toBe("更新依赖");
+
+    const child = record({
+      id: "child-dup",
+      threadId: "agent:metre:sub",
+      childThreadId: "agent:metre:sub",
+      childTitle: "子会话：清理构建缓存",
+      payload: { command: "rm -rf build/tmp" },
+    });
+    const { el } = await mountModal(buildApprovalQueue([], [child]));
+    const badge = el.shadowRoot!.querySelector(".approval-card__badge")?.textContent?.trim();
+    expect(badge).toBe("子会话：清理构建缓存");
   });
 });

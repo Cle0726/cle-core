@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import "./metre-turn-item.ts";
 import {
   describeEventKind,
+  extractReadableMessage,
   normalizeCodeBlockPayload,
   normalizeThinkingPayload,
   normalizeToolCardPayload,
@@ -189,7 +190,7 @@ describe("metre-turn-item: event (generic fallback)", () => {
     expect(el.shadowRoot!.querySelector("pre")).toBeNull();
   });
 
-  it("renders a string payload verbatim without JSON-stringifying it", async () => {
+  it("renders a string assistant_message payload cleanly as prose without JSON-stringifying it", async () => {
     const item: ThreadTurnItem = {
       type: "event",
       id: "ev-3",
@@ -204,7 +205,49 @@ describe("metre-turn-item: event (generic fallback)", () => {
       },
     };
     const { el } = await mountItem(item);
-    expect(el.shadowRoot!.querySelector("pre")?.textContent).toBe("plain text reply");
+    expect(el.shadowRoot!.querySelector(".message-body")?.textContent).toBe("plain text reply");
+    expect(el.shadowRoot!.querySelector("pre")).toBeNull();
+  });
+
+  it("extracts readable prose from structured user and assistant payloads without leaking raw JSON or internal model names", async () => {
+    expect(extractReadableMessage("agent_patch", { text: "ignored" })).toBeNull();
+
+    const userItem: ThreadTurnItem = {
+      type: "event",
+      id: "ev-u1",
+      sequence: 10,
+      threadId: "t1",
+      kind: "agent_item",
+      envelope: {
+        sequence: 10,
+        threadId: "t1",
+        kind: "agent_item",
+        payload: { role: "user", text: "帮我检查构建配置" },
+      },
+    };
+    const { el: userEl } = await mountItem(userItem);
+    expect(userEl.shadowRoot!.querySelector(".kind")?.textContent).toBe("你");
+    expect(userEl.shadowRoot!.querySelector(".message-body--user")?.textContent).toBe("帮我检查构建配置");
+    expect(userEl.shadowRoot!.querySelector("pre")).toBeNull();
+
+    const replyItem: ThreadTurnItem = {
+      type: "event",
+      id: "ev-a1",
+      sequence: 11,
+      threadId: "t1",
+      kind: "assistant_message",
+      envelope: {
+        sequence: 11,
+        threadId: "t1",
+        kind: "assistant_message",
+        payload: { text: "已检查完成，配置正常。", model: "internal-model-id" },
+      },
+    };
+    const { el: replyEl } = await mountItem(replyItem);
+    expect(replyEl.shadowRoot!.querySelector(".kind")?.textContent).toBe("回复");
+    expect(replyEl.shadowRoot!.querySelector(".message-body")?.textContent).toBe("已检查完成，配置正常。");
+    expect(replyEl.shadowRoot!.textContent).not.toContain("internal-model-id");
+    expect(replyEl.shadowRoot!.querySelector("pre")).toBeNull();
   });
 });
 

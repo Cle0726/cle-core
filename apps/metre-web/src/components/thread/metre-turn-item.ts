@@ -27,6 +27,7 @@ import "../code-block/metre-code-block.js";
 
 const EVENT_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
   assistant_message: "消息",
+  user_message: "你",
   tool_call: "工具调用",
   agent_item: "条目",
   agent_thinking: "思考",
@@ -36,6 +37,58 @@ const EVENT_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
   agent_lifecycle: "状态",
   "plan.updated": "计划",
 });
+
+export interface ReadableTurnMessage {
+  readonly label: string;
+  readonly text: string;
+  readonly role: "user" | "assistant" | null;
+}
+
+const CONVERSATIONAL_KINDS = new Set(["assistant_message", "user_message", "agent_item"]);
+
+/**
+ * Extracts clean prose message text and speaker label for conversational turn
+ * events (`assistant_message`, `user_message`, `agent_item`) so real structured
+ * gateway payloads (`{ role, text, model }`) render as human-readable chat
+ * content instead of raw JSON `<pre>` blocks. Returns `null` for non-chat
+ * kinds or payloads lacking a readable text field so unknown shapes keep their
+ * safe fallback.
+ */
+export function extractReadableMessage(
+  kind: string,
+  payload: unknown,
+): ReadableTurnMessage | null {
+  if (!CONVERSATIONAL_KINDS.has(kind)) {
+    return null;
+  }
+  if (typeof payload === "string") {
+    if (payload.length === 0) {
+      return null;
+    }
+    const role = kind === "user_message" ? "user" : kind === "assistant_message" ? "assistant" : null;
+    return { label: describeEventKind(kind), text: payload, role };
+  }
+  if (!isRecord(payload)) {
+    return null;
+  }
+  const text =
+    readOptionalString(payload, "text") ??
+    readOptionalString(payload, "content") ??
+    readOptionalString(payload, "message") ??
+    readOptionalString(payload, "delta");
+  if (!text || text.length === 0) {
+    return null;
+  }
+  const rawRole = readOptionalString(payload, "role");
+  const role: "user" | "assistant" | null =
+    rawRole === "user" || kind === "user_message"
+      ? "user"
+      : rawRole === "assistant" || kind === "assistant_message"
+        ? "assistant"
+        : null;
+  const label = role === "user" ? "你" : role === "assistant" ? "回复" : describeEventKind(kind);
+  return { label, text, role };
+}
 
 /** Human-readable label for an event kind. Falls back to the raw kind string. */
 export function describeEventKind(kind: string): string {
@@ -156,6 +209,21 @@ export class MetreTurnItem extends LitElement {
       word-break: break-word;
       color: var(--metre-text);
     }
+    .message-body {
+      margin: 0;
+      font-family: var(--metre-sans);
+      font-size: 14px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--metre-text);
+    }
+    .message-body--user {
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+    }
   `;
 
   override render(): TemplateResult {
@@ -191,16 +259,18 @@ export class MetreTurnItem extends LitElement {
 
   private renderEvent(): TemplateResult {
     const item = this.item as Extract<ThreadTurnItem, { type: "event" }>;
+    const readable = extractReadableMessage(item.kind, item.envelope.payload);
     return html`
       <div class="event">
-        <span class="kind">${describeEventKind(item.kind)}</span>
-        ${this.renderEventBody(item)}
+        <span class="kind">${readable ? readable.label : describeEventKind(item.kind)}</span>
+        ${this.renderEventBody(item, readable)}
       </div>
     `;
   }
 
   private renderEventBody(
     item: Extract<ThreadTurnItem, { type: "event" }>,
+    readable: ReadableTurnMessage | null,
   ): TemplateResult | typeof nothing {
     switch (item.kind) {
       case "agent_thinking":
@@ -218,6 +288,10 @@ export class MetreTurnItem extends LitElement {
         return html`<metre-code-block .code=${code} .language=${language}></metre-code-block>`;
       }
       default: {
+        if (readable) {
+          const cls = readable.role === "user" ? "message-body message-body--user" : "message-body";
+          return html`<div class=${cls}>${readable.text}</div>`;
+        }
         const printable = toPrintablePayload(item.envelope.payload);
         return printable ? html`<pre>${printable}</pre>` : nothing;
       }
