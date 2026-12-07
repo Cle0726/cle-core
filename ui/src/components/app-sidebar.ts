@@ -1787,7 +1787,7 @@ class AppSidebar extends LitElement {
           </div>
         </div>
         ${this.renderCustomizeMenu()} ${this.renderSessionMenu()} ${this.renderSessionGroupMenu()}
-        ${this.renderSessionSortMenu()} ${this.sessionBoard.renderPanel()}
+        ${this.renderSessionSortMenu()}
       </aside>
     `;
   }
