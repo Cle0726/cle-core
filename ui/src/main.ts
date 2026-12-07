@@ -14,6 +14,7 @@ import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
+import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 
@@ -47,6 +48,10 @@ installPinkieMotion();
 installPinkieCrew();
 // K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
 installCompactionGlyph();
+// K6-6: install the native window.Pinkie.modelNameUtil bridge
+// (joinVersionDigits/normalizeLabel). Inert when the legacy injection
+// already mounted its own modelNameUtil.
+installModelNameUtil();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
