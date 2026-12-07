@@ -120,7 +120,7 @@ export function createRunStatusRuntime(options: Options) {
       const value = entry(selected);
       value.status = result.status;
       value.statusAt = Date.now();
-      if (result.plan) {
+      if (result.plan !== undefined) {
         value.plan = result.plan;
       }
       options.onChange();

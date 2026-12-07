@@ -92,12 +92,12 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
 } from "./process-card-controller.ts";
-import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
   createPublicProgressController,
   type PublicProgressController,
@@ -109,6 +109,7 @@ import {
 import { startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
+import { bindRunStatusVisibility } from "./run-status-visibility.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
@@ -601,12 +602,18 @@ class ChatPane extends LitElement {
       },
     });
     this.runStatusRuntime = runStatusRuntime;
+    const unbindRunStatusVisibility = bindRunStatusVisibility(document, () => {
+      if (this.active) {
+        void runStatusRuntime.refresh();
+      }
+    });
     const runStatusTimer = window.setInterval(() => runStatusRuntime.tick(), 1000);
     const updateRunStatusPlacement = () => this.requestUpdate();
     window.addEventListener("resize", updateRunStatusPlacement);
     window.addEventListener("laolao:modechange", updateRunStatusPlacement);
     chatState.addCleanup(() => {
       clearInterval(runStatusTimer);
+      unbindRunStatusVisibility();
       window.removeEventListener("resize", updateRunStatusPlacement);
       window.removeEventListener("laolao:modechange", updateRunStatusPlacement);
       runStatusRuntime.dispose();
