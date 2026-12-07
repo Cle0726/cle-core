@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createExternalEngineDispatch } from "./external-engine-dispatch.js";
+import { createExternalEngineDispatch, describeDispatchError } from "./external-engine-dispatch.js";
 import type { EngineMenuState } from "../components/engine-menu/engine-menu-state.js";
 
 const snapshot = (provider: string, overrides = {}) => ({ threadId: "thread", provider, status: "open", providerThreadId: null, activeTurnId: null, pendingRequestIds: [], backgroundJobIds: [], startedAt: 0, closedAt: null, ...overrides });
@@ -41,5 +41,14 @@ describe("external engine dispatch", () => {
     const rpc = createExternalEngineDispatch({ rpc: { request }, getConnectionState: () => "connected", getMenu: () => null, onError: vi.fn() });
     await rpc.request("chat.send", { sessionKey: "thread", message: "hello" });
     expect(request).toHaveBeenCalledWith("chat.send", { sessionKey: "thread", message: "hello" });
+  });
+});
+
+describe("provider error feedback", () => {
+  it.each([["quota exhausted", 429], ["not logged in: login required", 401]])("localizes %s", (message, code) => {
+    const error = describeDispatchError(new Error(message));
+    expect(error.code).toBe(code);
+    expect(error.message).toMatch(/[\u4e00-\u9fff]/);
+    expect(error.message).not.toContain(message);
   });
 });

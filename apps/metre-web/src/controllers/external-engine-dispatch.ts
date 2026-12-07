@@ -10,6 +10,18 @@ function provider(id: string | null | undefined): ExternalProviderName | null {
   return id === "claude" || id === "codex" || id === "antigravity" ? id : null;
 }
 
+/** Never expose raw provider output: it may contain sensitive details. */
+export function describeDispatchError(error: unknown): { message: string; code?: number } {
+  const detail = error instanceof Error ? error.message.toLowerCase() : "";
+  if (/quota|rate.limit|429/.test(detail)) {
+    return { code: 429, message: "\u5916\u90e8\u5f15\u64ce\u989d\u5ea6\u4e0d\u8db3\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5" };
+  }
+  if (/auth|login|unauthorized|401|403/.test(detail)) {
+    return { code: 401, message: "\u8bf7\u5148\u767b\u5f55\u5916\u90e8\u5f15\u64ce" };
+  }
+  return { message: "\u5916\u90e8\u5f15\u64ce\u64cd\u4f5c\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u672c\u673a\u7f51\u5173" };
+}
+
 /** Intercepts only shell actions; other requests retain their original gateway contract. */
 export function createExternalEngineDispatch(options: {
   rpc: Rpc;
