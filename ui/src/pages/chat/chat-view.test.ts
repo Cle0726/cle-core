@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 
 import { html, render } from "lit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type {
   GatewaySessionRow,
@@ -4375,5 +4375,98 @@ describe("chat model controls: effort families (K6-11)", () => {
       container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]')?.dataset
         .chatThinkingValues,
     ).toBe("low,high");
+  });
+});
+
+describe("chat model controls: nine-tier slider in the Pinkie skin (K6-11)", () => {
+  const models: ModelCatalogEntry[] = [
+    { id: "plain", name: "Plain", provider: "acme", reasoning: true },
+  ];
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    // getSafeLocalStorage() only trusts a plain data property under vitest.
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    });
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.documentElement.removeAttribute("data-laolao-mode");
+  });
+
+  it("extends the native slider to nine tiers with route marks", () => {
+    const { state } = createChatHeaderState({
+      model: "plain",
+      modelProvider: "acme",
+      models,
+      thinkingDefault: "medium",
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    const slider = container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]');
+    expect(slider?.dataset.chatThinkingValues).toBe(
+      "off,minimal,low,medium,high,xhigh,adaptive,max,ultra",
+    );
+    expect(slider?.dataset.pinkieNativeValues).toBe("off,minimal,low,medium,high");
+    expect(slider?.value).toBe("3");
+    const dot = (stop: string) =>
+      container.querySelector<HTMLElement>(`.chat-controls__reasoning-dot[data-stop="${stop}"]`);
+    expect(dot("medium")?.dataset.pinkieRoute).toBe("native");
+    expect(dot("xhigh")?.dataset.pinkieRoute).toBe("fill");
+    expect(dot("max")?.dataset.pinkieRoute).toBe("fill");
+    expect(slider?.title).toContain("原生支持这一档");
+  });
+
+  it("sends the nearest native level for an extra tier and remembers the tier", async () => {
+    const { state, request } = createChatHeaderState({
+      model: "plain",
+      modelProvider: "acme",
+      models,
+      thinkingDefault: "medium",
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    const slider = container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]')!;
+    slider.value = "7"; // max
+    slider.dispatchEvent(new Event("input"));
+    slider.dispatchEvent(new Event("change"));
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    expect(container.querySelector(".chat-controls__reasoning-value")?.textContent?.trim()).toBe(
+      "Max",
+    );
+    container.querySelector<HTMLButtonElement>(".chat-controls__picker-actions .primary")?.click();
+    await vi.waitFor(() => {
+      const patches = request.mock.calls
+        .filter(([method]) => method === "sessions.patch")
+        .map(([, params]) => params as { thinkingLevel?: string });
+      expect(patches.some((params) => params.thinkingLevel === "high")).toBe(true);
+    });
+    await vi.waitFor(() => {
+      expect(store.get("laolao:reasoning-enhance:v1:main")).toBe("max");
+    });
+    expect(JSON.parse(store.get("pinkie:effort-choice:v1:main") ?? "{}")).toMatchObject({
+      tier: "max",
+      backend: "high",
+    });
+  });
+
+  it("keeps the native ladder without the Pinkie skin", () => {
+    document.documentElement.removeAttribute("data-laolao-mode");
+    const { state } = createChatHeaderState({
+      model: "plain",
+      modelProvider: "acme",
+      models,
+      thinkingDefault: "medium",
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    expect(
+      container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]')?.dataset
+        .chatThinkingValues,
+    ).toBe("off,minimal,low,medium,high");
   });
 });
