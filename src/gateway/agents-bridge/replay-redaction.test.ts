@@ -178,4 +178,59 @@ describe("agents-bridge recording redaction validator: personal paths (K8-6)", (
     expect(report.findings).toEqual([{ line: 1, path: "$.cwd", reason: "personal-path" }]);
     expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
   });
+
+  // [kreview2] regression: Windows drive paths with intermediate subpaths
+  // before `Users`, and JSON-escaped double-backslash separators, must still
+  // be flagged. `String.fromCharCode(92)` makes the single-vs-double
+  // backslash character counts in each fixture unambiguous.
+  describe("[kreview2] Windows intermediate subpaths and escaped backslashes", () => {
+    const BS = String.fromCharCode(92); // single backslash char: \
+    const BS2 = BS + BS; // two literal backslash chars: \\
+
+    it("flags an intermediate subpath between the drive letter and Users (single backslash)", () => {
+      const value = `F:${BS}profiles${BS}Users${BS}alice${BS}work`;
+      expect(value).toBe("F:\\profiles\\Users\\alice\\work");
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+    });
+
+    it("flags an intermediate subpath between the drive letter and Users (forward slash)", () => {
+      const value = "F:/profiles/Users/bob/work";
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+    });
+
+    it("flags a drive path with two consecutive literal backslash separators", () => {
+      const value = `C:${BS2}Users${BS2}alice${BS2}file`;
+      expect(value).toBe("C:\\\\Users\\\\alice\\\\file");
+      expect(value.includes(BS2)).toBe(true);
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+    });
+
+    it("flags an intermediate subpath combined with two consecutive literal backslash separators", () => {
+      const value = `F:${BS2}profiles${BS2}Users${BS2}alice${BS2}work`;
+      expect(value).toBe("F:\\\\profiles\\\\Users\\\\alice\\\\work");
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+    });
+
+    it("flags a bare double-backslash Users path without a drive letter", () => {
+      const value = `${BS2}Users${BS2}alice${BS2}work`;
+      expect(value).toBe("\\\\Users\\\\alice\\\\work");
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+    });
+
+    it("does not flag a benign Windows subpath without Users (single or double backslash)", () => {
+      const singleBackslash = `F:${BS}profiles${BS}projects${BS}work`;
+      expect(singleBackslash).toBe("F:\\profiles\\projects\\work");
+      const doubleBackslash = `F:${BS2}profiles${BS2}projects${BS2}work`;
+      expect(doubleBackslash).toBe("F:\\\\profiles\\\\projects\\\\work");
+      for (const value of [singleBackslash, doubleBackslash]) {
+        const findings = inspectRecord({ path: value }, "$", [], 1);
+        expect(findings).toEqual([]);
+      }
+    });
+  });
 });

@@ -71,11 +71,12 @@ const CREDENTIAL_VALUE_PATTERNS = [
  */
 const PERSONAL_PATH_PATTERNS = [
   // macOS /Users/<name>... and Linux /home/<name>..., optionally file:// or file:///
-  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?\/(?:Users|home)\/[A-Za-z0-9._-]+(?:\/|$|[\s"'`),;\]}])/i,
-  // Windows C:\Users\name or C:/Users/name, optionally file:///
-  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?[A-Za-z]:[\\/]Users[\\/][^\\/\s"'`),;\]}]+/i,
-  // bare \Users\name without a drive letter
-  /(?:^|[\s"'`(=:,;[\]{}])\\Users\\[^\\/\s"'`),;\]}]+/i,
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?\/+(?:Users|home)\/+[A-Za-z0-9._-]+(?:\/|$|[\s"'`),;\]}])/i,
+  // Windows drive paths with optional intermediate subpaths and single or JSON-escaped separators
+  // e.g. C:\Users\alice, C:/Users/alice, F:\profiles\Users\alice\work, C:\\Users\\alice\\file
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?[A-Za-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?Users[\\/]+[^\\/\s"'`),;\]}]+/i,
+  // bare \Users\name or \\Users\\name without a drive letter
+  /(?:^|[\s"'`(=:,;[\]{}])\\+Users\\+[^\\/\s"'`),;\]}]+/i,
   // tilde home paths like ~/.ssh/id_rsa (not CSS "a ~ b" or "~10ms")
   /(?:^|[\s"'`(=:,;[\]{}])~\/[A-Za-z0-9._-]+/,
   // /root/... home directory
