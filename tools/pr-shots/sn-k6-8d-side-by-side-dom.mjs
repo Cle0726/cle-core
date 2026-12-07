@@ -46,7 +46,11 @@ await captureShots({
   scenario: baseScenario,
   async setup({ page }) {
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
-    await page.locator(".pinkie-sbs-toggle").click();
+    // The composer tray can collapse this toggle ~1s after mount (tray.ts
+    // polls every 1000ms); a real click would then flake on CI timing the
+    // same way the production tray-menu row does it: dispatch the click
+    // event directly rather than waiting on CSS visibility.
+    await page.locator(".pinkie-sbs-toggle").dispatchEvent("click");
     await page.locator(".pinkie-sbs-models").waitFor();
     await page.locator(".pinkie-sbs-pick__select").nth(0).selectOption("openai/gpt-5.5");
     await page.locator(".pinkie-sbs-pick__select").nth(1).selectOption("anthropic/claude-opus-5.5");
@@ -101,7 +105,11 @@ await captureShots({
   },
   async setup({ page }) {
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
-    await page.locator(".pinkie-sbs-toggle").click();
+    // The composer tray can collapse this toggle ~1s after mount (tray.ts
+    // polls every 1000ms); a real click would then flake on CI timing the
+    // same way the production tray-menu row does it: dispatch the click
+    // event directly rather than waiting on CSS visibility.
+    await page.locator(".pinkie-sbs-toggle").dispatchEvent("click");
     await page.locator(".pinkie-sbs-models").waitFor();
     await page.locator(".pinkie-sbs-pick__select").nth(0).selectOption("openai/gpt-5.5");
     await page.locator(".pinkie-sbs-pick__select").nth(1).selectOption("anthropic/claude-opus-5.5");
