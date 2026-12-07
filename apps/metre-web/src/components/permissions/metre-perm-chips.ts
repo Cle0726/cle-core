@@ -136,6 +136,7 @@ type OpenMenu = "level" | "allowlist" | "overflow" | null;
 @customElement("metre-perm-chips")
 export class MetrePermChips extends LitElement {
   @property({ attribute: false }) gateway: ExecApprovalsGateway | null = null;
+  @property({ type: Boolean }) disabled = false;
   /** 不传表示内置会话（走 perm-policy 的三档）；传了表示外部引擎，按 maxRuntimeMode 封顶。 */
   @property({ attribute: false }) runtimePolicy: RuntimePolicy | null = null;
   @property({ attribute: false }) layoutInputs: PermChipsLayoutInputs = DEFAULT_LAYOUT_INPUTS;
@@ -197,6 +198,8 @@ export class MetrePermChips extends LitElement {
   override updated(changed: PropertyValues<this>): void {
     if (changed.has("gateway") && this.gateway) {
       void this.refresh();
+    } else if (changed.has("disabled") && !this.disabled) {
+      void this.refresh();
     }
   }
 
@@ -217,7 +220,7 @@ export class MetrePermChips extends LitElement {
   }
 
   private async pickLevel(levelId: ApprovalLevelId): Promise<void> {
-    if (!this.gateway || this.busy) {
+    if (!this.gateway || this.busy || this.disabled) {
       return;
     }
     this.busy = true;
@@ -233,7 +236,7 @@ export class MetrePermChips extends LitElement {
   }
 
   private async addAllowlistPattern(confirmed: boolean): Promise<void> {
-    if (!this.gateway || this.busy) {
+    if (!this.gateway || this.busy || this.disabled) {
       return;
     }
     this.busy = true;
@@ -255,7 +258,7 @@ export class MetrePermChips extends LitElement {
   }
 
   private async removeAllowlistPattern(pattern: string): Promise<void> {
-    if (!this.gateway || this.busy) {
+    if (!this.gateway || this.busy || this.disabled) {
       return;
     }
     this.busy = true;
@@ -275,9 +278,8 @@ export class MetrePermChips extends LitElement {
 
   private placementFor(contentWidth: number, contentHeight: number): FloatingAnchorPlacement {
     const { viewport, avoidRects } = this.layoutInputs;
-    // 锚点本身的精确坐标由宿主在挂载进 metre-app.ts 时通过 avoidRects/layoutInputs 提供真实尺寸；
-    // 这里组件自身只保证算法正确，不在纯测试环境里依赖真实 getBoundingClientRect。
-    const anchor = makeRect(0, 0, 1, 1);
+    const rect = this.getBoundingClientRect();
+    const anchor = makeRect(rect.left, rect.top, rect.width, rect.height);
     return computeFloatingAnchorPlacement({ anchorRect: anchor, avoidRects, contentWidth, contentHeight, viewport });
   }
 
@@ -300,7 +302,7 @@ export class MetrePermChips extends LitElement {
               role="menuitemradio"
               aria-checked=${String(this.level === level.id)}
               title=${level.hint}
-              ?disabled=${this.busy}
+              ?disabled=${this.busy || this.disabled}
               @click=${() => this.pickLevel(level.id)}
             >
               ${level.name}
@@ -324,22 +326,21 @@ export class MetrePermChips extends LitElement {
         aria-label="允许清单"
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
-        <p class="pk-perm-note">${this.allowlistView?.note ?? ""}</p>
         ${(this.allowlistView?.entries ?? []).map(
           (entry) => html`
             <div class="pk-perm-allow__row">
               <span>${entry.pattern}</span>
-              <button type="button" ?disabled=${this.busy} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
+              <button type="button" ?disabled=${this.busy || this.disabled} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
             </div>
           `,
         )}
         <input
           type="text"
           .value=${this.allowlistInput}
-          ?disabled=${this.busy}
+          ?disabled=${this.busy || this.disabled}
           @input=${(event: Event) => (this.allowlistInput = (event.target as HTMLInputElement).value)}
         />
-        <button type="button" ?disabled=${this.busy} @click=${() => this.addAllowlistPattern(false)}>加进清单</button>
+        <button type="button" ?disabled=${this.busy || this.disabled} @click=${() => this.addAllowlistPattern(false)}>加进清单</button>
         ${this.allowlistNote ? html`<p class="pk-perm-note">${this.allowlistNote}</p>` : nothing}
       </div>
     `;
@@ -404,6 +405,7 @@ export class MetrePermChips extends LitElement {
             class="pk-perm-chip"
             data-chip-id=${chip.id}
             aria-expanded=${String(this.openMenu !== null && this.openMenu === menuForChip(chip.id))}
+            ?disabled=${this.disabled || this.busy}
             @click=${() => this.toggleMenu(menuForChip(chip.id))}
           >
             ${chip.label}
@@ -412,14 +414,14 @@ export class MetrePermChips extends LitElement {
       )}
       ${layout.folded
         ? html`
-            <button type="button" class="pk-perm-overflow" aria-label="更多" aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")}>
+            <button type="button" class="pk-perm-overflow" aria-label="更多" ?disabled=${this.disabled || this.busy} aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")}>
               ⋯
             </button>
           `
         : nothing}
-      ${this.renderLevelMenu()}
-      ${this.renderAllowlistMenu()}
-      ${this.renderOverflowMenu(layout)}
+      ${this.disabled ? nothing : this.renderLevelMenu()}
+      ${this.disabled ? nothing : this.renderAllowlistMenu()}
+      ${this.disabled ? nothing : this.renderOverflowMenu(layout)}
       ${this.renderRuntimeModeNote()}
       ${this.errorText ? html`<p class="pk-perm-note" role="alert">${this.errorText}</p>` : nothing}
     `;
