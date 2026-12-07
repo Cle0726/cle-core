@@ -112,9 +112,10 @@ import "./thread/metre-timeline.js";
 import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
+import type { ApprovalController } from "./approval/approval-controller.js";
 import "./approval/metre-ask-card.js";
 import "./approval/metre-lock-gate.js";
-import type { MetreLockStatus } from "./approval/metre-lock-controller.js";
+import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval/approval-queue-store.js";
 import "./permissions/metre-perm-chips.js";
 import "./topbar/metre-topbar.js";
@@ -139,6 +140,7 @@ import "./telemetry/metre-telemetry-bar.js";
 import "./ensemble/metre-ensemble-board.js";
 import type {
   EnsembleBoardModel,
+  EnsembleBoardOpenPendingDetail,
   EnsembleBoardSelectThreadDetail,
 } from "./ensemble/metre-ensemble-board.js";
 import type { MetreBoardSnapshotView } from "../controllers/board-controller.js";
@@ -219,6 +221,8 @@ export interface MetreAppModel {
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
+  /** Optional host callback invoked when the user picks an engine or model. */
+  readonly onEngineMenuChange?: ((state: EngineMenuState) => void) | null;
   /** Optional live ensemble board data -- accepts either the raw
    * `MetreBoardSnapshotView` from `#342`/`#349` or a pre-built
    * `EnsembleBoardModel`. Absent/null renders the empty board safely. */
@@ -226,11 +230,28 @@ export interface MetreAppModel {
   /** Optional controlled settings snapshot for `<metre-settings-panel>`;
    * falls back to `DEFAULT_METRE_SETTINGS` when the panel is opened. */
   readonly settings?: MetreSettingsState | null;
-  /** Optional pending approval/question queue for `<metre-approval-modal>`. */
+  /** Optional host callback invoked on `metre-settings-change` or
+   * `metre-settings-reset` in addition to the bubbling DOM events. */
+  readonly onSettingsChange?: ((settings: MetreSettingsState) => void) | null;
+  /** Optional pending approval/question queue for `<metre-approval-modal>`.
+   * Only rendered in live mode when paired with `approvalController` so an
+   * inoperable approval dialog can never block the user. */
   readonly approvalQueue?: ApprovalQueue | null;
+  /** Controller backing live `<metre-approval-modal>` allow/deny/answer actions. */
+  readonly approvalController?: ApprovalController | null;
+  /** Optional callback invoked after `<metre-approval-modal>` mutates the queue. */
+  readonly onApprovalQueueChanged?: (() => void) | null;
   /** Optional Metre lock status for `<metre-lock-gate>`. Rendered on the top
-   * overlay layer whenever `lockStatus.locked` is true. */
+   * overlay layer when `lockStatus.locked` is true and paired with
+   * `lockController` so an un-unlockable dead-end curtain can never appear. */
   readonly lockStatus?: MetreLockStatus | null;
+  /** Controller backing live `<metre-lock-gate>` unlock submissions. */
+  readonly lockController?: MetreLockController | null;
+  /** Optional callback invoked once `<metre-lock-gate>` successfully unlocks. */
+  readonly onLockUnlocked?: (() => void) | null;
+  /** Optional cancel callback for `<metre-lock-gate>`; when omitted the gate
+   * is rendered non-dismissible so no dead cancel button is ever shown. */
+  readonly onLockCancel?: (() => void) | null;
   /** Optional runtime error surfaced via `<metre-error-card>` in the live stage. */
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
@@ -451,6 +472,34 @@ export function projectLiveEnsembleBoardModel(
     loading: false,
     stale: false,
   };
+}
+
+/** Resolves the settings snapshot displayed in `<metre-settings-panel>`: prefers
+ * an in-flight local user edit/reset draft over the last host-supplied
+ * `model.settings`, falling back to `DEFAULT_METRE_SETTINGS` when neither exists. */
+export function resolveEffectiveSettings(
+  modelSettings: MetreSettingsState | null | undefined,
+  localDraft: MetreSettingsState | null,
+): MetreSettingsState {
+  return localDraft ?? modelSettings ?? DEFAULT_METRE_SETTINGS;
+}
+
+/** Live approval modal gate: requires both a primary pending item AND an active
+ * `ApprovalController` so buttons can never degrade to silent no-ops. */
+export function canRenderLiveApprovalModal(
+  queue: ApprovalQueue | null | undefined,
+  controller: ApprovalController | null | undefined,
+): boolean {
+  return Boolean(queue?.primary && controller);
+}
+
+/** Live lock gate guard: requires both `status.locked === true` AND an active
+ * `MetreLockController` so an un-unlockable dead-end curtain can never trap input. */
+export function canRenderLiveLockGate(
+  status: MetreLockStatus | null | undefined,
+  controller: MetreLockController | null | undefined,
+): boolean {
+  return Boolean(status?.locked && controller);
 }
 
 /**
@@ -720,9 +769,18 @@ export class MetreApp extends LitElement {
   /** Tracks which `model.runtimeError` reference the user dismissed locally
    * so dismissing one card hides it while a fresh error still renders. */
   @state() private dismissedErrorRef: RawErrorInput | null = null;
+  /** Optimistic local draft for `<metre-settings-panel>` edits/resets until the
+   * host supplies an updated `model.settings` reference. */
+  @state() private localSettingsDraft: MetreSettingsState | null = null;
+  /** Optimistic local draft for `<metre-engine-menu>` selections until the host
+   * supplies an updated `model.engineMenuState` reference. */
+  @state() private localEngineMenuDraft: EngineMenuState | null = null;
   /** The composer's uncommitted draft text; owned here since
    * `<metre-composer-bar>` never mutates its own `value` property. */
   @state() private composerDraft = "";
+
+  private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
+  private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
 
   private bridge: MetreThreadBridge | null = null;
   private bridgeRpc: ThreadRpc | null = null;
@@ -1012,8 +1070,18 @@ export class MetreApp extends LitElement {
     super.disconnectedCallback();
   }
 
-  override willUpdate(_changed: PropertyValues): void {
+  override willUpdate(changed: PropertyValues): void {
     this.maybeLoadScenarioFromUrl();
+    if (changed.has("model")) {
+      if (this.model.settings !== this.lastModelSettingsRef) {
+        this.lastModelSettingsRef = this.model.settings;
+        this.localSettingsDraft = null;
+      }
+      if (this.model.engineMenuState !== this.lastModelEngineMenuRef) {
+        this.lastModelEngineMenuRef = this.model.engineMenuState;
+        this.localEngineMenuDraft = null;
+      }
+    }
   }
 
   private maybeLoadScenarioFromUrl(): void {
@@ -1161,7 +1229,11 @@ export class MetreApp extends LitElement {
               ? html`<metre-engine-menu
                   slot="leading"
                   .focusManager=${this.focusManager}
-                  .menuState=${this.model.engineMenuState}
+                  .menuState=${this.localEngineMenuDraft ?? this.model.engineMenuState}
+                  @engine-select=${(event: CustomEvent<{ state: EngineMenuState }>) =>
+                    this.handleEngineMenuUpdate(event.detail.state)}
+                  @engine-model-select=${(event: CustomEvent<{ state: EngineMenuState }>) =>
+                    this.handleEngineMenuUpdate(event.detail.state)}
                 ></metre-engine-menu>`
               : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
@@ -1185,7 +1257,9 @@ export class MetreApp extends LitElement {
 
   private renderLiveOverlays(selectedKey: string | null): TemplateResult {
     const approvalQueue = this.model.approvalQueue ?? null;
+    const approvalController = this.model.approvalController ?? null;
     const lockStatus = this.model.lockStatus ?? null;
+    const lockController = this.model.lockController ?? null;
     const toasts = this.model.toasts ?? [];
 
     return html`
@@ -1221,7 +1295,11 @@ export class MetreApp extends LitElement {
             }}
           >
             <metre-settings-panel
-              .model=${this.model.settings ?? DEFAULT_METRE_SETTINGS}
+              .model=${resolveEffectiveSettings(this.model.settings, this.localSettingsDraft)}
+              @metre-settings-change=${(event: CustomEvent<{ settings: MetreSettingsState }>) =>
+                this.handleSettingsUpdate(event.detail.settings)}
+              @metre-settings-reset=${(event: CustomEvent<{ settings: MetreSettingsState }>) =>
+                this.handleSettingsUpdate(event.detail.settings)}
               @metre-settings-close=${() => {
                 this.activeOverlay = closeLiveOverlay(this.activeOverlay, "settings");
               }}
@@ -1243,11 +1321,23 @@ export class MetreApp extends LitElement {
             }}
           ></metre-export-dialog>`
         : nothing}
-      ${approvalQueue?.primary
-        ? html`<metre-approval-modal slot="overlay" .queue=${approvalQueue}></metre-approval-modal>`
+      ${canRenderLiveApprovalModal(approvalQueue, approvalController)
+        ? html`<metre-approval-modal
+            slot="overlay"
+            .queue=${approvalQueue!}
+            .controller=${approvalController}
+            .onQueueChanged=${this.model.onApprovalQueueChanged ?? null}
+          ></metre-approval-modal>`
         : nothing}
-      ${lockStatus?.locked
-        ? html`<metre-lock-gate slot="overlay" .status=${lockStatus}></metre-lock-gate>`
+      ${canRenderLiveLockGate(lockStatus, lockController)
+        ? html`<metre-lock-gate
+            slot="overlay"
+            .status=${lockStatus}
+            .controller=${lockController}
+            .onUnlocked=${this.model.onLockUnlocked ?? null}
+            .onCancel=${this.model.onLockCancel ?? null}
+            .dismissible=${Boolean(this.model.onLockCancel)}
+          ></metre-lock-gate>`
         : nothing}
       ${toasts.length > 0
         ? html`<metre-toast
@@ -1349,6 +1439,8 @@ export class MetreApp extends LitElement {
         return html`<metre-ensemble-board
           .model=${this.ensembleBoardModel()}
           @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
+            this.emitSessionJump(event.detail.threadId)}
+          @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
             this.emitSessionJump(event.detail.threadId)}
         ></metre-ensemble-board>`;
       default:
@@ -1466,6 +1558,16 @@ export class MetreApp extends LitElement {
 
   private handleRecapClose(): void {
     this.dispatchEvent(new CustomEvent("metre-recap-dismissed", { bubbles: true, composed: true }));
+  }
+
+  private handleSettingsUpdate(next: MetreSettingsState): void {
+    this.localSettingsDraft = next;
+    this.model.onSettingsChange?.(next);
+  }
+
+  private handleEngineMenuUpdate(next: EngineMenuState): void {
+    this.localEngineMenuDraft = next;
+    this.model.onEngineMenuChange?.(next);
   }
 
   /** (Re)builds the bridge when the gateway RPC port appears or is swapped. */
