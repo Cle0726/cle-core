@@ -47,8 +47,17 @@ export interface ShortcutKeyEvent {
   readonly metaKey: boolean;
   readonly ctrlKey: boolean;
   readonly shiftKey: boolean;
+  readonly altKey?: boolean;
+  readonly repeat?: boolean;
   readonly isComposing: boolean;
   readonly keyCode?: number;
+  readonly code?: string;
+  /** True when the event originates inside an input/textarea/select/contenteditable/ARIA textbox. */
+  readonly isTypingTarget?: boolean;
+  /** True when the event originates inside an embedded code editor or workbench pane. */
+  readonly isEditorTarget?: boolean;
+  /** True when an open modal dialog (`dialog[open]` / `[aria-modal="true"]`) is present. */
+  readonly isModalOpen?: boolean;
 }
 
 const DIGIT_1_TO_9 = /^[1-9]$/;
@@ -74,7 +83,10 @@ export function classifyShortcutAction(event: ShortcutKeyEvent): ShortcutAction 
   if (event.key === "Enter") {
     return "submit";
   }
-  if (event.key === "?" && !mod) {
+  if (event.key === "?" && !mod && !event.altKey) {
+    if (event.repeat || event.isTypingTarget || event.isEditorTarget || event.isModalOpen) {
+      return "none";
+    }
     return "shortcut-help";
   }
   if (mod && event.key === "/") {

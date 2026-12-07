@@ -12,9 +12,10 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   classifyShortcutAction,
+  toShortcutKeyEvent,
   type ShortcutAction,
   type ShortcutKeyEvent,
-} from "../a11y/shortcut-router.ts";
+} from "../a11y/index.ts";
 import { resolveWorkspaceShortcut, type WorkspaceShortcutEffect } from "../components/metre-app.ts";
 import "../components/composer/metre-composer-bar.ts";
 import type { MetreComposerBar } from "../components/composer/metre-composer-bar.ts";
@@ -95,9 +96,24 @@ const ROWS: readonly Row[] = [
     id: "help-question-typing-guard",
     legacy: { keys: "输入框 / 编辑器 / 模态里按 ? 是一个字，不拦", source: "laolao-metre-keymap.js TYPING / EDITOR / MODAL" },
     expected: "none",
-    status: "diverges",
-    note: "ShortcutKeyEvent 没有 target，分类器与 workspace 层无从判断焦点在输入框；输入框里打 ? 会开快捷键一览并被 preventDefault",
-    probe: () => workspace(ev({ key: "?" })) === "toggle-shortcuts-help" ? "toggle-shortcuts-help" : "none",
+    status: "wired",
+    probe: async () => {
+      const el = await mountComposer({ value: "" });
+      const input = el.shadowRoot!.querySelector(".input") as HTMLTextAreaElement;
+      let observed = "none";
+      const onKey = (event: KeyboardEvent): void => {
+        observed = workspace(toShortcutKeyEvent(event, document));
+      };
+      window.addEventListener("keydown", onKey, true);
+      try {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "?", bubbles: true, composed: true, cancelable: true }),
+        );
+      } finally {
+        window.removeEventListener("keydown", onKey, true);
+      }
+      return observed;
+    },
   },
   {
     id: "help-mod-slash",
@@ -282,7 +298,6 @@ describe("T2 键位对照核验表", () => {
   it("缺口清单（对着这份清单派单，补上一项就把对应行改成 wired）", () => {
     const gaps = ROWS.filter((row) => row.status !== "wired").map((row) => `${row.status}:${row.id}`);
     expect(gaps).toStrictEqual([
-      "diverges:help-question-typing-guard",
       "missing:new-session-mod-n",
       "missing:find-in-thread",
       "missing:send-key-preference-modifier",
