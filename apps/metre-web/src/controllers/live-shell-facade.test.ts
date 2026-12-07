@@ -1,16 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ReactiveControllerHost } from "lit";
 import {
   LiveShellFacade,
+  createMetreBoardPort,
   createProviderAvailabilityPort,
   mapTransportStatusToBackend,
+  toBoardSnapshotView,
   toControllerProviderSnapshot,
   type LiveShellConnectionPort,
   type LiveShellConnectionState,
   type LiveShellRpcPort,
+  type MetreBoardSource,
   type ProviderAvailabilitySource,
-} from "./live-shell-facade.ts";
-import type { MetreBoardSnapshot } from "../transport/metre-board-client.ts";
-import type { ProviderAvailabilitySnapshot as TransportProviderSnapshot } from "../transport/provider-availability-client.ts";
+} from "./live-shell-facade.js";
+import type { BoardControllerSchedulerPort } from "./board-controller.js";
+import {
+  MetreBoardRpcError,
+  type MetreBoardSnapshot as TransportBoardSnapshot,
+} from "../transport/metre-board-client.js";
+import type { ProviderAvailabilitySnapshot as TransportProviderSnapshot } from "../transport/provider-availability-client.js";
 
 type Handler = () => Promise<unknown>;
 
@@ -65,6 +73,31 @@ class FakeConnection implements LiveShellConnectionPort {
   }
 }
 
+class ManualScheduler implements BoardControllerSchedulerPort {
+  private nextId = 1;
+  private readonly callbacks = new Map<number, () => void>();
+
+  setInterval(fn: () => void, _delayMs: number): unknown {
+    const id = this.nextId++;
+    this.callbacks.set(id, fn);
+    return id;
+  }
+
+  clearInterval(handle: unknown): void {
+    this.callbacks.delete(handle as number);
+  }
+
+  tick(): void {
+    for (const fn of Array.from(this.callbacks.values())) {
+      fn();
+    }
+  }
+
+  activeCount(): number {
+    return this.callbacks.size;
+  }
+}
+
 function catalogPayload(): unknown {
   return {
     items: [
@@ -79,393 +112,287 @@ function boardSnapshotPayload(lastSequence: number): unknown {
     generatedAt: lastSequence * 1000,
     rawCount: lastSequence,
     lastSequence,
-    voices: [],
-    plan: [],
-    pending: [],
+    usage: { inputTokens: 100, outputTokens: 50, totalTokens: 150, points: 2 },
+    voices: [
+      {
+        threadId: "t-done",
+        parentThreadId: null,
+        title: "已完成声部",
+        model: "m1",
+        external: false,
+        provider: null,
+        mark: "done",
+        status: "idle",
+        doing: false,
+        startedAt: 100,
+        endedAt: 200,
+        requestAt: 100,
+        usage: { inputTokens: 40, outputTokens: 20, totalTokens: 60, points: 1 },
+      },
+      {
+        threadId: "t-wait",
+        parentThreadId: null,
+        title: "外部待批声部",
+        model: "m2",
+        external: true,
+        provider: "ext",
+        mark: "wait",
+        status: "waiting",
+        doing: true,
+        startedAt: 150,
+        endedAt: null,
+        requestAt: 150,
+        usage: { inputTokens: 60, outputTokens: 30, totalTokens: 90, points: 1 },
+      },
+    ],
+    plan: [
+      { id: "p1", text: "第一步", state: "done" },
+      { id: "p2", text: "第二步", state: "active" },
+      { id: "p3", text: "第三步", state: "stuck" },
+    ],
+    pending: [
+      {
+        id: "req-1",
+        threadId: "t-wait",
+        source: "approval",
+        summary: "执行脚本",
+        createdAt: 160,
+      },
+    ],
     changes: [],
     measures: [],
     errors: [],
   };
 }
 
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  resolve(value: T): void;
-  reject(error: unknown): void;
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 12; i += 1) {
+    await Promise.resolve();
+  }
 }
 
-function defer<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-async function flush(): Promise<void> {
-  // Drains the full microtask queue regardless of how many `await` hops a
-  // chain needs (RPC port -> client dedupe wrapper -> error classification
-  // -> parse), by yielding to a zero-delay macrotask -- a fixed microtask
-  // tick count is brittle to that depth changing.
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
-}
-
-function makeFacade(rpc: FakeRpc, connection: FakeConnection): LiveShellFacade {
-  return new LiveShellFacade({ rpc, connection });
-}
-
-describe("live-shell-facade pure projections", () => {
-  it("maps every transport provider status to the controller's backend status 1:1", () => {
+describe("provider availability port adapter", () => {
+  it("maps every #330 transport status to #333 backend status", () => {
     expect(mapTransportStatusToBackend("ready")).toBe("available");
     expect(mapTransportStatusToBackend("not_logged_in")).toBe("needs-login");
     expect(mapTransportStatusToBackend("not_installed")).toBe("not-installed");
     expect(mapTransportStatusToBackend("unknown")).toBe("unavailable");
   });
 
-  it("projects a transport snapshot down to just provider + mapped status", () => {
-    const snapshot: TransportProviderSnapshot = {
-      provider: "claude",
-      displayName: "Claude Code",
-      status: "not_logged_in",
-      available: false,
-      version: null,
-      subscriptionBadgeZh: "用你自己的订阅",
-      statusLabelZh: "未登录",
-      guidanceZh: "请登录",
-      checkedAt: 123,
+  it("adapts catalog and single-provider lookups through ProviderAvailabilitySource", async () => {
+    const items: TransportProviderSnapshot[] = [
+      { provider: "claude", status: "ready", checkedAt: 1, reason: null },
+      { provider: "codex", status: "not_logged_in", checkedAt: 1, reason: null },
+    ];
+    const source: ProviderAvailabilitySource = {
+      getCatalog: async () => items,
+      getProviderAvailability: async () => items[1]!,
     };
-    expect(toControllerProviderSnapshot(snapshot)).toEqual({ provider: "claude", status: "needs-login" });
-  });
-});
-
-describe("live-shell-facade provider-availability port adapter", () => {
-  function fakeSource(
-    catalog: readonly TransportProviderSnapshot[],
-  ): ProviderAvailabilitySource & { statusCalls: string[] } {
-    const statusCalls: string[] = [];
-    return {
-      statusCalls,
-      async getCatalog() {
-        return catalog;
-      },
-      async getProviderAvailability(provider) {
-        statusCalls.push(provider);
-        const found = catalog.find((entry) => entry.provider === provider);
-        if (!found) {
-          throw new Error("not found");
-        }
-        return found;
-      },
-    };
-  }
-
-  const SNAPSHOT: TransportProviderSnapshot = {
-    provider: "codex",
-    displayName: "Codex",
-    status: "ready",
-    available: true,
-    version: null,
-    subscriptionBadgeZh: "用你自己的订阅",
-    statusLabelZh: "可用",
-    guidanceZh: null,
-    checkedAt: 1,
-  };
-
-  it("adapts listProviders() to the mapped catalog shape", async () => {
-    const port = createProviderAvailabilityPort(fakeSource([SNAPSHOT]));
-    await expect(port.listProviders()).resolves.toEqual([{ provider: "codex", status: "available" }]);
-  });
-
-  it("adapts getProviderStatus(provider) to one mapped snapshot", async () => {
-    const source = fakeSource([SNAPSHOT]);
     const port = createProviderAvailabilityPort(source);
-    await expect(port.getProviderStatus("codex")).resolves.toEqual({ provider: "codex", status: "available" });
-    expect(source.statusCalls).toEqual(["codex"]);
+    expect(await port.listProviders()).toEqual([
+      toControllerProviderSnapshot(items[0]!),
+      toControllerProviderSnapshot(items[1]!),
+    ]);
+    expect(await port.getProviderStatus("codex")).toEqual({
+      provider: "codex",
+      status: "needs-login",
+    });
   });
 });
 
-describe("live-shell-facade connection-driven refresh", () => {
-  it("triggers a provider-availability and board refresh once already connected on hostConnected", async () => {
+describe("metre board port adapter (#332 -> #342)", () => {
+  it("projects plan states and classifies MetreBoardRpcError kinds cleanly", async () => {
+    const transportSnapshot = boardSnapshotPayload(7) as TransportBoardSnapshot;
+    const projected = toBoardSnapshotView(transportSnapshot);
+    expect(projected.plan.map((p) => p.state)).toEqual(["completed", "in_progress", "pending"]);
+
+    const lockedSource: MetreBoardSource = {
+      getSnapshot: async () => {
+        throw new MetreBoardRpcError("locked", "需先输入开发者密码解锁");
+      },
+      getPendingCount: async () => {
+        throw new MetreBoardRpcError("not_supported", "旧内核不支持");
+      },
+      getExternalVoices: async () => {
+        throw new MetreBoardRpcError("invalid_payload", "响应格式异常");
+      },
+    };
+    const port = createMetreBoardPort(lockedSource, { now: () => 500 });
+    expect(await port.fetchSnapshot()).toEqual({
+      ok: false,
+      reason: "locked",
+      messageZh: "需先输入开发者密码解锁",
+    });
+    expect(await port.fetchPendingCount()).toEqual({
+      ok: false,
+      reason: "unsupported",
+      messageZh: "旧内核不支持",
+    });
+    expect(await port.fetchExternalVoices()).toEqual({
+      ok: false,
+      reason: "invalid_payload",
+      messageZh: "响应格式异常",
+    });
+  });
+
+  it("short-circuits to typed offline failure when connection is disconnected", async () => {
+    const conn = new FakeConnection("disconnected");
+    const getSnapshot = vi.fn(async () => boardSnapshotPayload(1) as TransportBoardSnapshot);
+    const source: MetreBoardSource = {
+      getSnapshot,
+      getPendingCount: async () => 0,
+      getExternalVoices: async () => [],
+    };
+    const port = createMetreBoardPort(source, { connection: conn });
+    const res = await port.fetchSnapshot();
+    expect(res.ok).toBe(false);
+    expect(getSnapshot).not.toHaveBeenCalled();
+  });
+});
+
+describe("LiveShellFacade composition over #333 and #342", () => {
+  it("stays loading before first connect, then refreshes both composed controllers on connected", async () => {
     const rpc = new FakeRpc();
     rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(1));
-    const connection = new FakeConnection("connected");
-    const facade = makeFacade(rpc, connection);
+    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(3));
+    const conn = new FakeConnection("disconnected");
+    const scheduler = new ManualScheduler();
+    const hostUpdates = vi.fn();
+    const host: ReactiveControllerHost = {
+      addController: () => {},
+      removeController: () => {},
+      requestUpdate: hostUpdates,
+      updateComplete: Promise.resolve(true),
+    };
+
+    const facade = new LiveShellFacade({
+      rpc,
+      connection: conn,
+      host,
+      now: () => 10_000,
+      boardScheduler: scheduler,
+    });
+    const boardStates: string[] = [];
+    facade.onBoardStateChange((state) => boardStates.push(state.status));
 
     facade.hostConnected();
-    await flush();
+    await flushMicrotasks();
+    expect(facade.getBoardState().status).toBe("loading");
+    expect(rpc.callCount("metre.board.snapshot")).toBe(0);
 
+    conn.setState("connected");
+    await flushMicrotasks();
+
+    expect(facade.getBoardState().status).toBe("ready");
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(3);
+    expect(facade.getTotalPendingCount()).toBe(1);
+    expect(facade.getFilteredVoices().map((v) => v.threadId)).toEqual(["t-wait", "t-done"]);
     expect(facade.getProviderState().loadState).toBe("ready");
-    expect(facade.getProviderMenuEntries().map((entry) => entry.provider)).toEqual(["claude", "codex"]);
-    expect(facade.getBoardState().loadState).toBe("ready");
-    expect(facade.getBoardState().snapshot?.lastSequence).toBe(1);
+    expect(facade.getProviderMenuEntries().length).toBeGreaterThan(0);
+    expect(boardStates).toContain("ready");
+    expect(hostUpdates).toHaveBeenCalled();
+    expect(scheduler.activeCount()).toBe(1);
 
-    facade.hostDisconnected();
-  });
-
-  it("does not fetch anything on hostConnected while still disconnected", async () => {
-    const rpc = new FakeRpc();
-    const connection = new FakeConnection("disconnected");
-    const facade = makeFacade(rpc, connection);
-
-    facade.hostConnected();
-    await flush();
-
-    expect(rpc.calls).toEqual([]);
-    expect(facade.getBoardState().loadState).toBe("loading");
-
-    facade.hostDisconnected();
-  });
-
-  it("fetches on the connected transition fired after hostConnected", async () => {
-    const rpc = new FakeRpc();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(2));
-    const connection = new FakeConnection("disconnected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
-    await flush();
-
-    connection.setState("connected");
-    await flush();
-
-    expect(facade.getBoardState().snapshot?.lastSequence).toBe(2);
-    facade.hostDisconnected();
-  });
-});
-
-describe("live-shell-facade 断连保旧 (disconnect preserves the last snapshot, marked stale)", () => {
-  async function connectedFacadeWithSnapshot(): Promise<{
-    rpc: FakeRpc;
-    connection: FakeConnection;
-    facade: LiveShellFacade;
-  }> {
-    const rpc = new FakeRpc();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(7));
-    const connection = new FakeConnection("connected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
-    await flush();
-    expect(facade.getBoardState().loadState).toBe("ready");
-    return { rpc, connection, facade };
-  }
-
-  it("marks the board stale on disconnected without clearing the last snapshot", async () => {
-    const { connection, facade } = await connectedFacadeWithSnapshot();
-
-    connection.setState("disconnected");
-    await flush();
-
-    const state = facade.getBoardState();
-    expect(state.loadState).toBe("stale");
-    expect(state.snapshot?.lastSequence).toBe(7);
-    facade.hostDisconnected();
-  });
-
-  it("marks the board stale on reconnecting without clearing the last snapshot", async () => {
-    const { connection, facade } = await connectedFacadeWithSnapshot();
-
-    connection.setState("reconnecting");
-    await flush();
-
-    const state = facade.getBoardState();
-    expect(state.loadState).toBe("stale");
-    expect(state.snapshot?.lastSequence).toBe(7);
-    facade.hostDisconnected();
-  });
-
-  it("notifies board listeners of the stale transition", async () => {
-    const { connection, facade } = await connectedFacadeWithSnapshot();
-    const listener = vi.fn();
-    facade.onBoardStateChange(listener);
-
-    connection.setState("disconnected");
-    await flush();
-
-    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ loadState: "stale" }));
-    facade.hostDisconnected();
-  });
-});
-
-describe("live-shell-facade 锁定清空 (a locked response clears the snapshot immediately)", () => {
-  it("clears a previously-ready snapshot the moment the board RPC reports Metre is locked", async () => {
-    const rpc = new FakeRpc();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(9));
-    const connection = new FakeConnection("connected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
-    await flush();
-    expect(facade.getBoardState().snapshot?.lastSequence).toBe(9);
-
-    rpc.setHandler("metre.board.snapshot", async () => {
-      throw new Error("请输入开发者密码解锁后再试");
-    });
-    await facade.refreshBoard();
-
-    const state = facade.getBoardState();
-    expect(state.loadState).toBe("locked");
-    expect(state.snapshot).toBeNull();
-    facade.hostDisconnected();
-  });
-
-  it("keeps the locked state through a subsequent disconnect instead of downgrading it to stale", async () => {
-    const rpc = new FakeRpc();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => {
-      throw new Error("请输入开发者密码解锁后再试");
-    });
-    const connection = new FakeConnection("connected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
-    await flush();
-    expect(facade.getBoardState().loadState).toBe("locked");
-
-    connection.setState("disconnected");
-    await flush();
-
-    expect(facade.getBoardState().loadState).toBe("locked");
-    facade.hostDisconnected();
-  });
-});
-
-describe("live-shell-facade 旧网关降级 (a legacy gateway without the board RPC degrades cleanly)", () => {
-  it("degrades to unsupported when the gateway rejects the board RPC as an unknown method", async () => {
-    const rpc = new FakeRpc();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => {
-      throw new Error("unknown method: metre.board.snapshot");
-    });
-    const connection = new FakeConnection("connected");
-    const facade = makeFacade(rpc, connection);
-
-    facade.hostConnected();
-    await flush();
-
-    const state = facade.getBoardState();
-    expect(state.loadState).toBe("unsupported");
-    expect(state.snapshot).toBeNull();
-    facade.hostDisconnected();
-  });
-
-  it("falls back to a generic error state (not unsupported/locked) for any other failure", async () => {
-    const rpc = new FakeRpc();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => {
-      throw new Error("boom");
-    });
-    const connection = new FakeConnection("connected");
-    const facade = makeFacade(rpc, connection);
-
-    facade.hostConnected();
-    await flush();
-
-    expect(facade.getBoardState().loadState).toBe("error");
-    facade.hostDisconnected();
-  });
-});
-
-describe("live-shell-facade 刷新防重入闭环 (refresh re-entrancy: dedupe + out-of-order discard)", () => {
-  it("shares a single in-flight request across two concurrent refreshBoard() calls", async () => {
-    const rpc = new FakeRpc();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    const deferredSnapshot = defer<unknown>();
-    rpc.setHandler("metre.board.snapshot", async () => deferredSnapshot.promise);
-    const connection = new FakeConnection("disconnected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
-
-    const first = facade.refreshBoard();
-    const second = facade.refreshBoard();
-    expect(rpc.callCount("metre.board.snapshot")).toBe(1);
-
-    deferredSnapshot.resolve(boardSnapshotPayload(5));
-    await Promise.all([first, second]);
-
-    expect(rpc.callCount("metre.board.snapshot")).toBe(1);
-    expect(facade.getBoardState().snapshot?.lastSequence).toBe(5);
-    facade.hostDisconnected();
-  });
-
-  it("ignores a refreshBoard() result that resolves after hostDisconnected() was called", async () => {
-    const rpc = new FakeRpc();
-    const deferredSnapshot = defer<unknown>();
-    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => deferredSnapshot.promise);
-    const connection = new FakeConnection("disconnected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
-
-    const refresh = facade.refreshBoard();
-    facade.hostDisconnected();
-    deferredSnapshot.resolve(boardSnapshotPayload(99));
-    await refresh;
-    await flush();
-
-    expect(facade.getBoardState().loadState).toBe("loading");
-    expect(facade.getBoardState().snapshot).toBeNull();
-  });
-});
-
-describe("live-shell-facade lifecycle hygiene", () => {
-  it("stops listening to the connection port after hostDisconnected()", async () => {
-    const rpc = new FakeRpc();
-    const connection = new FakeConnection("disconnected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
-    expect(connection.listenerCount()).toBe(1);
-
-    facade.hostDisconnected();
-    expect(connection.listenerCount()).toBe(0);
-
-    connection.setState("connected");
-    await flush();
-    expect(rpc.calls).toEqual([]);
-  });
-
-  it("re-subscribes cleanly when hostConnected() is called a second time", () => {
-    const rpc = new FakeRpc();
-    const connection = new FakeConnection("disconnected");
-    const facade = makeFacade(rpc, connection);
-
-    facade.hostConnected();
-    facade.hostConnected();
-
-    expect(connection.listenerCount()).toBe(1);
-    facade.hostDisconnected();
-  });
-
-  it("dispose() is an alias for hostDisconnected()", () => {
-    const rpc = new FakeRpc();
-    const connection = new FakeConnection("disconnected");
-    const facade = makeFacade(rpc, connection);
-    facade.hostConnected();
+    facade.setExternalOnly(true);
+    expect(facade.getFilteredVoices().map((v) => v.threadId)).toEqual(["t-wait"]);
+    facade.setOnlyPending(true);
+    expect(facade.getFilteredVoices().map((v) => v.threadId)).toEqual(["t-wait"]);
 
     facade.dispose();
-
-    expect(connection.listenerCount()).toBe(0);
+    expect(scheduler.activeCount()).toBe(0);
+    expect(conn.listenerCount()).toBe(0);
   });
-});
 
-describe("live-shell-facade hygiene", () => {
-  it("passes a typed board snapshot through to the view-facing state unchanged", async () => {
+  it("degrades ready board to stale preserving snapshot on disconnect, and recovers on reconnect", async () => {
+    let seq = 1;
     const rpc = new FakeRpc();
     rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
-    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(42));
-    const connection = new FakeConnection("connected");
-    const facade = makeFacade(rpc, connection);
+    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(seq++));
+    const conn = new FakeConnection("connected");
+    const scheduler = new ManualScheduler();
 
+    const facade = new LiveShellFacade({
+      rpc,
+      connection: conn,
+      boardScheduler: scheduler,
+      now: () => 20_000,
+    });
     facade.hostConnected();
-    await flush();
+    await flushMicrotasks();
+    expect(facade.getBoardState().status).toBe("ready");
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(1);
 
-    const snapshot: MetreBoardSnapshot | null = facade.getBoardState().snapshot;
-    expect(snapshot).not.toBeNull();
-    expect(snapshot?.generatedAt).toBe(42000);
-    facade.hostDisconnected();
+    conn.setState("disconnected");
+    await flushMicrotasks();
+    expect(facade.getBoardState().status).toBe("stale");
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(1);
+
+    conn.setState("connected");
+    await flushMicrotasks();
+    expect(facade.getBoardState().status).toBe("ready");
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(2);
+
+    facade.dispose();
+  });
+
+  it("clears snapshot on Metre locked rejection and never downgrades locked back to stale on disconnect", async () => {
+    let locked = false;
+    const rpc = new FakeRpc();
+    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
+    rpc.setHandler("metre.board.snapshot", async () => {
+      if (locked) {
+        throw new Error("正式版中 Metre 需要先输入开发者密码解锁");
+      }
+      return boardSnapshotPayload(4);
+    });
+    const conn = new FakeConnection("connected");
+    const scheduler = new ManualScheduler();
+
+    const facade = new LiveShellFacade({ rpc, connection: conn, boardScheduler: scheduler });
+    facade.hostConnected();
+    await flushMicrotasks();
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(4);
+
+    locked = true;
+    await facade.refreshBoard();
+    expect(facade.getBoardState().status).toBe("locked");
+    expect(facade.getBoardState().snapshot).toBeNull();
+
+    // Connection jitter must not overwrite locked status back to stale.
+    conn.setState("reconnecting");
+    await flushMicrotasks();
+    expect(facade.getBoardState().status).toBe("locked");
+    expect(facade.getBoardState().snapshot).toBeNull();
+
+    facade.dispose();
+  });
+
+  it("forwards notifyThreadEvent and periodic timer ticks only while connected and alive", async () => {
+    let seq = 10;
+    const rpc = new FakeRpc();
+    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
+    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(seq++));
+    const conn = new FakeConnection("connected");
+    const scheduler = new ManualScheduler();
+
+    const facade = new LiveShellFacade({ rpc, connection: conn, boardScheduler: scheduler });
+    facade.hostConnected();
+    await flushMicrotasks();
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(10);
+
+    facade.notifyThreadEvent();
+    await flushMicrotasks();
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(11);
+
+    scheduler.tick();
+    await flushMicrotasks();
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(12);
+
+    facade.dispose();
+    const callsAfterDispose = rpc.callCount("metre.board.snapshot");
+    facade.notifyThreadEvent();
+    await facade.refreshBoard();
+    await facade.refreshProviders();
+    expect(rpc.callCount("metre.board.snapshot")).toBe(callsAfterDispose);
   });
 });

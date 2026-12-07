@@ -1,33 +1,24 @@
-// K8-3/K8-4：实时模式数据门面 `LiveShellFacade`，串联三个已合入 `gh/main` 的只读数据源：
-// `transport/provider-availability-client.ts`（#330，`agents.bridge.*` 可用性/目录 RPC
-// 客户端）、`transport/metre-board-client.ts`（#332，`metre.board.*` 总谱快照 RPC 客户端）、
-// `controllers/provider-availability-controller.ts`（#333，外部引擎可用性状态控制器，吃一个
-// 最小 `ProviderAvailabilityPort`）。
+// K8-3/K8-4：实时模式数据门面 `LiveShellFacade`，纯组合四个已合入 `gh/main` 的模块：
+//   - `transport/provider-availability-client.ts`（#330，`agents.bridge.*` 可用性 RPC 客户端）
+//   - `transport/metre-board-client.ts`（#332，`metre.board.*` 总谱只读 RPC 客户端）
+//   - `controllers/provider-availability-controller.ts`（#333，外部引擎可用性控制器）
+//   - `controllers/board-controller.ts`（#342，总谱六态 ReactiveController 单一真相源）
 //
-// 本文件只做“胶水”，不重新实现任何一方已有的状态机：
-//   1. 把一个结构兼容 #330/#332 的 `request(method, params)` RPC 端口，适配成 #333
-//      所需的类型安全 `ProviderAvailabilityPort`——把 #330 的四态
-//      (`ready`/`not_installed`/`not_logged_in`/`unknown`) 映射成 #333 的四态标签
-//      (`available`/`not-installed`/`needs-login`/`unavailable`)，再用它构造一个
-//      `ProviderAvailabilityController` 实例，直接复用其既有刷新/防抖/防乱序逻辑。
-//   2. 独立维护总谱快照（`metre.board.snapshot`）自己的六态读取状态机
-//      (`loading`/`ready`/`stale`/`locked`/`unsupported`/`error`)——#332 的
-//      `MetreBoardClient` 本身只负责把失败归类成四种 `MetreBoardRpcError.kind`，
-//      不维护任何有状态的“最后一次总谱”视图，这正是本门面补的那一层，并带一个
-//      基于请求序号的刷新防重入闭环（并发调用共享同一个进行中的请求；一个更早
-//      发起却更晚返回的响应会被静默丢弃，不会覆盖更新的结果）。
-//   3. 统一响应网关连接状态变化（一个结构兼容 `GatewayClient.getState()`/`onState()`
-//      的最小端口，本文件不 import 具体的 `GatewayClient` 实现）：`connected` 时对
-//      外部引擎可用性与总谱快照各触发一次刷新；`disconnected`/`reconnecting` 时总谱
-//      保留上一次快照原样但标记为 `stale`，绝不清空用户正在看的数据（除非已经处于
-//      `locked` 态——安全态优先，连接抖动不会把它降级回 `stale`）；总谱 RPC 返回
-//      Metre 锁定错误（`MetreBoardRpcError.kind === "locked"`）时立即清空总谱快照，
-//      防止已锁定会话继续在界面上展示上一次的敏感数据。
+// 本模块只做胶水与连接生命周期编排，绝不重复实现总谱或引擎状态机：
+//   1. `createProviderAvailabilityPort` 将 #330 的四态适配到 #333 的 `ProviderAvailabilityPort`。
+//   2. `createMetreBoardPort` 将 #332 的 `MetreBoardClient`（异常式错误分类）适配到 #342 的
+//      `MetreBoardPort`（`MetreBoardResult<T>` 契约），让 `BoardController` 统一负责六态
+//      （`loading`/`ready`/`stale`/`locked`/`unsupported`/`error`）、乱序 `requestSeq` 丢弃、
+//      锁屏清空敏感快照、断连保旧 `stale`、紧急度排序、筛选视图与定时/事件驱动刷新。
+//   3. 统一订阅网关连接状态（最小 `LiveShellConnectionPort`，不直接 import `GatewayClient`）：
+//      首次 `connected` 启动 `BoardController` 生命周期并刷新两侧数据源；重连时立即刷新；
+//      断连/重连中若总谱已有快照且未锁定，经由 `BoardController` 降级为 `stale` 保旧
+//      （安全态优先：`locked` 绝不被连接抖动降级回 `stale`）。
 //
-// 范围边界：严格新增这一个模块（及其测试），不 import、不接线 `components/metre-app.ts`、
-// `main.ts`，也不改动任何已有 transport/controller 文件——只读取它们已导出的类型与类。
-// 零 DOM 全局依赖（window./document.）、零 `any`、零凭据字面量、零第三方品牌词。
+// 范围边界：严格仅本文件及同目录单测，不触碰 `metre-app.ts`/`main.ts`/已有 transport 或
+// controller 文件；零 DOM 全局依赖、零 `any`、零凭据字面量、零第三方品牌词。
 
+import type { ReactiveController, ReactiveControllerHost } from "lit";
 import {
   ProviderAvailabilityClient,
   type ProviderAvailabilitySnapshot as TransportProviderSnapshot,
@@ -36,9 +27,23 @@ import {
 import {
   MetreBoardClient,
   MetreBoardRpcError,
-  type MetreBoardScope,
-  type MetreBoardSnapshot,
+  type MetreBoardPlanStepView as TransportBoardPlanStep,
+  type MetreBoardScope as TransportBoardScope,
+  type MetreBoardSnapshot as TransportBoardSnapshot,
+  type MetreBoardVoiceView as TransportBoardVoice,
 } from "../transport/metre-board-client.js";
+import {
+  BoardController,
+  type BoardControllerSchedulerPort,
+  type BoardControllerState,
+  type MetreBoardFailureReason,
+  type MetreBoardPlanStateView,
+  type MetreBoardPort,
+  type MetreBoardResult,
+  type MetreBoardScope,
+  type MetreBoardSnapshotView,
+  type MetreBoardVoiceView,
+} from "./board-controller.js";
 import {
   ProviderAvailabilityController,
   type ExternalProviderName,
@@ -52,8 +57,8 @@ import {
 
 /**
  * Minimal RPC port this facade depends on. Structurally identical to both
- * `ProviderAvailabilityRpc` (#330) and `MetreBoardRpc` (#332), so the same
- * injected object can back both inner clients without a cast.
+ * `ProviderAvailabilityRpc` (#330) and `MetreBoardRpc` (#332), so one
+ * injected object backs both inner clients without casting.
  */
 export interface LiveShellRpcPort {
   request(method: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
@@ -62,11 +67,9 @@ export interface LiveShellRpcPort {
 export type LiveShellConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
 
 /**
- * Minimal DI port this facade depends on for gateway connection-state
- * awareness. Structurally compatible with `GatewayClient.getState()`/
- * `.onState()` -- this file never imports the concrete `GatewayClient`
- * implementation, the same minimal-port convention every sibling
- * transport/controller module in this tree already follows.
+ * Minimal DI port for gateway connection-state awareness. Structurally
+ * compatible with `GatewayClient.getState()` / `.onState()` without importing
+ * the concrete `GatewayClient` implementation.
  */
 export interface LiveShellConnectionPort {
   getState(): LiveShellConnectionState;
@@ -93,22 +96,16 @@ export function toControllerProviderSnapshot(
   return { provider: snapshot.provider, status: mapTransportStatusToBackend(snapshot.status) };
 }
 
-/**
- * Minimal shape this facade needs from a #330 `ProviderAvailabilityClient` to
- * build the #333 port adapter below. A plain interface (not the concrete
- * class) so tests can inject a lightweight fake instead of a real client.
- */
+/** Minimal shape needed from #330 `ProviderAvailabilityClient` for DI and unit tests. */
 export interface ProviderAvailabilitySource {
   getCatalog(): Promise<readonly TransportProviderSnapshot[]>;
   getProviderAvailability(provider: ExternalProviderName): Promise<TransportProviderSnapshot>;
 }
 
-/**
- * Adapts a #330 `ProviderAvailabilityClient` (or any structurally compatible
- * fake) into the type-safe `ProviderAvailabilityPort` that #333's
- * `ProviderAvailabilityController` depends on.
- */
-export function createProviderAvailabilityPort(source: ProviderAvailabilitySource): ProviderAvailabilityPort {
+/** Adapts a #330 `ProviderAvailabilityClient` into #333's `ProviderAvailabilityPort`. */
+export function createProviderAvailabilityPort(
+  source: ProviderAvailabilitySource,
+): ProviderAvailabilityPort {
   return {
     async listProviders(): Promise<ProviderCatalogSnapshot> {
       const catalog = await source.getCatalog();
@@ -121,86 +118,231 @@ export function createProviderAvailabilityPort(source: ProviderAvailabilitySourc
   };
 }
 
-export type LiveBoardLoadState = "loading" | "ready" | "stale" | "locked" | "unsupported" | "error";
-
-export interface LiveBoardState {
-  readonly loadState: LiveBoardLoadState;
-  /** Last known-good snapshot. Cleared only on a Metre-lock rejection; every other path preserves it. */
-  readonly snapshot: MetreBoardSnapshot | null;
-  readonly errorMessage: string | null;
+/** Minimal shape needed from #332 `MetreBoardClient` for DI and unit tests. */
+export interface MetreBoardSource {
+  getSnapshot(scope?: TransportBoardScope): Promise<TransportBoardSnapshot>;
+  getPendingCount(scope?: TransportBoardScope): Promise<number>;
+  getExternalVoices(scope?: TransportBoardScope): Promise<readonly TransportBoardVoice[]>;
 }
 
-const INITIAL_BOARD_STATE: LiveBoardState = Object.freeze({
-  loadState: "loading",
-  snapshot: null,
-  errorMessage: null,
-});
+function mapPlanState(state: TransportBoardPlanStep["state"]): MetreBoardPlanStateView {
+  switch (state) {
+    case "done":
+      return "completed";
+    case "active":
+      return "in_progress";
+    case "pending":
+    case "stuck":
+      return "pending";
+  }
+}
+
+/** Pure projection: #332 transport snapshot -> #342 `BoardController` snapshot view. */
+export function toBoardSnapshotView(snapshot: TransportBoardSnapshot): MetreBoardSnapshotView {
+  return {
+    generatedAt: snapshot.generatedAt,
+    voices: snapshot.voices,
+    plan: snapshot.plan.map((step) => ({
+      id: step.id,
+      text: step.text,
+      state: mapPlanState(step.state),
+    })),
+    pending: snapshot.pending,
+    changes: snapshot.changes,
+    measures: snapshot.measures,
+    errors: snapshot.errors,
+    usage: snapshot.usage,
+    rawCount: snapshot.rawCount,
+    lastSequence: snapshot.lastSequence,
+  };
+}
+
+function toBoardFailure(error: unknown): {
+  readonly ok: false;
+  readonly reason: MetreBoardFailureReason;
+  readonly messageZh: string;
+} {
+  if (error instanceof MetreBoardRpcError) {
+    switch (error.kind) {
+      case "locked":
+        return { ok: false, reason: "locked", messageZh: error.message };
+      case "not_supported":
+        return { ok: false, reason: "unsupported", messageZh: error.message };
+      case "invalid_payload":
+        return { ok: false, reason: "invalid_payload", messageZh: error.message };
+      case "disconnected":
+        return { ok: false, reason: "error", messageZh: error.message };
+    }
+  }
+  const messageZh = error instanceof Error ? error.message : String(error);
+  return { ok: false, reason: "error", messageZh };
+}
+
+function toTransportScope(scope?: MetreBoardScope): TransportBoardScope | undefined {
+  if (!scope) {
+    return undefined;
+  }
+  const out: { threadIds?: readonly string[]; parentThreadId?: string } = {};
+  if (scope.threadIds !== undefined) {
+    out.threadIds = scope.threadIds;
+  }
+  if (scope.parentThreadId !== undefined) {
+    out.parentThreadId = scope.parentThreadId;
+  }
+  return out;
+}
+
+export interface MetreBoardPortAdapterOptions {
+  readonly connection?: LiveShellConnectionPort;
+  readonly now?: () => number;
+}
+
+/**
+ * Adapts a #332 `MetreBoardClient` (exception-based) into #342 `BoardController`'s
+ * result-based `MetreBoardPort`. When an optional `connection` port reports
+ * disconnected/reconnecting, calls short-circuit to a typed failure so
+ * `BoardController` degrades an existing snapshot to `stale` without issuing
+ * futile transport calls.
+ */
+export function createMetreBoardPort(
+  source: MetreBoardSource,
+  options: MetreBoardPortAdapterOptions = {},
+): MetreBoardPort {
+  const now = options.now ?? (() => Date.now());
+  const connection = options.connection;
+
+  const isOffline = (): boolean => {
+    const state = connection?.getState();
+    return state === "disconnected" || state === "reconnecting";
+  };
+
+  async function run<T>(task: () => Promise<T>): Promise<MetreBoardResult<T>> {
+    if (isOffline()) {
+      return { ok: false, reason: "error", messageZh: "网关未连接" };
+    }
+    try {
+      const data = await task();
+      return { ok: true, data, fetchedAt: now() };
+    } catch (error) {
+      return toBoardFailure(error);
+    }
+  }
+
+  return {
+    fetchSnapshot(scope?: MetreBoardScope): Promise<MetreBoardResult<MetreBoardSnapshotView>> {
+      return run(async () => toBoardSnapshotView(await source.getSnapshot(toTransportScope(scope))));
+    },
+    fetchPendingCount(scope?: MetreBoardScope): Promise<MetreBoardResult<number>> {
+      return run(() => source.getPendingCount(toTransportScope(scope)));
+    },
+    fetchExternalVoices(
+      scope?: MetreBoardScope,
+    ): Promise<MetreBoardResult<readonly MetreBoardVoiceView[]>> {
+      return run(() => source.getExternalVoices(toTransportScope(scope)));
+    },
+  };
+}
 
 export interface LiveShellFacadeOptions {
   readonly rpc: LiveShellRpcPort;
   readonly connection: LiveShellConnectionPort;
-  /** Injectable clock, forwarded to both inner clients/controller for deterministic tests. Defaults to wall-clock time. */
+  /** Optional Lit host to notify whenever composed controllers request an update. */
+  readonly host?: ReactiveControllerHost;
+  /** Injectable clock forwarded to inner clients and controllers for deterministic tests. */
   readonly now?: () => number;
-  /** Forwarded to the inner `ProviderAvailabilityController`'s refresh debounce. Defaults to that controller's own default. */
+  /** Forwarded to `ProviderAvailabilityController` refresh debounce. */
   readonly providerDebounceMs?: number;
-  /** Forwarded to the inner #330 `ProviderAvailabilityClient`'s cache TTL. Defaults to that client's own default. */
+  /** Forwarded to #330 `ProviderAvailabilityClient` cache TTL. */
   readonly providerCacheTtlMs?: number;
-  /** Forwarded to every `metre.board.snapshot` request issued by this facade. */
+  /** Forwarded to #342 `BoardController` scope. */
   readonly boardScope?: MetreBoardScope;
+  /** Forwarded to #342 `BoardController` periodic refresh interval. */
+  readonly boardRefreshIntervalMs?: number;
+  /** Injectable scheduler forwarded to #342 `BoardController` for deterministic timer tests. */
+  readonly boardScheduler?: BoardControllerSchedulerPort;
 }
 
 /**
- * Pure-logic (no DOM) facade bridging #330 (provider-availability transport),
- * #332 (metre-board transport), and #333 (provider-availability controller)
- * into one real-time data source for a later host component. Exposes the
- * same two-method `hostConnected()`/`hostDisconnected()` lifecycle shape as a
- * Lit `ReactiveController`, without this module importing `lit` itself --
- * the same convention `ProviderAvailabilityController` already follows.
+ * Pure-logic (no DOM) facade composing #330 + #333 (`ProviderAvailabilityController`)
+ * and #332 + #342 (`BoardController`) under one connection-aware lifecycle.
  */
 export class LiveShellFacade {
   private readonly connection: LiveShellConnectionPort;
-  private readonly boardScope: MetreBoardScope | undefined;
-
+  private readonly externalHost: ReactiveControllerHost | undefined;
   private readonly providerController: ProviderAvailabilityController;
-  private readonly boardClient: MetreBoardClient;
-
-  private boardState: LiveBoardState = INITIAL_BOARD_STATE;
-  private readonly boardListeners = new Set<(state: LiveBoardState) => void>();
-
-  private latestBoardSeq = 0;
-  private boardInFlight: Promise<void> | null = null;
+  private readonly boardController: BoardController;
+  private readonly boardListeners = new Set<(state: BoardControllerState) => void>();
 
   private unsubscribeConnection: (() => void) | null = null;
+  private boardConnected = false;
   private disposed = false;
 
   constructor(options: LiveShellFacadeOptions) {
     this.connection = options.connection;
-    this.boardScope = options.boardScope;
+    this.externalHost = options.host;
 
-    const clientOptions: { ttlMs?: number } = {};
+    const providerClientOptions: { ttlMs?: number } = {};
     if (options.providerCacheTtlMs !== undefined) {
-      clientOptions.ttlMs = options.providerCacheTtlMs;
+      providerClientOptions.ttlMs = options.providerCacheTtlMs;
     }
-    const clientPorts: { rpc: LiveShellRpcPort; now?: () => number } = { rpc: options.rpc };
+    const providerClientPorts: { rpc: LiveShellRpcPort; now?: () => number } = { rpc: options.rpc };
     if (options.now !== undefined) {
-      clientPorts.now = options.now;
+      providerClientPorts.now = options.now;
     }
-    const providerAvailabilityClient = new ProviderAvailabilityClient(clientPorts, clientOptions);
+    const providerClient = new ProviderAvailabilityClient(providerClientPorts, providerClientOptions);
 
-    const controllerOptions: {
+    const providerCtrlOptions: {
       port: ProviderAvailabilityPort;
       now?: () => number;
       debounceMs?: number;
-    } = { port: createProviderAvailabilityPort(providerAvailabilityClient) };
+    } = { port: createProviderAvailabilityPort(providerClient) };
     if (options.now !== undefined) {
-      controllerOptions.now = options.now;
+      providerCtrlOptions.now = options.now;
     }
     if (options.providerDebounceMs !== undefined) {
-      controllerOptions.debounceMs = options.providerDebounceMs;
+      providerCtrlOptions.debounceMs = options.providerDebounceMs;
     }
-    this.providerController = new ProviderAvailabilityController(controllerOptions);
-    this.boardClient = new MetreBoardClient({ rpc: options.rpc });
+    this.providerController = new ProviderAvailabilityController(providerCtrlOptions);
+
+    const boardClient = new MetreBoardClient({ rpc: options.rpc });
+    const boardAdapterOptions: MetreBoardPortAdapterOptions = { connection: options.connection };
+    if (options.now !== undefined) {
+      boardAdapterOptions.now = options.now;
+    }
+    const boardPort = createMetreBoardPort(boardClient, boardAdapterOptions);
+
+    const internalHost: ReactiveControllerHost = {
+      addController: (_controller: ReactiveController) => {},
+      removeController: (_controller: ReactiveController) => {},
+      requestUpdate: () => {
+        this.emitBoardUpdate();
+      },
+      updateComplete: Promise.resolve(true),
+    };
+
+    const boardPorts: {
+      board: MetreBoardPort;
+      scope?: MetreBoardScope;
+      refreshIntervalMs?: number;
+      scheduler?: BoardControllerSchedulerPort;
+      now?: () => number;
+    } = { board: boardPort };
+    if (options.boardScope !== undefined) {
+      boardPorts.scope = options.boardScope;
+    }
+    if (options.boardRefreshIntervalMs !== undefined) {
+      boardPorts.refreshIntervalMs = options.boardRefreshIntervalMs;
+    }
+    if (options.boardScheduler !== undefined) {
+      boardPorts.scheduler = options.boardScheduler;
+    }
+    if (options.now !== undefined) {
+      boardPorts.now = options.now;
+    }
+    this.boardController = new BoardController(internalHost, boardPorts);
   }
+
+  // --- Provider availability delegation (#333) ---------------------------------
 
   getProviderState(): ProviderAvailabilityState {
     return this.providerController.getState();
@@ -214,22 +356,63 @@ export class LiveShellFacade {
     return this.providerController.onStateChange(listener);
   }
 
-  getBoardState(): LiveBoardState {
-    return this.boardState;
+  refreshProviders(): Promise<void> {
+    if (this.disposed) {
+      return Promise.resolve();
+    }
+    return this.providerController.refresh();
   }
 
-  onBoardStateChange(listener: (state: LiveBoardState) => void): () => void {
+  // --- Board controller delegation (#342) --------------------------------------
+
+  getBoardState(): BoardControllerState {
+    return this.boardController.getState();
+  }
+
+  onBoardStateChange(listener: (state: BoardControllerState) => void): () => void {
     this.boardListeners.add(listener);
     return () => this.boardListeners.delete(listener);
   }
 
-  /**
-   * ReactiveController 形状的生命周期钩子：启动下游的外部引擎可用性控制器、订阅
-   * 网关连接状态变化，并按当前连接状态做一次初始同步（已连接则各触发一次刷新；
-   * 未连接/重连中则总谱标记为 stale）。安全调用多次：重复调用先清理旧订阅。
-   */
+  getFilteredVoices(): readonly MetreBoardVoiceView[] {
+    return this.boardController.getFilteredVoices();
+  }
+
+  getTotalPendingCount(): number {
+    return this.boardController.getTotalPendingCount();
+  }
+
+  setOnlyPending(onlyPending: boolean): void {
+    this.boardController.setOnlyPending(onlyPending);
+  }
+
+  setExternalOnly(externalOnly: boolean): void {
+    this.boardController.setExternalOnly(externalOnly);
+  }
+
+  notifyThreadEvent(): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.connection.getState() !== "connected") {
+      return;
+    }
+    this.boardController.notifyThreadEvent();
+  }
+
+  refreshBoard(): Promise<void> {
+    if (this.disposed) {
+      return Promise.resolve();
+    }
+    return this.boardController.refreshNow();
+  }
+
+  // --- Lifecycle ---------------------------------------------------------------
+
   hostConnected(): void {
-    this.disposed = false;
+    if (this.disposed) {
+      return;
+    }
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = this.connection.onState((state) => {
       this.handleConnectionState(state);
@@ -237,16 +420,15 @@ export class LiveShellFacade {
     this.handleConnectionState(this.connection.getState());
   }
 
-  /** 停止监听连接状态、停掉下游控制器，并清空所有监听者。之后的 refresh 调用均为空操作。 */
   hostDisconnected(): void {
     this.disposed = true;
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = null;
+    this.boardController.hostDisconnected();
     this.providerController.hostDisconnected();
     this.boardListeners.clear();
   }
 
-  /** Alias for `hostDisconnected()`, for callers that are not themselves a ReactiveController host. */
   dispose(): void {
     this.hostDisconnected();
   }
@@ -257,107 +439,32 @@ export class LiveShellFacade {
     }
     if (state === "connected") {
       void this.providerController.refresh();
-      void this.refreshBoard();
+      if (!this.boardConnected) {
+        this.boardConnected = true;
+        this.boardController.hostConnected();
+      } else {
+        void this.boardController.refreshNow();
+      }
       return;
     }
     if (state === "disconnected" || state === "reconnecting") {
-      this.markBoardStale();
+      const current = this.boardController.getState();
+      // 安全态优先：已锁定（locked）绝不因连接抖动降级回 stale；
+      // 尚未获取过任何快照（snapshot === null）时也保持原状不造假 stale。
+      if (current.status !== "locked" && current.snapshot !== null) {
+        void this.boardController.refreshNow();
+      }
     }
   }
 
-  private markBoardStale(): void {
-    if (this.boardState.loadState === "locked") {
-      // 安全态优先：已锁定的总谱不因连接抖动而降级回 stale，必须重新走一次真实的
-      // RPC 校验（由下一次 connected 事件触发）才能回到非锁定态。
-      return;
-    }
-    if (this.boardState.snapshot === null) {
-      // 从未成功读取过总谱（仍是初始 loading，或此前一直失败），没有旧数据可
-      // “保留”，连接抖动不应凭空造出一个 stale 态；保持原状，等下一次
-      // connected 事件触发真正的刷新。
-      return;
-    }
-    this.setBoardState({ ...this.boardState, loadState: "stale", errorMessage: null });
-  }
-
-  /**
-   * 刷新一次总谱快照。并发调用共享同一个进行中的请求（刷新防重入）；只有仍是
-   * “最新一次发起”的那次请求，其结果才会被应用——一个更早发起却更晚返回的响应
-   * 会被静默丢弃，不会用过期数据覆盖更新的结果。
-   */
-  async refreshBoard(): Promise<void> {
+  private emitBoardUpdate(): void {
     if (this.disposed) {
       return;
     }
-    if (this.boardInFlight) {
-      return this.boardInFlight;
-    }
-    const seq = ++this.latestBoardSeq;
-    if (this.boardState.snapshot === null && this.boardState.loadState !== "locked") {
-      this.setBoardState({ ...this.boardState, loadState: "loading" });
-    }
-    const request = this.runBoardRefresh(seq);
-    this.boardInFlight = request;
-    try {
-      await request;
-    } finally {
-      if (this.boardInFlight === request) {
-        this.boardInFlight = null;
-      }
-    }
-  }
-
-  private async runBoardRefresh(seq: number): Promise<void> {
-    try {
-      const snapshot = await this.boardClient.getSnapshot(this.boardScope);
-      if (!this.isCurrentBoardRequest(seq)) {
-        return;
-      }
-      this.setBoardState({ loadState: "ready", snapshot, errorMessage: null });
-    } catch (error) {
-      if (!this.isCurrentBoardRequest(seq)) {
-        return;
-      }
-      this.applyBoardFailure(error);
-    }
-  }
-
-  private isCurrentBoardRequest(seq: number): boolean {
-    return !this.disposed && seq === this.latestBoardSeq;
-  }
-
-  private applyBoardFailure(error: unknown): void {
-    if (error instanceof MetreBoardRpcError) {
-      switch (error.kind) {
-        case "locked":
-          // 防泄漏：立即清空快照，绝不保留锁定前的任何一次总谱内容。
-          this.setBoardState({ loadState: "locked", snapshot: null, errorMessage: error.message });
-          return;
-        case "not_supported":
-          this.setBoardState({ ...this.boardState, loadState: "unsupported", errorMessage: error.message });
-          return;
-        case "disconnected":
-          this.setBoardState({ ...this.boardState, loadState: "stale", errorMessage: error.message });
-          return;
-        case "invalid_payload":
-          break;
-      }
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    if (this.boardState.snapshot) {
-      this.setBoardState({ ...this.boardState, loadState: "stale", errorMessage: message });
-    } else {
-      this.setBoardState({ ...this.boardState, loadState: "error", errorMessage: message });
-    }
-  }
-
-  private setBoardState(next: LiveBoardState): void {
-    this.boardState = next;
-    if (this.disposed) {
-      return;
-    }
+    const state = this.boardController.getState();
     for (const listener of this.boardListeners) {
-      listener(this.boardState);
+      listener(state);
     }
+    this.externalHost?.requestUpdate();
   }
 }
