@@ -656,3 +656,163 @@ describe("场景5：facade.dispose() 销毁清理", () => {
     expect(boardStates.length).toBe(stateCountBeforeDispose);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 场景6（W1）：旧会话历史载入 + 用户消息乐观回显 + 30s 重连去重（有/无 K1 双路径）
+// ---------------------------------------------------------------------------
+
+describe("场景6（W1）：旧会话 chat.history 载入、乐观回显与断线重连去重", () => {
+  it("打开旧会话先载历史再 replay；发送立刻回显；K1 user_message 到达后替换且 30s 重连不重复", async () => {
+    const env = createEnvironment();
+    const { harness, threadBridge } = env;
+    const callOrder: string[] = [];
+
+    const persistedMessages: Array<Record<string, unknown>> = [
+      { id: "old-u1", role: "user", content: "昨天的提问", timestamp: 1_700_000_001_000 },
+      { id: "old-a1", role: "assistant", content: "昨天的回复", timestamp: 1_700_000_002_000 },
+    ];
+    const replayLog: ThreadEventEnvelope[] = [];
+
+    harness.onRequest("chat.history", () => {
+      callOrder.push("chat.history");
+      return { sessionKey: THREAD_ID, messages: [...persistedMessages] };
+    });
+    harness.onRequest("thread.events.replay", (params) => {
+      callOrder.push("thread.events.replay");
+      const after = (params?.afterSequence as number | undefined) ?? 0;
+      const events = replayLog.filter((ev) => ev.sequence > after);
+      return {
+        threadId: THREAD_ID,
+        mode: after > 0 ? "delta" : "snapshot",
+        events,
+        lastSequence: replayLog.at(-1)?.sequence ?? 0,
+        synchronized: true,
+      };
+    });
+
+    harness.connectAndHandshake();
+
+    // 1. 打开旧会话（内核重启后内存 replay 为空，历史来自 chat.history）。
+    const initial = await threadBridge.sync(THREAD_ID);
+    expect(callOrder.slice(0, 2)).toEqual(["chat.history", "thread.events.replay"]);
+    expect(initial.map((item) => (item.type === "event" ? (item.envelope.payload as { text?: string }).text : ""))).toEqual([
+      "昨天的提问",
+      "昨天的回复",
+    ]);
+
+    // 2. 用户发送新消息 -> 立刻乐观回显。
+    const afterOptimistic = threadBridge.recordOptimisticUserMessage(THREAD_ID, "今天的新问题", "idem-w1-k1");
+    expect(afterOptimistic).toHaveLength(3);
+    expect((afterOptimistic[2] as { type: "event"; envelope: { payload: { text: string; optimistic?: boolean } } }).envelope.payload).toMatchObject({
+      text: "今天的新问题",
+      optimistic: true,
+    });
+
+    // 3. K1 内核回传 user_message + assistant_message，乐观条目被真实事件替换，不重复。
+    const userEv: ThreadEventEnvelope = {
+      sequence: 1,
+      threadId: THREAD_ID,
+      kind: "user_message",
+      commandId: "idem-w1-k1",
+      at: 1_700_000_010_000,
+      payload: { role: "user", text: "今天的新问题", messageId: "srv-u2" },
+    };
+    const replyEv: ThreadEventEnvelope = {
+      sequence: 2,
+      threadId: THREAD_ID,
+      kind: "assistant_message",
+      at: 1_700_000_011_000,
+      payload: { role: "assistant", text: "今天的回复", messageId: "srv-a2" },
+    };
+    replayLog.push(userEv, replyEv);
+    persistedMessages.push(
+      { id: "srv-u2", role: "user", content: "今天的新问题", timestamp: 1_700_000_010_000 },
+      { id: "srv-a2", role: "assistant", content: "今天的回复", timestamp: 1_700_000_011_000 },
+    );
+
+    harness.gateway.handleFrame({ type: "event", event: "thread.event", payload: userEv });
+    await flushAsync();
+    const afterK1 = threadBridge.projectedItems(THREAD_ID);
+    expect(afterK1).toHaveLength(3);
+    expect(afterK1[2]?.sequence).toBe(1);
+
+    // 4. 模拟 30s 断线期间产生 replyEv，重连后 refresh history + replay 零重复。
+    harness.disconnectAbruptly();
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    const afterReconnect = await threadBridge.handleConnectionRestored(THREAD_ID);
+    expect(
+      afterReconnect.map((item) =>
+        item.type === "event" ? `${item.kind}:${(item.envelope.payload as { text?: string }).text}` : item.type,
+      ),
+    ).toEqual([
+      "user_message:昨天的提问",
+      "assistant_message:昨天的回复",
+      "user_message:今天的新问题",
+      "assistant_message:今天的回复",
+    ]);
+  });
+
+  it("无 K1 user_message 时：乐观消息保持在助手回复之前，断线重连拉历史后自动去重不重复", async () => {
+    const env = createEnvironment();
+    const { harness, threadBridge } = env;
+
+    const persistedMessages: Array<Record<string, unknown>> = [];
+    const replayLog: ThreadEventEnvelope[] = [];
+
+    harness.onRequest("chat.history", () => ({
+      sessionKey: THREAD_ID,
+      messages: [...persistedMessages],
+    }));
+    harness.onRequest("thread.events.replay", (params) => {
+      const after = (params?.afterSequence as number | undefined) ?? 0;
+      return {
+        threadId: THREAD_ID,
+        mode: after > 0 ? "delta" : "snapshot",
+        events: replayLog.filter((ev) => ev.sequence > after),
+        lastSequence: replayLog.at(-1)?.sequence ?? 0,
+        synchronized: true,
+      };
+    });
+
+    harness.connectAndHandshake();
+    await threadBridge.sync(THREAD_ID);
+
+    // 用户发送 -> 立刻乐观回显。
+    threadBridge.recordOptimisticUserMessage(THREAD_ID, "无 K1 路径测试", "idem-no-k1");
+    // 旧内核不发 user_message，只发 assistant_message。
+    const replyEv: ThreadEventEnvelope = {
+      sequence: 1,
+      threadId: THREAD_ID,
+      kind: "assistant_message",
+      at: Date.now() + 100,
+      payload: { role: "assistant", text: "收到，已处理" },
+    };
+    replayLog.push(replyEv);
+    harness.gateway.handleFrame({ type: "event", event: "thread.event", payload: replyEv });
+    await flushAsync();
+
+    // 乐观用户消息仍稳稳排在助手回复之前。
+    const midItems = threadBridge.projectedItems(THREAD_ID);
+    expect(
+      midItems.map((item) =>
+        item.type === "event" ? `${item.kind}:${(item.envelope.payload as { text?: string }).text}` : item.type,
+      ),
+    ).toEqual(["user_message:无 K1 路径测试", "assistant_message:收到，已处理"]);
+
+    // 断线重连后 chat.history 返回已落盘的一问一答，去重后严格为两条、零重复。
+    persistedMessages.push(
+      { id: "disk-u1", role: "user", content: "无 K1 路径测试", timestamp: Date.now() },
+      { id: "disk-a1", role: "assistant", content: "收到，已处理", timestamp: Date.now() + 100 },
+    );
+    harness.disconnectAbruptly();
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    const afterReconnect = await threadBridge.handleConnectionRestored(THREAD_ID);
+    expect(
+      afterReconnect.map((item) =>
+        item.type === "event" ? `${item.kind}:${(item.envelope.payload as { text?: string }).text}` : item.type,
+      ),
+    ).toEqual(["user_message:无 K1 路径测试", "assistant_message:收到，已处理"]);
+  });
+});
