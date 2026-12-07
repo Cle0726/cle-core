@@ -252,6 +252,44 @@ describe("run status runtime", () => {
     expect(runtime.view(2000).text).toBe("正在安装");
   });
 
+  it("asks with pinkie phrasing for an approval request outside metre mode", async () => {
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:one", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    runtime.event(
+      { event: "exec.approval.requested", payload: { sessionKey: "agent:main:one" } },
+      1000,
+    );
+    expect(runtime.view(2000).text).toBe("碧琪想跑一条命令，可以吗？");
+  });
+
+  it("asks with metre phrasing for an approval request in metre mode", async () => {
+    const runtime = createRunStatusRuntime({
+      request: async () => null,
+      onChange: () => {},
+      metre: () => true,
+    });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:one", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    runtime.event(
+      { event: "plugin.approval.requested", payload: { sessionKey: "agent:main:one" } },
+      1000,
+    );
+    expect(runtime.view(2000).text).toBe("要跑一条命令，等你确认");
+  });
+
   it("keeps a pending skip scoped to the session where it was clicked", async () => {
     let finishCancel!: () => void;
     const request = vi.fn(async (method: string) => {
