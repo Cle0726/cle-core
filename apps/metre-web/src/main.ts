@@ -1,4 +1,5 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
+import { bindCompareLive } from "./controllers/compare-live-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -939,6 +940,11 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
+  const compareWire = bindCompareLive({
+    target: app,
+    rpc: gateway,
+    onChange: () => paint(),
+  });
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
@@ -1031,6 +1037,7 @@ export async function bootstrap(): Promise<void> {
       ),
       onEngineMenuChange: handleEngineMenuChange,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
+      ...compareWire.getModelFields(),
     };
   };
   requestRepaint = paint;
@@ -1115,6 +1122,7 @@ export async function bootstrap(): Promise<void> {
     }
   });
   gateway.onEvent((event) => {
+    compareWire.ingestGatewayEvent(event);
     if (event.event === "sessions.changed") {
       void refreshSessions();
     }
@@ -1212,6 +1220,7 @@ export async function bootstrap(): Promise<void> {
     unsubProviders();
     liveFacade.dispose();
     actionsHandle.dispose();
+    compareWire.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);
   window.addEventListener("beforeunload", disposeLiveShell);
