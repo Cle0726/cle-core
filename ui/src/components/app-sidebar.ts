@@ -33,6 +33,12 @@ import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
+  buildTree,
+  recentPage,
+  type SessionDisplayRow,
+  type SessionTreeNode,
+} from "../lib/session-list-tree.ts";
+import {
   dissolveSessionGroup,
   loadStoredSessionCustomGroups,
   renameSessionGroup,
@@ -404,6 +410,36 @@ class AppSidebar extends LitElement {
           ? "Finish the active run before creating a new session"
           : "New session",
     };
+  }
+
+  /** Narrow a gateway session row to the fields session-list-tree.ts reads. */
+  private toSessionDisplayRow(row: SessionsListResult["sessions"][number]): SessionDisplayRow {
+    return {
+      key: row.key,
+      label: row.label,
+      sessionId: row.sessionId,
+      status: row.status,
+      updatedAt: row.updatedAt ?? undefined,
+      spawnedBy: row.spawnedBy,
+      hasActiveRun: row.hasActiveRun,
+      hasActiveSubagentRun: row.hasActiveSubagentRun,
+    };
+  }
+
+  /**
+   * Tree-shaped view of the current sessions: same parent/child/worker
+   * grouping as the legacy laolao-session-list.js injection, via
+   * session-list-tree.ts's buildTree/recentPage. K6-2d readiness work --
+   * this is the first non-test call site proving the native side can
+   * build this shape; it is not yet consumed by render(). Lineage and
+   * cross-mode dispatched-parts data (the RPCs the injection polls) are
+   * intentionally omitted for now since nothing here renders them yet.
+   */
+  private buildSessionTree(): SessionTreeNode[] {
+    const { routeSessionKey } = this.getSessionNavigationState();
+    const rows = (this.sessionsResult?.sessions ?? []).map((row) => this.toSessionDisplayRow(row));
+    const roots = buildTree(rows, { currentKey: routeSessionKey });
+    return recentPage(roots, 30, routeSessionKey);
   }
 
   private readonly selectSession = (sessionKey: string) => {
