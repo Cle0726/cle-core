@@ -2,11 +2,20 @@
  * K8-3 composer 输入栏 Lit 视图组件（`<metre-composer-bar>`）：多行自适应输入框 + 附件/
  * 左侧工具/节拍档位三个插槽 + 排队计数徽标 + 发送/中止切换按钮。
  *
- * 纯展示 + 事件派发组件：不持有 composer 的队列/附件/引擎菜单等业务状态，那些状态机都
+ * 纯展示 + 事件派发组件：不持有 composer 的队列/附件/引擎菜单等业务状态机，那些
  * 已在 `composer-controls.ts`（发送/双 Esc/IME 守卫）与 `composer-tempo.ts`（节拍档位）
  * 落地，并由 `../controllers/composer-controller.ts` 收拢成单一入口；本组件只复用
  * `composer-controls.ts` 的 `isSendableKeydown` 纯函数判断「这是不是一次真实的 Enter 提
  * 交」，剩下的输入框/插槽/按钮渲染与事件派发是这个文件自己的事。
+ *
+ * 本次改动以向后兼容的可选属性，把三个已合入 main 的辅助输入组件接进来：
+ * - `attachments` 非空时渲染 `<metre-attachment-tray>`，并把它的移除事件转发为
+ *   `metre-composer-attachment-remove`；
+ * - `quotedReply` 非空时在输入框上方渲染 `<metre-quote-reply-pill>`，并把它的取消引用
+ *   事件转发为 `metre-composer-quote-clear`；
+ * - `slashCommands` 非空且草稿以 "/" 开头时渲染 `<metre-slash-menu-view>`，本组件自行
+ *   持有 `SlashMenuState`：方向键切换高亮，Enter 在菜单打开时填充命令而不是直接提交
+ *   消息，Esc 关闭菜单。三项新增属性均默认空值，不传时渲染结构与既有行为完全一致。
  *
  * 不引入 `metre-tempo-chip.ts`（避免与并行的 `kx10` 线冲突）——节拍档位通过
  * `slot="tempo"` 由上层组合传入；引擎/模型/权限芯片同理通过 `slot="leading"` 组合。
@@ -15,7 +24,24 @@
  * `tokens.css` / `composer-controls.ts`——接线是后续 K8-3 PR 的事。
  */
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
+import type { AttachmentRemovedEventDetail } from "../attachments/metre-attachment-tray.ts";
+import "../attachments/metre-attachment-tray.ts";
+import { NO_QUOTED_REPLY, type QuoteReplyState } from "../assist/quote-reply-store.ts";
+import "../assist/metre-quote-reply-pill.ts";
+import {
+  CLOSED_SLASH_MENU_STATE,
+  closeSlashMenu as closeSlashMenuPure,
+  filterSlashCommands as filterSlashCommandsPure,
+  moveSlashMenuHighlight as moveSlashMenuHighlightPure,
+  openSlashMenu as openSlashMenuPure,
+  resolveHighlightedSlashCommand as resolveHighlightedSlashCommandPure,
+  setSlashMenuQuery as setSlashMenuQueryPure,
+  type SlashCommand,
+  type SlashMenuState,
+} from "../assist/slash-menu-state.ts";
+import "../assist/metre-slash-menu-view.ts";
+import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
 import { isSendableKeydown as isSendableKeydownPure } from "./composer-controls.ts";
 
 /** Fired on every keystroke in the textarea, with the live draft text. */
@@ -26,6 +52,10 @@ export const COMPOSER_SUBMIT_EVENT = "metre-composer-submit";
 export const COMPOSER_ABORT_EVENT = "metre-composer-abort";
 /** Fired when the user picks one or more files via the attach control. */
 export const COMPOSER_ATTACH_EVENT = "metre-composer-attach";
+/** Fired when the user removes one attachment from the optional attachment tray. */
+export const COMPOSER_ATTACHMENT_REMOVE_EVENT = "metre-composer-attachment-remove";
+/** Fired when the user dismisses the optional quoted-reply pill. */
+export const COMPOSER_QUOTE_CLEAR_EVENT = "metre-composer-quote-clear";
 
 export interface ComposerInputEventDetail {
   readonly value: string;
@@ -37,6 +67,10 @@ export interface ComposerSubmitEventDetail {
 
 export interface ComposerAttachEventDetail {
   readonly files: readonly File[];
+}
+
+export interface ComposerAttachmentRemoveEventDetail {
+  readonly id: string;
 }
 
 /** Textarea stops growing past this height (CSS px) and scrolls internally instead. */
@@ -55,6 +89,26 @@ export class MetreComposerBar extends LitElement {
 
   /** Number of queued-but-not-yet-sent messages; renders a "排队 N 条" badge when > 0. */
   @property({ type: Number, attribute: "queued-count" }) queuedCount = 0;
+
+  /** Optional attachment tray model; empty (default) renders no `<metre-attachment-tray>`. */
+  @property({ attribute: false }) attachments: AttachmentModel = INITIAL_ATTACHMENT_MODEL;
+
+  /** Optional quoted-reply state; null (default) renders no `<metre-quote-reply-pill>`. */
+  @property({ attribute: false }) quotedReply: QuoteReplyState = NO_QUOTED_REPLY;
+
+  /** Optional slash-command set; empty (default) means the slash menu never opens. */
+  @property({ attribute: false }) slashCommands: readonly SlashCommand[] = [];
+
+  /** Internal slash-menu state; derives from `value` + `slashCommands`, not host-settable. */
+  @state() private slashMenu: SlashMenuState = CLOSED_SLASH_MENU_STATE;
+
+  /**
+   * One-shot guard: set when a selection (Enter or `slash-select`) fills the draft with
+   * `/<id> ` and closes the menu, so the very next `willUpdate` -- triggered by that same
+   * value write -- does not immediately reopen the menu just because the filled text still
+   * starts with "/". Consumed (reset) on first use; unrelated to later, separate edits.
+   */
+  private suppressSlashMenuSync = false;
 
   static override styles = css`
     :host {
@@ -214,6 +268,16 @@ export class MetreComposerBar extends LitElement {
     }
   `;
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("value") || changed.has("slashCommands")) {
+      if (this.suppressSlashMenuSync) {
+        this.suppressSlashMenuSync = false;
+      } else {
+        this.syncSlashMenuWithValue();
+      }
+    }
+  }
+
   protected override updated(changed: PropertyValues<this>): void {
     if (changed.has("value")) {
       this.autosize();
@@ -230,12 +294,47 @@ export class MetreComposerBar extends LitElement {
     el.style.height = `${next}px`;
   }
 
+  /** Opens/updates or closes the slash menu to match the current draft + command set.
+   * Only active while the user is still typing the command token itself (no whitespace yet),
+   * so entering arguments like `/help foo` after selecting a command never re-opens the menu. */
+  private syncSlashMenuWithValue(): void {
+    if (this.slashCommands.length > 0 && this.value.startsWith("/") && !/\s/.test(this.value)) {
+      const query = this.value.slice(1);
+      this.slashMenu = setSlashMenuQueryPure(
+        this.slashMenu.isOpen ? this.slashMenu : openSlashMenuPure(),
+        query,
+      );
+      return;
+    }
+    if (this.slashMenu.isOpen) {
+      this.slashMenu = closeSlashMenuPure();
+    }
+  }
+
+  private visibleSlashCommands(): readonly SlashCommand[] {
+    return filterSlashCommandsPure(this.slashCommands, this.slashMenu.query);
+  }
+
   override render(): TemplateResult {
     const hasText = this.value.trim().length > 0;
     const submitDisabled = !this.streaming && (this.disabled || !hasText);
     return html`
       <div class="bar" part="bar">
-        <div class="attachments"><slot name="attachments"></slot></div>
+        <div class="attachments">
+          <slot name="attachments"></slot>
+          ${this.attachments.entries.length > 0
+            ? html`<metre-attachment-tray
+                .model=${this.attachments}
+                @attachment-removed=${this.handleAttachmentRemoved}
+              ></metre-attachment-tray>`
+            : nothing}
+        </div>
+        ${this.quotedReply
+          ? html`<metre-quote-reply-pill
+              .state=${this.quotedReply}
+              @quote-dismiss=${this.handleQuoteDismiss}
+            ></metre-quote-reply-pill>`
+          : nothing}
         <textarea
           class="input"
           .value=${this.value}
@@ -246,6 +345,13 @@ export class MetreComposerBar extends LitElement {
           @input=${this.handleInput}
           @keydown=${this.handleKeydown}
         ></textarea>
+        ${this.slashMenu.isOpen
+          ? html`<metre-slash-menu-view
+              .state=${this.slashMenu}
+              .commands=${this.slashCommands}
+              @slash-select=${this.handleSlashSelect}
+            ></metre-slash-menu-view>`
+          : nothing}
         <div class="toolbar">
           <div class="leading"><slot name="leading"></slot></div>
           <div class="trailing">
@@ -298,6 +404,9 @@ export class MetreComposerBar extends LitElement {
   };
 
   private readonly handleKeydown = (event: KeyboardEvent): void => {
+    if (this.slashMenu.isOpen && this.handleSlashMenuKeydown(event)) {
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey) {
       return;
     }
@@ -306,6 +415,68 @@ export class MetreComposerBar extends LitElement {
     }
     event.preventDefault();
     this.trySubmit();
+  };
+
+  /** Returns true when the open slash menu fully owns this keydown (caller must stop). */
+  private handleSlashMenuKeydown(event: KeyboardEvent): boolean {
+    if (!isSendableKeydownPure({ isComposing: event.isComposing, keyCode: event.keyCode })) {
+      return false;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      this.slashMenu = moveSlashMenuHighlightPure(
+        this.slashMenu,
+        "next",
+        this.visibleSlashCommands().length,
+      );
+      return true;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      this.slashMenu = moveSlashMenuHighlightPure(
+        this.slashMenu,
+        "previous",
+        this.visibleSlashCommands().length,
+      );
+      return true;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.slashMenu = closeSlashMenuPure();
+      return true;
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      const visible = this.visibleSlashCommands();
+      if (visible.length === 0) {
+        return false;
+      }
+      const command = resolveHighlightedSlashCommandPure(this.slashMenu, visible);
+      if (!command) {
+        return false;
+      }
+      event.preventDefault();
+      this.applySlashCommandSelection(command);
+      return true;
+    }
+    return false;
+  }
+
+  /** Fills the draft with the picked command and closes the menu; never submits. */
+  private applySlashCommandSelection(command: SlashCommand): void {
+    this.suppressSlashMenuSync = true;
+    this.value = `/${command.id} `;
+    this.slashMenu = closeSlashMenuPure();
+    this.dispatchEvent(
+      new CustomEvent<ComposerInputEventDetail>(COMPOSER_INPUT_EVENT, {
+        detail: { value: this.value },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private readonly handleSlashSelect = (event: CustomEvent<{ command: SlashCommand }>): void => {
+    this.applySlashCommandSelection(event.detail.command);
   };
 
   private trySubmit(): void {
@@ -352,6 +523,24 @@ export class MetreComposerBar extends LitElement {
         bubbles: true,
         composed: true,
       }),
+    );
+  };
+
+  private readonly handleAttachmentRemoved = (
+    event: CustomEvent<AttachmentRemovedEventDetail>,
+  ): void => {
+    this.dispatchEvent(
+      new CustomEvent<ComposerAttachmentRemoveEventDetail>(COMPOSER_ATTACHMENT_REMOVE_EVENT, {
+        detail: { id: event.detail.id },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  };
+
+  private readonly handleQuoteDismiss = (): void => {
+    this.dispatchEvent(
+      new CustomEvent<void>(COMPOSER_QUOTE_CLEAR_EVENT, { bubbles: true, composed: true }),
     );
   };
 }

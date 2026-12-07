@@ -3,6 +3,9 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-composer-bar.ts";
 import type { MetreComposerBar } from "./metre-composer-bar.ts";
+import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
+import { NO_QUOTED_REPLY, type QuoteReplyState } from "../assist/quote-reply-store.ts";
+import type { SlashCommand } from "../assist/slash-menu-state.ts";
 
 function keydownEvent(init: {
   key: string;
@@ -23,8 +26,19 @@ function keydownEvent(init: {
   return event;
 }
 
+const SAMPLE_SLASH_COMMANDS: readonly SlashCommand[] = [
+  { id: "clear", label: "清空对话", hint: "清空当前会话" },
+  { id: "compact", label: "压缩上下文" },
+];
+
 async function mountComposerBar(
-  props: Partial<Pick<MetreComposerBar, "value" | "streaming" | "disabled" | "queuedCount">> = {},
+  props: Partial<
+    Pick<MetreComposerBar, "value" | "streaming" | "disabled" | "queuedCount"> & {
+      attachments: AttachmentModel;
+      quotedReply: QuoteReplyState;
+      slashCommands: readonly SlashCommand[];
+    }
+  > = {},
 ): Promise<{ container: HTMLDivElement; el: MetreComposerBar }> {
   const container = document.createElement("div");
   document.body.append(container);
@@ -34,6 +48,9 @@ async function mountComposerBar(
       ?streaming=${props.streaming ?? false}
       ?disabled=${props.disabled ?? false}
       .queuedCount=${props.queuedCount ?? 0}
+      .attachments=${props.attachments ?? INITIAL_ATTACHMENT_MODEL}
+      .quotedReply=${props.quotedReply ?? NO_QUOTED_REPLY}
+      .slashCommands=${props.slashCommands ?? []}
     ></metre-composer-bar>`,
     container,
   );
@@ -243,6 +260,232 @@ describe("metre-composer-bar attachments", () => {
     (el.shadowRoot!.querySelector(".attach") as HTMLButtonElement).click();
 
     expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not render the attachment tray when the model is empty (default)", async () => {
+    const { el } = await mountComposerBar();
+
+    expect(el.shadowRoot!.querySelector("metre-attachment-tray")).toBeNull();
+  });
+
+  it("renders the attachment tray with the supplied model when non-empty", async () => {
+    const model: AttachmentModel = {
+      entries: [
+        {
+          file: { id: "a1", name: "note.txt", size: 10 },
+          kind: "document",
+          displayName: "note.txt",
+        },
+      ],
+    };
+    const { el } = await mountComposerBar({ attachments: model });
+
+    const tray = el.shadowRoot!.querySelector("metre-attachment-tray");
+    expect(tray).not.toBeNull();
+  });
+
+  it("forwards the tray's attachment-removed as metre-composer-attachment-remove", async () => {
+    const model: AttachmentModel = {
+      entries: [
+        {
+          file: { id: "a1", name: "note.txt", size: 10 },
+          kind: "document",
+          displayName: "note.txt",
+        },
+      ],
+    };
+    const { el } = await mountComposerBar({ attachments: model });
+    const handler = vi.fn();
+    el.addEventListener("metre-composer-attachment-remove", handler);
+
+    const tray = el.shadowRoot!.querySelector("metre-attachment-tray")!;
+    tray.dispatchEvent(
+      new CustomEvent("attachment-removed", { detail: { id: "a1" }, bubbles: true, composed: true }),
+    );
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    const event = handler.mock.calls[0]![0] as CustomEvent<{ id: string }>;
+    expect(event.detail.id).toBe("a1");
+    expect(event.bubbles).toBe(true);
+    expect(event.composed).toBe(true);
+  });
+});
+
+describe("metre-composer-bar quoted reply pill", () => {
+  it("does not render the pill when there is no quoted reply (default)", async () => {
+    const { el } = await mountComposerBar();
+
+    expect(el.shadowRoot!.querySelector("metre-quote-reply-pill")).toBeNull();
+  });
+
+  it("renders the pill with the supplied quoted message", async () => {
+    const { el } = await mountComposerBar({
+      quotedReply: { messageId: "m1", excerpt: "之前说的", authorLabel: "Metre" },
+    });
+
+    expect(el.shadowRoot!.querySelector("metre-quote-reply-pill")).not.toBeNull();
+  });
+
+  it("forwards the pill's quote-dismiss as metre-composer-quote-clear", async () => {
+    const { el } = await mountComposerBar({
+      quotedReply: { messageId: "m1", excerpt: "之前说的" },
+    });
+    const handler = vi.fn();
+    el.addEventListener("metre-composer-quote-clear", handler);
+
+    const pill = el.shadowRoot!.querySelector("metre-quote-reply-pill")!;
+    pill.dispatchEvent(new CustomEvent("quote-dismiss", { bubbles: true, composed: true }));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    const event = handler.mock.calls[0]![0] as CustomEvent<void>;
+    expect(event.bubbles).toBe(true);
+    expect(event.composed).toBe(true);
+  });
+});
+
+describe("metre-composer-bar slash command menu", () => {
+  it("does not render the slash menu without slashCommands (default)", async () => {
+    const { el } = await mountComposerBar({ value: "/" });
+
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+  });
+
+  it("does not render the slash menu when the draft doesn't start with '/'", async () => {
+    const { el } = await mountComposerBar({ value: "hi", slashCommands: SAMPLE_SLASH_COMMANDS });
+
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+  });
+
+  it("opens the slash menu when the draft starts with '/' and commands are supplied", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+
+    const menu = el.shadowRoot!.querySelector("metre-slash-menu-view");
+    expect(menu).not.toBeNull();
+  });
+
+  it("closes the slash menu once the draft no longer starts with '/'", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+
+    el.value = "no longer a command";
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+  });
+
+  it("ArrowDown/ArrowUp move the highlighted row without submitting or typing", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "ArrowDown" }));
+    await el.updateComplete;
+
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
+  });
+
+  it("Escape closes the slash menu without submitting", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Escape" }));
+    await el.updateComplete;
+
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+  });
+
+  it("Enter fills the highlighted command into the draft instead of submitting", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    const inputHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    el.addEventListener("metre-composer-input", inputHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    await el.updateComplete;
+
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/clear ");
+    expect(inputHandler).toHaveBeenCalledTimes(1);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+  });
+
+  it("selecting via the menu's slash-select event fills the draft and closes the menu", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+
+    const menu = el.shadowRoot!.querySelector("metre-slash-menu-view")!;
+    menu.dispatchEvent(
+      new CustomEvent("slash-select", {
+        detail: { command: SAMPLE_SLASH_COMMANDS[1] },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await el.updateComplete;
+
+    expect(el.value).toBe("/compact ");
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+  });
+
+  it("Shift+Enter in the open slash menu does not fill or submit", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter", shiftKey: true }));
+    await el.updateComplete;
+
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("stays closed and submits normally when typing arguments after selecting a slash command", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    await el.updateComplete;
+    expect(el.value).toBe("/clear ");
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+
+    // User continues typing arguments after the space; menu must stay closed and Enter must submit.
+    el.value = "/clear all";
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+    const event = submitHandler.mock.calls[0]![0] as CustomEvent<{ value: string }>;
+    expect(event.detail.value).toBe("/clear all");
+  });
+
+  it("does not swallow Enter when a slash draft matches zero commands", async () => {
+    const { el } = await mountComposerBar({
+      value: "/nonexistent",
+      slashCommands: SAMPLE_SLASH_COMMANDS,
+    });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+    const event = submitHandler.mock.calls[0]![0] as CustomEvent<{ value: string }>;
+    expect(event.detail.value).toBe("/nonexistent");
+  });
+
+  it("does not hijack Escape/Arrow keys in the slash menu during IME composition", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const esc = keydownEvent({ key: "Escape", isComposing: true });
+    textarea(el).dispatchEvent(esc);
+    await el.updateComplete;
+
+    expect(esc.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
   });
 });
 
