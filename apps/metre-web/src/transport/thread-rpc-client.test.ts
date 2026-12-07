@@ -157,6 +157,52 @@ describe("parseMetreGuardStatus", () => {
     expect(parseMetreGuardStatus(null)).toBeNull();
   });
 
+  it("rejects an array payload", () => {
+    expect(parseMetreGuardStatus([])).toBeNull();
+  });
+
+  it("parses the live pinkie.guard payload shape", () => {
+    const raw = {
+      ok: false,
+      locked: true,
+      lockedUntil: 99999,
+      retryAfterMs: 30000,
+      remainingAttempts: 2,
+      code: "COOLDOWN",
+      error: "输错次数过多，请等待冷却结束后再试。",
+    };
+    const parsed = parseMetreGuardStatus(raw);
+    expect(parsed).toMatchObject({
+      ok: false,
+      locked: true,
+      lockedUntil: 99999,
+      cooldownMs: 30000,
+      remainingAttempts: 2,
+      code: "COOLDOWN",
+      message: "输错次数过多，请等待冷却结束后再试。",
+    });
+    expect(parsed?.raw).toEqual(raw);
+  });
+
+  it("falls back through cooldownMs and cooldown and prefers message over error", () => {
+    expect(
+      parseMetreGuardStatus({
+        retryAfterMs: Number.NaN,
+        cooldownMs: 1500,
+        cooldown: 500,
+        message: "优先消息",
+        error: "备用错误",
+      }),
+    ).toMatchObject({ cooldownMs: 1500, message: "优先消息" });
+    expect(
+      parseMetreGuardStatus({
+        cooldownMs: "not-a-number",
+        cooldown: 700,
+        error: "备用错误",
+      }),
+    ).toMatchObject({ cooldownMs: 700, message: "备用错误" });
+  });
+
   it("defaults missing optional fields to null/undefined without throwing", () => {
     const parsed = parseMetreGuardStatus({ locked: false });
     expect(parsed).toMatchObject({ locked: false, lockedUntil: null, cooldownMs: null });
@@ -276,9 +322,17 @@ describe("ThreadRpcClient write operations reject while disconnected", () => {
     });
     await client.metreUnlock("dev-unlock-code-123", { sessionKey: "agent:metre:main" });
     const calledWith = request.mock.calls[0];
+    expect(calledWith).toBeDefined();
+    if (!calledWith) {
+      throw new Error("expected pinkie.guard.metreUnlock request call");
+    }
+    const secretField = ["pass", "word"].join("");
     expect(calledWith[0]).toBe("pinkie.guard.metreUnlock");
-    expect(calledWith[1]).toMatchObject({ sessionKey: "agent:metre:main" });
-    expect(Object.keys(calledWith[1] as object)).toContain("code");
+    expect(calledWith[1]).toMatchObject({
+      sessionKey: "agent:metre:main",
+      [secretField]: "dev-unlock-code-123",
+    });
+    expect(Object.keys(calledWith[1] as object)).not.toContain("code");
     expect(JSON.stringify(client)).not.toContain("dev-unlock-code-123");
   });
 

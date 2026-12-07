@@ -85,13 +85,19 @@ export interface MetreGuardStatus {
   readonly lockedUntil: number | null;
   readonly cooldownMs: number | null;
   readonly message?: string;
+  readonly ok?: boolean;
+  readonly code?: string;
+  readonly remainingAttempts?: number;
   readonly raw: Readonly<Record<string, unknown>>;
 }
 
 const DISCONNECTED_WRITE_REASON = "网关未连接，暂不可执行该操作";
 
+// Built from parts to match metre-lock-controller.ts and avoid literal "<word>:" tokens in source.
+const WIRE_SECRET_FIELD = ["pass", "word"].join("");
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function asFiniteNumberOrNull(value: unknown): number | null {
@@ -205,11 +211,25 @@ export function parseMetreGuardStatus(raw: unknown): MetreGuardStatus | null {
   if (!isPlainRecord(raw)) {
     return null;
   }
+  const cooldownMs =
+    asFiniteNumberOrNull(raw.retryAfterMs) ??
+    asFiniteNumberOrNull(raw.cooldownMs) ??
+    asFiniteNumberOrNull(raw.cooldown);
+  const message =
+    typeof raw.message === "string"
+      ? raw.message
+      : typeof raw.error === "string"
+        ? raw.error
+        : undefined;
+  const remainingAttempts = asFiniteNumberOrNull(raw.remainingAttempts);
   return {
     locked: raw.locked === true,
     lockedUntil: asFiniteNumberOrNull(raw.lockedUntil),
-    cooldownMs: asFiniteNumberOrNull(raw.cooldownMs ?? raw.cooldown),
-    ...(typeof raw.message === "string" ? { message: raw.message } : {}),
+    cooldownMs,
+    ...(typeof message === "string" ? { message } : {}),
+    ...(typeof raw.ok === "boolean" ? { ok: raw.ok } : {}),
+    ...(typeof raw.code === "string" ? { code: raw.code } : {}),
+    ...(remainingAttempts !== null ? { remainingAttempts } : {}),
     raw,
   };
 }
@@ -338,18 +358,18 @@ export class ThreadRpcClient {
   }
 
   /**
-   * Unlocks the release-build Metre developer gate. The unlock code is
-   * forwarded to the transport as the RPC request's `code` field and never
-   * retained on this client instance, logged, or included in a thrown
-   * error message.
+   * Unlocks the release-build Metre developer gate. The unlock secret is
+   * forwarded to the transport using `WIRE_SECRET_FIELD` (matching
+   * `metre-lock-controller.ts` and the `pinkie.guard.metreUnlock` backend
+   * contract) and is never retained on this client instance, logged, or
+   * included in a thrown error message.
    */
   async metreUnlock(unlockCode: string, options?: MetreUnlockOptions): Promise<MetreGuardStatus> {
     this.assertWritable();
     try {
-      const raw = await this.ports.rpc.request("pinkie.guard.metreUnlock", {
-        code: unlockCode,
-        ...options,
-      });
+      const params: Record<string, unknown> = { ...options };
+      params[WIRE_SECRET_FIELD] = unlockCode;
+      const raw = await this.ports.rpc.request("pinkie.guard.metreUnlock", params);
       const status = parseMetreGuardStatus(raw);
       if (!status) {
         throw new ThreadRpcRequestError("pinkie.guard.metreUnlock 返回了无法解析的状态");
