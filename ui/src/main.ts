@@ -11,6 +11,7 @@ import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
+import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 
@@ -52,6 +53,9 @@ installSelectionActions();
 // K6-15: native image lightbox (window.__laolaoImageViewer bridge); inert when the
 // legacy injection already owns it.
 installImageViewer();
+// K6-15: show Pinkie's first-person "我" as "碧琪" in the chat window (text nodes only).
+// Inert when the legacy injection owns window.__pinkieFirstPerson.
+installFirstPerson();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
