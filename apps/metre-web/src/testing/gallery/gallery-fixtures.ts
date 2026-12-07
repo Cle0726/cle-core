@@ -49,6 +49,16 @@ export type GalleryTheme = "day" | "night";
 export interface GalleryQuerySuccess {
   readonly show: true;
   readonly theme: GalleryTheme;
+  /** `?only=<data-gallery-section value>` -- isolates a single named section
+   * (every other section stays mounted but `hidden`, never removed, so the
+   * capture harness can still reuse one page load/fixture build). `null`
+   * when absent, meaning every section renders normally. Exists because
+   * `metre-approval-modal`/`metre-command-palette`/`metre-lock-gate` are each
+   * fixed-position, full-viewport overlays (native `<dialog>` and
+   * `position: fixed` backdrops) that stack on top of each other and of
+   * every other section when all eleven mount at once -- a single
+   * full-page screenshot cannot show any one of those three on its own. */
+  readonly only: string | null;
 }
 
 export interface GalleryQueryAbsent {
@@ -70,7 +80,8 @@ export function parseGalleryQuery(search: string): GalleryQueryResult {
     return { show: false };
   }
   const theme: GalleryTheme = params.get("theme") === "night" ? "night" : "day";
-  return { show: true, theme };
+  const only = params.get("only");
+  return { show: true, theme, only: only && only.length > 0 ? only : null };
 }
 
 /** Local copy of `metre-app.ts`'s `toThreadTurnItem` kind mapping -- see file header for why this is not imported. */
@@ -224,7 +235,7 @@ export function buildGalleryFixtures(): GalleryFixtures {
       sidebarExpanded: true,
     },
     timelineItems: timelineSnapshot.turnItems.map(toGalleryTurnItem),
-    composer: { value: "", streaming: false, disabled: false },
+    composer: { value: "检查一下这段落的配器平衡", streaming: false, disabled: false },
     homeStage: {
       catStatus: "idle",
       guideText: "选择左侧的会话开始阅读，或等待新会话出现。",

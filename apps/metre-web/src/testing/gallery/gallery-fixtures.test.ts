@@ -32,14 +32,23 @@ describe("parseGalleryQuery", () => {
   });
 
   it("turns on with gallery=1, defaulting theme to day", () => {
-    expect(parseGalleryQuery("?gallery=1")).toEqual({ show: true, theme: "day" });
-    expect(parseGalleryQuery("gallery=1")).toEqual({ show: true, theme: "day" });
+    expect(parseGalleryQuery("?gallery=1")).toEqual({ show: true, theme: "day", only: null });
+    expect(parseGalleryQuery("gallery=1")).toEqual({ show: true, theme: "day", only: null });
   });
 
   it("honors theme=night, and falls back to day for any other theme value", () => {
-    expect(parseGalleryQuery("?gallery=1&theme=night")).toEqual({ show: true, theme: "night" });
-    expect(parseGalleryQuery("?gallery=1&theme=day")).toEqual({ show: true, theme: "day" });
-    expect(parseGalleryQuery("?gallery=1&theme=bogus")).toEqual({ show: true, theme: "day" });
+    expect(parseGalleryQuery("?gallery=1&theme=night")).toEqual({ show: true, theme: "night", only: null });
+    expect(parseGalleryQuery("?gallery=1&theme=day")).toEqual({ show: true, theme: "day", only: null });
+    expect(parseGalleryQuery("?gallery=1&theme=bogus")).toEqual({ show: true, theme: "day", only: null });
+  });
+
+  it("parses only= to isolate a single gallery section", () => {
+    expect(parseGalleryQuery("?gallery=1&only=metre-lock-gate")).toEqual({
+      show: true,
+      theme: "day",
+      only: "metre-lock-gate",
+    });
+    expect(parseGalleryQuery("?gallery=1&only=")).toEqual({ show: true, theme: "day", only: null });
   });
 });
 

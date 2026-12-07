@@ -35,12 +35,18 @@ import "../../components/approval/metre-lock-gate.js";
 /** One gallery section's heading + rendered component, wrapped so the
  * capture harness can locate each section by a stable `data-gallery-section`
  * attribute regardless of internal layout changes. */
-function section(name: string, body: TemplateResult, maxWidth?: string): TemplateResult {
+function section(
+  name: string,
+  body: TemplateResult,
+  maxWidth?: string,
+  only?: string | null,
+): TemplateResult {
   return html`
     <section
       class="gallery-section"
       data-gallery-section=${name}
       style=${maxWidth ? `max-width:${maxWidth}` : nothing}
+      ?hidden=${Boolean(only) && only !== name}
     >
       <h2 class="gallery-section__title">${name}</h2>
       <div class="gallery-section__body">${body}</div>
@@ -56,6 +62,16 @@ export class MetreGalleryPage extends LitElement {
    * anything, since the real paint happens via theme-controller.ts before
    * this element even mounts. */
   @property({ type: String }) theme: GalleryTheme = "day";
+
+  /** `?only=<data-gallery-section value>` from `parseGalleryQuery`. `null`
+   * renders every section normally. Set, every non-matching section is
+   * hidden (not removed) via the `hidden` attribute -- this keeps a single
+   * page load/fixture build reusable for isolating one of the three
+   * fixed-position overlay sections (`metre-approval-modal`,
+   * `metre-command-palette`, `metre-lock-gate`) that otherwise all stack on
+   * top of each other and of the rest of the page when mounted together
+   * (see `gallery-fixtures.ts`'s `GalleryQuerySuccess.only` doc). */
+  @property({ type: String }) only: string | null = null;
 
   /** One FocusManager instance shared by every <metre-engine-menu> section,
    * mirroring metre-app.ts's single-instance-per-shell pattern (see that
@@ -76,14 +92,18 @@ export class MetreGalleryPage extends LitElement {
 
   override render(): TemplateResult {
     const f = this.fixtures;
+    // Binds this.only into every section() call below without threading it
+    // through each of the eleven call sites individually.
+    const sectionF = (name: string, body: TemplateResult, maxWidth?: string): TemplateResult =>
+      section(name, body, maxWidth, this.only);
     return html`
       <main class="gallery-page" data-gallery-theme=${this.theme}>
-        ${section(
+        ${sectionF(
           "metre-sidebar-panel",
           html`<metre-sidebar-panel .roots=${f.sidebar.roots} .selectedKey=${f.sidebar.selectedKey}></metre-sidebar-panel>`,
           "320px",
         )}
-        ${section(
+        ${sectionF(
           "metre-topbar",
           html`<metre-topbar
             .sessionLabel=${f.topbar.sessionLabel}
@@ -94,12 +114,12 @@ export class MetreGalleryPage extends LitElement {
             ?sidebar-expanded=${f.topbar.sidebarExpanded}
           ></metre-topbar>`,
         )}
-        ${section(
+        ${sectionF(
           "metre-timeline",
           html`<metre-timeline .items=${f.timelineItems}></metre-timeline>`,
           "760px",
         )}
-        ${section(
+        ${sectionF(
           "metre-composer-bar + metre-home-stage",
           html`
             <metre-home-stage .model=${f.homeStage}></metre-home-stage>
@@ -118,35 +138,35 @@ export class MetreGalleryPage extends LitElement {
           `,
           "760px",
         )}
-        ${section(
+        ${sectionF(
           "metre-ensemble-board",
           html`<metre-ensemble-board .model=${f.ensembleBoard}></metre-ensemble-board>`,
         )}
-        ${section(
+        ${sectionF(
           "metre-approval-modal",
           html`<metre-approval-modal .queue=${f.approvalQueue} .controller=${null}></metre-approval-modal>`,
         )}
-        ${section(
+        ${sectionF(
           "metre-command-palette",
           html`<metre-command-palette ?open=${true} .candidates=${f.commandPaletteCandidates}></metre-command-palette>`,
           "480px",
         )}
-        ${section(
+        ${sectionF(
           "metre-engine-menu",
           html`<metre-engine-menu .focusManager=${this.focusManager} .menuState=${f.engineMenuState}></metre-engine-menu>`,
           "320px",
         )}
-        ${section(
+        ${sectionF(
           "metre-ask-card",
           html`<metre-ask-card .question=${f.askCard.question} .options=${f.askCard.options}></metre-ask-card>`,
           "480px",
         )}
-        ${section(
+        ${sectionF(
           "metre-settings-panel",
           html`<metre-settings-panel .model=${f.settings}></metre-settings-panel>`,
           "480px",
         )}
-        ${section(
+        ${sectionF(
           "metre-lock-gate",
           html`<metre-lock-gate .status=${f.lockStatus} .controller=${null} dismissible></metre-lock-gate>`,
         )}

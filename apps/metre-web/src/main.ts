@@ -463,6 +463,7 @@ async function bootstrapGallery(app: MetreApp, query: GalleryQuerySuccess): Prom
   await import("./testing/gallery/gallery-page.js");
   const page = document.createElement("metre-gallery-page") as MetreGalleryPage;
   page.theme = query.theme;
+  page.only = query.only;
   document.body.appendChild(page);
   await page.updateComplete;
   window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };

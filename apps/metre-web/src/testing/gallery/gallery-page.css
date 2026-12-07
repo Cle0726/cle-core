@@ -26,6 +26,13 @@
   border: 1px solid var(--metre-line);
   border-radius: 8px;
 }
+/* Author-origin `display: flex` above always wins over the UA's default
+   `[hidden] { display: none }`, regardless of specificity -- without this,
+   `?only=<name>` (gallery-page.ts's `?hidden=` binding) sets the attribute
+   but every section keeps rendering in place. */
+.gallery-section[hidden] {
+  display: none;
+}
 
 .gallery-section__title {
   margin: 0;
