@@ -17,6 +17,13 @@
 //    normalizer (below) that accepts either a plain string payload (the
 //    scenario/fixture shape) or a structured object payload (the real
 //    gateway shape) -- never throws, never assumes more than it checks.
+//
+// Visual parity pass (1:1 chat-bubble rebuild): the `.kind` label is kept in
+// the DOM for every event (tests assert its text unconditionally) but is
+// visually hidden via `.sr-only` for conversational bubbles (assistant /
+// user / agent_item) -- the real baseline shows no debug label over chat
+// bubbles, and screen readers still get it. Non-conversational kinds
+// (thinking/tool/code/fallback JSON) keep their visible label unchanged.
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
@@ -170,7 +177,18 @@ export class MetreTurnItem extends LitElement {
   static override styles = css`
     :host {
       display: block;
-      padding: 6px 12px;
+      padding: 4px 0;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }
     .banner {
       display: flex;
@@ -212,17 +230,28 @@ export class MetreTurnItem extends LitElement {
     .message-body {
       margin: 0;
       font-family: var(--metre-sans);
-      font-size: 14px;
-      line-height: 1.6;
+      font-size: 15px;
+      line-height: 1.7;
       white-space: pre-wrap;
       word-break: break-word;
       color: var(--metre-text);
+      max-width: 100%;
+      background: transparent;
+      border: none;
+      padding: 4px 0;
     }
     .message-body--user {
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: var(--metre-surface);
-      border: 1px solid var(--metre-line);
+      align-self: flex-end;
+      margin-left: auto;
+      width: fit-content;
+      max-width: min(85%, 600px);
+      padding: 9px 16px;
+      border-radius: 14px;
+      background: var(--metre-sidebar-active);
+      border: none;
+    }
+    .event:has(.message-body--user) {
+      align-items: flex-end;
     }
   `;
 
@@ -260,9 +289,10 @@ export class MetreTurnItem extends LitElement {
   private renderEvent(): TemplateResult {
     const item = this.item as Extract<ThreadTurnItem, { type: "event" }>;
     const readable = extractReadableMessage(item.kind, item.envelope.payload);
+    const kindClass = readable?.role ? "kind sr-only" : "kind";
     return html`
       <div class="event">
-        <span class="kind">${readable ? readable.label : describeEventKind(item.kind)}</span>
+        <span class=${kindClass}>${readable ? readable.label : describeEventKind(item.kind)}</span>
         ${this.renderEventBody(item, readable)}
       </div>
     `;

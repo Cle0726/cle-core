@@ -7,6 +7,14 @@
 // bookkeeping is the only DOM-reading this component does; it never reaches
 // into other components' DOM (N2 single event source rule) and renders each
 // item through <metre-turn-item> without re-deriving any of its logic.
+//
+// Visual parity pass: items render inside a centered `.column` (max-width
+// reading measure + generous padding/gap) so the chat reads like the real
+// baseline instead of edge-to-edge; `.scroll` itself stays the actual
+// scroll container and keeps its existing scrollTop/scrollHeight contract
+// untouched. The back-to-bottom pill's down-arrow cue is pure CSS
+// (::before generated content), so it never appears in textContent and
+// can't disturb the exact-text assertions already covering this button.
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
@@ -65,6 +73,14 @@ export class MetreTimeline extends LitElement {
       overflow-y: auto;
       min-height: 0;
     }
+    .column {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 20px 28px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
     .empty {
       display: grid;
       place-items: center;
@@ -87,6 +103,11 @@ export class MetreTimeline extends LitElement {
       font-size: 13px;
       cursor: pointer;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    }
+    .back-to-bottom::before {
+      content: "\2193";
+      font-size: 12px;
+      line-height: 1;
     }
     .unread-badge {
       display: inline-flex;
@@ -113,9 +134,13 @@ export class MetreTimeline extends LitElement {
       <div class="scroll" @scroll=${() => this.handleScroll()}>
         ${this.items.length === 0
           ? html`<div class="empty">暂无内容</div>`
-          : this.items.map(
-              (item) => html`<metre-turn-item .item=${item}></metre-turn-item>`,
-            )}
+          : html`
+              <div class="column">
+                ${this.items.map(
+                  (item) => html`<metre-turn-item .item=${item}></metre-turn-item>`,
+                )}
+              </div>
+            `}
       </div>
       ${!this.pinnedToBottom && this.items.length > 0
         ? html`

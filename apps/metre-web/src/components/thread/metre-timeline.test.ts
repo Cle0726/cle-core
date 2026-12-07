@@ -62,6 +62,16 @@ describe("metre-timeline: empty and populated rendering", () => {
     expect((rendered[0] as MetreTurnItem).item).toEqual(items[0]);
     expect((rendered[2] as MetreTurnItem).item).toEqual(items[2]);
   });
+
+  it("wraps rendered items in the centered reading column, omitted entirely in the empty state", async () => {
+    const { el: empty } = await mountTimeline([]);
+    expect(empty.shadowRoot!.querySelector(".column")).toBeNull();
+
+    const { el: populated } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const column = populated.shadowRoot!.querySelector(".column");
+    expect(column).not.toBeNull();
+    expect(column!.querySelectorAll("metre-turn-item").length).toBe(2);
+  });
 });
 
 describe("metre-timeline: scroll anchor and back-to-bottom", () => {

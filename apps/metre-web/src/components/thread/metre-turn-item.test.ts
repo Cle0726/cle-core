@@ -227,6 +227,7 @@ describe("metre-turn-item: event (generic fallback)", () => {
     };
     const { el: userEl } = await mountItem(userItem);
     expect(userEl.shadowRoot!.querySelector(".kind")?.textContent).toBe("你");
+    expect(userEl.shadowRoot!.querySelector(".kind")?.classList.contains("sr-only")).toBe(true);
     expect(userEl.shadowRoot!.querySelector(".message-body--user")?.textContent).toBe("帮我检查构建配置");
     expect(userEl.shadowRoot!.querySelector("pre")).toBeNull();
 
@@ -245,9 +246,28 @@ describe("metre-turn-item: event (generic fallback)", () => {
     };
     const { el: replyEl } = await mountItem(replyItem);
     expect(replyEl.shadowRoot!.querySelector(".kind")?.textContent).toBe("回复");
+    expect(replyEl.shadowRoot!.querySelector(".kind")?.classList.contains("sr-only")).toBe(true);
     expect(replyEl.shadowRoot!.querySelector(".message-body")?.textContent).toBe("已检查完成，配置正常。");
     expect(replyEl.shadowRoot!.textContent).not.toContain("internal-model-id");
     expect(replyEl.shadowRoot!.querySelector("pre")).toBeNull();
+  });
+
+  it("keeps the kind label visibly shown (no sr-only) for a non-conversational kind", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "ev-4",
+      sequence: 4,
+      threadId: "t1",
+      kind: "agent_patch",
+      envelope: {
+        sequence: 4,
+        threadId: "t1",
+        kind: "agent_patch",
+        payload: { name: "ls" },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector(".kind")?.classList.contains("sr-only")).toBe(false);
   });
 });
 
