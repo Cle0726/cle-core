@@ -56,6 +56,8 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import { loadScenarioFixture } from "../testing/scenario-loader.js";
+import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
 const THREAD_ID = "t1";
 
@@ -874,5 +876,60 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     };
     expect(timeline.items).toHaveLength(3);
     expect(timeline.items[2]?.envelope?.payload?.text).toBe("刚发出的消息");
+  });
+});
+
+// K8-3 complete-shell scenario render (this file's own addition): `mw-split-board`
+// is the one §5.3 scenario that assembles the genuine `<metre-live-layout>`
+// three-column shell (see metre-app.ts's `renderFullShellScenario`) instead of
+// the separate `.scenario-*` markup every other scenario still renders.
+describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("mounts the real three-column shell with sidebar rows, timeline, composer draft, and workbench pane", async () => {
+    const snapshot = buildScenarioAppSnapshot(loadScenarioFixture("mw-split-board"));
+    const app = document.createElement("metre-app") as MetreApp;
+    app.scenarioSnapshot = snapshot;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    // The real shell mounts -- not the separate `.scenario-workbench`/
+    // `.scenario-bar` markup the other 11 scenarios still render.
+    expect(app.shadowRoot!.querySelector("metre-live-layout")).not.toBeNull();
+    expect(app.shadowRoot!.querySelector(".scenario-workbench")).toBeNull();
+    expect(app.shadowRoot!.querySelector(".scenario-bar")).toBeNull();
+
+    const sidebar = app.shadowRoot!.querySelector("metre-sidebar-panel");
+    expect(sidebar).not.toBeNull();
+    expect((sidebar as unknown as { roots: readonly unknown[] }).roots.length).toBeGreaterThan(0);
+
+    const timeline = app.shadowRoot!.querySelector("metre-timeline");
+    expect(timeline).not.toBeNull();
+    expect((timeline as unknown as { items: readonly unknown[] }).items.length).toBeGreaterThan(0);
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar");
+    expect(composer).not.toBeNull();
+    expect((composer as unknown as { value: string }).value.length).toBeGreaterThan(0);
+
+    // Workbench slot renders the dedicated `renderFullShellSummaryPane` helper,
+    // NOT the shared `renderScenarioWorkbenchPane` the narrow/floating
+    // `.scenario-workbench` path still uses elsewhere in this file -- that
+    // shared helper's two-tab "主对话"/summary switcher defaults to the
+    // "主对话" tab, which leaves `<metre-workbench-pane>`'s default slot
+    // empty (its content div only paints while a tab is selected -- see
+    // that component's `renderBody()`), so every past screenshot of this
+    // column was an empty tab shell. This asserts real summary content is
+    // actually present in the slot, not just the tab's metadata.
+    const workbenchPane = app.shadowRoot!.querySelector("metre-workbench-pane");
+    expect(workbenchPane).not.toBeNull();
+    const summaryBody = workbenchPane!.querySelector('[data-testid="scenario-summary-body"]');
+    expect(summaryBody).not.toBeNull();
+    expect(summaryBody!.textContent?.trim().length).toBeGreaterThan(0);
+    // The single active tab is the summary itself -- never a tab that
+    // switches back to "主对话", which already owns its own column here.
+    expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
+    expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
   });
 });

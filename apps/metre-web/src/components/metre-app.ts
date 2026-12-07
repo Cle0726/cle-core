@@ -871,7 +871,7 @@ export class MetreApp extends LitElement {
 
   override render(): TemplateResult {
     if (this.scenarioSnapshot) {
-      return renderScenario(this.scenarioSnapshot, this.focusManager, HOME_STAGE_DEFAULT_MODEL);
+      return renderScenario(this.scenarioSnapshot, this.focusManager, HOME_STAGE_DEFAULT_MODEL, this.splitMode);
     }
     return this.renderLive();
   }
