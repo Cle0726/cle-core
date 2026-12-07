@@ -4268,3 +4268,112 @@ describe("right-click Reply", () => {
     expect(document.querySelector(".chat-reply-context-menu")).toBeNull();
   });
 });
+
+describe("chat model controls: effort families (K6-11)", () => {
+  const familyModels: ModelCatalogEntry[] = [
+    { id: "foo-low", name: "Foo Low", provider: "acme", reasoning: true },
+    { id: "foo-high", name: "Foo High", provider: "acme", reasoning: true },
+    { id: "bar", name: "Bar", provider: "acme", reasoning: true },
+  ];
+
+  it("folds endpoint variants into one family option and keeps it selected on any endpoint", () => {
+    const { state } = createChatHeaderState({
+      model: "foo-high",
+      modelProvider: "acme",
+      models: familyModels,
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+
+    const options = Array.from(
+      container.querySelectorAll<HTMLButtonElement>("[data-chat-model-option]"),
+    ).filter((button) => button.dataset.chatModelOption?.startsWith("acme/"));
+    expect(options.map((button) => button.dataset.chatModelOption)).toEqual([
+      "acme/foo-low",
+      "acme/bar",
+    ]);
+    expect(options[0]?.querySelector(".chat-controls__model-option-title")?.textContent).toBe(
+      "Foo",
+    );
+    expect(options[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(options[1]?.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("names the family and its tier on the trigger", () => {
+    const { state } = createChatHeaderState({
+      model: "foo-high",
+      modelProvider: "acme",
+      models: familyModels,
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    expect(container.querySelector(".chat-controls__inline-select-label")?.textContent).toBe(
+      "Foo · High",
+    );
+  });
+
+  it("spans the endpoint levels on the slider even though each endpoint is fixed", () => {
+    const { state } = createChatHeaderState({
+      model: "foo-high",
+      modelProvider: "acme",
+      models: familyModels,
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    const slider = container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]');
+    expect(slider?.dataset.chatThinkingValues).toBe("low,high");
+    expect(slider?.disabled).toBe(false);
+    expect(slider?.value).toBe("1");
+    expect(container.querySelector(".chat-controls__reasoning-value")?.textContent?.trim()).toBe(
+      "High",
+    );
+  });
+
+  it("routes a slider move to the endpoint that carries the tier and saves it", async () => {
+    const { state, request } = createChatHeaderState({
+      model: "foo-high",
+      modelProvider: "acme",
+      models: familyModels,
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    const slider = container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]')!;
+    slider.value = "0";
+    slider.dispatchEvent(new Event("input"));
+    slider.dispatchEvent(new Event("change"));
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+
+    // The ladder stays put while the model moves between endpoints.
+    const moved = container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]');
+    expect(moved?.dataset.chatThinkingValues).toBe("low,high");
+    expect(moved?.value).toBe("0");
+    expect(container.querySelector(".chat-controls__reasoning-value")?.textContent?.trim()).toBe(
+      "Low",
+    );
+    container.querySelector<HTMLButtonElement>(".chat-controls__picker-actions .primary")?.click();
+    await vi.waitFor(() => {
+      const patches = request.mock.calls.filter(([method]) => method === "sessions.patch");
+      expect(
+        patches.some(([, params]) => (params as { model?: string }).model === "acme/foo-low"),
+      ).toBe(true);
+    });
+  });
+
+  it("routes a family option click to the endpoint for the carried tier", () => {
+    const { state } = createChatHeaderState({
+      model: "bar",
+      modelProvider: "acme",
+      models: familyModels,
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    container.querySelector<HTMLButtonElement>('[data-chat-model-option="acme/foo-low"]')?.click();
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    const selected = container.querySelector('[data-chat-model-option][aria-selected="true"]');
+    expect((selected as HTMLElement | null)?.dataset.chatModelOption).toBe("acme/foo-low");
+    expect(
+      container.querySelector<HTMLInputElement>('[data-chat-thinking-slider="true"]')?.dataset
+        .chatThinkingValues,
+    ).toBe("low,high");
+  });
+});

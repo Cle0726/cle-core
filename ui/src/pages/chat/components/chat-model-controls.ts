@@ -23,27 +23,41 @@ import {
   resolveChatThinkingSelectState,
 } from "../../../lib/chat/thinking.ts";
 import { modelSelectionPatch } from "../model-family-folding.ts";
+import {
+  familyForModelRef,
+  familySliderStops,
+  familyTierFor,
+  findFoldedOptionIndex,
+  foldChatModelOptions,
+  toModelLikes,
+  type FamilySliderStop,
+  type FoldedModelOption,
+} from "../model-picker-family.ts";
 
 // Ported from the injection's model-option click handler (laolao-model-picker.js):
-// selecting a model re-runs `modelSelectionPatch` so the workbuddy streaming
-// override (provider "mm", id starting with "workbuddy/", reasoning === true)
-// still forces thinkingLevel to "high" even though this picker has no
-// family/grouping UI yet (family is always "", so the family-routing branch
-// of `modelSelectionPatch` stays inert and only the workbuddy branch can fire).
+// selecting a model re-runs `modelSelectionPatch`. A plain model keeps the workbuddy
+// streaming override (provider "mm", id starting with "workbuddy/", reasoning === true
+// forces thinkingLevel "high"). A family choice (`family` set) also routes `value` to
+// the endpoint that carries `thinkingValue` and returns the level that endpoint implies.
 export function applyChatModelOptionSelection(params: {
   catalog: readonly ModelCatalogEntry[];
   thinkingValue: string;
   value: string;
+  family?: string;
 }): { model: string; thinkingValue: string } {
-  const models = params.catalog.map((entry) => ({
-    provider: entry.provider,
-    id: entry.id,
-    reasoning: entry.reasoning,
-  }));
-  const patch = modelSelectionPatch(params.value, "", models, params.thinkingValue);
+  const models = toModelLikes(params.catalog);
+  const patch = modelSelectionPatch(
+    params.value,
+    params.family ?? "",
+    models,
+    params.thinkingValue,
+  );
   return {
     model: patch.model ?? params.value,
-    thinkingValue: patch.thinkingLevel ?? params.thinkingValue,
+    thinkingValue:
+      params.family && patch.thinkingLevel === null
+        ? ""
+        : (patch.thinkingLevel ?? params.thinkingValue),
   };
 }
 
@@ -80,6 +94,10 @@ type ChatModelPickerDraft = {
   modelValue: string;
   saving: boolean;
   thinkingValue: string;
+  /** Family slider stops captured when the user first moves the slider, so the
+   *  ladder stays put while dragging routes the model between endpoints. */
+  familyStops?: FamilySliderStop[];
+  familyStopsKey?: string;
 };
 
 type ChatModelPickerDraftStore = {
@@ -592,6 +610,7 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
     selectedModelValue,
     selectedThinkingValue: thinking.currentOverride,
     sessionKey: props.sessionKey,
+    thinkingBlocked: !props.connected || busy || !props.gatewayAvailable,
     thinkingDefaultValue: thinking.defaultValue,
     thinkingDisabled,
     thinkingOptions: [{ value: "", label: thinking.defaultLabel }, ...thinking.options],
@@ -644,6 +663,7 @@ function renderChatModelReasoningSelect(params: {
   selectedModelValue: string;
   selectedThinkingValue: string;
   sessionKey: string;
+  thinkingBlocked: boolean;
   thinkingDefaultValue: string;
   thinkingDisabled: boolean;
   thinkingOptions: ChatModelSelectOption[];
@@ -666,8 +686,8 @@ function renderChatModelReasoningSelect(params: {
     selectedModelValue,
     selectedThinkingValue,
     sessionKey,
+    thinkingBlocked,
     thinkingDefaultValue,
-    thinkingDisabled,
     thinkingOptions,
     triggerModelLabel,
     triggerThinkingLabel,
@@ -676,18 +696,75 @@ function renderChatModelReasoningSelect(params: {
     onRequestUpdate,
     onThinkingSelect,
   } = params;
-  const triggerModel = formatCombinedPickerModelLabel(triggerModelLabel);
-  const triggerThinking = formatCombinedPickerThinkingLabel(triggerThinkingLabel);
+  const displayOptions = foldChatModelOptions(modelOptions, catalog);
+  const selectedFamily = familyForModelRef(catalog, selectedModelValue);
+  const familyKey = selectedFamily ? `${selectedFamily.provider}/${selectedFamily.canonical}` : "";
+  const draftNow = draftStore.get();
+  const nativeStops = thinkingOptions.filter((option) => option.value !== "");
+  const familyStops = selectedFamily
+    ? ((draftNow?.familyStopsKey === familyKey ? draftNow.familyStops : undefined) ??
+      familySliderStops(selectedFamily, nativeStops, formatThinkingOverrideLabel))
+    : null;
+  // The trigger names the committed model's family (not its endpoint) and the tier it implies.
+  const committedFamily = initialModelValue ? familyForModelRef(catalog, initialModelValue) : null;
+  const committedTier = committedFamily
+    ? familyTierFor({
+        family: committedFamily,
+        catalog,
+        modelRef: initialModelValue,
+        thinkingValue: initialThinkingValue,
+        thinkingDefault: thinkingDefaultValue,
+      })
+    : "";
+  const triggerModel = formatCombinedPickerModelLabel(committedFamily?.label ?? triggerModelLabel);
+  const triggerThinking = formatCombinedPickerThinkingLabel(
+    committedFamily && !initialThinkingValue && committedTier
+      ? formatThinkingOverrideLabel(committedTier)
+      : triggerThinkingLabel,
+  );
   const triggerTitle = `${triggerModel} · ${triggerThinking}`;
   const triggerLabel = triggerTitle;
-  const sliderStops = thinkingOptions.filter((option) => option.value !== "");
+  const sliderStops = familyStops ?? nativeStops;
+  // A family slider moves between endpoints, so it stays usable even when the current
+  // endpoint is fixed and exposes no native levels of its own.
+  const thinkingDisabled = familyStops ? thinkingBlocked : params.thinkingDisabled;
+  const familyTier =
+    selectedFamily && familyStops
+      ? familyTierFor({
+          family: selectedFamily,
+          catalog,
+          modelRef: selectedModelValue,
+          thinkingValue: selectedThinkingValue,
+          thinkingDefault: thinkingDefaultValue,
+        })
+      : "";
+  const familyTierIndex = familyStops ? familyStops.findIndex((s) => s.value === familyTier) : -1;
   const defaultStopIndex = sliderStops.findIndex((option) => option.value === thinkingDefaultValue);
-  const hasThinkingOverride = selectedThinkingValue !== "";
-  const overrideStopIndex = sliderStops.findIndex(
-    (option) => option.value === selectedThinkingValue,
-  );
+  const hasThinkingOverride = selectedThinkingValue !== "" || familyTierIndex >= 0;
+  const overrideStopIndex =
+    familyTierIndex >= 0
+      ? familyTierIndex
+      : sliderStops.findIndex((option) => option.value === selectedThinkingValue);
   const sliderIndex = Math.max(hasThinkingOverride ? overrideStopIndex : defaultStopIndex, 0);
   const sliderUnanchored = !hasThinkingOverride && defaultStopIndex < 0;
+  // A family slider routes the model to the endpoint that carries the tier (and sets the
+  // level that endpoint implies) instead of only writing the thinking level.
+  const applyFamilyTier = (draft: ChatModelPickerDraft, tier: string) => {
+    if (!selectedFamily || !familyStops) {
+      draft.thinkingValue = tier;
+      return;
+    }
+    draft.familyStops ??= familyStops;
+    draft.familyStopsKey ??= familyKey;
+    const patched = applyChatModelOptionSelection({
+      catalog,
+      thinkingValue: tier,
+      value: familyKey,
+      family: familyKey,
+    });
+    draft.modelValue = patched.model;
+    draft.thinkingValue = patched.thinkingValue;
+  };
   const sliderFillPercent = (index: number) =>
     sliderStops.length > 1 ? (index / (sliderStops.length - 1)) * 100 : 0;
   const defaultLevelLabel = formatThinkingOverrideLabel(thinkingDefaultValue);
@@ -696,7 +773,9 @@ function renderChatModelReasoningSelect(params: {
   );
   const reasoningValueLabel = hasThinkingOverride
     ? formatCombinedPickerThinkingLabel(
-        selectedThinkingOption?.label ?? formatThinkingOverrideLabel(selectedThinkingValue),
+        familyStops && familyTierIndex >= 0
+          ? (familyStops[familyTierIndex]?.label ?? formatThinkingOverrideLabel(familyTier))
+          : (selectedThinkingOption?.label ?? formatThinkingOverrideLabel(selectedThinkingValue)),
       )
     : `Default (${defaultLevelLabel})`;
   const onSliderDrag = (event: Event) => {
@@ -711,7 +790,7 @@ function renderChatModelReasoningSelect(params: {
       sessionKey,
       thinkingValue: initialThinkingValue,
     });
-    draft.thinkingValue = stop.value;
+    applyFamilyTier(draft, stop.value);
     input.style.setProperty("--reasoning-fill", `${sliderFillPercent(Number(input.value))}%`);
     onRequestUpdate?.();
   };
@@ -721,7 +800,7 @@ function renderChatModelReasoningSelect(params: {
     }
     const input = event.currentTarget as HTMLInputElement;
     const stop = sliderStops[Number(input.value)];
-    if (!stop || stop.value === selectedThinkingValue) {
+    if (!stop || (!familyStops && stop.value === selectedThinkingValue)) {
       return;
     }
     const draft = ensureChatModelPickerDraft(draftStore, {
@@ -730,7 +809,7 @@ function renderChatModelReasoningSelect(params: {
       sessionKey,
       thinkingValue: initialThinkingValue,
     });
-    draft.thinkingValue = stop.value;
+    applyFamilyTier(draft, stop.value);
     onRequestUpdate?.();
   };
   const onUnanchoredSliderClick = (event: MouseEvent) => {
@@ -760,8 +839,8 @@ function renderChatModelReasoningSelect(params: {
       (draft && draft.fastModeValue !== draft.initialFastModeValue && fastMode.disabled),
     );
   };
-  const providerGroups = new Map<string, ChatModelProviderOption[]>();
-  for (const option of modelOptions) {
+  const providerGroups = new Map<string, Array<FoldedModelOption<ChatModelProviderOption>>>();
+  for (const option of displayOptions) {
     if (option.value === "") {
       continue;
     }
@@ -772,7 +851,7 @@ function renderChatModelReasoningSelect(params: {
       providerGroups.set(option.provider, [option]);
     }
   }
-  const defaultModelOption = modelOptions.find((option) => option.value === "");
+  const defaultModelOption = displayOptions.find((option) => option.value === "");
   const orderedProviderGroups = [...providerGroups];
   const defaultProviderIndex = orderedProviderGroups.findIndex(
     ([provider]) => provider === defaultModelOption?.provider,
@@ -784,15 +863,15 @@ function renderChatModelReasoningSelect(params: {
     }
   }
   const selectedModelProvider =
-    modelOptions.find((option) => option.value === selectedModelValue)?.provider ??
-    modelOptions[0]?.provider ??
+    displayOptions[findFoldedOptionIndex(displayOptions, selectedModelValue)]?.provider ??
+    displayOptions[0]?.provider ??
     "other";
   const selectedProvider =
     selectedModelValue === ""
       ? (orderedProviderGroups[0]?.[0] ?? selectedModelProvider)
       : selectedModelProvider;
-  const renderModelOption = (entry: ChatModelProviderOption) => {
-    const selected = entry.value === selectedModelValue;
+  const renderModelOption = (entry: FoldedModelOption<ChatModelProviderOption>) => {
+    const selected = entry.sources.includes(selectedModelValue);
     const modelLabel = formatCombinedPickerModelOptionLabel(entry, selected);
     return html`
       <div class="chat-controls__combined-model">
@@ -822,9 +901,13 @@ function renderChatModelReasoningSelect(params: {
                 catalog,
                 thinkingValue: draft.thinkingValue,
                 value: entry.value,
+                family: entry.family ? entry.value : "",
               });
               draft.modelValue = patched.model;
               draft.thinkingValue = patched.thinkingValue;
+              // A different model gets its own slider ladder.
+              draft.familyStops = undefined;
+              draft.familyStopsKey = undefined;
               onRequestUpdate?.();
             }}
           >
