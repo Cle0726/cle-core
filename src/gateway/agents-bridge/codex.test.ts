@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  CodexAdapter,
   CodexTransport,
   createCodexAdapter,
   type CodexChildProcess,
@@ -135,6 +136,65 @@ describe("codex transport", () => {
       }
     } finally {
       transport.close();
+    }
+  });
+
+  it("close() clears state, fires onDisconnect, and reopens when kill() throws EPERM", async () => {
+    const disconnects: Array<string | undefined> = [];
+    const originalKills: Array<() => unknown> = [];
+    const emitExits: Array<() => void> = [];
+    let kills = 0;
+    const spawnWithThrowingKill: CodexSpawn = (command, args, options) => {
+      const child = spawnFake(command, args, options);
+      originalKills.push(child.kill.bind(child));
+      const listeners: Array<() => void> = [];
+      const originalOn = child.on.bind(child);
+      child.on = (event, listener) => {
+        if (event === "exit") {
+          listeners.push(listener);
+        }
+        return originalOn(event, listener);
+      };
+      emitExits.push(() => {
+        for (const listener of listeners) {
+          listener();
+        }
+      });
+      child.kill = () => {
+        kills++;
+        throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      };
+      return child;
+    };
+    const transport = new CodexTransport({
+      spawnImpl: spawnWithThrowingKill,
+      onDisconnect: (diagnostic) => disconnects.push(diagnostic),
+    });
+    try {
+      await transport.open();
+      expect(transport.process).not.toBeNull();
+      expect(transport.ready).not.toBeNull();
+      // A real app-server exit runs disconnected(), whose close() must survive a
+      // throwing kill() and still reach onDisconnect().
+      emitExits[0]?.();
+      expect(kills).toBe(1);
+      expect(transport.process).toBeNull();
+      expect(transport.ready).toBeNull();
+      expect(transport.lines).toBeNull();
+      expect(transport.stderr).toBeNull();
+      expect(disconnects).toHaveLength(1);
+      await transport.open();
+      const started = (await transport.request("thread/start")) as { thread: { id: string } };
+      expect(started.thread.id).toBe("parent");
+    } finally {
+      transport.close();
+      for (const kill of originalKills) {
+        try {
+          kill();
+        } catch {
+          /* already exited */
+        }
+      }
     }
   });
 
@@ -430,6 +490,41 @@ describe("codex adapter", () => {
     } finally {
       await f.dispose();
     }
+  });
+
+  it("orphan approvals get method-matched declines, never a bare decision", () => {
+    const adapter = new CodexAdapter();
+    const responses: Array<{ id: number | string; result: unknown }> = [];
+    adapter.transport.respond = (id, result) => responses.push({ id, result });
+    adapter.onRequest({
+      id: 11,
+      method: "requestUserInput",
+      params: { threadId: "orphan", questions: [{ id: "q1", question: "?" }] },
+    });
+    adapter.onRequest({
+      id: 12,
+      method: "item/permissions/requestApproval",
+      params: { threadId: "orphan", permissions: [{ permission: "fs" }] },
+    });
+    expect(responses).toEqual([
+      { id: 11, result: { answers: {} } },
+      { id: 12, result: { permissions: [], scope: "turn" } },
+    ]);
+    expect(JSON.stringify(responses).includes('"decision":"decline"')).toBe(false);
+  });
+
+  it("a closed transport cannot throw from a late orphan decline", () => {
+    const adapter = new CodexAdapter();
+    adapter.transport.respond = () => {
+      throw new Error("Codex process unavailable");
+    };
+    expect(() =>
+      adapter.onRequest({
+        id: 13,
+        method: "requestUserInput",
+        params: { threadId: "orphan" },
+      }),
+    ).not.toThrow();
   });
 
   it("required thread and turn methods reach the app-server", async () => {

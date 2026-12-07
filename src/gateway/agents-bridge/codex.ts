@@ -339,12 +339,25 @@ export class CodexTransport {
   }
 
   close(): void {
-    this.failAll(new Error("Codex process closed"));
-    this.lines?.close();
-    this.process?.kill();
+    const proc = this.process;
+    const lines = this.lines;
+    // Clear state first: kill() can synchronously fire an exit/error event, and a
+    // re-entrant close must neither re-kill nor tear down a replacement process.
     this.process = null;
     this.ready = null;
+    this.lines = null;
     this.stderr = null;
+    this.failAll(new Error("Codex process closed"));
+    try {
+      lines?.close();
+    } catch {
+      /* already closed/exited */
+    }
+    try {
+      proc?.kill();
+    } catch {
+      /* already closed/exited */
+    }
   }
 }
 
@@ -763,13 +776,23 @@ export class CodexAdapter {
 
   onRequest({ id, method, params = {} }: CodexMessage): void {
     const state = this.providerState(params.threadId);
+    const respondDecline = () => {
+      try {
+        this.transport.respond(
+          id as number | string,
+          approvalResponse(method, params, "decline", undefined),
+        );
+      } catch {
+        /* transport already closed */
+      }
+    };
     if (!state) {
-      this.transport.respond(id as number | string, { decision: "decline" });
+      respondDecline();
       return;
     }
     const turn = this.currentTurn(state, params.turnId);
     if (!turn || !["starting", "running"].includes(turn.status)) {
-      this.transport.respond(id as number | string, { decision: "decline" });
+      respondDecline();
       return;
     }
     const approval: ApprovalRecord = { threadId: state.threadId, turnId: turn.id, method, params };
