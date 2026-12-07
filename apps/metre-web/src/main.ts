@@ -39,6 +39,7 @@ import {
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import { bindRecapTelemetryLive } from "./controllers/recap-telemetry-wire.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
@@ -939,6 +940,13 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
+  const recapTelemetryWire = bindRecapTelemetryLive({
+    target: app,
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+    onChange: () => paint(),
+    storage: window.localStorage,
+  });
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
@@ -1031,6 +1039,7 @@ export async function bootstrap(): Promise<void> {
       ),
       onEngineMenuChange: handleEngineMenuChange,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
+      ...recapTelemetryWire.getModelFields(),
     };
   };
   requestRepaint = paint;
@@ -1043,6 +1052,7 @@ export async function bootstrap(): Promise<void> {
       }
       sessions = (payload.sessions ?? []).filter(isSessionRow);
       paint();
+      void recapTelemetryWire.syncSessions(sessions.map((row) => row.key));
     } catch {
       // PR-1 keeps last known tree on transient read failure.
     }
@@ -1112,6 +1122,7 @@ export async function bootstrap(): Promise<void> {
       void refreshLockStatus();
       void refreshApprovals();
       void refreshSessions().then(() => runReconnectCatchup());
+      void recapTelemetryWire.notifyConnected();
     }
   });
   gateway.onEvent((event) => {
@@ -1130,6 +1141,7 @@ export async function bootstrap(): Promise<void> {
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
+    recapTelemetryWire.notifyThreadEvent();
     if (isApprovalRelatedThreadEvent(envelope)) {
       if (envelope.threadId === selectedKey) {
         void refreshApprovals();
@@ -1212,6 +1224,7 @@ export async function bootstrap(): Promise<void> {
     unsubProviders();
     liveFacade.dispose();
     actionsHandle.dispose();
+    recapTelemetryWire.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);
   window.addEventListener("beforeunload", disposeLiveShell);
