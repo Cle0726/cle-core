@@ -89,26 +89,66 @@ export const RECENT_MODELS_KEY = "pinkie:model-picker:recent:v1";
 export function modelGroup(model: { id?: string | null }): string {
   const fullId = String(model.id || "").toLowerCase();
   const id = fullId.split("/").at(-1) ?? "";
-  if (/^gpt[-_.]/.test(id)) return "GPT";
-  if (/^codex[-_.]/.test(id)) return "Codex";
-  if (/^gemini[-_.]/.test(id)) return "Gemini";
-  if (/^gemma[-_.]/.test(id)) return "Gemma";
-  if (/^claude[-_.]/.test(id)) return "Claude";
-  if (/^grok[-_.]/.test(id)) return "Grok";
-  if (/^deepseek[-_.]/.test(id)) return "DeepSeek";
-  if (/^(?:qwen|qwq)\d*[-_.]/.test(id)) return "Qwen";
-  if (/^(?:kimi|moonshot)[-_.]/.test(id)) return "Kimi";
-  if (/^(?:glm|zai)[-_.]/.test(id)) return "GLM";
-  if (/^mistral[-_.]/.test(id)) return "Mistral";
-  if (/^(?:llama|ollama)[-_.]/.test(id)) return "Llama";
-  if (/^minimax(?:[-_.:]|$)/.test(id)) return "MiniMax";
-  if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(id)) return "混元";
-  if (/^doubao(?:[-_.:]|$)/.test(id)) return "豆包";
-  if (/^perplexity(?:[-_.:]|$)/.test(id)) return "Perplexity";
-  if (/^mimo[-_.]/.test(id)) return "MiMo";
-  if (/^step[-_.]/.test(id)) return "StepFun";
-  if (/^tab(?:[-_.:]|$)/.test(id)) return "Antigravity";
-  if (fullId.startsWith("workbuddy/")) return "WorkBuddy";
+  if (/^gpt[-_.]/.test(id)) {
+    return "GPT";
+  }
+  if (/^codex[-_.]/.test(id)) {
+    return "Codex";
+  }
+  if (/^gemini[-_.]/.test(id)) {
+    return "Gemini";
+  }
+  if (/^gemma[-_.]/.test(id)) {
+    return "Gemma";
+  }
+  if (/^claude[-_.]/.test(id)) {
+    return "Claude";
+  }
+  if (/^grok[-_.]/.test(id)) {
+    return "Grok";
+  }
+  if (/^deepseek[-_.]/.test(id)) {
+    return "DeepSeek";
+  }
+  if (/^(?:qwen|qwq)\d*[-_.]/.test(id)) {
+    return "Qwen";
+  }
+  if (/^(?:kimi|moonshot)[-_.]/.test(id)) {
+    return "Kimi";
+  }
+  if (/^(?:glm|zai)[-_.]/.test(id)) {
+    return "GLM";
+  }
+  if (/^mistral[-_.]/.test(id)) {
+    return "Mistral";
+  }
+  if (/^(?:llama|ollama)[-_.]/.test(id)) {
+    return "Llama";
+  }
+  if (/^minimax(?:[-_.:]|$)/.test(id)) {
+    return "MiniMax";
+  }
+  if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(id)) {
+    return "混元";
+  }
+  if (/^doubao(?:[-_.:]|$)/.test(id)) {
+    return "豆包";
+  }
+  if (/^perplexity(?:[-_.:]|$)/.test(id)) {
+    return "Perplexity";
+  }
+  if (/^mimo[-_.]/.test(id)) {
+    return "MiMo";
+  }
+  if (/^step[-_.]/.test(id)) {
+    return "StepFun";
+  }
+  if (/^tab(?:[-_.:]|$)/.test(id)) {
+    return "Antigravity";
+  }
+  if (fullId.startsWith("workbuddy/")) {
+    return "WorkBuddy";
+  }
   return "其他模型";
 }
 
@@ -119,26 +159,66 @@ export function idBrand(id: string | null | undefined): string {
       .toLowerCase()
       .split("/")
       .at(-1) ?? "";
-  if (/^(?:gemini|gemma|veo)(?:[-_.:]|$)/.test(model)) return "gemini";
-  if (/^(?:claude)(?:[-_.:]|$)/.test(model)) return "claude";
-  if (/^codex(?:[-_.:]|$)/.test(model)) return "codex";
-  if (/^(?:gpt|o1|o3|o4)(?:[-_.:]|$)/.test(model)) return "openai";
-  if (/^grok(?:[-_.:]|$)/.test(model)) return "grok";
-  if (/^groq(?:[-_.:]|$)/.test(model)) return "groq";
-  if (/^deepseek(?:[-_.:]|$)/.test(model)) return "deepseek";
-  if (/^mistral(?:[-_.:]|$)/.test(model)) return "mistral";
-  if (/^(?:kimi|moonshot)(?:[-_.:]|$)/.test(model)) return "kimi";
-  if (/^(?:qwen|qwq)\d*(?:[-_.:]|$)/.test(model)) return "alibaba";
-  if (/^mimo[-_.]/.test(model)) return "mimo";
-  if (/^step[-_.]/.test(model)) return "stepfun";
-  if (/^space-bunny(?:[-_.:]|$)/.test(model)) return "workbuddy";
-  if (/^(?:glm|zai)(?:[-_.:]|$)/.test(model)) return "zai";
-  if (/^(?:llama|ollama)(?:[-_.:]|$)/.test(model)) return "ollama";
-  if (/^minimax(?:[-_.:]|$)/.test(model)) return "minimax";
-  if (/^doubao(?:[-_.:]|$)/.test(model)) return "doubao";
-  if (/^perplexity(?:[-_.:]|$)/.test(model)) return "perplexity";
-  if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(model)) return "hunyuan";
-  if (/^tab(?:[-_.:]|$)/.test(model)) return "antigravity";
+  if (/^(?:gemini|gemma|veo)(?:[-_.:]|$)/.test(model)) {
+    return "gemini";
+  }
+  if (/^(?:claude)(?:[-_.:]|$)/.test(model)) {
+    return "claude";
+  }
+  if (/^codex(?:[-_.:]|$)/.test(model)) {
+    return "codex";
+  }
+  if (/^(?:gpt|o1|o3|o4)(?:[-_.:]|$)/.test(model)) {
+    return "openai";
+  }
+  if (/^grok(?:[-_.:]|$)/.test(model)) {
+    return "grok";
+  }
+  if (/^groq(?:[-_.:]|$)/.test(model)) {
+    return "groq";
+  }
+  if (/^deepseek(?:[-_.:]|$)/.test(model)) {
+    return "deepseek";
+  }
+  if (/^mistral(?:[-_.:]|$)/.test(model)) {
+    return "mistral";
+  }
+  if (/^(?:kimi|moonshot)(?:[-_.:]|$)/.test(model)) {
+    return "kimi";
+  }
+  if (/^(?:qwen|qwq)\d*(?:[-_.:]|$)/.test(model)) {
+    return "alibaba";
+  }
+  if (/^mimo[-_.]/.test(model)) {
+    return "mimo";
+  }
+  if (/^step[-_.]/.test(model)) {
+    return "stepfun";
+  }
+  if (/^space-bunny(?:[-_.:]|$)/.test(model)) {
+    return "workbuddy";
+  }
+  if (/^(?:glm|zai)(?:[-_.:]|$)/.test(model)) {
+    return "zai";
+  }
+  if (/^(?:llama|ollama)(?:[-_.:]|$)/.test(model)) {
+    return "ollama";
+  }
+  if (/^minimax(?:[-_.:]|$)/.test(model)) {
+    return "minimax";
+  }
+  if (/^doubao(?:[-_.:]|$)/.test(model)) {
+    return "doubao";
+  }
+  if (/^perplexity(?:[-_.:]|$)/.test(model)) {
+    return "perplexity";
+  }
+  if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(model)) {
+    return "hunyuan";
+  }
+  if (/^tab(?:[-_.:]|$)/.test(model)) {
+    return "antigravity";
+  }
   return "";
 }
 
