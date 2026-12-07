@@ -2,8 +2,9 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
+import { installTokenFormat } from "./lib/token-format-boot.ts";
+import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 
@@ -27,6 +28,9 @@ installPinkieIcons();
 // K6-15: install the native selection-action registry under window.Pinkie.
 // It stays inert while the legacy injection owns window.__pinkieSelectionActions.
 installSelectionActions();
+// K6-15: native image lightbox (window.__laolaoImageViewer bridge); inert when the
+// legacy injection already owns it.
+installImageViewer();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
