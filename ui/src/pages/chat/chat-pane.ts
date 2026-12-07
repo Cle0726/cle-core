@@ -1,5 +1,5 @@
 import { consume } from "@lit/context";
-import { html, LitElement, nothing } from "lit";
+import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { property } from "lit/decorators.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { GatewaySessionRow } from "../../api/types.ts";
@@ -86,18 +86,26 @@ import {
   type SidebarFullMessageRequest,
 } from "./components/chat-sidebar.ts";
 import {
+  renderSideBySideComposerControls,
+  type SideBySideComposerControlsProps,
+} from "./components/side-by-side-composer-controls.ts";
+import type {
+  SideBySidePanelHandlers,
+  SideBySidePanelView,
+} from "./components/side-by-side-panel.ts";
+import {
   startContextCompactionController,
   type ContextCompactionController,
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
 } from "./process-card-controller.ts";
-import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
   createPublicProgressController,
   type PublicProgressController,
@@ -110,8 +118,10 @@ import { startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { scheduleChatScroll } from "./scroll.ts";
+import "./components/side-by-side-panel.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
+import { sideBySideModelOptionsFromCatalog, sideBySideWords } from "./side-by-side-helpers.ts";
 
 type ChatPageContext = ApplicationContext;
 type PaneSessionChangeOptions = { replace?: boolean };
@@ -692,10 +702,22 @@ class ChatPane extends LitElement {
           void loadChatHistory(state);
         }
       },
+      getMode: () => document.documentElement.getAttribute("data-laolao-mode") ?? undefined,
+      getCurrentModel: () => {
+        const state = this.state;
+        const row = state?.sessionsResult?.sessions.find((item) => item.key === state.sessionKey);
+        return row?.model
+          ? `${row.modelProvider || ""}/${row.model}`.replace(/^\//, "")
+          : undefined;
+      },
+      getAvailableModels: () =>
+        (this.state?.chatModelCatalog ?? []).map((entry) => `${entry.provider}/${entry.id}`),
     });
+    const sideBySideUnsubscribe = sideBySideController.subscribe(() => this.requestUpdate());
     this.sideBySideController = sideBySideController;
     chatState.addCleanup(() => {
       sideBySideController.dispose();
+      sideBySideUnsubscribe();
       if (this.sideBySideController === sideBySideController) {
         this.sideBySideController = null;
       }
@@ -1265,6 +1287,37 @@ class ChatPane extends LitElement {
     const canOpenRealtimeTalkSettings = hasOperatorAdminAccess(
       this.context.gateway.snapshot.hello?.auth ?? null,
     );
+    const sideBySideSnapshot = this.sideBySideController?.getSnapshot(state.sessionKey) ?? null;
+    const sideBySideModelNames = new Map(
+      sideBySideModelOptionsFromCatalog(state.chatModelCatalog).map((option) => [
+        option.value,
+        option.label,
+      ]),
+    );
+    const sideBySideControls: TemplateResult | typeof nothing = sideBySideSnapshot
+      ? renderSideBySideComposerControls({
+          toggleState: sideBySideSnapshot.toggleState,
+          pickRow: sideBySideSnapshot.armed
+            ? {
+                pick: sideBySideSnapshot.pick,
+                options: sideBySideModelOptionsFromCatalog(state.chatModelCatalog),
+                modelNames: sideBySideModelNames,
+              }
+            : null,
+          onToggle: () => {
+            this.sideBySideController?.arm(state.sessionKey, undefined, {
+              mode: document.documentElement.getAttribute("data-laolao-mode") ?? undefined,
+              currentModel: agentDefaultModel,
+              availableModels: state.chatModelCatalog.map(
+                (entry) => `${entry.provider}/${entry.id}`,
+              ),
+            });
+          },
+          onPickChange: (index, value) => {
+            this.sideBySideController?.setPick(state.sessionKey, index, value);
+          },
+        } satisfies SideBySideComposerControlsProps)
+      : nothing;
     const props: ChatProps = {
       paneId: this.paneId,
       sessionKey: state.sessionKey,
@@ -1318,6 +1371,7 @@ class ChatPane extends LitElement {
         basePath: state.basePath,
         modelAuthStatusResult: state.modelAuthStatusResult,
       },
+      sideBySideControls,
       composerControls: renderChatControls({
         paneId: this.paneId,
         agentsList: state.agentsList,
@@ -1405,7 +1459,26 @@ class ChatPane extends LitElement {
         state.chatAttachments = next;
         state.requestUpdate?.();
       },
-      onSend: () => void state.handleSendChat(),
+      onSend: () => {
+        const controller = this.sideBySideController;
+        const text = state.chatMessage;
+        const attachmentCount = state.chatAttachments?.length ?? 0;
+        const decision = controller?.decideSend({ key: state.sessionKey, text, attachmentCount });
+        if (decision?.action === "toast") {
+          window.dispatchEvent(
+            new CustomEvent("laolao:toast", { detail: { message: decision.message } }),
+          );
+          return;
+        }
+        if (decision?.action === "start") {
+          const trimmedText = text.trim();
+          state.handleChatDraftChange("");
+          state.chatAttachments = [];
+          void controller?.startComparison({ key: state.sessionKey, text: trimmedText });
+          return;
+        }
+        void state.handleSendChat();
+      },
       onCompact: () => void state.handleSendChat("/compact"),
       onOpenSessionCheckpoints: () => {
         const search = new URLSearchParams({ session: state.sessionKey });
@@ -1447,6 +1520,26 @@ class ChatPane extends LitElement {
         chatStream: state.chatStream,
       }),
       onEditMessage: (detail) => void handleEditChatMessage(state, detail),
+      sideBySidePanel:
+        sideBySideSnapshot?.view && sideBySideSnapshot.sessionKey
+          ? ({
+              key: sideBySideSnapshot.sessionKey,
+              metre: document.documentElement.getAttribute("data-laolao-mode") === "metre",
+              busy: sideBySideSnapshot.busy,
+              question: sideBySideSnapshot.question,
+              view: sideBySideSnapshot.view,
+              texts: sideBySideSnapshot.texts,
+              words: sideBySideWords(document.documentElement.getAttribute("data-laolao-mode")),
+              modelNames: sideBySideModelNames,
+            } satisfies SideBySidePanelView)
+          : null,
+      sideBySidePanelHandlers: {
+        onStopAll: () => void this.sideBySideController?.abort(state.sessionKey),
+        onStopSide: (side) => void this.sideBySideController?.abort(state.sessionKey, side),
+        onAdopt: (side) => void this.sideBySideController?.adopt(state.sessionKey, side),
+        onDiscard: () => void this.sideBySideController?.discard(state.sessionKey),
+        onDismissLost: () => this.sideBySideController?.dismissLost(state.sessionKey),
+      } satisfies SideBySidePanelHandlers,
       onNewSession: () => void this.createSession(),
       onClearHistory: () => void clearChatHistory(state),
       agentsList: state.agentsList,

@@ -102,7 +102,7 @@ describe("SideBySidePanel", () => {
     );
     await el.updateComplete;
     const leftCol = el.querySelector<HTMLElement>('.pinkie-sbs__col[data-side="left"]');
-    expect(leftCol?.querySelector(".pinkie-sbs__why")?.textContent).toBe(
+    expect(leftCol?.querySelector(".pinkie-sbs__why")?.textContent?.trim()).toBe(
       `${SIDE_BY_SIDE_COPY.failurePrefix}出错了`,
     );
     expect(leftCol?.querySelector<HTMLButtonElement>(".pinkie-sbs__adopt")?.disabled).toBe(true);

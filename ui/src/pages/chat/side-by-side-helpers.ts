@@ -208,15 +208,13 @@ export function extractLastAssistantSideBySideText(
   messages: readonly unknown[] | null | undefined,
 ): string {
   const list = Array.isArray(messages) ? messages : [];
-  const last = list
-    .filter((item) => {
-      if (!item || typeof item !== "object") {
-        return false;
-      }
-      const row = item as { role?: unknown; message?: { role?: unknown } | null };
-      return (row.role || row.message?.role) === "assistant";
-    })
-    .at(-1) as { message?: unknown } | undefined;
+  const last = list.findLast((item) => {
+    if (!item || typeof item !== "object") {
+      return false;
+    }
+    const row = item as { role?: unknown; message?: { role?: unknown } | null };
+    return (row.role || row.message?.role) === "assistant";
+  }) as { message?: unknown } | undefined;
   return extractSideBySideText(last?.message || last);
 }
 
