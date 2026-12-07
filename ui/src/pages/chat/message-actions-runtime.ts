@@ -1,5 +1,7 @@
 import { isReadonlySessionKey, mergePendingRatings } from "./message-actions-helpers.ts";
 
+export type MessageActionsRuntime = ReturnType<typeof createMessageActionsRuntime>;
+
 export type MessageVariant = {
   entryId: string;
   index: number;
