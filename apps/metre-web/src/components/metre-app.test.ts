@@ -1,3 +1,4 @@
+/* @vitest-environment jsdom */
 // K8-3 PR-2b/PR-2c tests for the metre-app <-> thread-store wiring and the
 // a11y/offline/shell/telemetry layer wiring added in this slice.
 //
@@ -20,19 +21,36 @@
 // exercise them directly without mounting any Lit component or touching the
 // DOM.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildScenarioDiffText,
+  canRenderLiveApprovalModal,
+  canRenderLiveLockGate,
+  closeLiveOverlay,
   deriveConnectionModel,
+  MetreApp,
   MetreThreadBridge,
   nextTopbarPaneMode,
+  projectLiveEnsembleBoardModel,
+  resolveCommandPaletteAction,
+  resolveEffectiveSettings,
   resolveScenarioFromQuery,
   resolveSessionLabel,
+  resolveSplitMode,
+  resolveSplitModeFromMedia,
   resolveWorkspaceShortcut,
   safetyControllerCacheKeyChanged,
   stripTempoArrow,
+  toggleLiveOverlay,
   toThreadTurnItem,
 } from "./metre-app.js";
+import { DEFAULT_METRE_SETTINGS, type MetreSettingsState } from "./settings/settings-store.js";
+import type { MetreSettingsPanel } from "./settings/metre-settings-panel.js";
+import type { MetreApprovalModal } from "./approval/metre-approval-modal.js";
+import type { MetreLockGate } from "./approval/metre-lock-gate.js";
+import { ApprovalController } from "./approval/approval-controller.js";
+import { MetreLockController } from "./approval/metre-lock-controller.js";
+import type { ApprovalQueue } from "./approval/approval-queue-store.js";
 import { parseUnifiedDiff } from "./diff/diff-parser.js";
 import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection-state.js";
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
@@ -234,8 +252,16 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "none" });
   });
 
-  it.each(["escape", "submit", "shortcut-help", "new-session", "none"] as const)(
-    "resolves %s to none -- no mounted UI claims it in this slice",
+  it("toggles the shortcuts help dialog on shortcut-help, regardless of session state", () => {
+    const effect = resolveWorkspaceShortcut("shortcut-help", baseEvent, {
+      visibleSessionKeys: [],
+      selectedKey: null,
+    });
+    expect(effect).toEqual({ kind: "toggle-shortcuts-help" });
+  });
+
+  it.each(["escape", "submit", "new-session", "none"] as const)(
+    "resolves %s to none -- handled by higher layers or not claimed by workspace",
     (action) => {
       const effect = resolveWorkspaceShortcut(action, baseEvent, {
         visibleSessionKeys: ["s1"],
@@ -459,5 +485,348 @@ describe("resolveSessionLabel", () => {
 
   it("falls back to the raw key when no row matches at all", () => {
     expect(resolveSessionLabel(sessions, "unknown-key")).toBe("unknown-key");
+  });
+});
+
+// K8-3 live-shell terminal assembly, Phase 2: responsive 920px splitMode,
+// mutually-exclusive live overlays, command-palette action routing, and
+// live ensemble board projection.
+
+describe("resolveSplitMode & resolveSplitModeFromMedia", () => {
+  it("switches to overlay strictly below 920px and stays docked at 920px+", () => {
+    expect(resolveSplitMode(0)).toBe("overlay");
+    expect(resolveSplitMode(640)).toBe("overlay");
+    expect(resolveSplitMode(919)).toBe("overlay");
+    expect(resolveSplitMode(920)).toBe("dock");
+    expect(resolveSplitMode(1440)).toBe("dock");
+  });
+
+  it("maps narrow matchMedia matches boolean onto SplitMode", () => {
+    expect(resolveSplitModeFromMedia(true)).toBe("overlay");
+    expect(resolveSplitModeFromMedia(false)).toBe("dock");
+  });
+});
+
+describe("toggleLiveOverlay & closeLiveOverlay", () => {
+  it("opens from null, switches exclusively between overlays, and closes on repeat toggle", () => {
+    expect(toggleLiveOverlay(null, "shortcuts-help")).toBe("shortcuts-help");
+    expect(toggleLiveOverlay("shortcuts-help", "settings")).toBe("settings");
+    expect(toggleLiveOverlay("settings", "export")).toBe("export");
+    expect(toggleLiveOverlay("export", "export")).toBeNull();
+  });
+
+  it("closes only the matching overlay when a target is given, or any overlay when omitted", () => {
+    expect(closeLiveOverlay("settings", "export")).toBe("settings");
+    expect(closeLiveOverlay("settings", "settings")).toBeNull();
+    expect(closeLiveOverlay("palette")).toBeNull();
+  });
+});
+
+describe("resolveCommandPaletteAction", () => {
+  it("routes built-in live overlay commands to open-overlay selections", () => {
+    expect(resolveCommandPaletteAction("action:shortcuts-help")).toEqual({
+      kind: "open-overlay",
+      overlay: "shortcuts-help",
+    });
+    expect(resolveCommandPaletteAction("action:settings")).toEqual({
+      kind: "open-overlay",
+      overlay: "settings",
+    });
+    expect(resolveCommandPaletteAction("action:export")).toEqual({
+      kind: "open-overlay",
+      overlay: "export",
+    });
+  });
+
+  it("routes session keys to jump selections", () => {
+    expect(resolveCommandPaletteAction("agent:metre:s1")).toEqual({
+      kind: "jump",
+      key: "agent:metre:s1",
+    });
+  });
+});
+
+describe("projectLiveEnsembleBoardModel", () => {
+  it("returns an empty non-loading model when absent", () => {
+    expect(projectLiveEnsembleBoardModel(null)).toEqual({
+      voices: [],
+      pendingCount: 0,
+      loading: false,
+      stale: false,
+    });
+    expect(projectLiveEnsembleBoardModel(undefined)).toEqual({
+      voices: [],
+      pendingCount: 0,
+      loading: false,
+      stale: false,
+    });
+  });
+
+  it("passes through an already-shaped EnsembleBoardModel unchanged", () => {
+    const model = {
+      voices: [
+        {
+          threadId: "t1",
+          parentThreadId: null,
+          title: "主声部",
+          external: false,
+          provider: null,
+          mark: "run" as const,
+          endedAt: null,
+        },
+      ],
+      pendingCount: 2,
+      loading: false,
+      stale: true,
+    };
+    expect(projectLiveEnsembleBoardModel(model)).toBe(model);
+  });
+
+  it("projects a raw MetreBoardSnapshotView (#342/#349) onto EnsembleBoardModel", () => {
+    const projected = projectLiveEnsembleBoardModel({
+      generatedAt: 1000,
+      voices: [
+        {
+          threadId: "t-ext-1",
+          parentThreadId: "t-root",
+          title: "外部编曲",
+          model: "m1",
+          external: true,
+          provider: "ext",
+          mark: "wait",
+          status: "waiting",
+          doing: true,
+          startedAt: 900,
+          endedAt: null,
+          requestAt: 950,
+          usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30, points: 1 },
+        },
+      ],
+      plan: [],
+      pending: [
+        {
+          id: "p1",
+          threadId: "t-ext-1",
+          source: "approval",
+          summary: "允许写入文件",
+          createdAt: 960,
+        },
+      ],
+      changes: [],
+      measures: [],
+      errors: [],
+      usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30, points: 1 },
+      rawCount: 1,
+      lastSequence: 5,
+    });
+    expect(projected).toEqual({
+      voices: [
+        {
+          threadId: "t-ext-1",
+          parentThreadId: "t-root",
+          title: "外部编曲",
+          external: true,
+          provider: "ext",
+          mark: "wait",
+          endedAt: null,
+        },
+      ],
+      pendingCount: 1,
+      loading: false,
+      stale: false,
+    });
+  });
+});
+
+describe("resolveEffectiveSettings & live safety overlay gates", () => {
+  it("prefers local settings draft over model settings, falling back to defaults", () => {
+    const hostSettings: MetreSettingsState = { ...DEFAULT_METRE_SETTINGS, highContrast: true };
+    const draftSettings: MetreSettingsState = { ...hostSettings, reducedMotion: true };
+
+    expect(resolveEffectiveSettings(undefined, null)).toEqual(DEFAULT_METRE_SETTINGS);
+    expect(resolveEffectiveSettings(hostSettings, null)).toBe(hostSettings);
+    expect(resolveEffectiveSettings(hostSettings, draftSettings)).toBe(draftSettings);
+  });
+
+  it("gates approval modal and lock gate on having both active state AND a controller", () => {
+    const queueWithPrimary: ApprovalQueue = {
+      primary: {
+        requestId: "req-1",
+        threadId: "t1",
+        source: "exec_approval",
+        isChildSession: false,
+        title: "运行测试",
+        payload: null,
+        createdAt: 1,
+      },
+      queued: [],
+    };
+    const approvalController = new ApprovalController(
+      {
+        pendingList: vi.fn(async () => ({ items: [] })),
+        pendingResolve: vi.fn(async () => ({ ok: true })),
+        pendingCancel: vi.fn(async () => ({ ok: true })),
+        execApprovalResolve: vi.fn(async () => ({ ok: true })),
+      },
+      "t1",
+    );
+    expect(canRenderLiveApprovalModal(queueWithPrimary, null)).toBe(false);
+    expect(canRenderLiveApprovalModal({ primary: null, queued: [] }, approvalController)).toBe(false);
+    expect(canRenderLiveApprovalModal(queueWithPrimary, approvalController)).toBe(true);
+
+    const lockController = new MetreLockController({
+      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
+      metreLock: vi.fn(async () => ({ ok: true })),
+      metreUnlock: vi.fn(async () => ({ ok: true })),
+    });
+    expect(canRenderLiveLockGate({ locked: true, configured: true }, null)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: false, configured: true }, lockController)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: true, configured: true }, lockController)).toBe(true);
+  });
+});
+
+describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlays", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("handles metre-settings-change and metre-settings-reset by updating panel model and notifying host", async () => {
+    const onSettingsChange = vi.fn();
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: null,
+      settings: DEFAULT_METRE_SETTINGS,
+      onSettingsChange,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    app.dispatchEvent(new CustomEvent("metre-open-settings", { bubbles: true, composed: true }));
+    await app.updateComplete;
+
+    const panel = app.shadowRoot!.querySelector<MetreSettingsPanel>("metre-settings-panel");
+    expect(panel).not.toBeNull();
+    expect(panel!.model).toEqual(DEFAULT_METRE_SETTINGS);
+
+    const updated: MetreSettingsState = { ...DEFAULT_METRE_SETTINGS, highContrast: true };
+    panel!.dispatchEvent(
+      new CustomEvent("metre-settings-change", {
+        detail: { settings: updated },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+
+    expect(onSettingsChange).toHaveBeenCalledWith(updated);
+    expect(panel!.model).toEqual(updated);
+
+    panel!.dispatchEvent(
+      new CustomEvent("metre-settings-reset", {
+        detail: { settings: DEFAULT_METRE_SETTINGS },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+
+    expect(onSettingsChange).toHaveBeenLastCalledWith(DEFAULT_METRE_SETTINGS);
+    expect(panel!.model).toEqual(DEFAULT_METRE_SETTINGS);
+  });
+
+  it("wires approvalController and onApprovalQueueChanged to metre-approval-modal, and omits modal without controller", async () => {
+    const queue: ApprovalQueue = {
+      primary: {
+        requestId: "req-1",
+        threadId: "t1",
+        source: "exec_approval",
+        isChildSession: false,
+        title: "运行测试",
+        payload: null,
+        createdAt: 1,
+      },
+      queued: [],
+    };
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "t1",
+      approvalQueue: queue,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    // Without approvalController, an inoperable modal must not mount.
+    expect(app.shadowRoot!.querySelector("metre-approval-modal")).toBeNull();
+
+    const approvalController = new ApprovalController(
+      {
+        pendingList: vi.fn(async () => ({ items: [] })),
+        pendingResolve: vi.fn(async () => ({ ok: true })),
+        pendingCancel: vi.fn(async () => ({ ok: true })),
+        execApprovalResolve: vi.fn(async () => ({ ok: true })),
+      },
+      "t1",
+    );
+    const onApprovalQueueChanged = vi.fn();
+    app.model = {
+      ...app.model,
+      approvalController,
+      onApprovalQueueChanged,
+    };
+    await app.updateComplete;
+
+    const modal = app.shadowRoot!.querySelector<MetreApprovalModal>("metre-approval-modal");
+    expect(modal).not.toBeNull();
+    expect(modal!.controller).toBe(approvalController);
+    expect(modal!.onQueueChanged).toBe(onApprovalQueueChanged);
+    expect(modal!.queue).toBe(queue);
+  });
+
+  it("wires lockController, onUnlocked, onCancel, and dismissible on metre-lock-gate, and omits gate without controller", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: null,
+      lockStatus: { locked: true, configured: true },
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    // Without lockController, an un-unlockable dead-end gate must not mount.
+    expect(app.shadowRoot!.querySelector("metre-lock-gate")).toBeNull();
+
+    const lockController = new MetreLockController({
+      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
+      metreLock: vi.fn(async () => ({ ok: true })),
+      metreUnlock: vi.fn(async () => ({ ok: true })),
+    });
+    const onLockUnlocked = vi.fn();
+    app.model = {
+      ...app.model,
+      lockController,
+      onLockUnlocked,
+    };
+    await app.updateComplete;
+
+    const gate = app.shadowRoot!.querySelector<MetreLockGate>("metre-lock-gate");
+    expect(gate).not.toBeNull();
+    expect(gate!.controller).toBe(lockController);
+    expect(gate!.onUnlocked).toBe(onLockUnlocked);
+    expect(gate!.dismissible).toBe(false);
+
+    const onLockCancel = vi.fn();
+    app.model = {
+      ...app.model,
+      onLockCancel,
+    };
+    await app.updateComplete;
+
+    expect(gate!.onCancel).toBe(onLockCancel);
+    expect(gate!.dismissible).toBe(true);
   });
 });
