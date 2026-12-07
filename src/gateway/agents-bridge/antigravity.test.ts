@@ -289,7 +289,7 @@ describe("antigravity transport", () => {
     await expect(transport.initialize()).rejects.toThrow(/Invalid control character/);
   });
 
-  it("close() clears state and delivers onDisconnect when kill() throws", () => {
+  it("direct close() clears state without firing onDisconnect when kill() throws", () => {
     const disconnects: Array<string | undefined> = [];
     const transport = new AntigravityTransport({ onDisconnect: (d) => disconnects.push(d) });
     const child = {
@@ -311,6 +311,65 @@ describe("antigravity transport", () => {
     expect(transport.stderr).toBeNull();
     expect(disconnects).toEqual([]);
     return expect(pending).rejects.toThrow(/closed/);
+  });
+
+  it("exit event triggers close() and still delivers onDisconnect and allows reopening when kill() throws", async () => {
+    const disconnects: Array<string | undefined> = [];
+    const exitListeners: Array<(...args: unknown[]) => void> = [];
+    const originalKills: Array<() => boolean> = [];
+    let kills = 0;
+    const spawnImpl: AntigravitySpawn = (command, args, options) => {
+      const child = spawnFake(command, args, options);
+      originalKills.push(child.kill.bind(child));
+      child.on = (event, listener) => {
+        if (event === "exit") {
+          exitListeners.push(listener);
+        }
+        return child;
+      };
+      child.kill = () => {
+        kills += 1;
+        throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      };
+      return child;
+    };
+    const transport = new AntigravityTransport({
+      spawnImpl,
+      onDisconnect: (d) => disconnects.push(d),
+    });
+    try {
+      await transport.open();
+      expect(transport.child).not.toBeNull();
+      expect(transport.opening).not.toBeNull();
+
+      exitListeners[0]?.();
+
+      expect(kills).toBe(1);
+      expect(transport.child).toBeNull();
+      expect(transport.opening).toBeNull();
+      expect(transport.lines).toBeUndefined();
+      expect(transport.stderr).toBeNull();
+      expect(disconnects).toHaveLength(1);
+
+      await transport.open();
+      expect(
+        (
+          await transport.request<{ sessionId?: string }>("session/new", {
+            cwd: process.cwd(),
+            mcpServers: [],
+          })
+        ).sessionId,
+      ).toBe("native");
+    } finally {
+      transport.close();
+      for (const originalKill of originalKills) {
+        try {
+          originalKill();
+        } catch {
+          /* already exited */
+        }
+      }
+    }
   });
 });
 
