@@ -48,7 +48,7 @@ describe("agents-bridge recording redaction validator (K8 §3.6 S4)", () => {
         kind: "tool",
         threadId: "t1",
         apiKey: "do-not-log",
-        nested: { secret: "x" },
+        nested: { secret: "do-not-log-either" },
       }),
       JSON.stringify({ kind: "tool", threadId: "t1", note: "sk-abcdefghijklmnopqrst" }),
     ].join("\n");
@@ -73,7 +73,7 @@ describe("agents-bridge recording redaction validator (K8 §3.6 S4)", () => {
 
   it("walks arrays and nested objects", () => {
     const findings = inspectRecord(
-      { events: [{ id: 1, headers: { Authorization: "Bearer x" } }] },
+      { events: [{ id: 1, headers: { Authorization: "[REDACTED_TOKEN]" } }] },
       "$",
       [],
       7,
@@ -82,5 +82,100 @@ describe("agents-bridge recording redaction validator (K8 §3.6 S4)", () => {
       true,
     );
     expect(findings.every((finding) => finding.line === 7)).toBe(true);
+  });
+});
+
+describe("agents-bridge recording redaction validator: personal paths (K8-6)", () => {
+  it("flags a macOS home path", () => {
+    const findings = inspectRecord({ cwd: "/Users/alice/work/repo" }, "$", [], 1);
+    expect(findings).toEqual([{ line: 1, path: "$.cwd", reason: "personal-path" }]);
+  });
+
+  it("flags a macOS home path behind a file:// URI", () => {
+    const findings = inspectRecord({ uri: "file:///Users/alice/doc.md" }, "$", [], 1);
+    expect(findings).toEqual([{ line: 1, path: "$.uri", reason: "personal-path" }]);
+  });
+
+  it("flags a Linux home path", () => {
+    const findings = inspectRecord({ path: "/home/bob/.config/app.json" }, "$", [], 1);
+    expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+  });
+
+  it("flags Windows user-profile paths in backslash and forward-slash form", () => {
+    for (const value of [
+      "C:\\Users\\Carol\\Documents\\secret.txt",
+      "C:/Users/carol/project/file.ts",
+      "D:\\Users\\dev\\a.txt",
+    ]) {
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+    }
+  });
+
+  it("flags Windows user-profile paths behind a file:// URI", () => {
+    const findings = inspectRecord({ uri: "file:///C:/Users/Alice/foo.txt" }, "$", [], 1);
+    expect(findings).toEqual([{ line: 1, path: "$.uri", reason: "personal-path" }]);
+  });
+
+  it("flags tilde-relative home paths", () => {
+    for (const value of ["~/.openclaw/openclaw.json", "~/Desktop/key.txt"]) {
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([{ line: 1, path: "$.path", reason: "personal-path" }]);
+    }
+  });
+
+  it("flags a personal path embedded inside a log message", () => {
+    const findings = inspectRecord({ message: "ran cat /Users/alice/a.txt" }, "$", [], 1);
+    expect(findings).toEqual([{ line: 1, path: "$.message", reason: "personal-path" }]);
+  });
+
+  it("flags a personal path nested inside arrays and objects", () => {
+    const findings = inspectRecord(
+      { command: { argv: ["cat", "/Users/alice/notes.txt"] } },
+      "$",
+      [],
+      1,
+    );
+    expect(findings).toEqual([{ line: 1, path: "$.command.argv[1]", reason: "personal-path" }]);
+  });
+
+  it("does not flag redacted placeholders, workdir-relative, or common system paths", () => {
+    for (const value of [
+      "<HOME>/project",
+      "<WORKDIR>/src/app.ts",
+      "src/gateway/index.ts",
+      "~10ms",
+      "a ~ b",
+      "/tmp/scratch-file.txt",
+      "/var/log/app.log",
+    ]) {
+      const findings = inspectRecord({ path: value }, "$", [], 1);
+      expect(findings).toEqual([]);
+    }
+  });
+
+  it("keeps token-usage counters clean of findings (regression)", () => {
+    const jsonl = JSON.stringify({
+      kind: "approval",
+      threadId: "t1",
+      tokenUsage: { input: 3, output: 2 },
+      inputTokens: 12,
+      outputTokens: 5,
+      tokensUsed: 17,
+      tokenCount: 17,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      totalTokens: 17,
+      turnTokenUsage: { input: 3, output: 2 },
+    });
+    expect(validateJsonlRecording(jsonl)).toEqual({ lines: 1, findings: [], ok: true });
+  });
+
+  it("validateJsonlRecording reports personal-path findings and replayJsonlRecording throws", () => {
+    const jsonl = JSON.stringify({ kind: "tool", threadId: "t1", cwd: "/Users/alice/work/repo" });
+    const report = validateJsonlRecording(jsonl);
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([{ line: 1, path: "$.cwd", reason: "personal-path" }]);
+    expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
   });
 });
