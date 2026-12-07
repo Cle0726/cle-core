@@ -98,7 +98,7 @@ export function classifyShortcutAction(event: ShortcutKeyEvent): ShortcutAction 
   if (mod && event.key.toLowerCase() === "k") {
     return "command-palette";
   }
-  if (mod && event.key.toLowerCase() === "n") {
+  if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "n") {
     return "new-session";
   }
   if (mod && DIGIT_1_TO_9.test(event.key)) {
