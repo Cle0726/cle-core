@@ -2,8 +2,9 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installTokenFormat } from "./lib/token-format-boot.ts";
+import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
+import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 
@@ -21,6 +22,8 @@ const currentControlUiBuildId = OPENCLAW_CONTROL_UI_BUILD_ID || "dev";
 syncDocumentPublicAssetLinks();
 installPinkieEnginesSync();
 installTokenFormat();
+// K6-17: shared motion primitives on window.PinkieMotion (inert when a legacy injection owns it).
+installPinkieMotion();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
