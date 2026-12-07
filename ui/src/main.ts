@@ -5,6 +5,7 @@ import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
+import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 
@@ -22,6 +23,10 @@ const currentControlUiBuildId = OPENCLAW_CONTROL_UI_BUILD_ID || "dev";
 syncDocumentPublicAssetLinks();
 installPinkieEnginesSync();
 installTokenFormat();
+// K6-6: install the native window.Pinkie.modelNameUtil bridge
+// (joinVersionDigits/normalizeLabel). Inert when the legacy injection
+// already mounted its own modelNameUtil.
+installModelNameUtil();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
