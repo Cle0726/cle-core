@@ -106,11 +106,18 @@ export function createRunStatusRuntime(options: Options) {
       : status;
   };
   async function refresh() {
-    if (!online || !SESSION.test(key) || inflight) {
-      return inflight;
+    if (!online || !SESSION.test(key)) {
+      return;
     }
     const selected = key;
     const version = generation;
+    if (inflight) {
+      await inflight;
+      if (version === generation && key === selected) {
+        return refresh();
+      }
+      return;
+    }
     lastRefresh = Date.now();
     const job = (async () => {
       const result = await source.refresh(selected);
