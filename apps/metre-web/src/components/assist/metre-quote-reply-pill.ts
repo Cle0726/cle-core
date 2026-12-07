@@ -23,11 +23,11 @@ export class MetreQuoteReplyPill extends LitElement {
       align-items: baseline;
       gap: 8px;
       box-sizing: border-box;
-      border: 1px solid var(--metre-line);
-      background: var(--metre-card);
+      border: 0;
+      border-left: 2px solid var(--metre-accent);
+      background: var(--metre-accent-soft);
       color: var(--metre-text);
-      border-radius: 999px;
-      box-shadow: 0 4px 14px rgba(27, 26, 24, 0.1);
+      border-radius: 0 6px 6px 0;
       padding: 6px 10px;
       font-size: 13px;
     }
@@ -35,8 +35,8 @@ export class MetreQuoteReplyPill extends LitElement {
       font-weight: 600;
       color: var(--metre-accent);
       background: var(--metre-accent-soft);
-      border-radius: 999px;
-      padding: 1px 8px;
+      border-radius: 4px;
+      padding: 1px 6px;
       flex-shrink: 0;
     }
     .excerpt {
