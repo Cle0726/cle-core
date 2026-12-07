@@ -48,6 +48,9 @@ export interface MetreBoardVoiceView {
   readonly startedAt: number | null;
   readonly endedAt: number | null;
   readonly requestAt: number | null;
+  readonly lastActiveAt?: number | null;
+  readonly doingText?: string | null;
+  readonly failReason?: string | null;
   readonly usage: MetreBoardUsageView;
 }
 
@@ -97,6 +100,17 @@ export interface MetreBoardSnapshotView {
   readonly changes: readonly MetreBoardChangeView[];
   readonly measures: readonly MetreBoardMeasureView[];
   readonly errors: readonly MetreBoardErrorView[];
+  readonly infraErrors?: readonly MetreBoardErrorView[];
+  readonly startedAt?: number | null;
+  readonly counts?: {
+    readonly total: number;
+    readonly running: number;
+    readonly done: number;
+    readonly failed: number;
+    readonly waiting: number;
+    readonly returned: number;
+  };
+  readonly phase?: "before" | "run" | "wait" | "rest";
   readonly usage: MetreBoardUsageView;
   readonly rawCount: number;
   readonly lastSequence: number;
