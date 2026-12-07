@@ -2,7 +2,7 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import "./metre-timeline.ts";
-import type { MetreTimeline } from "./metre-timeline.ts";
+import { isScrolledAwayFromBottom, type MetreTimeline } from "./metre-timeline.ts";
 import type { MetreTurnItem } from "./metre-turn-item.ts";
 import type { ThreadTurnItem } from "../../state/thread-store.ts";
 
@@ -131,5 +131,98 @@ describe("metre-timeline: scroll anchor and back-to-bottom", () => {
     await el.updateComplete;
 
     expect(el.shadowRoot!.querySelector(".back-to-bottom")).not.toBeNull();
+  });
+});
+
+describe("metre-timeline: isScrolledAwayFromBottom (pure helper)", () => {
+  it("is false when within the threshold of the bottom", () => {
+    expect(isScrolledAwayFromBottom({ scrollTop: 795, scrollHeight: 1000, clientHeight: 200 }, 24)).toBe(false);
+  });
+
+  it("is true when further than the threshold from the bottom", () => {
+    expect(isScrolledAwayFromBottom({ scrollTop: 0, scrollHeight: 1000, clientHeight: 200 }, 24)).toBe(true);
+  });
+
+  it("treats the exact threshold distance as still at the bottom (inclusive boundary)", () => {
+    expect(isScrolledAwayFromBottom({ scrollTop: 776, scrollHeight: 1000, clientHeight: 200 }, 24)).toBe(false);
+  });
+
+  it("defaults the threshold to the component's own tolerance when omitted", () => {
+    expect(isScrolledAwayFromBottom({ scrollTop: 0, scrollHeight: 1000, clientHeight: 200 })).toBe(true);
+    expect(isScrolledAwayFromBottom({ scrollTop: 1000, scrollHeight: 1000, clientHeight: 200 })).toBe(false);
+  });
+});
+
+describe("metre-timeline: unread count", () => {
+  it("shows no unread badge while pinned to the bottom as new items arrive", async () => {
+    const { el } = await mountTimeline([makeEventItem(1)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 500, 200);
+    scrollEl.scrollTop = 0;
+
+    el.items = [makeEventItem(1), makeEventItem(2)];
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+  });
+
+  it("accumulates an unread count for items that arrive while locked away from the bottom", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).not.toBeNull();
+    expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("1");
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3), makeEventItem(4)];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("2");
+  });
+
+  it("clears the unread count when back-to-bottom is clicked", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("1");
+
+    const button = el.shadowRoot!.querySelector(".back-to-bottom") as HTMLButtonElement;
+    button.click();
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+  });
+
+  it("clears the unread count once the user manually scrolls back to the bottom", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("1");
+
+    scrollEl.scrollTop = 800; // distanceFromBottom = 1000 - 800 - 200 = 0, at the bottom
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
   });
 });
