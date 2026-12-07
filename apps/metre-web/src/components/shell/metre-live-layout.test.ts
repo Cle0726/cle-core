@@ -134,6 +134,26 @@ describe("metre-live-layout split-mode contract", () => {
   });
 });
 
+describe("metre-live-layout overlay pointer-events contract", () => {
+  function overlayStylesCssText(): string {
+    const ctor = customElements.get("metre-live-layout") as typeof MetreLiveLayout | undefined;
+    expect(ctor).toBeDefined();
+    return (ctor as unknown as { styles: { cssText: string } }).styles.cssText;
+  }
+
+  it("keeps the empty overlay layer itself transparent to clicks", () => {
+    const cssText = overlayStylesCssText();
+    const rule = cssText.match(/\.layer-overlay\s*\{([^}]*)\}/);
+    expect(rule?.[1]).toMatch(/pointer-events\s*:\s*none\s*;/);
+  });
+
+  it("restores pointer events for overlays mounted into the overlay slot", () => {
+    const cssText = overlayStylesCssText();
+    const rule = cssText.match(/\.layer-overlay\s+::slotted\(\*\)\s*\{([^}]*)\}/);
+    expect(rule?.[1]).toMatch(/pointer-events\s*:\s*auto\s*;/);
+  });
+});
+
 describe("metre-live-layout zero !important contract", () => {
   it("never declares !important anywhere in its static styles", () => {
     const styleSheets = Array.isArray(
