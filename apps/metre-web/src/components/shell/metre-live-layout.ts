@@ -52,16 +52,21 @@ export class MetreLiveLayout extends LitElement {
 
   static override styles = css`
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
       position: relative;
       box-sizing: border-box;
       height: 100%;
+      min-height: 0;
       font-family: var(--metre-sans);
     }
+    /* .shell 由宿主 flex 列拉伸，不再用百分比 height：WebKit 在 <metre-app> 这类
+       只有 min-height: 100vh、高度不确定的 flex 父级里，会把子元素百分比 height
+       解析成 auto，导致输入栏浮在屏幕中间、侧栏只画到一半。 */
     .shell {
       display: flex;
       flex-direction: column;
-      height: 100%;
+      flex: 1 1 auto;
       min-height: 0;
     }
     /* 顶栏永远是第一行、固定高度（flex: none），绝不会被 .row-body 里的内容
@@ -111,17 +116,27 @@ export class MetreLiveLayout extends LitElement {
 
     /* 1440×900 一类宽屏：停靠模式，复用 layout-shell.css 的
        --metre-panel-min / --metre-chat-min / --metre-panel-max 变量契约。
-       断点字面量须与 LIVE_LAYOUT_BREAKPOINT_PX（= pane-split-store.ts 的
-       SPLIT_BREAKPOINT）保持一致。 */
+       侧栏单独按 --metre-sidebar-width 收缩；工作台与舞台的 min-width 用
+       37vw 封顶，保证 920px~1024px 三栈同开时仍有空间，不会被 row-body
+       的 overflow: hidden 裁掉；1440px+ 时 37vw 大于令牌值，仍保留
+       400px / 520px 的最小宽度。断点字面量须与 LIVE_LAYOUT_BREAKPOINT_PX
+       （= pane-split-store.ts 的 SPLIT_BREAKPOINT）保持一致。 */
     @media (min-width: 920px) {
-      .shell[data-split-mode="dock"] .stack-sidebar,
+      .shell[data-split-mode="dock"] .stack-sidebar {
+        position: relative;
+        flex: 0 0 auto;
+        width: min(var(--metre-sidebar-width, 260px), 24vw);
+        min-width: 220px;
+        max-width: 320px;
+      }
       .shell[data-split-mode="dock"] .stack-workbench {
         position: relative;
-        min-width: var(--metre-panel-min, 400px);
+        flex: 0 1 var(--metre-panel-min, 400px);
+        min-width: min(var(--metre-panel-min, 400px), 37vw);
         max-width: var(--metre-panel-max, 900px);
       }
       .shell[data-split-mode="dock"] .stack-stage {
-        min-width: var(--metre-chat-min, 520px);
+        min-width: min(var(--metre-chat-min, 520px), 37vw);
       }
     }
 
