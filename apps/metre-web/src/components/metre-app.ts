@@ -116,20 +116,16 @@ import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
 import type { ApprovalController } from "./approval/approval-controller.js";
-import "./approval/metre-ask-card.js";
 import "./approval/metre-lock-gate.js";
 import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
-import type { ApprovalQueue, ApprovalQueueItem } from "./approval/approval-queue-store.js";
-import "./permissions/metre-perm-chips.js";
+import type { ApprovalQueue } from "./approval/approval-queue-store.js";
 import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
 import type { TopbarPaneMode } from "./topbar/topbar-state.js";
 import "./workbench/metre-workbench-pane.js";
-import "./usage-popover/metre-usage-popover.js";
-import "./compare/metre-compare.js";
-import type { CompareModel as RealCompareModel } from "../state/compare-state.js";
 import "./diff/metre-diff-panel.js";
 import "./shell/metre-live-layout.js";
+import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
 import "./sidebar/metre-sidebar-panel.js";
 import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
@@ -160,18 +156,7 @@ import "./error-boundary/metre-error-card.js";
 import type { RawErrorInput } from "./error-boundary/error-zh-mapper.js";
 import "./toast/metre-toast.js";
 import type { ToastItem } from "./toast/toast-queue-store.js";
-import {
-  type TempoChipModel,
-  type EngineMenuModel,
-  type WorkbenchModel,
-  type ApprovalQueueModel,
-  type AskUserModel,
-  type EnsembleModel,
-  type CompareModel as ScenarioCompareModel,
-  type DiffModel,
-  type LockCurtainModel,
-  type ScenarioAppSnapshot,
-} from "../testing/scenario-app-model.js";
+import type { ScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 // Re-exported for existing test imports (`./metre-app.test.ts` imports these
 // directly from "./metre-app.js"); the implementations now live in
 // testing/scenario-app-adapter.ts alongside the rest of the framework-free
@@ -180,7 +165,6 @@ import {
   buildScenarioDiffText,
   resolveScenarioFromQuery,
   stripTempoArrow,
-  toShellRecapBarModel,
   toThreadTurnItem,
 } from "../testing/scenario-app-adapter.js";
 export {
@@ -203,6 +187,9 @@ import {
 import {
   type CommandPaletteSelection,
   resolveCommandPaletteAction,
+  PALETTE_ACTION_SHORTCUTS_HELP,
+  PALETTE_ACTION_SETTINGS,
+  PALETTE_ACTION_EXPORT,
 } from "./search/command-palette-actions.js";
 import { projectLiveEnsembleBoardModel } from "./ensemble/board-projection.js";
 import { resolveEffectiveSettings } from "./settings/settings-resolve.js";
@@ -851,7 +838,7 @@ export class MetreApp extends LitElement {
 
   override render(): TemplateResult {
     if (this.scenarioSnapshot) {
-      return this.renderScenario(this.scenarioSnapshot);
+      return renderScenario(this.scenarioSnapshot, this.focusManager, HOME_STAGE_DEFAULT_MODEL);
     }
     return this.renderLive();
   }
@@ -1297,250 +1284,4 @@ export class MetreApp extends LitElement {
     return this.safety;
   }
 
-  // ---------- Scenario mode (PR-5 screenshot acceptance) ----------
-
-  private renderScenario(snapshot: ScenarioAppSnapshot): TemplateResult {
-    const connectionModel: ConnectionModel =
-      snapshot.connectionState === "offline"
-        ? { status: "offline", attempt: 0, nextRetryAt: null }
-        : snapshot.connectionState === "reconnecting"
-          ? { status: "reconnecting", attempt: 1, nextRetryAt: null }
-          : { status: "online", attempt: 0, nextRetryAt: null };
-    const voiceParts = snapshot.offline
-      ? [
-          {
-            id: "voice-hint",
-            label: snapshot.offline.voiceHintZh,
-            playback: "idle",
-            wasPlayingBeforeDisconnect: true,
-          },
-        ]
-      : [];
-    const openWorkbench = snapshot.workbench?.open ? snapshot.workbench : null;
-    const hasBottomBar =
-      snapshot.tempoChip !== null || snapshot.engineMenu !== null || snapshot.approvalQueue !== null;
-
-    return html`
-      <metre-offline-banner .model=${connectionModel} .voiceParts=${voiceParts}></metre-offline-banner>
-      ${openWorkbench
-        ? html`<div class="scenario-topbar">
-            <metre-topbar
-              data-testid="topbar"
-              .sessionLabel=${openWorkbench.mainDialogTitleZh}
-              sidebar-expanded
-            ></metre-topbar>
-          </div>`
-        : nothing}
-      <div class=${openWorkbench ? "layout layout--split" : "layout"}>
-        <main class="stage">
-          ${snapshot.recapBar
-            ? html`<metre-recap-bar
-                class="metre-recap"
-                data-testid="month-recap"
-                .model=${toShellRecapBarModel(snapshot.recapBar)}
-              ></metre-recap-bar>`
-            : nothing}
-          ${this.renderScenarioStageBody(snapshot)}
-          ${snapshot.offline
-            ? html`<button
-                type="button"
-                class="offline-write-button"
-                data-testid="offline-write-button"
-                ?disabled=${snapshot.offline.writeButtonDisabled}
-              >
-                ${snapshot.offline.writeButtonLabelZh}
-              </button>`
-            : nothing}
-          ${snapshot.approvalQueue ? this.renderScenarioApprovalDock(snapshot.approvalQueue) : nothing}
-          ${hasBottomBar
-            ? html`<div class="scenario-bar">
-                ${this.renderScenarioTempoChip(snapshot.tempoChip)}
-                ${this.renderScenarioEngineMenu(snapshot.engineMenu)}
-                ${snapshot.approvalQueue
-                  ? html`<metre-perm-chips
-                      data-testid="perm-tray"
-                      .gateway=${null}
-                      .runtimePolicy=${null}
-                    ></metre-perm-chips>`
-                  : nothing}
-              </div>`
-            : nothing}
-        </main>
-        ${openWorkbench
-          ? html`<aside class="scenario-workbench" aria-label="工作台">
-              ${this.renderScenarioWorkbenchPane(openWorkbench)}
-            </aside>`
-          : nothing}
-      </div>
-      ${snapshot.lockCurtain ? this.renderScenarioLockCurtain(snapshot.lockCurtain) : nothing}
-    `;
-  }
-
-  private renderScenarioStageBody(snapshot: ScenarioAppSnapshot): TemplateResult {
-    if (snapshot.turnItems.length > 0) {
-      return html`<div class="scenario-timeline">
-        <metre-timeline .items=${snapshot.turnItems.map(toThreadTurnItem)}></metre-timeline>
-      </div>`;
-    }
-    if (snapshot.diff) {
-      return html`<div class="scenario-diff">${this.renderScenarioDiff(snapshot.diff)}</div>`;
-    }
-    if (snapshot.compare) {
-      return html`<div class="scenario-compare">${this.renderScenarioCompare(snapshot.compare)}</div>`;
-    }
-    if (snapshot.ensemble) {
-      return this.renderScenarioEnsemble(snapshot);
-    }
-    if (snapshot.askUser) {
-      return html`<div class="scenario-ask">${this.renderScenarioAskUser(snapshot.askUser)}</div>`;
-    }
-    return html`<metre-home-stage
-      class="metre-stage"
-      data-testid="metre-stage"
-      .model=${{
-        catStatus: "idle",
-        guideText: snapshot.recapBar?.emptyStateHintZh ?? HOME_STAGE_DEFAULT_MODEL.guideText,
-      }}
-    ></metre-home-stage>`;
-  }
-
-  private renderScenarioTempoChip(model: TempoChipModel | null): TemplateResult | typeof nothing {
-    if (!model) {
-      return nothing;
-    }
-    return html`
-      <div class="metre-tempo" data-testid="tempo-chip">
-        <span data-testid="tempo-label">${stripTempoArrow(model.quietLabelZh)}</span>
-        <span data-testid="tempo-arrow" aria-hidden="true">∨</span>
-      </div>
-    `;
-  }
-
-  private renderScenarioEngineMenu(model: EngineMenuModel | null): TemplateResult | typeof nothing {
-    if (!model) {
-      return nothing;
-    }
-    const menuState: EngineMenuState = {
-      engines: model.itemsZh.map((label, index) => ({
-        id: `engine-${index}`,
-        label,
-        kind: "built-in",
-        available: true,
-        models: [],
-      })),
-      selectedEngineId: null,
-      selectedModelId: null,
-    };
-    // The real clickable trigger button inside <metre-engine-menu>'s shadow
-    // root already carries `data-testid="engine-chip"` and handles toggle +
-    // #842 focus return. Do not mirror `data-testid="engine-chip"` or attach
-    // a forwarding click handler on the host, which would recurse when the
-    // inner button's composed click event bubbles back up.
-    return html`
-      <metre-engine-menu .focusManager=${this.focusManager} .menuState=${menuState}></metre-engine-menu>
-    `;
-  }
-
-  private renderScenarioWorkbenchPane(model: WorkbenchModel): TemplateResult {
-    const tabs = model.tabsZh.map((label, index) => ({
-      id: `tab-${index}`,
-      label,
-      kind: "file" as const,
-      dirty: false,
-    }));
-    return html`
-      <metre-workbench-pane .tabs=${tabs} active-tab-id=${tabs[0]?.id ?? null}></metre-workbench-pane>
-    `;
-  }
-
-  private renderScenarioApprovalDock(model: ApprovalQueueModel): TemplateResult {
-    const primary: ApprovalQueueItem = {
-      id: "scenario-primary",
-      threadId: "",
-      source: "exec_approval",
-      state: "pending",
-      createdAt: 0,
-      payload: model.mainCardBodyZh,
-      isDescendant: model.childSessionBadgeLabelZh.length > 0,
-      childTitle: model.childSessionBadgeLabelZh || undefined,
-    };
-    const queued: ApprovalQueueItem[] = model.queuedCardTitlesZh.map((title, index) => ({
-      id: `scenario-queued-${index}`,
-      threadId: "",
-      source: "exec_approval",
-      state: "pending",
-      createdAt: index + 1,
-      payload: title,
-      isDescendant: false,
-    }));
-    const queue: ApprovalQueue = { primary, queued };
-    return html`
-      <div class="scenario-approval-dock">
-        <metre-approval-modal .queue=${queue} .controller=${null}></metre-approval-modal>
-      </div>
-    `;
-  }
-
-  private renderScenarioAskUser(model: AskUserModel): TemplateResult {
-    return html`
-      <metre-ask-card .question=${model.singleChoiceQuestionZh} .options=${model.singleChoiceOptionsZh}></metre-ask-card>
-    `;
-  }
-
-  private renderScenarioEnsemble(snapshot: ScenarioAppSnapshot): TemplateResult {
-    const model = snapshot.ensemble as EnsembleModel;
-    const hasUsageColumn = model.columnsZh.length > 2;
-    return html`
-      <section class="ensemble-board" data-testid="ensemble-board">
-        <table class="ensemble-table">
-          <thead>
-            <tr>
-              ${model.columnsZh.map((col) => html`<th>${col}</th>`)}
-            </tr>
-          </thead>
-          <tbody>
-            ${snapshot.sessions.map(
-              (session, index) => html`
-                <tr>
-                  <td>${session.labelZh}</td>
-                  <td>${session.statusZh}</td>
-                  ${hasUsageColumn ? html`<td>${(index + 1) * 120} 词元</td>` : nothing}
-                </tr>
-              `,
-            )}
-          </tbody>
-        </table>
-        <metre-usage-popover .turns=${[]}></metre-usage-popover>
-      </section>
-    `;
-  }
-
-  private renderScenarioCompare(model: ScenarioCompareModel): TemplateResult {
-    const compareModel: RealCompareModel = {
-      sides: [
-        { id: "a", label: model.leftColumnLabelZh, status: "complete", text: model.completionStateZh },
-        { id: "b", label: model.rightColumnLabelZh, status: "complete", text: model.completionStateZh },
-      ],
-      resolution: null,
-    };
-    return html`<metre-compare .model=${compareModel}></metre-compare>`;
-  }
-
-  private renderScenarioDiff(model: DiffModel): TemplateResult {
-    return html`<metre-diff-panel
-      data-testid="diff-panel"
-      .diffText=${buildScenarioDiffText(model)}
-    ></metre-diff-panel>`;
-  }
-
-  private renderScenarioLockCurtain(model: LockCurtainModel): TemplateResult {
-    const status: MetreLockStatus = {
-      locked: true,
-      required: true,
-      unlocked: false,
-      lockedUntil: Date.now() + model.cooldownRemainingSeconds * 1000,
-      configured: true,
-    };
-    return html`<metre-lock-gate .status=${status} .controller=${null} .onCancel=${null} ?dismissible=${false}></metre-lock-gate>`;
-  }
 }

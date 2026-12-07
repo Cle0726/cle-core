@@ -7,9 +7,9 @@
 
 import type { ActiveLiveOverlay } from "../metre-app/live-overlays.js";
 
-const PALETTE_ACTION_SHORTCUTS_HELP = "action:shortcuts-help";
-const PALETTE_ACTION_SETTINGS = "action:settings";
-const PALETTE_ACTION_EXPORT = "action:export";
+export const PALETTE_ACTION_SHORTCUTS_HELP = "action:shortcuts-help";
+export const PALETTE_ACTION_SETTINGS = "action:settings";
+export const PALETTE_ACTION_EXPORT = "action:export";
 
 export type CommandPaletteSelection =
   | { readonly kind: "open-overlay"; readonly overlay: Exclude<ActiveLiveOverlay, null> }
