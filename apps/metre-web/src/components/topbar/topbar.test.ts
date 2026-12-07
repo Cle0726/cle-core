@@ -6,6 +6,7 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import "./metre-topbar.ts";
+import { ClassicSwitchEvent } from "../../state/classic-switch.ts";
 import {
   MetreTopbar,
   TopbarLockEvent,
@@ -117,7 +118,7 @@ describe("metre-topbar", () => {
     el.addEventListener(TopbarLockEvent.type, () => seen.push("lock"));
     el.addEventListener(TopbarShortcutsHelpEvent.type, () => seen.push("help"));
 
-    const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
+    const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button:not(.classic-switch)")) as HTMLButtonElement[];
     expect(actionButtons).toHaveLength(3);
     for (const button of actionButtons) {
       button.click();
@@ -156,8 +157,22 @@ describe("metre-topbar", () => {
 
     it("keeps theme, lock, and shortcuts-help buttons enabled while locked (they carry no session data)", async () => {
       const { el } = await mountTopbar({ locked: true });
-      const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
+      const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button:not(.classic-switch)")) as HTMLButtonElement[];
       expect(actionButtons.every((b) => !b.disabled)).toBe(true);
     });
+  });
+});
+
+describe("metre-topbar classic switch (W11)", () => {
+  it("renders 切回经典版 and dispatches a bubbling metre-classic-switch event", async () => {
+    const { el } = await mountTopbar();
+    const seen: ClassicSwitchEvent[] = [];
+    document.body.addEventListener(ClassicSwitchEvent.eventType, (e) => seen.push(e as ClassicSwitchEvent));
+    const button = el.shadowRoot!.querySelector('[data-testid="topbar-classic-switch"]') as HTMLButtonElement;
+    expect(button.textContent?.trim()).toBe("切回经典版");
+    button.click();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.detail.mode).toBe("metre");
+    expect(seen[0]!.composed).toBe(true);
   });
 });
