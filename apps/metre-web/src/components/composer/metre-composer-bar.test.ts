@@ -442,6 +442,51 @@ describe("metre-composer-bar slash command menu", () => {
     expect(el.value).toBe("/");
     expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
   });
+
+  it("stays closed and submits normally when typing arguments after selecting a slash command", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    await el.updateComplete;
+    expect(el.value).toBe("/clear ");
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+
+    // User continues typing arguments after the space; menu must stay closed and Enter must submit.
+    el.value = "/clear all";
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+    const event = submitHandler.mock.calls[0]![0] as CustomEvent<{ value: string }>;
+    expect(event.detail.value).toBe("/clear all");
+  });
+
+  it("does not swallow Enter when a slash draft matches zero commands", async () => {
+    const { el } = await mountComposerBar({
+      value: "/nonexistent",
+      slashCommands: SAMPLE_SLASH_COMMANDS,
+    });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+    const event = submitHandler.mock.calls[0]![0] as CustomEvent<{ value: string }>;
+    expect(event.detail.value).toBe("/nonexistent");
+  });
+
+  it("does not hijack Escape/Arrow keys in the slash menu during IME composition", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const esc = keydownEvent({ key: "Escape", isComposing: true });
+    textarea(el).dispatchEvent(esc);
+    await el.updateComplete;
+
+    expect(esc.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
 });
 
 describe("metre-composer-bar slots", () => {

@@ -294,9 +294,11 @@ export class MetreComposerBar extends LitElement {
     el.style.height = `${next}px`;
   }
 
-  /** Opens/updates or closes the slash menu to match the current draft + command set. */
+  /** Opens/updates or closes the slash menu to match the current draft + command set.
+   * Only active while the user is still typing the command token itself (no whitespace yet),
+   * so entering arguments like `/help foo` after selecting a command never re-opens the menu. */
   private syncSlashMenuWithValue(): void {
-    if (this.slashCommands.length > 0 && this.value.startsWith("/")) {
+    if (this.slashCommands.length > 0 && this.value.startsWith("/") && !/\s/.test(this.value)) {
       const query = this.value.slice(1);
       this.slashMenu = setSlashMenuQueryPure(
         this.slashMenu.isOpen ? this.slashMenu : openSlashMenuPure(),
@@ -417,6 +419,9 @@ export class MetreComposerBar extends LitElement {
 
   /** Returns true when the open slash menu fully owns this keydown (caller must stop). */
   private handleSlashMenuKeydown(event: KeyboardEvent): boolean {
+    if (!isSendableKeydownPure({ isComposing: event.isComposing, keyCode: event.keyCode })) {
+      return false;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       this.slashMenu = moveSlashMenuHighlightPure(
@@ -440,24 +445,20 @@ export class MetreComposerBar extends LitElement {
       this.slashMenu = closeSlashMenuPure();
       return true;
     }
-    if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      isSendableKeydownPure({ isComposing: event.isComposing, keyCode: event.keyCode })
-    ) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      const visible = this.visibleSlashCommands();
+      if (visible.length === 0) {
+        return false;
+      }
+      const command = resolveHighlightedSlashCommandPure(this.slashMenu, visible);
+      if (!command) {
+        return false;
+      }
       event.preventDefault();
-      this.selectHighlightedSlashCommand();
+      this.applySlashCommandSelection(command);
       return true;
     }
     return false;
-  }
-
-  private selectHighlightedSlashCommand(): void {
-    const command = resolveHighlightedSlashCommandPure(this.slashMenu, this.visibleSlashCommands());
-    if (!command) {
-      return;
-    }
-    this.applySlashCommandSelection(command);
   }
 
   /** Fills the draft with the picked command and closes the menu; never submits. */
