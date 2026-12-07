@@ -10,7 +10,7 @@ import { collectPreparedPrepackErrors } from "./openclaw-prepack.ts";
 import { preparePackageChangelog, restorePackageChangelog } from "./package-changelog.mjs";
 
 function parseArgs(argv) {
-  let releaseTag = process.env.CLE_CORE_RELEASE_TAG?.trim() || "cle-core-v2027.1.1-c.0-ci";
+  let releaseTag = process.env.CLE_CORE_RELEASE_TAG?.trim() || "cle-core-v2027.1.2-c.0-ci";
   let outDir = process.cwd();
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];

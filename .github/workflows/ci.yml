@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to publish (e.g. cle-core-v2027.1.1)"
+        description: "Release tag to publish (e.g. cle-core-v2027.1.2)"
         required: true
 
 concurrency:
@@ -131,7 +131,7 @@ jobs:
             if [[ "${{ github.ref_name }}" == cle-core-v* ]]; then
               RELEASE_TAG="${{ github.ref_name }}"
             else
-              RELEASE_TAG="cle-core-v2027.1.1-c.0-ci"
+              RELEASE_TAG="cle-core-v2027.1.2-c.0-ci"
             fi
           fi
           node --import tsx scripts/pack-cle-core.mjs --tag "$RELEASE_TAG" --out-dir .artifacts/release-pack
