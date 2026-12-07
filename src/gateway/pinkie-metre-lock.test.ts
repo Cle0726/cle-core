@@ -76,6 +76,7 @@ describe("C.le. Metre lock gate (apply-metre-lock)", () => {
       ["cron.add", { job: { agentId: "metre", payload: { message: "hi" } } }],
       ["sessions.list", { keys: ["agent:main:main", "agent:metre:x"] }],
       ["pinkie.metre.board", {}],
+      ["pinkie.metreWeb.set", { enabled: true }],
       ["metre.board.snapshot", {}],
       ["metre.board.pendingCount", {}],
       ["metre.board.externalVoices", {}],
@@ -92,6 +93,7 @@ describe("C.le. Metre lock gate (apply-metre-lock)", () => {
     it.each([
       ["pinkie.metre.today", { date: "2026-11-18" }],
       ["pinkie.metre.today", undefined],
+      ["pinkie.metreWeb.status", {}],
       ["pinkie.guard.status", {}],
       ["pinkie.guard.metreStatus", {}],
       ["pinkie.guard.metreUnlock", { sessionKey: "agent:metre:main" }],
@@ -130,11 +132,27 @@ describe("C.le. Metre lock gate (apply-metre-lock)", () => {
       });
     }
 
+    it("blocks pinkie.metreWeb.set but allows pinkie.metreWeb.status when the live gate reports locked", () => {
+      // An older live plugin may not include pinkie.metreWeb.set in checkGatewayRequest.
+      globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => true };
+
+      expect(pinkieMetreLockBlock("pinkie.metreWeb.set", { enabled: true })).toBe(
+        PINKIE_METRE_LOCK_MESSAGE,
+      );
+      expect(pinkieMetreLockBlock("pinkie.metreWeb.status", {})).toBeUndefined();
+    });
+
     it("allows non-metre methods when the live gate reports locked", () => {
       globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => true };
 
       expect(pinkieMetreLockBlock("agents.bridge.availability", {})).toBeUndefined();
       expect(pinkieMetreLockBlock("chat.send", { sessionKey: "agent:main:main" })).toBeUndefined();
+    });
+
+    it("allows pinkie.metreWeb.set when the live gate reports unlocked", () => {
+      globals[METRE_GATE_KEY] = { checkGatewayRequest: () => "", isLocked: () => false };
+
+      expect(pinkieMetreLockBlock("pinkie.metreWeb.set", { enabled: true })).toBeUndefined();
     });
 
     it("allows metre board methods when the live gate reports unlocked", () => {

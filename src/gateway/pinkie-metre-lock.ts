@@ -149,6 +149,7 @@ function releaseFallbackBlock(method: string, params: unknown): string | undefin
   }
   const targetsMetre =
     m.startsWith("pinkie.metre.") ||
+    m === "pinkie.metreWeb.set" ||
     m.startsWith("metre.") ||
     (m.startsWith("agents.") && lowerTrim(p.id) === "metre") ||
     (m === "pinkie.quiet.set" && p.quiet === true) ||
@@ -164,7 +165,7 @@ export function pinkieMetreLockBlock(method: string, params: unknown): string | 
     return String(block);
   }
   // Defense in depth: a live gate from an older plugin may not know about the
-  // metre.* RPC family or the K8 thread/bridge RPCs that target Metre sessions
+  // metre.* RPC family, pinkie.metreWeb.set, or the K8 thread/bridge RPCs that target Metre sessions
   // via threadId / parentThreadId / childThreadId / threadIds. Block those here
   // whenever the gate reports itself locked, but never block guard methods or
   // a plain pinkie.metre.today (matching releaseFallbackBlock).
@@ -176,7 +177,7 @@ export function pinkieMetreLockBlock(method: string, params: unknown): string | 
     gate?.isLocked?.() === true &&
     !GUARD_METHODS.has(m) &&
     !allowToday &&
-    (m.startsWith("metre.") || hasMetre(p))
+    (m.startsWith("metre.") || m === "pinkie.metreWeb.set" || hasMetre(p))
   ) {
     return PINKIE_METRE_LOCK_MESSAGE;
   }
