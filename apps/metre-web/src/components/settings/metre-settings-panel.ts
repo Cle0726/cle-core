@@ -11,18 +11,17 @@
 // exist in the store). Does not import from or modify settings-store.ts,
 // metre-app.ts, main.ts or tokens.css.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import {
   DEFAULT_METRE_SETTINGS,
-  revertToLegacyInterface,
   withHighContrast,
-  withNewMetreWebEnabled,
   withReducedMotion,
   withSendKey,
   type MetreSettingsState,
   type SendKeyPreference,
 } from "./settings-store.ts";
+import { ClassicSwitchEvent } from "../../state/classic-switch.ts";
 
 /** Fired whenever any field changes, bubbles+composed, carries the full updated snapshot. */
 export class MetreSettingsChangeEvent extends CustomEvent<{ settings: MetreSettingsState }> {
@@ -211,7 +210,7 @@ export class MetreSettingsPanel extends LitElement {
   `;
 
   override render(): TemplateResult {
-    const { sendKey, highContrast, reducedMotion, newMetreWebEnabled } = this.model;
+    const { sendKey, highContrast, reducedMotion } = this.model;
     return html`
       <div class="header">
         <h2 id="metre-settings-title">设置</h2>
@@ -247,19 +246,8 @@ export class MetreSettingsPanel extends LitElement {
         )}
       </section>
 
-      <section aria-labelledby="new-metre-label">
-        <label class="section-label" id="new-metre-label">新版 Metre Web</label>
-        ${this.renderSwitchRow(
-          "new-metre-toggle-label",
-          "启用新版界面（灰度）",
-          newMetreWebEnabled,
-          () => this.commitChange(withNewMetreWebEnabled(this.model, !newMetreWebEnabled)),
-        )}
-        ${newMetreWebEnabled
-          ? html`<button type="button" class="revert-link" @click=${this.onRevertToLegacy}>
-              回退旧版界面
-            </button>`
-          : nothing}
+      <section>
+        <button type="button" class="revert-link" @click=${this.onRevertToLegacy}>回退旧版界面</button>
       </section>
 
       <div class="reset-row">
@@ -297,7 +285,7 @@ export class MetreSettingsPanel extends LitElement {
   }
 
   private onRevertToLegacy(): void {
-    this.commitChange(revertToLegacyInterface(this.model));
+    this.dispatchEvent(new ClassicSwitchEvent("metre"));
   }
 
   private onResetDefaults(): void {

@@ -51,6 +51,7 @@ import {
 } from "./components/approval/metre-lock-controller.js";
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
+import { buildClassicUrl, isClassicTargetMode } from "./state/classic-switch.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
 
 interface MetreBootstrapConfig {
@@ -531,6 +532,9 @@ export interface LiveShellActionPorts {
   /** Optional callback invoked after `pinkie.guard.metreLock` succeeds so the
    * host can immediately refresh lock status and show `<metre-lock-gate>`. */
   readonly onLockRequested?: () => void;
+  /** W11: whole-page navigation to the classic UI (`window.location.assign` in the real bootstrap).
+   * Optional so tests / scenario hosts can omit it; the switch is then a no-op. */
+  readonly navigate?: (url: string) => void;
   /** Optional handler invoked when `<metre-export-dialog>` emits a redacted
    * `metre-export-confirm` payload (browser download in `bootstrap()`, spy in tests). */
   readonly onExportConfirm?: (detail: ExportConfirmDetail) => void;
@@ -737,7 +741,22 @@ export function bindLiveShellActions(
     }
   };
 
+  const handleClassicSwitch = (event: Event): void => {
+    const mode = (event as CustomEvent<{ mode?: unknown }>).detail?.mode;
+    try {
+      ports.navigate?.(
+        buildClassicUrl({
+          mode: isClassicTargetMode(mode) ? mode : "metre",
+          sessionKey: normalizeSessionKey(ports.getSelectedKey()),
+        }),
+      );
+    } catch {
+      // Safe fallback: a failed navigation must never crash the shell.
+    }
+  };
+
   target.addEventListener("metre-send-message", handleSendMessage);
+  target.addEventListener("metre-classic-switch", handleClassicSwitch);
   target.addEventListener("metre-abort-turn", handleAbortTurn);
   target.addEventListener("metre-new-session", handleNewSession);
   target.addEventListener("metre-topbar-theme-toggle", handleThemeToggle);
@@ -748,6 +767,7 @@ export function bindLiveShellActions(
   return {
     dispose(): void {
       target.removeEventListener("metre-send-message", handleSendMessage);
+      target.removeEventListener("metre-classic-switch", handleClassicSwitch);
       target.removeEventListener("metre-abort-turn", handleAbortTurn);
       target.removeEventListener("metre-new-session", handleNewSession);
       target.removeEventListener("metre-topbar-theme-toggle", handleThemeToggle);
@@ -1051,6 +1071,9 @@ export async function bootstrap(): Promise<void> {
     },
     onLockRequested: () => {
       void refreshLockStatus();
+    },
+    navigate: (url) => {
+      window.location.assign(url);
     },
     onExportConfirm: (detail) => {
       triggerRedactedFileDownload(detail);

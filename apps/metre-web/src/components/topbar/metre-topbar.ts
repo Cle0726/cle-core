@@ -14,6 +14,7 @@ import {
   type TopbarPaneMode,
   type TopbarViewModelInput,
 } from "./topbar-state.ts";
+import { ClassicSwitchEvent } from "../../state/classic-switch.ts";
 
 /** Fired when the user activates the hamburger button to toggle the main sidebar (#834). */
 export class TopbarSidebarToggleEvent extends Event {
@@ -159,6 +160,10 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
     this.dispatchEvent(new TopbarLockEvent());
   }
 
+  private onClassicClick(): void {
+    this.dispatchEvent(new ClassicSwitchEvent("metre"));
+  }
+
   private onShortcutsHelpClick(): void {
     this.dispatchEvent(new TopbarShortcutsHelpEvent());
   }
@@ -221,6 +226,9 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
           ${this.theme === "dark" ? "☀" : "☽"}
         </button>
         <button type="button" aria-label="锁定 Metre" @click=${this.onLockClick}>\u{1F512}</button>
+        <button type="button" class="classic-switch" data-testid="topbar-classic-switch" @click=${this.onClassicClick}>
+          切回经典版
+        </button>
         <button type="button" aria-label="快捷键一览" @click=${this.onShortcutsHelpClick}>?</button>
       </div>
     `;
