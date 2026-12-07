@@ -43,6 +43,8 @@ import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-bo
 import type { EngineDescriptor, EngineMenuState } from "./components/engine-menu/engine-menu-state.js";
 import type { MetreSettingsState } from "./components/settings/settings-store.js";
 import type { ExportConfirmDetail } from "./components/export/metre-export-dialog.js";
+import { ApprovalController } from "./components/approval/approval-controller.js";
+import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
 import {
   MetreLockController,
   type MetreLockStatus,
@@ -296,6 +298,68 @@ export function resolveSettingsThemeAttributes(
   };
 }
 
+/**
+ * Derives whether the currently selected session is actively streaming a turn,
+ * toggling the composer's submit button into an explicit "停止" action. Checks
+ * both `sessions.list` run indicators (`hasActiveRun` / `activeRunIds`) and
+ * the live ensemble board voice mark (never reading a stale board snapshot
+ * while `boardState.status === "locked"`).
+ */
+export function isSelectedSessionStreaming(
+  selectedKey: string | null,
+  sessions: readonly SessionRow[],
+  boardState: BoardControllerState,
+): boolean {
+  if (!selectedKey) {
+    return false;
+  }
+  const row = sessions.find((session) => session.key === selectedKey);
+  if (row?.hasActiveRun === true || (row?.activeRunIds !== undefined && row.activeRunIds.length > 0)) {
+    return true;
+  }
+  if (boardState.status !== "locked" && boardState.snapshot) {
+    return boardState.snapshot.voices.some(
+      (voice) => voice.threadId === selectedKey && voice.mark === "run",
+    );
+  }
+  return false;
+}
+
+/**
+ * Gates the live approval queue passed to `<metre-app>`. Defense-in-depth:
+ * while Metre lock is engaged, pending approval/question payloads are always
+ * suppressed (`null`) so sensitive details never leak behind or over the lock
+ * curtain.
+ */
+export function resolveVisibleApprovalQueue(
+  queue: ApprovalQueue | null,
+  locked: boolean,
+): ApprovalQueue | null {
+  if (locked || !queue || queue.primary === null) {
+    return null;
+  }
+  return queue;
+}
+
+/**
+ * Matches gateway thread-event kinds that signal a pending approval or user
+ * question lifecycle change (`pending_request`, `pending_request.*`,
+ * `*approval*`, `*user_question*`). Used to trigger targeted
+ * `thread.pending.list` refreshes (including descendant child threads) without
+ * polling on every text delta.
+ */
+export function isApprovalRelatedThreadEvent(
+  envelope: Pick<ThreadEventEnvelope, "kind">,
+): boolean {
+  const kind = envelope.kind.toLowerCase();
+  return (
+    kind === "pending_request" ||
+    kind.startsWith("pending_request.") ||
+    kind.includes("approval") ||
+    kind.includes("user_question")
+  );
+}
+
 /** Triggers a local browser file download for a redacted session export. */
 function triggerRedactedFileDownload(detail: ExportConfirmDetail): void {
   if (typeof document === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") {
@@ -469,6 +533,9 @@ export interface LiveShellActionPorts {
   /** Optional handler invoked when `<metre-export-dialog>` emits a redacted
    * `metre-export-confirm` payload (browser download in `bootstrap()`, spy in tests). */
   readonly onExportConfirm?: (detail: ExportConfirmDetail) => void;
+  /** Optional handler invoked when `<metre-ensemble-board>` emits
+   * `metre-board-refresh` (manual refresh button in the live score pane). */
+  readonly onBoardRefresh?: () => void;
 }
 
 export interface LiveShellActionHandle {
@@ -661,12 +728,21 @@ export function bindLiveShellActions(
     }
   };
 
+  const handleBoardRefresh = (): void => {
+    try {
+      ports.onBoardRefresh?.();
+    } catch {
+      // Safe fallback: a failed manual board refresh must never crash the shell.
+    }
+  };
+
   target.addEventListener("metre-send-message", handleSendMessage);
   target.addEventListener("metre-abort-turn", handleAbortTurn);
   target.addEventListener("metre-new-session", handleNewSession);
   target.addEventListener("metre-topbar-theme-toggle", handleThemeToggle);
   target.addEventListener("metre-topbar-lock", handleLock);
   target.addEventListener("metre-export-confirm", handleExportConfirm);
+  target.addEventListener("metre-board-refresh", handleBoardRefresh);
 
   return {
     dispose(): void {
@@ -676,6 +752,7 @@ export function bindLiveShellActions(
       target.removeEventListener("metre-topbar-theme-toggle", handleThemeToggle);
       target.removeEventListener("metre-topbar-lock", handleLock);
       target.removeEventListener("metre-export-confirm", handleExportConfirm);
+      target.removeEventListener("metre-board-refresh", handleBoardRefresh);
     },
   };
 }
@@ -756,6 +833,11 @@ export async function bootstrap(): Promise<void> {
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
   let lockStatus: MetreLockStatus | null = null;
+  let approvalController: ApprovalController | null = null;
+  let approvalThreadId: string | null = null;
+  let approvalQueue: ApprovalQueue | null = null;
+  let approvalRefreshSeq = 0;
+  let disposed = false;
 
   // K8-3/K8-4 live-shell data facade (#349): composes provider-availability
   // and metre-board state under the gateway's own connection lifecycle.
@@ -764,6 +846,18 @@ export async function bootstrap(): Promise<void> {
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
+  let refreshApprovals: () => Promise<void> = async () => {};
+
+  const syncApprovalController = (nextKey: string | null): void => {
+    if (nextKey === approvalThreadId) {
+      return;
+    }
+    approvalThreadId = nextKey;
+    approvalQueue = null;
+    approvalRefreshSeq += 1;
+    approvalController = nextKey ? new ApprovalController(gateway, nextKey) : null;
+  };
+  syncApprovalController(selectedKey);
 
   const handleSettingsChange = (next: MetreSettingsState): void => {
     currentSettings = next;
@@ -781,12 +875,22 @@ export async function bootstrap(): Promise<void> {
   };
 
   const handleLockUnlocked = (): void => {
-    void refreshLockStatus();
+    void refreshLockStatus().then(() => refreshApprovals());
     void refreshSessions();
     void liveFacade.refreshBoard();
   };
 
+  const handleApprovalQueueChanged = (): void => {
+    void refreshApprovals();
+    void liveFacade.refreshBoard();
+  };
+
   const paint = () => {
+    if (disposed) {
+      return;
+    }
+    const locked = Boolean(lockStatus?.locked);
+    const boardState = liveFacade.getBoardState();
     app.model = {
       sessions,
       connection: gateway.getState(),
@@ -794,13 +898,17 @@ export async function bootstrap(): Promise<void> {
       rpc: gateway,
       onManualRetry: () => gateway.start(),
       theme,
-      locked: Boolean(lockStatus?.locked),
+      locked,
+      streaming: isSelectedSessionStreaming(selectedKey, sessions, boardState),
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,
+      approvalQueue: resolveVisibleApprovalQueue(approvalQueue, locked),
+      approvalController: locked ? null : approvalController,
+      onApprovalQueueChanged: handleApprovalQueueChanged,
       settings: currentSettings,
       onSettingsChange: handleSettingsChange,
-      boardSnapshot: projectBoardStateToEnsembleModel(liveFacade.getBoardState()),
+      boardSnapshot: projectBoardStateToEnsembleModel(boardState),
       engineMenuState: projectProvidersToEngineMenu(
         liveFacade.getProviderMenuEntries(),
         selectedEngineMenu,
@@ -813,6 +921,9 @@ export async function bootstrap(): Promise<void> {
   refreshSessions = async () => {
     try {
       const payload = (await gateway.request("sessions.list", {})) as SessionsListResult;
+      if (disposed) {
+        return;
+      }
       sessions = (payload.sessions ?? []).filter(isSessionRow);
       paint();
     } catch {
@@ -822,9 +933,45 @@ export async function bootstrap(): Promise<void> {
 
   refreshLockStatus = async () => {
     const result = await lockController.fetchStatus();
+    if (disposed) {
+      return;
+    }
     if (result.ok && result.status) {
       lockStatus = result.status;
+      if (lockStatus.locked) {
+        approvalRefreshSeq += 1;
+        approvalQueue = null;
+      }
       paint();
+    }
+  };
+
+  refreshApprovals = async () => {
+    const seq = ++approvalRefreshSeq;
+    const targetKey = selectedKey;
+    const controller = approvalController;
+    if (
+      disposed ||
+      !targetKey ||
+      !controller ||
+      Boolean(lockStatus?.locked) ||
+      gateway.getState() !== "connected"
+    ) {
+      if (approvalQueue !== null) {
+        approvalQueue = null;
+        paint();
+      }
+      return;
+    }
+    try {
+      const next = await controller.refresh();
+      if (disposed || seq !== approvalRefreshSeq || selectedKey !== targetKey || Boolean(lockStatus?.locked)) {
+        return;
+      }
+      approvalQueue = next.primary ? next : null;
+      paint();
+    } catch {
+      // Safe fallback when connected to a gateway without thread.pending.list.
     }
   };
 
@@ -833,6 +980,7 @@ export async function bootstrap(): Promise<void> {
     if (state === "connected") {
       void refreshSessions();
       void refreshLockStatus();
+      void refreshApprovals();
     }
   });
   gateway.onEvent((event) => {
@@ -848,6 +996,9 @@ export async function bootstrap(): Promise<void> {
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
     app.onThreadEvent(envelope);
     liveFacade.notifyThreadEvent();
+    if (isApprovalRelatedThreadEvent(envelope)) {
+      void refreshApprovals();
+    }
   });
 
   // The shell owns sidebar selection changes locally (keyboard jump/cycle,
@@ -859,10 +1010,12 @@ export async function bootstrap(): Promise<void> {
       return;
     }
     selectedKey = detail.key;
+    syncApprovalController(selectedKey);
     const url = new URL(location.href);
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
     paint();
+    void refreshApprovals();
   });
 
   const threadRpc = new ThreadRpcClient({
@@ -876,6 +1029,7 @@ export async function bootstrap(): Promise<void> {
     getSelectedKey: () => selectedKey,
     setSelectedKey: (key) => {
       selectedKey = key;
+      syncApprovalController(selectedKey);
       const url = new URL(location.href);
       if (key) {
         url.searchParams.set("session", key);
@@ -884,6 +1038,7 @@ export async function bootstrap(): Promise<void> {
       }
       history.replaceState(null, "", url);
       paint();
+      void refreshApprovals();
     },
     refreshSessions: () => refreshSessions(),
     themeTarget: document.documentElement,
@@ -899,9 +1054,14 @@ export async function bootstrap(): Promise<void> {
     onExportConfirm: (detail) => {
       triggerRedactedFileDownload(detail);
     },
+    onBoardRefresh: () => {
+      void liveFacade.refreshBoard();
+    },
   });
 
   const disposeLiveShell = () => {
+    disposed = true;
+    approvalRefreshSeq += 1;
     unsubBoard();
     unsubProviders();
     liveFacade.dispose();
