@@ -811,3 +811,25 @@ export function processStatusTime(input: {
   }
   return `${Math.round((input.nowMs - input.startedAt) / 1000)}s`;
 }
+
+/**
+ * Which numbered thinking slot (`data-pinkie-thinking-seg`) an episode
+ * should render into, given the card's fixed row count. Ported from the
+ * DOM-querying `placeFor()` in the legacy injection, as a pure lookup over
+ * the segment numbers the Lit template always creates (0..rowCount, plus a
+ * tail slot the caller passes as `rowCount`): a pending-tool burst or one
+ * past the last row goes to the tail; a legacy/unanchored burst goes to
+ * segment 0; otherwise its own anchor if in range, else the tail.
+ */
+export function resolveThoughtSlotSeg(
+  episode: Pick<ProcessEpisode, "anchor" | "legacy" | "pendingTool">,
+  rowCount: number,
+): number {
+  if (episode.pendingTool) {
+    return rowCount;
+  }
+  if (episode.legacy || !episode.anchor) {
+    return 0;
+  }
+  return episode.anchor >= rowCount ? rowCount : episode.anchor;
+}
