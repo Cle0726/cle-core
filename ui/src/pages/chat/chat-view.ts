@@ -2,7 +2,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { styleMap } from "lit/directives/style-map.js";
-import type { SessionsListResult } from "../../api/types.ts";
+import type { ModelCatalogEntry, SessionsListResult } from "../../api/types.ts";
 import type { ChatSendShortcut } from "../../app/settings.ts";
 import { icons } from "../../components/icons.ts";
 import type { ProviderQuotaPillProps } from "../../components/provider-quota-pill.ts";
@@ -43,6 +43,7 @@ import type {
   SideBySidePanelView,
 } from "./components/side-by-side-panel.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
+import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
 import type { ChatRunUiStatus } from "./run-lifecycle.ts";
@@ -153,7 +154,14 @@ export type ChatProps = {
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>;
+  messageActions?: MessageActionsRuntime;
+  messageActionsVersion?: number;
+  messageActionModels?: ModelCatalogEntry[];
   sessionWorkspace?: SessionWorkspaceProps;
   /** K6-8d native side-by-side comparison panel, forwarded to the thread. */
   sideBySidePanel?: SideBySidePanelView | null;
@@ -213,6 +221,9 @@ export function renderChat(props: ChatProps) {
     onEditMessage: props.onEditMessage,
     sideBySidePanel: props.sideBySidePanel,
     sideBySidePanelHandlers: props.sideBySidePanelHandlers,
+    messageActions: props.messageActions,
+    messageActionsVersion: props.messageActionsVersion,
+    messageActionModels: props.messageActionModels,
     onFocusComposer: () =>
       chatSection
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
