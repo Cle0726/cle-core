@@ -559,7 +559,14 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
     loadHandlers: loadAgentsBridgeAvailabilityHandlers,
   }),
   ...createLazyCoreHandlers({
-    methods: ["metre.board.snapshot", "metre.board.pendingCount", "metre.board.externalVoices"],
+    methods: [
+      "metre.board.snapshot",
+      "metre.board.pendingCount",
+      "metre.board.externalVoices",
+      "metre.board.pause",
+      "metre.board.stopAll",
+      "metre.board.resume",
+    ],
     loadHandlers: loadMetreBoardHandlers,
   }),
   ...createLazyCoreHandlers({

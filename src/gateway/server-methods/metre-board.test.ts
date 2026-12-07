@@ -177,8 +177,11 @@ describe("metre board gateway handlers", () => {
   it("exports a ready-made handler set with all three methods", () => {
     expect(Object.keys(metreBoardHandlers).toSorted()).toEqual([
       "metre.board.externalVoices",
+      "metre.board.pause",
       "metre.board.pendingCount",
+      "metre.board.resume",
       "metre.board.snapshot",
+      "metre.board.stopAll",
     ]);
   });
 
