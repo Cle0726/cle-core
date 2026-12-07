@@ -207,7 +207,11 @@ import {
 import { projectLiveEnsembleBoardModel } from "./ensemble/board-projection.js";
 import { resolveEffectiveSettings } from "./settings/settings-resolve.js";
 import { safetyControllerCacheKeyChanged } from "../controllers/safety-controller-cache.js";
+import { nextTopbarPaneMode } from "./topbar/topbar-state.js";
+import { resolveSessionLabel } from "../state/session-tree-store.js";
 export {
+  nextTopbarPaneMode,
+  resolveSessionLabel,
   type ActiveLiveOverlay,
   canRenderLiveApprovalModal,
   canRenderLiveLockGate,
@@ -427,34 +431,6 @@ export function resolveSplitMode(viewportWidth: number): SplitMode {
 /** Maps a `(max-width: 919px)` matchMedia boolean onto `<metre-live-layout>`'s `SplitMode`. */
 export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
   return matchesNarrow ? "overlay" : "dock";
-}
-
-/**
- * Pure toggle for the topbar's own pane-select affordance (总谱/差异/工作台):
- * selecting the pane that is already active closes the workbench slot (the
- * same "click the same nav item again to collapse it" affordance
- * `pane-controller.ts`'s wider six-surface `togglePane` uses); selecting any
- * other pane switches straight to it without passing through a closed
- * intermediate state. Kept pure/DOM-free so it is directly unit-testable,
- * same rationale as `resolveWorkspaceShortcut`/`deriveConnectionModel` above.
- */
-export function nextTopbarPaneMode(
-  current: TopbarPaneMode | null,
-  selected: TopbarPaneMode,
-): TopbarPaneMode | null {
-  return current === selected ? null : selected;
-}
-
-/**
- * Pure session-label lookup shared by the topbar title and the command
- * palette's session candidates: resolves `key`'s label from `sessions`,
- * falling back to the raw key itself when the matching row carries no (or
- * an empty) label, or when no row matches at all -- the key the caller
- * asked about is always a safe, non-empty string to show, never a crash.
- */
-export function resolveSessionLabel(sessions: readonly SessionRow[], key: string): string {
-  const row = sessions.find((session) => session.key === key);
-  return row?.label || key;
 }
 
 @customElement("metre-app")
