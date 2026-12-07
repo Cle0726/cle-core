@@ -53,6 +53,8 @@ import {
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
+import { parseGalleryQuery, type GalleryQuerySuccess } from "./testing/gallery/gallery-fixtures.js";
+import type { MetreGalleryPage } from "./testing/gallery/gallery-page.js";
 
 interface MetreBootstrapConfig {
   readonly basePath: string;
@@ -432,6 +434,40 @@ async function bootstrapScenario(
   window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
 }
 
+/**
+ * Component gallery bootstrap (`?gallery=1`): skips the gateway and §5.3
+ * scenario paths entirely and mounts a `<metre-gallery-page>` that renders
+ * every named shell component once from deterministic fixtures (see
+ * `testing/gallery/gallery-fixtures.ts`'s module header). The real
+ * `<metre-app>` host is hidden (not removed) so index.html's markup stays
+ * untouched and nothing here depends on `app`'s own render path.
+ *
+ * Paints the gallery's own `?theme=` choice onto <html> the same way
+ * `bindTheme` does for the live/scenario paths, so tokens.css resolves the
+ * exact day/night palette the capture harness asked for regardless of the
+ * OS preference on the machine taking the screenshot.
+ *
+ * Awaits `updateComplete` before signaling ready, matching
+ * `bootstrapScenario`'s contract with the capture harness.
+ */
+async function bootstrapGallery(app: MetreApp, query: GalleryQuerySuccess): Promise<void> {
+  applyThemeAttributes(document.documentElement, {
+    theme: query.theme === "night" ? "dark" : "light",
+    contrast: "normal",
+    reducedMotion: "0",
+  });
+  app.style.display = "none";
+  // Dynamic import: this module (and every shell component it registers)
+  // must never ship in the eagerly-loaded main chunk -- only a `?gallery=1`
+  // load pays for it, via its own lazily-fetched chunk.
+  await import("./testing/gallery/gallery-page.js");
+  const page = document.createElement("metre-gallery-page") as MetreGalleryPage;
+  page.theme = query.theme;
+  document.body.appendChild(page);
+  await page.updateComplete;
+  window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
+}
+
 /** Paints the resolved theme/contrast/motion attributes onto <html>, from
  * persisted settings plus any §5.3 scenario query override, and keeps them
  * in sync with later system-preference changes the controller observes.
@@ -793,6 +829,17 @@ export async function bootstrap(): Promise<void> {
 
   const app = document.querySelector<MetreApp>("metre-app");
   if (!app) {
+    return;
+  }
+
+  // Component gallery mode: `?gallery=1` takes over the bootstrap before even
+  // the §5.3 scenario check below, mirroring that check's own contract (an
+  // unrecognized/absent query param falls through to the next path rather
+  // than failing closed). Checked first since it is the narrower, purely
+  // additive query param -- a URL can only ever ask for one of the two.
+  const galleryQuery = parseGalleryQuery(location.search);
+  if (galleryQuery.show) {
+    await bootstrapGallery(app, galleryQuery);
     return;
   }
 

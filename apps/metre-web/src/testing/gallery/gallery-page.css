@@ -1,0 +1,46 @@
+/* Layout-only styles for the component gallery (`?gallery=1`). Scoped
+   entirely to the `.gallery-*` classes `gallery-page.ts` renders -- never
+   touches any shell/component selector, so it cannot affect the live or
+   §5.3 scenario render paths even though it shares the same global
+   stylesheet cascade (loaded only via that module's own lazy chunk, see
+   main.ts's bootstrapGallery). Uses the existing --metre-* tokens from
+   tokens.css so day/night and high-contrast resolve exactly as they do
+   everywhere else in the shell. */
+
+.gallery-page {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+  padding: 24px;
+  background: var(--metre-bg);
+}
+
+.gallery-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--metre-surface);
+  border: 1px solid var(--metre-line);
+  border-radius: 8px;
+}
+
+.gallery-section__title {
+  margin: 0;
+  font-family: var(--metre-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--metre-muted);
+  word-break: break-all;
+}
+
+.gallery-section__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-height: 640px;
+  overflow: auto;
+}
