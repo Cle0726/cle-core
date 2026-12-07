@@ -874,7 +874,7 @@ export async function bootstrap(): Promise<void> {
     approvalThreadId = nextKey;
     approvalQueue = null;
     approvalRefreshSeq += 1;
-    approvalController = nextKey ? new ApprovalController(gateway, nextKey) : null;
+    approvalController = nextKey ? new ApprovalController(gateway, nextKey, safety.execApprovalsGateway) : null;
   };
   syncApprovalController(selectedKey);
 

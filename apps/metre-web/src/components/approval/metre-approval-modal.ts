@@ -39,6 +39,30 @@ export function formatDescendantBadge(childTitle?: string): string {
   return `子会话：${trimmed}`;
 }
 
+/**
+ * Derives the allowlist pattern "始终允许" would persist for an exec_approval item:
+ * the structured payload's first argv token when present, else the first
+ * whitespace-delimited token of its command/preview text. Returns null when no
+ * command text is present at all, so the button never offers a pattern it cannot
+ * actually bind to a future command.
+ */
+export function resolveAlwaysAllowPattern(item: ApprovalQueueItem): string | null {
+  if (item.source !== "exec_approval") {
+    return null;
+  }
+  const payload = item.payload;
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    const argv = record.commandArgv;
+    if (Array.isArray(argv) && typeof argv[0] === "string" && argv[0].trim()) {
+      return argv[0].trim();
+    }
+  }
+  const text = formatApprovalPayload(payload);
+  const firstToken = text.trim().split(/\s+/)[0];
+  return firstToken ? firstToken : null;
+}
+
 /** Extracts human-readable approval card text from structured gateway payloads before JSON fallback. */
 export function formatApprovalPayload(payload: unknown): string {
   if (typeof payload === "string") {
@@ -322,6 +346,18 @@ export class MetreApprovalModal extends LitElement {
                 >
                   允许一次
                 </button>
+                ${this.controller?.canAllowAlways && resolveAlwaysAllowPattern(item)
+                  ? html`
+                      <button
+                        type="button"
+                        class="approval-btn approval-btn--primary"
+                        ?disabled=${busy}
+                        @click=${() => this.runAlwaysAllow(item)}
+                      >
+                        始终允许
+                      </button>
+                    `
+                  : nothing}
               `}
         </div>
       </div>
@@ -444,6 +480,38 @@ export class MetreApprovalModal extends LitElement {
       this.reasonOpen = false;
       this.reasonDraft = "";
     }
+    this.busyRequestId = null;
+    if (!result.ok) {
+      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
+      return;
+    }
+    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
+    this.errorByRequestId = rest;
+    this.onQueueChanged?.();
+  }
+
+  /**
+   * "始终允许": delegates to `ApprovalController.resolveAlways`, which only releases this
+   * request after the allowlist write it performs first has actually succeeded. A failed
+   * write surfaces inline here exactly like a failed `resolve()`/`cancel()` and never
+   * clears the pending card.
+   */
+  private async runAlwaysAllow(item: ApprovalQueueItem): Promise<void> {
+    if (!this.controller) {
+      return;
+    }
+    const pattern = resolveAlwaysAllowPattern(item);
+    if (!pattern) {
+      return;
+    }
+    this.busyRequestId = item.id;
+    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
+    const result = await this.controller.resolveAlways(
+      item.id,
+      pattern,
+      { decision: "approve" },
+      { descendant: item.isDescendant },
+    );
     this.busyRequestId = null;
     if (!result.ok) {
       this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
