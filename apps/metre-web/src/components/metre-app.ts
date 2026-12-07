@@ -112,9 +112,10 @@ import "./thread/metre-timeline.js";
 import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
+import type { ApprovalController } from "./approval/approval-controller.js";
 import "./approval/metre-ask-card.js";
 import "./approval/metre-lock-gate.js";
-import type { MetreLockStatus } from "./approval/metre-lock-controller.js";
+import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval/approval-queue-store.js";
 import "./permissions/metre-perm-chips.js";
 import "./topbar/metre-topbar.js";
@@ -126,6 +127,7 @@ import "./compare/metre-compare.js";
 import type { CompareModel as RealCompareModel } from "../state/compare-state.js";
 import "./diff/metre-diff-panel.js";
 import "./shell/metre-live-layout.js";
+import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
 import "./sidebar/metre-sidebar-panel.js";
 import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
 import "./composer/metre-composer-bar.js";
@@ -136,12 +138,28 @@ import type {
 import "./composer/metre-tempo-chip.js";
 import "./telemetry/metre-telemetry-bar.js";
 import "./ensemble/metre-ensemble-board.js";
-import type { EnsembleBoardModel } from "./ensemble/metre-ensemble-board.js";
+import type {
+  EnsembleBoardModel,
+  EnsembleBoardOpenPendingDetail,
+  EnsembleBoardSelectThreadDetail,
+} from "./ensemble/metre-ensemble-board.js";
+import type { MetreBoardSnapshotView } from "../controllers/board-controller.js";
 import "./search/metre-command-palette.js";
 import type {
   CommandRunEventDetail,
   MetreCommandPaletteCandidate,
 } from "./search/metre-command-palette.js";
+import "./shortcuts-help/metre-shortcuts-help.js";
+import "./settings/metre-settings-panel.js";
+import {
+  DEFAULT_METRE_SETTINGS,
+  type MetreSettingsState,
+} from "./settings/settings-store.js";
+import "./export/metre-export-dialog.js";
+import "./error-boundary/metre-error-card.js";
+import type { RawErrorInput } from "./error-boundary/error-zh-mapper.js";
+import "./toast/metre-toast.js";
+import type { ToastItem } from "./toast/toast-queue-store.js";
 import { parseScenarioQuery, loadScenarioFixture } from "../testing/scenario-loader.js";
 import {
   buildScenarioAppSnapshot,
@@ -200,6 +218,44 @@ export interface MetreAppModel {
   /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
    * empty string (renders an empty diff panel) when absent. */
   readonly diffText?: string;
+  /** Optional engine/model picker state for `<metre-engine-menu>` inside the
+   * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
+  readonly engineMenuState?: EngineMenuState | null;
+  /** Optional host callback invoked when the user picks an engine or model. */
+  readonly onEngineMenuChange?: ((state: EngineMenuState) => void) | null;
+  /** Optional live ensemble board data -- accepts either the raw
+   * `MetreBoardSnapshotView` from `#342`/`#349` or a pre-built
+   * `EnsembleBoardModel`. Absent/null renders the empty board safely. */
+  readonly boardSnapshot?: MetreBoardSnapshotView | EnsembleBoardModel | null;
+  /** Optional controlled settings snapshot for `<metre-settings-panel>`;
+   * falls back to `DEFAULT_METRE_SETTINGS` when the panel is opened. */
+  readonly settings?: MetreSettingsState | null;
+  /** Optional host callback invoked on `metre-settings-change` or
+   * `metre-settings-reset` in addition to the bubbling DOM events. */
+  readonly onSettingsChange?: ((settings: MetreSettingsState) => void) | null;
+  /** Optional pending approval/question queue for `<metre-approval-modal>`.
+   * Only rendered in live mode when paired with `approvalController` so an
+   * inoperable approval dialog can never block the user. */
+  readonly approvalQueue?: ApprovalQueue | null;
+  /** Controller backing live `<metre-approval-modal>` allow/deny/answer actions. */
+  readonly approvalController?: ApprovalController | null;
+  /** Optional callback invoked after `<metre-approval-modal>` mutates the queue. */
+  readonly onApprovalQueueChanged?: (() => void) | null;
+  /** Optional Metre lock status for `<metre-lock-gate>`. Rendered on the top
+   * overlay layer when `lockStatus.locked` is true and paired with
+   * `lockController` so an un-unlockable dead-end curtain can never appear. */
+  readonly lockStatus?: MetreLockStatus | null;
+  /** Controller backing live `<metre-lock-gate>` unlock submissions. */
+  readonly lockController?: MetreLockController | null;
+  /** Optional callback invoked once `<metre-lock-gate>` successfully unlocks. */
+  readonly onLockUnlocked?: (() => void) | null;
+  /** Optional cancel callback for `<metre-lock-gate>`; when omitted the gate
+   * is rendered non-dismissible so no dead cancel button is ever shown. */
+  readonly onLockCancel?: (() => void) | null;
+  /** Optional runtime error surfaced via `<metre-error-card>` in the live stage. */
+  readonly runtimeError?: RawErrorInput | null;
+  /** Optional transient toast queue surfaced via `<metre-toast>`. */
+  readonly toasts?: readonly ToastItem[] | null;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -274,6 +330,7 @@ export class MetreThreadBridge {
 export type WorkspaceShortcutEffect =
   | { readonly kind: "toggle-sidebar" }
   | { readonly kind: "toggle-palette" }
+  | { readonly kind: "toggle-shortcuts-help" }
   | { readonly kind: "jump"; readonly key: string }
   | { readonly kind: "none" };
 
@@ -287,11 +344,10 @@ export interface WorkspaceShortcutContext {
  * layer should do, decoupled from LitElement/DOM so it is directly
  * unit-testable (same rationale as MetreThreadBridge above). "jump-session"
  * and "cycle-session" resolve a target key via the sidebar's own
- * keyboard-nav helpers; "command-palette" toggles the Phase 1 overlay slot's
- * `<metre-command-palette>` (see the file header); actions with no mounted
- * UI yet in metre-app.ts (new-session, shortcut-help, escape, submit)
- * correctly resolve to "none" so the router reports them unhandled rather
- * than silently swallowing the keystroke.
+ * keyboard-nav helpers; "command-palette" and "shortcut-help" toggle their
+ * Phase 1/Phase 2 live-mode overlays; actions not claimed by the workspace
+ * layer (new-session, escape, submit) resolve to "none" so the router
+ * reports them unhandled rather than swallowing the keystroke.
  */
 export function resolveWorkspaceShortcut(
   action: ShortcutAction,
@@ -303,6 +359,8 @@ export function resolveWorkspaceShortcut(
       return { kind: "toggle-sidebar" };
     case "command-palette":
       return { kind: "toggle-palette" };
+    case "shortcut-help":
+      return { kind: "toggle-shortcuts-help" };
     case "jump-session": {
       const digit = Number(event.key);
       const key = nthVisibleSessionKey(context.visibleSessionKeys, digit);
@@ -316,6 +374,132 @@ export function resolveWorkspaceShortcut(
     default:
       return { kind: "none" };
   }
+}
+
+/** Responsive breakpoint decision driving `<metre-live-layout .splitMode>`. */
+export function resolveSplitMode(viewportWidth: number): SplitMode {
+  return viewportWidth < LIVE_LAYOUT_BREAKPOINT_PX ? "overlay" : "dock";
+}
+
+/** Maps a `(max-width: 919px)` matchMedia boolean onto `<metre-live-layout>`'s `SplitMode`. */
+export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
+  return matchesNarrow ? "overlay" : "dock";
+}
+
+/** Mutually-exclusive live-mode modal/panel overlays owned by `MetreApp`. */
+export type ActiveLiveOverlay = "palette" | "shortcuts-help" | "settings" | "export" | null;
+
+/** Toggles one exclusive live overlay: re-selecting the open one closes it;
+ * selecting another switches straight to it without stacking two dialogs. */
+export function toggleLiveOverlay(
+  current: ActiveLiveOverlay,
+  target: Exclude<ActiveLiveOverlay, null>,
+): ActiveLiveOverlay {
+  return current === target ? null : target;
+}
+
+/** Closes either any open live overlay (when `target` is omitted) or only the
+ * matching overlay (leaving a different open overlay undisturbed). */
+export function closeLiveOverlay(
+  current: ActiveLiveOverlay,
+  target?: Exclude<ActiveLiveOverlay, null>,
+): ActiveLiveOverlay {
+  if (!target || current === target) {
+    return null;
+  }
+  return current;
+}
+
+const PALETTE_ACTION_SHORTCUTS_HELP = "action:shortcuts-help";
+const PALETTE_ACTION_SETTINGS = "action:settings";
+const PALETTE_ACTION_EXPORT = "action:export";
+
+export type CommandPaletteSelection =
+  | { readonly kind: "open-overlay"; readonly overlay: Exclude<ActiveLiveOverlay, null> }
+  | { readonly kind: "jump"; readonly key: string };
+
+/** Routes a `<metre-command-palette>` selection between built-in live overlay
+ * actions and session jumps. Pure and directly unit-testable. */
+export function resolveCommandPaletteAction(commandId: string): CommandPaletteSelection {
+  switch (commandId) {
+    case PALETTE_ACTION_SHORTCUTS_HELP:
+      return { kind: "open-overlay", overlay: "shortcuts-help" };
+    case PALETTE_ACTION_SETTINGS:
+      return { kind: "open-overlay", overlay: "settings" };
+    case PALETTE_ACTION_EXPORT:
+      return { kind: "open-overlay", overlay: "export" };
+    default:
+      return { kind: "jump", key: commandId };
+  }
+}
+
+const EMPTY_ENSEMBLE_BOARD_MODEL: EnsembleBoardModel = Object.freeze({
+  voices: [],
+  pendingCount: 0,
+  loading: false,
+  stale: false,
+});
+
+function isEnsembleBoardModel(
+  value: MetreBoardSnapshotView | EnsembleBoardModel,
+): value is EnsembleBoardModel {
+  return "pendingCount" in value && "loading" in value && "stale" in value;
+}
+
+/** Projects either a `#342`/`#349` `MetreBoardSnapshotView` or an already-shaped
+ * `EnsembleBoardModel` onto `<metre-ensemble-board>`'s view model; null/undefined
+ * cleanly degrades to an empty board without fabricating data. */
+export function projectLiveEnsembleBoardModel(
+  source: MetreBoardSnapshotView | EnsembleBoardModel | null | undefined,
+): EnsembleBoardModel {
+  if (!source) {
+    return EMPTY_ENSEMBLE_BOARD_MODEL;
+  }
+  if (isEnsembleBoardModel(source)) {
+    return source;
+  }
+  return {
+    voices: source.voices.map((voice) => ({
+      threadId: voice.threadId,
+      parentThreadId: voice.parentThreadId,
+      title: voice.title,
+      external: voice.external,
+      provider: voice.provider,
+      mark: voice.mark,
+      endedAt: voice.endedAt,
+    })),
+    pendingCount: source.pending.length,
+    loading: false,
+    stale: false,
+  };
+}
+
+/** Resolves the settings snapshot displayed in `<metre-settings-panel>`: prefers
+ * an in-flight local user edit/reset draft over the last host-supplied
+ * `model.settings`, falling back to `DEFAULT_METRE_SETTINGS` when neither exists. */
+export function resolveEffectiveSettings(
+  modelSettings: MetreSettingsState | null | undefined,
+  localDraft: MetreSettingsState | null,
+): MetreSettingsState {
+  return localDraft ?? modelSettings ?? DEFAULT_METRE_SETTINGS;
+}
+
+/** Live approval modal gate: requires both a primary pending item AND an active
+ * `ApprovalController` so buttons can never degrade to silent no-ops. */
+export function canRenderLiveApprovalModal(
+  queue: ApprovalQueue | null | undefined,
+  controller: ApprovalController | null | undefined,
+): boolean {
+  return Boolean(queue?.primary && controller);
+}
+
+/** Live lock gate guard: requires both `status.locked === true` AND an active
+ * `MetreLockController` so an un-unlockable dead-end curtain can never trap input. */
+export function canRenderLiveLockGate(
+  status: MetreLockStatus | null | undefined,
+  controller: MetreLockController | null | undefined,
+): boolean {
+  return Boolean(status?.locked && controller);
 }
 
 /**
@@ -577,12 +761,26 @@ export class MetreApp extends LitElement {
   /** Which of 总谱/差异/工作台 occupies the right-hand workbench slot; null
    * keeps the workbench slot closed. Toggled by the topbar's pane buttons. */
   @state() private activePaneMode: TopbarPaneMode | null = null;
-  /** Whether `<metre-command-palette>` is open in the overlay slot. Toggled
-   * by Cmd/Ctrl+K via the workspace ShortcutRouter layer. */
-  @state() private paletteOpen = false;
+  /** Active mutually-exclusive live-mode overlay (`palette` / `shortcuts-help` /
+   * `settings` / `export`), or null when all overlays are closed. */
+  @state() private activeOverlay: ActiveLiveOverlay = null;
+  /** Responsive layout mode driven by `(max-width: 919px)` matchMedia. */
+  @state() private splitMode: SplitMode = "dock";
+  /** Tracks which `model.runtimeError` reference the user dismissed locally
+   * so dismissing one card hides it while a fresh error still renders. */
+  @state() private dismissedErrorRef: RawErrorInput | null = null;
+  /** Optimistic local draft for `<metre-settings-panel>` edits/resets until the
+   * host supplies an updated `model.settings` reference. */
+  @state() private localSettingsDraft: MetreSettingsState | null = null;
+  /** Optimistic local draft for `<metre-engine-menu>` selections until the host
+   * supplies an updated `model.engineMenuState` reference. */
+  @state() private localEngineMenuDraft: EngineMenuState | null = null;
   /** The composer's uncommitted draft text; owned here since
    * `<metre-composer-bar>` never mutates its own `value` property. */
   @state() private composerDraft = "";
+
+  private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
+  private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
 
   private bridge: MetreThreadBridge | null = null;
   private bridgeRpc: ThreadRpc | null = null;
@@ -595,9 +793,22 @@ export class MetreApp extends LitElement {
    * engine menu's #842 Escape/focus-return contract). */
   private readonly focusManager = new FocusManager();
   private unregisterOverlayLayer: (() => void) | null = null;
+  private narrowMediaQuery: MediaQueryList | null = null;
   private safety: SafetyAndA11yController | null = null;
   private safetyCache: { readonly basePorts: SafetyControllerPorts; readonly approvalThreadId: string } | null =
     null;
+
+  private readonly handleNarrowMediaChange = (event: MediaQueryListEvent): void => {
+    this.splitMode = resolveSplitModeFromMedia(event.matches);
+  };
+
+  private readonly handleOpenSettingsEvent = (): void => {
+    this.activeOverlay = "settings";
+  };
+
+  private readonly handleOpenExportEvent = (): void => {
+    this.activeOverlay = "export";
+  };
 
   private readonly handleWindowKeydown = (event: KeyboardEvent): void => {
     const shortcutEvent: ShortcutKeyEvent = {
@@ -642,6 +853,21 @@ export class MetreApp extends LitElement {
       min-height: 0;
       display: flex;
       flex-direction: column;
+    }
+    .overlay-backdrop {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.36);
+      z-index: 160;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+    .live-error-banner {
+      padding: 10px 14px 0;
+      box-sizing: border-box;
     }
     .stage {
       display: flex;
@@ -793,19 +1019,47 @@ export class MetreApp extends LitElement {
       handle: (action, event) => this.handleWorkspaceShortcut(action, event),
     });
     // Generic Escape-closes-the-top-overlay wiring for the shared
-    // FocusManager (#842): EngineMenuController only pushes/pops layers on
-    // it, it never listens for Escape itself (see engine-menu-controller.ts).
+    // FocusManager (#842) and Phase 2 live overlays: EngineMenuController
+    // pushes/pops layers on focusManager; otherwise Escape closes the active
+    // live overlay (palette / shortcuts-help / settings / export).
     this.unregisterOverlayLayer = this.shortcutRouter.registerLayer({
       id: "overlay",
-      isActive: () => this.focusManager.depth > 0,
-      handle: (action) => (action === "escape" ? this.focusManager.popTopLayer() : false),
+      isActive: () => this.focusManager.depth > 0 || this.activeOverlay !== null,
+      handle: (action) => {
+        if (action !== "escape") {
+          return false;
+        }
+        if (this.focusManager.popTopLayer()) {
+          return true;
+        }
+        if (this.activeOverlay !== null) {
+          this.activeOverlay = null;
+          return true;
+        }
+        return false;
+      },
     });
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      this.narrowMediaQuery = window.matchMedia(`(max-width: ${LIVE_LAYOUT_BREAKPOINT_PX - 1}px)`);
+      this.splitMode = resolveSplitModeFromMedia(this.narrowMediaQuery.matches);
+      if (typeof this.narrowMediaQuery.addEventListener === "function") {
+        this.narrowMediaQuery.addEventListener("change", this.handleNarrowMediaChange);
+      }
+    }
+    this.addEventListener("metre-open-settings", this.handleOpenSettingsEvent);
+    this.addEventListener("metre-open-export", this.handleOpenExportEvent);
     window.addEventListener("keydown", this.handleWindowKeydown, true);
     this.maybeLoadScenarioFromUrl();
   }
 
   override disconnectedCallback(): void {
     window.removeEventListener("keydown", this.handleWindowKeydown, true);
+    this.removeEventListener("metre-open-settings", this.handleOpenSettingsEvent);
+    this.removeEventListener("metre-open-export", this.handleOpenExportEvent);
+    if (this.narrowMediaQuery && typeof this.narrowMediaQuery.removeEventListener === "function") {
+      this.narrowMediaQuery.removeEventListener("change", this.handleNarrowMediaChange);
+    }
+    this.narrowMediaQuery = null;
     this.unregisterWorkspaceLayer?.();
     this.unregisterWorkspaceLayer = null;
     this.unregisterOverlayLayer?.();
@@ -816,8 +1070,18 @@ export class MetreApp extends LitElement {
     super.disconnectedCallback();
   }
 
-  override willUpdate(_changed: PropertyValues): void {
+  override willUpdate(changed: PropertyValues): void {
     this.maybeLoadScenarioFromUrl();
+    if (changed.has("model")) {
+      if (this.model.settings !== this.lastModelSettingsRef) {
+        this.lastModelSettingsRef = this.model.settings;
+        this.localSettingsDraft = null;
+      }
+      if (this.model.engineMenuState !== this.lastModelEngineMenuRef) {
+        this.lastModelEngineMenuRef = this.model.engineMenuState;
+        this.localEngineMenuDraft = null;
+      }
+    }
   }
 
   private maybeLoadScenarioFromUrl(): void {
@@ -916,6 +1180,7 @@ export class MetreApp extends LitElement {
       ></metre-offline-banner>
       <metre-live-layout
         class="live-shell"
+        .splitMode=${this.splitMode}
         ?sidebar-open=${!this.sidebarCollapsed}
         ?workbench-open=${this.activePaneMode !== null}
       >
@@ -924,11 +1189,14 @@ export class MetreApp extends LitElement {
           .sessionLabel=${this.currentSessionLabel()}
           .runningCount=${runningCount}
           .activePaneMode=${this.activePaneMode}
-          .locked=${Boolean(this.model.locked)}
+          .locked=${Boolean(this.model.locked || this.model.lockStatus?.locked)}
           .theme=${this.model.theme ?? "light"}
           ?sidebar-expanded=${!this.sidebarCollapsed}
           @metre-topbar-sidebar-toggle=${() => this.toggleSidebar()}
           @metre-topbar-pane-select=${(event: TopbarPaneSelectEvent) => this.handleTopbarPaneSelect(event)}
+          @metre-topbar-shortcuts-help=${() => {
+            this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
+          }}
         ></metre-topbar>
         <metre-sidebar-panel
           slot="sidebar"
@@ -957,6 +1225,17 @@ export class MetreApp extends LitElement {
               this.handleComposerSubmit(event)}
             @metre-composer-abort=${() => this.handleComposerAbort()}
           >
+            ${this.model.engineMenuState
+              ? html`<metre-engine-menu
+                  slot="leading"
+                  .focusManager=${this.focusManager}
+                  .menuState=${this.localEngineMenuDraft ?? this.model.engineMenuState}
+                  @engine-select=${(event: CustomEvent<{ state: EngineMenuState }>) =>
+                    this.handleEngineMenuUpdate(event.detail.state)}
+                  @engine-model-select=${(event: CustomEvent<{ state: EngineMenuState }>) =>
+                    this.handleEngineMenuUpdate(event.detail.state)}
+                ></metre-engine-menu>`
+              : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
           </metre-composer-bar>
         </div>
@@ -971,19 +1250,133 @@ export class MetreApp extends LitElement {
               ${this.renderWorkbenchSlot()}
             </div>`
           : nothing}
-        ${this.paletteOpen
-          ? html`<metre-command-palette
-              slot="overlay"
-              open
-              .candidates=${this.commandPaletteCandidates()}
-              @metre-command-run=${(event: CustomEvent<CommandRunEventDetail>) =>
-                this.handleCommandRun(event)}
-              @metre-command-close=${() => {
-                this.paletteOpen = false;
-              }}
-            ></metre-command-palette>`
-          : nothing}
+        ${this.renderLiveOverlays(selectedKey)}
       </metre-live-layout>
+    `;
+  }
+
+  private renderLiveOverlays(selectedKey: string | null): TemplateResult {
+    const approvalQueue = this.model.approvalQueue ?? null;
+    const approvalController = this.model.approvalController ?? null;
+    const lockStatus = this.model.lockStatus ?? null;
+    const lockController = this.model.lockController ?? null;
+    const toasts = this.model.toasts ?? [];
+
+    return html`
+      ${this.activeOverlay === "palette"
+        ? html`<metre-command-palette
+            slot="overlay"
+            open
+            .candidates=${this.commandPaletteCandidates()}
+            @metre-command-run=${(event: CustomEvent<CommandRunEventDetail>) =>
+              this.handleCommandRun(event)}
+            @metre-command-close=${() => {
+              this.activeOverlay = closeLiveOverlay(this.activeOverlay, "palette");
+            }}
+          ></metre-command-palette>`
+        : nothing}
+      ${this.activeOverlay === "shortcuts-help"
+        ? html`<metre-shortcuts-help
+            slot="overlay"
+            open
+            @close-requested=${() => {
+              this.activeOverlay = closeLiveOverlay(this.activeOverlay, "shortcuts-help");
+            }}
+          ></metre-shortcuts-help>`
+        : nothing}
+      ${this.activeOverlay === "settings"
+        ? html`<div
+            slot="overlay"
+            class="overlay-backdrop"
+            @click=${(event: MouseEvent) => {
+              if (event.target === event.currentTarget) {
+                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "settings");
+              }
+            }}
+          >
+            <metre-settings-panel
+              .model=${resolveEffectiveSettings(this.model.settings, this.localSettingsDraft)}
+              @metre-settings-change=${(event: CustomEvent<{ settings: MetreSettingsState }>) =>
+                this.handleSettingsUpdate(event.detail.settings)}
+              @metre-settings-reset=${(event: CustomEvent<{ settings: MetreSettingsState }>) =>
+                this.handleSettingsUpdate(event.detail.settings)}
+              @metre-settings-close=${() => {
+                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "settings");
+              }}
+            ></metre-settings-panel>
+          </div>`
+        : nothing}
+      ${this.activeOverlay === "export"
+        ? html`<metre-export-dialog
+            slot="overlay"
+            open
+            .sessionTitle=${this.currentSessionLabel() ?? "会话"}
+            .threadId=${selectedKey ?? ""}
+            .items=${this.items}
+            @metre-export-close=${() => {
+              this.activeOverlay = closeLiveOverlay(this.activeOverlay, "export");
+            }}
+            @metre-export-confirm=${() => {
+              this.activeOverlay = closeLiveOverlay(this.activeOverlay, "export");
+            }}
+          ></metre-export-dialog>`
+        : nothing}
+      ${canRenderLiveApprovalModal(approvalQueue, approvalController)
+        ? html`<metre-approval-modal
+            slot="overlay"
+            .queue=${approvalQueue!}
+            .controller=${approvalController}
+            .onQueueChanged=${this.model.onApprovalQueueChanged ?? null}
+          ></metre-approval-modal>`
+        : nothing}
+      ${canRenderLiveLockGate(lockStatus, lockController)
+        ? html`<metre-lock-gate
+            slot="overlay"
+            .status=${lockStatus}
+            .controller=${lockController}
+            .onUnlocked=${this.model.onLockUnlocked ?? null}
+            .onCancel=${this.model.onLockCancel ?? null}
+            .dismissible=${Boolean(this.model.onLockCancel)}
+          ></metre-lock-gate>`
+        : nothing}
+      ${toasts.length > 0
+        ? html`<metre-toast
+            slot="overlay"
+            .items=${toasts}
+            .onDismiss=${(id: string) =>
+              this.dispatchEvent(
+                new CustomEvent<{ id: string }>("metre-toast-dismiss", {
+                  detail: { id },
+                  bubbles: true,
+                  composed: true,
+                }),
+              )}
+            .onAction=${(id: string, actionId: string) =>
+              this.dispatchEvent(
+                new CustomEvent<{ id: string; actionId: string }>("metre-toast-action", {
+                  detail: { id, actionId },
+                  bubbles: true,
+                  composed: true,
+                }),
+              )}
+            .onPauseRequested=${(id: string) =>
+              this.dispatchEvent(
+                new CustomEvent<{ id: string }>("metre-toast-pause", {
+                  detail: { id },
+                  bubbles: true,
+                  composed: true,
+                }),
+              )}
+            .onResumeRequested=${(id: string) =>
+              this.dispatchEvent(
+                new CustomEvent<{ id: string }>("metre-toast-resume", {
+                  detail: { id },
+                  bubbles: true,
+                  composed: true,
+                }),
+              )}
+          ></metre-toast>`
+        : nothing}
     `;
   }
 
@@ -991,8 +1384,28 @@ export class MetreApp extends LitElement {
     selectedKey: string | null,
     guard: { readonly disabled: boolean; readonly reason: string | null },
   ): TemplateResult {
+    const runtimeError =
+      this.model.runtimeError && this.model.runtimeError !== this.dismissedErrorRef
+        ? this.model.runtimeError
+        : null;
+    const errorBanner = runtimeError
+      ? html`<div class="live-error-banner">
+          <metre-error-card
+            .error=${runtimeError}
+            retryable
+            @metre-error-retry=${() => this.model.onManualRetry?.()}
+            @metre-error-home=${() =>
+              this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }))}
+            @metre-error-dismiss=${() => {
+              this.dismissedErrorRef = runtimeError;
+            }}
+          ></metre-error-card>
+        </div>`
+      : nothing;
+
     if (!selectedKey) {
       return html`
+        ${errorBanner}
         ${this.model.recap
           ? html`<metre-recap-bar
               .model=${this.model.recap}
@@ -1003,6 +1416,7 @@ export class MetreApp extends LitElement {
       `;
     }
     return html`
+      ${errorBanner}
       ${this.model.telemetrySummary
         ? html`<metre-telemetry-bar
             .context=${this.model.telemetrySummary.context}
@@ -1022,25 +1436,34 @@ export class MetreApp extends LitElement {
       case "workbench":
         return html`<metre-workbench-pane .tabs=${[]} .activeTabId=${null}></metre-workbench-pane>`;
       case "score":
-        return html`<metre-ensemble-board .model=${this.ensembleBoardModel()}></metre-ensemble-board>`;
+        return html`<metre-ensemble-board
+          .model=${this.ensembleBoardModel()}
+          @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
+            this.emitSessionJump(event.detail.threadId)}
+          @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
+            this.emitSessionJump(event.detail.threadId)}
+        ></metre-ensemble-board>`;
       default:
         return nothing;
     }
   }
 
-  /** Minimal, currently-always-empty ensemble model: no board-snapshot
-   * projection is wired into `model` yet -- same absent-means-not-wired-yet
-   * contract as `recap`/`telemetrySummary` (see file header). */
   private ensembleBoardModel(): EnsembleBoardModel {
-    return { voices: [], pendingCount: 0, loading: false, stale: false };
+    return projectLiveEnsembleBoardModel(this.model.boardSnapshot);
   }
 
   private commandPaletteCandidates(): readonly MetreCommandPaletteCandidate[] {
-    return this.visibleSessionKeys().map((key) => ({
+    const sessions: MetreCommandPaletteCandidate[] = this.visibleSessionKeys().map((key) => ({
       id: key,
       kind: "session" as const,
       label: resolveSessionLabel(this.model.sessions, key),
     }));
+    const actions: MetreCommandPaletteCandidate[] = [
+      { id: PALETTE_ACTION_SHORTCUTS_HELP, kind: "action", label: "快捷键一览" },
+      { id: PALETTE_ACTION_SETTINGS, kind: "action", label: "偏好设置" },
+      { id: PALETTE_ACTION_EXPORT, kind: "action", label: "导出当前会话" },
+    ];
+    return [...sessions, ...actions];
   }
 
   private currentSessionLabel(): string | undefined {
@@ -1083,8 +1506,13 @@ export class MetreApp extends LitElement {
   }
 
   private handleCommandRun(event: CustomEvent<CommandRunEventDetail>): void {
-    this.paletteOpen = false;
-    this.emitSessionJump(event.detail.commandId);
+    const selection = resolveCommandPaletteAction(event.detail.commandId);
+    if (selection.kind === "open-overlay") {
+      this.activeOverlay = selection.overlay;
+      return;
+    }
+    this.activeOverlay = null;
+    this.emitSessionJump(selection.key);
   }
 
   private handleWorkspaceShortcut(action: ShortcutAction, event: ShortcutKeyEvent): boolean {
@@ -1097,7 +1525,10 @@ export class MetreApp extends LitElement {
         this.sidebarCollapsed = !this.sidebarCollapsed;
         return true;
       case "toggle-palette":
-        this.paletteOpen = !this.paletteOpen;
+        this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "palette");
+        return true;
+      case "toggle-shortcuts-help":
+        this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
         return true;
       case "jump":
         this.emitSessionJump(effect.key);
@@ -1127,6 +1558,16 @@ export class MetreApp extends LitElement {
 
   private handleRecapClose(): void {
     this.dispatchEvent(new CustomEvent("metre-recap-dismissed", { bubbles: true, composed: true }));
+  }
+
+  private handleSettingsUpdate(next: MetreSettingsState): void {
+    this.localSettingsDraft = next;
+    this.model.onSettingsChange?.(next);
+  }
+
+  private handleEngineMenuUpdate(next: EngineMenuState): void {
+    this.localEngineMenuDraft = next;
+    this.model.onEngineMenuChange?.(next);
   }
 
   /** (Re)builds the bridge when the gateway RPC port appears or is swapped. */
