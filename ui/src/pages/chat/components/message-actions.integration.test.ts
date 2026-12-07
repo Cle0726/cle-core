@@ -9,7 +9,11 @@ function renderUserMessageGroup(
   options: {
     sessionKey?: string;
     isPaneBusy?: boolean;
-    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
+    onEditMessage?: (detail: {
+      messageKey: string;
+      entryId: string;
+      text: string;
+    }) => void | boolean | Promise<boolean>;
   } = {},
 ) {
   const message = { role: "user", content: "hello", timestamp: 1, __openclaw: { id: "entry" } };
@@ -106,16 +110,16 @@ describe("message actions integration", () => {
     const host = document.createElement("div");
     const onEditMessage = vi.fn().mockResolvedValue(false);
     renderUserMessageGroup(host, { onEditMessage });
-    host.querySelector<HTMLButtonElement>('button[aria-label="??"]')?.click();
+    host.querySelector<HTMLButtonElement>('button[aria-label="编辑"]')?.click();
     renderUserMessageGroup(host, { onEditMessage });
     const textarea = host.querySelector<HTMLTextAreaElement>(".chat-edit-box__input")!;
-    textarea.value = "?????";
+    textarea.value = "修改内容";
     const send = host.querySelector<HTMLButtonElement>(".chat-edit-box__send")!;
     send.click();
     expect(send.disabled).toBe(true);
     await Promise.resolve();
     expect(send.disabled).toBe(false);
-    expect(textarea.value).toBe("?????");
+    expect(textarea.value).toBe("修改内容");
     expect(host.querySelector(".chat-edit-box__input")).not.toBeNull();
   });
 
