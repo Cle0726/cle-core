@@ -174,6 +174,7 @@ export interface SideBySideBridge {
     (side: SideBySideSide): Promise<SideBySideAdoptResult>;
   };
   discard: (key?: string) => Promise<boolean>;
+  dismissLost: (key?: string) => boolean;
   handleGatewayEvent: (
     event: string,
     payload?: unknown,
@@ -421,6 +422,10 @@ function createSideBySideBridge(): SideBySideBridge {
     discard(key?: string): Promise<boolean> {
       const entry = resolveBridgeEntry(key);
       return entry ? entry.controller.discard(key) : Promise.resolve(false);
+    },
+    dismissLost(key?: string): boolean {
+      const entry = resolveBridgeEntry(key);
+      return entry ? entry.controller.dismissLost(key) : false;
     },
     handleGatewayEvent(
       event: string,
@@ -1029,6 +1034,25 @@ export function createSideBySideController(
     }
   };
 
+  /**
+   * Dismisses a "lost" comparison view locally (mirrors the legacy
+   * injection's inline dismiss button): no RPC, just clears the session's
+   * view so the panel stops rendering it.
+   */
+  const dismissLost = (key?: string): boolean => {
+    const sessionKey = resolveKey(key);
+    if (!sessionKey) {
+      return false;
+    }
+    const s = sessions.get(sessionKey);
+    if (!s || s.view?.phase !== "lost") {
+      return false;
+    }
+    s.view = null;
+    notify();
+    return true;
+  };
+
   const handleGatewayEvent = (
     event: string,
     payload?: unknown,
@@ -1224,6 +1248,7 @@ export function createSideBySideController(
     abort,
     adopt,
     discard,
+    dismissLost,
     handleGatewayEvent,
     active,
     armed,

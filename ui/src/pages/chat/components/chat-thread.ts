@@ -43,6 +43,8 @@ import { renderRealtimeTalkConversation } from "./chat-realtime-controls.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 import { renderTimelineGroup, renderTimelineMessageGroup } from "./chat-timeline-render.ts";
 import { renderWelcomeState, resolveAssistantDisplayAvatar } from "./chat-welcome.ts";
+import "./side-by-side-panel.ts";
+import type { SideBySidePanelHandlers, SideBySidePanelView } from "./side-by-side-panel.ts";
 
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
 const deletedMessagesMap = new Map<string, DeletedMessages>();
@@ -114,6 +116,9 @@ type ChatThreadProps = {
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
   onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  /** K6-8d native side-by-side comparison panel, rendered at the end of the thread. */
+  sideBySidePanel?: SideBySidePanelView | null;
+  sideBySidePanelHandlers?: SideBySidePanelHandlers;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -847,6 +852,12 @@ export function renderChatThread(input: ChatThreadProps) {
         )}
         <div class="pinkie-chat-compaction" data-pinkie-compaction=${props.sessionKey}></div>
         ${renderRealtimeTalkConversation(props)}
+        ${props.sideBySidePanel
+          ? html`<laolao-side-by-side-panel
+              .view=${props.sideBySidePanel}
+              .handlers=${props.sideBySidePanelHandlers ?? null}
+            ></laolao-side-by-side-panel>`
+          : nothing}
       </div>
     </div>
   `;
