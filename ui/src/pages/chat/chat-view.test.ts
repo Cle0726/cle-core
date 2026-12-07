@@ -637,6 +637,25 @@ function renderChatView(overrides: Partial<Parameters<typeof renderChat>[0]> = {
 }
 
 describe("run status composer integration", () => {
+  it("does not render the fallback status alongside the native status bar", () => {
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, startedAt: 1000 },
+      plan: {
+        items: [
+          { text: "一", status: "completed" },
+          { text: "二", status: "in_progress" },
+        ],
+      },
+    });
+    const container = renderChatView({
+      pinkieRunStatus: view,
+      runStatus: { phase: "in-progress", runId: "r", sessionKey: "main", occurredAt: 1000 },
+    });
+    expect(container.querySelectorAll(".pk-run")).toHaveLength(1);
+    expect(container.querySelector(".agent-chat__run-status")).toBeNull();
+  });
+
   it("renders a plan status and invokes stop only after a click", () => {
     const action = vi.fn();
     const view = describeRunStatus({

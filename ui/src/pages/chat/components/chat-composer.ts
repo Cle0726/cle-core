@@ -2210,7 +2210,7 @@ export function renderChatComposer(props: ChatComposerProps) {
             )}
           </div>`
         : nothing}
-      ${mobileRunStatusIndicator !== nothing && composerRunStatus
+      ${!props.pinkieRunStatus?.visible && mobileRunStatusIndicator !== nothing && composerRunStatus
         ? html`
             <div
               class="agent-chat__composer-progress agent-chat__composer-progress--mobile agent-chat__composer-progress--${composerRunStatus.phase}"
@@ -2453,7 +2453,7 @@ export function renderChatComposer(props: ChatComposerProps) {
           ${composerControls !== nothing
             ? html`
                 <div class="agent-chat__composer-controls">
-                  ${composerRunStatus
+                  ${composerRunStatus && !props.pinkieRunStatus?.visible
                     ? html`
                         <div class="agent-chat__composer-run-status">
                           ${renderChatRunStatusIndicator(composerRunStatus, inProgressLabel)}

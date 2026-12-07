@@ -57,7 +57,9 @@ describe("run status runtime", () => {
       if (method === "pinkie.run.status") {
         statusCalls += 1;
         if (statusCalls === 1) {
-          return new Promise<unknown>((resolve) => { finish = resolve; });
+          return new Promise<unknown>((resolve) => {
+            finish = resolve;
+          });
         }
         return { active: true };
       }
@@ -69,7 +71,7 @@ describe("run status runtime", () => {
     finish({ active: false });
     await Promise.all([first, second]);
     expect(statusCalls).toBe(2);
-    expect(runtime.view().visible).toBe(true);
+    expect(runtime.view().kind).toBe("plain");
   });
 
   it("isolates sessions and ignores subagent and unrelated events", async () => {
