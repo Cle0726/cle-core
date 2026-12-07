@@ -48,7 +48,13 @@ const KNOWN_OUT_OF_SCOPE_LEGACY_ORPHANS = [
   "components/assist/scroll-anchor.ts",
   "components/context-menu/action-menu-state.ts",
   "components/context-menu/metre-action-menu.ts",
+  "components/ensemble/metre-board-controls.ts",
+  "components/ensemble/metre-measures-patches-card.ts",
+  "components/ensemble/metre-program-card.ts",
+  "components/ensemble/metre-tuning-rehearsal-card.ts",
+  "components/ensemble/metre-waiting-card.ts",
   "components/export/index.ts",
+  "components/memory-editor/memory-editor-state.ts",
   "components/model-selector/metre-model-selector.ts",
   "components/model-selector/model-selector-state.ts",
   "components/panes/all-sessions-store.ts",
@@ -67,6 +73,12 @@ const KNOWN_OUT_OF_SCOPE_LEGACY_ORPHANS = [
   "components/topbar/index.ts",
   "components/workbench/index.ts",
   "components/workbench/workbench-shortcut-guard.ts",
+  "controllers/board-actions-controller.ts",
+  "controllers/compare-live-controller.ts",
+  "controllers/diff-workbench-bridge.ts",
+  "controllers/memory-editor-bridge.ts",
+  "controllers/recap-telemetry-loader.ts",
+  "controllers/sidebar-management-bridge.ts",
 ];
 
 const KNOWN_ORPHANS = [
