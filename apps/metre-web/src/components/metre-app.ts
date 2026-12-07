@@ -189,12 +189,15 @@ import {
   closeLiveOverlay,
   toggleLiveOverlay,
 } from "./metre-app/live-overlays.js";
+import "./memory-editor/metre-memory-editor.js";
+import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
 import {
   type CommandPaletteSelection,
   resolveCommandPaletteAction,
   PALETTE_ACTION_SHORTCUTS_HELP,
   PALETTE_ACTION_SETTINGS,
   PALETTE_ACTION_EXPORT,
+  PALETTE_ACTION_MEMORY,
 } from "./search/command-palette-actions.js";
 import { projectLiveEnsembleBoardModel } from "./ensemble/board-projection.js";
 import { resolveEffectiveSettings } from "./settings/settings-resolve.js";
@@ -297,6 +300,8 @@ export interface MetreAppModel {
   readonly toasts?: readonly ToastItem[] | null;
   /** Optional active background jobs for the selected session (`thread.background.list`). */
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
+  /** Optional live project-memory editor snapshot backed by `pinkie.metre.memory`. */
+  readonly memoryEditor?: MemoryEditorBridgeSnapshot | null;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -564,6 +569,34 @@ export class MetreApp extends LitElement {
       z-index: 160;
       padding: 16px;
       box-sizing: border-box;
+    }
+    .memory-overlay-card {
+      width: min(560px, 100%);
+      max-height: 80vh;
+      overflow: auto;
+      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 16px;
+      box-sizing: border-box;
+      color: var(--metre-text);
+    }
+    .memory-overlay-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .memory-overlay-status {
+      margin: 0 0 8px;
+      color: var(--metre-muted);
+      font-size: 0.9em;
+    }
+    .memory-overlay-error {
+      margin: 0 0 8px;
+      color: var(--metre-danger);
+      font-size: 0.9em;
     }
     .live-error-banner {
       padding: 10px 14px 0;
@@ -1047,6 +1080,41 @@ export class MetreApp extends LitElement {
             }}
           ></metre-export-dialog>`
         : nothing}
+      ${this.activeOverlay === "memory"
+        ? html`<div
+            slot="overlay"
+            class="overlay-backdrop"
+            @click=${(event: Event) => {
+              if (event.target === event.currentTarget) {
+                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory");
+              }
+            }}
+          >
+            <section class="memory-overlay-card" role="dialog" aria-label="项目记忆">
+              <header class="memory-overlay-head">
+                <strong>项目记忆</strong>
+                <button
+                  type="button"
+                  aria-label="关闭项目记忆"
+                  @click=${() => {
+                    this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory");
+                  }}
+                >
+                  关闭
+                </button>
+              </header>
+              ${this.model.memoryEditor?.loading
+                ? html`<p class="memory-overlay-status" role="status">正在加载项目记忆…</p>`
+                : nothing}
+              ${this.model.memoryEditor?.error
+                ? html`<p class="memory-overlay-error" role="alert">${this.model.memoryEditor.error}</p>`
+                : nothing}
+              ${this.model.memoryEditor?.supported === false
+                ? html`<p class="memory-overlay-status" role="status">当前网关未启用项目记忆服务</p>`
+                : html`<metre-memory-editor .items=${this.model.memoryEditor?.items ?? []}></metre-memory-editor>`}
+            </section>
+          </div>`
+        : nothing}
       ${canRenderLiveApprovalModal(approvalQueue, approvalController)
         ? html`<metre-approval-modal
             slot="overlay"
@@ -1192,6 +1260,7 @@ export class MetreApp extends LitElement {
       { id: PALETTE_ACTION_SHORTCUTS_HELP, kind: "action", label: "快捷键一览" },
       { id: PALETTE_ACTION_SETTINGS, kind: "action", label: "偏好设置" },
       { id: PALETTE_ACTION_EXPORT, kind: "action", label: "导出当前会话" },
+      { id: PALETTE_ACTION_MEMORY, kind: "action", label: "项目记忆" },
     ];
     return [...sessions, ...actions];
   }
@@ -1239,6 +1308,9 @@ export class MetreApp extends LitElement {
     const selection = resolveCommandPaletteAction(event.detail.commandId);
     if (selection.kind === "open-overlay") {
       this.activeOverlay = selection.overlay;
+      if (selection.overlay === "memory") {
+        this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
+      }
       return;
     }
     this.activeOverlay = null;

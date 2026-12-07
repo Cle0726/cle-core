@@ -1,4 +1,5 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
+import { bindMemoryEditorLive } from "./controllers/memory-editor-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -939,6 +940,13 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
+  const memoryEditorWire = bindMemoryEditorLive({
+    target: app,
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+    onChange: () => paint(),
+    initialSessionKey: selectedKey ?? "",
+  });
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
@@ -1031,6 +1039,7 @@ export async function bootstrap(): Promise<void> {
       ),
       onEngineMenuChange: handleEngineMenuChange,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
+      ...memoryEditorWire.getModelFields(),
     };
   };
   requestRepaint = paint;
@@ -1060,6 +1069,7 @@ export async function bootstrap(): Promise<void> {
         approvalQueue = null;
         reconnectCatchup.clearPendingForLock();
       }
+      memoryEditorWire.syncContext({ sessionKey: selectedKey, locked: Boolean(lockStatus?.locked) });
       paint();
     }
   };
@@ -1152,6 +1162,7 @@ export async function bootstrap(): Promise<void> {
     const url = new URL(location.href);
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
+    memoryEditorWire.syncContext({ sessionKey: selectedKey, locked: Boolean(lockStatus?.locked) });
     paint();
     void refreshApprovals();
     void reconnectCatchup.refreshBackgroundForThread(detail.key).then(() => {
@@ -1180,6 +1191,7 @@ export async function bootstrap(): Promise<void> {
         url.searchParams.delete("session");
       }
       history.replaceState(null, "", url);
+      memoryEditorWire.syncContext({ sessionKey: selectedKey, locked: Boolean(lockStatus?.locked) });
       paint();
       void refreshApprovals();
     },
@@ -1212,6 +1224,7 @@ export async function bootstrap(): Promise<void> {
     unsubProviders();
     liveFacade.dispose();
     actionsHandle.dispose();
+    memoryEditorWire.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);
   window.addEventListener("beforeunload", disposeLiveShell);
