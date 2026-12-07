@@ -147,7 +147,7 @@ export type ChatProps = {
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
   sessionWorkspace?: SessionWorkspaceProps;
 };
 
