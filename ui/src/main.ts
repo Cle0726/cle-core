@@ -3,6 +3,7 @@ import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
+import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
@@ -26,6 +27,9 @@ syncDocumentPublicAssetLinks();
 // Inert when a legacy injection already installed window.__pinkieNight.
 installNightMode();
 installPinkieEnginesSync();
+// K6: publish the typed observer/timer helpers on window.Pinkie.domWatch.
+// Inert when a legacy injection already installed its own.
+installDomWatch();
 installTokenFormat();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
