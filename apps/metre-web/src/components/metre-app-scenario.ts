@@ -40,6 +40,8 @@ import "./usage-popover/metre-usage-popover.js";
 import "./compare/metre-compare.js";
 import type { CompareModel as RealCompareModel } from "../state/compare-state.js";
 import "./diff/metre-diff-panel.js";
+import "./ensemble/metre-ensemble-board.js";
+import { projectLiveEnsembleBoardModel } from "./ensemble/board-projection.js";
 import {
   buildScenarioDiffText,
   stripTempoArrow,
@@ -226,11 +228,26 @@ function renderFullShellScenario(
  * tab/content contract only paints the slot while a tab is selected;
  * selecting the "主对话" tab leaves it empty by design, which is the whole
  * bug: a screenshot of this column was never anything but an empty tab
- * shell). This renders a single summary tab and puts the model's own real
- * fields (`dockedLabelZh`/`floatingLabelZh`/`navToggleLabelZh` -- the same
- * ones `usesRealData`/`usesPlaceholderImage` already assert are real,
- * non-placeholder data) into the slot as actual content, instead of
- * fabricating a new content field. */
+ * shell).
+ *
+ * VP-BOARD (12-07 gap fix): a bare `<h3>`/`<p>`/browser-default `<button>`
+ * used to stand in for the docked score panel here, which is why every past
+ * screenshot of this column showed only a title line and a plain "展开总谱"
+ * button -- nothing like the real-machine baseline's full skeleton (2x2
+ * stat card + five section cards, each with its own "暂无..." empty state).
+ * `<metre-ensemble-board>` already renders exactly that skeleton (see its
+ * own file header) and is already wired the same way in live mode
+ * (`metre-app.ts`'s `renderWorkbenchSlot`'s "score" case) -- this reuses it
+ * here instead of fabricating a second skeleton. Fed the empty model via
+ * `projectLiveEnsembleBoardModel(null)` (not any of `FullShellModel`'s
+ * sidebar/turn data) because `mw-split-board`'s own coverage note
+ * (`scenarios.ts`) calls for the summary to show "zero demo/placeholder
+ * data" -- the board's empty-state skeleton is the correct render, not a
+ * fabricated voice list. `model.dockedLabelZh` still labels the single tab;
+ * `floatingLabelZh`/`navToggleLabelZh`/`navToggleHittable` stay on
+ * `WorkbenchModel` (still asserted by `scenario-app-model.test.ts`) but are
+ * no longer rendered here -- the real board has no floating/toggle affordance
+ * of its own, matching the baseline. */
 function renderFullShellSummaryPane(model: WorkbenchModel): TemplateResult {
   const tabId = "tab-summary";
   return html`
@@ -239,11 +256,7 @@ function renderFullShellSummaryPane(model: WorkbenchModel): TemplateResult {
       active-tab-id=${tabId}
     >
       <div class="scenario-summary-body" data-testid="scenario-summary-body">
-        <h3>${model.dockedLabelZh}</h3>
-        <p class="scenario-summary-floating-label">${model.floatingLabelZh}</p>
-        <button type="button" class="scenario-summary-nav-toggle" ?disabled=${!model.navToggleHittable}>
-          ${model.navToggleLabelZh}
-        </button>
+        <metre-ensemble-board .model=${projectLiveEnsembleBoardModel(null)}></metre-ensemble-board>
       </div>
     </metre-workbench-pane>
   `;
