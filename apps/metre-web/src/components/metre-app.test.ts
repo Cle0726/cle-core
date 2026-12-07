@@ -913,12 +913,23 @@ describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
     expect(composer).not.toBeNull();
     expect((composer as unknown as { value: string }).value.length).toBeGreaterThan(0);
 
-    // Workbench slot reuses the existing `renderScenarioWorkbenchPane` helper
-    // (same markup every other scenario's workbench slot would get, just
-    // mounted inside the real `<metre-live-layout>` slot instead of the
-    // separate `.scenario-workbench` aside).
+    // Workbench slot renders the dedicated `renderFullShellSummaryPane` helper,
+    // NOT the shared `renderScenarioWorkbenchPane` the narrow/floating
+    // `.scenario-workbench` path still uses elsewhere in this file -- that
+    // shared helper's two-tab "主对话"/summary switcher defaults to the
+    // "主对话" tab, which leaves `<metre-workbench-pane>`'s default slot
+    // empty (its content div only paints while a tab is selected -- see
+    // that component's `renderBody()`), so every past screenshot of this
+    // column was an empty tab shell. This asserts real summary content is
+    // actually present in the slot, not just the tab's metadata.
     const workbenchPane = app.shadowRoot!.querySelector("metre-workbench-pane");
     expect(workbenchPane).not.toBeNull();
+    const summaryBody = workbenchPane!.querySelector('[data-testid="scenario-summary-body"]');
+    expect(summaryBody).not.toBeNull();
+    expect(summaryBody!.textContent?.trim().length).toBeGreaterThan(0);
+    // The single active tab is the summary itself -- never a tab that
+    // switches back to "主对话", which already owns its own column here.
+    expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
     expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
   });
 });

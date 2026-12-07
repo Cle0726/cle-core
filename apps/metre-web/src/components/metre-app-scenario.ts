@@ -167,7 +167,7 @@ export function renderScenario(
 /** `mw-split-board` only (see `renderScenario`'s early-return above):
  * assembles the genuine three-column `<metre-live-layout>` shell -- real
  * sidebar tree, real `<metre-timeline>`, real composer dock, and the
- * workbench pane via the already-existing `renderScenarioWorkbenchPane` --
+ * workbench pane via the dedicated `renderFullShellSummaryPane` helper --
  * instead of this file's separate `.scenario-*` markup every other scenario
  * still renders. `snapshot.workbench` is guaranteed non-null here: the
  * exactly-one-slot-populated contract (scenario-app-model.test.ts) ties
@@ -206,9 +206,46 @@ function renderFullShellScenario(
         </metre-composer-bar>
       </div>
       <div slot="workbench" class="scenario-workbench-slot">
-        ${renderScenarioWorkbenchPane(workbench)}
+        ${renderFullShellSummaryPane(workbench)}
       </div>
     </metre-live-layout>
+  `;
+}
+
+/** `renderFullShellScenario`'s third column only -- deliberately does NOT
+ * reuse `renderScenarioWorkbenchPane` (still used by the narrow/floating
+ * `.scenario-workbench` path elsewhere in this file, for `mw-engine-menu-esc`
+ * etc., left untouched here per CLAUDE.md's one-patch rule). That shared
+ * helper builds a two-tab switcher whose first tab duplicates "主对话"
+ * (`mainDialogTitleZh`) -- harmless in the narrow/floating scenarios where
+ * the main dialog and summary never share a column, but in this dock
+ * three-column shell the main dialog already owns its own column, so a tab
+ * that switches back to it inside the summary column is redundant and,
+ * since it's the default-active tab, hides the summary content behind an
+ * empty `<metre-workbench-pane>` default slot (the `<metre-workbench-pane>`
+ * tab/content contract only paints the slot while a tab is selected;
+ * selecting the "主对话" tab leaves it empty by design, which is the whole
+ * bug: a screenshot of this column was never anything but an empty tab
+ * shell). This renders a single summary tab and puts the model's own real
+ * fields (`dockedLabelZh`/`floatingLabelZh`/`navToggleLabelZh` -- the same
+ * ones `usesRealData`/`usesPlaceholderImage` already assert are real,
+ * non-placeholder data) into the slot as actual content, instead of
+ * fabricating a new content field. */
+function renderFullShellSummaryPane(model: WorkbenchModel): TemplateResult {
+  const tabId = "tab-summary";
+  return html`
+    <metre-workbench-pane
+      .tabs=${[{ id: tabId, label: model.dockedLabelZh, kind: "file" as const, dirty: false }]}
+      active-tab-id=${tabId}
+    >
+      <div class="scenario-summary-body" data-testid="scenario-summary-body">
+        <h3>${model.dockedLabelZh}</h3>
+        <p class="scenario-summary-floating-label">${model.floatingLabelZh}</p>
+        <button type="button" class="scenario-summary-nav-toggle" ?disabled=${!model.navToggleHittable}>
+          ${model.navToggleLabelZh}
+        </button>
+      </div>
+    </metre-workbench-pane>
   `;
 }
 
