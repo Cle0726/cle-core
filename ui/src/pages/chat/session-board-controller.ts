@@ -67,6 +67,8 @@ export class SessionBoardController {
   private connected: boolean | null = null;
   private cleanups: Array<() => void> = [];
   private metreNode: HTMLElement | null = null;
+  /** Portal node for the panel, appended directly to `document.body` (see `paintPanel`). */
+  private panelNode: HTMLElement | null = null;
 
   constructor(options: SessionBoardControllerOptions) {
     this.options = options;
@@ -141,6 +143,8 @@ export class SessionBoardController {
     // engine's own listeners on the private event target.
     this.board.stop();
     this.panelOpen = false;
+    this.panelNode?.remove();
+    this.panelNode = null;
     this.metreNode = null;
   }
 
@@ -164,6 +168,7 @@ export class SessionBoardController {
       }
       this.readBadge();
     }
+    this.paintPanel();
     this.options.requestUpdate();
   }
 
@@ -200,6 +205,7 @@ export class SessionBoardController {
       this.badge = null;
     }
     this.paintMetre();
+    this.paintPanel();
     this.options.requestUpdate();
   }
 
@@ -233,6 +239,7 @@ export class SessionBoardController {
     this.pendingFocus = true;
     this.board.start().catch(() => {});
     this.view = this.board.view() ?? this.view;
+    this.paintPanel();
     this.options.requestUpdate();
     return true;
   }
@@ -247,6 +254,7 @@ export class SessionBoardController {
     if (!this.metreShown()) {
       this.board.stop();
     }
+    this.paintPanel();
     this.options.requestUpdate();
     if (restore) {
       (this.lastFocus as HTMLElement | null)?.focus?.({ preventScroll: true });
@@ -306,10 +314,16 @@ export class SessionBoardController {
 
   // ---------- panel (pinkie skin) ----------
 
-  renderPanel(): TemplateResult | typeof nothing {
-    if (!this.panelOpen) {
-      return nothing;
-    }
+  /**
+   * The panel template. Painted onto a portal node on `document.body` by `paintPanel`
+   * rather than returned into the host's own `render()`: the panel is `position:
+   * fixed`, and mounting it inside `<aside class="sidebar">` would resolve that fixed
+   * positioning against the sidebar's own box once `backdrop-filter` gives the sidebar
+   * a containing block (same rule as `transform`), clipping the panel to the sidebar's
+   * `overflow: hidden` bounds instead of floating over the page. Portaling it keeps the
+   * panel correct without depending on the sidebar's own styling.
+   */
+  private panelTemplate(): TemplateResult {
     return html`<section
       class="pk-sb-panel"
       role="dialog"
@@ -345,6 +359,22 @@ export class SessionBoardController {
     </section>`;
   }
 
+  /** Mounts/updates/unmounts the panel's `document.body` portal node. */
+  private paintPanel(): void {
+    if (!this.panelOpen) {
+      this.panelNode?.remove();
+      return;
+    }
+    if (!this.panelNode) {
+      this.panelNode = this.doc.createElement("div");
+      this.panelNode.className = "pk-sb-panel-host";
+    }
+    if (!this.panelNode.isConnected) {
+      this.doc.body.append(this.panelNode);
+    }
+    render(this.panelTemplate(), this.panelNode);
+  }
+
   /**
    * After the host rendered: places the open panel next to the sidebar (clear of the
    * desktop shell's window controls / drag strip / top bar) and takes pending focus.
@@ -353,7 +383,7 @@ export class SessionBoardController {
     if (!this.panelOpen) {
       return;
     }
-    const panel = root.querySelector<HTMLElement>(".pk-sb-panel");
+    const panel = this.panelNode?.querySelector<HTMLElement>(".pk-sb-panel");
     if (!panel) {
       return;
     }
@@ -457,6 +487,7 @@ export class SessionBoardController {
 
   private refreshLists(): void {
     this.paintMetre();
+    this.paintPanel();
     this.options.requestUpdate();
   }
 

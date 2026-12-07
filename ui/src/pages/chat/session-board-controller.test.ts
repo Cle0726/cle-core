@@ -34,8 +34,10 @@ function setup(sessions: Array<Record<string, unknown>> = []) {
     getClient: () => client,
     openSession,
   });
+  // The panel is painted onto its own document.body portal node by the
+  // controller itself (see paintPanel); the host root only ever renders the pill.
   const paint = () => {
-    render(html`${controller.renderPill()}${controller.renderPanel()}`, root);
+    render(html`${controller.renderPill()}`, root);
     controller.layout(root);
   };
   controller.attach();
@@ -65,6 +67,8 @@ describe("SessionBoardController", () => {
     document.documentElement.removeAttribute("data-laolao-mode");
   });
   afterEach(() => {
+    // The pill's root and the panel's document.body portal node are both
+    // direct children of body, so clearing it tears down both.
     document.body.replaceChildren();
   });
 
@@ -91,17 +95,33 @@ describe("SessionBoardController", () => {
     h.controller.detach();
   });
 
+  it("portals the open panel onto document.body, outside the sidebar root", async () => {
+    // Pins down the #405 regression: the panel must NOT be a descendant of the
+    // host's own render root (that root stands in for <aside class="sidebar">,
+    // which clips position:fixed descendants once backdrop-filter gives it a
+    // containing block). It must land as a direct child of document.body instead.
+    const h = setup([running("agent:main:a")]);
+    h.controller.open();
+    await flush();
+    expect(h.root.querySelector(".pk-sb-panel")).toBeNull();
+    const panel = document.body.querySelector<HTMLElement>(".pk-sb-panel");
+    expect(panel).not.toBeNull();
+    expect(panel?.parentElement?.parentElement).toBe(document.body);
+    expect(panel?.closest("div")?.parentElement).toBe(document.body);
+    h.controller.detach();
+  });
+
   it("opens the panel, lists rows, and closes on Escape", async () => {
     const h = setup([running("agent:main:a")]);
     expect(h.controller.open()).toBe(true);
     await flush();
-    const panel = h.root.querySelector<HTMLElement>(".pk-sb-panel");
+    const panel = document.body.querySelector<HTMLElement>(".pk-sb-panel");
     expect(panel?.getAttribute("role")).toBe("dialog");
     expect(panel?.querySelector(".pk-sb-sum")?.textContent).toBe("1 个在跑");
     expect(panel?.querySelectorAll(".pk-sb-row")).toHaveLength(1);
     expect(h.root.querySelector(".pk-sb-pill")?.getAttribute("aria-expanded")).toBe("true");
     panel?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(h.root.querySelector(".pk-sb-panel")).toBeNull();
+    expect(document.body.querySelector(".pk-sb-panel")).toBeNull();
     h.controller.detach();
   });
 
@@ -109,9 +129,9 @@ describe("SessionBoardController", () => {
     const h = setup([running("agent:main:a")]);
     h.controller.open();
     await flush();
-    h.root.querySelector<HTMLElement>(".pk-sb-row")?.click();
+    document.body.querySelector<HTMLElement>(".pk-sb-row")?.click();
     expect(h.openSession).toHaveBeenCalledWith("agent:main:a");
-    expect(h.root.querySelector(".pk-sb-panel")).toBeNull();
+    expect(document.body.querySelector(".pk-sb-panel")).toBeNull();
     h.controller.detach();
   });
 
@@ -119,15 +139,15 @@ describe("SessionBoardController", () => {
     const h = setup([running("agent:main:a")]);
     h.controller.open();
     await flush();
-    h.root.querySelector<HTMLElement>("[data-sb-expand]")?.click();
-    expect(h.root.querySelector("[data-sb-cost]")?.textContent).toBe("读取中…");
+    document.body.querySelector<HTMLElement>("[data-sb-expand]")?.click();
+    expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("读取中…");
     await flush();
-    expect(h.root.querySelector("[data-sb-cost]")?.textContent).toBe("$0.500");
+    expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("$0.500");
     expect(h.openSession).not.toHaveBeenCalled();
     const usageCall = h.request.mock.calls.find(([m]) => m === "sessions.usage");
     expect(usageCall?.[1]).toMatchObject({ key: "agent:main:a" });
-    h.root.querySelector<HTMLElement>("[data-sb-expand]")?.click();
-    expect(h.root.querySelector(".pk-sb-detail")).toBeNull();
+    document.body.querySelector<HTMLElement>("[data-sb-expand]")?.click();
+    expect(document.body.querySelector(".pk-sb-detail")).toBeNull();
     h.controller.detach();
   });
 
@@ -136,7 +156,7 @@ describe("SessionBoardController", () => {
     h.controller.open();
     await flush();
     document.body.click();
-    expect(h.root.querySelector(".pk-sb-panel")).toBeNull();
+    expect(document.body.querySelector(".pk-sb-panel")).toBeNull();
     h.controller.detach();
   });
 
@@ -155,10 +175,10 @@ describe("SessionBoardController", () => {
     h.controller.open();
     await flush();
     h.controller.handleConnection(false);
-    expect(h.root.querySelector(".pk-sb-offline")).not.toBeNull();
+    expect(document.body.querySelector(".pk-sb-offline")).not.toBeNull();
     h.controller.handleConnection(true);
     await flush();
-    expect(h.root.querySelector(".pk-sb-offline")).toBeNull();
+    expect(document.body.querySelector(".pk-sb-offline")).toBeNull();
     h.controller.detach();
   });
 
@@ -175,7 +195,7 @@ describe("SessionBoardController", () => {
         data: { name: "web_search" },
       },
     });
-    expect(h.root.querySelector(".pk-sb-doing")?.textContent).toBe("在用搜索");
+    expect(document.body.querySelector(".pk-sb-doing")?.textContent).toBe("在用搜索");
     h.controller.detach();
   });
 
@@ -228,7 +248,16 @@ describe("SessionBoardController", () => {
       event: "agent",
       payload: { stream: "tool", sessionKey: "agent:main:a", data: { name: "exec" } },
     });
-    expect(h.root.querySelector(".pk-sb-doing")?.textContent).toBe("在用命令");
+    expect(document.body.querySelector(".pk-sb-doing")?.textContent).toBe("在用命令");
     h.controller.detach();
+  });
+
+  it("removes the panel portal node on detach so it does not leak across re-attaches", async () => {
+    const h = setup([running("agent:main:a")]);
+    h.controller.open();
+    await flush();
+    expect(document.body.querySelector(".pk-sb-panel-host")).not.toBeNull();
+    h.controller.detach();
+    expect(document.body.querySelector(".pk-sb-panel-host")).toBeNull();
   });
 });
