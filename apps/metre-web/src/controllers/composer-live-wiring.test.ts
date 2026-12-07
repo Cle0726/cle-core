@@ -1,0 +1,437 @@
+// K8-3 W5: ComposerLiveWiring 全闭环单元测试（零 DOM 全局，零真网络，零 any）。
+
+import { describe, expect, it, vi } from "vitest";
+import { createMemoryStorage } from "../state/workspace-prefs-bridge.js";
+import {
+  buildChatSendParams,
+  composeMessageWithQuote,
+  COMPOSER_QUOTE_SET_EVENT,
+  ComposerLiveWiring,
+  DEFAULT_METRE_SLASH_COMMANDS,
+  mapToSanitizedRuntimeError,
+  projectGatewaySlashCommands,
+  TEMPO_DEFAULT_STORAGE_KEY,
+  TEMPO_SESSION_STORAGE_KEY,
+  type ComposerLiveEventTarget,
+} from "./composer-live-wiring.js";
+import {
+  COMPOSER_ATTACH_EVENT,
+  COMPOSER_ATTACHMENT_REMOVE_EVENT,
+  COMPOSER_QUOTE_CLEAR_EVENT,
+} from "../components/composer/metre-composer-bar.js";
+import {
+  QUEUE_CLEAR_EVENT,
+  QUEUE_EDIT_EVENT,
+  QUEUE_REMOVE_EVENT,
+  QUEUE_REORDER_EVENT,
+  QUEUE_STEER_EVENT,
+} from "../components/composer/metre-queue-strip.js";
+import { MetreTempoChangeEvent } from "../components/composer/metre-tempo-chip.js";
+import { mapError } from "../components/error-boundary/error-zh-mapper.js";
+
+class FakeEventTarget extends EventTarget implements ComposerLiveEventTarget {}
+
+function dispatch(target: EventTarget, type: string, detail?: unknown): void {
+  target.dispatchEvent(new CustomEvent(type, { detail }));
+}
+
+function createWiringHarness(options?: {
+  initialSendKey?: "enter" | "modifier-enter";
+  storage?: ReturnType<typeof createMemoryStorage>;
+  readAttachmentContent?: (file: Blob) => Promise<string | undefined>;
+}) {
+  let seq = 0;
+  let nowMs = 1_000;
+  const timers = new Map<number, () => void>();
+  let nextTimerId = 1;
+
+  const storage = options?.storage ?? createMemoryStorage();
+  const request = vi.fn<(method: string, params?: Readonly<Record<string, unknown>>) => Promise<unknown>>(
+    async () => ({ ok: true }),
+  );
+  const refreshSessions = vi.fn<() => Promise<void>>(async () => {});
+  const onChange = vi.fn<() => void>();
+  const onOptimisticUserMessage =
+    vi.fn<(entry: { sessionKey: string; text: string; idempotencyKey: string }) => void>();
+  const onRestoreDraft = vi.fn<(text: string) => void>();
+
+  const wiring = new ComposerLiveWiring({
+    rpc: { request },
+    storage,
+    refreshSessions,
+    onChange,
+    onOptimisticUserMessage,
+    onRestoreDraft,
+    ...(options?.readAttachmentContent ? { readAttachmentContent: options.readAttachmentContent } : {}),
+    createId: () => `seq-${++seq}`,
+    now: () => nowMs,
+    scheduler: {
+      setTimeout: (fn) => {
+        const id = nextTimerId++;
+        timers.set(id, fn);
+        return id;
+      },
+      clearTimeout: (handle) => {
+        timers.delete(handle as number);
+      },
+    },
+    ...(options?.initialSendKey ? { initialSendKey: options.initialSendKey } : {}),
+  });
+
+  const target = new FakeEventTarget();
+  const unbind = wiring.bind(target);
+
+  return {
+    wiring,
+    target,
+    unbind,
+    storage,
+    request,
+    refreshSessions,
+    onChange,
+    onOptimisticUserMessage,
+    onRestoreDraft,
+    advanceTime: (deltaMs: number) => {
+      nowMs += deltaMs;
+    },
+    fireAllTimers: () => {
+      const fns = [...timers.values()];
+      timers.clear();
+      for (const fn of fns) {
+        fn();
+      }
+    },
+  };
+}
+
+describe("ComposerLiveWiring pure helpers", () => {
+  it("formats quoted reply context cleanly inside message text", () => {
+    expect(composeMessageWithQuote("继续检查", null)).toBe("继续检查");
+    expect(
+      composeMessageWithQuote("按这个改", {
+        messageId: "m-1",
+        excerpt: "第一行\n  第二行",
+        authorLabel: "Metre",
+      }),
+    ).toBe("> 引用 Metre：第一行 第二行\n\n按这个改");
+  });
+
+  it("builds schema-valid chat.send params containing only allowed wire keys", () => {
+    const params = buildChatSendParams({
+      sessionKey: "agent:metre:s1",
+      message: "你好",
+      idempotencyKey: "k-1",
+      thinking: "high",
+      attachments: [
+        { type: "code", fileName: "app.ts", size: 64, mimeType: "text/plain", content: "Y29uc3Q=" },
+      ],
+    });
+    expect(params).toStrictEqual({
+      sessionKey: "agent:metre:s1",
+      message: "你好",
+      idempotencyKey: "k-1",
+      thinking: "high",
+      attachments: [
+        { type: "code", fileName: "app.ts", size: 64, mimeType: "text/plain", content: "Y29uc3Q=" },
+      ],
+    });
+  });
+
+  it("sanitizes raw errors with stack, Windows/Unix paths, and credentials into safe Chinese copy", () => {
+    const raw = new Error(
+      "401 Unauthorized: Bearer sk-secretkey9988776655443322 at C:\\Users\\alice\\secret\\config.json and /home/alice/.ssh/id_rsa",
+    );
+    raw.stack = "Error: fail\n    at send (C:\\Users\\alice\\app\\main.ts:42:9)";
+
+    const result = mapToSanitizedRuntimeError(raw, "发送失败");
+    expect(result.mapped.category).toBe("auth-expired");
+    expect(result.mapped.title).toBe("登录状态已失效");
+    expect(result.toastMessage).toBe("发送失败：登录状态已失效，请重新登录后再试");
+    expect(result.runtimeError.stack).toBeUndefined();
+
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain("sk-secretkey");
+    expect(serialized).not.toContain("C:\\Users\\alice");
+    expect(serialized).not.toContain("/home/alice");
+    expect(serialized).not.toContain("at send");
+
+    // Re-running through MetreErrorCard's mapError preserves category and remains leak-free.
+    const cardView = mapError(result.runtimeError);
+    expect(cardView.category).toBe("auth-expired");
+    expect(cardView.title).toBe("登录状态已失效");
+  });
+
+  it("projects gateway commands.list payload and keeps default slash commands", () => {
+    const commands = projectGatewaySlashCommands({
+      commands: [
+        { name: "/review", description: "代码审阅" },
+        { name: "compact", description: "ignored English" },
+        { name: "bad name with spaces", description: "skip" },
+      ],
+    });
+    expect(commands.find((cmd) => cmd.id === "review")).toStrictEqual({
+      id: "review",
+      label: "/review",
+      hint: "代码审阅",
+    });
+    expect(commands.find((cmd) => cmd.id === "compact")?.hint).toBe("压缩上下文");
+    expect(commands.some((cmd) => cmd.id === "new")).toBe(true);
+    expect(projectGatewaySlashCommands(null)).toStrictEqual(DEFAULT_METRE_SLASH_COMMANDS);
+  });
+});
+
+describe("ComposerLiveWiring streaming queue, steer, cancel, and auto-dequeue", () => {
+  it("enqueues submissions while streaming === true without calling overlapping chat.send", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({
+      sessionKey: "s1",
+      streaming: true,
+      locked: false,
+      connected: true,
+    });
+
+    const first = await h.wiring.submit({ sessionKey: "s1", text: "排队第一条" });
+    const second = await h.wiring.submit({ sessionKey: "s1", text: "排队第二条" });
+
+    expect(first.kind).toBe("queued");
+    expect(second.kind).toBe("queued");
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.wiring.getState().queuedItems.map((item) => item.text)).toStrictEqual([
+      "排队第一条",
+      "排队第二条",
+    ]);
+  });
+
+  it("auto-dequeues FIFO when streaming transitions true -> false and sends next item", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    await h.wiring.submit({ sessionKey: "s1", text: "下一轮问题" });
+    await h.wiring.submit({ sessionKey: "s1", text: "再下一轮问题" });
+    expect(h.request).not.toHaveBeenCalled();
+
+    // Turn ends: streaming true -> false triggers auto-dequeue of head item only.
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+    await vi.waitFor(() => expect(h.request).toHaveBeenCalledOnce());
+
+    expect(h.request).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({ sessionKey: "s1", message: "下一轮问题" }),
+    );
+    await vi.waitFor(() =>
+      expect(h.wiring.getState().queuedItems.map((item) => item.text)).toStrictEqual(["再下一轮问题"]),
+    );
+
+    // Next turn runs then finishes -> second queued item drains automatically.
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+    await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(2));
+    expect(h.request).toHaveBeenLastCalledWith(
+      "chat.send",
+      expect.objectContaining({ sessionKey: "s1", message: "再下一轮问题" }),
+    );
+    await vi.waitFor(() => expect(h.wiring.getState().queuedItems).toHaveLength(0));
+  });
+
+  it("supports cancel single item, reorder, edit-restore, clear, and immediate steer via DOM events", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    const a = await h.wiring.submit({ sessionKey: "s1", text: "第一条" });
+    const b = await h.wiring.submit({ sessionKey: "s1", text: "第二条" });
+    const c = await h.wiring.submit({ sessionKey: "s1", text: "第三条" });
+
+    // Reorder b up -> [b, a, c]
+    dispatch(h.target, QUEUE_REORDER_EVENT, { id: b.queueItemId, direction: "up" });
+    expect(h.wiring.getState().queuedItems.map((item) => item.text)).toStrictEqual([
+      "第二条",
+      "第一条",
+      "第三条",
+    ]);
+
+    // Cancel single item a -> [b, c]
+    dispatch(h.target, QUEUE_REMOVE_EVENT, { id: a.queueItemId });
+    expect(h.wiring.getState().queuedItems.map((item) => item.text)).toStrictEqual(["第二条", "第三条"]);
+
+    // Edit c pops it back into composer draft -> [b]
+    dispatch(h.target, QUEUE_EDIT_EVENT, { id: c.queueItemId });
+    expect(h.onRestoreDraft).toHaveBeenCalledWith("第三条");
+    expect(h.wiring.getState().queuedItems.map((item) => item.text)).toStrictEqual(["第二条"]);
+
+    // Steer b immediately while still streaming -> sends chat.send right away and removes on ack.
+    dispatch(h.target, QUEUE_STEER_EVENT, { id: b.queueItemId });
+    await vi.waitFor(() => expect(h.request).toHaveBeenCalledOnce());
+    expect(h.request).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({ sessionKey: "s1", message: "第二条" }),
+    );
+    await vi.waitFor(() => expect(h.wiring.getState().queuedItems).toHaveLength(0));
+
+    // Queue another and clear all for session.
+    await h.wiring.submit({ sessionKey: "s1", text: "待清空" });
+    dispatch(h.target, QUEUE_CLEAR_EVENT);
+    expect(h.wiring.getState().queuedItems).toHaveLength(0);
+  });
+
+  it("retains failed queued item with sendState='failed' and surfaces Chinese error on steer failure", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    const item = await h.wiring.submit({ sessionKey: "s1", text: "插话失败测试" });
+    h.request.mockRejectedValueOnce(new Error("request timed out at /Users/dev/secret.ts"));
+
+    dispatch(h.target, QUEUE_STEER_EVENT, { id: item.queueItemId });
+    await vi.waitFor(() => expect(h.wiring.getRuntimeError()).not.toBeNull());
+
+    expect(h.wiring.getState().queuedItems[0]?.sendState).toBe("failed");
+    expect(h.wiring.getRuntimeError()?.name).toBe("网络请求超时");
+    expect(h.wiring.getRuntimeError()?.message).not.toContain("/Users/dev");
+    expect(h.wiring.getToasts()[0]?.message).toContain("网络请求超时");
+  });
+
+  it("does not drain queue while locked or across different sessions", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    await h.wiring.submit({ sessionKey: "s1", text: "仅属于 s1" });
+
+    // Switch to idle s2 -> must not drain s1.
+    h.wiring.syncSessionState({ sessionKey: "s2", streaming: false, locked: false, connected: true });
+    await Promise.resolve();
+    expect(h.request).not.toHaveBeenCalled();
+
+    // Locked s1 turning idle -> must not drain and must hide queue items.
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: true, connected: true });
+    await Promise.resolve();
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.wiring.getState().queuedItems).toHaveLength(0);
+  });
+});
+
+describe("ComposerLiveWiring tempo persistence, error surfacing, attachments, quote, and slash commands", () => {
+  it("persists metre-tempo-change per session and sends thinking parameter in chat.send", async () => {
+    const storage = createMemoryStorage();
+    const h = createWiringHarness({ storage });
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+
+    h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
+    expect(h.wiring.getState().tempoTier).toBe("high");
+    expect(storage.getItem(TEMPO_DEFAULT_STORAGE_KEY)).toBe("high");
+    expect(storage.getItem(TEMPO_SESSION_STORAGE_KEY)).toContain('"s1":"high"');
+
+    await h.wiring.submit({ sessionKey: "s1", text: "深度分析一下" });
+    expect(h.request).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({
+        sessionKey: "s1",
+        message: "深度分析一下",
+        thinking: "high",
+      }),
+    );
+
+    // Reloading into a fresh ComposerLiveWiring restores persisted tier.
+    const reloaded = createWiringHarness({ storage });
+    reloaded.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+    expect(reloaded.wiring.getState().tempoTier).toBe("high");
+  });
+
+  it("surfaces Chinese runtimeError + toast on chat.send failure and clears error on dismiss or next success", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+    h.request.mockRejectedValueOnce(new Error("429 Too Many Requests token=abc123secret"));
+
+    await h.wiring.submit({ sessionKey: "s1", text: "触发限流" });
+    const err = h.wiring.getRuntimeError();
+    expect(err).not.toBeNull();
+    expect(err?.name).toBe("请求过于频繁");
+    expect(err?.message).not.toContain("abc123secret");
+    expect(h.wiring.getToasts()).toHaveLength(1);
+    expect(h.wiring.getToasts()[0]?.message).toContain("请求过于频繁");
+
+    // Lock screen redacts toast copy.
+    expect(h.wiring.getToasts(true)[0]?.message).toBe("•••");
+
+    // Dismissing error card clears runtimeError; toast auto-expires on timer.
+    dispatch(h.target, "metre-error-dismiss");
+    expect(h.wiring.getRuntimeError()).toBeNull();
+
+    h.advanceTime(5_000);
+    h.fireAllTimers();
+    expect(h.wiring.getToasts()).toHaveLength(0);
+  });
+
+  it("wires attachments add/remove/rejection-toast, quote set/clear, and assembles both into chat.send", async () => {
+    const h = createWiringHarness({
+      readAttachmentContent: async () => "aGVsbG8=",
+    });
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+
+    const okFile = new File(["hello"], "design.md", { type: "text/markdown" });
+    const hugeFile = {
+      id: "huge-1",
+      name: "huge.bin",
+      size: 30 * 1024 * 1024,
+    };
+    dispatch(h.target, COMPOSER_ATTACH_EVENT, { files: [okFile] });
+    h.wiring.addFiles([hugeFile]);
+
+    expect(h.wiring.getState().attachments.entries).toHaveLength(1);
+    expect(h.wiring.getState().attachments.entries[0]?.displayName).toBe("design.md");
+    expect(h.wiring.getToasts().some((t) => t.message.includes("文件过大"))).toBe(true);
+
+    dispatch(h.target, COMPOSER_QUOTE_SET_EVENT, {
+      messageId: "msg-42",
+      excerpt: "旧结论片段",
+      authorLabel: "Metre",
+    });
+    expect(h.wiring.getState().quotedReply?.messageId).toBe("msg-42");
+
+    // Clear then re-set quote to verify metre-composer-quote-clear.
+    dispatch(h.target, COMPOSER_QUOTE_CLEAR_EVENT);
+    expect(h.wiring.getState().quotedReply).toBeNull();
+    dispatch(h.target, COMPOSER_QUOTE_SET_EVENT, {
+      messageId: "msg-42",
+      excerpt: "旧结论片段",
+      authorLabel: "Metre",
+    });
+
+    await h.wiring.submit({ sessionKey: "s1", text: "补充说明" });
+
+    expect(h.request).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({
+        sessionKey: "s1",
+        message: "> 引用 Metre：旧结论片段\n\n补充说明",
+        attachments: [
+          {
+            type: "document",
+            fileName: "design.md",
+            size: 5,
+            mimeType: "text/markdown",
+            content: "aGVsbG8=",
+          },
+        ],
+      }),
+    );
+    // Attachments and quote are consumed on submit.
+    expect(h.wiring.getState().attachments.entries).toHaveLength(0);
+    expect(h.wiring.getState().quotedReply).toBeNull();
+
+    // Remove attachment event removes added entry.
+    dispatch(h.target, COMPOSER_ATTACH_EVENT, { files: [okFile] });
+    const addedId = h.wiring.getState().attachments.entries[0]!.file.id;
+    dispatch(h.target, COMPOSER_ATTACHMENT_REMOVE_EVENT, { id: addedId });
+    expect(h.wiring.getState().attachments.entries).toHaveLength(0);
+  });
+
+  it("refreshes slash commands from gateway commands.list and gracefully falls back on error", async () => {
+    const h = createWiringHarness();
+    h.request.mockResolvedValueOnce({
+      commands: [{ name: "deploy", description: "发布检查" }],
+    });
+
+    await h.wiring.refreshSlashCommands();
+    expect(h.request).toHaveBeenCalledWith("commands.list", { scope: "text" });
+    expect(h.wiring.getState().slashCommands.some((cmd) => cmd.id === "deploy")).toBe(true);
+    expect(h.wiring.getState().slashCommands.some((cmd) => cmd.id === "compact")).toBe(true);
+
+    h.request.mockRejectedValueOnce(new Error("unsupported"));
+    await expect(h.wiring.refreshSlashCommands()).resolves.toBeUndefined();
+  });
+});

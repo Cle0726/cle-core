@@ -108,6 +108,9 @@ import { ChatHistoryLoader } from "../transport/chat-history-client.js";
 import type { SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { ThreadStreamClient, type ThreadRpc } from "../transport/thread-stream-client.js";
 import { SafetyAndA11yController, type SafetyControllerPorts } from "../controllers/safety-controller.js";
+import type { ComposerLiveState } from "../controllers/composer-live-wiring.js";
+import { INITIAL_ATTACHMENT_MODEL } from "../state/attachment-state.js";
+import { NO_QUOTED_REPLY } from "./assist/quote-reply-store.js";
 import { nthVisibleSessionKey, stepSessionKey, type StepDirection } from "./sidebar/index.js";
 import "./offline/metre-offline-banner.js";
 import "./shell/index.js";
@@ -261,6 +264,8 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Optional live composer snapshot (sendKey/tempo/queue/attachments/quote/slash). */
+  readonly composerLive?: ComposerLiveState | null;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -1130,6 +1135,11 @@ export class MetreApp extends LitElement {
     });
   }
 
+  /** Restores draft text into the composer (e.g. when editing a queued item). */
+  setComposerDraft(text: string): void {
+    this.composerDraft = text;
+  }
+
   /** Called by the bootstrap right before `chat.send` to echo the user message optimistically. */
   recordOptimisticUserMessage(threadId: string, text: string, idempotencyKey?: string): void {
     const bridge = this.ensureBridge();
@@ -1249,6 +1259,11 @@ export class MetreApp extends LitElement {
         <div slot="composer" class="composer-dock">
           <metre-composer-bar
             .value=${this.composerDraft}
+            .sendKey=${this.localSettingsDraft?.sendKey ?? this.model.composerLive?.sendKey ?? this.model.settings?.sendKey ?? "enter"}
+            .queuedItems=${this.model.composerLive?.queuedItems ?? []}
+            .attachments=${this.model.composerLive?.attachments ?? INITIAL_ATTACHMENT_MODEL}
+            .quotedReply=${this.model.composerLive?.quotedReply ?? NO_QUOTED_REPLY}
+            .slashCommands=${this.model.composerLive?.slashCommands ?? []}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
@@ -1269,7 +1284,10 @@ export class MetreApp extends LitElement {
                     this.handleEngineMenuUpdate(event.detail.state)}
                 ></metre-engine-menu>`
               : nothing}
-            <metre-tempo-chip slot="tempo"></metre-tempo-chip>
+            <metre-tempo-chip
+              slot="tempo"
+              .tier=${this.model.composerLive?.tempoTier ?? "off"}
+            ></metre-tempo-chip>
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
