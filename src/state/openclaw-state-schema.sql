@@ -502,6 +502,12 @@ CREATE TABLE IF NOT EXISTS voicewake_routing_routes (
 CREATE INDEX IF NOT EXISTS idx_voicewake_routing_routes_trigger
   ON voicewake_routing_routes(config_key, trigger);
 
+CREATE TABLE IF NOT EXISTS metre_web_config (
+  config_key TEXT NOT NULL PRIMARY KEY,
+  enabled INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS update_check_state (
   state_key TEXT NOT NULL PRIMARY KEY,
   last_checked_at TEXT,

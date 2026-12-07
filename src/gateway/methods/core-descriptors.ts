@@ -305,6 +305,9 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "metre.board.pause", scope: "operator.write" },
   { name: "metre.board.stopAll", scope: "operator.write" },
   { name: "metre.board.resume", scope: "operator.write" },
+  // K3: fail-closed operator preference gating the standalone Metre web frontend.
+  { name: "pinkie.metreWeb.status", scope: "operator.read" },
+  { name: "pinkie.metreWeb.set", scope: "operator.write" },
 ] as const;
 
 const CORE_GATEWAY_METHOD_SPEC_BY_NAME: ReadonlyMap<string, CoreGatewayMethodSpec> = new Map(
