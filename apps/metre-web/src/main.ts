@@ -53,6 +53,29 @@ import {
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
+import {
+  enqueueNotification,
+  markNotificationRead,
+  markAllNotificationsRead,
+  clearNotification,
+  clearAllNotifications,
+  EMPTY_NOTIFICATION_STATE,
+  type NotificationState,
+  type NotificationKind,
+} from "./components/notifications/notification-store.js";
+import { redactNotifications } from "./components/notifications/notification-redactor.js";
+import {
+  isDisconnectAnomalyTransition,
+  isApprovalPromptThreadEvent,
+  detectTaskCompletions,
+} from "./components/notifications/notification-triggers.js";
+import type { MetreBoardMarkView } from "./controllers/board-controller.js";
+import {
+  createMemoryOnboardingPreferenceStore,
+  shouldShowOnboardingCard,
+  dismissOnboardingCard,
+  type OnboardingPreferenceStore,
+} from "./components/onboarding/onboarding-prefs.js";
 
 interface MetreBootstrapConfig {
   readonly basePath: string;
@@ -777,6 +800,86 @@ export function bindLiveShellActions(
   };
 }
 
+export interface NotificationAndOnboardingPorts {
+  /** Current notification queue; read fresh on every event so this stays a
+   * thin forwarder with no state copy of its own, same no-state-ownership
+   * rule `<metre-notification-center>` itself follows. */
+  readonly getNotificationState: () => NotificationState;
+  readonly setNotificationState: (next: NotificationState) => void;
+  readonly onboardingStore: OnboardingPreferenceStore;
+  readonly getSelectedKey: () => string | null;
+  readonly rpc: LiveShellRpc;
+  readonly repaint: () => void;
+}
+
+/**
+ * Binds `<metre-notification-center>`'s four state-transition intents and
+ * the first-entry `<metre-onboarding-card>`'s two intents, decoupled from
+ * `bootstrap()`'s own closure via `ports` so this is directly unit-testable
+ * (see main.test.ts), same rationale as `bindLiveShellActions` above.
+ */
+export function bindNotificationAndOnboardingActions(
+  target: LiveShellEventTarget,
+  ports: NotificationAndOnboardingPorts,
+): LiveShellActionHandle {
+  const handleMarkRead = (event: Event): void => {
+    const detail = (event as CustomEvent<{ id: string } | undefined>).detail;
+    if (!detail || typeof detail.id !== "string") {
+      return;
+    }
+    ports.setNotificationState(markNotificationRead(ports.getNotificationState(), detail.id));
+    ports.repaint();
+  };
+  const handleMarkAllRead = (): void => {
+    ports.setNotificationState(markAllNotificationsRead(ports.getNotificationState()));
+    ports.repaint();
+  };
+  const handleClear = (event: Event): void => {
+    const detail = (event as CustomEvent<{ id: string } | undefined>).detail;
+    if (!detail || typeof detail.id !== "string") {
+      return;
+    }
+    ports.setNotificationState(clearNotification(ports.getNotificationState(), detail.id));
+    ports.repaint();
+  };
+  const handleClearAll = (): void => {
+    ports.setNotificationState(clearAllNotifications(ports.getNotificationState()));
+    ports.repaint();
+  };
+  const handleOnboardingDismissed = (): void => {
+    dismissOnboardingCard(ports.onboardingStore);
+    ports.repaint();
+  };
+  const handlePromptPicked = (event: Event): void => {
+    const detail = (event as CustomEvent<{ chipId: string; prompt: string }>).detail;
+    const selectedKey = ports.getSelectedKey();
+    if (!detail || typeof detail.prompt !== "string" || !selectedKey) {
+      return;
+    }
+    void ports.rpc.request("sessions.send", { key: selectedKey, text: detail.prompt }).catch(() => {
+      // Safe fallback: same silent-degrade contract as bindLiveShellActions's own handlers.
+    });
+  };
+
+  target.addEventListener("metre-notification-mark-read", handleMarkRead);
+  target.addEventListener("metre-notification-mark-all-read", handleMarkAllRead);
+  target.addEventListener("metre-notification-clear", handleClear);
+  target.addEventListener("metre-notification-clear-all", handleClearAll);
+  target.addEventListener("metre-onboarding-dismissed", handleOnboardingDismissed);
+  target.addEventListener("metre-onboarding-prompt-picked", handlePromptPicked);
+
+  return {
+    dispose(): void {
+      target.removeEventListener("metre-notification-mark-read", handleMarkRead);
+      target.removeEventListener("metre-notification-mark-all-read", handleMarkAllRead);
+      target.removeEventListener("metre-notification-clear", handleClear);
+      target.removeEventListener("metre-notification-clear-all", handleClearAll);
+      target.removeEventListener("metre-onboarding-dismissed", handleOnboardingDismissed);
+      target.removeEventListener("metre-onboarding-prompt-picked", handlePromptPicked);
+    },
+  };
+}
+
 export async function bootstrap(): Promise<void> {
   // Current effective theme, fed into `app.model.theme` from `paint()` below so
   // <metre-topbar>'s day/night icon and aria-label always reflect what is
@@ -866,6 +969,28 @@ export async function bootstrap(): Promise<void> {
   let approvalController: ApprovalController | null = null;
   let approvalThreadId: string | null = null;
   let approvalQueue: ApprovalQueue | null = null;
+  let notificationState: NotificationState = EMPTY_NOTIFICATION_STATE;
+  const onboardingStore = createMemoryOnboardingPreferenceStore();
+  let lastConnectionState: GatewayConnectionState = gateway.getState();
+  /** Last-seen `MetreBoardVoiceView.mark` per threadId, fed into
+   * `detectTaskCompletions` to find a run -> done transition (the only real
+   * "task complete" signal available today) without re-notifying on every
+   * unrelated board repaint. */
+  const lastVoiceMarkByThreadId = new Map<string, MetreBoardMarkView>();
+  let notificationSeq = 0;
+
+  const pushNotification = (kind: NotificationKind, threadId: string, title: string, summary: string): void => {
+    notificationSeq += 1;
+    notificationState = enqueueNotification(notificationState, {
+      id: `${kind}:${threadId}:${notificationSeq}`,
+      kind,
+      threadId,
+      title,
+      summary,
+      createdAt: Date.now(),
+    });
+    paint();
+  };
   let approvalRefreshSeq = 0;
   let disposed = false;
 
@@ -945,6 +1070,12 @@ export async function bootstrap(): Promise<void> {
         selectedEngineMenu,
       ),
       onEngineMenuChange: handleEngineMenuChange,
+      // Caller-must-redact contract (notification-redactor.ts's file header):
+      // <metre-notification-center> renders `items` as-is with no fallback
+      // redaction, so the lock-screen guard (ACCEPTANCE K8-4 §3.2 L242) is
+      // enforced here, once, before the model ever reaches the component.
+      notifications: redactNotifications(notificationState.items, { locked }),
+      onboardingVisible: !locked && shouldShowOnboardingCard(onboardingStore),
     };
   };
   requestRepaint = paint;
@@ -1012,7 +1143,15 @@ export async function bootstrap(): Promise<void> {
       void refreshSessions();
       void refreshLockStatus();
       void refreshApprovals();
+    } else if (isDisconnectAnomalyTransition(lastConnectionState, state)) {
+      pushNotification(
+        "disconnect_anomaly",
+        selectedKey ?? "gateway",
+        "连接已断开",
+        state === "reconnecting" ? "正在尝试重新连接" : "已断开连接",
+      );
     }
+    lastConnectionState = state;
   });
   gateway.onEvent((event) => {
     if (event.event === "sessions.changed") {
@@ -1020,7 +1159,15 @@ export async function bootstrap(): Promise<void> {
     }
   });
 
-  const unsubBoard = liveFacade.onBoardStateChange(() => paint());
+  const unsubBoard = liveFacade.onBoardStateChange((boardState) => {
+    paint();
+    // Task-complete signal: unfiltered snapshot -- this must fire regardless
+    // of the user's own externalOnly/onlyPending board filter choice.
+    const voices = boardState.snapshot?.voices ?? [];
+    for (const signal of detectTaskCompletions(voices, lastVoiceMarkByThreadId)) {
+      pushNotification("task_complete", signal.threadId, "任务完成", signal.title);
+    }
+  });
   const unsubProviders = liveFacade.onProviderStateChange(() => paint());
   liveFacade.hostConnected();
 
@@ -1029,6 +1176,14 @@ export async function bootstrap(): Promise<void> {
     liveFacade.notifyThreadEvent();
     if (isApprovalRelatedThreadEvent(envelope)) {
       void refreshApprovals();
+    }
+    if (isApprovalPromptThreadEvent(envelope)) {
+      pushNotification(
+        "approval_prompt",
+        envelope.threadId,
+        "待你审批",
+        envelope.reason ?? "有新的待审批请求",
+      );
     }
   });
 
@@ -1047,6 +1202,38 @@ export async function bootstrap(): Promise<void> {
     history.replaceState(null, "", url);
     paint();
     void refreshApprovals();
+  });
+
+  // <metre-session-meta>'s inline title edit commits here: `sessions.patch`
+  // persists the new label, then a sessions refresh repaints the sidebar/topbar
+  // with it. Swallows a failed patch the same way bindLiveShellActions's own
+  // handlers do -- no error-surfacing UI slot for this yet.
+  app.addEventListener("metre-session-rename", (event) => {
+    const detail = (event as CustomEvent<{ key: string; title: string }>).detail;
+    if (!detail || typeof detail.key !== "string" || typeof detail.title !== "string") {
+      return;
+    }
+    void gateway
+      .request("sessions.patch", { key: detail.key, label: detail.title })
+      .then(() => refreshSessions())
+      .catch(() => {
+        // Safe fallback: no error-surfacing UI slot for a failed rename yet.
+      });
+  });
+
+  // <metre-notification-center>'s four state-transition intents and the
+  // first-entry onboarding card's two intents, decoupled from this closure
+  // via bindNotificationAndOnboardingActions so they are directly
+  // unit-testable (see main.test.ts), same rationale as bindLiveShellActions.
+  const notificationActionsHandle = bindNotificationAndOnboardingActions(app, {
+    getNotificationState: () => notificationState,
+    setNotificationState: (next) => {
+      notificationState = next;
+    },
+    onboardingStore,
+    getSelectedKey: () => selectedKey,
+    rpc: gateway,
+    repaint: () => paint(),
   });
 
   const threadRpc = new ThreadRpcClient({
@@ -1100,6 +1287,7 @@ export async function bootstrap(): Promise<void> {
     unsubProviders();
     liveFacade.dispose();
     actionsHandle.dispose();
+    notificationActionsHandle.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);
   window.addEventListener("beforeunload", disposeLiveShell);

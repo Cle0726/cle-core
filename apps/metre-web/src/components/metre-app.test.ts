@@ -48,6 +48,7 @@ import { DEFAULT_METRE_SETTINGS, type MetreSettingsState } from "./settings/sett
 import type { MetreSettingsPanel } from "./settings/metre-settings-panel.js";
 import type { MetreApprovalModal } from "./approval/metre-approval-modal.js";
 import type { MetreLockGate } from "./approval/metre-lock-gate.js";
+import type { MetreSessionMeta } from "./session-meta/metre-session-meta.js";
 import { ApprovalController } from "./approval/approval-controller.js";
 import { MetreLockController } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
@@ -515,10 +516,18 @@ describe("toggleLiveOverlay & closeLiveOverlay", () => {
     expect(toggleLiveOverlay("export", "export")).toBeNull();
   });
 
+  it("switches exclusively into and out of the notifications overlay (W12 wiring)", () => {
+    expect(toggleLiveOverlay(null, "notifications")).toBe("notifications");
+    expect(toggleLiveOverlay("shortcuts-help", "notifications")).toBe("notifications");
+    expect(toggleLiveOverlay("notifications", "notifications")).toBeNull();
+  });
+
   it("closes only the matching overlay when a target is given, or any overlay when omitted", () => {
     expect(closeLiveOverlay("settings", "export")).toBe("settings");
     expect(closeLiveOverlay("settings", "settings")).toBeNull();
     expect(closeLiveOverlay("palette")).toBeNull();
+    expect(closeLiveOverlay("notifications", "notifications")).toBeNull();
+    expect(closeLiveOverlay("notifications", "export")).toBe("notifications");
   });
 });
 
@@ -734,6 +743,44 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
 
     expect(onSettingsChange).toHaveBeenLastCalledWith(DEFAULT_METRE_SETTINGS);
     expect(panel!.model).toEqual(DEFAULT_METRE_SETTINGS);
+  });
+
+  it("mounts metre-session-meta with the selected session's title/lock state, forwards a rename as metre-session-rename, and omits the card with no selection", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [{ key: "t1", label: "旧标题" }],
+      connection: "connected",
+      selectedKey: null,
+      locked: true,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    // No session selected: the card must not mount (nothing to rename).
+    expect(app.shadowRoot!.querySelector("metre-session-meta")).toBeNull();
+
+    app.model = { ...app.model, selectedKey: "t1" };
+    await app.updateComplete;
+
+    const meta = app.shadowRoot!.querySelector<MetreSessionMeta>("metre-session-meta");
+    expect(meta).not.toBeNull();
+    expect(meta!.model).toEqual({ title: "旧标题", pinnedSummary: "", locked: true });
+
+    const onRename = vi.fn();
+    app.addEventListener("metre-session-rename", onRename);
+    meta!.dispatchEvent(
+      new CustomEvent("metre-session-meta-rename", {
+        detail: { title: "新标题" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect((onRename.mock.calls[0]![0] as CustomEvent).detail).toEqual({
+      key: "t1",
+      title: "新标题",
+    });
   });
 
   it("wires approvalController and onApprovalQueueChanged to metre-approval-modal, and omits modal without controller", async () => {

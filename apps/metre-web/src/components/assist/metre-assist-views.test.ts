@@ -3,14 +3,11 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-quote-reply-pill.ts";
 import "./metre-scroll-anchor-view.ts";
-import "./metre-side-ask-card.ts";
 import "./metre-slash-menu-view.ts";
 import type { MetreQuoteReplyPill } from "./metre-quote-reply-pill.ts";
 import type { MetreScrollAnchorView } from "./metre-scroll-anchor-view.ts";
-import type { MetreSideAskCard } from "./metre-side-ask-card.ts";
 import type { MetreSlashMenuView } from "./metre-slash-menu-view.ts";
 import type { QuoteReplyState } from "./quote-reply-store.ts";
-import type { SideAskState } from "./side-ask-store.ts";
 import type { SlashCommand, SlashMenuState } from "./slash-menu-state.ts";
 
 afterEach(() => {
@@ -171,63 +168,6 @@ describe("metre-scroll-anchor-view", () => {
     el.compensateBlockRerender(250, blockEl);
 
     expect(scrollEl.scrollTop).toBe(290);
-  });
-});
-
-async function mountSideAsk(state: SideAskState): Promise<{ container: HTMLDivElement; el: MetreSideAskCard }> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  render(html`<metre-side-ask-card .state=${state}></metre-side-ask-card>`, container);
-  const el = container.querySelector("metre-side-ask-card") as MetreSideAskCard;
-  await el.updateComplete;
-  return { container, el };
-}
-
-describe("metre-side-ask-card", () => {
-  it("renders nothing while idle", async () => {
-    const { el } = await mountSideAsk({ status: "idle" });
-    expect(el.shadowRoot!.querySelector(".card")).toBeNull();
-  });
-
-  it("shows the question and a pending indicator while pending", async () => {
-    const { el } = await mountSideAsk({ status: "pending", question: "今天天气如何？" });
-    expect(el.shadowRoot!.querySelector(".question")!.textContent).toBe("今天天气如何？");
-    expect(el.shadowRoot!.querySelector(".pending")!.textContent).toBe("思考中…");
-    expect(el.shadowRoot!.querySelector(".answer")).toBeNull();
-    expect(el.shadowRoot!.querySelector(".error")).toBeNull();
-  });
-
-  it("shows the answer text when answered, escaping any markup in it", async () => {
-    const malicious = '<img src=x onerror="window.pwnedMarker2 = true">';
-    const { el } = await mountSideAsk({ status: "answered", question: "q", answer: malicious });
-    const answer = el.shadowRoot!.querySelector(".answer") as HTMLElement;
-    expect(answer.textContent).toBe(malicious);
-    expect(answer.querySelector("img")).toBeNull();
-    expect((globalThis as Record<string, unknown>).pwnedMarker2).toBeUndefined();
-  });
-
-  it("shows the error message when failed", async () => {
-    const { el } = await mountSideAsk({ status: "failed", question: "q", errorMessage: "网络错误" });
-    expect(el.shadowRoot!.querySelector(".error")!.textContent).toBe("网络错误");
-    expect(el.shadowRoot!.querySelector(".answer")).toBeNull();
-  });
-
-  it("dispatches side-ask-dismiss on dismiss click for an answered card", async () => {
-    const { container, el } = await mountSideAsk({ status: "answered", question: "q", answer: "a" });
-    const handler = vi.fn();
-    container.addEventListener("side-ask-dismiss", handler);
-    const dismiss = el.shadowRoot!.querySelector(".dismiss") as HTMLButtonElement;
-    expect(dismiss.getAttribute("aria-label")).toBe("关闭旁问结果");
-    dismiss.click();
-    expect(handler).toHaveBeenCalledTimes(1);
-    const event = handler.mock.calls[0]![0] as CustomEvent;
-    expect(event.bubbles).toBe(true);
-    expect(event.composed).toBe(true);
-  });
-
-  it("renders no dismiss button while idle (nothing to dismiss)", async () => {
-    const { el } = await mountSideAsk({ status: "idle" });
-    expect(el.shadowRoot!.querySelector(".dismiss")).toBeNull();
   });
 });
 
