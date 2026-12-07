@@ -117,6 +117,8 @@ import "./shell/index.js";
 import type { HomeStageModel, RecapBarModel } from "./shell/index.js";
 import type { ContextCapacity, LatencySummary, UsageTotals } from "./telemetry/index.js";
 import "./thread/metre-timeline.js";
+import "./compare/metre-compare.js";
+import type { CompareModel } from "../state/compare-state.js";
 import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
@@ -257,6 +259,10 @@ export interface MetreAppModel {
   /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
    * empty string (renders an empty diff panel) when absent. */
   readonly diffText?: string;
+  /** Optional live side-by-side answer comparison model for `<metre-compare>`. */
+  readonly compareModel?: CompareModel | null;
+  /** True while an active comparison locks normal message sends and attachments. */
+  readonly compareSendLocked?: boolean;
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
@@ -566,6 +572,10 @@ export class MetreApp extends LitElement {
       box-sizing: border-box;
     }
     .live-error-banner {
+      padding: 10px 14px 0;
+      box-sizing: border-box;
+    }
+    .live-compare-dock {
       padding: 10px 14px 0;
       box-sizing: border-box;
     }
@@ -943,7 +953,7 @@ export class MetreApp extends LitElement {
           <metre-composer-bar
             .value=${this.composerDraft}
             ?streaming=${Boolean(this.model.streaming)}
-            ?disabled=${guard.disabled}
+            ?disabled=${guard.disabled || Boolean(this.model.compareSendLocked)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
             }}
@@ -1154,7 +1164,15 @@ export class MetreApp extends LitElement {
         .items=${this.items}
         .backgroundJobs=${this.model.backgroundJobs ?? []}
       ></metre-timeline>
+      ${this.model.compareModel
+        ? html`<div class="live-compare-dock">
+            <metre-compare .model=${this.model.compareModel}></metre-compare>
+          </div>`
+        : nothing}
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
+      ${!guard.disabled && this.model.compareSendLocked
+        ? html`<p class="write-guard" role="status">并排对比进行中，暂不可发送普通消息或附件</p>`
+        : nothing}
     `;
   }
 
