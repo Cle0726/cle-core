@@ -5,6 +5,7 @@ import "./metre-turn-item.ts";
 import {
   describeEventKind,
   normalizeCodeBlockPayload,
+  normalizeMessagePayload,
   normalizeThinkingPayload,
   normalizeToolCardPayload,
 } from "./metre-turn-item.ts";
@@ -205,6 +206,89 @@ describe("metre-turn-item: event (generic fallback)", () => {
     };
     const { el } = await mountItem(item);
     expect(el.shadowRoot!.querySelector("pre")?.textContent).toBe("plain text reply");
+  });
+
+  it("renders only the text field of a structured assistant_message payload, never the raw JSON or model name", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "ev-4",
+      sequence: 4,
+      threadId: "t1",
+      kind: "assistant_message",
+      envelope: {
+        sequence: 4,
+        threadId: "t1",
+        kind: "assistant_message",
+        payload: { text: "你好，这是真实回复", model: "hy4-flash-free" },
+      },
+    };
+    const { el } = await mountItem(item);
+    const pre = el.shadowRoot!.querySelector("pre");
+    expect(pre?.textContent).toBe("你好，这是真实回复");
+    expect(pre?.textContent).not.toContain("hy4-flash-free");
+    expect(pre?.textContent).not.toContain("{");
+  });
+
+  it("renders only the text field of a structured agent_item payload, never the raw JSON or role", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "ev-5",
+      sequence: 5,
+      threadId: "t1",
+      kind: "agent_item",
+      envelope: {
+        sequence: 5,
+        threadId: "t1",
+        kind: "agent_item",
+        payload: { role: "user", text: "帮我看看这段代码" },
+      },
+    };
+    const { el } = await mountItem(item);
+    const pre = el.shadowRoot!.querySelector("pre");
+    expect(pre?.textContent).toBe("帮我看看这段代码");
+    expect(pre?.textContent).not.toContain("role");
+  });
+
+  it("renders nothing for a structured payload with no text field", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "ev-6",
+      sequence: 6,
+      threadId: "t1",
+      kind: "assistant_message",
+      envelope: {
+        sequence: 6,
+        threadId: "t1",
+        kind: "assistant_message",
+        payload: { model: "hy4-flash-free" },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector("pre")).toBeNull();
+  });
+});
+
+describe("normalizeMessagePayload", () => {
+  it("passes a non-empty string payload through verbatim", () => {
+    expect(normalizeMessagePayload("hello")).toBe("hello");
+  });
+
+  it("returns null for an empty string payload", () => {
+    expect(normalizeMessagePayload("")).toBeNull();
+  });
+
+  it("reads only the text field off a structured object payload, dropping model/role", () => {
+    expect(normalizeMessagePayload({ text: "hi", model: "hy4-flash-free" })).toBe("hi");
+    expect(normalizeMessagePayload({ role: "user", text: "hi" })).toBe("hi");
+  });
+
+  it("returns null when the structured payload has no text field", () => {
+    expect(normalizeMessagePayload({ model: "hy4-flash-free" })).toBeNull();
+  });
+
+  it("returns null for a non-record, non-string payload", () => {
+    expect(normalizeMessagePayload(undefined)).toBeNull();
+    expect(normalizeMessagePayload(null)).toBeNull();
   });
 });
 

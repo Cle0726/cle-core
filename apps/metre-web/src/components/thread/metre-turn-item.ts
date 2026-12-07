@@ -110,6 +110,30 @@ export function normalizeCodeBlockPayload(payload: unknown): NormalizedCodeBlock
   return { code, language: readOptionalString(payload, "language") };
 }
 
+/**
+ * Normalizes an `assistant_message`/`agent_item` event payload down to its
+ * plain chat text. A plain string payload (the scenario/fixture shape)
+ * passes through verbatim; a structured object payload (the real gateway
+ * shape, e.g. `{ text, model }` for an assistant reply or `{ role, text }`
+ * for an echoed user turn -- see hy4-live-bridge.mjs's
+ * appendAndBroadcastEvent("assistant_message", { text, model }) and
+ * appendAndBroadcastEvent("agent_item", { role, text })) is read
+ * defensively for its `text` field only -- every other field (notably
+ * `model`/`role`) is intentionally dropped so the chat surface never
+ * leaks the raw envelope shape, escaped newlines, or a model identifier
+ * to the user. Returns null (render nothing) when there is no text to
+ * show. Never throws.
+ */
+export function normalizeMessagePayload(payload: unknown): string | null {
+  if (typeof payload === "string") {
+    return payload.length > 0 ? payload : null;
+  }
+  if (!isRecord(payload)) {
+    return null;
+  }
+  return readOptionalString(payload, "text");
+}
+
 @customElement("metre-turn-item")
 export class MetreTurnItem extends LitElement {
   @property({ attribute: false }) item!: ThreadTurnItem;
@@ -216,6 +240,19 @@ export class MetreTurnItem extends LitElement {
       case "command_output.delta": {
         const { code, language } = normalizeCodeBlockPayload(item.envelope.payload);
         return html`<metre-code-block .code=${code} .language=${language}></metre-code-block>`;
+      }
+      case "assistant_message":
+      case "agent_item": {
+        // These two kinds carry a structured { text, ... } payload on the real
+        // gateway path (see hy4-live-bridge.mjs's appendAndBroadcastEvent
+        // calls), not the opaque blob the `default` branch below is for --
+        // falling through to JSON.stringify leaked the raw envelope (escaped
+        // \n, the `model` field, markdown fences) straight into the chat
+        // surface. Render just the text, same <pre> shape as before so a
+        // plain string payload (scenario/fixture mode) keeps rendering
+        // exactly as it did.
+        const text = normalizeMessagePayload(item.envelope.payload);
+        return text ? html`<pre>${text}</pre>` : nothing;
       }
       default: {
         const printable = toPrintablePayload(item.envelope.payload);
