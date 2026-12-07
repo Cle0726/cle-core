@@ -143,4 +143,15 @@ describe("installImageViewer", () => {
     expect(click(thumbnail("chat-message-image")).defaultPrevented).toBe(false);
     boot = null;
   });
+
+  it("survives a legacy injection script re-assigning __laolaoImageViewer after native installs (C7 #432)", () => {
+    const t = target();
+    boot = installImageViewer(t);
+    const legacyLateBridge = { open() {}, close() {} };
+    expect(() => {
+      (t as Record<string, unknown>)[LEGACY_KEY] = legacyLateBridge;
+    }).not.toThrow();
+    // Native installed first, so it keeps winning; the late write is silently swallowed.
+    expect(t[LEGACY_KEY]).toBe(boot?.bridge);
+  });
 });

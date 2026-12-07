@@ -121,9 +121,17 @@ export function installImageViewer(
     open: (source, alt) => controller.open(source, alt),
     close: () => controller.close(),
   };
+  // A plain `writable: false` data property would throw a strict-mode
+  // TypeError if a still-loaded legacy injection script
+  // (`laolao-image-viewer.js`) later does a bare `window.__laolaoImageViewer
+  // = ...` assignment -- that cross-script re-assignment is the real C7
+  // crash this accessor form fixes (144 cascading test failures, #432). A
+  // no-op setter keeps that late write silent instead: native, having
+  // installed first, wins -- symmetric to the `Object.hasOwn` check above
+  // that backs off when legacy arrives first.
   Object.defineProperty(target, "__laolaoImageViewer", {
-    value: bridge,
-    writable: false,
+    get: () => bridge,
+    set: () => {},
     enumerable: true,
     configurable: true,
   });
