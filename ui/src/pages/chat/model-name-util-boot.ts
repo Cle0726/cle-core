@@ -49,9 +49,18 @@ export function installModelNameUtil(
   if (pinkie !== existingPinkie) {
     target.Pinkie = pinkie;
   }
+  // A plain `writable: false` data property would throw a strict-mode
+  // TypeError if a still-loaded legacy injection script
+  // (`laolao-model-name-util.js`) later does a bare `Pinkie.modelNameUtil =
+  // ...` assignment -- that cross-script re-assignment is the real C7 crash
+  // this accessor form fixes (144 cascading test failures, #432). A no-op
+  // setter keeps that late write silent instead: native, having installed
+  // first, wins -- symmetric to the `Object.hasOwn` check above that backs
+  // off when legacy arrives first. `configurable: false` is preserved so
+  // the slot still can't be redefined out from under us.
   Object.defineProperty(pinkie, "modelNameUtil", {
-    value: MODEL_NAME_UTIL,
-    writable: false,
+    get: () => MODEL_NAME_UTIL,
+    set: () => {},
     enumerable: true,
     configurable: false,
   });

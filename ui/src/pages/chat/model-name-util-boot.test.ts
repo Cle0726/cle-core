@@ -59,4 +59,19 @@ describe("installModelNameUtil", () => {
     expect(installModelNameUtil(target)).toBe(false);
     expect(target.Pinkie).toBe("legacy-string-marker");
   });
+
+  it("survives a legacy injection script re-assigning Pinkie.modelNameUtil after native installs (C7 #432)", () => {
+    const target: Record<string, unknown> = {};
+    installModelNameUtil(target);
+    const pinkie = target.Pinkie as Record<string, unknown>;
+    const legacyLateUtil = { joinVersionDigits: () => [], normalizeLabel: (s: string) => s };
+    expect(() => {
+      pinkie.modelNameUtil = legacyLateUtil;
+    }).not.toThrow();
+    // Native installed first, so it keeps winning; the late write is silently swallowed.
+    expect(pinkie.modelNameUtil).toBe(pinkie.modelNameUtil as Record<string, unknown>);
+    expect((pinkie.modelNameUtil as { joinVersionDigits: unknown }).joinVersionDigits).not.toBe(
+      legacyLateUtil.joinVersionDigits,
+    );
+  });
 });
