@@ -1,0 +1,116 @@
+// Scenario: K6-8d side-by-side native DOM render cutover.
+//
+// Covers the two blind spots a plain chat-basics capture would miss: the
+// composer toggle + model-pair picker row (armed, before a comparison
+// starts), and the rendered two-column comparison panel once both sides
+// have finished and the user is choosing which answer to keep.
+import { captureShots } from "./lib.mjs";
+
+const sessionKey = "agent:main:main";
+const leftKey =
+  "agent:main:internal-session-effects:pinkie-side-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-left";
+const rightKey =
+  "agent:main:internal-session-effects:pinkie-side-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-right";
+
+const models = [
+  { provider: "openai", id: "gpt-5.5", name: "GPT-5.5" },
+  { provider: "anthropic", id: "claude-opus-5.5", name: "Claude Opus 5.5" },
+];
+
+const sideBySideView = {
+  phase: "choosing",
+  models: ["openai/gpt-5.5", "anthropic/claude-opus-5.5"],
+  sides: {
+    left: { key: leftKey, model: "openai/gpt-5.5", status: "final" },
+    right: { key: rightKey, model: "anthropic/claude-opus-5.5", status: "final" },
+  },
+};
+
+const baseScenario = {
+  sessionKey,
+  models,
+  historyMessages: [
+    {
+      role: "user",
+      content: "比较一下这两个模型的回答。",
+      timestamp: Date.now() - 2000,
+      __openclaw: { id: "user-1" },
+    },
+  ],
+};
+
+// 1. Composer armed: toggle on, model-pair picker row visible, before send.
+await captureShots({
+  name: "sn-k6-8d-side-by-side-armed",
+  route: "chat",
+  scenario: baseScenario,
+  async setup({ page }) {
+    await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
+    await page.locator(".pinkie-sbs-toggle").click();
+    await page.locator(".pinkie-sbs-models").waitFor();
+    await page.locator(".pinkie-sbs-pick__select").nth(0).selectOption("openai/gpt-5.5");
+    await page.locator(".pinkie-sbs-pick__select").nth(1).selectOption("anthropic/claude-opus-5.5");
+  },
+});
+
+// 2. Comparison finished (choosing phase): two-column panel rendered below
+// the thread with real side text fetched via chat.history per internal
+// side session, and the adopt buttons enabled.
+await captureShots({
+  name: "sn-k6-8d-side-by-side-panel",
+  route: "chat",
+  scenario: {
+    ...baseScenario,
+    methodResponses: {
+      "pinkie.chat.sideBySide": sideBySideView,
+      "chat.history": {
+        cases: [
+          {
+            match: { sessionKey: leftKey },
+            response: {
+              messages: [
+                {
+                  role: "assistant",
+                  content: "这是左边模型的回答。",
+                  timestamp: Date.now() - 1000,
+                  __openclaw: { id: "left-1" },
+                },
+              ],
+            },
+          },
+          {
+            match: { sessionKey: rightKey },
+            response: {
+              messages: [
+                {
+                  role: "assistant",
+                  content: "这是右边模型的回答。",
+                  timestamp: Date.now() - 1000,
+                  __openclaw: { id: "right-1" },
+                },
+              ],
+            },
+          },
+          {
+            match: { sessionKey },
+            response: { messages: baseScenario.historyMessages },
+          },
+        ],
+      },
+    },
+  },
+  async setup({ page }) {
+    await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
+    await page.locator(".pinkie-sbs-toggle").click();
+    await page.locator(".pinkie-sbs-models").waitFor();
+    await page.locator(".pinkie-sbs-pick__select").nth(0).selectOption("openai/gpt-5.5");
+    await page.locator(".pinkie-sbs-pick__select").nth(1).selectOption("anthropic/claude-opus-5.5");
+    await page
+      .locator(".agent-chat__composer-combobox > textarea")
+      .fill("比较一下这两个模型的回答。");
+    await page.locator(".agent-chat__input .chat-send-btn").click();
+    await page.locator(".pinkie-sbs").waitFor();
+    await page.getByText("这是左边模型的回答。", { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByText("这是右边模型的回答。", { exact: true }).waitFor({ timeout: 30_000 });
+  },
+});
