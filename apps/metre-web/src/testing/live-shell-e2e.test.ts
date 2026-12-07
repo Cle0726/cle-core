@@ -1,0 +1,658 @@
+// K8-3/K8-4 实连全链路集成测试：把已合入 main 的 `LiveShellFacade`(#349)、
+// `MetreThreadBridge`(`metre-app.ts`)、`ThreadRpcClient`(#356 解锁修复后)、
+// `GatewayClient`(#355 握手修复后)、`BoardController`(#342)、
+// `ProviderAvailabilityController`(#333) 全部用真实实例串起来打通验证。
+//
+// 唯一替身：一个内存版 `GatewaySocket`(`FakeSocket`)与两个手动可控的调度器
+// (`ManualScheduler`/`ManualIntervalScheduler`)，分别顶替浏览器原生
+// `WebSocket` 与 `setTimeout`/`setInterval`——这正是 `gateway-client.ts`/
+// `board-controller.ts` 自身设计的依赖注入测试缝（参见 `gateway-client.test.ts`、
+// `board-controller.test.ts`、`live-gateway-smoke.test.ts` 的同类写法）。
+//
+// 零模块级 mock 替换、零 any、零第三方品牌词、零真实网络/端口；本文件及其断言
+// 是这个 PR 的全部范围，不触碰 `metre-app.ts`/`main.ts`/任何已有生产文件。
+
+import { describe, expect, it } from "vitest";
+import {
+  GatewayClient,
+  type GatewaySocket,
+  type GatewaySocketFactory,
+  type Scheduler,
+} from "../transport/gateway-client.ts";
+import { ThreadRpcClient, ThreadRpcRequestError } from "../transport/thread-rpc-client.ts";
+import type { ThreadEventEnvelope } from "../transport/rpc-types.ts";
+import { LiveShellFacade, type LiveShellRpcPort } from "../controllers/live-shell-facade.ts";
+import type { BoardControllerSchedulerPort, BoardControllerState } from "../controllers/board-controller.ts";
+import { MetreThreadBridge } from "../components/metre-app.ts";
+
+const THREAD_ID = "agent:main:main";
+
+// ---------------------------------------------------------------------------
+// 手动可控的超时调度器（网关重连/请求超时）—— 与 live-gateway-smoke.test.ts
+// 完全相同的依赖注入测试缝。
+// ---------------------------------------------------------------------------
+
+interface ManualScheduler {
+  readonly scheduler: Scheduler;
+  fireLatest(): void;
+}
+
+function createManualScheduler(): ManualScheduler {
+  let nextHandle = 1;
+  const pending = new Map<number, () => void>();
+  const scheduler: Scheduler = {
+    setTimeout(fn: () => void, _delay: number) {
+      const handle = nextHandle++;
+      pending.set(handle, fn);
+      return handle;
+    },
+    clearTimeout(handle: unknown) {
+      pending.delete(handle as number);
+    },
+  };
+  return {
+    scheduler,
+    fireLatest() {
+      const handles = [...pending.keys()];
+      const handle = handles.at(-1);
+      if (handle === undefined) {
+        return;
+      }
+      const fn = pending.get(handle);
+      pending.delete(handle);
+      fn?.();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// BoardController 定时刷新用的手动 interval 调度器：本套件内从不自动触发
+// （每次刷新都由事件/重连显式驱动），只记录注册/清理次数以验证 dispose()。
+// ---------------------------------------------------------------------------
+
+interface ManualIntervalScheduler {
+  readonly scheduler: BoardControllerSchedulerPort;
+  activeCount(): number;
+  totalRegistered(): number;
+}
+
+function createManualIntervalScheduler(): ManualIntervalScheduler {
+  let nextHandle = 1;
+  let totalRegistered = 0;
+  const active = new Set<number>();
+  const scheduler: BoardControllerSchedulerPort = {
+    setInterval(_fn: () => void, _delayMs: number) {
+      totalRegistered += 1;
+      const handle = nextHandle++;
+      active.add(handle);
+      return handle;
+    },
+    clearInterval(handle: unknown) {
+      active.delete(handle as number);
+    },
+  };
+  return {
+    scheduler,
+    activeCount: () => active.size,
+    totalRegistered: () => totalRegistered,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 内存版 WebSocket —— 与 live-gateway-smoke.test.ts 完全相同的形状。
+// ---------------------------------------------------------------------------
+
+interface FakeSocketHandle {
+  readonly socket: GatewaySocket;
+  fire(type: string, event?: { readonly data?: unknown }): void;
+}
+
+function createFakeSocket(onSend: (frame: Record<string, unknown>) => void): FakeSocketHandle {
+  const listenersByType = new Map<string, Array<(event?: { readonly data?: unknown }) => void>>();
+  let readyState = 1;
+
+  function fire(type: string, event?: { readonly data?: unknown }): void {
+    for (const listener of listenersByType.get(type) ?? []) {
+      listener(event);
+    }
+  }
+
+  const socket: GatewaySocket = {
+    get readyState() {
+      return readyState;
+    },
+    send(data: string) {
+      onSend(JSON.parse(data) as Record<string, unknown>);
+    },
+    close() {
+      readyState = 3;
+    },
+    addEventListener(type, listener) {
+      const list = listenersByType.get(type) ?? [];
+      list.push(listener);
+      listenersByType.set(type, list);
+    },
+  };
+
+  return { socket, fire };
+}
+
+type RequestHandler = (params: Readonly<Record<string, unknown>> | undefined) => unknown;
+
+/**
+ * 把一个真实 `GatewayClient` 接到内存假 socket 上——与 live-gateway-smoke.test.ts
+ * 相同的测试缝——并额外记录每一次 `connect` 请求的 params，便于场景断言握手
+ * 形状（含 `client.platform`、不含顶层 `nonce`），而不必重复 `GatewayClient`
+ * 自身的内部实现。
+ */
+class LiveShellE2EHarness {
+  readonly gateway: GatewayClient;
+  readonly sentConnectParams: Array<Readonly<Record<string, unknown>>> = [];
+
+  private readonly manualScheduler: ManualScheduler;
+  private readonly requestHandlers = new Map<string, RequestHandler>();
+  private activeSocket: FakeSocketHandle | null = null;
+  private connectCount = 0;
+
+  constructor() {
+    this.manualScheduler = createManualScheduler();
+
+    const factory: GatewaySocketFactory = {
+      connect: () => {
+        this.connectCount += 1;
+        const handle = createFakeSocket((frame) => this.handleSentFrame(frame));
+        this.activeSocket = handle;
+        return handle.socket;
+      },
+    };
+
+    this.gateway = new GatewayClient({
+      socketFactory: factory,
+      scheduler: this.manualScheduler.scheduler,
+      url: "wss://fake-gateway.local/ws",
+      platform: "windows",
+      reconnectBaseDelayMs: 50,
+      reconnectMaxDelayMs: 200,
+    });
+  }
+
+  onRequest(method: string, handler: RequestHandler): void {
+    this.requestHandlers.set(method, handler);
+  }
+
+  private handleSentFrame(frame: Record<string, unknown>): void {
+    if (frame.type !== "req") {
+      return;
+    }
+    const id = frame.id as string;
+    if (id.startsWith("connect-")) {
+      this.sentConnectParams.push(frame.params as Readonly<Record<string, unknown>>);
+      this.gateway.handleFrame({ type: "res", id, ok: true, payload: { type: "hello-ok", protocol: 4 } });
+      return;
+    }
+    const method = frame.method as string;
+    const handler = this.requestHandlers.get(method);
+    if (!handler) {
+      this.gateway.handleFrame({
+        type: "res",
+        id,
+        ok: false,
+        error: { message: `no handler registered for ${method}` },
+      });
+      return;
+    }
+    try {
+      const payload = handler(frame.params as Readonly<Record<string, unknown>> | undefined);
+      this.gateway.handleFrame({ type: "res", id, ok: true, payload });
+    } catch (error) {
+      this.gateway.handleFrame({
+        type: "res",
+        id,
+        ok: false,
+        error: { message: error instanceof Error ? error.message : String(error) },
+      });
+    }
+  }
+
+  get currentSocket(): FakeSocketHandle {
+    if (!this.activeSocket) {
+      throw new Error("live-shell-e2e harness: no socket connection attempt yet");
+    }
+    return this.activeSocket;
+  }
+
+  handshakeCurrentSocket(): void {
+    const socket = this.currentSocket;
+    socket.fire("open");
+    this.gateway.handleFrame({
+      type: "event",
+      event: "connect.challenge",
+      payload: { nonce: `nonce-${this.connectCount}` },
+    });
+  }
+
+  connectAndHandshake(): void {
+    this.gateway.start();
+    this.handshakeCurrentSocket();
+  }
+
+  disconnectAbruptly(): void {
+    this.currentSocket.fire("close");
+  }
+
+  fireReconnectTimer(): void {
+    this.manualScheduler.fireLatest();
+  }
+}
+
+// BoardController 的 refresh() 链路比 ProviderAvailabilityController 多两跳微任务——
+// MetreBoardClient.getSnapshot() 内部 `return this.dedupe(...)` 未 await 产生一次
+// Promise 收编跳转,dedupe() 用 `.finally(...)` 包装在途请求再产生一次跳转——默认
+// 6 轮对总谱链路偏紧,放宽到 20 轮留出安全余量。
+async function flushAsync(turns = 20): Promise<void> {
+  for (let i = 0; i < turns; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 固定数据构造器
+// ---------------------------------------------------------------------------
+
+interface VoiceFixtureOptions {
+  readonly threadId: string;
+  readonly mark: "done" | "run" | "fail" | "wait";
+  readonly external?: boolean;
+  readonly provider?: string | null;
+}
+
+function voiceFixture(options: VoiceFixtureOptions): Record<string, unknown> {
+  return {
+    threadId: options.threadId,
+    parentThreadId: null,
+    title: options.threadId,
+    model: null,
+    external: options.external ?? false,
+    provider: options.provider ?? null,
+    mark: options.mark,
+    status: null,
+    doing: options.mark === "run",
+    startedAt: null,
+    endedAt: null,
+    requestAt: null,
+    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+  };
+}
+
+function boardSnapshotFixture(overrides: {
+  readonly generatedAt: number;
+  readonly lastSequence: number;
+  readonly voices: readonly Record<string, unknown>[];
+  readonly pending?: readonly Record<string, unknown>[];
+}): Record<string, unknown> {
+  return {
+    generatedAt: overrides.generatedAt,
+    voices: overrides.voices,
+    plan: [],
+    pending: overrides.pending ?? [],
+    changes: [],
+    measures: [],
+    errors: [],
+    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+    rawCount: overrides.voices.length,
+    lastSequence: overrides.lastSequence,
+  };
+}
+
+function providerCatalogFixture(): Record<string, unknown> {
+  return {
+    items: [
+      { provider: "claude", status: "ready", displayName: "Claude Code" },
+      { provider: "codex", status: "not_logged_in", displayName: "Codex" },
+      { provider: "antigravity", status: "not_installed", displayName: "Antigravity" },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 共享环境：一个真实 GatewayClient + LiveShellFacade + MetreThreadBridge +
+// ThreadRpcClient，与 metre-app.ts 生产接线完全一致（只少了它自己的
+// DOM/Lit 层，那部分不在本文件范围内）。
+// ---------------------------------------------------------------------------
+
+interface Environment {
+  readonly harness: LiveShellE2EHarness;
+  readonly facade: LiveShellFacade;
+  readonly threadBridge: MetreThreadBridge;
+  readonly threadRpc: ThreadRpcClient;
+  readonly boardScheduler: ManualIntervalScheduler;
+  readonly boardStates: BoardControllerState[];
+}
+
+function createEnvironment(): Environment {
+  const harness = new LiveShellE2EHarness();
+  const boardScheduler = createManualIntervalScheduler();
+  const rpcPort: LiveShellRpcPort = {
+    request: (method, params) => harness.gateway.request(method, params ?? {}),
+  };
+  const facade = new LiveShellFacade({
+    rpc: rpcPort,
+    connection: harness.gateway,
+    boardScheduler: boardScheduler.scheduler,
+    boardRefreshIntervalMs: 15_000,
+    providerDebounceMs: 0,
+  });
+  const threadBridge = new MetreThreadBridge({ rpc: rpcPort });
+  const threadRpc = new ThreadRpcClient({
+    rpc: rpcPort,
+    getConnectionState: () => harness.gateway.getState(),
+  });
+
+  const boardStates: BoardControllerState[] = [];
+  facade.onBoardStateChange((state) => boardStates.push(state));
+
+  // 与 metre-app.ts 把实时推送帧同时喂给“逐线程重组层”和“总谱事件驱动刷新”
+  // 的接线方式一致。
+  harness.gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
+    void threadBridge.ingest(envelope);
+    facade.notifyThreadEvent();
+  });
+
+  return { harness, facade, threadBridge, threadRpc, boardScheduler, boardStates };
+}
+
+// ---------------------------------------------------------------------------
+// 场景1：首连握手 + 双控制器初始化
+// ---------------------------------------------------------------------------
+
+describe("场景1：首连握手后 LiveShellFacade 同步拉通外部引擎目录与总谱快照", () => {
+  it("connect 帧含 client.platform 且无顶层 nonce；connected 后两侧数据源均正确初始化", async () => {
+    const env = createEnvironment();
+    const { harness, facade } = env;
+
+    harness.onRequest("agents.bridge.catalog", () => providerCatalogFixture());
+    harness.onRequest("metre.board.snapshot", () =>
+      boardSnapshotFixture({
+        generatedAt: 1000,
+        lastSequence: 2,
+        voices: [
+          voiceFixture({ threadId: "v-done", mark: "done" }),
+          voiceFixture({ threadId: "v-wait", mark: "wait" }),
+          voiceFixture({ threadId: "v-fail", mark: "fail", external: true, provider: "claude" }),
+          voiceFixture({ threadId: "v-run", mark: "run" }),
+        ],
+        pending: [
+          { id: "p-1", threadId: "v-wait", source: "user_question", summary: "等待用户", createdAt: 500 },
+        ],
+      }),
+    );
+
+    harness.connectAndHandshake();
+    expect(harness.gateway.getState()).toBe("connected");
+    expect(harness.sentConnectParams).toHaveLength(1);
+    const connectParams = harness.sentConnectParams[0] as { client?: { platform?: unknown } };
+    expect(connectParams.client?.platform).toBe("windows");
+    expect(connectParams).not.toHaveProperty("nonce");
+
+    facade.hostConnected();
+    await flushAsync();
+
+    const providerState = facade.getProviderState();
+    expect(providerState.loadState).toBe("ready");
+    const menuEntries = facade.getProviderMenuEntries();
+    expect(menuEntries.map((entry) => entry.provider)).toEqual(["claude", "codex", "antigravity"]);
+    expect(menuEntries.map((entry) => entry.badge)).toEqual(["available", "needs-login", "not-installed"]);
+    expect(menuEntries.find((entry) => entry.provider === "claude")?.canLaunchNow).toBe(true);
+
+    const boardState = facade.getBoardState();
+    expect(boardState.status).toBe("ready");
+    expect(boardState.snapshot?.lastSequence).toBe(2);
+    expect(facade.getTotalPendingCount()).toBe(1);
+    // 紧急度排序：等待审批 > 运行中 > 出错 > 已完成。
+    expect(facade.getFilteredVoices().map((voice) => voice.threadId)).toEqual([
+      "v-wait",
+      "v-run",
+      "v-fail",
+      "v-done",
+    ]);
+
+    expect(env.boardScheduler.totalRegistered()).toBe(1);
+    expect(env.boardScheduler.activeCount()).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 场景2：实时线程流 thread.event 驱动 MetreThreadBridge 投影与总谱联动刷新
+// ---------------------------------------------------------------------------
+
+describe("场景2：实时线程流 thread.event 驱动主时间线投影与总谱联动刷新", () => {
+  it("live thread.event 推送后主时间线正确投影，并触发总谱重新拉取", async () => {
+    const env = createEnvironment();
+    const { harness, facade, threadBridge } = env;
+
+    let snapshotCalls = 0;
+    harness.onRequest("agents.bridge.catalog", () => providerCatalogFixture());
+    harness.onRequest("metre.board.snapshot", () => {
+      snapshotCalls += 1;
+      return boardSnapshotFixture({
+        generatedAt: snapshotCalls,
+        lastSequence: snapshotCalls,
+        voices: [voiceFixture({ threadId: THREAD_ID, mark: snapshotCalls > 1 ? "done" : "run" })],
+      });
+    });
+    harness.onRequest("thread.events.replay", () => ({
+      threadId: THREAD_ID,
+      mode: "snapshot",
+      events: [],
+      lastSequence: 0,
+      synchronized: true,
+    }));
+
+    harness.connectAndHandshake();
+    facade.hostConnected();
+    await flushAsync();
+    expect(snapshotCalls).toBe(1);
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(1);
+
+    harness.gateway.handleFrame({
+      type: "event",
+      event: "thread.event",
+      payload: { sequence: 1, threadId: THREAD_ID, kind: "message.created", payload: { text: "你好" } },
+    });
+    await flushAsync();
+
+    expect(threadBridge.projectedItems(THREAD_ID).map((item) => item.sequence)).toEqual([1]);
+    expect(snapshotCalls).toBe(2);
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(2);
+    expect(facade.getFilteredVoices()[0]?.mark).toBe("done");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 场景3：断连保旧 + 写操作守卫 + 重连无损补齐
+// ---------------------------------------------------------------------------
+
+describe("场景3：断连保旧 + 写操作守卫 + 重连后 thread.events.replay delta 无缝补齐", () => {
+  it("断线后总谱降级为 stale 且保留旧数据；写操作立即拒绝；重连后总谱恢复 ready 且线程补齐缺口", async () => {
+    const env = createEnvironment();
+    const { harness, facade, threadBridge, threadRpc } = env;
+
+    const catalog: readonly ThreadEventEnvelope[] = [
+      { sequence: 1, threadId: THREAD_ID, kind: "message.created" },
+      { sequence: 2, threadId: THREAD_ID, kind: "message.updated" },
+      { sequence: 3, threadId: THREAD_ID, kind: "message.updated" },
+      { sequence: 4, threadId: THREAD_ID, kind: "message.updated" },
+    ];
+    harness.onRequest("thread.events.replay", (params) => {
+      const after = (params?.afterSequence as number | undefined) ?? 0;
+      const events = catalog.filter((event) => event.sequence > after);
+      return {
+        threadId: THREAD_ID,
+        mode: after > 0 ? "delta" : "snapshot",
+        events,
+        lastSequence: catalog.at(-1)?.sequence ?? 0,
+        synchronized: true,
+      };
+    });
+
+    let boardCalls = 0;
+    harness.onRequest("agents.bridge.catalog", () => providerCatalogFixture());
+    harness.onRequest("metre.board.snapshot", () => {
+      boardCalls += 1;
+      return boardSnapshotFixture({
+        generatedAt: boardCalls,
+        lastSequence: boardCalls,
+        voices: [voiceFixture({ threadId: THREAD_ID, mark: "run" })],
+      });
+    });
+
+    harness.connectAndHandshake();
+    facade.hostConnected();
+    await flushAsync();
+    expect(boardCalls).toBe(1);
+
+    harness.gateway.handleFrame({ type: "event", event: "thread.event", payload: catalog[0] });
+    harness.gateway.handleFrame({ type: "event", event: "thread.event", payload: catalog[1] });
+    await flushAsync();
+    expect(threadBridge.projectedItems(THREAD_ID).map((item) => item.sequence)).toEqual([1, 2]);
+    // 初始 1 次 + 两次实时事件各触发一次 refresh() 调用,但两次 refresh() 的
+    // fetchSnapshot(scope) 参数相同且第一次尚在途,MetreBoardClient.dedupe() 把
+    // 第二次折叠进同一个 in-flight Promise,底层 RPC 实际只多打 1 次。
+    expect(boardCalls).toBe(2);
+
+    harness.disconnectAbruptly();
+    expect(harness.gateway.getState()).toBe("reconnecting");
+    await flushAsync();
+
+    const staleState = facade.getBoardState();
+    expect(staleState.status).toBe("stale");
+    expect(staleState.messageZh).toBe("连接已断开，显示断线前的数据");
+    expect(staleState.snapshot?.lastSequence).toBe(2); // 保留断线前最后一份好快照，不清空
+    expect(boardCalls).toBe(2); // 离线短路：绝不会真的打到传输层
+
+    await expect(threadRpc.metreLock()).rejects.toThrow("网关未连接，暂不可执行该操作");
+    await expect(threadRpc.metreLock()).rejects.toBeInstanceOf(ThreadRpcRequestError);
+    await expect(threadRpc.metreUnlock("dev-secret")).rejects.toThrow("网关未连接，暂不可执行该操作");
+
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    expect(harness.gateway.getState()).toBe("connected");
+    await flushAsync();
+
+    const recoveredState = facade.getBoardState();
+    expect(recoveredState.status).toBe("ready");
+    expect(recoveredState.snapshot?.lastSequence).toBe(3); // 断线前 2 次 + 重连 refreshNow() 再 1 次
+
+    const healed = await threadBridge.handleConnectionRestored(THREAD_ID);
+    expect(healed.map((item) => item.sequence)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 场景4：Metre 锁定防泄漏 + 抗连接抖动 + 密码解锁协议字段校验
+// ---------------------------------------------------------------------------
+
+describe("场景4：Metre 锁定防泄漏 + 抗连接抖动 + metreUnlock 协议字段校验", () => {
+  it("锁定后立即清空敏感总谱并转入 locked；断连/重连抖动绝不降级回 stale；metreUnlock 解锁后恢复 ready", async () => {
+    const env = createEnvironment();
+    const { harness, facade, threadRpc } = env;
+
+    let locked = true;
+    harness.onRequest("agents.bridge.catalog", () => providerCatalogFixture());
+    harness.onRequest("metre.board.snapshot", () => {
+      if (locked) {
+        throw new Error("正式版中 Metre 需要先输入开发者密码解锁");
+      }
+      return boardSnapshotFixture({
+        generatedAt: 9,
+        lastSequence: 9,
+        voices: [voiceFixture({ threadId: THREAD_ID, mark: "wait" })],
+      });
+    });
+    let unlockParams: Readonly<Record<string, unknown>> | undefined;
+    harness.onRequest("pinkie.guard.metreUnlock", (params) => {
+      unlockParams = params;
+      locked = false;
+      return { locked: false, raw: {} };
+    });
+
+    harness.connectAndHandshake();
+    facade.hostConnected();
+    await flushAsync();
+
+    const lockedState = facade.getBoardState();
+    expect(lockedState.status).toBe("locked");
+    expect(lockedState.messageZh).toBe("正式版中 Metre 需要先输入开发者密码解锁");
+    expect(lockedState.snapshot).toBeNull();
+
+    // 断连/重连抖动：安全态优先，绝不把 locked 降级回 stale。
+    harness.disconnectAbruptly();
+    await flushAsync();
+    expect(facade.getBoardState().status).toBe("locked");
+
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    await flushAsync();
+    // 重连后仍处于锁定（后端尚未解锁），绝未被连接抖动冲掉。
+    expect(facade.getBoardState().status).toBe("locked");
+    expect(facade.getBoardState().snapshot).toBeNull();
+
+    await threadRpc.metreUnlock("dev-secret-code");
+    expect(unlockParams).toBeDefined();
+    expect(unlockParams?.password).toBe("dev-secret-code");
+    expect(unlockParams).not.toHaveProperty("code");
+
+    await facade.refreshBoard();
+    const unlockedState = facade.getBoardState();
+    expect(unlockedState.status).toBe("ready");
+    expect(unlockedState.snapshot?.lastSequence).toBe(9);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 场景5：facade.dispose() 销毁清理
+// ---------------------------------------------------------------------------
+
+describe("场景5：facade.dispose() 销毁清理", () => {
+  it("dispose 后清空所有定时器与连接监听，后续事件/调用均为空操作", async () => {
+    const env = createEnvironment();
+    const { harness, facade, boardScheduler, boardStates } = env;
+
+    harness.onRequest("agents.bridge.catalog", () => providerCatalogFixture());
+    harness.onRequest("metre.board.snapshot", () =>
+      boardSnapshotFixture({
+        generatedAt: 1,
+        lastSequence: 1,
+        voices: [voiceFixture({ threadId: THREAD_ID, mark: "run" })],
+      }),
+    );
+
+    harness.connectAndHandshake();
+    facade.hostConnected();
+    await flushAsync();
+    expect(boardScheduler.activeCount()).toBe(1);
+
+    const stateCountBeforeDispose = boardStates.length;
+    facade.dispose();
+    expect(boardScheduler.activeCount()).toBe(0);
+
+    // 后续实时事件、连接状态变化、显式刷新均应为空操作，不再触发任何监听回调或请求。
+    harness.gateway.handleFrame({
+      type: "event",
+      event: "thread.event",
+      payload: { sequence: 2, threadId: THREAD_ID, kind: "message.updated" },
+    });
+    await flushAsync();
+    expect(boardStates.length).toBe(stateCountBeforeDispose);
+
+    await expect(facade.refreshBoard()).resolves.toBeUndefined();
+    await expect(facade.refreshProviders()).resolves.toBeUndefined();
+    expect(boardStates.length).toBe(stateCountBeforeDispose);
+
+    harness.disconnectAbruptly();
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    await flushAsync();
+    expect(boardStates.length).toBe(stateCountBeforeDispose);
+  });
+});
