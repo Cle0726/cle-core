@@ -191,6 +191,8 @@ export interface SideBySideBridge {
 export interface SideBySideController extends SideBySideBridge {
   start: () => void;
   dispose: () => void;
+  /** True when a foreign legacy bridge (e.g. `laolao-side-by-side.js`) currently owns rendering. */
+  isLegacyActive: () => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1230,6 +1232,7 @@ export function createSideBySideController(
     getSnapshot,
     decideSend,
     subscribe,
+    isLegacyActive,
   };
 
   const bridgeEntry: SideBySideBridgeEntry = {

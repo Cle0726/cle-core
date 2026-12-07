@@ -743,4 +743,22 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     expect(pinkieGlobal()?.["sideBySideNative"]).toBeUndefined();
     expect(pinkieGlobal()?.["sideBySide"]).toBe(lateLegacy);
   });
+
+  it("exposes isLegacyActive() reflecting a foreign window.Pinkie.sideBySide, ignoring its own installed compat shim", () => {
+    const h = makeHarness();
+
+    // No foreign bridge yet: this module's own compat shim must not count as legacy.
+    expect(h.controller.isLegacyActive()).toBe(false);
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(pinkieGlobal()?.["sideBySideNative"]);
+
+    // A foreign laolao-side-by-side.js attaching after start() flips it to true.
+    const lateLegacy = { marker: "late-legacy" };
+    const pinkie = pinkieGlobal();
+    if (pinkie) {
+      pinkie["sideBySide"] = lateLegacy;
+    }
+    expect(h.controller.isLegacyActive()).toBe(true);
+
+    h.controller.dispose();
+  });
 });
