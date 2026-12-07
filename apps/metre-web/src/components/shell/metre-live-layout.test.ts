@@ -42,6 +42,19 @@ function shadowRoot(el: MetreLiveLayout): ShadowRoot {
   return el.shadowRoot as ShadowRoot;
 }
 
+function layoutStylesCssText(): string {
+  const ctor = customElements.get("metre-live-layout") as typeof MetreLiveLayout | undefined;
+  expect(ctor).toBeDefined();
+  return (ctor as unknown as { styles: { cssText: string } }).styles.cssText;
+}
+
+function cssRuleBody(cssText: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rule = cssText.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  expect(rule?.[1], `missing CSS rule for ${selector}`).toBeDefined();
+  return rule?.[1] ?? "";
+}
+
 afterEach(() => {
   document.body.innerHTML = "";
 });
@@ -131,6 +144,67 @@ describe("metre-live-layout split-mode contract", () => {
     expect(shadowRoot(el).querySelector(".shell")?.getAttribute("data-split-mode")).toBe(
       "overlay",
     );
+  });
+});
+
+describe("metre-live-layout fills flex parents without percentage-height collapse", () => {
+  it("makes the host a flex column so a min-height: 100vh parent can stretch it", () => {
+    const host = cssRuleBody(layoutStylesCssText(), ":host");
+    expect(host).toMatch(/display\s*:\s*flex\s*;/);
+    expect(host).toMatch(/flex-direction\s*:\s*column\s*;/);
+    expect(host).toMatch(/min-height\s*:\s*0\s*;/);
+  });
+
+  it("flexes the shell to fill the host instead of resolving height: 100% against an indefinite height", () => {
+    const cssText = layoutStylesCssText();
+    const shell = cssRuleBody(cssText, ".shell");
+    expect(shell).toMatch(/flex\s*:\s*1\s+1\s+auto\s*;/);
+    expect(shell).toMatch(/flex-direction\s*:\s*column\s*;/);
+    expect(shell).toMatch(/min-height\s*:\s*0\s*;/);
+    expect(shell).not.toMatch(/height\s*:\s*100%\s*;/);
+  });
+});
+
+describe("metre-live-layout docked three-stack width fit", () => {
+  const dockRule = (selector: string): string =>
+    cssRuleBody(layoutStylesCssText(), `.shell[data-split-mode="dock"] ${selector}`);
+
+  it("sizes the docked sidebar independently from the shared --metre-panel-min contract", () => {
+    const sidebar = dockRule(".stack-sidebar");
+    expect(sidebar).toMatch(/width\s*:\s*min\(var\(--metre-sidebar-width,\s*260px\),\s*24vw\)\s*;/);
+    expect(sidebar).toMatch(/min-width\s*:\s*220px\s*;/);
+    expect(sidebar).toMatch(/max-width\s*:\s*320px\s*;/);
+    expect(sidebar).not.toMatch(/--metre-panel-min/);
+    expect(dockRule(".stack-workbench")).toMatch(/--metre-panel-min/);
+  });
+
+  it("clamps workbench and stage minimums with 37vw so 920px-1024px docks fit all three stacks", () => {
+    const workbench = dockRule(".stack-workbench");
+    const stage = dockRule(".stack-stage");
+    expect(workbench).toMatch(/min-width\s*:\s*min\(var\(--metre-panel-min,\s*400px\),\s*37vw\)\s*;/);
+    expect(stage).toMatch(/min-width\s*:\s*min\(var\(--metre-chat-min,\s*520px\),\s*37vw\)\s*;/);
+
+    // CSS min() resolves to the smaller operand; verify the three-stack budget at
+    // each dock width assuming the sidebar's max (260px default) and workbench's
+    // flex basis (400px default) shrinks to its clamped minimum.
+    for (const viewport of [920, 1024]) {
+      const sidebarPx = Math.min(260, 0.24 * viewport);
+      const workbenchPx = Math.min(400, 0.37 * viewport);
+      const stagePx = Math.min(520, 0.37 * viewport);
+      expect(sidebarPx + workbenchPx + stagePx).toBeLessThanOrEqual(viewport);
+    }
+  });
+
+  it("preserves the 400px/520px panel minimums on 1440px+ wide screens", () => {
+    const viewport = 1440;
+    const wideSidebar = Math.min(260, 0.24 * viewport);
+    const wideWorkbench = Math.min(400, 0.37 * viewport);
+    const wideStage = Math.min(520, 0.37 * viewport);
+    expect(wideSidebar).toBe(260);
+    expect(wideWorkbench).toBe(400);
+    expect(wideStage).toBe(520);
+    expect(wideSidebar + wideWorkbench + wideStage).toBeLessThanOrEqual(viewport);
+    expect(dockRule(".stack-workbench")).toMatch(/max-width\s*:\s*var\(--metre-panel-max,\s*900px\)\s*;/);
   });
 });
 
