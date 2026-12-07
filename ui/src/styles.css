@@ -24,6 +24,7 @@
 @import "./styles/skill-workshop.css";
 @import "./styles/workspace-focus.css";
 @import "./styles/chat-usage.css";
+@import "./styles/crew.css";
 @import "@create-markdown/preview/themes/system.css";
 
 .cm-preview {
