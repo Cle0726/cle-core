@@ -13,7 +13,7 @@ import type { ApprovalQueue } from "../approval/approval-queue-store.js";
 import type { MetreLockController, MetreLockStatus } from "../approval/metre-lock-controller.js";
 
 /** Mutually-exclusive live-mode modal/panel overlays owned by `MetreApp`. */
-export type ActiveLiveOverlay = "palette" | "shortcuts-help" | "settings" | "export" | null;
+export type ActiveLiveOverlay = "palette" | "shortcuts-help" | "settings" | "export" | "memory" | null;
 
 /** Toggles one exclusive live overlay: re-selecting the open one closes it;
  * selecting another switches straight to it without stacking two dialogs. */
