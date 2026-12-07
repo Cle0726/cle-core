@@ -17,6 +17,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type { ExternalSessionSnapshot } from "../../gateway/agents-bridge/index.js";
 import { createThreadEventStore } from "../../gateway/thread-events.js";
+import { onAgentEvent } from "../../infra/agent-events.js";
 import { captureEnv, setTestEnvValue } from "../../test-utils/env.js";
 import type { EmbeddedAgentRunResult } from "../embedded-agent-runner/types.js";
 import { runAgentAttempt as runAgentAttemptImpl } from "./attempt-execution.js";
@@ -159,8 +160,11 @@ describe("runAgentAttempt bridge-v1 splice", () => {
     sessionKey: string;
     sessionStore?: Record<string, SessionEntry>;
     storePathOverride?: string | undefined;
+    cwd?: string;
+    spawnedBy?: string;
   }) {
     return {
+      ...(overrides.cwd ? { cwd: overrides.cwd } : {}),
       providerOverride: "claude-cli",
       originalProvider: "claude-cli",
       modelOverride: "opus",
@@ -178,7 +182,7 @@ describe("runAgentAttempt bridge-v1 splice", () => {
       runId: "run-bridge-splice",
       opts: {} as RunAgentAttemptParams["opts"],
       runContext: {} as RunAgentAttemptParams["runContext"],
-      spawnedBy: undefined,
+      spawnedBy: overrides.spawnedBy,
       messageChannel: undefined,
       skillsSnapshot: undefined,
       resolvedVerboseLevel: undefined,
@@ -325,5 +329,108 @@ describe("runAgentAttempt bridge-v1 splice", () => {
 
     expect(result.payloads).toEqual([{ text: "storeless bridge reply" }]);
     expect(bridgeMocks.sendTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards policy.cwd, persisted bridgeProviderThreadId, parentThreadId, and title to bridge startSession/sendTurn", async () => {
+    setTestEnvValue("PINKIE_AGENTS_BRIDGE_V1", "1");
+    const sessionKey = "agent:main:direct:resume-metadata";
+    const customCwd = path.join(tmpDir, "custom-cwd");
+    const sessionEntry: SessionEntry = {
+      sessionId: "session-resume",
+      updatedAt: Date.now(),
+      agentRuntimeGeneration: "bridge-v1",
+      bridgeProviderThreadId: "native-prev-1",
+      parentSessionKey: "agent:metre:main",
+      label: "代码审查",
+    };
+
+    bridgeMocks.sendTurn.mockImplementation(async (args: { turnId: string }) => {
+      sharedThreadEventStore.store.append(sessionKey, "turn_completed", {
+        turnId: args.turnId,
+        status: "completed",
+      });
+    });
+
+    await runAgentAttempt(
+      baseParams({
+        sessionEntry,
+        sessionKey,
+        cwd: customCwd,
+        sessionStore: undefined,
+        storePathOverride: undefined,
+      }),
+    );
+
+    expect(bridgeMocks.startSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: sessionKey,
+        provider: "claude",
+        policy: { cwd: customCwd },
+        providerThreadId: "native-prev-1",
+        parentThreadId: "agent:metre:main",
+        title: "代码审查",
+      }),
+    );
+    expect(bridgeMocks.sendTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: sessionKey,
+        policy: { cwd: customCwd },
+      }),
+    );
+  });
+
+  it("emits cumulative text and incremental delta on assistant and thinking streams via onChunk", async () => {
+    setTestEnvValue("PINKIE_AGENTS_BRIDGE_V1", "1");
+    const sessionKey = "agent:main:direct:on-chunk-events";
+    const sessionEntry: SessionEntry = { sessionId: "session-on-chunk", updatedAt: Date.now() };
+
+    bridgeMocks.sendTurn.mockImplementation(async (args: { turnId: string }) => {
+      sharedThreadEventStore.store.append(sessionKey, "assistant_message", {
+        turnId: args.turnId,
+        thinking: "step 1. ",
+      });
+      sharedThreadEventStore.store.append(sessionKey, "assistant_message", {
+        turnId: args.turnId,
+        thinking: "step 2.",
+      });
+      sharedThreadEventStore.store.append(sessionKey, "assistant_message", {
+        turnId: args.turnId,
+        text: "Hello ",
+      });
+      sharedThreadEventStore.store.append(sessionKey, "assistant_message", {
+        turnId: args.turnId,
+        text: "world",
+      });
+      sharedThreadEventStore.store.append(sessionKey, "turn_completed", {
+        turnId: args.turnId,
+        status: "completed",
+      });
+    });
+
+    const seen: Array<{ stream: string; text?: unknown; delta?: unknown }> = [];
+    const off = onAgentEvent((evt) => {
+      if (evt.runId === "run-bridge-splice") {
+        seen.push({ stream: evt.stream, text: evt.data.text, delta: evt.data.delta });
+      }
+    });
+    try {
+      await runAgentAttempt(
+        baseParams({
+          sessionEntry,
+          sessionKey,
+          sessionStore: undefined,
+          storePathOverride: undefined,
+        }),
+      );
+
+      expect(seen).toEqual([
+        { stream: "thinking", text: "step 1. ", delta: "step 1. " },
+        { stream: "thinking", text: "step 1. step 2.", delta: "step 2." },
+        { stream: "assistant", text: "Hello ", delta: "Hello " },
+        { stream: "assistant", text: "Hello world", delta: "world" },
+      ]);
+    } finally {
+      off();
+    }
   });
 });

@@ -28,6 +28,7 @@ export type EnsureBridgeSessionParams = {
   provider: ExternalProviderName;
   policy?: StartExternalSessionParams["policy"];
   model?: string | null;
+  providerThreadId?: string;
   parentThreadId?: string;
   title?: string;
 };
@@ -63,6 +64,7 @@ export async function ensureBridgeSession(
     provider: params.provider,
     ...(params.policy !== undefined ? { policy: params.policy } : {}),
     ...(params.model !== undefined ? { model: params.model } : {}),
+    ...(params.providerThreadId !== undefined ? { providerThreadId: params.providerThreadId } : {}),
     ...(params.parentThreadId !== undefined ? { parentThreadId: params.parentThreadId } : {}),
     ...(params.title !== undefined ? { title: params.title } : {}),
   });

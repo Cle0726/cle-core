@@ -43,6 +43,7 @@ export type RunBridgeV1AgentAttemptParams = {
   input: unknown;
   policy?: SendExternalTurnParams["policy"];
   model?: string | null;
+  providerThreadId?: string;
   parentThreadId?: string;
   title?: string;
   abortSignal?: AbortSignal;
@@ -84,6 +85,7 @@ export async function runBridgeV1AgentAttempt(
     provider: params.provider,
     ...(params.policy !== undefined ? { policy: params.policy } : {}),
     ...(params.model !== undefined ? { model: params.model } : {}),
+    ...(params.providerThreadId !== undefined ? { providerThreadId: params.providerThreadId } : {}),
     ...(params.parentThreadId !== undefined ? { parentThreadId: params.parentThreadId } : {}),
     ...(params.title !== undefined ? { title: params.title } : {}),
   });

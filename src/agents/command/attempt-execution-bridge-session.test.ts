@@ -62,7 +62,7 @@ describe("ensureBridgeSession", () => {
     expect(bridge.startSession).toHaveBeenCalled();
   });
 
-  it("forwards policy, model, parentThreadId, and title to startSession", async () => {
+  it("forwards policy, model, providerThreadId, parentThreadId, and title to startSession", async () => {
     const bridge = fakeBridge({
       getSession: vi.fn().mockReturnValue(null),
       startSession: vi.fn().mockResolvedValue(snapshot()),
@@ -73,6 +73,7 @@ describe("ensureBridgeSession", () => {
       provider: "antigravity",
       policy: { sandbox: "workspace-write" } as never,
       model: "some-model",
+      providerThreadId: "native-1",
       parentThreadId: "parent-1",
       title: "My thread",
     });
@@ -81,6 +82,7 @@ describe("ensureBridgeSession", () => {
       provider: "antigravity",
       policy: { sandbox: "workspace-write" },
       model: "some-model",
+      providerThreadId: "native-1",
       parentThreadId: "parent-1",
       title: "My thread",
     });
