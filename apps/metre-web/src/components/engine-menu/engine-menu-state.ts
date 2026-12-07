@@ -16,6 +16,7 @@ export interface EngineDescriptor {
   readonly label: string;
   readonly kind: EngineKind;
   readonly available: boolean;
+  readonly unavailableHint?: string;
   readonly models: readonly EngineModelOption[];
   readonly runningSessionCount?: number;
 }
@@ -49,7 +50,7 @@ export function describeUnavailable(engine: EngineDescriptor): string | null {
   if (engine.available) {
     return null;
   }
-  return `${engine.label} 当前不可用`;
+  return engine.unavailableHint ?? `${engine.label} 当前不可用`;
 }
 
 /**

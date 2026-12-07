@@ -24,9 +24,34 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 }, locale: "zh-CN" });
     await page.goto(`http://127.0.0.1:${address.port}/metre/?scenario=mw-engine-menu-esc`);
     await page.locator("metre-engine-menu").waitFor();
+    await page.locator("metre-engine-menu").evaluate((menu) => {
+      menu.menuState = {
+        selectedEngineId: "builtin",
+        selectedModelId: null,
+        engines: [
+          {
+            id: "builtin",
+            label: "\u5185\u7f6e\u5f15\u64ce",
+            kind: "built-in",
+            available: true,
+            models: [],
+          },
+          {
+            id: "external",
+            label: "\u5916\u90e8\u5f15\u64ce",
+            kind: "external-adapter",
+            available: false,
+            models: [],
+            unavailableHint: "\u8bf7\u5148\u767b\u5f55\u5916\u90e8\u5f15\u64ce",
+          },
+        ],
+      };
+    });
     await page.locator("metre-engine-menu button").first().click();
     await page.locator("metre-engine-menu [role=menu]").waitFor();
-    await page.screenshot({ path: resolve(out, `423-engine-menu-${width}.png`) });
+    await page
+      .locator("metre-engine-menu [role=menu]")
+      .screenshot({ path: resolve(out, `423-engine-menu-${width}.png`) });
     await page.close();
   }
 } finally {

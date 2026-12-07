@@ -79,9 +79,9 @@ export interface ProviderMenuEntry {
 
 const HINT_ZH: Readonly<Record<ProviderBackendStatus, string>> = Object.freeze({
   available: "可用，可立即启动",
-  "needs-login": "需要登录后才能使用",
-  "not-installed": "未安装，暂不可用",
-  unavailable: "当前不可用",
+  "needs-login": "请先登录外部引擎",
+  "not-installed": "请先安装并登录外部引擎",
+  unavailable: "请检查本机网关与登录状态",
 });
 
 /**

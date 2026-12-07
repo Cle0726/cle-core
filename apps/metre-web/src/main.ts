@@ -271,6 +271,7 @@ export function projectProvidersToEngineMenu(
       label: `外部引擎 ${index + 1}`,
       kind: "external-adapter",
       available: entry.canLaunchNow,
+      unavailableHint: entry.hintZh,
       models: [],
     })),
   ];
