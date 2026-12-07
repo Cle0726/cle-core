@@ -140,6 +140,11 @@ export class MetreTimeline extends LitElement {
   override willUpdate(changed: PropertyValues): void {
     if (changed.has("items")) {
       const nextItemCount = this.items.length;
+      // A shrinking item list means the thread was replaced (e.g. a session
+      // switch), not that unread messages arrived -- any unread count left
+      // over from the previous thread is stale and must not survive onto
+      // the new one, even while still scrolled away from the bottom.
+      const shrunk = nextItemCount < this.previousItemCount;
       const arrived = Math.max(0, nextItemCount - this.previousItemCount);
       this.pinnedToBottom = shouldStickToBottom({
         wasAtBottom: this.wasAtBottom,
@@ -147,7 +152,7 @@ export class MetreTimeline extends LitElement {
         previousItemCount: this.previousItemCount,
         nextItemCount,
       });
-      this.unreadCount = this.pinnedToBottom ? 0 : this.unreadCount + arrived;
+      this.unreadCount = this.pinnedToBottom || shrunk ? 0 : this.unreadCount + arrived;
       this.previousItemCount = nextItemCount;
     }
   }
