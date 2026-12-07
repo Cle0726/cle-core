@@ -38,6 +38,7 @@ export type ShortcutAction =
   | "toggle-sidebar"
   | "command-palette"
   | "new-session"
+  | "find-in-thread"
   | "jump-session"
   | "cycle-session"
   | "none";
@@ -100,6 +101,17 @@ export function classifyShortcutAction(event: ShortcutKeyEvent): ShortcutAction 
   }
   if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "n") {
     return "new-session";
+  }
+  if (
+    mod &&
+    !event.shiftKey &&
+    !event.altKey &&
+    (event.code === "KeyF" || event.key.toLowerCase() === "f")
+  ) {
+    if (event.isEditorTarget) {
+      return "none";
+    }
+    return "find-in-thread";
   }
   if (mod && DIGIT_1_TO_9.test(event.key)) {
     return "jump-session";

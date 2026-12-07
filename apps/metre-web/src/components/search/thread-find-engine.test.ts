@@ -1,0 +1,168 @@
+/* @vitest-environment jsdom */
+import { html, render } from "lit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import "../thread/metre-timeline.ts";
+import type { MetreTimeline } from "../thread/metre-timeline.ts";
+import type { ThreadTurnItem } from "../../state/thread-store.ts";
+import {
+  METRE_FIND_CURRENT_HIGHLIGHT,
+  METRE_FIND_HIGHLIGHT,
+  applyThreadHighlights,
+  clearThreadHighlights,
+  collectThreadRanges,
+  computeFindBarPosition,
+  findMatchPositions,
+  formatFindCountLabel,
+  revealMatchRange,
+} from "./thread-find-engine.ts";
+
+function makeMessage(sequence: number, text: string, role: "user" | "assistant" = "assistant"): ThreadTurnItem {
+  const kind = role === "user" ? "user_message" : "assistant_message";
+  return {
+    type: "event",
+    id: `msg-${sequence}`,
+    sequence,
+    threadId: "t1",
+    kind,
+    envelope: {
+      sequence,
+      threadId: "t1",
+      kind,
+      payload: { role, text },
+    },
+  };
+}
+
+async function mountTimeline(items: readonly ThreadTurnItem[]): Promise<MetreTimeline> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(html`<metre-timeline .items=${items}></metre-timeline>`, container);
+  const el = container.querySelector("metre-timeline") as MetreTimeline;
+  await el.updateComplete;
+  const turnItems = el.shadowRoot!.querySelectorAll("metre-turn-item");
+  await Promise.all(
+    Array.from(turnItems).map((item) => (item as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete),
+  );
+  return el;
+}
+
+describe("thread-find-engine", () => {
+  afterEach(() => {
+    clearThreadHighlights();
+    delete (globalThis as Record<string, unknown>).CSS;
+    delete (globalThis as Record<string, unknown>).Highlight;
+    document.body.innerHTML = "";
+  });
+
+  it("finds non-overlapping case-insensitive match positions and respects maxMatches", () => {
+    expect(findMatchPositions("Hello hello HELLO", "hello")).toStrictEqual([
+      [0, 5],
+      [6, 11],
+      [12, 17],
+    ]);
+    expect(findMatchPositions("aaaa", "aa")).toStrictEqual([
+      [0, 2],
+      [2, 4],
+    ]);
+    expect(findMatchPositions("a a a a", "a", 2)).toStrictEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+    expect(findMatchPositions("anything", "   ")).toStrictEqual([]);
+  });
+
+  it("formats count labels identically to legacy Metre find bar", () => {
+    expect(formatFindCountLabel(0, -1, "")).toStrictEqual({ label: "", state: "" });
+    expect(formatFindCountLabel(0, -1, "   ")).toStrictEqual({ label: "", state: "" });
+    expect(formatFindCountLabel(0, -1, "缺失词")).toStrictEqual({ label: "无匹配", state: "none" });
+    expect(formatFindCountLabel(5, 0, "词")).toStrictEqual({ label: "1/5", state: "hit" });
+    expect(formatFindCountLabel(1000, 3, "词", 1000)).toStrictEqual({ label: "4/1000+", state: "hit" });
+  });
+
+  it("computes top-right position relative to the timeline rect and ignores 0x0 rects", () => {
+    expect(computeFindBarPosition({ top: 0, right: 0, width: 0, height: 0 }, 1280)).toBeNull();
+    expect(computeFindBarPosition({ top: 48, right: 900, width: 640, height: 700 }, 1280)).toStrictEqual({
+      top: 56,
+      right: 396,
+    });
+  });
+
+  it("collects ranges across <metre-timeline> and nested <metre-turn-item> shadow roots while skipping .kind headers", async () => {
+    const timeline = await mountTimeline([
+      makeMessage(1, "你好，请检查构建脚本", "user"),
+      makeMessage(2, "好的，构建脚本已检查完成。", "assistant"),
+    ]);
+
+    const hits = collectThreadRanges(timeline, "构建脚本");
+    expect(hits.ranges).toHaveLength(2);
+    expect(hits.ranges[0]!.toString()).toBe("构建脚本");
+    expect(hits.ranges[1]!.toString()).toBe("构建脚本");
+    expect(hits.shadowRoots).toHaveLength(2);
+
+    // Speaker labels (".kind" = "你" / "回复") must not produce false matches.
+    const speakerHits = collectThreadRanges(timeline, "回复");
+    expect(speakerHits.ranges).toHaveLength(0);
+  });
+
+  it("supports matches spanning inline formatting elements without crossing block boundaries", () => {
+    const container = document.createElement("div");
+    const first = document.createElement("p");
+    const bold = document.createElement("strong");
+    bold.textContent = "快速";
+    const tail = document.createTextNode("查找");
+    first.append(bold, tail);
+    const second = document.createElement("p");
+    second.textContent = "结果";
+    container.append(first, second);
+    document.body.append(container);
+
+    const inlineHit = collectThreadRanges(container, "快速查找");
+    expect(inlineHit.ranges).toHaveLength(1);
+    expect(inlineHit.ranges[0]!.toString()).toBe("快速查找");
+
+    // Must not concatenate across separate <p> blocks ("查找" + "结果").
+    const crossBlockHit = collectThreadRanges(container, "查找结果");
+    expect(crossBlockHit.ranges).toHaveLength(0);
+  });
+
+  it("registers and clears CSS.highlights entries for all matches and the current match", () => {
+    const registry = new Map<string, unknown>();
+    class FakeHighlight {
+      readonly ranges: Range[];
+      constructor(...ranges: Range[]) {
+        this.ranges = ranges;
+      }
+    }
+    (globalThis as Record<string, unknown>).CSS = { highlights: registry };
+    (globalThis as Record<string, unknown>).Highlight = FakeHighlight;
+
+    const div = document.createElement("div");
+    div.textContent = "foo bar foo baz foo";
+    document.body.append(div);
+    const { ranges, shadowRoots } = collectThreadRanges(div, "foo");
+    expect(ranges).toHaveLength(3);
+
+    applyThreadHighlights(ranges, 1, shadowRoots, "light");
+    const rest = registry.get(METRE_FIND_HIGHLIGHT) as FakeHighlight;
+    const cur = registry.get(METRE_FIND_CURRENT_HIGHLIGHT) as FakeHighlight;
+    expect(rest.ranges).toHaveLength(2);
+    expect(cur.ranges).toHaveLength(1);
+    expect(cur.ranges[0]).toBe(ranges[1]);
+
+    clearThreadHighlights();
+    expect(registry.has(METRE_FIND_HIGHLIGHT)).toBe(false);
+    expect(registry.has(METRE_FIND_CURRENT_HIGHLIGHT)).toBe(false);
+  });
+
+  it("scrolls the matched element into center view via revealMatchRange", () => {
+    const p = document.createElement("p");
+    p.textContent = "滚动目标";
+    const scrollIntoView = vi.fn<() => void>();
+    p.scrollIntoView = scrollIntoView;
+    document.body.append(p);
+
+    const { ranges } = collectThreadRanges(p, "目标");
+    revealMatchRange(ranges[0]);
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center", inline: "nearest" });
+  });
+});

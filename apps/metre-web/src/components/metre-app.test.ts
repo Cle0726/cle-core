@@ -268,6 +268,21 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "new-session" });
   });
 
+  it("resolves find-in-thread to open-find-bar only when a session is selected", () => {
+    expect(
+      resolveWorkspaceShortcut("find-in-thread", baseEvent, {
+        visibleSessionKeys: ["s1"],
+        selectedKey: "s1",
+      }),
+    ).toEqual({ kind: "open-find-bar" });
+    expect(
+      resolveWorkspaceShortcut("find-in-thread", baseEvent, {
+        visibleSessionKeys: ["s1"],
+        selectedKey: null,
+      }),
+    ).toEqual({ kind: "none" });
+  });
+
   it.each(["escape", "submit", "none"] as const)(
     "resolves %s to none -- handled by higher layers or not claimed by workspace",
     (action) => {
