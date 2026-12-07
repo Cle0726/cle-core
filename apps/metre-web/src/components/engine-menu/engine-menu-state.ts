@@ -6,6 +6,20 @@
 
 export type EngineKind = "built-in" | "external-adapter";
 
+/**
+ * Per-engine capability flags mirroring the backend's
+ * `ExternalProviderCapabilities` (K8-3 W4, src/gateway/agents-bridge/provider-availability.ts).
+ * Absent/null on an engine (e.g. the built-in engine) means "not sourced from an
+ * external-adapter capability probe", not "all false" -- callers must not infer
+ * anything from a missing value.
+ */
+export interface EngineCapabilities {
+  readonly supportsEffort: boolean;
+  readonly supportsInterject: boolean;
+  readonly supportsModelSelection: boolean;
+  readonly supportsApproval: boolean;
+}
+
 export interface EngineModelOption {
   readonly id: string;
   readonly label: string;
@@ -18,6 +32,8 @@ export interface EngineDescriptor {
   readonly available: boolean;
   readonly unavailableHint?: string;
   readonly models: readonly EngineModelOption[];
+  /** Present only for an external-adapter engine sourced from a real capability probe. */
+  readonly capabilities?: EngineCapabilities | null;
   readonly runningSessionCount?: number;
 }
 

@@ -272,7 +272,11 @@ export function projectProvidersToEngineMenu(
       kind: "external-adapter",
       available: entry.canLaunchNow,
       unavailableHint: entry.hintZh,
-      models: [],
+      // Only a real selectable-model engine gets an id->id model list; one whose
+      // adapter has no model concept (capabilities.supportsModelSelection === false,
+      // e.g. antigravity) stays empty so the menu never renders a picker for it.
+      models: entry.capabilities?.supportsModelSelection ? entry.models.map((id) => ({ id, label: id })) : [],
+      capabilities: entry.capabilities,
     })),
   ];
   const prevId = current?.selectedEngineId ?? null;
