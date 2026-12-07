@@ -719,6 +719,56 @@ describe("bindLiveShellActions", () => {
     dispatchDetail(target, "metre-board-refresh", undefined);
     expect(onBoardRefresh).not.toHaveBeenCalled();
   });
+
+  it("invokes onOptimisticUserMessage synchronously with the exact sessionKey and idempotencyKey sent to chat.send", async () => {
+    const target = new FakeShellTarget();
+    const requestMock = vi.fn(async () => ({}));
+    const onOptimisticUserMessage = vi.fn();
+    let selectedKey: string | null = null;
+    const handle = bindLiveShellActions(target, {
+      rpc: { request: requestMock },
+      getSelectedKey: () => selectedKey,
+      setSelectedKey: (key) => {
+        selectedKey = key;
+      },
+      createSessionKey: () => "agent:metre:fresh-w1",
+      refreshSessions: vi.fn(async () => {}),
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+      onOptimisticUserMessage,
+    });
+
+    dispatchDetail(target, "metre-send-message", { key: null, text: "  立刻回显  " });
+    // Called synchronously before the async RPC settles.
+    expect(onOptimisticUserMessage).toHaveBeenCalledTimes(1);
+    const echoArg = onOptimisticUserMessage.mock.calls[0]?.[0] as {
+      sessionKey: string;
+      text: string;
+      idempotencyKey: string;
+    };
+    expect(echoArg.sessionKey).toBe("agent:metre:fresh-w1");
+    expect(echoArg.text).toBe("立刻回显");
+    expect(echoArg.idempotencyKey.length).toBeGreaterThan(0);
+
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(requestMock).toHaveBeenCalledWith("chat.send", {
+      sessionKey: "agent:metre:fresh-w1",
+      message: "立刻回显",
+      idempotencyKey: echoArg.idempotencyKey,
+    });
+
+    // A throwing optimistic callback must never block chat.send.
+    onOptimisticUserMessage.mockImplementationOnce(() => {
+      throw new Error("echo boom");
+    });
+    expect(() =>
+      dispatchDetail(target, "metre-send-message", { key: "agent:metre:fresh-w1", text: "第二句" }),
+    ).not.toThrow();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+
+    handle.dispose();
+  });
 });
 
 describe("Phase 2b live-shell projections", () => {

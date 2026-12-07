@@ -537,6 +537,13 @@ export interface LiveShellActionPorts {
   /** Optional handler invoked when `<metre-ensemble-board>` emits
    * `metre-board-refresh` (manual refresh button in the live score pane). */
   readonly onBoardRefresh?: () => void;
+  /** Optional handler invoked right before `chat.send` so the shell can echo
+   * the user's outgoing message optimistically with the exact `idempotencyKey`. */
+  readonly onOptimisticUserMessage?: (entry: {
+    readonly sessionKey: string;
+    readonly text: string;
+    readonly idempotencyKey: string;
+  }) => void;
 }
 
 export interface LiveShellActionHandle {
@@ -660,11 +667,17 @@ export function bindLiveShellActions(
       // never silently dropped (K8-3 Bootstrap Phase 2) and a refresh/share keeps pointing at it.
       ports.setSelectedKey(sessionKey);
     }
+    const idempotencyKey = randomIdempotencyKey();
+    try {
+      ports.onOptimisticUserMessage?.({ sessionKey, text, idempotencyKey });
+    } catch {
+      // Safe fallback: an optimistic-echo failure must never block chat.send.
+    }
     void ports.rpc
       .request("chat.send", {
         sessionKey,
         message: text,
-        idempotencyKey: randomIdempotencyKey(),
+        idempotencyKey,
       })
       .then(() => ports.refreshSessions())
       .catch(() => {
@@ -1057,6 +1070,9 @@ export async function bootstrap(): Promise<void> {
     },
     onBoardRefresh: () => {
       void liveFacade.refreshBoard();
+    },
+    onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) => {
+      app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey);
     },
   });
 
