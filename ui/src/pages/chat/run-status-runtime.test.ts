@@ -50,6 +50,28 @@ describe("run status runtime", () => {
     expect(runtime.view().text).not.toContain("旧计划");
   });
 
+  it("refreshes again when a status change occurs during an in-flight request", async () => {
+    let finish!: (value: unknown) => void;
+    let statusCalls = 0;
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.run.status") {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return new Promise<unknown>((resolve) => { finish = resolve; });
+        }
+        return { active: true };
+      }
+      return { plan: null };
+    });
+    const runtime = createRunStatusRuntime({ request, onChange: () => {} });
+    const first = runtime.selectSession("agent:main:one");
+    const second = runtime.refresh();
+    finish({ active: false });
+    await Promise.all([first, second]);
+    expect(statusCalls).toBe(2);
+    expect(runtime.view().visible).toBe(true);
+  });
+
   it("isolates sessions and ignores subagent and unrelated events", async () => {
     const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
     await runtime.selectSession("agent:main:one");
