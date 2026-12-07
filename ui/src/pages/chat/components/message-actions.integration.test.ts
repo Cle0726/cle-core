@@ -9,7 +9,7 @@ function renderUserMessageGroup(
   options: {
     sessionKey?: string;
     isPaneBusy?: boolean;
-    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
   } = {},
 ) {
   const message = { role: "user", content: "hello", timestamp: 1, __openclaw: { id: "entry" } };
@@ -100,6 +100,23 @@ describe("message actions integration", () => {
 
     renderUserMessageGroup(host, { onEditMessage });
     expect(host.querySelector(".chat-edit-box__input")).toBeNull();
+  });
+
+  it("keeps the edit text when the gateway rejects a submission", async () => {
+    const host = document.createElement("div");
+    const onEditMessage = vi.fn().mockResolvedValue(false);
+    renderUserMessageGroup(host, { onEditMessage });
+    host.querySelector<HTMLButtonElement>('button[aria-label="??"]')?.click();
+    renderUserMessageGroup(host, { onEditMessage });
+    const textarea = host.querySelector<HTMLTextAreaElement>(".chat-edit-box__input")!;
+    textarea.value = "?????";
+    const send = host.querySelector<HTMLButtonElement>(".chat-edit-box__send")!;
+    send.click();
+    expect(send.disabled).toBe(true);
+    await Promise.resolve();
+    expect(send.disabled).toBe(false);
+    expect(textarea.value).toBe("?????");
+    expect(host.querySelector(".chat-edit-box__input")).not.toBeNull();
   });
 
   it("closes the edit box on Escape without submitting", () => {

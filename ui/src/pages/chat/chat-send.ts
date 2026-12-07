@@ -1398,7 +1398,7 @@ export const flushChatQueueForEvent = flushChatQueue;
 export async function handleEditChatMessage(
   state: ChatHost,
   detail: { messageKey: string; entryId: string; text: string },
-): Promise<void> {
+): Promise<boolean> {
   const key = state.sessionKey;
   if (
     !detail.text.trim() ||
@@ -1407,7 +1407,7 @@ export async function handleEditChatMessage(
     isChatPaneBusy(state) ||
     isReadonlySessionKey(key)
   ) {
-    return;
+    return false;
   }
   try {
     const result = await state.client.request<{ ok?: boolean; error?: string }>(
@@ -1424,9 +1424,11 @@ export async function handleEditChatMessage(
     if (state.sessionKey === key) {
       await loadChatHistory(state as unknown as ChatState);
     }
+    return true;
   } catch (err) {
     if (state.sessionKey === key) {
       setChatError(state, formatConnectError(err));
     }
+    return false;
   }
 }

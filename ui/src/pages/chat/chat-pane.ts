@@ -1446,7 +1446,7 @@ class ChatPane extends LitElement {
         chatSending: state.chatSending,
         chatStream: state.chatStream,
       }),
-      onEditMessage: (detail) => void handleEditChatMessage(state, detail),
+      onEditMessage: (detail) => handleEditChatMessage(state, detail),
       onNewSession: () => void this.createSession(),
       onClearHistory: () => void clearChatHistory(state),
       agentsList: state.agentsList,

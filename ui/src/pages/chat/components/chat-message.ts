@@ -715,7 +715,7 @@ export type RenderMessageGroupOptions = {
   onDelete?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
 };
 
 type GroupedMessageRenderOptions = Parameters<typeof renderGroupedMessage>[2];
@@ -2205,7 +2205,7 @@ function renderEditBox(
   entryId: string,
   text: string,
   busy: boolean,
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void,
+  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>,
   onRequestUpdate?: () => void,
 ) {
   const close = () => {
@@ -2213,15 +2213,35 @@ function renderEditBox(
     onRequestUpdate?.();
   };
   const submit = (area: HTMLTextAreaElement | null) => {
-    if (busy) {
+    const send = area?.closest(".chat-edit-box")?.querySelector<HTMLButtonElement>(
+      ".chat-edit-box__send",
+    );
+    if (busy || send?.disabled) {
       return;
     }
     const value = area?.value ?? "";
     if (!value.trim()) {
       return;
     }
-    onEditMessage?.({ messageKey, entryId, text: value });
-    close();
+    const result = onEditMessage?.({ messageKey, entryId, text: value });
+    if (result instanceof Promise) {
+      if (send) {
+        send.disabled = true;
+      }
+      void result.then((ok) => {
+        if (ok) {
+          close();
+        } else if (send) {
+          send.disabled = false;
+        }
+      }, () => {
+        if (send) {
+          send.disabled = false;
+        }
+      });
+    } else if (result !== false) {
+      close();
+    }
   };
   return html`
     <div class="chat-edit-box">
@@ -2289,7 +2309,7 @@ export function renderGroupedMessage(
     deepThinkTier?: string | null;
     /** True while the chat pane has a run in flight; disables edit affordances. */
     isPaneBusy?: boolean;
-    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void | boolean | Promise<boolean>;
   },
   onOpenSidebar?: (content: SidebarContent) => void,
 ) {
