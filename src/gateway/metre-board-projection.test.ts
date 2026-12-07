@@ -80,6 +80,10 @@ describe("projectMetreBoardFromEvents 空输入", () => {
       changes: [],
       measures: [],
       errors: [],
+      infraErrors: [],
+      startedAt: null,
+      counts: { total: 0, running: 0, done: 0, failed: 0, waiting: 0, returned: 0 },
+      phase: "before",
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
       rawCount: 0,
       lastSequence: 0,
@@ -1265,5 +1269,150 @@ describe("容错输入", () => {
   it("ProjectMetreBoardInput 全部字段缺省时也可调用", () => {
     const input: ProjectMetreBoardInput = {};
     expect(projectMetreBoardFromEvents(input).rawCount).toBe(0);
+  });
+});
+
+describe("K8-3 B1：总谱快照补齐字段", () => {
+  const T = (sequence: number, kind: string, payload: unknown, threadId = "v1") =>
+    ev({ sequence, threadId, kind, payload, at: 10_000 + sequence * 1000 });
+
+  it("声部带 lastActiveAt、doingText；结束后 doingText 清空", () => {
+    const running = projectMetreBoardFromEvents({
+      events: [
+        T(1, "agent_lifecycle", { phase: "start" }),
+        T(2, "tool_call", { tool: "write_file" }),
+      ],
+      now: 99_000,
+    });
+    expect(running.voices[0]).toMatchObject({
+      mark: "run",
+      lastActiveAt: 12_000,
+      doingText: "write_file",
+      failReason: null,
+    });
+    const ended = projectMetreBoardFromEvents({
+      events: [
+        T(1, "agent_lifecycle", { phase: "start" }),
+        T(2, "tool_call", { tool: "write_file" }),
+        T(3, "agent_lifecycle", { phase: "end" }),
+      ],
+    });
+    expect(ended.voices[0]?.doingText).toBeNull();
+    expect(ended.voices[0]?.doing).toBe(false);
+    expect(ended.voices[0]?.endedAt).toBe(13_000);
+  });
+
+  it("没有任何事件的声部（只有元数据）lastActiveAt 为 null，不造假", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [T(1, "agent_lifecycle", { phase: "start" }, "other")],
+      threads: [{ threadId: "meta-only", title: "x" }],
+    });
+    const meta = snapshot.voices.find((v) => v.threadId === "meta-only");
+    expect(meta?.lastActiveAt).toBeNull();
+    expect(meta?.doingText).toBeNull();
+  });
+
+  it("声部失败原因写在声部上，且不进基建错误列表", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [T(1, "agent_error", { error: "模型调用失败" })],
+    });
+    expect(snapshot.voices[0]).toMatchObject({ mark: "fail", failReason: "模型调用失败" });
+    expect(snapshot.errors).toHaveLength(1);
+    expect(snapshot.infraErrors).toEqual([]);
+  });
+
+  it("基建错误单独进 infraErrors，不改声部记号也不进 errors", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [
+        T(1, "agent_lifecycle", { phase: "start" }),
+        T(2, "gateway.disconnect", { reason: "网络中断" }),
+      ],
+    });
+    expect(snapshot.errors).toEqual([]);
+    expect(snapshot.infraErrors).toEqual([
+      { threadId: "v1", reason: "网络中断", at: 12_000, kind: "gateway.disconnect" },
+    ]);
+    expect(snapshot.voices[0]?.mark).toBe("run");
+  });
+
+  it("提到网关的普通消息不会被当成基建错误", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [T(1, "assistant_message", { text: "gateway 已经配置好" })],
+    });
+    expect(snapshot.infraErrors).toEqual([]);
+  });
+
+  it("startedAt 取第一条派发事件，没有派发为 null", () => {
+    const withStart = projectMetreBoardFromEvents({
+      events: [
+        T(1, "tool_call", { tool: "x" }),
+        T(2, "dispatch", {}, "v2"),
+        T(3, "dispatch", {}, "v3"),
+      ],
+    });
+    expect(withStart.startedAt).toBe(12_000);
+    expect(projectMetreBoardFromEvents({ events: [] }).startedAt).toBeNull();
+    expect(
+      projectMetreBoardFromEvents({ events: [T(1, "assistant_message", { text: "hi" })] })
+        .startedAt,
+    ).toBeNull();
+  });
+
+  it("counts 与 phase 全部来自声部与待答", () => {
+    const run = projectMetreBoardFromEvents({
+      events: [
+        T(1, "agent_lifecycle", { phase: "start" }, "a"),
+        T(2, "agent_lifecycle", { phase: "start" }, "b"),
+        T(3, "agent_lifecycle", { phase: "end" }, "b"),
+        T(4, "agent_error", { error: "boom" }, "c"),
+      ],
+    });
+    expect(run.counts).toEqual({
+      total: 3,
+      running: 1,
+      done: 1,
+      failed: 1,
+      waiting: 0,
+      returned: 1,
+    });
+    expect(run.phase).toBe("run");
+    const rest = projectMetreBoardFromEvents({
+      events: [
+        T(1, "agent_lifecycle", { phase: "start" }, "a"),
+        T(2, "agent_lifecycle", { phase: "end" }, "a"),
+      ],
+    });
+    expect(rest.phase).toBe("rest");
+    expect(projectMetreBoardFromEvents({ events: [] })).toMatchObject({
+      phase: "before",
+      counts: { total: 0, running: 0, done: 0, failed: 0, waiting: 0, returned: 0 },
+    });
+  });
+
+  it("打开前就在等的审批（只有待答记录、没有事件）仍让 phase 变 wait", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [],
+      pendingRecords: [
+        {
+          id: "p1",
+          threadId: "v1",
+          source: "approval",
+          state: "pending",
+          summary: "跑命令",
+          createdAt: 5,
+        },
+      ],
+    });
+    expect(snapshot.pending).toHaveLength(1);
+    expect(snapshot.phase).toBe("wait");
+  });
+
+  it("用量只认事件流：元数据里的用量字段不会补进来", () => {
+    const snapshot = projectMetreBoardFromEvents({
+      events: [T(1, "agent_lifecycle", { phase: "start" })],
+      threads: [{ threadId: "v1", usage: { totalTokens: 999 } } as unknown as BoardThreadMeta],
+    });
+    expect(snapshot.voices[0]?.usage.totalTokens).toBe(0);
+    expect(snapshot.usage.totalTokens).toBe(0);
   });
 });
