@@ -6,6 +6,7 @@
 @import "./styles/components.css";
 @import "./styles/activity.css";
 @import "./styles/chat.css";
+@import "./styles/chat/message-actions.css";
 @import "./styles/chat/run-status.css";
 @import "./styles/chat/tool-images.css";
 @import "./styles/chat/biqi-notices.css";
@@ -23,6 +24,7 @@
 @import "./styles/skill-workshop.css";
 @import "./styles/workspace-focus.css";
 @import "./styles/chat-usage.css";
+@import "./styles/crew.css";
 @import "@create-markdown/preview/themes/system.css";
 
 .cm-preview {

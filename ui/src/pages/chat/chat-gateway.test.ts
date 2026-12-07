@@ -3715,3 +3715,72 @@ describe("loadChatHistory retry handling", () => {
     expect(state.chatThinkingLevel).toBeNull();
   });
 });
+
+describe("K6-1d native pinkie:history-rebuilding dispatch", () => {
+  afterEach(() => {
+    delete (globalThis as { __laolaoRecoverCurrentChat?: unknown })["__laolaoRecoverCurrentChat"];
+  });
+
+  it("dispatches pinkie:history-rebuilding on a session-history-is-rebuilding error", async () => {
+    const request = vi.fn().mockRejectedValue(
+      new GatewayRequestError({
+        code: "UNAVAILABLE",
+        message: "session history is rebuilding",
+      }),
+    );
+    const state = createState({
+      connected: true,
+      client: { request } as unknown as ChatState["client"],
+    });
+    const seen: string[] = [];
+    const onRebuilding = () => seen.push("history-rebuilding");
+    window.addEventListener("pinkie:history-rebuilding", onRebuilding);
+    try {
+      await loadChatHistory(state);
+      expect(seen).toEqual(["history-rebuilding"]);
+    } finally {
+      window.removeEventListener("pinkie:history-rebuilding", onRebuilding);
+    }
+  });
+
+  it("does not dispatch pinkie:history-rebuilding for an unrelated error", async () => {
+    const request = vi.fn().mockRejectedValue(new Error("network down"));
+    const state = createState({
+      connected: true,
+      client: { request } as unknown as ChatState["client"],
+    });
+    const seen: string[] = [];
+    const onRebuilding = () => seen.push("history-rebuilding");
+    window.addEventListener("pinkie:history-rebuilding", onRebuilding);
+    try {
+      await loadChatHistory(state);
+      expect(seen).toEqual([]);
+    } finally {
+      window.removeEventListener("pinkie:history-rebuilding", onRebuilding);
+    }
+  });
+
+  it("does not dispatch pinkie:history-rebuilding while legacy laolao-resume.js is active", async () => {
+    (globalThis as { __laolaoRecoverCurrentChat?: unknown })["__laolaoRecoverCurrentChat"] =
+      () => {};
+    const request = vi.fn().mockRejectedValue(
+      new GatewayRequestError({
+        code: "UNAVAILABLE",
+        message: "transcript projection is rebuilding",
+      }),
+    );
+    const state = createState({
+      connected: true,
+      client: { request } as unknown as ChatState["client"],
+    });
+    const seen: string[] = [];
+    const onRebuilding = () => seen.push("history-rebuilding");
+    window.addEventListener("pinkie:history-rebuilding", onRebuilding);
+    try {
+      await loadChatHistory(state);
+      expect(seen).toEqual([]);
+    } finally {
+      window.removeEventListener("pinkie:history-rebuilding", onRebuilding);
+    }
+  });
+});

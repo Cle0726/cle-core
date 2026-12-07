@@ -107,6 +107,11 @@ export class MetreEngineMenu extends LitElement {
       color: var(--metre-muted);
       cursor: not-allowed;
     }
+    .unavailable-hint {
+      display: block;
+      font-size: 11px;
+      font-weight: normal;
+    }
     .running-dot {
       width: 6px;
       height: 6px;
@@ -182,7 +187,7 @@ export class MetreEngineMenu extends LitElement {
         title=${row.unavailableHint ?? ""}
         @click=${() => this.handleEngineClick(row)}
       >
-        <span class="label">${row.label}</span>
+        <span class="label">${row.label}${row.unavailableHint ? html`<span class="unavailable-hint">${row.unavailableHint}</span>` : nothing}</span>
         ${row.running ? html`<span class="running-dot" aria-label="运行中"></span>` : nothing}
       </button>
       ${showModels && engine ? this.renderModels(engine.models) : nothing}

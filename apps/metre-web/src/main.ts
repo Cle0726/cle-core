@@ -1,3 +1,4 @@
+import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -271,7 +272,12 @@ export function projectProvidersToEngineMenu(
       label: `外部引擎 ${index + 1}`,
       kind: "external-adapter",
       available: entry.canLaunchNow,
-      models: [],
+      unavailableHint: entry.hintZh,
+      // Only a real selectable-model engine gets an id->id model list; one whose
+      // adapter has no model concept (capabilities.supportsModelSelection === false,
+      // e.g. antigravity) stays empty so the menu never renders a picker for it.
+      models: entry.capabilities?.supportsModelSelection ? entry.models.map((id) => ({ id, label: id })) : [],
+      capabilities: entry.capabilities,
     })),
   ];
   const prevId = current?.selectedEngineId ?? null;
@@ -847,6 +853,16 @@ export async function bootstrap(): Promise<void> {
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
+  let runtimeError: { message: string; code?: number } | null = null;
+  const actionRpc = createExternalEngineDispatch({
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+    getMenu: () => selectedEngineMenu,
+    onError: (error) => {
+      runtimeError = describeDispatchError(error);
+      requestRepaint?.();
+    },
+  });
   let lockStatus: MetreLockStatus | null = null;
   const safety = createSafetyLivePort(
     { rpc: gateway, getConnectionState: () => gateway.getState() },
@@ -874,7 +890,7 @@ export async function bootstrap(): Promise<void> {
     approvalThreadId = nextKey;
     approvalQueue = null;
     approvalRefreshSeq += 1;
-    approvalController = nextKey ? new ApprovalController(gateway, nextKey, safety.execApprovalsGateway) : null;
+    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey, safety.execApprovalsGateway) : null;
   };
   syncApprovalController(selectedKey);
 
@@ -923,6 +939,7 @@ export async function bootstrap(): Promise<void> {
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,
+      runtimeError,
       approvalQueue: resolveVisibleApprovalQueue(approvalQueue, locked),
       approvalController: locked ? null : approvalController,
       onApprovalQueueChanged: handleApprovalQueueChanged,
@@ -1044,7 +1061,7 @@ export async function bootstrap(): Promise<void> {
   });
 
   const actionsHandle = bindLiveShellActions(app, {
-    rpc: gateway,
+    rpc: actionRpc,
     threadRpc,
     getSelectedKey: () => selectedKey,
     setSelectedKey: (key) => {
