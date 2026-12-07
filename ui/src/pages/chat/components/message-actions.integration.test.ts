@@ -2,7 +2,11 @@
 import { render } from "lit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
-import { renderMessageGroup, resetEditingMessageStateForTest } from "./chat-message.ts";
+import {
+  editingMessageSignature,
+  renderMessageGroup,
+  resetEditingMessageStateForTest,
+} from "./chat-message.ts";
 
 function renderUserMessageGroup(
   host: HTMLElement,
@@ -55,6 +59,18 @@ describe("message actions integration", () => {
     expect(
       host.querySelector('.chat-group.user .chat-bubble button[aria-label="编辑"]'),
     ).not.toBeNull();
+  });
+
+  it("changes the thread guard signature when opening and closing the editor", () => {
+    const host = document.createElement("div");
+    const key = "agent:main:main";
+    renderUserMessageGroup(host);
+    const before = editingMessageSignature(key);
+    host.querySelector<HTMLButtonElement>('button[aria-label="编辑"]')!.click();
+    expect(editingMessageSignature(key)).not.toBe(before);
+    renderUserMessageGroup(host);
+    host.querySelector<HTMLButtonElement>(".chat-edit-box__cancel")!.click();
+    expect(editingMessageSignature(key)).toBe(before);
   });
 
   it("hides the edit button for a read-only subagent session", () => {
