@@ -23,14 +23,20 @@
 import { describe, expect, it } from "vitest";
 import {
   buildScenarioDiffText,
+  closeLiveOverlay,
   deriveConnectionModel,
   MetreThreadBridge,
   nextTopbarPaneMode,
+  projectLiveEnsembleBoardModel,
+  resolveCommandPaletteAction,
   resolveScenarioFromQuery,
   resolveSessionLabel,
+  resolveSplitMode,
+  resolveSplitModeFromMedia,
   resolveWorkspaceShortcut,
   safetyControllerCacheKeyChanged,
   stripTempoArrow,
+  toggleLiveOverlay,
   toThreadTurnItem,
 } from "./metre-app.js";
 import { parseUnifiedDiff } from "./diff/diff-parser.js";
@@ -234,8 +240,16 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "none" });
   });
 
-  it.each(["escape", "submit", "shortcut-help", "new-session", "none"] as const)(
-    "resolves %s to none -- no mounted UI claims it in this slice",
+  it("toggles the shortcuts help dialog on shortcut-help, regardless of session state", () => {
+    const effect = resolveWorkspaceShortcut("shortcut-help", baseEvent, {
+      visibleSessionKeys: [],
+      selectedKey: null,
+    });
+    expect(effect).toEqual({ kind: "toggle-shortcuts-help" });
+  });
+
+  it.each(["escape", "submit", "new-session", "none"] as const)(
+    "resolves %s to none -- handled by higher layers or not claimed by workspace",
     (action) => {
       const effect = resolveWorkspaceShortcut(action, baseEvent, {
         visibleSessionKeys: ["s1"],
@@ -459,5 +473,155 @@ describe("resolveSessionLabel", () => {
 
   it("falls back to the raw key when no row matches at all", () => {
     expect(resolveSessionLabel(sessions, "unknown-key")).toBe("unknown-key");
+  });
+});
+
+// K8-3 live-shell terminal assembly, Phase 2: responsive 920px splitMode,
+// mutually-exclusive live overlays, command-palette action routing, and
+// live ensemble board projection.
+
+describe("resolveSplitMode & resolveSplitModeFromMedia", () => {
+  it("switches to overlay strictly below 920px and stays docked at 920px+", () => {
+    expect(resolveSplitMode(0)).toBe("overlay");
+    expect(resolveSplitMode(640)).toBe("overlay");
+    expect(resolveSplitMode(919)).toBe("overlay");
+    expect(resolveSplitMode(920)).toBe("dock");
+    expect(resolveSplitMode(1440)).toBe("dock");
+  });
+
+  it("maps narrow matchMedia matches boolean onto SplitMode", () => {
+    expect(resolveSplitModeFromMedia(true)).toBe("overlay");
+    expect(resolveSplitModeFromMedia(false)).toBe("dock");
+  });
+});
+
+describe("toggleLiveOverlay & closeLiveOverlay", () => {
+  it("opens from null, switches exclusively between overlays, and closes on repeat toggle", () => {
+    expect(toggleLiveOverlay(null, "shortcuts-help")).toBe("shortcuts-help");
+    expect(toggleLiveOverlay("shortcuts-help", "settings")).toBe("settings");
+    expect(toggleLiveOverlay("settings", "export")).toBe("export");
+    expect(toggleLiveOverlay("export", "export")).toBeNull();
+  });
+
+  it("closes only the matching overlay when a target is given, or any overlay when omitted", () => {
+    expect(closeLiveOverlay("settings", "export")).toBe("settings");
+    expect(closeLiveOverlay("settings", "settings")).toBeNull();
+    expect(closeLiveOverlay("palette")).toBeNull();
+  });
+});
+
+describe("resolveCommandPaletteAction", () => {
+  it("routes built-in live overlay commands to open-overlay selections", () => {
+    expect(resolveCommandPaletteAction("action:shortcuts-help")).toEqual({
+      kind: "open-overlay",
+      overlay: "shortcuts-help",
+    });
+    expect(resolveCommandPaletteAction("action:settings")).toEqual({
+      kind: "open-overlay",
+      overlay: "settings",
+    });
+    expect(resolveCommandPaletteAction("action:export")).toEqual({
+      kind: "open-overlay",
+      overlay: "export",
+    });
+  });
+
+  it("routes session keys to jump selections", () => {
+    expect(resolveCommandPaletteAction("agent:metre:s1")).toEqual({
+      kind: "jump",
+      key: "agent:metre:s1",
+    });
+  });
+});
+
+describe("projectLiveEnsembleBoardModel", () => {
+  it("returns an empty non-loading model when absent", () => {
+    expect(projectLiveEnsembleBoardModel(null)).toEqual({
+      voices: [],
+      pendingCount: 0,
+      loading: false,
+      stale: false,
+    });
+    expect(projectLiveEnsembleBoardModel(undefined)).toEqual({
+      voices: [],
+      pendingCount: 0,
+      loading: false,
+      stale: false,
+    });
+  });
+
+  it("passes through an already-shaped EnsembleBoardModel unchanged", () => {
+    const model = {
+      voices: [
+        {
+          threadId: "t1",
+          parentThreadId: null,
+          title: "主声部",
+          external: false,
+          provider: null,
+          mark: "run" as const,
+          endedAt: null,
+        },
+      ],
+      pendingCount: 2,
+      loading: false,
+      stale: true,
+    };
+    expect(projectLiveEnsembleBoardModel(model)).toBe(model);
+  });
+
+  it("projects a raw MetreBoardSnapshotView (#342/#349) onto EnsembleBoardModel", () => {
+    const projected = projectLiveEnsembleBoardModel({
+      generatedAt: 1000,
+      voices: [
+        {
+          threadId: "t-ext-1",
+          parentThreadId: "t-root",
+          title: "外部编曲",
+          model: "m1",
+          external: true,
+          provider: "ext",
+          mark: "wait",
+          status: "waiting",
+          doing: true,
+          startedAt: 900,
+          endedAt: null,
+          requestAt: 950,
+          usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30, points: 1 },
+        },
+      ],
+      plan: [],
+      pending: [
+        {
+          id: "p1",
+          threadId: "t-ext-1",
+          source: "approval",
+          summary: "允许写入文件",
+          createdAt: 960,
+        },
+      ],
+      changes: [],
+      measures: [],
+      errors: [],
+      usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30, points: 1 },
+      rawCount: 1,
+      lastSequence: 5,
+    });
+    expect(projected).toEqual({
+      voices: [
+        {
+          threadId: "t-ext-1",
+          parentThreadId: "t-root",
+          title: "外部编曲",
+          external: true,
+          provider: "ext",
+          mark: "wait",
+          endedAt: null,
+        },
+      ],
+      pendingCount: 1,
+      loading: false,
+      stale: false,
+    });
   });
 });
