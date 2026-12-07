@@ -2,8 +2,9 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
+import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
+import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 
@@ -24,6 +25,9 @@ installTokenFormat();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
+// K6-17: publish the WebGL renderer classification on window.__pinkieSurface.
+// Inert when a legacy injection already owns it.
+installPlatformSurface();
 // K6-15: install the native selection-action registry under window.Pinkie.
 // It stays inert while the legacy injection owns window.__pinkieSelectionActions.
 installSelectionActions();
