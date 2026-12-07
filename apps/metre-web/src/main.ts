@@ -309,8 +309,9 @@ export function isSelectedSessionStreaming(
   selectedKey: string | null,
   sessions: readonly SessionRow[],
   boardState: BoardControllerState,
+  locked = false,
 ): boolean {
-  if (!selectedKey) {
+  if (locked || !selectedKey) {
     return false;
   }
   const row = sessions.find((session) => session.key === selectedKey);
@@ -899,7 +900,7 @@ export async function bootstrap(): Promise<void> {
       onManualRetry: () => gateway.start(),
       theme,
       locked,
-      streaming: isSelectedSessionStreaming(selectedKey, sessions, boardState),
+      streaming: isSelectedSessionStreaming(selectedKey, sessions, boardState, locked),
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,

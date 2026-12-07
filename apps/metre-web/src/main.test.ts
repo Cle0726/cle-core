@@ -909,6 +909,15 @@ describe("Phase 2b live-shell projections", () => {
     expect(
       isSelectedSessionStreaming("agent:metre:s1", [{ key: "agent:metre:s1" }], runningVoiceBoard),
     ).toBe(false);
+    // Defense-in-depth: locked Metre state suppresses streaming even when sessions cached hasActiveRun.
+    expect(
+      isSelectedSessionStreaming(
+        "agent:metre:s1",
+        [{ key: "agent:metre:s1", hasActiveRun: true }],
+        runningVoiceBoard,
+        true,
+      ),
+    ).toBe(false);
     // Defense-in-depth: locked board never leaks streaming state from a stale snapshot.
     expect(
       isSelectedSessionStreaming(
