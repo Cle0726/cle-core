@@ -19,9 +19,11 @@ import { isSessionRow } from "./transport/rpc-types.js";
 import {
   applyThemeAttributes,
   createThemeController,
+  type AttributeTarget,
   type ScenarioThemeOverride,
 } from "./styles/theme-controller.js";
-import { readMetreSettings } from "./state/workspace-prefs-bridge.js";
+import { readMetreSettings, type StorageLike } from "./state/workspace-prefs-bridge.js";
+import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
@@ -248,6 +250,168 @@ function bindTheme(): void {
   controller.onChange((attrs) => applyThemeAttributes(document.documentElement, attrs));
 }
 
+/** Minimal structural RPC port `bindLiveShellActions` needs for `chat.send`/`chat.abort` --
+ * satisfied by the real `GatewayClient` (whose `request()` matches this shape) or any test
+ * double, so this module never imports `GatewayClient` itself and stays decoupled from its
+ * concrete connect/reconnect machinery. */
+export interface LiveShellRpc {
+  request(method: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+}
+
+/** Minimal structural event-target port `bindLiveShellActions` needs -- satisfied by any real
+ * DOM `EventTarget` (including `<metre-app>`) or a plain test double, so this module never
+ * touches global `window`/`document` to find its target. */
+export interface LiveShellEventTarget {
+  addEventListener(type: string, listener: (event: Event) => void): void;
+  removeEventListener(type: string, listener: (event: Event) => void): void;
+}
+
+export interface LiveShellActionPorts {
+  /** Generic RPC port for the built-in-session `chat.send`/`chat.abort` gateway methods --
+   * `ThreadRpcClient` does not wrap these (it is scoped to thread-events/pending/exec-approvals/
+   * metre-guard), so this bypasses it and talks to the gateway directly, matching how `chat.send`
+   * actually ships on the wire (sessionKey/message/idempotencyKey). */
+  readonly rpc: LiveShellRpc;
+  /** Wraps `pinkie.guard.metreLock` for the topbar lock button. Optional so a host that has not
+   * wired Metre-guard yet (or a test that does not care about locking) can omit it; the lock
+   * action is then a safe no-op rather than a crash. */
+  readonly threadRpc?: ThreadRpcClient;
+  readonly getSelectedKey: () => string | null;
+  /** Mirrors a session-selection change back into the host's own URL/model state, the same way
+   * the existing `metre-session-jump` listener does; `null` clears the selection (new session). */
+  readonly setSelectedKey: (key: string | null) => void;
+  readonly refreshSessions: () => void | Promise<void>;
+  /** Where the resolved `data-theme` attribute is painted -- `document.documentElement` in the
+   * real bootstrap, a plain object in tests. */
+  readonly themeTarget: AttributeTarget;
+  /** Where the day/night choice persists across reloads -- `window.localStorage` in the real
+   * bootstrap, an in-memory stub (see `workspace-prefs-bridge.ts`'s `createMemoryStorage`) in
+   * tests. A dedicated key, not `workspace-prefs-bridge.ts`'s `MetreSettingsState` blob, because
+   * that state has no theme field yet (only contrast/motion/send-key/grayscale) and this slice
+   * must not modify that file to add one. */
+  readonly themeStorage: StorageLike;
+}
+
+export interface LiveShellActionHandle {
+  /** Removes every listener this call registered. Idempotent. */
+  dispose(): void;
+}
+
+const LIVE_SHELL_THEME_STORAGE_KEY = "pk.metre.theme.mode";
+
+function readStoredThemeIsNight(storage: StorageLike): boolean {
+  try {
+    return storage.getItem(LIVE_SHELL_THEME_STORAGE_KEY) === "night";
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredThemeIsNight(storage: StorageLike, isNight: boolean): void {
+  try {
+    storage.setItem(LIVE_SHELL_THEME_STORAGE_KEY, isNight ? "night" : "day");
+  } catch {
+    // Best-effort persistence only, matching workspace-prefs-bridge.ts's writeRaw contract.
+  }
+}
+
+/** A per-send idempotency key. `crypto.randomUUID` when available (real browsers); a
+ * timestamp+random fallback otherwise so this never throws in an environment without it. */
+function randomIdempotencyKey(): string {
+  const cryptoLike = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (cryptoLike?.randomUUID) {
+    return cryptoLike.randomUUID();
+  }
+  return `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * Binds the five real-connect-mode shell actions `<metre-app>` bubbles
+ * (`metre-send-message`, `metre-abort-turn`, `metre-new-session`,
+ * `metre-topbar-theme-toggle`, `metre-topbar-lock`) to the live gateway, decoupled from global
+ * `window`/`document` via `ports` so it is directly unit-testable (see main.test.ts) and callable
+ * from `bootstrap()`'s real-connect path unchanged.
+ *
+ * Every handler swallows its own errors -- a failed send/abort/lock must never surface as an
+ * uncaught exception or crash the shell; there is no error-surfacing UI slot for this PR.
+ */
+export function bindLiveShellActions(
+  target: LiveShellEventTarget,
+  ports: LiveShellActionPorts,
+): LiveShellActionHandle {
+  const handleSendMessage = (event: Event): void => {
+    const detail = (event as CustomEvent<{ key: string | null; text: string }>).detail;
+    if (!detail || typeof detail.text !== "string") {
+      return;
+    }
+    const text = detail.text.trim();
+    if (!text) {
+      return;
+    }
+    const sessionKey = detail.key ?? ports.getSelectedKey();
+    if (!sessionKey) {
+      // No session to address the send to yet; PR-0c has no new-session-on-send flow.
+      return;
+    }
+    void ports.rpc
+      .request("chat.send", {
+        sessionKey,
+        message: text,
+        idempotencyKey: randomIdempotencyKey(),
+      })
+      .then(() => ports.refreshSessions())
+      .catch(() => {
+        // Safe fallback: no error-surfacing UI slot for a failed send yet.
+      });
+  };
+
+  const handleAbortTurn = (event: Event): void => {
+    const detail = (event as CustomEvent<{ key: string | null }>).detail;
+    const sessionKey = detail?.key ?? null;
+    if (!sessionKey) {
+      return;
+    }
+    void ports.rpc.request("chat.abort", { sessionKey }).catch(() => {
+      // Safe fallback: no error-surfacing UI slot for a failed abort yet.
+    });
+  };
+
+  const handleNewSession = (): void => {
+    ports.setSelectedKey(null);
+  };
+
+  const handleThemeToggle = (): void => {
+    const next = !readStoredThemeIsNight(ports.themeStorage);
+    writeStoredThemeIsNight(ports.themeStorage, next);
+    ports.themeTarget.setAttribute("data-theme", next ? "dark" : "light");
+  };
+
+  const handleLock = (): void => {
+    if (!ports.threadRpc) {
+      return;
+    }
+    void ports.threadRpc.metreLock().catch(() => {
+      // Safe fallback: no error-surfacing UI slot for a failed lock call yet.
+    });
+  };
+
+  target.addEventListener("metre-send-message", handleSendMessage);
+  target.addEventListener("metre-abort-turn", handleAbortTurn);
+  target.addEventListener("metre-new-session", handleNewSession);
+  target.addEventListener("metre-topbar-theme-toggle", handleThemeToggle);
+  target.addEventListener("metre-topbar-lock", handleLock);
+
+  return {
+    dispose(): void {
+      target.removeEventListener("metre-send-message", handleSendMessage);
+      target.removeEventListener("metre-abort-turn", handleAbortTurn);
+      target.removeEventListener("metre-new-session", handleNewSession);
+      target.removeEventListener("metre-topbar-theme-toggle", handleThemeToggle);
+      target.removeEventListener("metre-topbar-lock", handleLock);
+    },
+  };
+}
+
 export async function bootstrap(): Promise<void> {
   bindTheme();
 
@@ -359,6 +523,31 @@ export async function bootstrap(): Promise<void> {
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
     paint();
+  });
+
+  const threadRpc = new ThreadRpcClient({
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+  });
+
+  bindLiveShellActions(app, {
+    rpc: gateway,
+    threadRpc,
+    getSelectedKey: () => selectedKey,
+    setSelectedKey: (key) => {
+      selectedKey = key;
+      const url = new URL(location.href);
+      if (key) {
+        url.searchParams.set("session", key);
+      } else {
+        url.searchParams.delete("session");
+      }
+      history.replaceState(null, "", url);
+      paint();
+    },
+    refreshSessions: () => refreshSessions(),
+    themeTarget: document.documentElement,
+    themeStorage: window.localStorage,
   });
 
   paint();
