@@ -79,8 +79,8 @@ export function resolveWebSocketUrl(
 }
 
 /**
- * Extracts an optional bootstrap auth token from the URL hash (`#token=[REDACTED_PARAM]
- * preferred) or query string (`?token=[REDACTED_PARAM] and reports params to scrub. The
+ * Extracts an optional bootstrap auth token from the URL hash (`#token=...`,
+ * preferred) or query string (`?token=...`) and reports params to scrub. The
  * token must never be left in the address bar (history/backups/screenshots).
  */
 export function extractBootstrapToken(loc: Pick<Location, "hash" | "search">): {
@@ -264,7 +264,7 @@ async function bootstrapScenario(
  * tokens. Otherwise the repaint proceeds and the optional `notifyThemeChange`
  * callback lets `bootstrap()` keep its own `theme` state (and
  * `<metre-app>`'s model) in sync with the genuinely system-driven change. */
-function bindTheme(notifyThemeChange?: (theme: "light" | "dark") => void): void {
+function bindTheme(notifyThemeChange?: (theme: "light" | "dark") => void): "light" | "dark" {
   const settings = readMetreSettings(window.localStorage);
   const controller = createThemeController({
     themeMode: resolveStoredThemeMode(window.localStorage),
@@ -272,7 +272,8 @@ function bindTheme(notifyThemeChange?: (theme: "light" | "dark") => void): void 
     motionMode: settings.reducedMotion ? "reduced" : "normal",
     scenarioOverride: resolveScenarioThemeOverride(location.search),
   });
-  applyThemeAttributes(document.documentElement, controller.getAttributes());
+  const initialAttrs = controller.getAttributes();
+  applyThemeAttributes(document.documentElement, initialAttrs);
   controller.onChange((attrs) => {
     if (isStoredThemeModeSet(window.localStorage)) {
       // An explicit choice (e.g. the topbar toggle) was persisted after this
@@ -283,6 +284,7 @@ function bindTheme(notifyThemeChange?: (theme: "light" | "dark") => void): void 
     applyThemeAttributes(document.documentElement, attrs);
     notifyThemeChange?.(attrs.theme);
   });
+  return initialAttrs.theme;
 }
 
 /** Minimal structural RPC port `bindLiveShellActions` needs for `chat.send`/`chat.abort` --
@@ -334,9 +336,10 @@ export interface LiveShellActionPorts {
    * this stays testable without touching `document` directly (see main.test.ts). */
   readonly isThemeCurrentlyDark: () => boolean;
   /** Mints a new session key when a send has no session to address yet (the new session's first
-   * message). Defaults to `"agent:main:metre:" + randomIdempotencyKey()` when omitted -- see
-   * `defaultCreateSessionKey` and `handleSendMessage`. Injected so a test can assert on a fixed
-   * generated key without depending on `crypto.randomUUID`. */
+   * message). Defaults to `"agent:metre:" + randomIdempotencyKey()` when omitted -- matching the
+   * backend `pinkie-metre-lock` / `resolveSessionAgentId` contract (`/^agent:metre(?::|$)/i`) --
+   * see `defaultCreateSessionKey` and `handleSendMessage`. Injected so a test can assert on a
+   * fixed generated key without depending on `crypto.randomUUID`. */
   readonly createSessionKey?: () => string;
   /** Notifies the host that the resolved theme changed (the topbar toggle flipped it), so it can
    * repaint `app.model.theme` and keep the topbar's day/night icon and `aria-label` in sync with
@@ -420,11 +423,12 @@ function randomIdempotencyKey(): string {
   return `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Default `createSessionKey` port implementation: a `"agent:main:metre:"`-prefixed key built
- * from a fresh idempotency token, used by `handleSendMessage` whenever a send has no existing
- * session to address and the host did not inject its own generator. */
+/** Default `createSessionKey` port implementation: an `"agent:metre:"`-prefixed key built
+ * from a fresh idempotency token, matching `pinkie-metre-lock` (`/^agent:metre(?::|$)/i`) and
+ * `resolveSessionAgentId` (`agent:<agentId>:...`), used by `handleSendMessage` whenever a send
+ * has no existing session to address and the host did not inject its own generator. */
 function defaultCreateSessionKey(): string {
-  return `agent:main:metre:${randomIdempotencyKey()}`;
+  return `agent:metre:${randomIdempotencyKey()}`;
 }
 
 /** Normalizes a possibly-null/empty session key to `null`, so both an absent event key and an
@@ -531,13 +535,13 @@ export function bindLiveShellActions(
 export async function bootstrap(): Promise<void> {
   // Current effective theme, fed into `app.model.theme` from `paint()` below so
   // <metre-topbar>'s day/night icon and aria-label always reflect what is
-  // actually painted on <html> -- initialized from the attribute `bindTheme()`
-  // (called next) just synchronously applied. `requestRepaint` is wired to the
-  // real `paint` once it exists below; `bindTheme`'s callback can fire before
-  // that (e.g. in scenario mode, which returns early) so it stays optional.
-  let theme: "light" | "dark" = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  // actually painted on <html> -- initialized directly from `bindTheme()`'s
+  // resolved initial attributes so a persisted night mode or dark OS theme is
+  // reflected on the very first paint. `requestRepaint` is wired to the real
+  // `paint` once it exists below; `bindTheme`'s callback can fire before that
+  // (e.g. in scenario mode, which returns early) so it stays optional.
   let requestRepaint: (() => void) | null = null;
-  bindTheme((next) => {
+  let theme: "light" | "dark" = bindTheme((next) => {
     theme = next;
     requestRepaint?.();
   });

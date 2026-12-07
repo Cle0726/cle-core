@@ -384,7 +384,7 @@ describe("bindLiveShellActions", () => {
   // *before* sending (so the URL/model reflect it even if the send then
   // fails), sends with that key, and refreshes sessions.
   it("mints a new session key and selects it before sending, when there is no existing session to address", async () => {
-    const createSessionKey = vi.fn(() => "agent:main:metre:fixed-key-1");
+    const createSessionKey = vi.fn(() => "agent:metre:fixed-key-1");
     const { target, requestMock, setSelectedKey, refreshSessions, getSelectedKey } = createHarness({
       createSessionKey,
     });
@@ -392,9 +392,9 @@ describe("bindLiveShellActions", () => {
     dispatchDetail(target, "metre-send-message", { key: null, text: "first message" });
     await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
     expect(createSessionKey).toHaveBeenCalledTimes(1);
-    expect(setSelectedKey).toHaveBeenCalledWith("agent:main:metre:fixed-key-1");
+    expect(setSelectedKey).toHaveBeenCalledWith("agent:metre:fixed-key-1");
     expect(requestMock).toHaveBeenCalledWith("chat.send", {
-      sessionKey: "agent:main:metre:fixed-key-1",
+      sessionKey: "agent:metre:fixed-key-1",
       message: "first message",
       idempotencyKey: expect.any(String),
     });
@@ -402,29 +402,31 @@ describe("bindLiveShellActions", () => {
   });
 
   it("treats an empty-string event key the same as a missing one when deciding whether to mint a new session", async () => {
-    const createSessionKey = vi.fn(() => "agent:main:metre:fixed-key-2");
+    const createSessionKey = vi.fn(() => "agent:metre:fixed-key-2");
     const { target, requestMock, setSelectedKey, getSelectedKey } = createHarness({ createSessionKey });
     getSelectedKey.mockReturnValue(null);
     dispatchDetail(target, "metre-send-message", { key: "", text: "hi" });
     await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
     expect(createSessionKey).toHaveBeenCalledTimes(1);
-    expect(setSelectedKey).toHaveBeenCalledWith("agent:main:metre:fixed-key-2");
+    expect(setSelectedKey).toHaveBeenCalledWith("agent:metre:fixed-key-2");
   });
 
-  it("falls back to the default agent:main:metre:-prefixed generator when no createSessionKey port is supplied", async () => {
+  it("falls back to the default agent:metre:-prefixed generator (never agent:main:*) when no createSessionKey port is supplied", async () => {
     const { target, requestMock, setSelectedKey, getSelectedKey } = createHarness();
     getSelectedKey.mockReturnValue(null);
     dispatchDetail(target, "metre-send-message", { key: null, text: "hi" });
     await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
-    expect(setSelectedKey).toHaveBeenCalledWith(expect.stringMatching(/^agent:main:metre:.+/));
+    const mintedKey = setSelectedKey.mock.calls[0]?.[0] as string;
+    expect(mintedKey).toMatch(/^agent:metre:.+/);
+    expect(mintedKey).not.toMatch(/^agent:main:/);
     expect(requestMock).toHaveBeenCalledWith(
       "chat.send",
-      expect.objectContaining({ sessionKey: expect.stringMatching(/^agent:main:metre:.+/) }),
+      expect.objectContaining({ sessionKey: mintedKey }),
     );
   });
 
   it("does not mint a new session when an existing selection is present, even though createSessionKey is injected", async () => {
-    const createSessionKey = vi.fn(() => "agent:main:metre:should-not-be-used");
+    const createSessionKey = vi.fn(() => "agent:metre:should-not-be-used");
     const { target, requestMock, setSelectedKey } = createHarness({ createSessionKey });
     dispatchDetail(target, "metre-send-message", { key: null, text: "hi" });
     await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
@@ -434,7 +436,7 @@ describe("bindLiveShellActions", () => {
   });
 
   it("ignores blank/whitespace-only text without calling the transport or minting a session", async () => {
-    const createSessionKey = vi.fn(() => "agent:main:metre:unused");
+    const createSessionKey = vi.fn(() => "agent:metre:unused");
     const { target, requestMock, setSelectedKey, getSelectedKey } = createHarness({ createSessionKey });
     getSelectedKey.mockReturnValue(null);
     dispatchDetail(target, "metre-send-message", { key: "session-1", text: "   " });
