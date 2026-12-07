@@ -268,6 +268,29 @@ describe("ThreadRpcClient read operations are attempted regardless of connection
     await client.getMetreStatus();
     expect(request).toHaveBeenCalledWith("pinkie.guard.metreStatus", {});
   });
+
+  it("getChatHistory() calls chat.history while disconnected and forwards options", async () => {
+    const { client, request } = makeClient({
+      state: "disconnected",
+      request: async () => ({
+        sessionKey: "agent:metre:s1",
+        messages: [{ id: "m1", role: "user", content: "历史消息" }],
+      }),
+    });
+    const result = await client.getChatHistory("agent:metre:s1", { limit: 100, offset: 0 });
+    expect(request).toHaveBeenCalledWith("chat.history", {
+      sessionKey: "agent:metre:s1",
+      limit: 100,
+      offset: 0,
+    });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]?.text).toBe("历史消息");
+  });
+
+  it("getChatHistory() throws ThreadRpcRequestError on an unparsable payload", async () => {
+    const { client } = makeClient({ request: async () => ({ bogus: true }) });
+    await expect(client.getChatHistory("agent:metre:s1")).rejects.toBeInstanceOf(ThreadRpcRequestError);
+  });
 });
 
 describe("ThreadRpcClient write operations reject while disconnected", () => {
