@@ -79,6 +79,7 @@ import {
   type ChatInputHistoryKeyResult,
   type ChatInputHistoryState,
 } from "./input-history.ts";
+import { isChatPaneBusy, isReadonlySessionKey } from "./message-actions-helpers.ts";
 import { controlUiNowMs, roundedControlUiDurationMs } from "./performance.ts";
 import {
   handleAbortChat,
@@ -1393,28 +1394,39 @@ function escapeMarkdownInline(value: string): string {
 
 export const flushChatQueueForEvent = flushChatQueue;
 
-/**
- * Edit a user message and resend it. The backend `chat.edit` method is not
- * wired yet (tracked separately); this calls it so the request shape is
- * final and ready, and surfaces a connect-style error until it lands.
- */
+/** Edit a transcript branch through the Pinkie gateway and refresh its history. */
 export async function handleEditChatMessage(
   state: ChatHost,
   detail: { messageKey: string; entryId: string; text: string },
 ): Promise<void> {
-  const text = detail.text.trim();
-  if (!text || !state.client) {
+  const key = state.sessionKey;
+  if (
+    !detail.text.trim() ||
+    !detail.entryId ||
+    !state.client ||
+    isChatPaneBusy(state) ||
+    isReadonlySessionKey(key)
+  ) {
     return;
   }
-  const routing = resolveChatSendRouting(state, {});
   try {
-    await state.client.request("chat.edit", {
-      sessionKey: routing.sessionKey,
-      ...(routing.sessionId ? { sessionId: routing.sessionId } : {}),
-      entryId: detail.entryId,
-      text,
-    });
+    const result = await state.client.request<{ ok?: boolean; error?: string }>(
+      "pinkie.chat.edit",
+      {
+        key,
+        entryId: detail.entryId,
+        text: detail.text,
+      },
+    );
+    if (!result?.ok) {
+      throw new Error(result?.error || "\u6ca1\u6539\u6210\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5");
+    }
+    if (state.sessionKey === key) {
+      await loadChatHistory(state as unknown as ChatState);
+    }
   } catch (err) {
-    setChatError(state, formatConnectError(err));
+    if (state.sessionKey === key) {
+      setChatError(state, formatConnectError(err));
+    }
   }
 }
