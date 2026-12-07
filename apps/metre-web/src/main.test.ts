@@ -47,11 +47,17 @@ import {
   isStoredThemeModeSet,
   mapScenarioConnectionState,
   mapScenarioSessions,
+  projectBoardStateToEnsembleModel,
+  projectProvidersToEngineMenu,
   resolveBootstrapConfigPath,
   resolveScenarioThemeOverride,
+  resolveSettingsThemeAttributes,
   resolveStoredThemeMode,
   resolveWebSocketUrl,
 } from "./main.js";
+import { DEFAULT_METRE_SETTINGS } from "./components/settings/settings-store.js";
+import type { BoardControllerState } from "./controllers/board-controller.js";
+import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import { createMemoryStorage } from "./state/workspace-prefs-bridge.js";
 import { createThemeController } from "./styles/theme-controller.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
@@ -598,5 +604,199 @@ describe("bindLiveShellActions", () => {
     const { handle } = createHarness();
     handle.dispose();
     expect(() => handle.dispose()).not.toThrow();
+  });
+
+  it("invokes onLockRequested after pinkie.guard.metreLock succeeds", async () => {
+    const target = new FakeShellTarget();
+    const requestMock = vi.fn(async () => ({ locked: true }));
+    const onLockRequested = vi.fn();
+    const threadRpc = new ThreadRpcClient({
+      rpc: { request: requestMock },
+      getConnectionState: () => "connected",
+    });
+    const handle = bindLiveShellActions(target, {
+      rpc: { request: requestMock },
+      threadRpc,
+      getSelectedKey: () => null,
+      setSelectedKey: vi.fn(),
+      refreshSessions: vi.fn(async () => {}),
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+      onLockRequested,
+    });
+    dispatchDetail(target, "metre-topbar-lock");
+    await vi.waitFor(() => expect(onLockRequested).toHaveBeenCalledTimes(1));
+    handle.dispose();
+  });
+
+  it("forwards valid metre-export-confirm events to onExportConfirm, ignores malformed payloads, and unsubscribes on dispose", () => {
+    const target = new FakeShellTarget();
+    const onExportConfirm = vi.fn();
+    const handle = bindLiveShellActions(target, {
+      rpc: { request: vi.fn(async () => ({})) },
+      getSelectedKey: () => null,
+      setSelectedKey: vi.fn(),
+      refreshSessions: vi.fn(async () => {}),
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+      onExportConfirm,
+    });
+
+    dispatchDetail(target, "metre-export-confirm", {
+      format: "markdown",
+      redacted: true,
+      filename: "session.md",
+      content: "# hello",
+    });
+    expect(onExportConfirm).toHaveBeenCalledTimes(1);
+    expect(onExportConfirm).toHaveBeenCalledWith({
+      format: "markdown",
+      redacted: true,
+      filename: "session.md",
+      content: "# hello",
+    });
+
+    // Malformed payloads are ignored safely.
+    dispatchDetail(target, "metre-export-confirm", { filename: "", content: "x" });
+    dispatchDetail(target, "metre-export-confirm", undefined);
+    expect(onExportConfirm).toHaveBeenCalledTimes(1);
+
+    // Throwing handler is swallowed safely.
+    onExportConfirm.mockImplementationOnce(() => {
+      throw new Error("download failed");
+    });
+    expect(() =>
+      dispatchDetail(target, "metre-export-confirm", {
+        format: "json",
+        redacted: true,
+        filename: "session.json",
+        content: "{}",
+      }),
+    ).not.toThrow();
+
+    handle.dispose();
+    onExportConfirm.mockClear();
+    dispatchDetail(target, "metre-export-confirm", {
+      format: "markdown",
+      redacted: true,
+      filename: "after-dispose.md",
+      content: "x",
+    });
+    expect(onExportConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("Phase 2b live-shell projections", () => {
+  it("projects BoardControllerState across loading, ready, stale, and locked states", () => {
+    const baseState: BoardControllerState = {
+      status: "ready",
+      snapshot: {
+        generatedAt: 100,
+        voices: [
+          {
+            threadId: "t1",
+            parentThreadId: null,
+            title: "主声部",
+            model: "m1",
+            external: false,
+            provider: null,
+            mark: "run",
+            status: "running",
+            doing: true,
+            startedAt: 50,
+            endedAt: null,
+            requestAt: 60,
+            usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3, points: 1 },
+          },
+        ],
+        plan: [],
+        pending: [],
+        changes: [],
+        measures: [],
+        errors: [],
+        usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3, points: 1 },
+        rawCount: 1,
+        lastSequence: 2,
+      },
+      pendingCount: 2,
+      lastFetchedAt: 100,
+      onlyPending: false,
+      externalOnly: false,
+      errorMessageZh: null,
+    };
+
+    expect(projectBoardStateToEnsembleModel(baseState)).toEqual({
+      voices: [
+        {
+          threadId: "t1",
+          parentThreadId: null,
+          title: "主声部",
+          external: false,
+          provider: null,
+          mark: "run",
+          endedAt: null,
+        },
+      ],
+      pendingCount: 2,
+      loading: false,
+      stale: false,
+    });
+    expect(projectBoardStateToEnsembleModel({ ...baseState, status: "loading" }).loading).toBe(true);
+    expect(projectBoardStateToEnsembleModel({ ...baseState, status: "stale" }).stale).toBe(true);
+    expect(projectBoardStateToEnsembleModel({ ...baseState, status: "locked" })).toEqual({
+      voices: [],
+      pendingCount: 0,
+      loading: false,
+      stale: false,
+    });
+  });
+
+  it("projects provider menu entries with brand-free Chinese labels and preserves valid selection", () => {
+    const entries: readonly ProviderMenuEntry[] = [
+      { provider: "claude", badge: "available", hintZh: "可用", canLaunchNow: true },
+      { provider: "codex", badge: "not-installed", hintZh: "未安装", canLaunchNow: false },
+    ];
+    const initial = projectProvidersToEngineMenu(entries);
+    expect(initial.selectedEngineId).toBe("built-in");
+    expect(initial.engines.map((e) => ({ id: e.id, label: e.label, available: e.available }))).toEqual([
+      { id: "built-in", label: "内置引擎", available: true },
+      { id: "claude", label: "外部引擎 1", available: true },
+      { id: "codex", label: "外部引擎 2", available: false },
+    ]);
+
+    // Preserves selection when still available.
+    const preserved = projectProvidersToEngineMenu(entries, {
+      ...initial,
+      selectedEngineId: "claude",
+      selectedModelId: "m-fast",
+    });
+    expect(preserved.selectedEngineId).toBe("claude");
+    expect(preserved.selectedModelId).toBe("m-fast");
+
+    // Falls back to built-in when selected provider becomes unavailable.
+    const fallback = projectProvidersToEngineMenu(entries, {
+      ...initial,
+      selectedEngineId: "codex",
+      selectedModelId: "m-x",
+    });
+    expect(fallback.selectedEngineId).toBe("built-in");
+    expect(fallback.selectedModelId).toBeNull();
+  });
+
+  it("maps theme and accessibility settings onto ResolvedThemeAttributes", () => {
+    expect(
+      resolveSettingsThemeAttributes("dark", {
+        ...DEFAULT_METRE_SETTINGS,
+        highContrast: true,
+        reducedMotion: true,
+      }),
+    ).toEqual({ theme: "dark", contrast: "high", reducedMotion: "1" });
+    expect(resolveSettingsThemeAttributes("light", DEFAULT_METRE_SETTINGS)).toEqual({
+      theme: "light",
+      contrast: "normal",
+      reducedMotion: "0",
+    });
   });
 });
