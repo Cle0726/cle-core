@@ -92,12 +92,12 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
   type ProcessCardController,
 } from "./process-card-controller.ts";
-import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
   createPublicProgressController,
   type PublicProgressController,
@@ -181,6 +181,8 @@ class ChatPane extends LitElement {
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
   private processCardController: ProcessCardController | null = null;
+  /** K6-12d: rAF handle while a process card's typewriter animation is live. */
+  private processCardTypingFrame = 0;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
   private askUserController: AskUserControllerApi | null = null;
@@ -705,9 +707,34 @@ class ChatPane extends LitElement {
       isActive: () => this.active,
       getSessionKey: () => this.state?.sessionKey ?? "",
       listenWindowGatewayEvents: false,
+      // K6-12d: without this, `appendThinking`/`finish` never resolve a card
+      // key (handleGatewayEvent alone never calls bindCardKey), so every
+      // thinking burst only buffers and the thinking box/status pill never
+      // get an episode to render. Match `pinkieProcessTurnKey`'s run-keyed
+      // form exactly so the controller's card key lines up with the DOM's
+      // `data-pinkie-process` key the timeline already rendered.
+      resolveCardKey: () => {
+        const state = this.state;
+        const runId = state?.chatRunId;
+        const sessionKey = state?.sessionKey;
+        return runId && sessionKey ? `pinkie:process:${sessionKey}:run:${runId}` : "";
+      },
     });
     this.processCardController = processCardController;
+    // K6-12d: repaint the pane whenever a process card's live snapshot changes
+    // (status text, typing progress) so the status pill stays current. A
+    // snapshot alone only reflects state at the moment a gateway event
+    // arrives; the typewriter effect (`visibleText`) advances with elapsed
+    // time between events, so also keep a rAF loop alive for as long as
+    // some episode is still typing.
+    const unsubscribeProcessCard = processCardController.subscribe(() => {
+      this.requestUpdate();
+      this.ensureProcessCardTypingLoop();
+    });
+    this.ensureProcessCardTypingLoop();
     chatState.addCleanup(() => {
+      unsubscribeProcessCard();
+      this.cancelProcessCardTypingLoop();
       processCardController.dispose();
       if (this.processCardController === processCardController) {
         this.processCardController = null;
@@ -976,10 +1003,44 @@ class ChatPane extends LitElement {
     }
   }
 
+  // K6-12d: a process card's typewriter effect (`visibleText`) advances with
+  // elapsed time, not just with gateway events, so repainting only from
+  // `processCardController.subscribe` leaves it frozen between events. While
+  // `hasActiveTyping()` is true, keep requesting frames and repainting; the
+  // loop stops itself once every episode has finished typing, so it never
+  // runs during an idle pane.
+  private ensureProcessCardTypingLoop(): void {
+    if (this.processCardTypingFrame || !this.processCardController) {
+      return;
+    }
+    const step = (): void => {
+      this.processCardTypingFrame = 0;
+      const controller = this.processCardController;
+      if (!controller || !this.isConnected) {
+        return;
+      }
+      this.requestUpdate();
+      if (controller.hasActiveTyping()) {
+        this.processCardTypingFrame = window.requestAnimationFrame(step);
+      }
+    };
+    if (this.processCardController.hasActiveTyping()) {
+      this.processCardTypingFrame = window.requestAnimationFrame(step);
+    }
+  }
+
+  private cancelProcessCardTypingLoop(): void {
+    if (this.processCardTypingFrame) {
+      window.cancelAnimationFrame(this.processCardTypingFrame);
+      this.processCardTypingFrame = 0;
+    }
+  }
+
   override disconnectedCallback() {
     this.nativeDraftCleanup?.();
     this.nativeDraftCleanup = null;
     this.announceCommandPaletteTarget(null);
+    this.cancelProcessCardTypingLoop();
     resetChatViewState(this.paneId);
     this.state = undefined;
     this.connectedClient = null;
@@ -1280,6 +1341,8 @@ class ChatPane extends LitElement {
       canAbort: hasAbortableSessionRun(state),
       runStatus: state.chatRunStatus,
       pinkieRunStatus: this.runStatusRuntime?.view(),
+      getProcessSnapshot: (cardKey: string) =>
+        this.processCardController?.getSnapshot(cardKey) ?? null,
       onPinkieRunStatusAction: (id) => {
         if (id === "stop") {
           void state.handleAbortChat({ preserveDraft: true });

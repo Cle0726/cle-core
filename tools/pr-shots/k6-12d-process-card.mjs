@@ -1,0 +1,110 @@
+import { captureShots } from "./lib.mjs";
+
+const now = Date.now();
+const sessionKey = "agent:project:process-card:current";
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "帮我看看项目文件，整理一下重点。" }],
+      timestamp: now - 5000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "sessions.list": {
+      count: 1,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [
+        {
+          key: sessionKey,
+          agentId: "project",
+          kind: "direct",
+          label: "当前对话",
+          displayName: "当前对话",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          lastMessagePreview: "帮我看看项目文件，整理一下重点。",
+          updatedAt: now,
+        },
+      ],
+    },
+  },
+};
+
+// K6-12d: the process card's thinking box and status pill only render once a
+// run is actually live (ProcessCardController.getSnapshot is empty for a
+// card with no active run). Drive a full lifecycle through the mock gateway
+// so both new Lit components (laolao-process-thinking, laolao-process-status)
+// have real content: run-start -> a thinking burst long enough to show the
+// shimmer label and typed text -> a tool call -> a second thinking burst ->
+// finish.
+async function driveLiveRun(page, gateway) {
+  await page.locator(".agent-chat__input textarea").fill("接下来请继续整理重点。");
+  await page.locator(".agent-chat__input .chat-send-btn").click();
+  const request = await gateway.waitForRequest("chat.send");
+  const runId = request.params.idempotencyKey;
+  const emit = (stream, data) =>
+    gateway.emitGatewayEvent("agent", { runId, sessionKey, stream, data });
+
+  await emit("lifecycle", { phase: "start" });
+  const card = page.locator(".pinkie-process").first();
+  await card.waitFor();
+  if (!(await card.evaluate((node) => node.open))) {
+    await card.locator("summary").click();
+  }
+
+  await emit("thinking", { delta: "先看看项目说明文件，确认结构和已有的重点记录。" });
+  await page.locator("laolao-process-thinking .pinkie-thinking").first().waitFor();
+  await page.locator(".pinkie-thinking.is-live .pinkie-thinking__label").first().waitFor();
+
+  await emit("tool", { phase: "start", name: "read" });
+  await page.locator(".chat-timeline-tool-row").first().waitFor();
+  await emit("tool", { phase: "result", toolCallId: "read-1" });
+
+  await emit("thinking", { delta: "文件内容已经读到了，接下来整理成一句话总结给用户。" });
+  await page.locator("laolao-process-status").first().waitFor();
+  await page.locator(".pinkie-status-pill").first().waitFor();
+
+  return { emit, runId };
+}
+
+await captureShots({
+  name: "k6-12d-process-card-live",
+  route: "chat",
+  scenario,
+  async setup({ page, gateway }) {
+    await driveLiveRun(page, gateway);
+    // Capture mid-run: thinking box open+shimmer, status pill showing a
+    // sticker, phrase and elapsed time, tool row folded into the card.
+    await page.locator(".pinkie-status-pill[data-state]").first().waitFor();
+  },
+});
+
+await captureShots({
+  name: "k6-12d-process-card-done",
+  route: "chat",
+  scenario,
+  widths: [1440],
+  themes: ["light"],
+  async setup({ page, gateway }) {
+    const { emit } = await driveLiveRun(page, gateway);
+    await emit("lifecycle", { phase: "end", stopReason: "stop" });
+    // Capture after finish: status pill settles on "done" (no shimmer), the
+    // thinking box collapses to closed-but-reopenable, the card's own title
+    // text takes over from the live status row.
+    await page.locator('.pinkie-status-pill[data-state="done"]').first().waitFor();
+  },
+});

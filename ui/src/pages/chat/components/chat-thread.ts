@@ -41,7 +41,11 @@ import {
 } from "./chat-message.ts";
 import { renderRealtimeTalkConversation } from "./chat-realtime-controls.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
-import { renderTimelineGroup, renderTimelineMessageGroup } from "./chat-timeline-render.ts";
+import {
+  renderTimelineGroup,
+  renderTimelineMessageGroup,
+  type ProcessSnapshotGetter,
+} from "./chat-timeline-render.ts";
 import { renderWelcomeState, resolveAssistantDisplayAvatar } from "./chat-welcome.ts";
 
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
@@ -114,6 +118,8 @@ type ChatThreadProps = {
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
   onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
+  getProcessSnapshot?: ProcessSnapshotGetter;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -839,6 +845,7 @@ export function renderChatThread(input: ChatThreadProps) {
                         isPaneBusy: props.isPaneBusy,
                         onEditMessage: props.onEditMessage,
                       }),
+                    props.getProcessSnapshot,
                   );
                 }
                 return nothing;

@@ -38,6 +38,7 @@ import {
   resetChatThreadPresentationState,
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
+import type { ProcessSnapshotGetter } from "./components/chat-timeline-render.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
@@ -149,6 +150,8 @@ export type ChatProps = {
   isPaneBusy?: boolean;
   onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
   sessionWorkspace?: SessionWorkspaceProps;
+  /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
+  getProcessSnapshot?: ProcessSnapshotGetter;
 };
 
 export function resetChatViewState(paneId?: string) {
@@ -202,6 +205,7 @@ export function renderChat(props: ChatProps) {
     onSetReply: props.onSetReply,
     isPaneBusy: props.isPaneBusy,
     onEditMessage: props.onEditMessage,
+    getProcessSnapshot: props.getProcessSnapshot,
     onFocusComposer: () =>
       chatSection
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
