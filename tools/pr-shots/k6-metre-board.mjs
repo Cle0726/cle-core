@@ -71,11 +71,85 @@ const scenario = {
   },
 };
 
+// Coordinator 12:0x (kx8 report): on main the night board's pause key read as cream text on a
+// cream fill (about 1.03:1). Measure both header keys at rest and hovered, with the legacy
+// stylesheets still loaded, and require WCAG AA (4.5:1) for the enabled ones.
+async function assertNightKeyContrast(page, board) {
+  const measure = (selector) =>
+    board.locator(selector).evaluate((el) => {
+      const parse = (value) => {
+        const nums = (value.match(/-?[\d.]+/g) || []).map(Number);
+        if (value.startsWith("color(")) {
+          const [r, g, b, a = 1] = nums;
+          return [r * 255, g * 255, b * 255, a];
+        }
+        const [r, g, b, a = 1] = nums;
+        return [r, g, b, a];
+      };
+      const layers = [];
+      for (let node = el; node; node = node.parentElement) {
+        const bg = parse(getComputedStyle(node).backgroundColor);
+        if (bg[3] > 0) {
+          layers.push(bg);
+          if (bg[3] >= 1) {
+            break;
+          }
+        }
+      }
+      let base = [255, 255, 255];
+      for (const [r, g, b, a] of layers.toReversed()) {
+        base = [r * a + base[0] * (1 - a), g * a + base[1] * (1 - a), b * a + base[2] * (1 - a)];
+      }
+      const fg = parse(getComputedStyle(el).color);
+      const ink = fg.slice(0, 3).map((c, i) => c * fg[3] + base[i] * (1 - fg[3]));
+      const lum = (rgb) => {
+        const [r, g, b] = rgb.map((c) => {
+          const v = c / 255;
+          return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [hi, lo] = [lum(ink), lum(base)].toSorted((x, y) => y - x);
+      const hex = (rgb) =>
+        "#" + rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("");
+      return {
+        disabled: el.disabled,
+        ratio: (hi + 0.05) / (lo + 0.05),
+        ink: hex(ink),
+        paper: hex(base),
+      };
+    });
+  const pause = '[data-metre-action="pause"]';
+  const stop = '[data-metre-action="stop"]';
+  const rest = { pause: await measure(pause), stop: await measure(stop) };
+  if (rest.pause.disabled) {
+    throw new Error("night contrast check needs the pause key enabled (board-data enableActions)");
+  }
+  await board.locator(pause).hover();
+  await page.waitForTimeout(300);
+  const hovered = await measure(pause);
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(300);
+  const checks = [
+    ["pause", rest.pause],
+    ["pause:hover", hovered],
+    ...(rest.stop.disabled ? [] : [["stop", rest.stop]]),
+  ];
+  for (const [label, m] of checks) {
+    console.log(`night ${label}: ${m.ink} on ${m.paper} = ${m.ratio.toFixed(2)}:1`);
+    if (m.ratio < 4.5) {
+      throw new Error(
+        `night ${label} key contrast ${m.ratio.toFixed(2)}:1 < 4.5:1 (${m.ink} on ${m.paper})`,
+      );
+    }
+  }
+}
+
 await captureShots({
   name: "k6-metre-board",
   route: "chat",
   scenario,
-  async setup({ page }) {
+  async setup({ page, theme }) {
     const blocked = new Set();
     await page.route(BLOCKED_RE, (route) => {
       blocked.add(new URL(route.request().url()).pathname.split("/").pop());
@@ -130,6 +204,9 @@ await captureShots({
     );
     if (mode !== "dock" && mode !== "overlay") {
       throw new Error(`data-metre-board not set by the native host: ${mode}`);
+    }
+    if (theme === "dark") {
+      await assertNightKeyContrast(page, board);
     }
     await page.waitForTimeout(400);
   },
