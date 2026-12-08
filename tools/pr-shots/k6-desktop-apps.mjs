@@ -111,9 +111,20 @@ async function setup({ page }) {
     throw new Error("[k6-desktop-apps] window.Pinkie.desktopApps.hasNative() is not true");
   }
 
-  // At 820px the sidebar may be collapsed, hiding the settings icon; click it via the DOM instead.
+  // At 820px the sidebar slides off-canvas (still "visible" to Playwright), so only click the
+  // settings icon when it is really inside the viewport; otherwise click it via the DOM.
   const settingsLink = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
-  if (await settingsLink.isVisible().catch(() => false)) {
+  const viewportWidth =
+    page.viewportSize()?.width ?? (await page.evaluate(() => window.innerWidth));
+  const box = await settingsLink.boundingBox().catch(() => null);
+  const inViewport =
+    box !== null &&
+    box.width > 0 &&
+    box.height > 0 &&
+    box.x >= 0 &&
+    box.y >= 0 &&
+    box.x + box.width <= viewportWidth;
+  if (inViewport) {
     await settingsLink.click();
   } else {
     await page.evaluate(() => {
