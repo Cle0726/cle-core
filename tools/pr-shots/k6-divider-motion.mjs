@@ -94,6 +94,8 @@ await captureShots({
         ".chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)",
       );
       const cs = (el, pe) => (el ? getComputedStyle(el, pe) : null);
+      const aGroup = document.querySelector(".chat-thread-inner > .chat-group.assistant");
+      const left = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
       return {
         threadBg: cs(thread)?.backgroundImage || "",
         userBorderRight: cs(userBubble)?.borderRightWidth || "",
@@ -103,6 +105,10 @@ await captureShots({
         assistantShadow: cs(aBubble)?.boxShadow || "",
         star: cs(users[1], "::after")?.content || "",
         firstStar: cs(users[0], "::after")?.display || "",
+        textLeft: left(
+          aGroup?.querySelector(".chat-bubble:not(.chat-bubble--tool-shell) .chat-text"),
+        ),
+        modelLeft: left(aGroup?.querySelector(".chat-group-footer .msg-meta__model")),
         motionFast: getComputedStyle(document.documentElement)
           .getPropertyValue("--motion-fast")
           .trim(),
@@ -125,6 +131,16 @@ await captureShots({
     assert.equal(got.star, '"✦"', "turn separator ✦");
     assert.equal(got.firstStar, "none", "no separator before the first turn");
     assert.ok(got.motionFast, "motion tokens defined");
+    // cle-core#702 coordinator 09:25: the footer model chip starts at the reply text's left edge,
+    // not after the hover-only (opacity 0, still laid out) timestamp.
+    assert.ok(
+      got.textLeft !== null && got.modelLeft !== null,
+      "assistant text + model chip rendered",
+    );
+    assert.ok(
+      Math.abs(got.modelLeft - got.textLeft) <= 6,
+      `model chip x=${got.modelLeft} must align with reply text x=${got.textLeft}`,
+    );
     console.log(
       `[${SHOT_NAME}] blocked ${[...hits.keys()].join(", ")}; checks ok ${JSON.stringify(got)}`,
     );
