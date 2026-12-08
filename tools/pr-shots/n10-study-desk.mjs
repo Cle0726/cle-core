@@ -75,12 +75,27 @@ async function openDesk({ page, theme }) {
   // Native host owns the desk; the retired injection must not have run.
   const legacy = await page.evaluate(() => Object.hasOwn(window, "__pinkieStudyDesk"));
   assert.equal(legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
+  // The installed bundle still ships legacy injections this PR does not retire, and they
+  // publish their own globals; cle-core code (ui/src) references none of these names.
+  // Anything outside that set comes from the new code and is forbidden.
+  const LEGACY_OWNED = new Set([
+    "__pinkieLearningInline", // laolao-learning-inline.js
+    "__pinkieDeskIcons", // vendor/lucide/icons.js
+    "__pinkieDeskVendors", // vendor/study-desk-after.js
+    "__pinkieDeskKit", // laolao-desk-kit.js
+    "__pinkieDeskChat", // laolao-desk-chat.js
+    "__pinkieDeskReward", // laolao-desk-reward.js
+  ]);
   const leaked = await page.evaluate(() =>
     Object.keys(window).filter((k) =>
       /^__pinkieStudy|^__pinkieDesk|^__pinkieLearningInline/.test(k),
     ),
   );
-  assert.deepEqual(leaked, [], "new code must not publish forbidden window.__pinkie* globals");
+  assert.deepEqual(
+    leaked.filter((k) => !LEGACY_OWNED.has(k)),
+    [],
+    "new code must not publish forbidden window.__pinkie* globals",
+  );
 
   // Day/night: root theme follows the single native night writer.
   const want = theme === "dark" ? "night" : "day";
@@ -119,9 +134,11 @@ async function openDesk({ page, theme }) {
   );
 }
 
+// captureShots only accepts a bare path (lib.mjs rejects query strings); the session is
+// selected through scenario.sessionKey, which lib.mjs seeds into the control settings.
 await captureShots({
   name: "n10-study-desk",
-  route: `chat?session=${encodeURIComponent(SESSION_KEY)}`,
+  route: "chat",
   scenario,
   prepare: stubLegacyInjection,
   setup: openDesk,
