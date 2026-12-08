@@ -110,6 +110,17 @@ await captureShots({
       )
       .catch(() => undefined);
     // Open the public tool row so its body (and the pink frame) is in the shot.
+    // In Pinkie mode the row is folded into a tool group (「● 读了 1 个文件 ›」,
+    // .cle-run) inside the work process; open both first or the row stays hidden.
+    await page.evaluate(() => {
+      for (const d of document.querySelectorAll("details.pinkie-process:not([open])")) {
+        d.open = true;
+      }
+    });
+    const group = page.locator('.pinkie-public-progress .cle-run[aria-expanded="false"]').first();
+    if (await group.count()) {
+      await group.click();
+    }
     await page.locator(".pinkie-public-progress .chat-tool-msg-summary").first().click();
     await page
       .locator(".pinkie-public-progress .chat-tool-msg-body")
