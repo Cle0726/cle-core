@@ -17,6 +17,9 @@ const ASSISTANT_TEXT = "已整理本季度预算差异表，关键变动项已�
 const PINKIE_DAY_BG = "rgb(255, 250, 251)";
 const PINKIE_NIGHT_BG = "rgb(43, 32, 41)";
 
+const SIDEBAR_TOGGLE =
+  'button.sidebar-toggle, button[aria-label*="侧栏"], button[aria-label*="侧边栏"], .laolao-classic-rail__toggle, .chat-workspace-rail__collapse-toggle';
+
 const now = Date.now();
 
 const currentSession = {
@@ -73,9 +76,36 @@ const methodResponses = {
   "sessions.list": { sessions: [currentSession, targetSession] },
 };
 
-async function setup({ page }) {
+async function prepare({ page }) {
   await page.route(BLOCKED_CSS, (route) => route.fulfill(BLOCKED_CSS_RESPONSE));
+}
 
+async function isSidebarOpen(page) {
+  const sidebar = page.locator("aside.sidebar").first();
+  if (!(await sidebar.isVisible().catch(() => false))) {
+    return false;
+  }
+  const box = await sidebar.boundingBox().catch(() => null);
+  return Boolean(box && box.width > 80);
+}
+
+async function ensureSidebarOpen(page) {
+  const viewport = page.viewportSize();
+  if (!viewport || viewport.width > 820) {
+    return;
+  }
+  if (await isSidebarOpen(page)) {
+    return;
+  }
+  const toggle = page.locator(SIDEBAR_TOGGLE).first();
+  if (await toggle.isVisible().catch(() => false)) {
+    await toggle.click();
+    await page.waitForTimeout(300);
+  }
+}
+
+async function setup({ page }) {
+  // lib.mjs 自己的 initScript 会先写入 project 模式，这里覆盖后再 reload。
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "metre");
     localStorage.setItem("laolao.workspaceMode.v1", "metre");
@@ -101,14 +131,33 @@ async function setup({ page }) {
     .waitFor({ state: "hidden", timeout: 15_000 })
     .catch(() => {});
 
-  const targetRow = page.locator(`.session-row-host[data-session-key="${TARGET_KEY}"]`).first();
-  await targetRow.waitFor({ state: "attached", timeout: 15_000 });
+  await ensureSidebarOpen(page);
 
-  const archiveButton = targetRow
-    .locator('button[aria-label="归档"], button[title="归档"]')
+  // 只命中 laolao-session-list / laolao-metre-list 装饰过、真正带归档按钮的行，
+  // 避开 Lit 原生侧栏里隐藏的同 key 行。
+  const archiveButton = page
+    .locator(
+      `.laolao-group__list .session-row-host[data-session-key="${TARGET_KEY}"] button.pk-ml-act[aria-label="归档"], .session-row-host[data-session-key="${TARGET_KEY}"] button.pk-ml-act[aria-label="归档"]`,
+    )
     .first();
   await archiveButton.waitFor({ state: "attached", timeout: 15_000 });
-  await archiveButton.dispatchEvent("click");
+
+  const targetRow = archiveButton.locator(
+    "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' session-row-host ')][1]",
+  );
+  await targetRow.scrollIntoViewIfNeeded().catch(() => {});
+  await targetRow.hover().catch(() => {});
+
+  const revealed = await archiveButton
+    .waitFor({ state: "visible", timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (revealed) {
+    await archiveButton.click();
+  } else {
+    // 窄屏下悬停无法展开 .laolao-row-actions 时才退回到直接派发点击。
+    await archiveButton.dispatchEvent("click");
+  }
 
   await page.locator(".pinkie-archive-undo").first().waitFor({ state: "visible", timeout: 10_000 });
 
@@ -159,5 +208,6 @@ await captureShots({
   route: "chat",
   scenario,
   widths: [1440, 820],
+  prepare,
   setup,
 });
