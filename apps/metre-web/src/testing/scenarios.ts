@@ -200,6 +200,13 @@ const SCENARIO_TABLE: Readonly<Record<ScenarioId, ScenarioFixture>> = {
         { key: "split-s3", labelZh: "子会话：补截图", parentSessionKey: "split-s2", updatedAtOffset: -10 },
       ],
       composerDraftZh: "再帮我确认一下总谱里的声部标注",
+      composerEngine: {
+        engineId: "metre",
+        engineLabel: "Metre",
+        modelId: "gemini-3.6-flash",
+        modelLabel: "gemini-3.6-flash",
+      },
+      composerUsageRatio: 0.13,
     },
   },
   "mw-ensemble-all": {
