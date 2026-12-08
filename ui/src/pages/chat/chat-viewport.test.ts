@@ -360,6 +360,34 @@ describe("createChatViewport offscreen parking", () => {
     expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
   });
 
+  it("sync() registers a thread outside the syncing pane that appeared after install", async () => {
+    const h = harness();
+    h.thread.remove();
+    const vp = start(h);
+    expect(vp.inspect()).toEqual([]);
+    h.addRows(["a", "b", "c"]);
+    document.body.append(h.thread);
+    expect(h.pane.contains(h.inner)).toBe(false);
+    vp.sync(h.pane);
+    await h.flush();
+    expect(vp.inspect()).toEqual([{ native: false, observed: 3, mountedRows: 3 }]);
+    vp.sync(h.pane);
+    await h.flush();
+    expect(vp.inspect()).toHaveLength(1);
+  });
+
+  it("sync() after release() re-registers the same thread (pane moved and reconnected)", async () => {
+    const h = harness();
+    h.addRows(["a", "b"]);
+    const vp = start(h);
+    await h.flush();
+    vp.release(h.pane);
+    expect(vp.inspect()).toEqual([]);
+    vp.sync(h.pane);
+    await h.flush();
+    expect(vp.inspect()).toEqual([{ native: false, observed: 2, mountedRows: 2 }]);
+  });
+
   it("a width change wakes every row so heights are remeasured", async () => {
     const h = harness();
     h.addRows(["a", "b", "c"]);

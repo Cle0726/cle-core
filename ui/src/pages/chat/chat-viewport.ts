@@ -757,6 +757,17 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       if (c) {
         schedule(c);
       }
+      // As the injection, which scanned the whole document: also pick up any
+      // thread that is not inside the syncing pane or appeared after install().
+      for (const inner of doc?.querySelectorAll<HTMLElement>(".chat-thread-inner") ?? []) {
+        if (!controllers.has(inner)) {
+          attach(inner);
+          const added = controllers.get(inner);
+          if (added) {
+            schedule(added);
+          }
+        }
+      }
     },
     release: (pane) => {
       for (const c of controllers.values()) {
