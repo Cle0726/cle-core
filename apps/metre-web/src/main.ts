@@ -41,6 +41,7 @@ import {
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import { createBoundComposerWiring, type ComposerLiveWiring } from "./controllers/composer-live-wiring.js";
 import { createSafetyLivePort } from "./controllers/safety-live-port.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
@@ -615,6 +616,10 @@ export interface LiveShellActionPorts {
     readonly text: string;
     readonly idempotencyKey: string;
   }) => void;
+  /** Optional live composer wiring handling queue/tempo/attachments/quote/errors. */
+  readonly composerWiring?: ComposerLiveWiring;
+  /** Optional error callback invoked when `chat.send` or `chat.abort` rejects. */
+  readonly onSendError?: (error: unknown) => void;
 }
 
 export interface LiveShellActionHandle {
@@ -726,7 +731,8 @@ export function bindLiveShellActions(
       return;
     }
     const text = detail.text.trim();
-    if (!text) {
+    const hasAttachments = Boolean(ports.composerWiring?.hasPendingAttachments());
+    if (!text && !hasAttachments) {
       return;
     }
     const eventKey = normalizeSessionKey(detail.key);
@@ -737,6 +743,10 @@ export function bindLiveShellActions(
       // sending -- updates the selection state, URL `?session=`, and UI repaint -- so the send is
       // never silently dropped (K8-3 Bootstrap Phase 2) and a refresh/share keeps pointing at it.
       ports.setSelectedKey(sessionKey);
+    }
+    if (ports.composerWiring) {
+      void ports.composerWiring.submit({ sessionKey, text });
+      return;
     }
     const idempotencyKey = randomIdempotencyKey();
     try {
@@ -751,8 +761,8 @@ export function bindLiveShellActions(
         idempotencyKey,
       })
       .then(() => ports.refreshSessions())
-      .catch(() => {
-        // Safe fallback: no error-surfacing UI slot for a failed send yet.
+      .catch((error: unknown) => {
+        ports.onSendError?.(error);
       });
   };
 
@@ -762,8 +772,8 @@ export function bindLiveShellActions(
     if (!sessionKey) {
       return;
     }
-    void ports.rpc.request("chat.abort", { sessionKey }).catch(() => {
-      // Safe fallback: no error-surfacing UI slot for a failed abort yet.
+    void ports.rpc.request("chat.abort", { sessionKey }).catch((error: unknown) => {
+      ports.onSendError?.(error);
     });
   };
 
@@ -967,6 +977,14 @@ export async function bootstrap(): Promise<void> {
     rpc: gateway,
     onChange: () => requestRepaint?.(),
   });
+  const { wiring: composerWiring, dispose: disposeComposer } = createBoundComposerWiring(app, {
+    rpc: gateway,
+    storage: window.localStorage,
+    refreshSessions: () => refreshSessions(),
+    onChange: () => requestRepaint?.(),
+    scheduler: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (h) => window.clearTimeout(h as number) },
+    initialSendKey: currentSettings.sendKey,
+  });
   const diffWorkbenchWire = bindDiffWorkbenchLive({
     target: app,
     rpc: gateway,
@@ -1049,6 +1067,7 @@ export async function bootstrap(): Promise<void> {
     }
     const locked = Boolean(lockStatus?.locked);
     const boardState = liveFacade.getBoardState();
+    const streaming = isSelectedSessionStreaming(selectedKey, sessions, boardState, locked);
     app.model = {
       sessions,
       connection: gateway.getState(),
@@ -1058,7 +1077,8 @@ export async function bootstrap(): Promise<void> {
       onManualRetry: () => gateway.start(),
       theme,
       locked,
-      streaming: isSelectedSessionStreaming(selectedKey, sessions, boardState, locked),
+      streaming,
+      ...composerWiring.syncAndProjectModelPatch({ sessionKey: selectedKey, streaming, locked, connected: gateway.getState() === "connected", sendKey: currentSettings.sendKey }),
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,
@@ -1162,6 +1182,7 @@ export async function bootstrap(): Promise<void> {
     if (state === "connected") {
       void refreshLockStatus();
       void refreshApprovals();
+      void composerWiring.refreshSlashCommands();
       void refreshSessions().then(() => runReconnectCatchup());
       void diffWorkbenchWire.refreshActiveDiff();
     }
@@ -1181,6 +1202,7 @@ export async function bootstrap(): Promise<void> {
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
     app.onThreadEvent(envelope);
     liveFacade.notifyThreadEvent();
+    composerWiring.notifyThreadEvent(envelope);
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
@@ -1283,6 +1305,8 @@ export async function bootstrap(): Promise<void> {
     onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) => {
       app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey);
     },
+    composerWiring,
+    onSendError: (error) => composerWiring.reportError(error, "操作失败"),
   });
 
   const disposeLiveShell = () => {
@@ -1290,6 +1314,7 @@ export async function bootstrap(): Promise<void> {
     approvalRefreshSeq += 1;
     unsubBoard();
     unsubProviders();
+    disposeComposer();
     liveFacade.dispose();
     actionsHandle.dispose();
     compareWire.dispose();
