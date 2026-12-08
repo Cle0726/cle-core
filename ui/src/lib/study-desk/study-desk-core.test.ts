@@ -33,7 +33,10 @@ import {
   resolveSubjectIdForChapter,
   tileWorkspacePanes,
 } from "./index.ts";
-import type { StudyDeskRequestFn } from "./types.ts";
+
+type DeskRequest = NonNullable<
+  NonNullable<Parameters<typeof createStudyDeskController>[0]>["gwRequest"]
+>;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cssPath = path.resolve(here, "../../styles/study-desk-core.css");
@@ -168,7 +171,7 @@ describe("K6-23a study-desk core", () => {
 
     const kit = createDeskKit();
     const desk = createStudyDeskController({
-      gwRequest: gwRequest as unknown as StudyDeskRequestFn,
+      gwRequest: gwRequest as unknown as DeskRequest,
       getSessionKey: () => "agent:learning:main",
       deskKit: () => kit,
       randomId: () => "11111111-1111-4111-8111-111111111111",
@@ -262,7 +265,7 @@ describe("K6-23a study-desk core", () => {
 
     const boardSpec = createStudyDeskBoardViewSpec();
     const handle = boardSpec.mount(host, {
-      request: req as unknown as StudyDeskRequestFn,
+      request: req as unknown as DeskRequest,
       sessionKey: "agent:learning:desk-chat:abc",
       go: vi.fn(),
       deskKit: createDeskKit(),
@@ -317,7 +320,7 @@ describe("K6-23a study-desk core", () => {
       return {};
     });
     const desk = createStudyDeskController({
-      gwRequest: req as unknown as StudyDeskRequestFn,
+      gwRequest: req as unknown as DeskRequest,
       getSessionKey: () => "agent:learning:main",
       deskKit: () => kit,
       randomId: () => "22222222-2222-4222-8222-222222222222",
