@@ -2,19 +2,20 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installNightMode } from "./lib/night-mode-boot.ts";
-import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
-import { installPageWarmup } from "./lib/page-warmup-boot.ts";
-import { installPinkieMotion } from "./lib/motion-boot.ts";
-import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
+import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installPinkieMotion } from "./lib/motion-boot.ts";
+import { installNightMode } from "./lib/night-mode-boot.ts";
+import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
+import { installRest } from "./lib/rest-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
-import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
+import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
@@ -41,6 +42,8 @@ installDomWatch();
 installTokenFormat();
 // K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
 installPinkieTuning();
+// K6-18: 打盹和自动减负 on window.__pinkieRest (inert when a legacy injection owns it).
+installRest();
 // K6-17: low-priority prefetch hints for static same-origin routes.
 installPageWarmup();
 // K6-17: shared motion primitives on window.PinkieMotion (inert when a legacy injection owns it).
