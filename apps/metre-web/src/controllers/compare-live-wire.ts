@@ -9,9 +9,9 @@
 // controller calls, and the controller's snapshot into plain fields, matching the thin-adapter
 // boundary `main.ts`'s `bindLiveShellActions` already draws for the primary chat surface.
 //
-// Scope note: this file and its sibling test are the full extent of this slice. It is
-// intentionally not wired into `metre-app.ts` or `main.ts` -- same boundary
-// `compare-live-controller.ts` already drew for its own PR.
+// Wiring: `main.ts` and `metre-app.ts` both consume this adapter -- it drives the live
+// side-by-side compare dock, the start/abort/reset buttons, and the composer send lock
+// while a compare run is in flight.
 
 import {
   CompareLiveController,

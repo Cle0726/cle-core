@@ -642,6 +642,27 @@ export class MetreApp extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
     }
+    .compare-trigger-btn,
+    .compare-close-btn {
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+    .compare-trigger-btn:disabled {
+      color: var(--metre-muted);
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+    .live-compare-actions {
+      display: flex;
+      justify-content: flex-end;
+      padding: 6px 0 0;
+    }
     .scenario-compare {
       flex: 1 1 auto;
       min-height: 0;
@@ -972,6 +993,28 @@ export class MetreApp extends LitElement {
                     this.handleEngineMenuUpdate(event.detail.state)}
                 ></metre-engine-menu>`
               : nothing}
+            ${selectedKey && !this.model.compareModel && !this.model.compareActive
+              ? html`<button
+                  type="button"
+                  slot="leading"
+                  class="compare-trigger-btn"
+                  data-testid="compare-start-btn"
+                  ?disabled=${guard.disabled || this.composerDraft.trim().length === 0}
+                  @click=${() => this.handleCompareStart(selectedKey)}
+                >并排答</button>`
+              : nothing}
+            ${this.model.compareActive
+              ? html`<button
+                  type="button"
+                  slot="leading"
+                  class="compare-trigger-btn"
+                  data-testid="compare-abort-btn"
+                  @click=${() =>
+                    this.dispatchEvent(
+                      new CustomEvent("metre-compare-abort", { bubbles: true, composed: true, detail: {} }),
+                    )}
+                >停止对比</button>`
+              : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
           </metre-composer-bar>
         </div>
@@ -1167,6 +1210,17 @@ export class MetreApp extends LitElement {
       ${this.model.compareModel
         ? html`<div class="live-compare-dock">
             <metre-compare .model=${this.model.compareModel}></metre-compare>
+            ${!this.model.compareActive
+              ? html`<div class="live-compare-actions">
+                  <button
+                    type="button"
+                    class="compare-close-btn"
+                    data-testid="compare-reset-btn"
+                    @click=${() =>
+                      this.dispatchEvent(new CustomEvent("metre-compare-reset", { bubbles: true, composed: true }))}
+                  >关闭对比</button>
+                </div>`
+              : nothing}
           </div>`
         : nothing}
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
@@ -1228,6 +1282,41 @@ export class MetreApp extends LitElement {
 
   private handleTopbarPaneSelect(event: TopbarPaneSelectEvent): void {
     this.activePaneMode = nextTopbarPaneMode(this.activePaneMode, event.detail.mode);
+  }
+
+  private handleCompareStart(sessionKey: string): void {
+    const prompt = this.composerDraft.trim();
+    if (!prompt) {
+      return;
+    }
+    const menu = this.localEngineMenuDraft ?? this.model.engineMenuState;
+    const candidates: { model: string; label: string }[] = [];
+    const seen = new Set<string>();
+    for (const engine of menu?.engines ?? []) {
+      if (!engine.available) {
+        continue;
+      }
+      for (const option of engine.models) {
+        if (!option.id || seen.has(option.id)) {
+          continue;
+        }
+        seen.add(option.id);
+        candidates.push({ model: option.id, label: option.label });
+      }
+    }
+    const sideA = candidates[0] ?? { model: "metre-branch-a", label: "方案一" };
+    const sideB = candidates[1] ?? {
+      model: sideA.model === "metre-branch-b" ? "metre-branch-a" : "metre-branch-b",
+      label: "方案二",
+    };
+    this.composerDraft = "";
+    this.dispatchEvent(
+      new CustomEvent("metre-compare-start", {
+        bubbles: true,
+        composed: true,
+        detail: { sessionKey, prompt, sideA, sideB },
+      }),
+    );
   }
 
   private handleComposerSubmit(event: CustomEvent<ComposerSubmitEventDetail>): void {
