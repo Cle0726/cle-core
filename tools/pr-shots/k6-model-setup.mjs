@@ -145,7 +145,9 @@ async function setup({ page }) {
     return {
       hasRoot: Boolean(root),
       hasProvider,
-      native: typeof window[setupKey]?.open === "function",
+      native:
+        typeof window[setupKey]?.mount === "function" &&
+        typeof window[setupKey]?.openSettings === "function",
       hasListRule,
     };
   }, SETUP_KEY);
@@ -156,7 +158,7 @@ async function setup({ page }) {
     );
   }
   if (!check.native) {
-    throw new Error(`k6-model-setup: window.${SETUP_KEY}.open missing`);
+    throw new Error(`k6-model-setup: window.${SETUP_KEY}.mount/openSettings missing`);
   }
   if (!check.hasListRule) {
     throw new Error("k6-model-setup: bundled stylesheet lacks .pinkie-model-setup__list rules");
