@@ -38,6 +38,7 @@ const el = (tag: string, className = "", parent?: unknown): Record<string, unkno
   },
   closest(selector: string) {
     for (
+      // oxlint-disable-next-line typescript/no-this-alias -- walks the fake element parent chain starting at the receiver
       let cur: Record<string, unknown> | undefined = this;
       cur;
       cur = cur.parentElement as Record<string, unknown> | undefined

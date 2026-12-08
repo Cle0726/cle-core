@@ -394,6 +394,7 @@ export function dynamicFamily(
   }
   const endpointLevels = EFFORT_MATERIALS.filter((level) => Object.hasOwn(byLevel, level));
   const highest = [...endpointLevels]
+    // oxlint-disable-next-line unicorn/prefer-array-find -- takes the last match; find() would take the first
     .filter((level) => !["off", "adaptive"].includes(level))
     .at(-1);
   const enhancedRoute =
@@ -498,6 +499,7 @@ export function modelSelectionPatch(
       routeFamily,
       level || routeFamily.implied[selected?.id ?? ""] || selected?.thinkingDefault || "high",
     );
+    // oxlint-disable-next-line eslint/no-param-reassign -- intentional rewrite of the selected route value
     value = `${routeFamily.provider}/${id}`;
     selected =
       models.find((model) => model.provider === routeFamily.provider && model.id === id) ||
@@ -635,7 +637,9 @@ export function presentationModels(
     const key = baseModelKey(model.id);
     modelKeys.set(key, (modelKeys.get(key) || 0) + 1);
   }
+  // oxlint-disable-next-line oxc/no-map-spread -- row-level copy before tagging the channel label
   return finalModels.map((model) => {
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- catalog rows carry a _channel hint
     const channel = model._channel || channelTag(model.id);
     const key = baseModelKey(model.id);
     // 只有同一模型能从多个渠道拿到时，才用「· 首字母」区分来源；

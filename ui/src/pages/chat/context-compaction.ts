@@ -516,7 +516,7 @@ export function compactionNoticeCopy(
 ): CompactionNoticeCopy {
   const { metre, now } = options;
   const active = isActiveCompactionPhase(state.phase);
-  let message = "";
+  let message: string;
   let description = "";
   if (state.phase === "active") {
     message = "正在整理上下文";
