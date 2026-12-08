@@ -1,5 +1,6 @@
 // Covers the Metre web preference's fail-closed default and persistence.
 import { describe, expect, it } from "vitest";
+import { closeOpenClawStateDatabaseForTest } from "../state/openclaw-state-db.js";
 import { withTempDir } from "../test-utils/temp-dir.js";
 import {
   defaultMetreWebEnabled,
@@ -7,9 +8,21 @@ import {
   setMetreWebEnabled,
 } from "./metre-web-preference.js";
 
+// Closes the cached shared-state handle before the temp dir is removed: on Windows an
+// open sqlite/-shm file fails the directory's unlink with EBUSY.
+async function withMetreWebPrefTempDir<T>(run: (baseDir: string) => Promise<T>): Promise<T> {
+  return withTempDir("openclaw-metre-web-pref-", async (baseDir) => {
+    try {
+      return await run(baseDir);
+    } finally {
+      closeOpenClawStateDatabaseForTest();
+    }
+  });
+}
+
 describe("metre web preference", () => {
   it("fails closed (disabled) when unset", async () => {
-    await withTempDir("openclaw-metre-web-pref-", async (baseDir) => {
+    await withMetreWebPrefTempDir(async (baseDir) => {
       expect(defaultMetreWebEnabled()).toBe(false);
       await expect(loadMetreWebConfig(baseDir)).resolves.toEqual({
         enabled: false,
@@ -19,7 +32,7 @@ describe("metre web preference", () => {
   });
 
   it("persists an enabled preference across loads", async () => {
-    await withTempDir("openclaw-metre-web-pref-", async (baseDir) => {
+    await withMetreWebPrefTempDir(async (baseDir) => {
       const saved = await setMetreWebEnabled(true, baseDir);
       expect(saved.enabled).toBe(true);
       expect(saved.updatedAtMs).toBeGreaterThan(0);
@@ -32,7 +45,7 @@ describe("metre web preference", () => {
   });
 
   it("persists a disabled preference after re-toggling", async () => {
-    await withTempDir("openclaw-metre-web-pref-", async (baseDir) => {
+    await withMetreWebPrefTempDir(async (baseDir) => {
       await setMetreWebEnabled(true, baseDir);
       const saved = await setMetreWebEnabled(false, baseDir);
       expect(saved.enabled).toBe(false);
@@ -45,7 +58,7 @@ describe("metre web preference", () => {
   });
 
   it("replaces the stored row rather than accumulating history", async () => {
-    await withTempDir("openclaw-metre-web-pref-", async (baseDir) => {
+    await withMetreWebPrefTempDir(async (baseDir) => {
       await setMetreWebEnabled(true, baseDir);
       await setMetreWebEnabled(false, baseDir);
       await setMetreWebEnabled(true, baseDir);
