@@ -67,6 +67,51 @@ describe("installImmersion", () => {
     expect(intervals).toHaveLength(1);
   });
 
+  it("hands its tick to __pinkieQuiet.interval first, skipping domWatch and setInterval", () => {
+    const interval = vi.fn(() => true);
+    const poll = vi.fn();
+    const { target, intervals } = makeTarget({
+      __pinkieQuiet: { interval },
+      Pinkie: { domWatch: { poll } },
+    });
+    installImmersion(target);
+    expect(interval).toHaveBeenCalledWith("immersion", expect.any(Function), 300);
+    expect(poll).not.toHaveBeenCalled();
+    expect(intervals).toHaveLength(0);
+  });
+
+  it("falls back to domWatch.poll when __pinkieQuiet.interval declines", () => {
+    const interval = vi.fn(() => false);
+    const poll = vi.fn();
+    const { target, intervals } = makeTarget({
+      __pinkieQuiet: { interval },
+      Pinkie: { domWatch: { poll } },
+    });
+    installImmersion(target);
+    expect(interval).toHaveBeenCalledOnce();
+    expect(poll).toHaveBeenCalledWith(expect.any(Function), 300);
+    expect(intervals).toHaveLength(0);
+  });
+
+  it("builds the thread observer through domWatch.createObserver, never a raw MutationObserver", () => {
+    const thread = document.createElement("div");
+    thread.className = "chat-thread";
+    document.body.append(thread);
+    try {
+      const RawObserver = vi.fn();
+      const createObserver = vi.fn((callback: MutationCallback) => new MutationObserver(callback));
+      const { target } = makeTarget({
+        MutationObserver: RawObserver,
+        Pinkie: { domWatch: { createObserver, poll: vi.fn() } },
+      });
+      installImmersion(target);
+      expect(createObserver).toHaveBeenCalledOnce();
+      expect(RawObserver).not.toHaveBeenCalled();
+    } finally {
+      thread.remove();
+    }
+  });
+
   it("is inert when a legacy injection already owns __pinkieImmersion", () => {
     const owner = { legacy: true };
     const { target, intervals } = makeTarget({ [KEY]: owner });

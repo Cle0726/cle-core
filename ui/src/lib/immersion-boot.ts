@@ -8,8 +8,25 @@
  *
  * Guard: when the legacy injection already owns `window.__pinkieImmersion`,
  * this installer is inert, so the effects never run twice.
+ *
+ * Scheduling mirrors the legacy injection: the thread observer comes from
+ * `Pinkie.domWatch.createObserver` when present, and the 300ms tick goes to
+ * `__pinkieQuiet.interval("immersion", ...)` first (idle/hidden suspend), then
+ * `Pinkie.domWatch.poll`. Both are synchronous head scripts, so they exist by
+ * the time this module runs. Intentional deviation: when neither quiet nor
+ * domWatch exists, the legacy injection never ticks; this falls back to a plain
+ * `setInterval` so immersion still works standalone.
  */
 import { createImmersion, type Immersion } from "./immersion/index.ts";
+
+type DomWatchLike = {
+  createObserver?: (callback: MutationCallback) => MutationObserver;
+  poll?: (fn: () => void, ms: number) => void;
+};
+
+type QuietLike = {
+  interval?: (name: string, fn: () => void, ms: number) => unknown;
+};
 
 type ImmersionTarget = Record<string, unknown> & {
   document?: Document;
@@ -23,6 +40,7 @@ type ImmersionTarget = Record<string, unknown> & {
 };
 
 const KEY = "__pinkieImmersion";
+const QUIET_KEY = "__pinkieQuiet";
 
 let active: Immersion | null = null;
 
@@ -41,6 +59,8 @@ export function installImmersion(
     return null;
   }
   const Observer = target.MutationObserver;
+  const domWatch = (): DomWatchLike | undefined =>
+    (target.Pinkie as { domWatch?: DomWatchLike } | undefined)?.domWatch;
   const immersion = createImmersion({
     doc,
     win: target as unknown as Window,
@@ -51,16 +71,19 @@ export function installImmersion(
     setTimeout: (callback, ms) => target.setTimeout!(callback, ms),
     clearTimeout: (handle) => target.clearTimeout?.(handle),
     observe: (node, options, callback) => {
-      const observer = new Observer(callback);
+      const create = domWatch()?.createObserver;
+      const observer = typeof create === "function" ? create(callback) : new Observer(callback);
       observer.observe(node, options);
       return observer;
     },
     poll: (fn, ms) => {
-      const domWatch = (
-        target.Pinkie as { domWatch?: { poll?: (f: () => void, m: number) => void } } | undefined
-      )?.domWatch;
-      if (typeof domWatch?.poll === "function") {
-        domWatch.poll(fn, ms);
+      const quiet = target[QUIET_KEY] as QuietLike | undefined;
+      if (typeof quiet?.interval === "function" && quiet.interval("immersion", fn, ms)) {
+        return;
+      }
+      const watchPoll = domWatch()?.poll;
+      if (typeof watchPoll === "function") {
+        watchPoll(fn, ms);
       } else {
         target.setInterval?.(fn, ms);
       }
