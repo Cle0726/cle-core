@@ -25,6 +25,11 @@ import {
   type SlashCommandDef,
 } from "../../../lib/chat/commands.ts";
 import type { ChatSideResult } from "../../../lib/chat/side-result.ts";
+import {
+  followUpToggleCopy,
+  queueRowLabel,
+  type FollowUpMode,
+} from "../../../lib/composer-extensions/queue-steer.ts";
 import { formatCompactTokenCount, formatCost } from "../../../lib/format.ts";
 import {
   formatGoalDetail,
@@ -41,6 +46,7 @@ import {
 } from "../attachment-payload-store.ts";
 import { exportChatMarkdown } from "../export.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "../input-history.ts";
+import type { QueueSteerView } from "../queue-steer-native.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "../realtime-talk.ts";
 import { CHAT_RUN_STATUS_TOAST_DURATION_MS, type ChatRunUiStatus } from "../run-lifecycle.ts";
@@ -112,6 +118,8 @@ type ChatComposerProps = {
   onQueueRemove: (id: string) => void;
   onQueueRetry?: (id: string) => void;
   onQueueSteer?: (id: string) => void;
+  /** K6 queue-steer: follow-up toggle + queue row labels (null/absent: not drawn). */
+  followUp?: QueueSteerView | null;
   onDismissSideResult?: () => void;
   onNewSession: () => void;
   onClearReply?: () => void;
@@ -912,6 +920,8 @@ type ChatQueueProps = {
   onQueueRetry?: (id: string) => void;
   onQueueSteer?: (id: string) => void;
   onQueueRemove: (id: string) => void;
+  /** K6 queue-steer: legacy row status label (`data-pinkie-queue-label`). */
+  rowLabels?: boolean;
 };
 
 function sendStateLabel(item: ChatQueueItem): string | null {
@@ -943,6 +953,11 @@ export function renderChatQueue(props: ChatQueueProps) {
           return html`
             <div
               class="chat-queue__item ${item.kind === "steered" ? "chat-queue__item--steered" : ""}"
+              data-chat-queue-item=${item.id}
+              data-pinkie-queue-id=${ifDefined(props.rowLabels ? item.id : undefined)}
+              data-pinkie-queue-label=${ifDefined(
+                props.rowLabels ? queueRowLabel(item) : undefined,
+              )}
             >
               <div class="chat-queue__main">
                 ${item.kind === "steered"
@@ -1750,12 +1765,15 @@ export type ChatRunControlsProps = {
   onSend: () => void;
   onStoreDraft: (draft: string) => void;
   onToggleVoice?: () => void;
+  /** K6 queue-steer: "queue" marks the send button as "本轮结束后发". */
+  followUpMode?: FollowUpMode;
   showPrimary?: boolean;
   showSecondary?: boolean;
 };
 
 function renderChatPrimaryActions(props: ChatRunControlsProps) {
   const hasComposedContent = Boolean(props.draft.trim() || props.hasAttachments);
+  const sendQueueClass = props.followUpMode === "queue" ? " chat-send-btn--queue" : "";
   const storeDraftAndSend = () => {
     if (props.draft.trim()) {
       props.onStoreDraft(props.draft);
@@ -1798,7 +1816,7 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
               ? html`
                   <openclaw-tooltip .content=${t("chat.runControls.queue")}>
                     <button
-                      class="chat-send-btn"
+                      class="chat-send-btn${sendQueueClass}"
                       @click=${storeDraftAndSend}
                       ?disabled=${!props.connected || props.sending}
                       aria-label=${t("chat.runControls.queueMessage")}
@@ -1826,7 +1844,7 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
                 .content=${props.isBusy ? t("chat.runControls.queue") : t("chat.runControls.send")}
               >
                 <button
-                  class="chat-send-btn"
+                  class="chat-send-btn${sendQueueClass}"
                   @click=${storeDraftAndSend}
                   ?disabled=${!props.connected || props.sending}
                   aria-label=${props.isBusy
@@ -1858,6 +1876,32 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
               </openclaw-tooltip>
             `}
   `;
+}
+
+/**
+ * K6 queue-steer: the "立即追加 / 结束后发" follow-up toggle, natively. Same
+ * element, class, data attributes and copy as legacy `laolao-queue-steer.js`
+ * (its visible label is drawn from `data-pinkie-followup-label`).
+ */
+export function renderFollowUpToggle(followUp: QueueSteerView | null | undefined) {
+  if (!followUp) {
+    return nothing;
+  }
+  const copy = followUpToggleCopy(followUp.mode);
+  return html`<button
+    type="button"
+    class="laolao-followup-mode-btn"
+    data-pinkie-followup-mode=${followUp.mode}
+    data-pinkie-followup-label=${copy.label}
+    aria-pressed=${copy.pressed ? "true" : "false"}
+    aria-label=${copy.ariaLabel}
+    title=${copy.title}
+    @click=${(event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      followUp.onToggle();
+    }}
+  ></button>`;
 }
 
 export function renderChatRunControls(props: ChatRunControlsProps) {
@@ -2178,6 +2222,7 @@ export function renderChatComposer(props: ChatComposerProps) {
     onSend: handleSend,
     onStoreDraft: () => {},
     onToggleVoice: props.onToggleRealtimeTalk ? handleVoicePrimaryAction : undefined,
+    followUpMode: props.followUp?.mode,
   };
   const slashMenuVisible = canCompose && isSlashMenuVisible(state);
   const activeSlashMenuOptionId = getActiveSlashMenuOptionId(state, props.paneId);
@@ -2192,6 +2237,7 @@ export function renderChatComposer(props: ChatComposerProps) {
       onQueueRetry: canCompose ? props.onQueueRetry : undefined,
       onQueueSteer: canCompose ? props.onQueueSteer : undefined,
       onQueueRemove: props.onQueueRemove,
+      rowLabels: Boolean(props.followUp),
     })}
     ${renderSideResult(props.sideResult, props.onDismissSideResult)}
     ${props.showNewMessages
@@ -2446,6 +2492,7 @@ export function renderChatComposer(props: ChatComposerProps) {
           </div>
           <div class="agent-chat__composer-actions">
             ${renderChatPrimaryActions(runControlsProps)}
+            ${showAbortableUi ? renderFollowUpToggle(props.followUp) : nothing}
           </div>
         </div>
 
