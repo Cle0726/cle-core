@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installLearningPractice } from "./learning-practice-boot.ts";
 import type { PracticeHost, PracticeRecord, PracticeView } from "./practice-view.ts";
@@ -8,7 +9,8 @@ const LEGACY_KEY = "__pinkieLearningPractice";
 const LEGACY_INLINE_KEY = "__pinkieLearningInline";
 const LEGACY_DEVICES_KEY = "__pinkieLearningDevices";
 const SIDEBAR_KEY = "__laolaoSidebar";
-const read = (rel: string) => readFileSync(path.resolve(process.cwd(), rel), "utf8");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const read = (rel: string) => readFileSync(path.resolve(repoRoot, rel), "utf8");
 
 const settle = async () => {
   for (let i = 0; i < 5; i++) {
@@ -312,8 +314,10 @@ describe("learning-practice wiring", () => {
     expect(code).not.toMatch(/!important/);
     expect(code).not.toMatch(/light-dark\(/);
     expect(code).not.toMatch(/:host-context/);
-    expect(code).not.toMatch(/data-pinkie-night/);
-    expect(code).toMatch(/\[data-theme-mode="dark"\]/);
+    // Pinkie night is [data-pinkie-night] (night-mode-boot.ts), not always data-theme-mode="dark".
+    expect(code.replace(/\s+/g, " ")).toContain(
+      'html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-practice-dialog {',
+    );
     expect((code.match(/\{/g) ?? []).length).toBe((code.match(/\}/g) ?? []).length);
   });
 
