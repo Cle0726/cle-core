@@ -1,8 +1,8 @@
 /**
- * K6 metre-engine boot (1/3 engine menu, 2/3 engine stage). Native
- * replacement for super-pinkie `ui/injections/laolao-metre-engine.js` (+ `.css`)
- * minus the changes drawer, which follows in its own PR; the injection is
- * deleted only after all three are in.
+ * K6 metre-engine boot (1/3 engine menu, 2/3 engine stage, 3/3 changes
+ * drawer). Native replacement for super-pinkie
+ * `ui/injections/laolao-metre-engine.js` (+ `.css`); the injection itself is
+ * deleted in super-pinkie once this is in.
  *
  * Coexistence: the injection publishes no global and has no guard, so it is
  * detected by its own `<script src="…/laolao-metre-engine.js">` tag (as
@@ -21,10 +21,12 @@
  *   `__laolaoSidebar.navigateSession` for 「回到 Metre」; the C.le. space module
  *   through `__pinkieAsset("./laolao-cle-space.js")` after
  *   `__pinkieQuiet.loadSignature()`, the same module cle-stage loads;
+ * - changes drawer: `pinkie.engines.diff {threadId}` when 改动 opens it, then
+ *   after each refresh while open, at most once per 4s;
  * - sidebar labels: `pinkie.engines.sessions` → `<style id="pk-eng-side">`.
  *
- * Publishes `Pinkie.metreEngine = { store, menu, stage }` for the drawer PR;
- * inert when that slot is already taken.
+ * Publishes `Pinkie.metreEngine = { store, menu, stage }`; inert when that
+ * slot is already taken.
  */
 
 import type { CleSpaceCtor } from "./metre-engine-cle.ts";
@@ -216,6 +218,7 @@ export function installMetreEngine(
     }
     if (store.key === key) {
       repaint();
+      stage.afterRefresh();
     }
     schedule(stage.cadence());
   }
