@@ -36,6 +36,11 @@ import {
 } from "./kit.ts";
 import type { Point2D } from "./signature-geometry.ts";
 
+// The legacy laolao-cle-classic.js writes this literal (not Math.PI) in four arcs; kept so
+// the particle positions match the injection exactly.
+// oxlint-disable-next-line approx-constant -- the injection's own value, ported verbatim
+const ARC_PI = 3.14159;
+
 // 原着色器 hash() 在显卡上算出来的值。JS 的双精度 sin 算不出同样的数，所以直接记下来
 const READ_LEN = [0.2036, 0.4258, 0.8633, 0.1748, 0.7578, 0.8789].map((h) => 0.55 + 0.45 * h);
 const FORKED = [new Set([51]), new Set([17, 29, 42, 47, 51])]; // 分叉的羽枝：左、右
@@ -186,7 +191,7 @@ export function classicForms({ P, sig, out }: ClassicFormsOptions): ClassicForms
         const k = t * (0.5 + 0.35 * a) + c;
         const f = fract(k);
         const e = 1 - (1 - f) ** 3;
-        const arc = Math.sin(f * Math.PI);
+        const arc = Math.sin(f * ARC_PI);
         thinkPath(fract(b + Math.floor(k) * 0.618), t);
         tilted(
           i,
@@ -499,13 +504,13 @@ export function classicForms({ P, sig, out }: ClassicFormsOptions): ClassicForms
       const y0 = 0.62 + f * 2.85;
       const width =
         (left ? 0.74 : 0.4) *
-        Math.sin(Math.PI * Math.min(1, f * 1.02 + 0.04)) ** 0.55 *
+        Math.sin(ARC_PI * Math.min(1, f * 1.02 + 0.04)) ** 0.55 *
         (1 - 0.18 * f);
       const u = fract(w * 7.13);
       const barbLen = width * u * (FORKED[left ? 0 : 1].has(bi) ? 0.55 : 1);
       qx = (0.06 * y0 * y0) / 3.4 + side * barbLen;
       qy = y0 + barbLen * 0.55 + u * u * width * 0.22;
-      qz = Math.sin(u * Math.PI) * 0.04 * side + (hash(bi * 3.1) - 0.5) * 0.03;
+      qz = Math.sin(u * ARC_PI) * 0.04 * side + (hash(bi * 3.1) - 0.5) * 0.03;
       qd = 0.62 + 0.3 * (1 - u);
       qg = 0.04;
     }
@@ -519,7 +524,7 @@ export function classicForms({ P, sig, out }: ClassicFormsOptions): ClassicForms
     if (released > 0) {
       // 羽毛一缕缕化开，落回笔画
       const m = smooth(b * 0.5, b * 0.5 + 0.5, released);
-      const puff = Math.sin(m * Math.PI) * 0.9;
+      const puff = Math.sin(m * ARC_PI) * 0.9;
       fx = lerp(fx, x, m) + puff * (sx(j) - 0.5);
       fy = lerp(fy, y, m) + puff * (b - 0.5);
       fz = lerp(fz, z, m) + puff * (c - 0.5);

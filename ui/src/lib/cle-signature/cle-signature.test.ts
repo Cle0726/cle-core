@@ -860,6 +860,28 @@ describe("forms, classic, and CleInk", () => {
     }
     expect(problems).toStrictEqual([]);
   });
+  it("keeps the injection's 3.14159 arcs (think sparks, write / done strokes) bit-for-bit", () => {
+    // Golden positions from laolao-cle-classic.js itself (same seed, count and frame steps);
+    // with Math.PI in place of the injection's literal these drift by up to 2.6e-4.
+    const positionsAfter = (form: "think" | "write" | "done", seconds: number) => {
+      const engine = makeInk();
+      engine.set(form);
+      playInk(engine, seconds);
+      return engine.position;
+    };
+    const think = positionsAfter("think", 1.5);
+    expect([think[95], think[157], think[537]]).toEqual([
+      0.9811718463897705, 0.4748113453388214, 3.1594607830047607,
+    ]);
+    const write = positionsAfter("write", 2);
+    expect([write[1], write[10], write[11]]).toEqual([
+      2.1995811462402344, 2.163846969604492, -1.5832476615905762,
+    ]);
+    const done = positionsAfter("done", 3);
+    expect([done[1], done[10], done[11]]).toEqual([
+      2.197026014328003, 2.1460766792297363, -1.3642815351486206,
+    ]);
+  });
 });
 
 describe("steps", () => {
