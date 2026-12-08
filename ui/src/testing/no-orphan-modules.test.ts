@@ -68,54 +68,14 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "无任何引用(桶文件/孤立)",
   ],
   [
-    "lib/cle-signature/classic.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/index.ts, lib/cle-signature/ink.ts",
-  ],
-  [
-    "lib/cle-signature/forms.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/classic.ts, lib/cle-signature/index.ts, lib/cle-signature/ink.ts, lib/cle-signature/space.ts",
-  ],
-  [
     "lib/cle-signature/index.ts",
     "laolao-splash-metre / laolao-cle-stage(源码内提及)",
     "无生产引用,仅 1 个测试引用",
   ],
   [
-    "lib/cle-signature/ink.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/index.ts, lib/cle-signature/space.ts",
-  ],
-  [
-    "lib/cle-signature/kit.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/classic.ts, lib/cle-signature/forms.ts, lib/cle-signature/index.ts, lib/cle-signature/ink.ts, lib/cle-signature/space.ts",
-  ],
-  [
     "lib/cle-signature/mark-svg.ts",
     "laolao-splash-metre / laolao-cle-stage(源码内提及)",
     "仅被孤儿簇引用: lib/cle-signature/index.ts",
-  ],
-  [
-    "lib/cle-signature/signature-geometry.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/classic.ts, lib/cle-signature/index.ts, lib/cle-signature/ink.ts, lib/cle-signature/kit.ts, lib/cle-signature/space.ts, lib/cle-signature/stage-controller.ts",
-  ],
-  [
-    "lib/cle-signature/space.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/index.ts, lib/cle-signature/stage-controller.ts",
-  ],
-  [
-    "lib/cle-signature/stage-controller.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/index.ts",
-  ],
-  [
-    "lib/cle-signature/steps.ts",
-    "laolao-splash-metre / laolao-cle-stage(源码内提及)",
-    "仅被孤儿簇引用: lib/cle-signature/index.ts, lib/cle-signature/stage-controller.ts",
   ],
   ["lib/compaction-glyph/index.ts", "laolao-compaction-glyph.js", "无任何引用(桶文件/孤立)"],
   [

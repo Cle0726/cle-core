@@ -49,10 +49,15 @@ await captureShots({
     ],
   },
   async prepare({ page }) {
-    // Blocked legacy injection files (200, empty body): the title-row glyph and status
-    // line can then only come from the native ui/src/lib/cle-signature boot.
-    await page.route(/\/laolao-cle-(?:stage|space)\.js(?:\?|$)/, (route) =>
-      route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+    // Blocked legacy injection files (200, empty body), laolao-cle-stage.css included: the
+    // title-row glyph, status line and their styles can then only come from the native
+    // ui/src/lib/cle-signature boot and ui/src/styles/cle-stage.css.
+    await page.route(/\/laolao-cle-(?:stage|space)\.(?:js|css)(?:\?|$)/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: /\.css(?:\?|$)/.test(route.request().url()) ? "text/css" : "text/javascript",
+        body: "",
+      }),
     );
   },
   async setup({ page }) {
