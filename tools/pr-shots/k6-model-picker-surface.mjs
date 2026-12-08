@@ -5,9 +5,10 @@
 // Partial migration: `laolao-model-picker.js` still owns the reasoning slider half, and its
 // stylesheet paints both halves, so neither file can be blanked. Instead the legacy JS is
 // fetched and given the same guard lines as the companion super-pinkie PR (each list-surface
-// entry point returns while `window.Pinkie.modelPickerSurface` is set). The script fails if
-// any guard anchor is missing, and every shot asserts a single native tab bar / search box,
-// so the list on screen can only have been drawn by cle-core.
+// entry point returns while `window.Pinkie.modelPickerSurface` is set). Idempotent: once
+// super-pinkie#904 ships the guards, an anchor that already carries the guard is left as is.
+// The script fails if any anchor is missing or ambiguous, and every shot asserts a single
+// native tab bar / search box, so the list on screen can only have been drawn by cle-core.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -26,9 +27,16 @@ const GUARD_POINTS = [
   '  document.addEventListener("keydown", (event) => {\n    const menu = event.target.closest?.("[data-pinkie-picker-surface]");\n',
 ];
 
+const count = (text, part) => text.split(part).length - 1;
+
 function guardLegacy(source) {
   let out = source.replace(/\r\n/g, "\n");
   for (const point of GUARD_POINTS) {
+    const [first, ...rest] = point.split("\n");
+    const guarded = [first + GUARD, ...rest].join("\n");
+    if (count(out, guarded) === 1 && count(out, point) === 0) {
+      continue; // already guarded upstream (super-pinkie#904): leave it as is
+    }
     const at = out.indexOf(point);
     assert.ok(
       at >= 0 && out.indexOf(point, at + 1) < 0,
@@ -149,12 +157,31 @@ await captureShots({
     );
     const bar = await menu.locator(".pinkie-model-filters").boundingBox();
     assert.ok(bar && bar.width > 0 && bar.height > 0, "tab bar has no box");
-    // 常用模型: current model plus the two recent ones, all with a box on screen.
-    const shown = menu.locator("[data-chat-model-option]:not([hidden])");
-    assert.equal(await shown.count(), 3);
-    for (const box of await Promise.all((await shown.all()).map((el) => el.boundingBox()))) {
-      assert.ok(box && box.width > 0 && box.height > 0, "visible model row has no box");
-    }
+    // 常用模型: exactly the current model, then the two recent picks, in --pinkie-model-order.
+    // A row counts only if it is laid out: `:not([hidden])` alone also matched the rows of a
+    // hidden group (kx4: 6 !== 3).
+    const shown = await menu.evaluate((root) =>
+      [...root.querySelectorAll("[data-chat-model-option]")]
+        .filter((el) => !el.closest("[hidden]") && el.getClientRects().length > 0)
+        .map((el) => {
+          const box = el.getBoundingClientRect();
+          return {
+            value: el.getAttribute("data-chat-model-option"),
+            order: Number(el.style.getPropertyValue("--pinkie-model-order")),
+            boxed: box.width > 0 && box.height > 0,
+          };
+        })
+        .toSorted((a, b) => a.order - b.order),
+    );
+    assert.deepEqual(
+      shown.map((row) => row.value),
+      ["openai/gpt-5.5", "deepseek/deepseek-v4", "google/gemini-3-pro"],
+      `常用模型 rows: ${JSON.stringify(shown)}`,
+    );
+    assert.ok(
+      shown.every((row) => row.boxed && Number.isFinite(row.order)),
+      `常用模型 rows need a box and an order: ${JSON.stringify(shown)}`,
+    );
     assert.equal(
       await menu
         .locator('[data-chat-model-option="openai/gpt-5.5"]')
