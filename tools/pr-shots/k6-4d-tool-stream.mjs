@@ -196,10 +196,15 @@ await captureShots({
     // In bare mode .pinkie-process__status is an empty native placeholder —
     // the super-pinkie skin is what paints a visible cue into it (.cle-status
     // above). The native live cue lives on the composer instead, same as
-    // chat-basics.mjs's equivalent wait.
-    await page
-      .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
-      .waitFor({ state: PINKIE ? "attached" : "visible" });
+    // chat-basics.mjs's equivalent wait. In pinkie mode the skin hides that
+    // native badge (laolao-redesign.css) and its own run-status bar only
+    // appears off pinkie.run.status / gateway views, so the .cle-status wait
+    // above is the live cue there.
+    if (!PINKIE) {
+      await page
+        .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
+        .waitFor();
+    }
     await page.waitForTimeout(300);
   },
 });
