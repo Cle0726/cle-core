@@ -67,10 +67,20 @@ export function installMetreBoard(
     brandMark,
   });
   target[METRE_BOARD_HOST_KEY] = board.api;
+  const onReady = () => board.start();
   if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => board.start(), { once: true });
+    doc.addEventListener("DOMContentLoaded", onReady, { once: true });
   } else {
     board.start();
   }
-  return board;
+  return {
+    ...board,
+    dispose: () => {
+      doc.removeEventListener("DOMContentLoaded", onReady);
+      board.dispose();
+      if (target[METRE_BOARD_HOST_KEY] === board.api) {
+        delete target[METRE_BOARD_HOST_KEY];
+      }
+    },
+  };
 }

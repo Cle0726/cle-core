@@ -27,8 +27,14 @@ function resetDom() {
   root.style.removeProperty("--metre-board-w");
 }
 
+// vitest runs with isolate: false: every board is disposed in afterEach, even when an
+// assertion fails, so no observer or listener outlives its test on the shared window.
+const disposers: Array<() => void> = [];
+
 function board(): MetreBoardApi {
-  return createMetreBoard({ doc: document, win: window }).api;
+  const created = createMetreBoard({ doc: document, win: window });
+  disposers.push(created.dispose);
+  return created.api;
 }
 
 beforeEach(() => {
@@ -37,6 +43,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  while (disposers.length) {
+    try {
+      disposers.pop()?.();
+    } catch {
+      // best-effort cleanup
+    }
+  }
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (window as unknown as Record<string, unknown>)[METRE_BOARD_HOST_KEY];
@@ -271,7 +284,8 @@ describe("entries", () => {
     document.body.innerHTML =
       '<div class="shell"><aside class="sidebar"><div class="laolao-session-controls"></div></aside>' +
       '<div class="laolao-startup-home"><div class="laolao-startup-home__recent"></div></div></div>';
-    const { api, start } = createMetreBoard({ doc: document, win: window });
+    const { api, start, dispose } = createMetreBoard({ doc: document, win: window });
+    disposers.push(dispose);
     start();
     const nav = document.querySelector<HTMLButtonElement>(".pk-metre-nav--board")!;
     expect(nav.textContent).toBe("总谱");
@@ -291,6 +305,35 @@ describe("entries", () => {
     await vi.advanceTimersByTimeAsync(150);
     expect(api.isOpen).toBe(false);
   });
+
+  it("dispose disconnects both observers, drops listeners and cancels the pending sync", async () => {
+    vi.useFakeTimers();
+    root.setAttribute("data-laolao-mode", "metre");
+    document.body.innerHTML =
+      '<div class="shell"><aside class="sidebar"><div class="laolao-session-controls"></div></aside></div>';
+    const disconnect = vi.fn();
+    const created = createMetreBoard({
+      doc: document,
+      win: window,
+      createObserver: () => ({ watch: vi.fn(), disconnect }),
+    });
+    disposers.push(created.dispose);
+    created.start();
+    created.api.open();
+    expect(created.api.isOpen).toBe(true);
+    // Leaving Metre queues a sync that would close the board; dispose cancels it.
+    root.setAttribute("data-laolao-mode", "chat");
+    await Promise.resolve();
+    created.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(created.api.isOpen).toBe(true);
+    // Neither the root observer nor the resize listener queues another sync.
+    root.setAttribute("data-laolao-startup-home", "");
+    window.dispatchEvent(new Event("resize"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(created.api.isOpen).toBe(true);
+  });
 });
 
 describe("installMetreBoard", () => {
@@ -308,6 +351,7 @@ describe("installMetreBoard", () => {
   it("publishes the host synchronously so a later injection stays inert", () => {
     const target = window as unknown as Record<string, unknown>;
     const installed = installMetreBoard(target);
+    disposers.push(() => installed?.dispose());
     expect(installed).not.toBeNull();
     const host = target[METRE_BOARD_HOST_KEY] as MetreBoardApi;
     expect(host).toBe(installed!.api);
@@ -334,6 +378,7 @@ describe("installMetreBoard", () => {
       Pinkie: { domWatch: { createObserver } },
     };
     const installed = installMetreBoard(target)!;
+    disposers.push(() => installed.dispose());
     expect(createObserver).toHaveBeenCalledTimes(1);
     expect(watch).toHaveBeenCalledWith(document.body, { childList: true });
     expect(mark).not.toHaveBeenCalled();
