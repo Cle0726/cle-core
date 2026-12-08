@@ -173,6 +173,23 @@ await captureShots({
     if (head !== `目录 · ${questions.length} 条提问`) {
       throw new Error(`unexpected outline head: ${head}`);
     }
+    // Coordinator 02:30: chat bubbles showed through the panel. It must be opaque and on top.
+    const cover = await page.evaluate(() => {
+      const panel = document.querySelector(".pinkie-outline");
+      const bg = getComputedStyle(panel).backgroundColor;
+      const alpha = /rgba?\(([^)]+)\)/.exec(bg)?.[1].split(/[ ,/]+/)[3];
+      const rows = [...panel.querySelectorAll(".pinkie-outline__item")];
+      const covered = rows.filter((row) => {
+        const r = row.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !panel.contains(hit);
+      }).length;
+      return { bg, opaque: alpha === undefined || Number(alpha) >= 1, covered };
+    });
+    console.log("[session-tools] outline cover", JSON.stringify(cover));
+    if (!cover.opaque || cover.covered) {
+      throw new Error(`outline panel not opaque/on top: ${JSON.stringify(cover)}`);
+    }
   },
 });
 

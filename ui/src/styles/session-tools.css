@@ -1,8 +1,10 @@
 /* K6 session tools (native, from laolao-session-tools.css): temp sessions, export, outline,
    paste, @ mentions, style/web chips, sources. The two rules the injection forced with an important flag
    carry the html:not(#p1):not(#p2):not(#p3) prefix instead. */
-:root { --pt-accent:var(--accent,#d9508d); --pt-card:var(--card,#fff); --pt-text:var(--text,#2b2328); --pt-line:color-mix(in srgb,currentColor 12%,transparent); --pt-quiet:var(--muted-strong,color-mix(in srgb,currentColor 80%,transparent)) }
-html[data-pinkie-night] { --pt-card:#2a2027; --pt-text:#f3e9ef }
+:root { --pt-accent:var(--accent,#d9508d); --pt-card:var(--card,#fff); --pt-text:var(--text,#2b2328); --pt-line:color-mix(in srgb,currentColor 12%,transparent); --pt-quiet:var(--muted-strong,color-mix(in srgb,currentColor 80%,transparent)); --pt-float:#fffafc }
+/* Floating panels (outline, @ menu) sit over the chat: --card is translucent glass in the Pinkie
+   skin (skin-theme.css), so they use the opaque --pt-float instead of --pt-card. */
+html[data-pinkie-night] { --pt-card:#2a2027; --pt-text:#f3e9ef; --pt-float:#2a2027 }
 
 /* H1 ghost entry beside 新会话 */
 .sidebar-sessions { position:relative }
@@ -35,7 +37,7 @@ html[data-pinkie-temp] .pinkie-temp-entry { color:var(--pt-accent);opacity:1 }
 .pinkie-outline-btn { display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;margin-right:4px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;opacity:.8 }
 .pinkie-outline-btn svg { width:16px;height:16px }
 .pinkie-outline-btn:hover,.pinkie-outline-btn:focus-visible { opacity:1;background:color-mix(in srgb,currentColor 8%,transparent);outline:none }
-.pinkie-outline { position:fixed;z-index:2147482000;width:340px;max-height:min(460px,calc(100vh - 90px));display:flex;flex-direction:column;border:1px solid var(--pt-line);border-radius:12px;background:var(--pt-card);color:var(--pt-text);box-shadow:0 14px 40px rgba(40,20,32,.18);overflow:hidden;font-size:13px }
+.pinkie-outline { position:fixed;z-index:2147482000;width:340px;max-height:min(460px,calc(100vh - 90px));display:flex;flex-direction:column;border:1px solid var(--pt-line);border-radius:12px;background:var(--pt-float);color:var(--pt-text);box-shadow:0 14px 40px rgba(40,20,32,.18);overflow:hidden;font-size:13px;isolation:isolate }
 html[data-pinkie-night] .pinkie-outline { box-shadow:0 14px 40px rgba(0,0,0,.5) }
 .pinkie-outline__head { padding:10px 14px 8px;font-size:12px;opacity:.6;border-bottom:1px solid var(--pt-line) }
 .pinkie-outline__list { list-style:none;margin:0;padding:4px;overflow:auto;counter-reset:q }
@@ -56,7 +58,7 @@ html[data-pinkie-night] .pinkie-paste-editor { background:#1f181d }
 .agent-chat__input [class*="attachment"]:has(> [title^="粘贴的文字"]),.agent-chat__input [class*="attachment"][title^="粘贴的文字"] { cursor:pointer }
 
 /* C2 @ mentions */
-.pinkie-mention { position:fixed;z-index:2147482500;max-height:300px;overflow:auto;padding:4px;border:1px solid var(--pt-line);border-radius:12px;background:var(--pt-card);color:var(--pt-text);box-shadow:0 12px 34px rgba(40,20,32,.18);font-size:13px }
+.pinkie-mention { position:fixed;z-index:2147482500;max-height:300px;overflow:auto;padding:4px;border:1px solid var(--pt-line);border-radius:12px;background:var(--pt-float);color:var(--pt-text);box-shadow:0 12px 34px rgba(40,20,32,.18);font-size:13px }
 .pinkie-mention__group { padding:6px 10px 3px;font-size:11px;opacity:.55 }
 .pinkie-mention__item { display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;cursor:pointer;min-width:0 }
 .pinkie-mention__item[aria-selected="true"],.pinkie-mention__item:hover { background:color-mix(in srgb,var(--pt-accent) 10%,transparent) }

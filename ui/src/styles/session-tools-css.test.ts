@@ -24,6 +24,15 @@ describe("session-tools.css (laolao-session-tools.css)", () => {
     );
   });
 
+  it("paints floating panels opaque, not with the translucent skin --card", () => {
+    const rule = (selector: string) =>
+      text.split("\n").find((line) => line.startsWith(`${selector} {`)) ?? "";
+    expect(rule(".pinkie-outline")).toContain("background:var(--pt-float)");
+    expect(rule(".pinkie-mention")).toContain("background:var(--pt-float)");
+    const floats = [...text.matchAll(/--pt-float:([^;}]+)/g)].map((m) => m[1].trim());
+    expect(floats).toEqual(["#fffafc", "#2a2027"]);
+  });
+
   it("is imported by styles.css", () => {
     expect(readFileSync(stylesUrl, "utf8")).toContain('@import "./styles/session-tools.css";');
   });
