@@ -2,7 +2,7 @@
 // K6-6: native window.__pinkieMessageActions compat bridge
 // (ui/src/pages/chat/message-actions-bridge.ts, booted from main.ts).
 //
-// Two passes over the installed Pinkie bundle:
+// Three passes over the installed Pinkie bundle:
 //
 // 1. k6-message-actions-bridge (1440 / 820 x day / night): the legacy injection
 //    laolao-message-actions.js / .css is answered with an empty 200 (coordinator rule
@@ -12,14 +12,20 @@
 //    its history entry, the call laolao-chat-usage / -metre-cite / -metre-files /
 //    -metre-preview / -artifacts / -session-tools make.
 //
-// 2. k6-message-actions-bridge-legacy (1440 day): nothing blocked, so the legacy file
-//    loads in the real order, a `<script defer>` after the entry module in the same
-//    deferred queue (main.ts runs first, readyState already "interactive"). The native
-//    boot must wait for DOMContentLoaded and leave the legacy object alone, otherwise
-//    the legacy guard `if (window.__pinkieMessageActions) return;` switches the whole
-//    injection off. Asserts the module really precedes the legacy script, that the
-//    property is the legacy one (a plain assignment, so configurable), and that the
-//    action row still renders.
+// 2. k6-message-actions-bridge-legacy (1440 day): nothing blocked, the page as Pinkie
+//    serves it. There the head fragment's `<script defer>` sits before the entry module
+//    in the same deferred queue (run 48048105583: legacy at 12, module at 27), so the
+//    legacy file runs first and the native boot finds the slot taken. Asserts the legacy
+//    script is a defer script, that the property is the legacy one (a plain assignment,
+//    so configurable) and works, and that the action row still renders.
+//
+// 3. k6-message-actions-bridge-legacy-late (1440 day): the same page with the legacy
+//    `<script defer>` moved right after the entry module, the order cle-core#675 review
+//    (kx3) worried about: main.ts runs first with readyState already "interactive". The
+//    native boot must wait for DOMContentLoaded and leave the legacy object alone,
+//    otherwise the legacy guard `if (window.__pinkieMessageActions) return;` switches the
+//    whole injection off. Asserts the module now precedes the legacy script, then the
+//    same as pass 2. The boot of 82d54b9b fails this pass.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-message-actions\.(?:js|css)(?:\?|$)/;
@@ -127,7 +133,23 @@ await captureShots({
   },
 });
 
-// 2. Legacy injection loaded in the real order: the native boot must stand aside.
+function assertLegacyOwns(probe) {
+  if (probe.legacyAt < 0 || !probe.legacyDefer) {
+    throw new Error(
+      `legacy laolao-message-actions.js is not a defer script on the page: ${JSON.stringify(probe)}`,
+    );
+  }
+  if (!probe.present || !probe.legacy) {
+    throw new Error(
+      `legacy __pinkieMessageActions was displaced by the native bridge: ${JSON.stringify(probe)}`,
+    );
+  }
+  if (probe.keys !== KEYS || probe.entry !== "entry-answer-1") {
+    throw new Error(`legacy bridge not working: ${JSON.stringify(probe)}`);
+  }
+}
+
+// 2. Legacy injection loaded as served: the native boot must stand aside.
 await captureShots({
   name: "k6-message-actions-bridge-legacy",
   route: "chat",
@@ -137,24 +159,54 @@ await captureShots({
   async setup({ page }) {
     await waitForReply(page);
     const probe = await probeBridge(page);
-    if (probe.legacyAt < 0 || probe.moduleAt < 0 || probe.moduleAt > probe.legacyAt) {
+    console.log(`[legacy] script order: module at ${probe.moduleAt}, legacy at ${probe.legacyAt}`);
+    assertLegacyOwns(probe);
+    await showActionRow(page);
+  },
+});
+
+// 3. Legacy `<script defer>` moved after the entry module: main.ts runs first.
+const LEGACY_TAG = /<script\b[^>]*laolao-message-actions\.js[^>]*>\s*<\/script>[ \t]*\n?/;
+const MODULE_TAG = /<script\b[^>]*type="module"[^>]*>\s*<\/script>/;
+let moved = 0;
+await captureShots({
+  name: "k6-message-actions-bridge-legacy-late",
+  route: "chat",
+  scenario,
+  widths: [1440],
+  themes: ["light"],
+  async prepare({ page }) {
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() !== "document") {
+        await route.fallback();
+        return;
+      }
+      const response = await route.fetch();
+      let html = await response.text();
+      const legacyTag = LEGACY_TAG.exec(html)?.[0];
+      if (legacyTag) {
+        const withoutLegacy = html.replace(legacyTag, "");
+        const moduleTag = MODULE_TAG.exec(withoutLegacy)?.[0];
+        if (moduleTag) {
+          html = withoutLegacy.replace(moduleTag, `${moduleTag}\n${legacyTag.trim()}`);
+          moved += 1;
+        }
+      }
+      const headers = { ...response.headers() };
+      delete headers["content-length"];
+      delete headers["content-encoding"];
+      await route.fulfill({ status: response.status(), headers, body: html });
+    });
+  },
+  async setup({ page }) {
+    await waitForReply(page);
+    const probe = await probeBridge(page);
+    if (moved < 1 || probe.moduleAt < 0 || probe.moduleAt > probe.legacyAt) {
       throw new Error(
-        `not the real load order (module, then legacy defer): ${JSON.stringify(probe)}`,
+        `legacy script not moved after the entry module (moved ${moved}): ${JSON.stringify(probe)}`,
       );
     }
-    if (!probe.legacyDefer) {
-      throw new Error(
-        `legacy laolao-message-actions.js is not a defer script: ${JSON.stringify(probe)}`,
-      );
-    }
-    if (!probe.present || !probe.legacy) {
-      throw new Error(
-        `legacy __pinkieMessageActions was displaced by the native bridge: ${JSON.stringify(probe)}`,
-      );
-    }
-    if (probe.keys !== KEYS || probe.entry !== "entry-answer-1") {
-      throw new Error(`legacy bridge not working: ${JSON.stringify(probe)}`);
-    }
+    assertLegacyOwns(probe);
     await showActionRow(page);
   },
 });
