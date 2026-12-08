@@ -315,6 +315,43 @@ describe("feedback boot — first-launch question", () => {
   });
 });
 
+// #512: Pinkie loads the entry as index-*.js?v=… while lazy chunks import ./index-*.js, so
+// main.ts evaluates twice and installFeedback runs twice on the same window.
+describe("feedback boot — one per window", () => {
+  const questions = () => document.querySelectorAll("#pinkie-feedback-onboarding").length;
+  const statusCalls = () => calls.filter((c) => c.method === "pinkie.feedback.status").length;
+
+  it("a second start on the same window reuses the running boot and asks once", async () => {
+    status = { ok: true, isRelease: true, consent: false, asked: false, queueCount: 0 };
+    const target = makeTarget();
+    boot = startFeedback(target);
+    expect(startFeedback(target)).toBe(boot);
+    await flush();
+    expect(questions()).toBe(1);
+    expect(statusCalls()).toBe(1);
+  });
+
+  it("starts a fresh boot after dispose", async () => {
+    const target = makeTarget();
+    const first = startFeedback(target)!;
+    first.dispose();
+    boot = startFeedback(target);
+    expect(boot).not.toBeNull();
+    expect(boot).not.toBe(first);
+  });
+
+  it("does not stack a second question on one already on the page", async () => {
+    status = { ok: true, isRelease: true, consent: false, asked: false, queueCount: 0 };
+    const stray = document.createElement("div");
+    stray.id = "pinkie-feedback-onboarding";
+    document.body.append(stray);
+    boot = startFeedback(makeTarget());
+    await flush();
+    expect(questions()).toBe(1);
+    expect(boot!.showOnboardingModal()).toBeNull();
+  });
+});
+
 describe("feedback boot — legacy guard", () => {
   it("stays inert when laolao-feedback.js owns __pinkieFeedback", async () => {
     settingsScroll();

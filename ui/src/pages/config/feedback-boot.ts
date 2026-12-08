@@ -31,6 +31,11 @@ const LEGACY_SIDEBAR = "__laolaoSidebar";
 const OFFLINE = "暂时没有连上碧琪，稍后再试。";
 const RETRY_MS = 500;
 const RETRY_LIMIT = 40;
+// One boot per window, shared by every copy of this module. Pinkie's index.html loads the entry
+// as assets/index-*.js?v=…, while lazy chunks import ./index-*.js bare, so main.ts can evaluate
+// twice; Symbol.for keeps the second startFeedback from asking the first-launch question again.
+const BOOT_KEY = Symbol.for("cle-core.feedback.boot");
+const ONBOARDING_ID = "pinkie-feedback-onboarding";
 
 type Rpc = (method: string, params: unknown, timeoutMs: number) => Promise<unknown>;
 export type FeedbackStatusReply = FeedbackStatus & { ok?: boolean; asked?: boolean };
@@ -59,11 +64,21 @@ export interface FeedbackBoot {
 const messageOf = (error: unknown): string =>
   String((error as { message?: unknown } | null)?.message || "");
 
-/** Installs now. Returns null when the legacy injection already owns `__pinkieFeedback`. */
+const slot = (target: FeedbackTarget) =>
+  target as unknown as Record<symbol, FeedbackBoot | undefined>;
+
+/**
+ * Installs now. Returns null when the legacy injection already owns `__pinkieFeedback`, and the
+ * running boot when this window already has one.
+ */
 export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
   const doc = target.document;
   if (!doc || Object.hasOwn(target, LEGACY_OWNER)) {
     return null;
+  }
+  const running = slot(target)[BOOT_KEY];
+  if (running) {
+    return running;
   }
   const rpc = () => (target[LEGACY_SIDEBAR] as { gwRequest?: Rpc } | undefined)?.gwRequest;
   const request = (method: string, params: Record<string, unknown> = {}, timeoutMs = 12_000) => {
@@ -349,14 +364,15 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
   }
 
   function showOnboardingModal(): HTMLElement | null {
-    if (onboardingShown || activeModal) {
+    // The page-level check also covers a stray copy painted by anything else (legacy included).
+    if (onboardingShown || activeModal || doc.getElementById(ONBOARDING_ID)) {
       return null;
     }
     onboardingShown = true;
     closeModal();
 
     const backdrop = node("div", "pinkie-feedback-modal-backdrop");
-    backdrop.id = "pinkie-feedback-onboarding";
+    backdrop.id = ONBOARDING_ID;
     const dialog = node("section", "pinkie-feedback-modal", null, backdrop);
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
@@ -509,7 +525,7 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
   )?.poll;
   const watch = poll?.(syncWhenSettingsOpens, 1200);
 
-  return {
+  const boot: FeedbackBoot = {
     mount,
     refresh,
     openPreview,
@@ -525,8 +541,13 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
       closeModal();
       card?.remove();
       card = null;
+      if (slot(target)[BOOT_KEY] === boot) {
+        delete slot(target)[BOOT_KEY];
+      }
     },
   };
+  slot(target)[BOOT_KEY] = boot;
+  return boot;
 }
 
 /** Boot entry: decides at DOMContentLoaded, after every deferred injection has run. */
