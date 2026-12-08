@@ -118,6 +118,8 @@ for (const variant of ["metre", "classic"]) {
         const box = card?.querySelector(".pk-perm-q");
         const btn = box?.querySelector(".pk-perm-q__btn--yes");
         const cmd = box?.querySelector(".pk-perm-q__cmd");
+        const row = cmd?.closest(".pk-perm-q__row");
+        const who = row?.querySelector(".pk-perm-q__who");
         const r = (node) => node?.getBoundingClientRect();
         const cardBox = r(card);
         const listBox = r(box);
@@ -130,6 +132,11 @@ for (const variant of ["metre", "classic"]) {
             listBox.left >= cardBox.left - 0.5 &&
             listBox.right <= cardBox.right + 0.5,
           ),
+          cmdWidth: r(cmd)?.width ?? 0,
+          rowWidth: r(row?.querySelector(".pk-perm-q__info"))?.width ?? 0,
+          cmdLeft: r(cmd)?.left ?? 0,
+          whoLeft: r(who)?.left ?? 0,
+          cmdBorder: cmd ? getComputedStyle(cmd).borderTopWidth : null,
           cmdColor: cmd ? getComputedStyle(cmd).color : null,
           btnColor: btn ? getComputedStyle(btn).color : null,
           btnBorder: btn ? getComputedStyle(btn).borderTopColor : null,
@@ -139,6 +146,17 @@ for (const variant of ["metre", "classic"]) {
       assert.equal(report.rows, 2);
       assert.equal(report.beforeActions, true, "list must sit above the card's own buttons");
       assert.equal(report.insideCard, true, "list overflows the card");
+      // Legacy chip (laolao-metre-perm.css:91-92): content width with a 1px border,
+      // its box flush with the session name below rather than a full-row strip.
+      assert.ok(
+        report.cmdWidth > 0 && report.cmdWidth < report.rowWidth,
+        `command chip must be narrower than its row (${report.cmdWidth} vs ${report.rowWidth})`,
+      );
+      assert.ok(
+        Math.abs(report.cmdLeft - report.whoLeft) < 1,
+        `command chip must start where the session name does (${report.cmdLeft} vs ${report.whoLeft})`,
+      );
+      assert.equal(report.cmdBorder, "1px", "command chip keeps its 1px border");
     },
   });
 }

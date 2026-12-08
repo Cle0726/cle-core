@@ -42,8 +42,17 @@ html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__info {
   gap: 2px;
   min-width: 0;
 }
+/* A content-width chip, as in laolao-metre-perm.css:91-92 (not stretched to the
+   row by the global code background). */
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__cmd {
+  align-self: flex-start;
+  box-sizing: border-box;
+  max-width: 100%;
   overflow: hidden;
+  padding: 1px 6px;
+  border: 1px solid var(--metre-line-strong, var(--border));
+  border-radius: 4px;
+  background: var(--metre-bg, var(--bg));
   color: var(--metre-text, var(--text));
   font: 400 12.5px/1.45 var(--metre-mono, var(--mono));
   text-overflow: ellipsis;
