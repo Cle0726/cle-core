@@ -67,8 +67,8 @@ describe("ui-font.css", () => {
     expect(base).toMatch(/body\s*\{[^}]*font: 400 14px\/1\.55 var\(--font-body\);/);
   });
 
-  it("is not imported by ui/src/styles.css yet (lands with the skin import)", () => {
+  it("is imported by ui/src/styles.css", () => {
     const stylesCss = readFileSync(resolveUiPath("src/styles.css"), "utf8");
-    expect(stylesCss).not.toContain("ui-font.css");
+    expect(stylesCss).toContain("ui-font.css");
   });
 });

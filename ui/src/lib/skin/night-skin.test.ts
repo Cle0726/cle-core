@@ -95,8 +95,8 @@ describe("night-skin.css", () => {
     }
   });
 
-  it("is not imported by ui/src/styles.css yet (lands with skin-theme.css)", () => {
+  it("is imported by ui/src/styles.css", () => {
     const stylesCss = readFileSync(resolveUiPath("src/styles.css"), "utf8");
-    expect(stylesCss).not.toContain("night-skin.css");
+    expect(stylesCss).toContain("night-skin.css");
   });
 });
