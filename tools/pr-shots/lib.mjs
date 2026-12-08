@@ -56,6 +56,9 @@ export async function captureShots({
   scenario = {},
   prepare,
   setup,
+  // Pinkie-mode readiness: the default sidebar list is hidden in learning mode,
+  // so learning-mode scripts pass their own visible landmark.
+  ready = "#laolao-session-manager",
   widths = [1440, 820],
   themes = ["light", "dark"],
 }) {
@@ -119,7 +122,7 @@ export async function captureShots({
           }
           await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
           if (pinkie) {
-            await page.locator("#laolao-session-manager").waitFor({ timeout: 30000 });
+            await page.locator(ready).waitFor({ timeout: 30000 });
             await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
           }
           await page.screenshot({
