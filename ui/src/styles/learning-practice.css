@@ -30,7 +30,7 @@
 .pinkie-practice-dialog::backdrop {
   background: rgba(49, 31, 57, 0.2);
 }
-html[data-theme-mode="dark"] .pinkie-practice-dialog {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-practice-dialog {
   --il-surface: #211b2b;
   --il-ink: #eee6f4;
   --il-muted: #b6a9c2;

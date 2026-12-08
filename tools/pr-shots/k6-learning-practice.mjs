@@ -120,7 +120,27 @@ await captureShots({
         return Boolean(r && box && r.height > 0 && r.top >= box.top && r.bottom <= box.bottom);
       };
       const left = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
+      // Pinkie night: only [data-pinkie-night], data-theme-mode removed for the probe.
+      const root = document.documentElement;
+      const savedMode = root.getAttribute("data-theme-mode");
+      const savedNight = root.getAttribute("data-pinkie-night");
+      root.removeAttribute("data-theme-mode");
+      root.setAttribute("data-pinkie-night", "");
+      const nightSurface = dialog
+        ? getComputedStyle(dialog).getPropertyValue("--il-surface").trim()
+        : null;
+      if (savedMode === null) {
+        root.removeAttribute("data-theme-mode");
+      } else {
+        root.setAttribute("data-theme-mode", savedMode);
+      }
+      if (savedNight === null) {
+        root.removeAttribute("data-pinkie-night");
+      } else {
+        root.setAttribute("data-pinkie-night", savedNight);
+      }
       return {
+        nightSurface,
         dialogTop: box ? Math.round(box.top) : null,
         topbarBottom: Math.round(
           document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0,
@@ -147,6 +167,12 @@ await captureShots({
     if (report.diagramRadius !== "10px" || report.fieldDisplay !== "grid") {
       throw new Error(`learning-practice.css not applied (${JSON.stringify(report)})`);
     }
+    // kreview @bca554a8 / mac-review @6ad12fcf: Pinkie night with only [data-pinkie-night].
+    if (report.nightSurface !== "#211b2b") {
+      throw new Error(
+        `Pinkie night ([data-pinkie-night] only) not applied (${report.nightSurface})`,
+      );
+    }
     if (!report.waveInView || !report.verdict?.includes("3.160603 V")) {
       throw new Error(`RC result is not fully in view (${JSON.stringify(report)})`);
     }
@@ -159,10 +185,9 @@ await captureShots({
       throw new Error(`form and tabs are not aligned (${report.slotLeft} vs ${report.tabsLeft})`);
     }
     if (blocked.size === 0) {
-      console.warn("k6-learning-practice: legacy practice injection was never requested");
-    } else {
-      console.log(`k6-learning-practice: blocked ${[...blocked].join(", ")}`);
+      throw new Error("k6-learning-practice: legacy practice injection was never requested");
     }
+    console.log(`k6-learning-practice: blocked ${[...blocked].join(", ")}`);
     await page.waitForTimeout(300);
   },
 });
