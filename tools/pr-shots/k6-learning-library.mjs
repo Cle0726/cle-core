@@ -5,27 +5,30 @@
 //
 // Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
 //   laolao-learning-library.js   -> 200, empty body
-// NOT blocked: laolao-learning-library.css stays in super-pinkie for this PR. Its 31 !important
-// rules re-grid the composer while the reader is split and compete with !important rules in
-// laolao-theme.css; without !important (K6 rule) the split layout would change, so the styles
-// move once laolao-theme.css has been migrated (see the PR body).
+// NOT blocked: laolao-learning-library.css stays in super-pinkie for this PR (coordinator ruling
+// (a)). Its priority-flagged rules re-grid the composer while the reader is split and compete
+// with equally flagged rules in laolao-theme.css; K6 forbids the flag, so plain rules would lose
+// and the split layout would change. The styles move once laolao-theme.css has been migrated.
 // The shot switches to learning mode, opens the shelf and an article in the split reader through
 // Pinkie.learning.library; the gateway is wrapped so only library calls get canned answers.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-learning-library\.js(?:[?#]|$)/;
 
+const blocked = new Set();
+
 await captureShots({
   name: "k6-learning-library",
   route: "chat",
   widths: [1440, 820],
-  async setup({ page }) {
-    const blocked = new Set();
+  // lib.mjs contract: stub the legacy injection before navigation (no reload in setup).
+  async prepare({ page }) {
     await page.route(BLOCKED, (route) => {
       blocked.add(new URL(route.request().url()).pathname);
       return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
     });
-    await page.reload();
+  },
+  async setup({ page }) {
     await page.waitForFunction(
       () => typeof window.Pinkie?.learning?.library?.open === "function",
       null,
@@ -115,10 +118,9 @@ await captureShots({
       throw new Error("laolao-learning-library.css not applied (--lib-paper missing)");
     }
     if (blocked.size === 0) {
-      console.warn("k6-learning-library: legacy library injection was never requested");
-    } else {
-      console.log(`k6-learning-library: blocked ${[...blocked].join(", ")}`);
+      throw new Error("k6-learning-library: legacy library injection was never requested");
     }
+    console.log(`k6-learning-library: blocked ${[...blocked].join(", ")}`);
     await page.waitForTimeout(300);
   },
 });

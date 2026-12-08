@@ -59,6 +59,11 @@ describe("installLearningLibrary", () => {
     const { target, entry, intervals } = makeTarget({ Pinkie: { learning: { inline: {} } } });
     const bridge = install(target);
     expect(target.Pinkie.learning.library).toBe(bridge);
+    expect(Object.getOwnPropertyDescriptor(target.Pinkie.learning, "library")).toMatchObject({
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
     expect(Object.keys(target.Pinkie.learning).toSorted()).toEqual(["inline", "library"]);
     expect(Object.keys(bridge ?? {}).toSorted()).toEqual(
       [
@@ -83,6 +88,18 @@ describe("installLearningLibrary", () => {
     expect(entry()).toBeNull();
     expect(intervals[0].cleared).toBe(true);
     expect("library" in target.Pinkie.learning).toBe(false);
+  });
+
+  it("lets a later script assign Pinkie.learning.library without throwing (#427)", () => {
+    const { target } = makeTarget();
+    const bridge = install(target);
+    const other = { open() {} };
+    expect(() => {
+      target.Pinkie.learning.library = other;
+    }).not.toThrow();
+    expect(target.Pinkie.learning.library).toBe(other);
+    bridge?.dispose();
+    expect(target.Pinkie.learning.library).toBe(other);
   });
 
   it("starts only after DOMContentLoaded and steps aside if the legacy injection ran first", () => {
