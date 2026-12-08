@@ -519,6 +519,13 @@ img.chat-avatar {
   }
 }
 
+/* K6 stream-fx: the host renders the streaming cursor itself. While the legacy
+   laolao-stream-fx.js is still loaded it appends a second cursor after ours;
+   show only the native one. */
+.chat-bubble > .pinkie-stream-cursor[data-cle-cursor] ~ .pinkie-stream-cursor {
+  display: none;
+}
+
 /* ── Message metadata (tokens, cost, model, context %) ── */
 .msg-meta {
   display: inline-flex;
