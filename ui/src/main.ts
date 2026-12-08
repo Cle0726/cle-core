@@ -10,6 +10,7 @@ import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.t
 import { installMetreBrand } from "./lib/metre-brand/metre-brand-boot.ts";
 import { installMetreCmdout } from "./lib/metre-cmdout/metre-cmdout-boot.ts";
 import { installMetreFav } from "./lib/metre-fav/metre-fav-boot.ts";
+import { installMetreHome } from "./lib/metre-home/metre-home-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
@@ -116,6 +117,9 @@ installGameDemo();
 // K6: Pinkie-voiced error/warning notices with a "原文" toggle (shared domWatch observer).
 // Inert when the legacy laolao-biqi-notices.js injection already owns window.__pinkieBiqiNotices.
 installBiqiNotices();
+// K6: Metre empty-state prompt line + page entrance (window.__pinkieMetreHome; shared domWatch).
+// Inert when the legacy laolao-metre-home.js injection already owns it.
+installMetreHome();
 // K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
 installComposerBang();
