@@ -238,6 +238,12 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 10px;
+  /* The composer Pinkie is 168px wide at right:72px (132px at right:36px below 850px)
+     and sits above the input, reaching over the stage's bottom-right corner. Keep
+     提交答案 inside the body but clear of that box instead of covering it: the body's
+     right edge sits near the composer's right edge, so reserve the full buddy width
+     plus a small gutter. */
+  padding-right: 184px;
 }
 .laolao-learning-stage__items {
   display: flex;

@@ -241,6 +241,35 @@ await captureShots({
       const question = node?.querySelector(".laolao-learning-stage__question");
       const q = question?.getBoundingClientRect();
       const top = q ? document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2) : null;
+      // Coordinator 12-08 13:48: the composer buddy used to cover 提交答案 in the
+      // 1440 shots. Measure visible rects of the button and the buddy across all
+      // four viewports/themes; they must not intersect (1px slack for AA edges).
+      const submit = [...document.querySelectorAll(".laolao-learning-stage button")].find((b) =>
+        b.textContent?.includes("提交答案"),
+      );
+      const buddies = [...document.querySelectorAll(".pinkie-buddy")].filter((b) => {
+        const cs = getComputedStyle(b);
+        const r = b.getBoundingClientRect();
+        return (
+          cs.display !== "none" &&
+          cs.visibility !== "hidden" &&
+          Number(cs.opacity) > 0 &&
+          r.width > 0 &&
+          r.height > 0
+        );
+      });
+      const intersects = (a, b) =>
+        Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left) - 1) > 0 &&
+        Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) - 1) > 0;
+      const submitBox = submit?.getBoundingClientRect() ?? null;
+      const submitTopmost = submitBox
+        ? submit.contains(
+            document.elementFromPoint(
+              submitBox.left + submitBox.width / 2,
+              submitBox.top + submitBox.height / 2,
+            ),
+          )
+        : false;
       const controls = [...document.querySelectorAll(".chat-group.user")].filter((g) =>
         g.textContent?.includes("[[CLEKK_"),
       );
@@ -255,6 +284,27 @@ await captureShots({
           ? Math.round(composer.getBoundingClientRect().top - node.getBoundingClientRect().bottom)
           : null,
         questionTopmost: Boolean(top && node?.contains(top)),
+        submitTopmost,
+        buddyBoxes: buddies.map((b) => {
+          const r = b.getBoundingClientRect();
+          return {
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom),
+          };
+        }),
+        submitBox: submitBox
+          ? {
+              left: Math.round(submitBox.left),
+              right: Math.round(submitBox.right),
+              top: Math.round(submitBox.top),
+              bottom: Math.round(submitBox.bottom),
+            }
+          : null,
+        submitCovered: Boolean(
+          submitBox && buddies.some((b) => intersects(submitBox, b.getBoundingClientRect())),
+        ),
         notebookButton: Boolean(document.querySelector(".laolao-learning-notebook-button")),
         controls: controls.length,
         controlsShown: controls.filter((g) => getComputedStyle(g).display !== "none").length,
@@ -275,6 +325,19 @@ await captureShots({
     }
     if (!report.questionTopmost) {
       throw new Error("stage question is covered by another element");
+    }
+    if (!report.submitBox) {
+      throw new Error("submit answer button not found");
+    }
+    if (report.submitCovered) {
+      throw new Error(
+        `composer Pinkie covers 提交答案 (button ${JSON.stringify(report.submitBox)}, buddy ${JSON.stringify(report.buddyBoxes)})`,
+      );
+    }
+    if (!report.submitTopmost) {
+      throw new Error(
+        `提交答案 is not the topmost element at its centre (buddy ${JSON.stringify(report.buddyBoxes)})`,
+      );
     }
     if (!report.notebookButton) {
       throw new Error("composer notebook button missing");
