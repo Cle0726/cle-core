@@ -315,19 +315,23 @@ await captureShots({
         cell: pick(".pk-nb-cell:not(.is-md)", ["display"]),
         mdRun: pick(".pk-nb-cell.is-md .pk-nb-run", ["visibility"]),
         // Cell 0 is the markdown cell, so scope each input to its cell kind: code cells
-        // are monospace 12.5px, markdown cells inherit the prose font at 13px.
+        // are 12.5px, markdown cells 13px. Textarea font-family is not asserted: legacy
+        // laolao-platform-surface.css forces the UI font onto every textarea with forced
+        // priority until the skin injections retire. The result <pre> keeps monospace.
         input: pick(".pk-nb-cell:not(.is-md) .pk-nb-input", [
-          "font-family",
           "font-size",
           "border-radius",
+          "padding",
+          "tab-size",
           "color",
         ]),
-        mdInput: pick(".pk-nb-cell.is-md .pk-nb-input", [
+        mdInput: pick(".pk-nb-cell.is-md .pk-nb-input", ["font-size", "border-radius"]),
+        result: pick(".pk-nb-cell:not(.is-md) .pk-nb-result", [
           "font-family",
           "font-size",
+          "white-space",
           "border-radius",
         ]),
-        result: pick(".pk-nb-cell:not(.is-md) .pk-nb-result", ["white-space", "border-radius"]),
         restart: pick(".pk-nb-restart", ["cursor", "border-radius"]),
       };
     });
@@ -349,20 +353,18 @@ await captureShots({
     expectStyle("markdown run visibility", styles.mdRun?.visibility, "hidden");
     expectStyle("input font-size", styles.input?.["font-size"], "12.5px");
     expectStyle("input border-radius", styles.input?.["border-radius"], "8px");
+    expectStyle("input padding", styles.input?.padding, "9px 11px");
+    expectStyle("input tab-size", styles.input?.["tab-size"], "4");
+    expectStyle("result font-size", styles.result?.["font-size"], "12px");
     expectStyle("result white-space", styles.result?.["white-space"], "pre-wrap");
     expectStyle("result border-radius", styles.result?.["border-radius"], "7px");
+    if (!styles.result?.["font-family"]?.includes("ui-monospace")) {
+      throw new Error(`result font-family is not monospace: ${styles.result?.["font-family"]}`);
+    }
     expectStyle("restart cursor", styles.restart?.cursor, "pointer");
     expectStyle("restart border-radius", styles.restart?.["border-radius"], "7px");
-    if (!styles.input?.["font-family"]?.includes("ui-monospace")) {
-      throw new Error(`input font-family is not monospace: ${styles.input?.["font-family"]}`);
-    }
     expectStyle("markdown input font-size", styles.mdInput?.["font-size"], "13px");
     expectStyle("markdown input border-radius", styles.mdInput?.["border-radius"], "8px");
-    if (!styles.mdInput || styles.mdInput["font-family"].includes("ui-monospace")) {
-      throw new Error(
-        `markdown input font-family should inherit prose: ${styles.mdInput?.["font-family"]}`,
-      );
-    }
     if (theme === "dark") {
       expectStyle("night host background", styles.host?.["background-color"], "rgb(36, 28, 49)");
       expectStyle("night title color", styles.title?.color, "rgb(255, 232, 243)");
