@@ -115,6 +115,25 @@ describe("metre-cat-boot", () => {
     boot?.dispose();
   });
 
+  it("stands down when a foreign perch is appended while its own perch is still mounted", () => {
+    const boot = startMetreCat(target());
+    try {
+      vi.advanceTimersByTime(10);
+      const own = document.querySelector(".pk-metre-perch");
+      expect(own).not.toBeNull();
+      const foreign = Object.assign(document.createElement("span"), {
+        className: "pk-metre-perch",
+      });
+      document.querySelector(".agent-chat__composer-combobox")?.append(foreign);
+      runView({ kind: "ask" });
+      vi.advanceTimersByTime(50);
+      expect(own?.isConnected).toBe(false);
+      expect([...document.querySelectorAll(".pk-metre-perch")]).toEqual([foreign]);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
   it("stays down after stand-down or dispose: run-view never re-mounts the perch", () => {
     const boot = startMetreCat(target());
     vi.advanceTimersByTime(10);

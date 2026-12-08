@@ -129,14 +129,14 @@ export function startMetreCat(
     if (!host) {
       return false;
     }
-    if (perch?.isConnected && perch.parentElement === host) {
-      return true;
-    }
     const foreign = [...doc.querySelectorAll(".pk-metre-perch")].some((el) => el !== perch);
     if (foreign) {
       // Another cat (legacy injection) owns the composer: stand down for good.
       stop();
       return false;
+    }
+    if (perch?.isConnected && perch.parentElement === host) {
+      return true;
     }
     if (!perch) {
       perch = doc.createElement("span");
