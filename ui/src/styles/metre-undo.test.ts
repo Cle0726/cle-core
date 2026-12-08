@@ -100,7 +100,7 @@ const coreRules: CoreRule[] = [
     name: ".pinkie-archive-undo",
     matches: (selector) => selector.endsWith(".pinkie-archive-undo"),
     declarations: [
-      "bottom: 140px",
+      "bottom: 176px",
       "border-radius: 6px",
       "var(--metre-surface)",
       "var(--metre-line)",
@@ -149,7 +149,7 @@ describe("metre-undo.css", () => {
 
   it("lifts the toast above the composer and Metre/model footer (win-coord #7517941287)", () => {
     const toastBody = declarationsFor((selector) => selector.endsWith(".pinkie-archive-undo"));
-    expect(toastBody).toContain("bottom: 140px");
+    expect(toastBody).toContain("bottom: 176px");
     expect(toastBody).not.toContain("bottom: 32px");
     expect(metreUndoCss).toContain("#7517941287");
   });

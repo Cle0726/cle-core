@@ -2,12 +2,12 @@
  * Scoped strictly to html[data-laolao-mode="metre"]; other modes are unaffected.
  * `:not(#_mu)` ensures higher specificity than legacy night rules in laolao-sidebar.css
  * without using exclamation-priority overrides.
- * `bottom: 140px` is an intentional Metre-mode placement adjustment per [win-coord]
+ * `bottom: 176px` is an intentional Metre-mode placement adjustment per [win-coord]
  * #7517941287: the legacy `bottom: 32px` from laolao-sidebar.css overlaps the bottom
  * Metre/model footer strip, so the toast is lifted above the composer + footer strip
  * at both 1440px and 820px. */
 html[data-laolao-mode="metre"]:not(#_mu) .pinkie-archive-undo {
-  bottom: 140px;
+  bottom: 176px;
   border: 1px solid var(--metre-line);
   border-radius: 6px;
   background: var(--metre-surface);
