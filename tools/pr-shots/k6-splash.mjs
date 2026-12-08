@@ -49,24 +49,28 @@ async function prepare({ page }) {
     await route.fulfill({ status: 200, contentType: "text/css", body: "" });
   });
 
+  // Init scripts run before HTML parsing, so `document.documentElement` is
+  // still null here. Keep state on a Symbol key and observe `document` itself.
   await page.addInitScript(() => {
+    const state = { native: false, cleared: false };
+    window[Symbol.for("k6.splashState")] = state;
     const markNative = () => {
       const el = document.getElementById("laolao-splash");
       if (el?.dataset?.laolaoSplashNative === "1") {
-        document.documentElement.dataset.k6SplashNative = "1";
+        state.native = true;
       }
     };
     const mo = new MutationObserver(markNative);
-    mo.observe(document.documentElement, {
+    window.addEventListener("laolao:splash-cleared", () => {
+      state.cleared = true;
+      markNative();
+      mo.disconnect();
+    });
+    mo.observe(document, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ["data-laolao-splash-native"],
-    });
-    window.addEventListener("laolao:splash-cleared", () => {
-      markNative();
-      document.documentElement.dataset.k6SplashCleared = "1";
-      mo.disconnect();
     });
   });
 }
@@ -74,11 +78,11 @@ async function prepare({ page }) {
 async function setup({ page }) {
   await page.waitForSelector("#laolao-session-manager", { timeout: 30_000 });
   await page.waitForSelector("#laolao-splash", { state: "hidden", timeout: 30_000 });
-  await page.waitForFunction(() => document.documentElement.dataset.k6SplashCleared === "1", null, {
+  await page.waitForFunction(() => window[Symbol.for("k6.splashState")]?.cleared === true, null, {
     timeout: 15_000,
   });
 
-  const native = await page.evaluate(() => document.documentElement.dataset.k6SplashNative === "1");
+  const native = await page.evaluate(() => window[Symbol.for("k6.splashState")]?.native === true);
   if (!native) {
     throw new Error("expected native splash-boot to own #laolao-splash");
   }
