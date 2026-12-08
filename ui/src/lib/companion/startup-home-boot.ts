@@ -1,3 +1,4 @@
+import { createObserver } from "../dom-watch/dom-watch.ts";
 /**
  * K6-20 startup-home boot: native replacement for super-pinkie
  * `ui/injections/laolao-startup-home.js` (+ `laolao-startup-home.css`, now
@@ -14,7 +15,7 @@
  *
  * Two watches the controller leaves to its host (it owns no observers):
  *  - `document.body` child list → re-mount while the home is active, through
- *    `window.Pinkie.domWatch.createObserver` like the injection;
+ *    the native `lib/dom-watch` observer (the injection used `Pinkie.domWatch`);
  *  - `#laolao-splash` class → `prepareReveal()` once the entry movie starts
  *    leaving (`is-fx-leaving` / `is-leaving`), so the home is in place under the
  *    cover. The controller also listens for `laolao:splash-leaving`, which
@@ -90,33 +91,23 @@ const objectAt = <T>(target: Target, key: string): T | null => {
 const fnAt = <F>(owner: Record<string, unknown> | null, key: string): F | null =>
   owner && typeof owner[key] === "function" ? (owner[key] as F) : null;
 
+/** Native dom-watch observer (no MutationObserver of our own). Body watches use `watch` (subtree, like the injection). */
 function observe(
   target: Target,
   node: Node,
   init: MutationObserverInit,
   callback: MutationCallback,
-): Observer | null {
-  const domWatch = objectAt<{ createObserver?: (cb: MutationCallback) => MutationObserver }>(
-    objectAt<Record<string, unknown>>(target, "Pinkie") ?? {},
-    "domWatch",
-  );
-  if (typeof domWatch?.createObserver === "function") {
-    const watcher = domWatch.createObserver(callback) as MutationObserver & {
-      watch?: (n: Node, o?: MutationObserverInit) => void;
-    };
-    if (typeof watcher.watch === "function") {
-      watcher.watch(node, init);
-    } else {
-      watcher.observe(node, init);
-    }
-    return watcher;
+  subtree: boolean,
+): Observer {
+  const watcher = createObserver(callback, {
+    doc: target.document,
+    MutationObserverCtor: target.MutationObserver,
+  });
+  if (subtree) {
+    watcher.watch(node, init);
+  } else {
+    watcher.observe(node, init);
   }
-  const Ctor = target.MutationObserver;
-  if (typeof Ctor !== "function") {
-    return null;
-  }
-  const watcher = new Ctor(callback);
-  watcher.observe(node, init);
   return watcher;
 }
 
@@ -208,18 +199,24 @@ export function installStartupHome(
       return 0;
     });
   const bodyWatch = doc.body
-    ? observe(target, doc.body, { childList: true }, () => {
-        if (!controller.active || frame) {
-          return;
-        }
-        frame =
-          raf(() => {
-            frame = 0;
-            if (controller.active) {
-              controller.mount();
-            }
-          }) || 0;
-      })
+    ? observe(
+        target,
+        doc.body,
+        { childList: true },
+        () => {
+          if (!controller.active || frame) {
+            return;
+          }
+          frame =
+            raf(() => {
+              frame = 0;
+              if (controller.active) {
+                controller.mount();
+              }
+            }) || 0;
+        },
+        true,
+      )
     : null;
 
   // Prepare the home under the leaving entry movie (see header).
@@ -233,7 +230,13 @@ export function installStartupHome(
         splashWatch = null;
       }
     };
-    splashWatch = observe(target, splash, { attributes: true, attributeFilter: ["class"] }, check);
+    splashWatch = observe(
+      target,
+      splash,
+      { attributes: true, attributeFilter: ["class"] },
+      check,
+      false,
+    );
     check();
   }
   const stopSplashWatch = () => {
