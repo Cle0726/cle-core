@@ -1,0 +1,146 @@
+// Run with: node --import tsx tools/pr-shots/k6-tool-images.mjs --out shots
+// K6: tool image strip migrated from laolao-tool-images.js into cle-core
+// (ui/src/pages/chat/tool-images-boot.ts). The installed Pinkie bundle still
+// ships the legacy injection, so laolao-tool-images.js / .css are stubbed
+// (200, empty body) before navigation; every shot asserts the native
+// accessor owns window.Pinkie.toolImages and the legacy global is absent.
+import assert from "node:assert/strict";
+import { captureShots } from "./lib.mjs";
+
+if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
+  throw new Error("k6-tool-images.mjs needs SHOTS_MODE=pinkie");
+}
+
+const svg = (fill, label) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="${fill}"/><text x="40" y="48" font-size="22" text-anchor="middle" fill="#fff">${label}</text></svg>`,
+  )}`;
+
+const now = Date.now();
+const sessionKey = "agent:project:dashboard:current";
+const read = (id, path) => ({ type: "toolCall", id, name: "read", arguments: { path } });
+const result = (id, text, ts) => ({
+  role: "toolResult",
+  toolCallId: id,
+  toolName: "read",
+  content: text,
+  timestamp: ts,
+});
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "看看这几张截图，哪里不对？" }],
+      timestamp: now - 6000,
+    },
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "我先看一下截图。" },
+        read("read-a", "截图 1.png"),
+        read("read-b", "截图 2.png"),
+      ],
+      stopReason: "toolUse",
+      timestamp: now - 5000,
+    },
+    result("read-a", "[image]", now - 4500),
+    result("read-b", "[image]", now - 4000),
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: "第二张里按钮被裁掉了一半，其余正常。" }],
+      stopReason: "stop",
+      timestamp: now - 3000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "exec.approval.list": { approvals: [] },
+    "plugin.approval.list": { approvals: [] },
+    "pinkie.toolTrace.list": {
+      calls: {
+        "read-a": {
+          images: [
+            { name: "截图 1.png", url: svg("#4f7cff", "1") },
+            { name: "截图 1b.png", url: svg("#2fb47c", "1b") },
+            { name: "旧图.png", url: svg("#999", "x"), exists: false },
+          ],
+        },
+        "read-b": {
+          images: [
+            { name: "截图 2.png", url: svg("#e0663a", "2") },
+            { name: "截图 3.png", url: svg("#8a5cf6", "3") },
+            { name: "截图 4.png", url: svg("#d4a017", "4") },
+            { name: "截图 5.png", url: svg("#3aa6c4", "5") },
+            { name: "截图 6.png", url: svg("#c43a7a", "6") },
+          ],
+        },
+      },
+    },
+  },
+};
+
+async function stubLegacyInjection({ page }) {
+  await page.route("**/laolao-tool-images.js*", (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+  );
+  await page.route("**/laolao-tool-images.css*", (route) =>
+    route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+  );
+}
+
+await captureShots({
+  name: "k6-tool-images",
+  route: "chat",
+  scenario,
+  prepare: stubLegacyInjection,
+  setup: async ({ page, gateway }) => {
+    await page.locator(".chat-group.assistant .chat-text").first().waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    const bridge = await page.evaluate(() => ({
+      accessor: typeof Object.getOwnPropertyDescriptor(window.Pinkie ?? {}, "toolImages")?.get,
+      legacy: Object.hasOwn(window, "__pinkieToolImages"),
+    }));
+    assert.equal(bridge.accessor, "function", "native accessor must own Pinkie.toolImages");
+    assert.equal(bridge.legacy, false, "legacy laolao-tool-images.js must not be loaded");
+    await gateway.waitForRequest("pinkie.toolTrace.list");
+    // Paint again now that the process rows exist (the boot also polls every 1.5s).
+    await page.evaluate(() => window.Pinkie.toolImages.refresh());
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll(".pinkie-tool-thumbs")].some(
+          (strip) => strip.getClientRects().length > 0,
+        ),
+      undefined,
+      { timeout: 30_000 },
+    );
+    const strips = await page.evaluate(() =>
+      [...document.querySelectorAll(".pinkie-tool-thumbs")].map((strip) => ({
+        thumbs: strip.querySelectorAll(".pinkie-tool-thumb").length,
+        gone: strip.querySelectorAll(".pinkie-tool-thumb.is-gone").length,
+        more: strip.querySelector(".pinkie-tool-thumbs__more")?.textContent ?? "",
+        name: strip.querySelector(".pinkie-tool-thumbs__name")?.textContent ?? "",
+      })),
+    );
+    assert.ok(strips.length >= 1, JSON.stringify(strips));
+    for (const strip of strips) {
+      assert.ok(strip.thumbs >= 1 && strip.thumbs <= 4, JSON.stringify(strip));
+    }
+    assert.ok(
+      strips.some((strip) => strip.more !== "" && strip.name !== ""),
+      `expected a +N strip with a file name: ${JSON.stringify(strips)}`,
+    );
+    await page.locator(".pinkie-tool-thumbs:visible").first().scrollIntoViewIfNeeded();
+  },
+});
