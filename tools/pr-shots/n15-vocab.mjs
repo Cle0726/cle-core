@@ -1,0 +1,92 @@
+// Run with: node --import tsx tools/pr-shots/n15-vocab.mjs --out shots
+// N15: Study Desk vocab view registered natively on the N10 host
+// (ui/src/lib/study-desk/vocab-wire.ts). The installed Pinkie bundle still ships
+// the legacy injection, so before navigation the files this PR retires are
+// answered with 200 and an empty body:
+//   - laolao-study-desk*.js
+//   - laolao-study-desk*.css
+// Shots: Pinkie mode only, 1440 / 820, day / night.
+import assert from "node:assert/strict";
+import { captureShots } from "./lib.mjs";
+
+if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
+  throw new Error("n15-vocab.mjs needs SHOTS_MODE=pinkie");
+}
+
+const SESSION_KEY = "agent:learning:main";
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey: SESSION_KEY,
+  historyMessages: [],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "exec.approval.list": { approvals: [] },
+    "plugin.approval.list": { approvals: [] },
+  },
+};
+
+async function stubLegacyInjection({ page }) {
+  await page.route(/\/laolao-study-desk[^/]*\.js(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+  );
+  await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+  );
+  await page.addInitScript(() => {
+    localStorage.setItem("laolao:active-mode", "learning");
+    localStorage.setItem("laolao.workspaceMode.v1", "learning");
+    window.__n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
+  });
+}
+
+async function openVocab({ page, theme }) {
+  const desk = page.locator("#pinkie-study-desk");
+  await desk.waitFor({ timeout: 30_000 });
+
+  const globalsBefore = await page.evaluate(() =>
+    Object.keys(window).filter((k) => k.startsWith("__")),
+  );
+
+  // Switch into the vocab view through the native rail button.
+  await page.locator('#pinkie-study-desk [data-go="vocab"]').click();
+  const vocab = page.locator("#pinkie-study-desk .pinkie-vocab");
+  await vocab.waitFor({ timeout: 30_000 });
+
+  // Drawn natively: legacy injection must not have run, no new window.__* globals.
+  const state = await page.evaluate((before) => {
+    const now = Object.keys(window).filter((k) => k.startsWith("__"));
+    return {
+      legacy: Object.hasOwn(window, "__pinkieStudyDesk"),
+      added: now.filter((k) => !before.includes(k)),
+      removed: before.filter((k) => !now.includes(k)),
+    };
+  }, globalsBefore);
+  assert.equal(state.legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
+  assert.deepEqual(state.added, [], "vocab view must not publish new window.__* globals");
+  assert.deepEqual(state.removed, [], "window.__* set must be identical before/after switching in");
+  assert.equal(
+    await page.evaluate(() => document.querySelector("#pinkie-study-desk")?.dataset.view),
+    "vocab",
+    "desk must be on the vocab view",
+  );
+
+  const want = theme === "dark" ? "night" : "day";
+  await page.waitForFunction(
+    (expected) => document.querySelector("#pinkie-study-desk")?.dataset.theme === expected,
+    want,
+  );
+}
+
+await captureShots({
+  name: "n15-vocab",
+  route: `chat?session=${encodeURIComponent(SESSION_KEY)}`,
+  scenario,
+  prepare: stubLegacyInjection,
+  setup: openVocab,
+});
