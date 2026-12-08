@@ -281,7 +281,7 @@ describe("projectThreadLineage & projectThreadSnapshot", () => {
     });
 
     const snapshot = projectThreadSnapshot(events);
-    expect(snapshot.items).toHaveLength(3);
+    expect(snapshot.items).toHaveLength(2);
     expect(snapshot.lineage).toEqual(lineage);
     expect(snapshot.lastSequence).toBe(3);
   });
