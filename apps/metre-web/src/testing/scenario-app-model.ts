@@ -14,6 +14,7 @@
 
 import type { ScenarioSnapshot } from "./scenario-loader.js";
 import type { ScenarioFixture, ScenarioId } from "./scenarios.js";
+import { FROZEN_TIME_MS, frozenTimeOffsetMs } from "./frozen-clock.js";
 
 /** One row in the always-present session list every scenario snapshot carries. */
 export interface AppSessionSummary {
@@ -162,6 +163,11 @@ export interface ScenarioAppSnapshot {
   readonly diff: DiffModel | null;
   readonly offline: OfflineModel | null;
   readonly lockCurtain: LockCurtainModel | null;
+  /** `mw-split-board` only: real sidebar rows + a short timeline exchange +
+   * composer draft, for assembling the genuine three-column `<metre-live-layout>`
+   * shell instead of the separate `.scenario-*` markup every other scenario
+   * still uses. `null` for every other scenario. */
+  readonly fullShell: FullShellModel | null;
 }
 
 // Narrowed shapes of each scenario's own `content` (mirrors `scenarios.ts`
@@ -250,6 +256,51 @@ interface SplitBoardContent {
   readonly navToggleHittable: boolean;
   readonly summaryUsesRealData: boolean;
   readonly summaryUsesPlaceholderImage: boolean;
+  readonly sidebarSessions: ReadonlyArray<{
+    readonly key: string;
+    readonly labelZh: string;
+    readonly updatedAtOffset: number;
+    readonly hasActiveRun?: boolean;
+    readonly parentSessionKey?: string;
+  }>;
+  readonly composerDraftZh: string;
+  readonly composerEngine?: FullShellComposerEngine;
+  readonly composerUsageRatio?: number;
+}
+
+/** One sidebar row for {@link FullShellModel} -- a minimal, DOM-free mirror
+ * of the real `SessionRow` shape (`transport/rpc-types.ts`) that `metre-app.ts`
+ * maps onto it, kept local here so this pure module never imports from
+ * `transport/` (see file header: only `./scenario-loader.ts`/`./scenarios.ts`). */
+export interface FullShellSessionRow {
+  readonly key: string;
+  readonly labelZh: string;
+  readonly parentKey: string | null;
+  readonly hasActiveRun: boolean;
+}
+
+/** `mw-split-board`'s complete-shell data: real multi-session sidebar rows,
+ * a short timeline exchange for the stage, and a non-empty composer draft --
+ * everything `renderScenario` needs to assemble the *real* `<metre-live-layout>`
+ * three-column shell (sidebar/stage/composer/workbench) instead of the
+ * separate `.scenario-*` markup every other scenario still uses. */
+export interface FullShellModel {
+  readonly sidebarRows: readonly FullShellSessionRow[];
+  readonly selectedKey: string;
+  readonly turnItems: readonly AppTurnItem[];
+  readonly composerDraftZh: string;
+  /** Engine + model shown in the composer's engine menu; null = not shown. */
+  readonly composerEngine: FullShellComposerEngine | null;
+  /** Composer usage-ring fill in [0, 1]; 0 = no reading. */
+  readonly composerUsageRatio: number;
+}
+
+/** The composer engine/model pick a full-shell scenario displays. */
+export interface FullShellComposerEngine {
+  readonly engineId: string;
+  readonly engineLabel: string;
+  readonly modelId: string;
+  readonly modelLabel: string;
 }
 
 interface EnsembleAllContent {
@@ -552,5 +603,39 @@ export function buildScenarioAppSnapshot(loaded: ScenarioSnapshot): ScenarioAppS
     diff: id === "mw-diff-panel" ? buildDiff(fixture) : null,
     offline: id === "mw-offline-recover" ? buildOffline(fixture) : null,
     lockCurtain: id === "mw-lock-curtain" ? buildLockCurtain(fixture) : null,
+    fullShell: id === "mw-split-board" ? buildFullShell(fixture) : null,
+  };
+}
+
+function buildFullShell(fixture: ScenarioFixture): FullShellModel {
+  const content = fixture.content as SplitBoardContent;
+  const sidebarRows: FullShellSessionRow[] = content.sidebarSessions.map((row) => ({
+    key: row.key,
+    labelZh: row.labelZh,
+    parentKey: row.parentSessionKey ?? null,
+    hasActiveRun: row.hasActiveRun ?? false,
+  }));
+  const selectedKey = sidebarRows[0]?.key ?? DEFAULT_SESSION.key;
+  const turnItems: AppTurnItem[] = [
+    {
+      id: "split-turn-1",
+      kind: "message",
+      atMs: FROZEN_TIME_MS,
+      summaryZh: "这周的总谱标注有没有遗漏？",
+    },
+    {
+      id: "split-turn-2",
+      kind: "message",
+      atMs: frozenTimeOffsetMs(1),
+      summaryZh: "已核对完毕，声部标注与原稿一致。",
+    },
+  ];
+  return {
+    sidebarRows,
+    selectedKey,
+    turnItems,
+    composerDraftZh: content.composerDraftZh,
+    composerEngine: content.composerEngine ?? null,
+    composerUsageRatio: content.composerUsageRatio ?? 0,
   };
 }

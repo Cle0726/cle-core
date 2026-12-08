@@ -5,6 +5,7 @@ import {
   ThreadRpcRequestError,
   parseReplayResult,
   parsePendingListResult,
+  parseBackgroundListResult,
   parseExecApprovalsPayload,
   parseMetreGuardStatus,
   type ThreadRpcConnectionState,
@@ -267,6 +268,59 @@ describe("ThreadRpcClient read operations are attempted regardless of connection
     });
     await client.getMetreStatus();
     expect(request).toHaveBeenCalledWith("pinkie.guard.metreStatus", {});
+  });
+
+  it("getChatHistory() calls chat.history while disconnected and forwards options", async () => {
+    const { client, request } = makeClient({
+      state: "disconnected",
+      request: async () => ({
+        sessionKey: "agent:metre:s1",
+        messages: [{ id: "m1", role: "user", content: "历史消息" }],
+      }),
+    });
+    const result = await client.getChatHistory("agent:metre:s1", { limit: 100, offset: 0 });
+    expect(request).toHaveBeenCalledWith("chat.history", {
+      sessionKey: "agent:metre:s1",
+      limit: 100,
+      offset: 0,
+    });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]?.text).toBe("历史消息");
+  });
+
+  it("getChatHistory() throws ThreadRpcRequestError on an unparsable payload", async () => {
+    const { client } = makeClient({ request: async () => ({ bogus: true }) });
+    await expect(client.getChatHistory("agent:metre:s1")).rejects.toBeInstanceOf(ThreadRpcRequestError);
+  });
+
+  it("listBackground() calls thread.background.list and parses string or object details", async () => {
+    const { client, request } = makeClient({
+      state: "disconnected",
+      request: async () => ({
+        threadId: "t-1",
+        jobs: [
+          { jobId: "bg-1", detail: "运行构建", startedAt: 100 },
+          { jobId: "bg-2", detail: { summary: "同步索引" }, startedAt: 200 },
+          { jobId: "" }, // dropped
+        ],
+      }),
+    });
+    const result = await client.listBackground("t-1");
+    expect(request).toHaveBeenCalledWith("thread.background.list", { threadId: "t-1" });
+    expect(result).toEqual({
+      threadId: "t-1",
+      jobs: [
+        { jobId: "bg-1", detail: "运行构建", startedAt: 100 },
+        { jobId: "bg-2", detail: "同步索引", startedAt: 200 },
+      ],
+    });
+    expect(parseBackgroundListResult(null)).toBeNull();
+    expect(parseBackgroundListResult({ threadId: "t-1", jobs: "bad" })).toBeNull();
+  });
+
+  it("listBackground() throws ThreadRpcRequestError on an unparsable payload", async () => {
+    const { client } = makeClient({ request: async () => ({ bogus: true }) });
+    await expect(client.listBackground("t-1")).rejects.toBeInstanceOf(ThreadRpcRequestError);
   });
 });
 

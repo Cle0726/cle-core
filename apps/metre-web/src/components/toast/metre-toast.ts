@@ -42,16 +42,17 @@ export class MetreToast extends LitElement {
       min-width: 200px;
       max-width: min(480px, calc(100vw - 32px));
       padding: 10px 12px;
-      border-radius: 8px;
-      background: var(--metre-toast-bg, var(--metre-panel));
+      border-radius: 12px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
       color: var(--metre-text);
-      box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+      box-shadow: 0 10px 28px rgba(27, 26, 24, 0.14);
     }
     .toast[data-kind="success"] {
-      border-left: 3px solid var(--metre-success, #2e7d32);
+      border-left: 3px solid var(--metre-accent);
     }
     .toast[data-kind="undo"] {
-      border-left: 3px solid var(--metre-accent, #3b82f6);
+      border-left: 3px solid var(--metre-accent);
     }
     .message {
       flex: 1 1 auto;
@@ -63,16 +64,18 @@ export class MetreToast extends LitElement {
     }
     button {
       flex: 0 0 auto;
-      border: 0;
-      background: transparent;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-surface);
       cursor: pointer;
       font-size: 13px;
-      padding: 4px 8px;
-      border-radius: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
       color: var(--metre-text);
     }
     .action {
-      color: var(--metre-accent, #3b82f6);
+      border-color: var(--metre-accent);
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
       font-weight: 600;
     }
     .close {
@@ -80,6 +83,9 @@ export class MetreToast extends LitElement {
     }
     button:hover {
       background: var(--metre-sidebar-hover);
+    }
+    .action:hover {
+      background: var(--metre-accent-soft);
     }
   `;
 
