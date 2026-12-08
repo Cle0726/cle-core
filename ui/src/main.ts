@@ -12,6 +12,7 @@ import { installMetreFav } from "./lib/metre-fav/metre-fav-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
+import { installMetrePr } from "./lib/metre-pr/metre-pr-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
@@ -136,6 +137,9 @@ installMetreMinimap();
 // __pinkieUpdateProgress, called by the desktop shells). Inert when the legacy
 // laolao-update-dialog.js injection already owns them.
 installUpdateDialog();
+// K6: Metre「PR」page (审查 / 跟进 / 合并) + workbench status-bar item (Pinkie.metrePr);
+// inert when the legacy laolao-metre-pr injection already owns it.
+installMetrePr();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
