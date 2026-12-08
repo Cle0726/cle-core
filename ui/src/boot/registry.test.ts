@@ -47,14 +47,30 @@ describe("boot registry", () => {
     }
   });
 
-  it("keeps the legacy install order (night mode first, metre library last)", () => {
+  it("keeps the exact legacy main.ts install order", () => {
     const files = readdirSync(here)
       .filter((f) => /^\d+-.+\.ts$/.test(f) && !f.endsWith(".test.ts"))
       .toSorted();
-    expect(files[0]).toBe("010-night-mode.ts");
-    expect(files.at(-1)).toBe("180-metre-library.ts");
-    const idx = (n: string) => files.indexOf(n);
-    expect(idx("070-motion.ts")).toBeLessThan(idx("080-crew.ts"));
+    expect(files).toEqual([
+      "010-night-mode.ts",
+      "020-engines-sync.ts",
+      "030-dom-watch.ts",
+      "040-format.ts",
+      "050-tuning.ts",
+      "060-page-warmup.ts",
+      "070-motion.ts",
+      "080-crew.ts",
+      "090-compaction-glyph.ts",
+      "100-model-name-util.ts",
+      "110-icons.ts",
+      "120-platform-surface.ts",
+      "130-selection-actions.ts",
+      "140-image-viewer.ts",
+      "150-first-person.ts",
+      "160-composer-bang.ts",
+      "170-session-list.ts",
+      "180-metre-library.ts",
+    ]);
   });
 
   it("main.ts has no hand-written install calls and styles.css has no boot imports", () => {
