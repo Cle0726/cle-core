@@ -8,8 +8,13 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const now = Date.now();
 const SESSION_KEY = "agent:main:mtfx-shot";
-const ASSISTANT_REPLY = "原生模式转场引擎已经就绪，切换模式时会丝滑展开动画并自动清理浮层。";
+const SESSION_TITLE = "下周发布会准备清单";
+const ASSISTANT_REPLY =
+  "好的，已按时间节点排好：先确认场地与演讲稿定稿，周三前完成演示视频联调，周五发出媒体与嘉宾最终提醒。";
 const EXPECTED_MODES = ["chat", "project", "thinking", "learning", "unrestricted"];
+
+// Per-page counters for the legacy assets blocked in prepare().
+const interceptedByPage = new WeakMap();
 
 const scenario = {
   sessionKey: SESSION_KEY,
@@ -18,7 +23,7 @@ const scenario = {
   historyMessages: [
     {
       role: "user",
-      content: [{ type: "text", text: "切到项目模式看看新的转场动画效果。" }],
+      content: [{ type: "text", text: "帮我把下周的产品发布会准备清单按优先级排一下。" }],
       timestamp: now - 60_000,
     },
     {
@@ -43,8 +48,8 @@ const scenario = {
           key: SESSION_KEY,
           agentId: "main",
           kind: "direct",
-          label: "模式转场引擎",
-          displayName: "模式转场引擎",
+          label: SESSION_TITLE,
+          displayName: SESSION_TITLE,
           model: "gpt-5.5",
           modelProvider: "openai",
           updatedAt: now,
@@ -59,21 +64,38 @@ await captureShots({
   route: "chat",
   scenario,
   widths: [1440, 820],
+  async prepare({ page }) {
+    // Block only this PR's legacy assets before the first load so the native engine must carry the behaviour.
+    const counts = { js: 0, css: 0 };
+    interceptedByPage.set(page, counts);
+    await page.route(/\/laolao-mode-transition-fx\.js(?:\?|$)/, (route) => {
+      counts.js += 1;
+      return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
+    });
+    await page.route(/\/laolao-mode-transition-fx\.css(?:\?|$)/, (route) => {
+      counts.css += 1;
+      return route.fulfill({ status: 200, contentType: "text/css", body: "" });
+    });
+  },
   async setup({ page }) {
-    // Block only this PR's legacy assets so the native engine must carry the behaviour.
-    await page.route(/\/laolao-mode-transition-fx\.js(?:\?|$)/, (route) =>
-      route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
-    );
-    await page.route(/\/laolao-mode-transition-fx\.css(?:\?|$)/, (route) =>
-      route.fulfill({ status: 200, contentType: "text/css", body: "" }),
-    );
-    await page.reload();
-
     await page.getByText(ASSISTANT_REPLY).first().waitFor({ state: "visible", timeout: 30_000 });
     await page
       .locator("#laolao-splash")
       .waitFor({ state: "hidden", timeout: 30_000 })
       .catch(() => {});
+
+    const counts = interceptedByPage.get(page);
+    assert.ok(counts, "legacy asset interception should be installed in prepare()");
+    const interceptedJs = counts.js;
+    const interceptedCss = counts.css;
+    assert.ok(
+      interceptedJs >= 1,
+      `laolao-mode-transition-fx.js should be intercepted at least once (got ${interceptedJs})`,
+    );
+    assert.ok(
+      interceptedCss >= 1,
+      `laolao-mode-transition-fx.css should be intercepted at least once (got ${interceptedCss})`,
+    );
 
     const api = await page.evaluate(async () => {
       const fx = window.PinkieModeTransitionFx;
