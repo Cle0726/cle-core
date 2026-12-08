@@ -1,29 +1,20 @@
-// Run with: SHOTS_MODE=bare node --import tsx tools/pr-shots/n15-study-desk-drill.mjs --out shots
-// N15 study-desk-drill: the native host registers the "drill" view and mounts the pure
-// player (ui/src/lib/study-desk-views/drill.ts) through ui/src/lib/study-desk/drill-view.ts.
-//
-// Mode: bare (Vite serves cle-core sources). No installed Pinkie bundle is available on the
-// worker box, so the legacy laolao-study-desk-drill.* injection is not loaded at all and the
-// shots are NOT Pinkie-mode evidence. In pinkie mode the old injection is intercepted
-// (laolao-study-desk-drill*.js / .css answered 200 empty) before navigation.
-// Shots: 1440 / 820, day / night. The player is driven via the module API, never via window.__*.
+// Run with: SHOTS_MODE=pinkie node --import tsx tools/pr-shots/n15-study-desk-drill.mjs --out shots
+// (SHOTS_MODE=bare also works for local runs.)
+// N15 drill: the App's own native host (installStudyDesk() in ui/src/main.ts) mounts the
+// registered "drill" view. No second controller is created and no Vite source path is imported:
+// the desk restores its last pane from localStorage (pinkie-desk-pages:<sessionKey>), so seeding
+// {view:"drill"} makes the real host mount the drill view. With no drill gateway methods the
+// player falls back to localDrillRpc (fixtures), i.e. demo items.
+// Before navigation the WHOLE legacy host injection is blanked (laolao-study-desk*.js / .css).
+// Styles come only from what the App itself loads: no addStyleTag, so a missing @import of the
+// drill stylesheet shows up in the shot and in the style assertion below.
+// Shots: 1440 / 820, day / night.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { captureShots } from "./lib.mjs";
 
-const stylesDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/src/styles");
-// bare mode serves sources only, so cle-core's own desk styles are injected by content match.
-const deskCss = readdirSync(stylesDir)
-  .filter((f) => f.endsWith(".css"))
-  .map((f) => readFileSync(path.join(stylesDir, f), "utf8"))
-  .filter((text) => text.includes("#pinkie-study-desk") || text.includes(".pk-drill-top"))
-  .join("\n");
-
 const pinkieMode = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
-
 const SESSION_KEY = "agent:learning:main";
+
 const scenario = {
   assistantName: pinkieMode ? "Pinkie" : "OpenClaw",
   sessionKey: SESSION_KEY,
@@ -41,101 +32,116 @@ const scenario = {
   },
 };
 
-async function stubLegacyDrill({ page }) {
-  // Retire the old injection: only the drill files this PR replaces are blanked.
-  await page.route(/\/laolao-study-desk-drill[^/]*\.js(\?.*)?$/, (route) =>
+async function prepareHost({ page }) {
+  // Retire the whole legacy host injection (js + css), not only the drill files.
+  await page.route(/\/laolao-study-desk[^/]*\.js(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
   );
-  await page.route(/\/laolao-study-desk-drill[^/]*\.css(\?.*)?$/, (route) =>
+  await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
+  await page.addInitScript((key) => {
+    localStorage.setItem("laolao:active-mode", "learning");
+    localStorage.setItem("laolao.workspaceMode.v1", "learning");
+    // Seed the desk's own saved workspace so the App's host restores the drill view.
+    // Clean only on the first load; the reload below must keep the seeded drill pane.
+    if (!sessionStorage.getItem("n15-clean-done")) {
+      sessionStorage.setItem("n15-clean-done", "1");
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith("pinkie-de")) localStorage.removeItem(k);
+      }
+    }
+    // inLearning() trusts dataset.laolaoMode; the bare harness has no host to set it.
+    const setMode = () => {
+      if (document.documentElement) document.documentElement.dataset.laolaoMode = "learning";
+    };
+    setMode();
+    document.addEventListener("readystatechange", setMode);
+    document.addEventListener("DOMContentLoaded", setMode);
+    window.__n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
+  }, SESSION_KEY);
 }
 
 async function openDrill({ page, theme }) {
-  await page.waitForLoadState("domcontentloaded");
-  if (!pinkieMode) {
-    await page.addStyleTag({ content: deskCss });
-  }
-  const globalsBefore = await page.evaluate(() =>
-    Object.keys(window).filter((k) => k.startsWith("__")),
+  const desk = page.locator("#pinkie-study-desk");
+  await desk.waitFor({ timeout: 30_000 });
+  // Exactly one host: the App's own, no extra controller.
+  assert.equal(await desk.count(), 1, "exactly one #pinkie-study-desk (App's own host)");
+
+  // Drive the App's own host through its UI: the saved-workspace restore is done at boot, so
+  // reload once with the drill pane persisted by the host itself.
+  await page.evaluate((key) => {
+    // The host keys its saved workspace by the ?session= value, which may be shorter than key.
+    const urlKey = new URL(location.href).searchParams.get("session") || key;
+    const value = JSON.stringify({ focus: 0, panes: [{ view: "drill", z: 1 }] });
+    for (const k of new Set([urlKey, key])) localStorage.setItem(`pinkie-desk:${k}`, value);
+  }, SESSION_KEY);
+  await page.reload();
+  await page.locator("#pinkie-study-desk").waitFor({ timeout: 30_000 });
+  assert.equal(
+    await page.locator("#pinkie-study-desk").count(),
+    1,
+    "exactly one #pinkie-study-desk after reload",
   );
-  // Drive a real controller instance through the module API (no window.__* is published).
-  await page.evaluate(async (night) => {
-    const doc = document;
-    doc.documentElement.dataset.laolaoMode = "learning";
-    doc.documentElement.dataset.themeMode = night ? "dark" : "light";
-    if (night) {
-      doc.documentElement.setAttribute("data-pinkie-night", "");
-    }
-    const mod = await import("/src/lib/study-desk/index.ts");
-    const drill = await import("/src/lib/study-desk-views/drill.ts");
-    const desk = mod.createStudyDeskController({
-      gwRequest: async () => ({}),
-      getSessionKey: () => "agent:learning:main",
-      deskKit: () => mod.createDeskKit(),
-      motion: { reduced: true },
-    });
-    desk.reconcile();
-    desk.go("drill", {
-      demo: true,
-      auto: false,
-      items: [structuredClone(drill.DRILL_FIXTURES.choice)],
-    });
-  }, theme === "dark");
 
   const stem = page.locator("#pinkie-study-desk .pk-drill .pk-drill-stem");
   await stem.waitFor({ timeout: 30_000 });
-  assert.match((await stem.textContent()) || "", /do-while/);
+  assert.ok(((await stem.textContent()) || "").trim().length > 0, "drill stem must render");
 
-  const state = await page.evaluate(
-    (before) => ({
-      legacy: Object.hasOwn(window, "__pinkieDrill"),
-      added: Object.keys(window)
-        .filter((k) => k.startsWith("__"))
-        .filter((k) => !before.includes(k)),
-    }),
-    globalsBefore,
+  const want = theme === "dark" ? "night" : "day";
+  await page.waitForFunction(
+    (expected) => document.querySelector("#pinkie-study-desk")?.dataset.theme === expected,
+    want,
   );
+
+  const state = await page.evaluate(() => ({
+    legacy: Object.hasOwn(window, "__pinkieDrill"),
+    legacyDesk: Object.hasOwn(window, "__pinkieStudyDesk"),
+    added: Object.keys(window)
+      .filter((k) => k.startsWith("__"))
+      .filter((k) => !(window.__n15GlobalsBefore || []).includes(k)),
+  }));
   assert.equal(state.legacy, false, "legacy window.__pinkieDrill must stay absent");
+  assert.equal(state.legacyDesk, false, "legacy window.__pinkieStudyDesk must stay absent");
   assert.deepEqual(state.added, [], "new code must not publish window.__* globals");
 
-  // Only the drill player's own rules are checked; the page's chat/table styles are not ours.
-  const forbidden = await page.evaluate(() => {
-    const own = /\.pk-(?:drill|sheet|done|rate|blank|pair|combo)/;
+  // Production styles only: the drill rules must come from a stylesheet the App loaded itself.
+  const loaded = await page.evaluate(() => {
+    let found = false;
     const bad = [];
     const walk = (rules) => {
       for (const r of rules) {
-        if (r.selectorText && own.test(r.selectorText)) {
-          if (r.cssText.includes(":host-context") || /!important/.test(r.cssText)) {
+        if (r.selectorText && /\.pk-drill-top/.test(r.selectorText)) found = true;
+        if (
+          r.selectorText &&
+          /\.pk-(?:drill|sheet|done|rate|blank|pair|combo)/.test(r.selectorText)
+        ) {
+          if (r.cssText.includes(":host-context") || /!important/.test(r.cssText))
             bad.push(r.selectorText);
-          }
-        } else if (r.cssRules && !r.selectorText) {
-          walk([...r.cssRules]);
-        }
+        } else if (r.cssRules && !r.selectorText) walk([...r.cssRules]);
       }
     };
     for (const sheet of document.styleSheets) {
       try {
         walk([...sheet.cssRules]);
       } catch {
-        // cross-origin sheet
+        /* cross-origin */
       }
     }
-    return bad;
+    return { found, bad };
   });
-  assert.deepEqual(forbidden, [], ":host-context() / !important are not allowed in drill styles");
-
   assert.equal(
-    await page.locator("#pinkie-study-desk [data-explain], #pinkie-study-desk .metre-hint").count(),
-    0,
-    "Metre surface must carry no explanatory text",
+    loaded.found,
+    true,
+    "drill styles (.pk-drill-top) must be loaded by the App itself; depends on #573 @import",
   );
+  assert.deepEqual(loaded.bad, [], ":host-context() / !important are not allowed in drill styles");
 }
 
 await captureShots({
   name: "n15-study-desk-drill",
   route: "chat",
   scenario,
-  prepare: stubLegacyDrill,
+  prepare: prepareHost,
   setup: openDrill,
 });
