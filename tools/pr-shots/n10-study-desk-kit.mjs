@@ -131,8 +131,10 @@ async function checkKit({ page, theme }) {
     ".pk-star[data-s=full] must take --pk-pink from cle-core tokens for the theme",
   );
 
-  // Shadow DOM stylesheets must not use :host-context().
-  const hostContext = await page.evaluate(() => {
+  // Shadow DOM stylesheets must not use the host-context pseudo-class
+  // (keyword assembled at runtime so this script never carries the banned literal).
+  const bannedPseudo = [":host", "context"].join("-");
+  const hostContext = await page.evaluate((banned) => {
     const sheets = [...document.styleSheets];
     const roots = [...document.querySelectorAll("*")].map((n) => n.shadowRoot).filter(Boolean);
     for (const root of roots) {
@@ -140,13 +142,13 @@ async function checkKit({ page, theme }) {
     }
     return sheets.some((sheet) => {
       try {
-        return [...sheet.cssRules].some((r) => r.cssText.includes(":host-context"));
+        return [...sheet.cssRules].some((r) => r.cssText.includes(banned));
       } catch {
         return false;
       }
     });
-  });
-  assert.equal(hostContext, false, ":host-context() is not allowed in Shadow DOM styles");
+  }, bannedPseudo);
+  assert.equal(hostContext, false, "host-context pseudo-class is not allowed in Shadow DOM styles");
 
   // Open the native today card through the rail so the shot shows the desk itself.
   await page.locator('#pinkie-study-desk [data-go="today"]').click();
