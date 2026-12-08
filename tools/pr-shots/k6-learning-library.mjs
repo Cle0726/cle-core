@@ -9,8 +9,11 @@
 // (a)). Its priority-flagged rules re-grid the composer while the reader is split and compete
 // with equally flagged rules in laolao-theme.css; K6 forbids the flag, so plain rules would lose
 // and the split layout would change. The styles move once laolao-theme.css has been migrated.
-// The shot switches to learning mode, opens the shelf and an article in the split reader through
-// Pinkie.learning.library; the gateway is wrapped so only library calls get canned answers.
+// The page boots on the learning session (scenario.sessionKey, and the mode seed captureShots
+// writes is rewritten to learning before navigation, so no reload), then the shot opens the shelf
+// and an article in the split reader through Pinkie.learning.library; the gateway is wrapped so
+// only library calls get canned answers. Before the capture it re-checks that the drawer and the
+// reader are still on screen, so a page that falls back to another mode cannot pass blank.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-learning-library\.js(?:[?#]|$)/;
@@ -20,6 +23,7 @@ const blocked = new Set();
 await captureShots({
   name: "k6-learning-library",
   route: "chat",
+  scenario: { sessionKey: "agent:learning:main" },
   widths: [1440, 820],
   // lib.mjs contract: stub the legacy injection before navigation (no reload in setup).
   async prepare({ page }) {
@@ -27,8 +31,25 @@ await captureShots({
       blocked.add(new URL(route.request().url()).pathname);
       return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
     });
+    // captureShots registers its project-mode seed after this script; store learning instead.
+    await page.addInitScript(() => {
+      const pending = new Set(["laolao:active-mode", "laolao.workspaceMode.v1"]);
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function seedLearning(key, value) {
+        const next = pending.delete(key) ? "learning" : value;
+        if (pending.size === 0) {
+          Storage.prototype.setItem = setItem;
+        }
+        return setItem.call(this, key, next);
+      };
+    });
   },
   async setup({ page }) {
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    await page.locator('html[data-laolao-mode="learning"]').waitFor({
+      state: "attached",
+      timeout: 30_000,
+    });
     await page.waitForFunction(
       () => typeof window.Pinkie?.learning?.library?.open === "function",
       null,
@@ -84,8 +105,6 @@ await captureShots({
                   : {};
         return Promise.resolve(structuredClone(answer));
       };
-      document.documentElement.dataset.laolaoMode = "learning";
-      window.dispatchEvent(new Event("laolao:modechange"));
       const library = window.Pinkie.learning.library;
       await library.shelf();
       let reader = false;
@@ -121,6 +140,33 @@ await captureShots({
       throw new Error("k6-learning-library: legacy library injection was never requested");
     }
     console.log(`k6-learning-library: blocked ${[...blocked].join(", ")}`);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(600);
+    const onScreen = await page.evaluate(() => {
+      const visible = (node) => {
+        if (!node || node.hidden) {
+          return false;
+        }
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0;
+      };
+      return {
+        mode: document.documentElement.dataset.laolaoMode ?? "",
+        drawer: visible(document.querySelector(".pinkie-library")),
+        reader: visible(document.querySelector(".pinkie-reader")),
+        cards: document.querySelectorAll(".pinkie-library:not([hidden]) .pinkie-library__card")
+          .length,
+      };
+    });
+    console.log(`k6-learning-library: on screen ${JSON.stringify(onScreen)}`);
+    if (
+      onScreen.mode !== "learning" ||
+      !onScreen.drawer ||
+      !onScreen.reader ||
+      onScreen.cards !== 2
+    ) {
+      throw new Error(
+        `library shelf / reader not on screen at capture (${JSON.stringify(onScreen)})`,
+      );
+    }
   },
 });
