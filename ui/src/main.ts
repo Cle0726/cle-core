@@ -32,6 +32,7 @@ import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 import { installPowerSettings } from "./pages/config/power-settings-boot.ts";
+import { installSelectionToolbar } from "./pages/chat/selection-actions-toolbar.ts";
 import { installUpdateDialog } from "./pages/config/update-dialog-boot.ts";
 
 type ViteImportMeta = ImportMeta & {
@@ -90,7 +91,9 @@ installPinkieIcons();
 installPlatformSurface();
 // K6-15: install the native selection-action registry under window.Pinkie.
 // It stays inert while the legacy injection owns window.__pinkieSelectionActions.
-installSelectionActions();
+// K6: native selection toolbar + window.__pinkieSelectionActions compat bridge for the
+// registrants; inert when the legacy laolao-selection-actions.js injection is loaded.
+installSelectionToolbar(installSelectionActions());
 // K6-15: native image lightbox (window.__laolaoImageViewer bridge); inert when the
 // legacy injection already owns it.
 installImageViewer();
