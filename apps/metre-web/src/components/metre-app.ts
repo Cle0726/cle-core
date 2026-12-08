@@ -122,6 +122,7 @@ import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
 import type { ApprovalController } from "./approval/approval-controller.js";
 import "./approval/metre-lock-gate.js";
+import { resolvePermChipsWiring } from "./permissions/perm-chips-wiring.js";
 import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
 import "./topbar/metre-topbar.js";
@@ -1081,11 +1082,21 @@ export class MetreApp extends LitElement {
               @metre-draft-stash-change=${(event: CustomEvent<DraftStashChangeDetail>) =>
                 this.handleDraftStashChange(event.detail.value)}
             ></metre-draft-stash>
-            ${this.model.safety ? html`<metre-perm-chips
-              slot="leading"
-              .gateway=${this.model.safety.execApprovalsGateway}
-              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
-            ></metre-perm-chips>` : nothing}
+            ${this.model.safety
+              ? (() => {
+                  const permWiring = resolvePermChipsWiring({
+                    selectedEngineId: this.model.engineMenuState?.selectedEngineId,
+                    shellDisabled: guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false,
+                    safetyRuntimePolicy: this.model.safety.runtimePolicy,
+                  });
+                  return html`<metre-perm-chips
+                    slot="leading"
+                    .gateway=${this.model.safety.execApprovalsGateway}
+                    .runtimePolicy=${permWiring.runtimePolicy}
+                    .disabled=${permWiring.disabled}
+                  ></metre-perm-chips>`;
+                })()
+              : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
