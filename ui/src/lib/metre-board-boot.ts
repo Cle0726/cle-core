@@ -123,7 +123,8 @@ export function startMetreBoardBoot(
       return;
     }
     await client.fetchSnapshot();
-    if (!disposed) {
+    // The legacy injection may have taken over (DOMContentLoaded) while the fetch was in flight.
+    if (!disposed && !yielded) {
       announce();
     }
   }
