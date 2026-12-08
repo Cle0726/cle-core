@@ -2,10 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSideBySideController,
+  resolveNativeSideBySideSnapshot,
   startSideBySideController,
   type SideBySideBridge,
   type SideBySideController,
   type SideBySideControllerOptions,
+  type SideBySideSnapshot,
   type SideBySideStorage,
 } from "./side-by-side-controller.ts";
 import {
@@ -760,5 +762,34 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     expect(h.controller.isLegacyActive()).toBe(true);
 
     h.controller.dispose();
+  });
+});
+
+describe("resolveNativeSideBySideSnapshot", () => {
+  const snapshot = { sessionKey: SESSION_KEY } as unknown as SideBySideSnapshot;
+
+  it("returns the controller snapshot when no legacy bridge owns rendering", () => {
+    const getSnapshot = vi.fn(() => snapshot);
+    const result = resolveNativeSideBySideSnapshot(
+      { isLegacyActive: () => false, getSnapshot },
+      SESSION_KEY,
+    );
+    expect(result).toBe(snapshot);
+    expect(getSnapshot).toHaveBeenCalledWith(SESSION_KEY);
+  });
+
+  it("yields (null) while the legacy injection owns window.Pinkie.sideBySide", () => {
+    const getSnapshot = vi.fn(() => snapshot);
+    const result = resolveNativeSideBySideSnapshot(
+      { isLegacyActive: () => true, getSnapshot },
+      SESSION_KEY,
+    );
+    expect(result).toBeNull();
+    expect(getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("returns null when the pane has no controller yet", () => {
+    expect(resolveNativeSideBySideSnapshot(null, SESSION_KEY)).toBeNull();
+    expect(resolveNativeSideBySideSnapshot(undefined, SESSION_KEY)).toBeNull();
   });
 });

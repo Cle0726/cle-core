@@ -1277,3 +1277,20 @@ export function startSideBySideController(
   controller.start();
   return controller;
 }
+
+/**
+ * Snapshot the chat pane may render natively, or null while a foreign legacy
+ * `laolao-side-by-side.js` bridge owns `window.Pinkie.sideBySide`. Mirrors the
+ * legacy injection's own first-owner rule (`if (ns.sideBySide) return;`) so
+ * the native composer row / comparison panel yield instead of rendering a
+ * second `.pinkie-sbs-*` tree the legacy poll loop would tear down.
+ */
+export function resolveNativeSideBySideSnapshot(
+  controller: Pick<SideBySideController, "isLegacyActive" | "getSnapshot"> | null | undefined,
+  key: string,
+): SideBySideSnapshot | null {
+  if (!controller || controller.isLegacyActive()) {
+    return null;
+  }
+  return controller.getSnapshot(key);
+}
