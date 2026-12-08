@@ -37,7 +37,6 @@ html[data-laolao-mode="metre"]
     .pk-metre-board__btn,
     .pk-bs__sync
   ) {
-  position: relative;
   border: 1px solid var(--mk-rule);
   border-radius: 6px;
   background: var(--mk-paper);
@@ -47,6 +46,19 @@ html[data-laolao-mode="metre"]
     background-color 120ms ease-out,
     border-color 120ms ease-out,
     translate 60ms ease-out;
+}
+/* 运行中的拍子线（::after）要贴着键本身定位。乐手行的删除键 × 不在这里：laolao-metre-engine.css 把它
+ * position: absolute 摆在行尾，这里再给 relative 会把它挤回文档流，撑成整行宽的带框块。 */
+html[data-laolao-mode="metre"]
+  :is(
+    .pk-eng-btn,
+    .pk-eng-stop,
+    .pk-eng-menu__back,
+    .pk-mb-act,
+    .pk-metre-board__btn,
+    .pk-bs__sync
+  ) {
+  position: relative;
 }
 html[data-laolao-mode="metre"] :is(.pk-eng-chip, .pk-eng-menu__item) {
   position: relative;

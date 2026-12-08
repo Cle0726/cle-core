@@ -158,6 +158,34 @@ describe("metre-keys.css wiring", () => {
     expect(reduced.some((rule) => /\b(?:animation|transition)\b/.test(rule.body))).toBe(true);
   });
 
+  it("leaves the drop-player x positioned by the engine menu (absolute, at the row end)", () => {
+    // laolao-metre-engine.css places `.pk-eng-menu__drop` with position: absolute; any
+    // position here outranks it and drops the x back into flow as a full-width block.
+    const positioning = rules.filter(
+      (rule) =>
+        rule.prelude.includes(".pk-eng-menu__drop") && /(?:^|[;{\s])position\s*:/.test(rule.body),
+    );
+    expect(positioning.map((rule) => rule.prelude)).toEqual([]);
+  });
+
+  it("keeps the other keys position: relative for their beat line", () => {
+    const relative = rules.filter(
+      (rule) =>
+        rule.conditions.length === 0 && /(?:^|[;{\s])position\s*:\s*relative\b/.test(rule.body),
+    );
+    const prelude = relative.map((rule) => rule.prelude).join(",");
+    for (const key of [
+      ".pk-eng-btn",
+      ".pk-eng-stop",
+      ".pk-eng-menu__back",
+      ".pk-mb-act",
+      ".pk-metre-board__btn",
+      ".pk-bs__sync",
+    ]) {
+      expect(prelude).toContain(key);
+    }
+  });
+
   it("respects data-pinkie-reduce-motion", () => {
     const reduced = rules.filter((rule) => rule.prelude.includes("[data-pinkie-reduce-motion"));
     expect(reduced.length).toBeGreaterThan(0);
