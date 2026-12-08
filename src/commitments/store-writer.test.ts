@@ -29,7 +29,9 @@ describe("runExclusiveCommitmentsStoreWrite", () => {
     const run = (id: string, ms: number) =>
       runExclusiveCommitmentsStoreWrite(storePath, async () => {
         events.push(`start:${id}`);
-        await new Promise((r) => setTimeout(r, ms));
+        await new Promise<void>((r) => {
+          setTimeout(r, ms);
+        });
         events.push(`end:${id}`);
       });
     await Promise.all([run("a", 30), run("b", 1)]);
