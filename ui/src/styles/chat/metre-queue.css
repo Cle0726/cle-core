@@ -14,6 +14,13 @@ html[data-laolao-mode="metre"] laolao-metre-queue {
   display: block;
 }
 
+/* 旧注入 laolao-metre-queue.js 还在发布时：它只认 window.PinkieMetreQueue（这里不挂），照样往同一个
+ * .chat-queue 里 prepend 一条 .pk-mq。那时原生这条让位，不出两条；place() 见 display:none 不量，
+ * 不和旧注入抢 --pk-mq-*。super-pinkie 删掉注入后这条规则自然不再命中。 */
+html[data-laolao-mode="metre"] .chat-queue:has(> .pk-mq) > laolao-metre-queue {
+  display: none;
+}
+
 html[data-laolao-mode="metre"]:not([data-laolao-plain-composer]):not([data-r2-off])
   .chat-queue.chat-queue {
   position: relative;

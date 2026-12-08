@@ -278,6 +278,31 @@ describe("metre-queue.css", () => {
     expect(list).not.toMatch(/display:/);
   });
 
+  it("yields to the legacy .pk-mq strip while laolao-metre-queue.js still ships", () => {
+    const rule = code.match(/([^{}]*:has\(> \.pk-mq\)[^{}]*)\{([^}]*)\}/);
+    expect(rule?.[2]).toMatch(/display: none;/);
+    const selector = (rule?.[1] ?? "").trim();
+    expect(selector).toBe(
+      'html[data-laolao-mode="metre"] .chat-queue:has(> .pk-mq) > laolao-metre-queue',
+    );
+    const queue = document.createElement("div");
+    queue.className = "chat-queue";
+    const native = document.createElement("laolao-metre-queue");
+    queue.append(native);
+    document.body.append(queue);
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    try {
+      expect(native.matches(selector)).toBe(false);
+      const legacy = document.createElement("div");
+      legacy.className = "pk-mq";
+      queue.prepend(legacy);
+      expect(native.matches(selector)).toBe(true);
+    } finally {
+      queue.remove();
+      document.documentElement.removeAttribute("data-laolao-mode");
+    }
+  });
+
   it("falls back to cle-core theme tokens for every --metre-* colour", () => {
     const bare = code.match(/var\(--metre-[a-z-]+\)/g) ?? [];
     expect(bare).toEqual([]);
