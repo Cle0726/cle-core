@@ -81,10 +81,10 @@ describe("installMetreSuggest", () => {
     expect(Object.keys(target).toSorted()).toEqual(before);
   });
 
-  it("is inert when the legacy injection already owns Pinkie.metreSuggest", () => {
+  it("reuses and stays inert when the legacy injection already owns Pinkie.metreSuggest", () => {
     const legacy = Object.freeze({ pick: () => [], check: () => {}, KEY });
     const { target, bus } = makeTarget({ Pinkie: { metreSuggest: legacy } });
-    expect(installMetreSuggest(target as never)).toBeNull();
+    expect(installMetreSuggest(target as never)).toBe(legacy);
     expect((target.Pinkie as { metreSuggest: unknown }).metreSuggest).toBe(legacy);
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     const state: PaneState = { sessionKey: "s1", chatMessage: "" };
@@ -95,6 +95,45 @@ describe("installMetreSuggest", () => {
 
   it("returns null without a document", () => {
     expect(installMetreSuggest({} as never)).toBeNull();
+  });
+
+  it("install 跑两次不抛错：复用同一个 bridge，只挂一套监听", () => {
+    const { target, bus } = makeTarget();
+    const first = installMetreSuggest(target as never);
+    let second: unknown;
+    expect(() => {
+      second = installMetreSuggest(target as never);
+    }).not.toThrow();
+    expect(second).toBe(first);
+    expect((target.Pinkie as { metreSuggest: unknown }).metreSuggest).toBe(first);
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const state: PaneState = { sessionKey: "s1", chatMessage: "" };
+    mountPane(state);
+    finishReply(bus, state, "好的。");
+    expect(document.querySelectorAll(".pk-metre-suggest")).toHaveLength(1);
+  });
+
+  it("旧注入后到时严格模式赋值 Pinkie.metreSuggest 不抛错，原生让位不画第二排", () => {
+    "use strict";
+    const { target, bus } = makeTarget();
+    installMetreSuggest(target as never);
+    const legacy = Object.freeze({ pick: () => [], check: () => {}, KEY });
+    // laolao-metre-suggest.js:97 — `if (window.Pinkie) window.Pinkie.metreSuggest = Object.freeze({…})`
+    expect(() => {
+      (target.Pinkie as { metreSuggest: unknown }).metreSuggest = legacy;
+    }).not.toThrow();
+    expect((target.Pinkie as { metreSuggest: unknown }).metreSuggest).toBe(legacy);
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const state: PaneState = { sessionKey: "s1", chatMessage: "" };
+    mountPane(state);
+    finishReply(bus, state, "好的。");
+    expect(document.querySelector(".pk-metre-suggest")).toBeNull();
+  });
+
+  it("returns null without throwing when Pinkie is frozen", () => {
+    const { target } = makeTarget({ Pinkie: Object.freeze({ crew: {} }) });
+    expect(() => installMetreSuggest(target as never)).not.toThrow();
+    expect(installMetreSuggest(target as never)).toBeNull();
   });
 
   it("shows chips above the composer shell after a Metre reply finishes", () => {
