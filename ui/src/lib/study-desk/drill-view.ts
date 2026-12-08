@@ -41,7 +41,6 @@ export function createDrillViewSpec(deps: DrillViewDeps = {}): DrillViewSpec {
     });
     return reward;
   };
-  const handles = new WeakMap<HTMLElement, ReturnType<typeof mountDrillView>>();
 
   return {
     title: "背一背",
@@ -65,18 +64,11 @@ export function createDrillViewSpec(deps: DrillViewDeps = {}): DrillViewSpec {
         speechSynthesis: deps.speechSynthesis,
       };
       const handle = mountDrillView(host, drillCtx);
-      handles.set(host, handle);
       return {
-        unmount: () => {
-          handle.unmount();
-          handles.delete(host);
-        },
+        unmount: () => handle.unmount(),
         pause: () => handle.pause(),
-        // resume/keydown are read off the runtime by the host
-        ...({
-          resume: () => handle.resume(),
-          keydown: (e: KeyboardEvent) => handle.keydown(e),
-        } as object),
+        resume: () => handle.resume(),
+        keydown: (e) => handle.keydown(e),
       };
     },
     keydown() {},
