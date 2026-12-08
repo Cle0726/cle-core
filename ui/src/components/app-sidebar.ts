@@ -31,6 +31,7 @@ import { BRAND_NAME } from "../lib/brand.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
+import { createMetreBoardHost } from "../lib/metre-board-host/index.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
   buildTree,
@@ -190,7 +191,9 @@ class AppSidebar extends LitElement {
   private stopGatewaySubscription: (() => void) | undefined;
   private stopRunNotifySubscription: (() => void) | undefined;
   private stopSessionBoardEvents: (() => void) | undefined;
+  private readonly metreBoardHost = createMetreBoardHost();
   private readonly sessionBoard = new SessionBoardController({
+    metreHost: this.metreBoardHost,
     requestUpdate: () => this.requestUpdate(),
     getClient: () => this.gatewayClient,
     openSession: (key) => {
@@ -246,6 +249,7 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents?.();
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
+    this.metreBoardHost.dispose();
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);

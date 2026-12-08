@@ -1,0 +1,30 @@
+/* Native Metre board overlay host (lib/metre-board-host). */
+.pk-metre-board {
+  position: fixed;
+  inset: var(--metre-bs-room, 0) 0 auto 0;
+  top: 0;
+  max-height: calc(100vh - var(--metre-bs-room, 0px));
+  overflow-y: auto;
+  z-index: 60;
+  padding: 16px 20px;
+  background: var(--metre-paper, var(--bg, #fff));
+  color: var(--metre-ink, var(--text, #111));
+  border-bottom: 1px solid var(--metre-line, var(--border, #8884));
+  box-shadow: 0 8px 24px #0003;
+}
+.pk-metre-board[hidden] {
+  display: none;
+}
+.pk-metre-board__close {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+html[data-laolao-mode="metre"][data-metre-board="overlay"] .pk-metre-board {
+  display: block;
+}

@@ -15,7 +15,10 @@ const flush = async () => {
   }
 };
 
-function setup(sessions: Array<Record<string, unknown>> = []) {
+function setup(
+  sessions: Array<Record<string, unknown>> = [],
+  extra: Partial<ConstructorParameters<typeof SessionBoardController>[0]> = {},
+) {
   const root = document.createElement("div");
   document.body.append(root);
   const request = vi.fn<Request>(async (method) => {
@@ -33,6 +36,7 @@ function setup(sessions: Array<Record<string, unknown>> = []) {
     requestUpdate: () => paint(),
     getClient: () => client,
     openSession,
+    ...extra,
   });
   // The panel is painted onto its own document.body portal node by the
   // controller itself (see paintPanel); the host root only ever renders the pill.
@@ -233,6 +237,20 @@ describe("SessionBoardController", () => {
     expect(node.querySelectorAll(".pk-sb-row")).toHaveLength(1);
     node.querySelector<HTMLElement>(".pk-sb-row")?.click();
     expect(h.openSession).toHaveBeenCalledWith("agent:metre:a");
+    delete metreGlobals()[SESSION_BOARD_METRE_HOST_KEY];
+    h.controller.detach();
+  });
+
+  it("prefers the native metre host over the window injection", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const injected = vi.fn();
+    metreGlobals()[SESSION_BOARD_METRE_HOST_KEY] = { isOpen: true, fill: injected };
+    const fill = vi.fn();
+    const h = setup([running("agent:metre:n")], { metreHost: { isOpen: true, fill } });
+    window.dispatchEvent(new Event("pinkie:metre-board-open"));
+    await flush();
+    expect(fill).toHaveBeenCalled();
+    expect(injected).not.toHaveBeenCalled();
     delete metreGlobals()[SESSION_BOARD_METRE_HOST_KEY];
     h.controller.detach();
   });

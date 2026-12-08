@@ -23,7 +23,7 @@ import {
 
 export const SESSION_BOARD_BADGE_MS = 5000;
 
-/** The Metre console block host (still an injection): `laolao-metre-board.js`. */
+/** The Metre console block host: native (`lib/metre-board-host`), injection as fallback. */
 export interface SessionBoardMetreHost {
   isOpen?: boolean;
   toggle?: (name: string) => void;
@@ -31,7 +31,7 @@ export interface SessionBoardMetreHost {
   keepPlace?: (fn: () => void) => void;
 }
 
-/** Global the Metre console injection publishes (`laolao-metre-board.js`). */
+/** Legacy fallback global published by the `laolao-metre-board.js` injection. */
 export const SESSION_BOARD_METRE_HOST_KEY = "__pinkieMetreBoard";
 
 export interface SessionBoardControllerOptions {
@@ -41,6 +41,8 @@ export interface SessionBoardControllerOptions {
   getClient: () => SessionBoardClient | null;
   /** Jumps to a session (same call the sidebar rows use). */
   openSession: (key: string) => void;
+  /** Native Metre board host; wins over the `window.__pinkieMetreBoard` injection. */
+  metreHost?: SessionBoardMetreHost;
   win?: Window;
   doc?: Document;
   now?: () => number;
@@ -190,6 +192,9 @@ export class SessionBoardController {
   }
 
   private metreHost(): SessionBoardMetreHost | undefined {
+    if (this.options.metreHost) {
+      return this.options.metreHost;
+    }
     return (this.win as unknown as Record<string, SessionBoardMetreHost | undefined>)[
       SESSION_BOARD_METRE_HOST_KEY
     ];
