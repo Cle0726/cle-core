@@ -1,6 +1,9 @@
 /* @vitest-environment jsdom */
 // K6: Metre's in-card list of the other pending approvals (legacy
 // laolao-metre-perm.js P1 / P4) rendered by the native openclaw-exec-approval.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExecApprovalDecision, ExecApprovalRequest } from "../app/exec-approval.ts";
 import { clip } from "../lib/metre-perm/index.ts";
@@ -82,6 +85,18 @@ describe("metre-perm-queue helpers", () => {
       metreQueueActive({ root: { getAttribute: () => "project" }, legacyInstalled: false }),
     ).toBe(false);
     expect(metreQueueActive({ root: null, legacyInstalled: false })).toBe(false);
+  });
+
+  it("caps the list height so many pending items cannot push the card buttons off screen", () => {
+    const css = readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../styles/metre-perm.css"),
+      "utf8",
+    );
+    const start = css.indexOf("openclaw-exec-approval .pk-perm-q {");
+    expect(start).toBeGreaterThan(-1);
+    const block = css.slice(start, css.indexOf("}", start));
+    expect(block).toContain("max-height: min(40vh, 280px)");
+    expect(block).toContain("overflow-y: auto");
   });
 
   it("keeps the legacy wording, defaults and clipping", () => {
