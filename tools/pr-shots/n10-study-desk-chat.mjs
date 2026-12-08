@@ -111,7 +111,7 @@ async function openChatCard({ page, theme }) {
     "html[data-pinkie-night] must match the theme",
   );
 
-  // Rail button opens the native chat card beside the desk and focuses its composer.
+  // Rail button opens the native chat card as a desk pane and focuses its composer.
   await button.click();
   await page.waitForFunction(cardShown, undefined, { timeout: 15_000 });
   await page.mouse.move(0, 0);
@@ -121,6 +121,8 @@ async function openChatCard({ page, theme }) {
     return {
       count: document.querySelectorAll("#pinkie-desk-chat").length,
       side: el.classList.contains("is-side"),
+      page: Boolean(el.closest("#pinkie-study-desk .pk-chat-page")),
+      deskMode: document.documentElement.dataset.pinkieStudyDesk,
       active: document.documentElement.hasAttribute("data-pinkie-desk-chat-active"),
       focused: Boolean(document.activeElement?.closest("#pinkie-desk-chat")),
       width: rect.width,
@@ -130,7 +132,10 @@ async function openChatCard({ page, theme }) {
     };
   });
   assert.equal(card.count, 1, "exactly one #pinkie-desk-chat");
-  assert.equal(card.side, true, "chat card opens as the side card");
+  // The rail button adds a deskchat card: the conversation mounts its full view in that pane.
+  assert.equal(card.deskMode, "desk", "html[data-pinkie-study-desk] switches to desk");
+  assert.equal(card.page, true, "chat card lives in the desk's deskchat pane");
+  assert.equal(card.side, false, "pane-mounted chat card is not the floating side card");
   assert.equal(card.active, true, "html[data-pinkie-desk-chat-active] while the card is open");
   assert.equal(card.composer, true, "chat card has its composer");
   assert.equal(card.focused, true, "opening the card focuses its composer");
