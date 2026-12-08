@@ -8,6 +8,7 @@
 // time instead, with the same exact-phrase table and context scoping rules.
 
 import { i18n } from "../../i18n/index.ts";
+import { localizeToolDetailZh } from "../../lib/cle-signature/tool-detail-zh.ts";
 
 /**
  * Localize a fixed chrome label when the active locale is Chinese, matching the
@@ -18,6 +19,21 @@ export function localizedChromeLabel(value: string, element?: ScopeElement | nul
   const locale = i18n.getLocale();
   if (locale !== "zh-CN" && locale !== "zh-TW") return value;
   return localizedChromeValue(value, element);
+}
+
+/**
+ * The tool row's detail (`.chat-tool-msg-summary__names`) comes from the English
+ * shared display layer: `for "q" (top 3)`, `from …`, `in …`. In Chinese locales
+ * rewrite those fixed sentence shapes; Pinkie's step line reads this same text, so
+ * it stops mixing 「搜了 2 次网页」 with `for "…"`. Unrecognized text (paths,
+ * commands, tool names) and the `output` placeholder keep their original form.
+ */
+export function localizedToolDetail(value: string): string {
+  const locale = i18n.getLocale();
+  if (locale !== "zh-CN" && locale !== "zh-TW") {
+    return value;
+  }
+  return localizeToolDetailZh(value) || value;
 }
 
 export const FAILURE_SENTINEL = "The agent run failed before producing a reply.";
