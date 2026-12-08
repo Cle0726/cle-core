@@ -57,81 +57,108 @@ const scenario = {
   },
 };
 
+const PROOF_ID = "wire-15-proof";
+
+async function blockLegacyQuiet({ page }) {
+  await page.route(LEGACY_QUIET, (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+  );
+}
+
+// Both captures run the same checks; a shot is only taken when they pass.
+async function assertNativeQuiet(page) {
+  await page.waitForFunction(
+    (names) => typeof Reflect.get(window, names.quiet)?.register === "function",
+    NAMES,
+    { timeout: 30_000 },
+  );
+  const before = await page.evaluate((names) => {
+    const bridge = Reflect.get(window, names.quiet);
+    return {
+      native: Boolean(bridge) && window.Pinkie?.quiet === bridge,
+      configurable: Object.getOwnPropertyDescriptor(window, names.quiet)?.configurable,
+      keys: Object.keys(bridge).toSorted().join(","),
+      quiet: bridge.quiet,
+      attr: document.documentElement.hasAttribute("data-pinkie-quiet"),
+      rest: typeof Reflect.get(window, names.rest)?.inspect,
+    };
+  }, NAMES);
+  if (!before.native || before.configurable !== false) {
+    throw new Error(`__pinkieQuiet is not the native bridge: ${JSON.stringify(before)}`);
+  }
+  if (before.keys !== "interval,list,loadSignature,quiet,register,signatureMotion,unregister") {
+    throw new Error(`native bridge shape differs from the injection: ${JSON.stringify(before)}`);
+  }
+  if (before.quiet || before.attr || before.rest !== "function") {
+    throw new Error(`unexpected initial state: ${JSON.stringify(before)}`);
+  }
+
+  await page.evaluate(() => document.documentElement.setAttribute("data-laolao-mode", "metre"));
+  await page.waitForFunction((names) => Reflect.get(window, names.quiet).quiet === true, NAMES, {
+    timeout: 5_000,
+  });
+  const after = await page.evaluate((names) => {
+    const bridge = Reflect.get(window, names.quiet);
+    const sidebar = Reflect.get(window, names.sidebar);
+    const requests = window.openclawControlUiE2eGateway?.requests ?? [];
+    return {
+      attr: document.documentElement.hasAttribute("data-pinkie-quiet"),
+      running: Reflect.get(window, names.rest)?.inspect?.().running,
+      rest: bridge.list().find((entry) => entry.name === "rest") ?? null,
+      gateway: typeof sidebar?.gwRequest === "function",
+      told: requests.some(
+        (request) =>
+          request.method === "pinkie.quiet.set" && JSON.stringify(request).includes('"quiet":true'),
+      ),
+    };
+  }, NAMES);
+  if (!after.attr || after.running !== false || after.rest?.suspended !== true) {
+    throw new Error(`metre did not quiet the page: ${JSON.stringify(after)}`);
+  }
+  if (after.gateway && !after.told) {
+    throw new Error(`gateway was not told pinkie.quiet.set {quiet:true}: ${JSON.stringify(after)}`);
+  }
+  return after;
+}
+
+// 1) Probe shot: the script (not product code) stamps the live state onto the page.
 await captureShots({
   name: "wire-15-quiet",
   route: "chat",
   scenario,
   widths: [1440],
   themes: ["light", "dark"],
-  async prepare({ page }) {
-    await page.route(LEGACY_QUIET, (route) =>
-      route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
-    );
-  },
+  prepare: blockLegacyQuiet,
   async setup({ page }) {
-    await page.waitForFunction(
-      (names) => typeof Reflect.get(window, names.quiet)?.register === "function",
-      NAMES,
-      { timeout: 30_000 },
+    const after = await assertNativeQuiet(page);
+    await page.evaluate(
+      ({ id, state }) => {
+        const tag = document.createElement("div");
+        tag.id = id;
+        tag.textContent = `native quiet=true data-pinkie-quiet=${state.attr} rest.running=${state.running} quiet.set=${state.gateway ? state.told : "no-gateway"}`;
+        tag.style.cssText =
+          "position:fixed;top:8px;right:8px;z-index:99999;padding:6px 10px;font:12px monospace;background:#111;color:#7CFC9A;border-radius:6px";
+        document.body.appendChild(tag);
+      },
+      { id: PROOF_ID, state: after },
     );
-    const before = await page.evaluate((names) => {
-      const bridge = Reflect.get(window, names.quiet);
-      return {
-        native: Boolean(bridge) && window.Pinkie?.quiet === bridge,
-        configurable: Object.getOwnPropertyDescriptor(window, names.quiet)?.configurable,
-        keys: Object.keys(bridge).toSorted().join(","),
-        quiet: bridge.quiet,
-        attr: document.documentElement.hasAttribute("data-pinkie-quiet"),
-        rest: typeof Reflect.get(window, names.rest)?.inspect,
-      };
-    }, NAMES);
-    if (!before.native || before.configurable !== false) {
-      throw new Error(`__pinkieQuiet is not the native bridge: ${JSON.stringify(before)}`);
-    }
-    if (before.keys !== "interval,list,loadSignature,quiet,register,signatureMotion,unregister") {
-      throw new Error(`native bridge shape differs from the injection: ${JSON.stringify(before)}`);
-    }
-    if (before.quiet || before.attr || before.rest !== "function") {
-      throw new Error(`unexpected initial state: ${JSON.stringify(before)}`);
-    }
+    await page.waitForTimeout(300);
+  },
+});
 
-    await page.evaluate(() => document.documentElement.setAttribute("data-laolao-mode", "metre"));
-    await page.waitForFunction((names) => Reflect.get(window, names.quiet).quiet === true, NAMES, {
-      timeout: 5_000,
-    });
-    const after = await page.evaluate((names) => {
-      const bridge = Reflect.get(window, names.quiet);
-      const sidebar = Reflect.get(window, names.sidebar);
-      const requests = window.openclawControlUiE2eGateway?.requests ?? [];
-      return {
-        attr: document.documentElement.hasAttribute("data-pinkie-quiet"),
-        running: Reflect.get(window, names.rest)?.inspect?.().running,
-        rest: bridge.list().find((entry) => entry.name === "rest") ?? null,
-        gateway: typeof sidebar?.gwRequest === "function",
-        told: requests.some(
-          (request) =>
-            request.method === "pinkie.quiet.set" &&
-            JSON.stringify(request).includes('"quiet":true'),
-        ),
-      };
-    }, NAMES);
-    if (!after.attr || after.running !== false || after.rest?.suspended !== true) {
-      throw new Error(`metre did not quiet the page: ${JSON.stringify(after)}`);
+// 2) Clean shot: same checks, no probe badge -- exactly what the product renders.
+await captureShots({
+  name: "wire-15-quiet-clean",
+  route: "chat",
+  scenario,
+  widths: [1440],
+  themes: ["light", "dark"],
+  prepare: blockLegacyQuiet,
+  async setup({ page }) {
+    await assertNativeQuiet(page);
+    if ((await page.locator(`#${PROOF_ID}`).count()) !== 0) {
+      throw new Error("probe badge leaked into the product page");
     }
-    if (after.gateway && !after.told) {
-      throw new Error(
-        `gateway was not told pinkie.quiet.set {quiet:true}: ${JSON.stringify(after)}`,
-      );
-    }
-    // Visible proof in the screenshot: stamp the live state onto the page.
-    await page.evaluate((state) => {
-      const tag = document.createElement("div");
-      tag.id = "wire-15-proof";
-      tag.textContent = `native quiet=true data-pinkie-quiet=${state.attr} rest.running=${state.running} quiet.set=${state.gateway ? state.told : "no-gateway"}`;
-      tag.style.cssText =
-        "position:fixed;top:8px;right:8px;z-index:99999;padding:6px 10px;font:12px monospace;background:#111;color:#7CFC9A;border-radius:6px";
-      document.body.appendChild(tag);
-    }, after);
     await page.waitForTimeout(300);
   },
 });
