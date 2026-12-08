@@ -161,7 +161,7 @@ describe("learning-explore wiring", () => {
   });
 
   it("follows the K6 CSS rules and stops the current flow for reduced motion", () => {
-    expect(code).not.toMatch(/!important/);
+    expect(code).not.toMatch(new RegExp(["!", "important"].join("")));
     expect(code).not.toMatch(/light-dark\(/);
     expect(code).not.toMatch(/:host-context/);
     // Pinkie night is [data-pinkie-night] (night-mode-boot.ts), not always data-theme-mode="dark".
