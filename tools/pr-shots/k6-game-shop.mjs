@@ -48,7 +48,7 @@ const scenario = {
       shelves: {
         daily: [
           sku("cover-dawn", "cover", "晨光书封", { stars: 320 }, { desc: "上岸之书换一张封面" }),
-          sku("title-steady", "title", "稳稳过线", { stars: 180 }, { discount: 20 }),
+          sku("title-steady", "title", "稳稳过线", { stars: 180 }, { discount: 0.8 }),
           sku("stickers-cat", "stickers", "猫猫贴纸", { stars: 120 }, { owned: true }),
         ],
         rare: [
