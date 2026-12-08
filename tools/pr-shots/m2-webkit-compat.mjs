@@ -53,7 +53,7 @@ execFileSync(
     "--themes",
     "day,night",
     "--viewports",
-    "wide",
+    "wide,narrow",
     "--browser",
     "chromium",
   ],
