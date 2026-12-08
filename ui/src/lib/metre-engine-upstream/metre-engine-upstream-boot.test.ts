@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   UPSTREAM_EVENT,
+  buildUpstreamItem,
   installMetreEngineUpstream,
   startMetreEngineUpstream,
   type MetreEngineUpstreamBoot,
@@ -168,34 +169,99 @@ describe("pk-eng-upstream row", () => {
 });
 
 describe("installMetreEngineUpstream", () => {
+  let stop: (() => void) | null = null;
+
+  function setReadyState(value: DocumentReadyState): void {
+    Object.defineProperty(document, "readyState", { value, configurable: true });
+  }
+
+  const switchRow = { row: { id: "codex", switchable: { to: "gw" } }, rows: [], go() {} };
+
   afterEach(() => {
+    stop?.();
+    stop = null;
     delete (document as unknown as Record<string, unknown>).readyState;
   });
 
-  it("waits for DOMContentLoaded so a deferred legacy injection wins", () => {
-    Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
-    const legacy = { modelLabel: () => "legacy" };
+  it("interactive (how the entry module really runs): a legacy injection before DOMContentLoaded wins, one row only", () => {
+    setReadyState("interactive");
     const t = target();
-    installMetreEngineUpstream(t);
+    stop = installMetreEngineUpstream(t);
     expect(t.Pinkie).toBeUndefined();
+    // The legacy defer script runs next: claims the bridge, paints its own row.
+    const legacy = { modelLabel: () => "legacy" };
     t.Pinkie = { metreEngineUpstream: legacy };
-    document.dispatchEvent(new Event("DOMContentLoaded"));
-    expect((t.Pinkie as Record<string, unknown>).metreEngineUpstream).toBe(legacy);
+    const legacyRow = (event: Event) => {
+      (event.target as Element).append(buildUpstreamItem(document, "改用本机网关", ""));
+    };
+    document.addEventListener(UPSTREAM_EVENT, legacyRow);
+    try {
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      window.dispatchEvent(new Event("load"));
+      expect((t.Pinkie as Record<string, unknown>).metreEngineUpstream).toBe(legacy);
+      expect(fire(menuBody(), switchRow)).toHaveLength(1);
+    } finally {
+      document.removeEventListener(UPSTREAM_EVENT, legacyRow);
+    }
   });
 
-  it("installs at DOMContentLoaded when no legacy injection showed up", () => {
-    Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
+  it("interactive with no legacy injection: installs at DOMContentLoaded", () => {
+    setReadyState("interactive");
     const t = target();
-    installMetreEngineUpstream(t);
+    stop = installMetreEngineUpstream(t);
+    expect(t.Pinkie).toBeUndefined();
+    expect(fire(menuBody(), switchRow)).toEqual([]);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    const pinkie = t.Pinkie as Record<string, { modelLabel: unknown }>;
+    expect(pinkie.metreEngineUpstream.modelLabel).toBe(modelLabel);
+    document.body.innerHTML = "";
+    expect(fire(menuBody(), switchRow)).toHaveLength(1);
+  });
+
+  it("loading: installs at DOMContentLoaded", () => {
+    setReadyState("loading");
+    const t = target();
+    stop = installMetreEngineUpstream(t);
+    expect(t.Pinkie).toBeUndefined();
     document.dispatchEvent(new Event("DOMContentLoaded"));
     const pinkie = t.Pinkie as Record<string, { modelLabel: unknown }>;
     expect(pinkie.metreEngineUpstream.modelLabel).toBe(modelLabel);
   });
 
-  it("installs right away once the document has parsed", () => {
+  it("window load first, then DOMContentLoaded: starts exactly once", () => {
+    setReadyState("interactive");
     const t = target();
-    installMetreEngineUpstream(t);
+    stop = installMetreEngineUpstream(t);
+    window.dispatchEvent(new Event("load"));
     const pinkie = t.Pinkie as Record<string, { modelLabel: unknown }>;
     expect(pinkie.metreEngineUpstream.modelLabel).toBe(modelLabel);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(fire(menuBody(), switchRow)).toHaveLength(1);
+  });
+
+  it("complete: installs right away", () => {
+    setReadyState("complete");
+    const t = target();
+    stop = installMetreEngineUpstream(t);
+    const pinkie = t.Pinkie as Record<string, { modelLabel: unknown }>;
+    expect(pinkie.metreEngineUpstream.modelLabel).toBe(modelLabel);
+  });
+
+  it("stop cancels a pending start", () => {
+    setReadyState("interactive");
+    const t = target();
+    installMetreEngineUpstream(t)();
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    window.dispatchEvent(new Event("load"));
+    expect(t.Pinkie).toBeUndefined();
+    expect(fire(menuBody(), switchRow)).toEqual([]);
+  });
+
+  it("stop disposes a started boot", () => {
+    setReadyState("complete");
+    const t = target();
+    installMetreEngineUpstream(t)();
+    expect(Object.hasOwn(t.Pinkie as object, "metreEngineUpstream")).toBe(false);
+    expect(fire(menuBody(), switchRow)).toEqual([]);
   });
 });
