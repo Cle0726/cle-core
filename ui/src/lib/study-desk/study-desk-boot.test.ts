@@ -40,7 +40,12 @@ function setReadyState(state: DocumentReadyState | null): void {
 }
 
 function makeTarget(extra: Record<string, unknown> = {}) {
-  return { document, addEventListener: () => {}, ...extra } as never;
+  return {
+    document,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    ...extra,
+  } as never;
 }
 
 afterEach(() => {
@@ -89,6 +94,16 @@ describe("installStudyDesk", () => {
     install(makeTarget());
     const bare = created[1]?.gwRequest as (m: string) => Promise<unknown>;
     await expect(bare("m")).rejects.toThrow("网关未连接");
+  });
+
+  it("wires desk chat + split hooks and tears them down on dispose", () => {
+    const removed: string[] = [];
+    const boot = install(makeTarget({ removeEventListener: (name: string) => removed.push(name) }));
+    expect(typeof created[0]?.onSendDeskChat).toBe("function");
+    expect(typeof created[0]?.onOpenSplit).toBe("function");
+    boot?.dispose();
+    expect(removed).toContain("pinkie:gateway-event");
+    expect(controller.destroy).toHaveBeenCalledTimes(1);
   });
 
   it("publishes no window globals", () => {

@@ -13,6 +13,8 @@
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { createDeskConversationController } from "./conversation.ts";
+import { createDeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -55,12 +57,29 @@ export function installStudyDesk(
     return rpc(method, params ?? {}, timeoutMs);
   }) as StudyDeskRequestFn;
 
+  const win = target as unknown as Window;
+  // Lazy refs: the controller needs split/conversation hooks, and both need the controller.
+  let split: ReturnType<typeof createDeskSplitController> | null = null;
+  let conversation: ReturnType<typeof createDeskConversationController> | null = null;
   const controller = createStudyDeskController({
     gwRequest,
     onApplyNightTheme: syncNightMode,
+    onSendDeskChat: async (text) => {
+      await conversation?.send(text);
+    },
+    onOpenSplit: () => split?.open(),
     document: doc,
-    window: target as unknown as Window,
+    window: win,
     ...overrides,
+  });
+  split = createDeskSplitController({ desk: () => controller, document: doc, window: win });
+  conversation = createDeskConversationController({
+    desk: () => controller,
+    isSplitOpen: () => split?.isOpen() ?? false,
+    openSplit: () => split?.open(),
+    closeSplit: () => split?.close(),
+    document: doc,
+    window: win,
   });
 
   let disposed = false;
@@ -72,6 +91,8 @@ export function installStudyDesk(
     // yield to it instead of running two desks.
     if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
       disposed = true;
+      conversation?.destroy();
+      split?.destroy();
       controller.destroy();
       return;
     }
@@ -87,6 +108,8 @@ export function installStudyDesk(
     dispose: () => {
       disposed = true;
       doc.removeEventListener("DOMContentLoaded", onReady);
+      conversation?.destroy();
+      split?.destroy();
       controller.destroy();
     },
   };
