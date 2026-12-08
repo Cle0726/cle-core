@@ -1,5 +1,6 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
 import { bindCompareLive } from "./controllers/compare-live-wire.js";
+import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -40,6 +41,7 @@ import {
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import { createSafetyLivePort } from "./controllers/safety-live-port.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
@@ -930,6 +932,10 @@ export async function bootstrap(): Promise<void> {
     },
   });
   let lockStatus: MetreLockStatus | null = null;
+  const safety = createSafetyLivePort(
+    { rpc: gateway, getConnectionState: () => gateway.getState() },
+    () => lockStatus?.locked !== false,
+  );
   let approvalController: ApprovalController | null = null;
   let approvalThreadId: string | null = null;
   let approvalQueue: ApprovalQueue | null = null;
@@ -943,7 +949,13 @@ export async function bootstrap(): Promise<void> {
   const compareWire = bindCompareLive({
     target: app,
     rpc: gateway,
-    onChange: () => paint(),
+    onChange: () => requestRepaint?.(),
+  });
+  const diffWorkbenchWire = bindDiffWorkbenchLive({
+    target: app,
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+    onChange: () => requestRepaint?.(),
   });
 
   let refreshSessions: () => Promise<void> = async () => {};
@@ -973,7 +985,7 @@ export async function bootstrap(): Promise<void> {
     approvalThreadId = nextKey;
     approvalQueue = reconnectCatchup.getCachedApprovalQueue(nextKey);
     approvalRefreshSeq += 1;
-    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey) : null;
+    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey, safety.execApprovalsGateway) : null;
   };
   syncApprovalController(selectedKey);
 
@@ -1017,6 +1029,7 @@ export async function bootstrap(): Promise<void> {
       connection: gateway.getState(),
       selectedKey,
       rpc: gateway,
+      safety,
       onManualRetry: () => gateway.start(),
       theme,
       locked,
@@ -1038,9 +1051,11 @@ export async function bootstrap(): Promise<void> {
       onEngineMenuChange: handleEngineMenuChange,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
       ...compareWire.getModelFields(),
+      ...diffWorkbenchWire.getModelFields(),
     };
   };
   requestRepaint = paint;
+  diffWorkbenchWire.setActiveThread(selectedKey);
 
   refreshSessions = async () => {
     try {
@@ -1119,6 +1134,7 @@ export async function bootstrap(): Promise<void> {
       void refreshLockStatus();
       void refreshApprovals();
       void refreshSessions().then(() => runReconnectCatchup());
+      void diffWorkbenchWire.refreshActiveDiff();
     }
   });
   gateway.onEvent((event) => {
@@ -1126,6 +1142,7 @@ export async function bootstrap(): Promise<void> {
     if (event.event === "sessions.changed") {
       void refreshSessions();
     }
+    diffWorkbenchWire.ingestGatewayEvent(event);
   });
 
   const unsubBoard = liveFacade.onBoardStateChange(() => paint());
@@ -1138,6 +1155,7 @@ export async function bootstrap(): Promise<void> {
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
+    diffWorkbenchWire.ingestThreadEvent(envelope);
     if (isApprovalRelatedThreadEvent(envelope)) {
       if (envelope.threadId === selectedKey) {
         void refreshApprovals();
@@ -1157,6 +1175,7 @@ export async function bootstrap(): Promise<void> {
     }
     selectedKey = detail.key;
     syncApprovalController(selectedKey);
+    diffWorkbenchWire.setActiveThread(selectedKey);
     const url = new URL(location.href);
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
@@ -1181,6 +1200,7 @@ export async function bootstrap(): Promise<void> {
     setSelectedKey: (key) => {
       selectedKey = key;
       syncApprovalController(selectedKey);
+      diffWorkbenchWire.setActiveThread(selectedKey);
       const url = new URL(location.href);
       if (key) {
         url.searchParams.set("session", key);
