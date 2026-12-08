@@ -19,6 +19,7 @@ import {
   handleChatAttachmentDrop,
   renderChatComposer,
   resetChatComposerState,
+  type ChatComposerResearch,
 } from "./components/chat-composer.ts";
 import {
   renderSessionWorkspaceRail,
@@ -149,6 +150,8 @@ export type ChatProps = {
   composerControls?: TemplateResult | typeof nothing;
   /** K6-8d native side-by-side toggle + model-pair row, forwarded to the composer. */
   sideBySideControls?: TemplateResult | typeof nothing;
+  /** K6 composer-tray: the 「深度研究」 switch; omitted when the pane has no gateway. */
+  research?: ChatComposerResearch;
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
   onClearReply?: () => void;
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
@@ -262,6 +265,7 @@ export function renderChat(props: ChatProps) {
     realtimeTalkConversation: props.realtimeTalkConversation,
     composerControls: props.composerControls,
     sideBySideControls: props.sideBySideControls,
+    research: props.research,
     getDraft: props.getDraft,
     onDraftChange: props.onDraftChange,
     onRequestUpdate: requestUpdate,
