@@ -136,6 +136,7 @@ type OpenMenu = "level" | "allowlist" | "overflow" | null;
 @customElement("metre-perm-chips")
 export class MetrePermChips extends LitElement {
   @property({ attribute: false }) gateway: ExecApprovalsGateway | null = null;
+  @property({ type: Boolean }) disabled = false;
   /** 不传表示内置会话（走 perm-policy 的三档）；传了表示外部引擎，按 maxRuntimeMode 封顶。 */
   @property({ attribute: false }) runtimePolicy: RuntimePolicy | null = null;
   @property({ attribute: false }) layoutInputs: PermChipsLayoutInputs = DEFAULT_LAYOUT_INPUTS;
@@ -155,37 +156,193 @@ export class MetrePermChips extends LitElement {
       gap: 8px;
       position: relative;
       z-index: ${Z_INDEX_LAYERS.bar};
+      font-family: var(--metre-sans);
     }
     .pk-perm-chip {
-      border: 1px solid var(--metre-line-strong, #ccc);
-      background: var(--metre-surface, #fff);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
       border-radius: 999px;
       padding: 2px 10px;
       font-size: 12px;
       cursor: pointer;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
+    }
+    .pk-perm-chip:hover:not(:disabled) {
+      border-color: var(--metre-accent);
+      background: var(--metre-sidebar-hover);
     }
     .pk-perm-chip[aria-expanded="true"] {
-      border-color: var(--metre-accent, #3366ff);
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .pk-perm-chip:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     .pk-perm-overflow {
-      border: 1px solid var(--metre-line-strong, #ccc);
-      background: var(--metre-surface, #fff);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
       border-radius: 999px;
       padding: 2px 8px;
       font-size: 12px;
       cursor: pointer;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
+    }
+    .pk-perm-overflow:hover {
+      border-color: var(--metre-accent);
+      background: var(--metre-sidebar-hover);
+    }
+    .pk-perm-overflow[aria-expanded="true"] {
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .pk-perm-overflow:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     .pk-perm-pop {
       position: fixed;
-      border: 1px solid var(--metre-line-strong, #ccc);
-      background: var(--metre-surface, #fff);
-      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
+      border-radius: 12px;
+      padding: 8px;
+      box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
       overflow: auto;
       z-index: ${Z_INDEX_LAYERS.floatingMenu};
+      font-family: var(--metre-sans);
+    }
+    .pk-perm-pop button {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--metre-text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition:
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
+    }
+    .pk-perm-pop button:hover:not(:disabled) {
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
+    }
+    .pk-perm-pop button[aria-checked="true"] {
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
+    }
+    .pk-perm-pop button:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
+    }
+    .pk-perm-pop button:disabled {
+      cursor: not-allowed;
+      color: var(--metre-muted);
+    }
+    .pk-perm-pop input {
+      box-sizing: border-box;
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      background: var(--metre-card);
+      color: var(--metre-text);
+      padding: 4px 8px;
+      font: inherit;
+      font-size: 12px;
+    }
+    .pk-perm-pop .pk-perm-pop__item {
+      border: 1px solid var(--metre-line-strong, #ccc);
+      background: var(--metre-surface, #fff);
+      color: var(--metre-text, #111);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .pk-perm-pop .pk-perm-pop__item:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .pk-perm-pop .pk-perm-pop__item[aria-checked="true"] {
+      border-color: var(--metre-accent, #3366ff);
+      color: var(--metre-accent, #3366ff);
+    }
+    .pk-perm-allow__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--metre-line, #eee);
+      font-size: 12px;
+    }
+    .pk-perm-allow__pattern {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--metre-text, #111);
+    }
+    .pk-perm-pop .pk-perm-allow__remove {
+      flex: 0 0 auto;
+      border: 1px solid var(--metre-line-strong, #ccc);
+      background: var(--metre-surface, #fff);
+      color: var(--metre-text, #111);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .pk-perm-pop .pk-perm-allow__remove:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .pk-perm-pop .pk-perm-allow__input {
+      box-sizing: border-box;
+      width: 100%;
+      border: 1px solid var(--metre-line-strong, #ccc);
+      border-radius: 6px;
+      background: var(--metre-bg, #fff);
+      color: var(--metre-text, #111);
+      padding: 6px 8px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .pk-perm-pop .pk-perm-allow__add {
+      border: 1px solid var(--metre-accent, #3366ff);
+      background: var(--metre-surface, #fff);
+      color: var(--metre-accent, #3366ff);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+      align-self: flex-end;
+    }
+    .pk-perm-pop .pk-perm-allow__add:disabled {
+      opacity: 0.5;
+      cursor: default;
     }
     .pk-perm-note {
       font-size: 12px;
-      color: var(--metre-muted, #666);
+      color: var(--metre-muted);
     }
   `;
 
@@ -196,6 +353,8 @@ export class MetrePermChips extends LitElement {
 
   override updated(changed: PropertyValues<this>): void {
     if (changed.has("gateway") && this.gateway) {
+      void this.refresh();
+    } else if (changed.has("disabled") && !this.disabled) {
       void this.refresh();
     }
   }
@@ -217,7 +376,7 @@ export class MetrePermChips extends LitElement {
   }
 
   private async pickLevel(levelId: ApprovalLevelId): Promise<void> {
-    if (!this.gateway || this.busy) {
+    if (!this.gateway || this.busy || this.disabled) {
       return;
     }
     this.busy = true;
@@ -233,7 +392,7 @@ export class MetrePermChips extends LitElement {
   }
 
   private async addAllowlistPattern(confirmed: boolean): Promise<void> {
-    if (!this.gateway || this.busy) {
+    if (!this.gateway || this.busy || this.disabled) {
       return;
     }
     this.busy = true;
@@ -255,7 +414,7 @@ export class MetrePermChips extends LitElement {
   }
 
   private async removeAllowlistPattern(pattern: string): Promise<void> {
-    if (!this.gateway || this.busy) {
+    if (!this.gateway || this.busy || this.disabled) {
       return;
     }
     this.busy = true;
@@ -274,10 +433,18 @@ export class MetrePermChips extends LitElement {
   }
 
   private placementFor(contentWidth: number, contentHeight: number): FloatingAnchorPlacement {
-    const { viewport, avoidRects } = this.layoutInputs;
-    // 锚点本身的精确坐标由宿主在挂载进 metre-app.ts 时通过 avoidRects/layoutInputs 提供真实尺寸；
-    // 这里组件自身只保证算法正确，不在纯测试环境里依赖真实 getBoundingClientRect。
-    const anchor = makeRect(0, 0, 1, 1);
+    const rect = this.getBoundingClientRect();
+    const anchor = makeRect(rect.left, rect.top, rect.width, rect.height);
+    // Anchor the popover to this chip itself, using the real window size: layoutInputs.viewport
+    // is only a test-injected default (a fixed 1024x700), never the live page, and with an empty
+    // avoidRects the floating-anchor geometry has nothing nearby to hug, so it was opening at a
+    // generic spot disconnected from the chip. Folding the chip's own rect into avoidRects makes
+    // "hug the nearest avoidRects edge" hug the chip's own top/bottom edge instead.
+    const viewport: Viewport = {
+      width: window.innerWidth || this.layoutInputs.viewport.width,
+      height: window.innerHeight || this.layoutInputs.viewport.height,
+    };
+    const avoidRects = [...this.layoutInputs.avoidRects, anchor];
     return computeFloatingAnchorPlacement({ anchorRect: anchor, avoidRects, contentWidth, contentHeight, viewport });
   }
 
@@ -297,10 +464,11 @@ export class MetrePermChips extends LitElement {
           (level) => html`
             <button
               type="button"
+              class="pk-perm-pop__item"
               role="menuitemradio"
               aria-checked=${String(this.level === level.id)}
               title=${level.hint}
-              ?disabled=${this.busy}
+              ?disabled=${this.busy || this.disabled}
               @click=${() => this.pickLevel(level.id)}
             >
               ${level.name}
@@ -324,22 +492,22 @@ export class MetrePermChips extends LitElement {
         aria-label="允许清单"
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
-        <p class="pk-perm-note">${this.allowlistView?.note ?? ""}</p>
         ${(this.allowlistView?.entries ?? []).map(
           (entry) => html`
             <div class="pk-perm-allow__row">
-              <span>${entry.pattern}</span>
-              <button type="button" ?disabled=${this.busy} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
+              <span class="pk-perm-allow__pattern">${entry.pattern}</span>
+              <button type="button" class="pk-perm-allow__remove" ?disabled=${this.busy || this.disabled} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
             </div>
           `,
         )}
         <input
           type="text"
+          class="pk-perm-allow__input"
           .value=${this.allowlistInput}
-          ?disabled=${this.busy}
+          ?disabled=${this.busy || this.disabled}
           @input=${(event: Event) => (this.allowlistInput = (event.target as HTMLInputElement).value)}
         />
-        <button type="button" ?disabled=${this.busy} @click=${() => this.addAllowlistPattern(false)}>加进清单</button>
+        <button type="button" class="pk-perm-allow__add" ?disabled=${this.busy || this.disabled} @click=${() => this.addAllowlistPattern(false)}>加进清单</button>
         ${this.allowlistNote ? html`<p class="pk-perm-note">${this.allowlistNote}</p>` : nothing}
       </div>
     `;
@@ -361,6 +529,7 @@ export class MetrePermChips extends LitElement {
           (chip) => html`
             <button
               type="button"
+              class="pk-perm-pop__item"
               data-chip-id=${chip.id}
               @click=${() => {
                 this.openMenu = null;
@@ -404,6 +573,7 @@ export class MetrePermChips extends LitElement {
             class="pk-perm-chip"
             data-chip-id=${chip.id}
             aria-expanded=${String(this.openMenu !== null && this.openMenu === menuForChip(chip.id))}
+            ?disabled=${this.disabled || this.busy}
             @click=${() => this.toggleMenu(menuForChip(chip.id))}
           >
             ${chip.label}
@@ -412,14 +582,14 @@ export class MetrePermChips extends LitElement {
       )}
       ${layout.folded
         ? html`
-            <button type="button" class="pk-perm-overflow" aria-label="更多" aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")}>
+            <button type="button" class="pk-perm-overflow" aria-label="更多" ?disabled=${this.disabled || this.busy} aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")}>
               ⋯
             </button>
           `
         : nothing}
-      ${this.renderLevelMenu()}
-      ${this.renderAllowlistMenu()}
-      ${this.renderOverflowMenu(layout)}
+      ${this.disabled ? nothing : this.renderLevelMenu()}
+      ${this.disabled ? nothing : this.renderAllowlistMenu()}
+      ${this.disabled ? nothing : this.renderOverflowMenu(layout)}
       ${this.renderRuntimeModeNote()}
       ${this.errorText ? html`<p class="pk-perm-note" role="alert">${this.errorText}</p>` : nothing}
     `;

@@ -53,6 +53,7 @@ import {
   projectProvidersToEngineMenu,
   resolveBootstrapConfigPath,
   resolveScenarioThemeOverride,
+  resolveSecondaryPaneThreadIds,
   resolveSettingsThemeAttributes,
   resolveStoredThemeMode,
   resolveVisibleApprovalQueue,
@@ -719,6 +720,56 @@ describe("bindLiveShellActions", () => {
     dispatchDetail(target, "metre-board-refresh", undefined);
     expect(onBoardRefresh).not.toHaveBeenCalled();
   });
+
+  it("invokes onOptimisticUserMessage synchronously with the exact sessionKey and idempotencyKey sent to chat.send", async () => {
+    const target = new FakeShellTarget();
+    const requestMock = vi.fn(async () => ({}));
+    const onOptimisticUserMessage = vi.fn();
+    let selectedKey: string | null = null;
+    const handle = bindLiveShellActions(target, {
+      rpc: { request: requestMock },
+      getSelectedKey: () => selectedKey,
+      setSelectedKey: (key) => {
+        selectedKey = key;
+      },
+      createSessionKey: () => "agent:metre:fresh-w1",
+      refreshSessions: vi.fn(async () => {}),
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+      onOptimisticUserMessage,
+    });
+
+    dispatchDetail(target, "metre-send-message", { key: null, text: "  立刻回显  " });
+    // Called synchronously before the async RPC settles.
+    expect(onOptimisticUserMessage).toHaveBeenCalledTimes(1);
+    const echoArg = onOptimisticUserMessage.mock.calls[0]?.[0] as {
+      sessionKey: string;
+      text: string;
+      idempotencyKey: string;
+    };
+    expect(echoArg.sessionKey).toBe("agent:metre:fresh-w1");
+    expect(echoArg.text).toBe("立刻回显");
+    expect(echoArg.idempotencyKey.length).toBeGreaterThan(0);
+
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(requestMock).toHaveBeenCalledWith("chat.send", {
+      sessionKey: "agent:metre:fresh-w1",
+      message: "立刻回显",
+      idempotencyKey: echoArg.idempotencyKey,
+    });
+
+    // A throwing optimistic callback must never block chat.send.
+    onOptimisticUserMessage.mockImplementationOnce(() => {
+      throw new Error("echo boom");
+    });
+    expect(() =>
+      dispatchDetail(target, "metre-send-message", { key: "agent:metre:fresh-w1", text: "第二句" }),
+    ).not.toThrow();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+
+    handle.dispose();
+  });
 });
 
 describe("Phase 2b live-shell projections", () => {
@@ -788,8 +839,8 @@ describe("Phase 2b live-shell projections", () => {
 
   it("projects provider menu entries with brand-free Chinese labels and preserves valid selection", () => {
     const entries: readonly ProviderMenuEntry[] = [
-      { provider: "claude", badge: "available", hintZh: "可用", canLaunchNow: true },
-      { provider: "codex", badge: "not-installed", hintZh: "未安装", canLaunchNow: false },
+      { provider: "claude", badge: "available", hintZh: "可用", canLaunchNow: true, models: [], capabilities: null },
+      { provider: "codex", badge: "not-installed", hintZh: "未安装", canLaunchNow: false, models: [], capabilities: null },
     ];
     const initial = projectProvidersToEngineMenu(entries);
     expect(initial.selectedEngineId).toBe("built-in");
@@ -816,6 +867,55 @@ describe("Phase 2b live-shell projections", () => {
     });
     expect(fallback.selectedEngineId).toBe("built-in");
     expect(fallback.selectedModelId).toBeNull();
+  });
+
+  it("carries a provider's real models and capabilities onto its EngineDescriptor, gated by supportsModelSelection", () => {
+    const entries: readonly ProviderMenuEntry[] = [
+      {
+        provider: "claude",
+        badge: "available",
+        hintZh: "可用",
+        canLaunchNow: true,
+        models: ["claude-opus-5-5", "claude-sonnet-5-5"],
+        capabilities: {
+          supportsEffort: false,
+          supportsInterject: true,
+          supportsModelSelection: true,
+          supportsApproval: true,
+        },
+      },
+      {
+        provider: "antigravity",
+        badge: "available",
+        hintZh: "可用",
+        canLaunchNow: true,
+        models: [],
+        capabilities: {
+          supportsEffort: false,
+          supportsInterject: false,
+          supportsModelSelection: false,
+          supportsApproval: true,
+        },
+      },
+    ];
+    const menu = projectProvidersToEngineMenu(entries);
+    const claude = menu.engines.find((e) => e.id === "claude");
+    expect(claude?.models).toEqual([
+      { id: "claude-opus-5-5", label: "claude-opus-5-5" },
+      { id: "claude-sonnet-5-5", label: "claude-sonnet-5-5" },
+    ]);
+    expect(claude?.capabilities).toEqual({
+      supportsEffort: false,
+      supportsInterject: true,
+      supportsModelSelection: true,
+      supportsApproval: true,
+    });
+
+    // antigravity has no selectable models at all -- its EngineDescriptor must
+    // render an empty model list even though capabilities is non-null.
+    const antigravity = menu.engines.find((e) => e.id === "antigravity");
+    expect(antigravity?.models).toEqual([]);
+    expect(antigravity?.capabilities?.supportsModelSelection).toBe(false);
   });
 
   it("maps theme and accessibility settings onto ResolvedThemeAttributes", () => {
@@ -956,5 +1056,66 @@ describe("Phase 2b live-shell projections", () => {
     expect(isApprovalRelatedThreadEvent({ kind: "assistant_delta" })).toBe(false);
     expect(isApprovalRelatedThreadEvent({ kind: "tool_call" })).toBe(false);
     expect(isApprovalRelatedThreadEvent({ kind: "session_replaced" })).toBe(false);
+  });
+
+  it("extracts secondary-pane voice thread IDs only when board is unlocked", () => {
+    const unlockedBoard: BoardControllerState = {
+      status: "ready",
+      snapshot: {
+        generatedAt: 100,
+        voices: [
+          {
+            threadId: "agent:metre:voice-1",
+            parentThreadId: null,
+            title: "声部1",
+            model: null,
+            external: false,
+            provider: null,
+            mark: "run",
+            status: "running",
+            doing: true,
+            startedAt: 1,
+            endedAt: null,
+            requestAt: null,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+          },
+          {
+            threadId: "agent:metre:voice-2",
+            parentThreadId: "agent:metre:voice-1",
+            title: "声部2",
+            model: null,
+            external: false,
+            provider: null,
+            mark: "wait",
+            status: "waiting",
+            doing: false,
+            startedAt: 2,
+            endedAt: null,
+            requestAt: 3,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+          },
+        ],
+        plan: [],
+        pending: [],
+        changes: [],
+        measures: [],
+        errors: [],
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+        rawCount: 2,
+        lastSequence: 2,
+      },
+      pendingCount: 1,
+      lastFetchedAt: 100,
+      onlyPending: false,
+      externalOnly: false,
+      errorMessageZh: null,
+    };
+
+    expect(resolveSecondaryPaneThreadIds(unlockedBoard, false)).toEqual([
+      "agent:metre:voice-1",
+      "agent:metre:voice-2",
+    ]);
+    expect(resolveSecondaryPaneThreadIds(unlockedBoard, true)).toEqual([]);
+    expect(resolveSecondaryPaneThreadIds({ ...unlockedBoard, status: "locked" }, false)).toEqual([]);
   });
 });

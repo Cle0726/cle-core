@@ -25,17 +25,25 @@ export class MetreDiffPanel extends LitElement {
       min-height: 0;
       height: 100%;
       border: 1px solid var(--metre-line);
-      background: var(--metre-surface);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--metre-card);
+      box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
     }
     .tree-pane {
       border-right: 1px solid var(--metre-line);
       overflow: auto;
       display: flex;
       flex-direction: column;
+      background: var(--metre-sidebar);
+      padding: 8px;
+      gap: 8px;
     }
     .summary {
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--metre-line);
+      padding: 8px 10px;
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
+      background: var(--metre-card);
       font-size: 12px;
       color: var(--metre-muted);
       display: flex;
@@ -49,14 +57,17 @@ export class MetreDiffPanel extends LitElement {
       color: var(--metre-v4);
     }
     .truncated-note {
-      padding: 6px 12px;
+      padding: 8px 10px;
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
       font-size: 12px;
       color: var(--metre-danger);
-      border-bottom: 1px solid var(--metre-line);
+      background: var(--metre-card);
     }
     .view-pane {
       overflow: auto;
       min-width: 0;
+      background: var(--metre-card);
     }
   `;
 

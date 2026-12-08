@@ -28,22 +28,18 @@ afterEach(() => {
 });
 
 describe("metre-home-stage pixel M mark", () => {
-  it("renders the pixel-M mark as an accessible image with a Chinese label", async () => {
+  it("renders the real 13x11 pixel-M mark element (not the old 8x8 CSS-grid placeholder)", async () => {
     const { el } = await mountHomeStage(model());
 
-    const mark = el.shadowRoot!.querySelector(".mark");
+    const mark = el.shadowRoot!.querySelector("metre-concert-mark");
     expect(mark).not.toBeNull();
-    expect(mark!.getAttribute("role")).toBe("img");
-    expect(mark!.getAttribute("aria-label")).toBe("Metre 像素标志");
+    expect(mark!.classList.contains("mark")).toBe(true);
   });
 
-  it("renders exactly 64 pixel cells (8x8 grid) with at least one lit cell", async () => {
+  it("no longer renders the retired 8x8 CSS-grid placeholder markup", async () => {
     const { el } = await mountHomeStage(model());
 
-    const cells = el.shadowRoot!.querySelectorAll(".mark i");
-    expect(cells).toHaveLength(64);
-    const litCells = el.shadowRoot!.querySelectorAll(".mark i.on");
-    expect(litCells.length).toBeGreaterThan(0);
+    expect(el.shadowRoot!.querySelectorAll(".mark i")).toHaveLength(0);
   });
 });
 
@@ -93,9 +89,19 @@ describe("metre-home-stage guide text", () => {
 
     expect(el.shadowRoot!.querySelector(".guide")!.textContent).toBe("");
   });
+
+  it("defaults to the serif guide copy when no model property is supplied at all", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    render(html`<metre-home-stage></metre-home-stage>`, container);
+    const el = container.querySelector("metre-home-stage") as MetreHomeStage;
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".guide")!.textContent).toBe("把一件事，按拍子做完。");
+  });
 });
 
-describe("metre-home-stage bottom concert-hall stage node", () => {
+describe("metre-home-stage bottom concert-hall stage", () => {
   it("renders the stage backdrop node, hidden from assistive tech, at the documented minimum height", async () => {
     const { el } = await mountHomeStage(model());
 
@@ -103,6 +109,22 @@ describe("metre-home-stage bottom concert-hall stage node", () => {
     expect(stage).not.toBeNull();
     expect(stage!.getAttribute("aria-hidden")).toBe("true");
     expect((stage as HTMLElement).style.minHeight).toBe(`${STAGE_MIN_HEIGHT_PX}px`);
+  });
+
+  it("mounts the real pixel concert-hall skyline and black cat inside the stage backdrop", async () => {
+    const { el } = await mountHomeStage(model());
+
+    const stage = el.shadowRoot!.querySelector(".stage")!;
+    expect(stage.querySelector("metre-concert-skyline")).not.toBeNull();
+    expect(stage.querySelector("metre-concert-cat")).not.toBeNull();
+  });
+
+  it("also renders a standalone resting pixel-cat strip alongside the status pill", async () => {
+    const { el } = await mountHomeStage(model());
+
+    const rest = el.shadowRoot!.querySelector(".cat-rest");
+    expect(rest).not.toBeNull();
+    expect(rest!.querySelector("metre-concert-cat")).not.toBeNull();
   });
 });
 
