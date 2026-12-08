@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 function buildPane(): HTMLElement {
-  const pane = document.createElement<HTMLElement>("openclaw-chat-pane");
+  const pane = document.createElement("openclaw-chat-pane");
   pane.setAttribute("active", "");
   // ChatPane.state is private; the boot only reads it, so inject the test host as a plain property.
   Object.assign(pane, {
