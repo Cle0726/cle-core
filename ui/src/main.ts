@@ -63,6 +63,7 @@ import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts"
 import { installFeedback } from "./pages/config/feedback-boot.ts";
 import { installPowerSettings } from "./pages/config/power-settings-boot.ts";
 import { installSelectionToolbar } from "./pages/chat/selection-actions-toolbar.ts";
+import { installToolImages } from "./pages/chat/tool-images-boot.ts";
 import { installUpdateDialog } from "./pages/config/update-dialog-boot.ts";
 import { installWhiteboard } from "./pages/chat/whiteboard-boot.ts";
 
@@ -156,6 +157,9 @@ installMetreThumbs();
 // K6: study-game exam hall (study-desk view gameexam) as window.__pinkieGameExam, replacing
 // laolao-game-exam.js; registers with the live study desk once it appears.
 installGameExam();
+// K6: native tool image strip (pinkie.toolTrace.list thumbnails on process rows).
+// Inert when the legacy laolao-tool-images.js injection is loaded.
+installToolImages();
 // K6-15: show Pinkie's first-person "我" as "碧琪" in the chat window (text nodes only).
 // Inert when the legacy injection owns window.__pinkieFirstPerson.
 installFirstPerson();
