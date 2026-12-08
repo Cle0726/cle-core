@@ -105,12 +105,32 @@ await captureShots({
     // × below the topbar, and nothing else is on top of it.
     const close = viewer.locator(".laolao-image-viewer__close");
     const closeBox = await close.boundingBox();
-    const topbarBox = await page.locator("header.topbar, .topbar").first().boundingBox();
-    assert.ok(closeBox && topbarBox, "close button and topbar should both be laid out");
+    assert.ok(closeBox, "close button should be laid out");
+    // The header.topbar box is not a 44px strip under the Pinkie/Metre skin (it measured
+    // 3266px tall in run 47994791156), so compare against the shell's own token and the
+    // topbar's visible buttons, which is what the × used to cover.
+    const { barHeight, buttons } = await page.evaluate(() => {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue(
+        "--shell-topbar-height",
+      );
+      const rects = [...document.querySelectorAll("header.topbar button, header.topbar a")]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
+      return { barHeight: Number.parseFloat(raw) || 44, buttons: rects };
+    });
     assert.ok(
-      closeBox.y >= topbarBox.y + topbarBox.height,
-      `close × (y=${closeBox.y}) should sit below the topbar (bottom=${topbarBox.y + topbarBox.height})`,
+      closeBox.y >= barHeight,
+      `close × (y=${closeBox.y}) should sit below the topbar (--shell-topbar-height=${barHeight})`,
     );
+    const overlapping = buttons.filter(
+      (b) =>
+        b.x < closeBox.x + closeBox.width &&
+        closeBox.x < b.x + b.w &&
+        b.y < closeBox.y + closeBox.height &&
+        closeBox.y < b.y + b.h,
+    );
+    assert.deepEqual(overlapping, [], "the close × should not overlap any topbar button");
     const hit = await page.evaluate(
       ([x, y]) => document.elementFromPoint(x, y)?.classList.contains("laolao-image-viewer__close"),
       [closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2],
