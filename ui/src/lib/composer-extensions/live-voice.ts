@@ -22,6 +22,14 @@ export interface NativeDictationHost {
 export interface LiveVoiceDeps {
   realtimeTalk: RealtimeTalkBridge;
   nativeDictation: NativeDictationHost;
+  /**
+   * Where the send / Enter / typing capture listeners and the composer, stop
+   * button and reply lookups are scoped. Defaults to `document` (legacy
+   * page-wide behaviour); a chat pane passes itself.
+   */
+  eventRoot?: Document | HTMLElement;
+  /** When it returns false the controller arms nothing and speaks nothing. */
+  isEnabled?: () => boolean;
 }
 
 /** Minimal shape of a DOM mutation record, supplied by the host's observer. */
@@ -33,6 +41,11 @@ export interface DomMutationLike {
 export interface LiveVoiceController {
   /** Feed mutation records from a host/gateway-owned observer. */
   notifyMutations(records: readonly DomMutationLike[]): void;
+  /**
+   * Render-driven alternative to `notifyMutations`: call after the host
+   * re-rendered. Free (returns immediately) unless a voiced turn is pending.
+   */
+  notifyRendered(root?: ParentNode): void;
   dispose(): void;
 }
 
@@ -123,7 +136,7 @@ export function speechVersion(rawText: string): string {
     highlights = sentenceHighlights(conclusion?.[1] || normalized);
   }
   highlights = highlights.slice(0, 190).replace(/[，；、\s]+$/u, "");
-  return `这段有点长，碑琽只念重点：${highlights || "重点都在屏幕上啦，慢慢看！"}`;
+  return `这段有点长，碧琪只念重点：${highlights || "重点都在屏幕上啦，慢慢看！"}`;
 }
 
 // Only closest/matches (an allocation-free ancestor walk), never
@@ -151,6 +164,8 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
   const replyBaselines = new WeakMap<Element, string>();
   let waitingForVoiceReply = false;
   let dictationDraftReady = false;
+  const root: Document | HTMLElement = deps.eventRoot ?? document;
+  const enabled = (): boolean => deps.isEnabled?.() !== false;
 
   const say = (text: string): void => {
     const spoken = text.replace(/\s+/g, " ").trim();
@@ -178,7 +193,7 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
     stopSpeaking();
   };
 
-  const replyHasFinished = (): boolean => !document.querySelector(STOP_BUTTON_SELECTOR);
+  const replyHasFinished = (): boolean => !root.querySelector(STOP_BUTTON_SELECTOR);
 
   const scheduleSpeech = (group: Element, track: SpeechTrack): void => {
     window.clearTimeout(track.timer);
@@ -190,7 +205,7 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
         scheduleSpeech(group, track);
         return;
       }
-      if (track.spoken) {
+      if (track.spoken || !enabled()) {
         return;
       }
       const finalText = cleanText(group);
@@ -258,14 +273,14 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
     if (!fromVoice) {
       return;
     }
-    document.querySelectorAll(ASSISTANT_GROUP_SELECTOR).forEach((group) => {
+    root.querySelectorAll(ASSISTANT_GROUP_SELECTOR).forEach((group) => {
       replyBaselines.set(group, cleanText(group));
     });
     waitingForVoiceReply = true;
   };
 
   const takeVoiceDraftFlag = (): boolean => {
-    const input = document.querySelector<HTMLTextAreaElement>(TEXTAREA_SELECTOR);
+    const input = root.querySelector<HTMLTextAreaElement>(TEXTAREA_SELECTOR);
     const fromVoice = dictationDraftReady || input?.dataset[VOICE_DRAFT_DATASET_KEY] === "1";
     dictationDraftReady = false;
     if (input) {
@@ -289,7 +304,7 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
   const onPointerDown = (event: Event): void => {
     const target = event.target as Element | null;
     const button = target?.closest?.(SEND_BUTTON_SELECTOR) as HTMLButtonElement | null;
-    if (!button || button.disabled) {
+    if (!button || button.disabled || !enabled()) {
       return;
     }
     stopDictationBeforeSend();
@@ -298,7 +313,12 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const target = event.target as Element | null;
-    if (event.key !== "Enter" || event.shiftKey || !target?.matches?.(TEXTAREA_SELECTOR)) {
+    if (
+      event.key !== "Enter" ||
+      event.shiftKey ||
+      !target?.matches?.(TEXTAREA_SELECTOR) ||
+      !enabled()
+    ) {
       return;
     }
     stopDictationBeforeSend();
@@ -306,9 +326,9 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
   };
 
   window.addEventListener(VOICE_DRAFT_EVENT, onDictationDraft);
-  document.addEventListener("input", onComposerInput, true);
-  document.addEventListener("pointerdown", onPointerDown, true);
-  document.addEventListener("keydown", onKeyDown, true);
+  root.addEventListener("input", onComposerInput as EventListener, true);
+  root.addEventListener("pointerdown", onPointerDown as EventListener, true);
+  root.addEventListener("keydown", onKeyDown as EventListener, true);
 
   const notifyMutations = (records: readonly DomMutationLike[]): void => {
     // Keep handling installed for the next native dictation send, but do
@@ -325,11 +345,31 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
     }
   };
 
+  const notifyRendered = (scope: ParentNode = root): void => {
+    // Same cheap common path as notifyMutations: a typed turn does nothing.
+    if (!waitingForVoiceReply && tracks.size === 0) {
+      return;
+    }
+    // The voiced reply is the newest assistant group; groups already being
+    // tracked keep streaming until spoken. No walk over the whole history.
+    tracks.forEach((_track, group) => dirtyGroups.add(group));
+    if (waitingForVoiceReply) {
+      const groups = scope.querySelectorAll(ASSISTANT_GROUP_SELECTOR);
+      const last = groups[groups.length - 1];
+      if (last) {
+        dirtyGroups.add(last);
+      }
+    }
+    if (dirtyGroups.size) {
+      scheduleProcess();
+    }
+  };
+
   const dispose = (): void => {
     window.removeEventListener(VOICE_DRAFT_EVENT, onDictationDraft);
-    document.removeEventListener("input", onComposerInput, true);
-    document.removeEventListener("pointerdown", onPointerDown, true);
-    document.removeEventListener("keydown", onKeyDown, true);
+    root.removeEventListener("input", onComposerInput as EventListener, true);
+    root.removeEventListener("pointerdown", onPointerDown as EventListener, true);
+    root.removeEventListener("keydown", onKeyDown as EventListener, true);
     if (processTimer) {
       window.clearTimeout(processTimer);
     }
@@ -338,5 +378,5 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
     cancelTracks();
   };
 
-  return { notifyMutations, dispose };
+  return { notifyMutations, notifyRendered, dispose };
 }
