@@ -93,6 +93,8 @@ await captureShots({
   name: "k6-composer-bang-settings",
   route: "chat",
   scenario,
+  // The sidebar (and its gear) collapses at 820, so 1440 only, as chat-basics.mjs.
+  widths: [1440],
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
     // Same entry as chat-basics.mjs: the settings page opens from the sidebar gear.
