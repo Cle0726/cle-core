@@ -13,6 +13,26 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
+const sessionsList = (runState) => ({
+  count: 1,
+  defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+  path: "",
+  ts: now,
+  sessions: [
+    {
+      key: sessionKey,
+      agentId: "project",
+      kind: "direct",
+      label: "本周进度",
+      displayName: "本周进度",
+      model: "gpt-5.5",
+      modelProvider: "openai",
+      lastMessagePreview: "好的，这周主要完成了接线、单测和截图三件事。",
+      updatedAt: now,
+      ...runState,
+    },
+  ],
+});
 const scenario = {
   assistantName: "Pinkie",
   sessionKey,
@@ -42,6 +62,25 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
+    // The streaming bubble must outlive the capture (CI run 47978452796 found
+    // 0 cursors: the turn was ended ~0.5s after the delta). Two pollers end it:
+    // - host reconcileChatRunFromSessionRow: the default mock row says
+    //   `status: "done", hasActiveRun: false`. A row with neither field is "no
+    //   terminal status yet" (and keeps the composer idle before send, which a
+    //   static `hasActiveRun: true` would not).
+    // - legacy laolao-resume.js reconcileQueuedBusyIdle probes
+    //   `sessions.list({limit: 1000})` and forces idle unless
+    //   `hasActiveRun === true`. The real gateway reports the run as active
+    //   while it streams, so that probe gets the active row.
+    "sessions.list": {
+      cases: [
+        {
+          match: { limit: 1000 },
+          response: sessionsList({ hasActiveRun: true, status: "running" }),
+        },
+        { response: sessionsList({}) },
+      ],
+    },
   },
 };
 
