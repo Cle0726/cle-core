@@ -365,6 +365,79 @@ describe("installWebGptCollab", () => {
     expect(pinkie()?.["webGptCollab"]).toBe(foreign);
     expect(document.querySelectorAll(BUTTON_SELECTOR)).toHaveLength(0);
   });
+
+  it("blocks sends with attachments when collab is enabled and leaves native send skipped", async () => {
+    const toasts: string[] = [];
+    const onToast = (e: Event) => {
+      toasts.push((e as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    };
+    window.addEventListener("laolao:toast", onToast);
+    try {
+      await activate();
+      enableCollab();
+      localStorage.setItem("laolao:web-gpt-collab:agent:main:main", "1");
+
+      const result = await runWebGptBeforeSend({
+        sessionKey: "agent:main:main",
+        message: "看看这张图",
+        hasAttachments: true,
+        isCurrent: () => true,
+      });
+
+      expect(result).toBe("blocked");
+      await vi.waitFor(() => {
+        expect(toasts.join(" ")).toContain("附件");
+      });
+    } finally {
+      window.removeEventListener("laolao:toast", onToast);
+    }
+  });
+
+  it("bridges synchronous window.__laolaoStartupHome.delegateNativeSend when a .chat-send-btn exists", async () => {
+    await activate();
+    enableCollab();
+    const sendBtn = document.createElement("button");
+    sendBtn.className = "chat-send-btn";
+    document.body.appendChild(sendBtn);
+    let captured: (() => Promise<unknown>) | undefined;
+    const delegateNativeSend = vi.fn((_btn: unknown, prepare: () => Promise<unknown>) => {
+      captured = prepare;
+      return true;
+    });
+    globals()["__laolaoStartupHome"] = { delegateNativeSend };
+    try {
+      const pending = runWebGptBeforeSend({
+        sessionKey: SESSION_KEY,
+        message: "看看这张图",
+        hasAttachments: true,
+        isCurrent: () => true,
+      });
+      // The bridge must hand off before the first await so the native click stays in the gesture.
+      expect(delegateNativeSend).toHaveBeenCalled();
+      expect(await pending).toBe("blocked");
+      expect(captured).toBeTypeOf("function");
+      expect(await captured?.()).toEqual({ status: "blocked", notified: true });
+    } finally {
+      Reflect.deleteProperty(window, "__laolaoStartupHome");
+    }
+  });
+
+  it("expires __laolaoWebGptAllowNextSend() bypass after 1500ms TTL", async () => {
+    await activate();
+    enableCollab();
+    // Fake timers only after activation so the DOM boot sequence runs on real timers.
+    vi.useFakeTimers();
+    try {
+      callFn(globals(), "__laolaoWebGptAllowNextSend");
+      vi.advanceTimersByTime(2000);
+
+      const pending = beforeSend();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await pending).not.toBe("native");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("runWebGptBeforeSend", () => {

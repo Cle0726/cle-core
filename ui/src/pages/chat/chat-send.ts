@@ -1278,10 +1278,14 @@ export async function handleSendChat(
     }
   }
 
-  if (messageOverride == null && shouldInterpretChatCommands && message) {
+  const replyTarget = host.chatReplyTarget;
+  const effectiveMessage = replyTarget ? prependReplyQuote(message, replyTarget) : message;
+
+  if (messageOverride == null && shouldInterpretChatCommands && effectiveMessage) {
     const webGptOutcome = await runWebGptBeforeSend({
       sessionKey: submittedSessionKey,
-      message,
+      message: effectiveMessage,
+      hasAttachments,
       isCurrent: () => host.sessionKey === submittedSessionKey,
     });
     if (webGptOutcome === "cancelled" || webGptOutcome === "blocked") {
@@ -1290,17 +1294,18 @@ export async function handleSendChat(
     if (webGptOutcome === "web-direct") {
       if (host.sessionKey === submittedSessionKey) {
         recordNonTranscriptInputHistory(host, message);
-        host.chatMessage = "";
-        host.chatAttachments = [];
+        if (host.chatMessage === previousDraft) {
+          host.chatMessage = "";
+        }
+        if (host.chatReplyTarget === replyTarget) {
+          host.chatReplyTarget = null;
+        }
         resetChatInputHistoryNavigation(host);
         await loadChatHistory(host as unknown as ChatState);
       }
       return;
     }
   }
-
-  const replyTarget = host.chatReplyTarget;
-  const effectiveMessage = replyTarget ? prependReplyQuote(message, replyTarget) : message;
 
   const refreshSessions = shouldInterpretChatCommands && isChatResetCommand(message);
   const submitKey = chatSubmitKey(
