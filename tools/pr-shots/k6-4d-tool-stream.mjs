@@ -23,7 +23,10 @@ const now = Date.now();
 const PINKIE = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
 
 // Finished pinkie-process cards render as closed <details>; their tool rows
-// only lay out once the card is open.
+// only lay out once the card is open. In pinkie mode the skin
+// (laolao-cle-stage.js shapeRows) additionally folds each run of consecutive
+// tool steps behind a `.cle-run` summary button (data-cle-folded hides the
+// rows); unfold them the way a user does, by clicking each folded run.
 async function openProcessCards(page) {
   await page.locator("details.pinkie-process").first().waitFor({ state: "attached" });
   await page.evaluate(() => {
@@ -31,6 +34,14 @@ async function openProcessCards(page) {
       node.open = true;
     }
   });
+  if (!PINKIE) {
+    return;
+  }
+  await page.locator(".pinkie-process .cle-run").first().waitFor({ state: "attached" });
+  const folded = page.locator('.pinkie-process .cle-run[aria-expanded="false"]');
+  for (let guard = 0; guard < 10 && (await folded.count()) > 0; guard += 1) {
+    await folded.first().click();
+  }
 }
 
 // The tool row for one kind must be on screen; its native kind dot must be
