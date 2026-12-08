@@ -9,11 +9,11 @@
 // the cle-core instance. The script fails unless the file was requested and
 // blocked, unless every injection method (view/subscribe/start/stop/open/usage)
 // is present, and unless start() + view() read the mocked running sessions
-// through the sidebar gateway in the real browser. At 1440 the shot then opens
-// the legacy laolao-session-board.js slide-out panel (Pinkie.sessionBoardUi.open,
-// what its 在跑 pill calls); that UI reads only window.Pinkie.sessionBoard, so
-// 编译内核 / 跑单测 in the panel come from the cle-core instance. The sidebar is
-// collapsed at 820, so that width only proves the page is unchanged.
+// through the sidebar gateway in the real browser. At 1440 the shot then clicks
+// the one visible 在跑 2 pill (the native .pk-sb-pill[data-native], which the
+// legacy laolao-session-board.js yields to since #731) and waits for 编译内核 /
+// 跑单测 in its slide-out panel. The sidebar is collapsed at 820, so that width
+// only proves the page is unchanged.
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -157,21 +157,21 @@ await captureShots({
       return;
     }
 
-    // Open the legacy panel through the same open() its pill calls, not by clicking
-    // the pill: the legacy pill yields to the native one once kx9 (#731) lands, and
-    // the two currently share the slot before .laolao-session-controls. The legacy
-    // panel is a bare section.pk-sb-panel on <body> (the native one lives in
-    // .pk-sb-panel-host) and reads only Pinkie.sessionBoard.
+    // Since #731 the native board owns the 在跑 pill and the legacy injection draws
+    // nothing (its sessionBoardUi.open() returns false), so click the real pill. Its
+    // "●" is a ::before, so the text is just "在跑 N". Exactly one may be visible.
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
-    await page.waitForFunction(
-      () => typeof globalThis.Pinkie?.sessionBoardUi?.open === "function",
-      null,
-      { timeout: 30_000 },
-    );
-    if (!(await page.evaluate(() => globalThis.Pinkie.sessionBoardUi.open()))) {
-      throw new Error("legacy Pinkie.sessionBoardUi.open() refused to open the panel");
+    const pill = page.locator('button.pk-sb-pill[data-native="1"]').filter({ hasText: /在跑\s*2/ });
+    await pill.waitFor({ state: "visible", timeout: 30_000 });
+    const pills = await page
+      .locator("button.pk-sb-pill:visible")
+      .filter({ hasText: "在跑" })
+      .count();
+    if (pills !== 1) {
+      throw new Error(`expected exactly 1 visible 在跑 pill, found ${pills}`);
     }
-    const panel = page.locator("body > section.pk-sb-panel");
+    await pill.click();
+    const panel = page.locator('.pk-sb-panel-host[data-native="1"] > section.pk-sb-panel');
     await panel.waitFor({ state: "visible", timeout: 30_000 });
     for (const [key, label] of RUNNING) {
       await panel
