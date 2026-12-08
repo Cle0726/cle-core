@@ -55,18 +55,21 @@ describe("study-desk board wiring", () => {
       deskKit: () => createDeskKit(),
       randomId: () => "33333333-3333-4333-8333-333333333333",
     });
-    desk.reconcile();
-    desk.go("board");
-    const root = document.getElementById("pinkie-study-desk");
-    expect(root).not.toBeNull();
-    await vi.waitFor(() => expect(root?.querySelectorAll(".b-metric").length).toBe(4));
-    expect(root?.querySelector(".b-headline em")?.textContent).toBe("前进");
-    expect(req.mock.calls.some(([m]) => String(m).endsWith(".desk.metrics"))).toBe(true);
-    desk.destroy();
+    try {
+      desk.reconcile();
+      desk.go("board");
+      const root = document.getElementById("pinkie-study-desk");
+      expect(root).not.toBeNull();
+      await vi.waitFor(() => expect(root?.querySelectorAll(".b-metric").length).toBe(4));
+      expect(root?.querySelector(".b-headline em")?.textContent).toBe("前进");
+      expect(req.mock.calls.some(([m]) => String(m).endsWith(".desk.metrics"))).toBe(true);
+    } finally {
+      desk.destroy();
+    }
     expect(document.getElementById("pinkie-study-desk")).toBeNull();
   });
 
-  it("lets a host re-register board without throwing and publishes no window globals", () => {
+  it("lets a host re-register board without throwing and publishes no window globals", async () => {
     document.documentElement.dataset.laolaoMode = "learning";
     const before = Object.keys(window).filter((k) => k.startsWith("__"));
     const desk = createStudyDeskController({
@@ -74,10 +77,31 @@ describe("study-desk board wiring", () => {
       getSessionKey: () => "agent:learning:main",
       deskKit: () => createDeskKit(),
     });
-    const off = desk.registerView("board", { title: "看板", mount: () => undefined });
-    expect(typeof off).toBe("function");
-    off();
-    desk.destroy();
+    try {
+      desk.reconcile();
+      const off = desk.registerView("board", {
+        title: "看板",
+        mount: (pane: HTMLElement) => {
+          pane.append(Object.assign(document.createElement("div"), { className: "legacy-board" }));
+        },
+      });
+      expect(typeof off).toBe("function");
+      desk.go("board");
+      const root = document.getElementById("pinkie-study-desk");
+      // The re-registered board replaces the native one while it is registered.
+      expect(root?.querySelector(".legacy-board")).not.toBeNull();
+      expect(root?.querySelectorAll(".b-metric").length).toBe(0);
+      off();
+      // Retiring the host board sends its pane back to today and leaves no legacy DOM.
+      expect(root?.querySelector(".legacy-board")).toBeNull();
+      expect(root?.querySelectorAll(".b-metric").length).toBe(0);
+      // The override is gone for good (the native board is not silently restored),
+      // and going to the retired view again must not throw or resurrect the old DOM.
+      expect(() => desk.go("board")).not.toThrow();
+      expect(root?.querySelector(".legacy-board")).toBeNull();
+    } finally {
+      desk.destroy();
+    }
     expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual(before);
   });
 });

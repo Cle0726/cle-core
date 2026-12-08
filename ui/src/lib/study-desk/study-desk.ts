@@ -1,4 +1,3 @@
-import { createStudyDeskBoardViewSpec } from "./board.ts";
 /**
  * Native Study Desk shell controller (migrated from `laolao-study-desk.js`).
  *
@@ -12,6 +11,7 @@ import { createStudyDeskBoardViewSpec } from "./board.ts";
  * - ZERO new `window.__*` globals (all collaborators injected via options).
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
+import { createStudyDeskBoardViewSpec } from "./board.ts";
 import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
