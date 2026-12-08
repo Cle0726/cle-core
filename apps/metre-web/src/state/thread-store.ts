@@ -12,6 +12,15 @@
 
 import type { ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { isThreadEventEnvelope } from "../transport/rpc-types.js";
+import {
+  mergeAssistantDeltaEnvelopes,
+  projectBackgroundWork,
+  projectThreadLifecycle,
+  projectThreadLineage,
+  type BackgroundWorkProjectionItem,
+  type SubagentLineageItem,
+  type ThreadLifecycleProjection,
+} from "./thread-projections.js";
 
 export interface SessionReplacedCopy {
   readonly label: string;
@@ -150,7 +159,34 @@ export function projectTurnItems(events: readonly unknown[]): readonly ThreadTur
     bySequence.set(envelope.sequence, envelope);
   }
   const sorted = [...bySequence.values()].toSorted((a, b) => a.sequence - b.sequence);
-  return sorted.map(toTurnItem);
+  const merged = mergeAssistantDeltaEnvelopes(sorted);
+  return merged.map(toTurnItem);
+}
+
+export interface ThreadSnapshotProjection {
+  readonly items: readonly ThreadTurnItem[];
+  readonly lifecycle: ThreadLifecycleProjection;
+  readonly background: readonly BackgroundWorkProjectionItem[];
+  readonly lineage: readonly SubagentLineageItem[];
+  readonly lastSequence: number;
+}
+
+/**
+ * Projects a thread's envelope window into all derived views in one pure pass:
+ * merged timeline items, 8-state run lifecycle, background jobs, and subagent lineage.
+ */
+export function projectThreadSnapshot(events: readonly unknown[]): ThreadSnapshotProjection {
+  const items = projectTurnItems(events);
+  const lifecycle = projectThreadLifecycle(events);
+  const background = projectBackgroundWork(events);
+  const lineage = projectThreadLineage(events);
+  return {
+    items,
+    lifecycle,
+    background,
+    lineage,
+    lastSequence: lifecycle.lastSequence,
+  };
 }
 
 export interface ScrollAnchorInput {
@@ -189,3 +225,16 @@ export {
   type OptimisticUserMessage,
   type ThreadHistoryStateOptions,
 } from "./thread-history.js";
+
+export {
+  mergeActiveBackgroundJobs,
+  mergeAssistantDeltaEnvelopes,
+  projectBackgroundWork,
+  projectThreadLifecycle,
+  projectThreadLineage,
+  type BackgroundWorkProjectionItem,
+  type BackgroundWorkStatus,
+  type RunLifecycleState,
+  type SubagentLineageItem,
+  type ThreadLifecycleProjection,
+} from "./thread-projections.js";

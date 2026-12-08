@@ -52,6 +52,12 @@ export interface MetreBoardVoiceView {
   readonly startedAt: number | null;
   readonly endedAt: number | null;
   readonly requestAt: number | null;
+  /** Latest event time for this voice; drives the "N 没有动静" hint. */
+  readonly lastActiveAt: number | null;
+  /** Tool being run right now (only while `mark === "run"`). */
+  readonly doingText: string | null;
+  /** One-line failure reason (only while `mark === "fail"`). */
+  readonly failReason: string | null;
   readonly usage: MetreBoardUsageSummary;
 }
 
@@ -93,6 +99,25 @@ export interface MetreBoardVoiceErrorView {
   readonly kind: string;
 }
 
+export interface MetreBoardInfraErrorView {
+  readonly threadId: string;
+  readonly reason: string;
+  readonly at: number;
+  readonly kind: string;
+}
+
+export interface MetreBoardCounts {
+  readonly total: number;
+  readonly running: number;
+  readonly done: number;
+  readonly failed: number;
+  readonly waiting: number;
+  readonly returned: number;
+}
+
+/** State word for "此刻"; pause / stopped / offline are layered on by the front end. */
+export type MetreBoardPhase = "before" | "run" | "wait" | "rest";
+
 export interface MetreBoardSnapshot {
   readonly generatedAt: number;
   readonly voices: readonly MetreBoardVoiceView[];
@@ -100,7 +125,14 @@ export interface MetreBoardSnapshot {
   readonly pending: readonly MetreBoardPendingView[];
   readonly changes: readonly MetreBoardFileChangeView[];
   readonly measures: readonly MetreBoardMeasureView[];
+  /** Voice (business) errors only. */
   readonly errors: readonly MetreBoardVoiceErrorView[];
+  /** Gateway / storage / network errors, kept apart from voice errors. */
+  readonly infraErrors: readonly MetreBoardInfraErrorView[];
+  /** Time of the first dispatch event, or null before any. */
+  readonly startedAt: number | null;
+  readonly counts: MetreBoardCounts;
+  readonly phase: MetreBoardPhase;
   readonly usage: MetreBoardUsageSummary;
   readonly rawCount: number;
   readonly lastSequence: number;
@@ -200,6 +232,9 @@ function parseVoiceView(raw: unknown): MetreBoardVoiceView | null {
     startedAt: asNullableFiniteNumber(raw.startedAt),
     endedAt: asNullableFiniteNumber(raw.endedAt),
     requestAt: asNullableFiniteNumber(raw.requestAt),
+    lastActiveAt: asNullableFiniteNumber(raw.lastActiveAt),
+    doingText: asNullableString(raw.doingText),
+    failReason: asNullableString(raw.failReason),
     usage: parseUsageSummary(raw.usage),
   };
 }
@@ -301,6 +336,22 @@ function parseVoiceErrorView(raw: unknown): MetreBoardVoiceErrorView | null {
   };
 }
 
+function parseCounts(raw: unknown): MetreBoardCounts {
+  const record = isPlainRecord(raw) ? raw : {};
+  return {
+    total: asFiniteNumberOr(record.total, 0),
+    running: asFiniteNumberOr(record.running, 0),
+    done: asFiniteNumberOr(record.done, 0),
+    failed: asFiniteNumberOr(record.failed, 0),
+    waiting: asFiniteNumberOr(record.waiting, 0),
+    returned: asFiniteNumberOr(record.returned, 0),
+  };
+}
+
+function parsePhase(raw: unknown): MetreBoardPhase {
+  return raw === "run" || raw === "wait" || raw === "rest" ? raw : "before";
+}
+
 function parseList<T>(raw: unknown, parseItem: (item: unknown) => T | null): readonly T[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -338,6 +389,10 @@ export function parseMetreBoardSnapshot(raw: unknown): MetreBoardSnapshot | null
     changes: parseList(raw.changes, parseFileChangeView),
     measures: parseList(raw.measures, parseMeasureView),
     errors: parseList(raw.errors, parseVoiceErrorView),
+    infraErrors: parseList(raw.infraErrors, parseVoiceErrorView),
+    startedAt: asNullableFiniteNumber(raw.startedAt),
+    counts: parseCounts(raw.counts),
+    phase: parsePhase(raw.phase),
     usage: parseUsageSummary(raw.usage),
     rawCount,
     lastSequence,
