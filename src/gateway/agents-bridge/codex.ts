@@ -859,7 +859,7 @@ export class CodexAdapter {
                   "running",
           };
           state.children.set(id as string, child);
-          this.emit("subagent.updated", { threadId, turnId, ...child, childThreadId: child.id });
+          this.emit("subagent.updated", { threadId, turnId, ...child });
         }
       }
       if (item.type === "commandExecution" && item.id) {
