@@ -2,6 +2,7 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
+import { installCleStage } from "./lib/cle-signature/cle-stage-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
@@ -94,6 +95,10 @@ installComposerTray();
 // K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
 // Inert when the legacy injection already owns Pinkie.metreAllow.
 installMetreAllow();
+// K6: C.le. signature step line on the process card (cle-signature, migrated by #70 from
+// laolao-cle-stage/space/ink/forms/kit). Shares window.__laolaoCleStage with the legacy
+// injection, so whichever boots first owns it and the other stays inert.
+installCleStage();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
