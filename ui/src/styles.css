@@ -42,6 +42,7 @@
 @import "./styles/metre-fav.css";
 @import "./styles/metre-keys.css";
 @import "./styles/metre-library.css";
+@import "./styles/chat/rich.css";
 @import "./styles/metre-minimap.css";
 @import "./styles/metre-notify.css";
 @import "./styles/metre-plan.css";
