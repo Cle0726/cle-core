@@ -1,6 +1,6 @@
 // Run with: node --import tsx tools/pr-shots/k6-queue-steer.mjs --out shots
 // K6: laolao-queue-steer.js migrated into cle-core — while a run is busy the
-// composer shows the "立即追加 / 结束后发" toggle; switched to "结束后发", a
+// composer shows the "立即追加 / 结束后发送" toggle; switched to "结束后发送", a
 // follow-up stays queued with the "结束后发送" row label.
 //
 // Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
@@ -23,7 +23,7 @@ await captureShots({
   name: "k6-queue-steer",
   route: "chat",
   scenario,
-  widths: [1440],
+  widths: [1440, 820],
   async setup({ page, gateway }) {
     const blocked = new Set();
     await page.route(BLOCKED, (route) => {
@@ -67,6 +67,40 @@ await captureShots({
       .locator('.chat-queue__item[data-pinkie-queue-label="结束后发送"]')
       .waitFor({ timeout: 30_000 });
     await page.waitForTimeout(300);
+
+    // Review #468 checks, measured on the page so the log carries the numbers.
+    const report = await page.evaluate(() => {
+      const rect = (el) => (el ? el.getBoundingClientRect() : null);
+      const followUp = document.querySelector(".agent-chat__input .laolao-followup-mode-btn");
+      const buddy = document.querySelector(".agent-chat__composer-shell > .pinkie-buddy");
+      const toast = rect(document.querySelector(".laolao-toast.laolao-toast--show"));
+      const toolbar = rect(
+        document.querySelector(".agent-chat__input .chat-settings-popover-wrapper") ||
+          document.querySelector(".agent-chat__input .agent-chat__attach-menu"),
+      );
+      return {
+        label: followUp?.dataset.pinkieFollowupLabel ?? null,
+        buddyVisibility: buddy ? getComputedStyle(buddy).visibility : "absent",
+        toastText: document.querySelector(".laolao-toast")?.textContent ?? null,
+        toastCenter: toast ? (toast.top + toast.bottom) / 2 : null,
+        toolbarCenter: toolbar ? (toolbar.top + toolbar.bottom) / 2 : null,
+      };
+    });
+    console.log(`k6-queue-steer: ${JSON.stringify(report)}`);
+    if (report.label !== "结束后发送") {
+      throw new Error(`toggle label is ${report.label}, expected 结束后发送`);
+    }
+    if (report.buddyVisibility === "visible") {
+      throw new Error("companion still drawn over the queue row");
+    }
+    if (report.toastCenter != null && report.toolbarCenter != null) {
+      const delta = report.toastCenter - report.toolbarCenter;
+      if (Math.abs(delta) > 3) {
+        throw new Error(`toast is ${delta.toFixed(1)}px off the toolbar row`);
+      }
+    } else {
+      console.warn("k6-queue-steer: toast or toolbar not found, baseline not checked");
+    }
 
     if (blocked.size === 0) {
       // Not fatal for the shot, but the evidence would be ambiguous: say so.
