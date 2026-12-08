@@ -24,5 +24,9 @@ export function resolvePermChipsWiring(inputs: PermChipsWiringInputs): PermChips
     return { disabled: inputs.shellDisabled, runtimePolicy: null };
   }
   const runtimePolicy = engineId === "antigravity" ? ANTIGRAVITY_RUNTIME_POLICY : (inputs.safetyRuntimePolicy ?? null);
+  if (!runtimePolicy) {
+    // 外部引擎但没有封顶策略：runtimePolicy: null 在芯片里表示内置三档，会误写内置 exec.approvals，故保持禁用。
+    return { disabled: true, runtimePolicy: null };
+  }
   return { disabled: inputs.shellDisabled, runtimePolicy };
 }

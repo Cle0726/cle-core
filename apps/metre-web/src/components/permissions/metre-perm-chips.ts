@@ -14,10 +14,8 @@ import {
   loadApprovalLevel,
   setApprovalLevel,
   availableRuntimeModes,
-  runtimeModeCapNote,
   type ApprovalLevelId,
   type ExecApprovalsGateway,
-  type RuntimeModeDef,
   type RuntimePolicy,
 } from "./perm-policy.js";
 import {
@@ -549,14 +547,6 @@ export class MetrePermChips extends LitElement {
     `;
   }
 
-  private renderRuntimeModeNote(): TemplateResult | typeof nothing {
-    if (!this.runtimePolicy) {
-      return nothing;
-    }
-    const modes: readonly RuntimeModeDef[] = availableRuntimeModes(this.runtimePolicy);
-    return html`<p class="pk-perm-note">${runtimeModeCapNote(this.runtimePolicy)}（可选：${modes.map((mode) => mode.name).join(" / ")}）</p>`;
-  }
-
   override render(): TemplateResult {
     const level = this.level ?? "auto";
     const chipDefs = buildPermChipDefs(level, this.runtimePolicy);
@@ -590,7 +580,6 @@ export class MetrePermChips extends LitElement {
       ${this.disabled ? nothing : this.renderLevelMenu()}
       ${this.disabled ? nothing : this.renderAllowlistMenu()}
       ${this.disabled ? nothing : this.renderOverflowMenu(layout)}
-      ${this.renderRuntimeModeNote()}
       ${this.errorText ? html`<p class="pk-perm-note" role="alert">${this.errorText}</p>` : nothing}
     `;
   }

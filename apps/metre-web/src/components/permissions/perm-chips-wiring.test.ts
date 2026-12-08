@@ -29,7 +29,12 @@ describe("resolvePermChipsWiring", () => {
     expect(resolvePermChipsWiring({ selectedEngineId: "built-in", shellDisabled: true, safetyRuntimePolicy: SAFETY }).disabled).toBe(true);
     expect(resolvePermChipsWiring({ selectedEngineId: "codex", shellDisabled: true, safetyRuntimePolicy: SAFETY }).disabled).toBe(true);
   });
-  it("external engine without a safety policy falls back to null", () => {
-    expect(resolvePermChipsWiring({ selectedEngineId: "codex", shellDisabled: false, safetyRuntimePolicy: undefined }).runtimePolicy).toBeNull();
+  it("external engine without a safety policy stays disabled (null would mean built-in tiers)", () => {
+    for (const safetyRuntimePolicy of [undefined, null]) {
+      expect(resolvePermChipsWiring({ selectedEngineId: "codex", shellDisabled: false, safetyRuntimePolicy })).toEqual({
+        disabled: true,
+        runtimePolicy: null,
+      });
+    }
   });
 });
