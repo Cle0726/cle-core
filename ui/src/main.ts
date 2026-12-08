@@ -4,6 +4,8 @@ import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
+import { installDesensitize } from "./lib/desensitize/desensitize-boot.ts";
+import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
@@ -69,6 +71,8 @@ installPinkieEnginesSync();
 installDomWatch();
 // K6: Metre brand home-mark and brand overlay on window.__pinkieMetreBrand (inert when legacy owns it).
 installMetreBrand();
+// K6: unrestricted-mode desensitize composer helper (window.__pinkieDesensitizeMini; inert when legacy owns it).
+installDesensitize();
 installTokenFormat();
 // K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
 installPinkieTuning();
