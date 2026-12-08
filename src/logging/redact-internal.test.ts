@@ -23,6 +23,6 @@ describe("full-context tool payload redaction marker", () => {
   it("does not expose the marker through string keys or JSON", () => {
     const marked = withFullContextToolPayloadRedaction({ level: "info" });
     expect(Object.keys(marked)).toEqual(["level"]);
-    expect(JSON.parse(JSON.stringify(marked))).toEqual({ level: "info" });
+    expect(JSON.stringify(marked)).toBe('{"level":"info"}');
   });
 });
