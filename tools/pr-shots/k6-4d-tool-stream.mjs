@@ -20,6 +20,27 @@ import { captureShots } from "./lib.mjs";
 // confirmed by dumping the live DOM during a real run. This matches the
 // mode-conditional pattern chat-basics.mjs already uses for the same card.
 const now = Date.now();
+const PINKIE = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
+
+// Finished pinkie-process cards render as closed <details>; their tool rows
+// only lay out once the card is open.
+async function openProcessCards(page) {
+  await page.locator("details.pinkie-process").first().waitFor({ state: "attached" });
+  await page.evaluate(() => {
+    for (const node of document.querySelectorAll("details.pinkie-process")) {
+      node.open = true;
+    }
+  });
+}
+
+// The tool row for one kind must be on screen; its native kind dot must be
+// visible in bare mode, and present (under the skin's own ::before marker) in
+// pinkie mode.
+async function waitForKind(page, kind) {
+  const row = page.locator(`.chat-tool-msg-summary[data-tool-kind="${kind}"]`).first();
+  await row.waitFor();
+  await row.locator(".chat-tool-dot").waitFor({ state: PINKIE ? "attached" : "visible" });
+}
 
 const scenario = {
   assistantName: "Pinkie",
@@ -119,11 +140,15 @@ await captureShots({
 
     // Each history tool call (assistant turn with one inline tool call, then
     // its own result) renders as its own standalone chat-tool-msg-summary
-    // button — there is no shared multi-row chat-activity-group here, so
-    // there is nothing to expand. The kind dot lives inside that always-
-    // visible button.
-    await page.locator('[data-tool-kind="search"] .chat-tool-dot').first().waitFor();
-    await page.locator('[data-tool-kind="read"] .chat-tool-dot').first().waitFor();
+    // button inside a pinkie-process <details> card. Finished cards render
+    // closed, so the rows (and their kind dots) are hidden until the card is
+    // opened. In pinkie mode laolao-cle-stage.js swallows summary clicks once
+    // it has painted a .cle-status line, so open the cards directly instead of
+    // clicking. The skin also paints its own kind marker (summary ::before),
+    // so there the native dot only has to be present; bare mode shows it.
+    await openProcessCards(page);
+    await waitForKind(page, "search");
+    await waitForKind(page, "read");
 
     await page.locator(".agent-chat__input textarea").fill("再跑一条命令确认一下结果。");
     await page.locator(".agent-chat__input .chat-send-btn").click();
@@ -148,22 +173,22 @@ await captureShots({
     // has no exec kind dot and never resolves.
     const card = page.locator(".pinkie-process").last();
     await card.waitFor();
-    if (!(await card.evaluate((node) => node.open))) {
-      await card.locator("summary").click();
-    }
-    if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
+    if (PINKIE) {
       await card.locator(".cle-status").first().waitFor();
     }
-    await card.locator('[data-tool-kind="exec"] .chat-tool-dot').first().waitFor();
+    // Re-open every card: the send re-renders the thread and the history
+    // cards come back closed.
+    await openProcessCards(page);
+    await waitForKind(page, "exec");
+    await waitForKind(page, "search");
+    await waitForKind(page, "read");
     // In bare mode .pinkie-process__status is an empty native placeholder —
     // the super-pinkie skin is what paints a visible cue into it (.cle-status
     // above). The native live cue lives on the composer instead, same as
     // chat-basics.mjs's equivalent wait.
     await page
       .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
-      .waitFor({
-        state: (process.env.SHOTS_MODE || "pinkie") === "pinkie" ? "attached" : "visible",
-      });
+      .waitFor({ state: PINKIE ? "attached" : "visible" });
     await page.waitForTimeout(300);
   },
 });
