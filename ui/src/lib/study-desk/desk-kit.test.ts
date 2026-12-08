@@ -9,6 +9,10 @@ const reducedMotion = () => ({ matches: true }) as MediaQueryList;
 
 afterEach(() => {
   document.body.innerHTML = "";
+  document.getElementById("pk-sprite")?.remove();
+  for (const node of document.head.querySelectorAll("style")) {
+    node.remove();
+  }
 });
 
 describe("createDeskKit", () => {
@@ -103,5 +107,6 @@ describe("createDeskKit", () => {
     const before = Object.keys(window).filter((k) => k.startsWith("__"));
     createDeskKit({ document, matchMedia: noMotion }).star("lit");
     expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual(before);
+    expect((window as unknown as Record<string, unknown>)["__pinkieDeskKit"]).toBeUndefined();
   });
 });
