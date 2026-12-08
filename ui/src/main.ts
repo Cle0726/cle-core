@@ -18,6 +18,7 @@ import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
 import { installMetreNotify } from "./lib/metre-notify/metre-notify-boot.ts";
+import { installMetrePins } from "./lib/metre-pins/metre-pins-boot.ts";
 import { installMetrePr } from "./lib/metre-pr/metre-pr-boot.ts";
 import { installMetrePrefs } from "./lib/metre-prefs/metre-prefs-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
@@ -25,6 +26,7 @@ import { installMetreStageFx } from "./lib/metre-stagefx/metre-stagefx-boot.ts";
 import { installMetreThumbs } from "./lib/metre-thumbs/metre-thumbs-boot.ts";
 import { installMetreTransition } from "./lib/metre-transition/metre-transition-boot.ts";
 import { installModeSwitcher } from "./lib/mode-switch/mode-switcher-boot.ts";
+import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
@@ -220,6 +222,9 @@ installDesktopApps();
 // K6: sidebar auto-hide (收起后完全隐藏，左边缘留把手); inert while the legacy
 // injection owns window.__pinkieSidebarAutohide.
 installSidebarAutohide();
+// K6: Metre 置顶消息 (per-message「置顶」key + 「已置顶 N 条」bar, window.Pinkie.metre.pins);
+// decides at DOMContentLoaded and stays inert when the legacy laolao-metre-pins.js injection ran.
+installMetrePins();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
