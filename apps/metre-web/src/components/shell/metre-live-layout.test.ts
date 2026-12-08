@@ -358,6 +358,101 @@ describe("metre-live-layout narrow overlay drawers never stack on each other", (
   });
 });
 
+interface CssRule {
+  readonly selectors: readonly string[];
+  readonly body: string;
+}
+
+/** Inner text of the first `@media` block whose header matches `header`, brace-balanced. */
+function mediaBlockInner(cssText: string, header: RegExp): string {
+  const match = header.exec(cssText);
+  expect(match, `missing media block ${String(header)}`).not.toBeNull();
+  const open = cssText.indexOf("{", match?.index ?? 0);
+  let depth = 0;
+  for (let i = open; i < cssText.length; i += 1) {
+    const ch = cssText[i];
+    if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return cssText.slice(open + 1, i);
+      }
+    }
+  }
+  return cssText.slice(open + 1);
+}
+
+/** Flat rules of a media block, with each selector list split and whitespace-normalized. */
+function mediaRules(inner: string): CssRule[] {
+  const stripped = inner.replace(/\/\*[\s\S]*?\*\//g, "");
+  return Array.from(stripped.matchAll(/([^{}]+)\{([^}]*)\}/g), (m) => ({
+    selectors: (m[1] ?? "").split(",").map((s) => s.trim().replace(/\s+/g, " ")),
+    body: m[2] ?? "",
+  }));
+}
+
+const TABLET_REFLOW_HEADER = /@media\s*\(min-width:\s*600px\)\s*and\s*\(max-width:\s*919px\)/;
+const NARROW_OVERLAY_HEADER = /@media\s*\(max-width:\s*919px\)/;
+const SIDEBAR_INSET = /padding-left\s*:\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\s*;/;
+const WORKBENCH_INSET = /padding-right\s*:\s*min\(360px,\s*85vw\)\s*;/;
+const CAPPED_WORKBENCH_INSET =
+  /padding-right\s*:\s*min\(360px,\s*85vw,\s*calc\(100%\s*-\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\)\)\s*;/;
+
+function tabletRuleFor(hostPrefix: string, target: string): CssRule | undefined {
+  const selector = `${hostPrefix} .shell[data-split-mode="overlay"] ${target}`;
+  return mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER)).find((rule) =>
+    rule.selectors.includes(selector),
+  );
+}
+
+describe("metre-live-layout tablet overlay reflows the chat column between open drawers", () => {
+  const targets = [".stack-stage", ".row-composer"] as const;
+
+  it("insets the stage and composer by the open sidebar drawer's width", () => {
+    for (const target of targets) {
+      const rule = tabletRuleFor(":host([sidebar-open])", target);
+      expect(rule, `no sidebar-open inset for ${target}`).toBeDefined();
+      expect(rule?.body).toMatch(SIDEBAR_INSET);
+    }
+  });
+
+  it("insets the stage and composer by the open workbench drawer's width", () => {
+    for (const target of targets) {
+      const rule = tabletRuleFor(":host([workbench-open])", target);
+      expect(rule, `no workbench-open inset for ${target}`).toBeDefined();
+      expect(rule?.body).toMatch(WORKBENCH_INSET);
+    }
+  });
+
+  it("caps the right inset to the capped workbench width when both drawers are open", () => {
+    for (const target of targets) {
+      const rule = tabletRuleFor(":host([sidebar-open][workbench-open])", target);
+      expect(rule, `no both-open inset for ${target}`).toBeDefined();
+      expect(rule?.body).toMatch(CAPPED_WORKBENCH_INSET);
+    }
+  });
+
+  it("never insets the topbar, so the hamburger button keeps its place", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER));
+    for (const rule of rules) {
+      expect(rule.selectors.some((s) => s.includes(".row-topbar"))).toBe(false);
+    }
+  });
+
+  it("leaves phone widths (< 600px) as plain covering drawers with no reflow padding", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), NARROW_OVERLAY_HEADER));
+    for (const rule of rules) {
+      const touchesCenter = rule.selectors.some(
+        (s) => s.endsWith(".stack-stage") || s.endsWith(".row-composer"),
+      );
+      if (touchesCenter) {
+        expect(rule.body).not.toMatch(/padding-(left|right)\s*:/);
+      }
+    }
+  });
+});
+
 describe("metre-live-layout overlay pointer-events contract", () => {
   it("keeps the empty overlay layer itself transparent to clicks", () => {
     const cssText = layoutStylesCssText();

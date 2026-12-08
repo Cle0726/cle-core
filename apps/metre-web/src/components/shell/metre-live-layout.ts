@@ -203,6 +203,26 @@ export class MetreLiveLayout extends LitElement {
         max-width: calc(100% - min(var(--metre-sidebar-width, 240px), 85vw));
       }
     }
+
+    /* 平板宽（600px~919px）：浮层只盖住中间列两侧，舞台与输入栏按已打开的浮层
+       宽度让出内边距，对话内容在两浮层之间的可见带里重排，而不是仍按整行宽度
+       排版、两端被浮层裁掉（输入栏占位文字、模型名、送出键都藏在浮层底下）。
+       顶栏不让：它在浮层之上（浮层 top 让出 --topbar-h），汉堡键保持原位。
+       600px 以下浮层可达 85vw，属手机抽屉语义，照旧整块覆盖、不重排。 */
+    @media (min-width: 600px) and (max-width: 919px) {
+      :host([sidebar-open]) .shell[data-split-mode="overlay"] .stack-stage,
+      :host([sidebar-open]) .shell[data-split-mode="overlay"] .row-composer {
+        padding-left: min(var(--metre-sidebar-width, 240px), 85vw);
+      }
+      :host([workbench-open]) .shell[data-split-mode="overlay"] .stack-stage,
+      :host([workbench-open]) .shell[data-split-mode="overlay"] .row-composer {
+        padding-right: min(360px, 85vw);
+      }
+      :host([sidebar-open][workbench-open]) .shell[data-split-mode="overlay"] .stack-stage,
+      :host([sidebar-open][workbench-open]) .shell[data-split-mode="overlay"] .row-composer {
+        padding-right: min(360px, 85vw, calc(100% - min(var(--metre-sidebar-width, 240px), 85vw)));
+      }
+    }
   `;
 
   override render(): TemplateResult {
