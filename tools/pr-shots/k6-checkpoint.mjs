@@ -156,6 +156,29 @@ await captureShots({
     ) {
       throw new Error(`day confirm box is not the opaque card: ${report.backgroundImage}`);
     }
+    // Metre keeps its own skin: the day card must never paint the pink gradient there.
+    if (report.metre && /rgb\(255, 252, 253\)/.test(report.backgroundImage ?? "")) {
+      throw new Error(`Metre confirm box got the Pinkie day card: ${report.backgroundImage}`);
+    }
+    // Shots run in project mode, so also probe Metre on the same open box: flip
+    // data-laolao-mode, read the computed card, then restore before capture.
+    const metreImage = await page.evaluate(() => {
+      const root = document.documentElement;
+      const before = root.getAttribute("data-laolao-mode");
+      root.setAttribute("data-laolao-mode", "metre");
+      const box = document.querySelector(".pinkie-ckpt-modal");
+      const image = box ? getComputedStyle(box).backgroundImage : null;
+      if (before === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", before);
+      }
+      return image;
+    });
+    console.log(`k6-checkpoint: metre probe backgroundImage=${metreImage}`);
+    if (/rgb\(255, 252, 253\)/.test(metreImage ?? "")) {
+      throw new Error(`Metre confirm box got the Pinkie day card: ${metreImage}`);
+    }
     if (report.legacy) {
       throw new Error("legacy laolao-checkpoint.js is still installed");
     }

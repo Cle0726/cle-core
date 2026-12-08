@@ -134,10 +134,11 @@ html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--dang
 
 /* Day card: opaque. The shared skin's card is translucent (0.86 -> 0.74), so
    the grey mask showed through (#c8b6c1-#cfc2c9) and the right-hand notes
-   fell to 4.4-5.2:1. (0,3,1) outranks the skin's dark-theme card (0,2,1);
-   Pinkie night keeps #2a2027 below, Metre keeps its own skin. #603249 text
-   >= 9.2:1 and 92% notes >= 7.4:1 across the gradient. */
-html:not([data-pinkie-night]) .laolao-modal.pinkie-ckpt-modal {
+   fell to 4.4-5.2:1. (0,4,1) outranks the skin's dark-theme card (0,2,1);
+   Pinkie night keeps #2a2027 below, and Metre is excluded so it keeps its own
+   skin (Metre has no data-pinkie-night, so without the :not() it was painted
+   pink). #603249 text >= 9.2:1 and 92% notes >= 7.4:1 across the gradient. */
+html:not([data-pinkie-night]):not([data-laolao-mode="metre"]) .laolao-modal.pinkie-ckpt-modal {
   background: linear-gradient(145deg, #fffcfd, #fdf0f6);
   color: #603249;
 }
