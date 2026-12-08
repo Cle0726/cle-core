@@ -2,80 +2,37 @@
 // from main.ts via workbench-notebook-boot.ts).
 //
 // Pinkie mode only. The script waits for a real chat view (history rendered, splash
-// gone), mounts a framed panel on the chat route and renders a sample notebook
-// (markdown + Python code cells with output) through window.__pinkieNotebook.render,
-// then checks the bar, the cells, 重启内核, the panel framing and the computed
+// gone), opens the real workbench through its「工作台」button and then opens a notebook
+// through window.__pinkieWorkbench.open(path), the same path a click in the explorer
+// takes: openFile -> loadTab (pinkie.fs.read, .ipynb -> kind "notebook") -> activate ->
+// ensureNotebook() -> window.__pinkieNotebook.open(host, path) -> pinkie.nb.load. It then
+// checks the bar, the markdown + code cells, their outputs, 重启内核 and the computed
 // styles from styles/workbench-notebook.css in light and dark.
 //
 // Legacy files stay unrequested: unlike the head-injected legacy scripts,
 //   laolao-workbench-notebook.js
 //   laolao-workbench-notebook.css
 // are not in laolao-head.fragment.html. laolao-workbench.js:ensureNotebook()
-// lazy-loads them only when window.__pinkieNotebook is absent, and the native boot
-// installs it at main.ts boot, so they must never be fetched. Any request is still
-// answered with an empty 200 and recorded; the script fails if one happened, if a
-// <script>/<link> for them is in the DOM, unless window.Pinkie.workbenchNotebook is
-// published natively and unless window.__pinkieNotebook is a non-configurable
-// accessor that silently ignores a late assignment.
+// lazy-loads them (as #pk-nb-style / #pk-nb-script) only when window.__pinkieNotebook
+// is absent, and the native boot installs it at main.ts boot, so opening a notebook
+// must short-circuit. Any request is still answered with an empty 200 and recorded;
+// the script fails if one happened, if a <script>/<link> for them is in the DOM,
+// unless window.Pinkie.workbenchNotebook is published natively and unless
+// window.__pinkieNotebook is a non-configurable accessor that silently ignores a late
+// assignment.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED_RE = /\/laolao-workbench-notebook\.(?:js|css)(?:\?|$)/;
 const NOTEBOOK_KEY = "__pinkieNotebook";
+const WORKBENCH_KEY = "__pinkieWorkbench";
+const WORKSPACE = "/mock/workspace";
+const NOTEBOOK_PATH = `${WORKSPACE}/sales-analysis.ipynb`;
 const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
 const LAST_REPLY = "笔记本已经跑完：季度平均 144，增长 42.5%。";
 
-const scenario = {
-  assistantName: "Pinkie",
-  sessionKey,
-  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
-  historyMessages: [
-    {
-      role: "user",
-      content: [{ type: "text", text: "帮我跑一下 sales-analysis.ipynb。" }],
-      timestamp: now - 130_000,
-    },
-    {
-      role: "assistant",
-      model: "gpt-5.5",
-      provider: "openai",
-      content: [{ type: "text", text: LAST_REPLY }],
-      stopReason: "stop",
-      timestamp: now - 120_000,
-    },
-  ],
-  methodResponses: {
-    "skills.status": {
-      workspaceDir: "/mock/workspace",
-      managedSkillsDir: "/mock/skills",
-      skills: [],
-    },
-    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
-    "pinkie.session.title.metadata": { rows: {} },
-    "sessions.list": {
-      count: 1,
-      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
-      path: "",
-      ts: now,
-      sessions: [
-        {
-          key: sessionKey,
-          agentId: "project",
-          kind: "direct",
-          label: "销量分析",
-          displayName: "销量分析",
-          model: "gpt-5.5",
-          modelProvider: "openai",
-          lastMessagePreview: LAST_REPLY,
-          updatedAt: now,
-        },
-      ],
-    },
-  },
-};
-
 const samplePayload = {
-  path: "/Users/pinkie/Projects/demo/sales-analysis.ipynb",
+  path: NOTEBOOK_PATH,
   cells: [
     {
       cellType: "markdown",
@@ -100,31 +57,109 @@ const samplePayload = {
   ],
 };
 
-// Clear of the topbar and the right-side mode rail at desktop width; centered below it.
-const panelFrame = (width) =>
-  width >= 1200
-    ? { top: "68px", right: "84px", bottom: "24px", width: "min(760px, calc(100vw - 120px))" }
-    : {
-        top: "68px",
-        left: "50%",
-        bottom: "24px",
-        width: "min(720px, calc(100vw - 48px))",
-        transform: "translateX(-50%)",
-      };
+// What pinkie.fs.read hands loadTab: the raw .ipynb text (it only checks kind === "text").
+const notebookText = JSON.stringify({
+  nbformat: 4,
+  nbformat_minor: 5,
+  metadata: {},
+  cells: samplePayload.cells.map((cell) => ({
+    cell_type: cell.cellType,
+    source: cell.source,
+    metadata: {},
+    ...(cell.cellType === "code"
+      ? { execution_count: cell.executionCount, outputs: cell.outputs }
+      : {}),
+  })),
+});
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "帮我跑一下 sales-analysis.ipynb。" }],
+      timestamp: now - 130_000,
+    },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: LAST_REPLY }],
+      stopReason: "stop",
+      timestamp: now - 120_000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: WORKSPACE,
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    // The workbench closes every tab when pinkie.fs.status reports a new root
+    // (the gateway mock answers unknown methods with {} = root undefined), so
+    // give it a stable root and only open the notebook after it was adopted.
+    "pinkie.fs.status": {
+      root: WORKSPACE,
+      workspaceRoot: WORKSPACE,
+      name: "workspace",
+      bound: true,
+      agentId: "project",
+    },
+    "pinkie.fs.list": { entries: [] },
+    "pinkie.fs.read": {
+      ok: true,
+      kind: "text",
+      content: notebookText,
+      eol: "lf",
+      size: notebookText.length,
+      mtimeMs: now - 60_000,
+      readOnly: false,
+    },
+    "pinkie.nb.load": { ok: true, ...samplePayload },
+    "sessions.list": {
+      count: 1,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [
+        {
+          key: sessionKey,
+          agentId: "project",
+          kind: "direct",
+          label: "销量分析",
+          displayName: "销量分析",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          lastMessagePreview: LAST_REPLY,
+          updatedAt: now,
+        },
+      ],
+    },
+  },
+};
 
 let blocked = new Set();
 
 async function assertNoLegacy(page, stage) {
-  if (blocked.size) {
+  if (blocked.size !== 0) {
     throw new Error(`${stage}: legacy notebook files were fetched: ${[...blocked].join(", ")}`);
   }
   const tags = await page
-    .locator('script[src*="laolao-workbench-notebook"], link[href*="laolao-workbench-notebook"]')
+    .locator(
+      'script[src*="laolao-workbench-notebook"], link[href*="laolao-workbench-notebook"], #pk-nb-style, #pk-nb-script',
+    )
     .count();
   if (tags) {
     throw new Error(`${stage}: ${tags} legacy notebook <script>/<link> element(s) in the DOM`);
   }
 }
+
+const requestPath = (request) =>
+  request?.params && typeof request.params === "object" ? request.params.path : undefined;
 
 await captureShots({
   name: "k6-workbench-notebook",
@@ -143,7 +178,10 @@ await captureShots({
       });
     });
   },
-  async setup({ page, theme, width }) {
+  async setup({ page, gateway, theme }) {
+    // The workbench only shows for agent:(project|learning|unrestricted):* keys taken
+    // from ?session=, so load the chat route with it.
+    await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
     await page.getByText(LAST_REPLY, { exact: true }).first().waitFor({ timeout: 30_000 });
     await page.waitForFunction(
       () =>
@@ -157,6 +195,12 @@ await captureShots({
     if (theme === "dark") {
       await page.locator("html[data-pinkie-night]").waitFor({ state: "attached" });
     }
+    await page.waitForFunction(
+      (key) =>
+        typeof globalThis[key]?.open === "function" && typeof globalThis[key]?.rpc === "function",
+      WORKBENCH_KEY,
+      { timeout: 30_000 },
+    );
     await assertNoLegacy(page, "boot");
 
     const native = await page.evaluate((key) => {
@@ -164,13 +208,13 @@ await captureShots({
       const api = globalThis[key];
       let lateWriteThrew = false;
       try {
-        globalThis[key] = { render: () => null };
+        globalThis[key] = { open: () => null, render: () => null };
       } catch {
         lateWriteThrew = true;
       }
       return {
         pinkie: Boolean(api) && globalThis.Pinkie?.workbenchNotebook === api,
-        render: typeof api?.render === "function",
+        open: typeof api?.open === "function",
         accessor: Boolean(
           descriptor && descriptor.configurable === false && typeof descriptor.get === "function",
         ),
@@ -178,7 +222,7 @@ await captureShots({
         lateWriteIgnored: globalThis[key] === api,
       };
     }, NOTEBOOK_KEY);
-    if (!native.pinkie || !native.render) {
+    if (!native.pinkie || !native.open) {
       throw new Error("window.Pinkie.workbenchNotebook was not published by the cle-core module");
     }
     if (!native.accessor) {
@@ -188,74 +232,61 @@ await captureShots({
       throw new Error("a late window.__pinkieNotebook assignment was not silently ignored");
     }
 
-    await page.evaluate(
-      ({ key, payload, frame }) => {
-        const panel = document.createElement("div");
-        panel.id = "pk-nb-shot-panel";
-        Object.assign(panel.style, {
-          position: "fixed",
-          zIndex: "2147483000",
-          borderRadius: "12px",
-          overflow: "hidden",
-          boxShadow: "0 12px 40px rgba(0, 0, 0, 0.18)",
-          ...frame,
-        });
-        const host = document.createElement("div");
-        host.className = "pk-nb-host";
-        panel.append(host);
-        document.body.append(panel);
-        globalThis[key].render(host, payload);
-      },
-      { key: NOTEBOOK_KEY, payload: samplePayload, frame: panelFrame(width) },
-    );
+    // Open the real workbench pane, and wait until it adopted the mocked root.
+    const reopen = page.locator(".pk-wb-reopen");
+    await reopen.waitFor({ timeout: 30_000 });
+    await reopen.click();
+    await page
+      .locator(".pk-wb-welcome__sub")
+      .filter({ hasText: `项目文件夹 · ${WORKSPACE}` })
+      .waitFor({ timeout: 30_000 });
 
-    const host = page.locator("#pk-nb-shot-panel .pk-nb-host");
-    await host.locator(".pk-nb-bar").waitFor();
+    // The real open path: openFile -> loadTab -> ensureNotebook -> __pinkieNotebook.open.
+    await page.evaluate(({ key, path }) => globalThis[key].open(path, { pinned: true }), {
+      key: WORKBENCH_KEY,
+      path: NOTEBOOK_PATH,
+    });
+
+    const host = page.locator(".pk-wb-preview .pk-nb-host");
+    await host.locator(".pk-nb-bar").waitFor({ state: "visible", timeout: 30_000 });
     await host.locator(".pk-nb-cells").waitFor();
     await host.locator(".pk-nb-restart").filter({ hasText: "重启内核" }).waitFor();
+
+    const reads = (await gateway.getRequests("pinkie.fs.read")).filter(
+      (request) => requestPath(request) === NOTEBOOK_PATH,
+    );
+    if (!reads.length) {
+      throw new Error(`the workbench did not read ${NOTEBOOK_PATH} through pinkie.fs.read`);
+    }
+    const loads = await gateway.getRequests("pinkie.nb.load");
+    if (!loads.some((request) => requestPath(request) === NOTEBOOK_PATH)) {
+      throw new Error(
+        `pinkie.nb.load was not called for ${NOTEBOOK_PATH}: ${JSON.stringify(loads.map(requestPath))}`,
+      );
+    }
+
     const cellCount = await host.locator(".pk-nb-cells > .pk-nb-cell").count();
     if (cellCount !== samplePayload.cells.length) {
       throw new Error(`expected ${samplePayload.cells.length} cells, got ${cellCount}`);
     }
-
-    const framing = await page.evaluate(() => {
-      const rect = document.getElementById("pk-nb-shot-panel").getBoundingClientRect();
-      const topbar = [...document.querySelectorAll("header.topbar, .topbar")].find(
-        (node) => node.getClientRects().length && getComputedStyle(node).visibility !== "hidden",
-      );
-      return {
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-        width: rect.width,
-        vw: innerWidth,
-        vh: innerHeight,
-        topbarBottom: topbar ? topbar.getBoundingClientRect().bottom : 0,
-      };
-    });
-    if (
-      framing.left < 0 ||
-      framing.right > framing.vw ||
-      framing.top < 0 ||
-      framing.bottom > framing.vh ||
-      framing.width < 320
-    ) {
-      throw new Error(`notebook panel clipped offscreen: ${JSON.stringify(framing)}`);
+    const mdCells = host.locator(".pk-nb-cells > .pk-nb-cell.is-md");
+    const mdCount = await mdCells.count();
+    if (mdCount !== 1) {
+      throw new Error(`expected 1 markdown cell, got ${mdCount}`);
     }
-    if (framing.top < framing.topbarBottom) {
-      throw new Error(`notebook panel covers the topbar: ${JSON.stringify(framing)}`);
+    await mdCells.first().getByText("销量分析").first().waitFor();
+    const codeCells = host.locator(".pk-nb-cells > .pk-nb-cell:not(.is-md)");
+    const codeCount = await codeCells.count();
+    if (codeCount !== 2) {
+      throw new Error(`expected 2 code cells, got ${codeCount}`);
     }
-    if (width >= 1200 && framing.vw - framing.right < 84) {
-      throw new Error(`notebook panel overlaps the right mode rail: ${JSON.stringify(framing)}`);
-    }
-    if (width < 1200 && Math.abs(framing.left - (framing.vw - framing.right)) > 1) {
-      throw new Error(`notebook panel is not centered: ${JSON.stringify(framing)}`);
-    }
+    await codeCells.nth(0).locator(".pk-nb-stream").filter({ hasText: "576" }).waitFor();
+    await codeCells.nth(0).locator(".pk-nb-result").filter({ hasText: "144.0" }).waitFor();
+    await codeCells.nth(1).locator(".pk-nb-result").filter({ hasText: "'42.5%'" }).waitFor();
 
     const styles = await page.evaluate(() => {
       const pick = (selector, props) => {
-        const node = document.querySelector(`#pk-nb-shot-panel ${selector}`);
+        const node = document.querySelector(`.pk-wb-preview ${selector}`);
         if (!node) {
           return null;
         }
@@ -309,7 +340,8 @@ await captureShots({
       throw new Error("light theme picked up the night notebook colors");
     }
 
-    await assertNoLegacy(page, "render");
+    // ensureNotebook() ran on the real open path and must have short-circuited.
+    await assertNoLegacy(page, "open");
     await page.waitForTimeout(300);
   },
 });
