@@ -74,8 +74,8 @@ const scenario = {
     "worktrees.list": {
       worktrees: [
         {
-          name: "openclaw",
-          path: "/mock/worktrees/openclaw",
+          name: "pinkie-web",
+          path: "/mock/worktrees/pinkie-web",
           branch: "login-blue",
           ownerKind: "session",
           ownerId: sessionKey,
@@ -96,7 +96,17 @@ await captureShots({
   name: "k6-metre-worktree",
   route: "chat",
   scenario,
-  async setup({ page }) {
+  async setup({ page, width }) {
+    // Blocked legacy injection files (200, empty body): laolao-metre-worktree.js and
+    // laolao-metre-worktree.css. The tag in the shot can then only come from the native
+    // app-sidebar wiring (both share the .pk-ml-wt markup).
+    await page.route(/\/laolao-metre-worktree\.(?:js|css)(?:\?|$)/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
+        body: "",
+      }),
+    );
     // captureShots seeds project mode; this init script runs after it, so the
     // reload boots straight into Metre (the only mode the worktree tag shows in).
     await page.addInitScript(() => {
@@ -114,11 +124,18 @@ await captureShots({
     });
     await page.reload();
     await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    // Below 1100px the sidebar is a drawer; open it so the rows are in the shot.
+    if (width < 1100) {
+      const toggle = page.locator(".topbar-nav-toggle").first();
+      if (await toggle.isVisible()) {
+        await toggle.click();
+      }
+    }
     await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
     await page
       .locator(".session-row-host .pk-ml-wt__text")
       .filter({ hasText: "login-blue" })
       .first()
-      .waitFor({ state: "attached", timeout: 30_000 });
+      .waitFor({ state: "visible", timeout: 30_000 });
   },
 });
