@@ -50,6 +50,18 @@ const STRUCTURAL = [
   "text-transform",
 ];
 const PAINT = ["color", "background-color", "background-image", "box-shadow", "backdrop-filter"];
+// Logged, not asserted (coordinator 12-08 08:17, option A, same as metre-board):
+// the legacy laolao-ui-subtraction.css:12 still sets
+// `.laolao-classic-more { padding: 6px 8px !important }`, which outranks the
+// native (non-!important) `0 10px` + 33px indent once the sidebar-surface
+// injection is blocked. The native padding applies by itself when that
+// injection goes offline (#653); restore these assertions then.
+const LOG_ONLY_STRUCTURAL = new Set([
+  "moreRow.padding-top",
+  "moreRow.padding-right",
+  "moreRow.padding-bottom",
+  "moreRow.padding-left",
+]);
 
 const scenario = {
   assistantName: "Pinkie",
@@ -143,6 +155,7 @@ await captureShots({
     const native = await measure(page);
 
     const structural = [];
+    const deferred = [];
     const paint = [];
     for (const name of Object.keys(PROBES)) {
       if (!legacy[name] || !native[name]) {
@@ -153,6 +166,12 @@ await captureShots({
       }
       for (const prop of STRUCTURAL) {
         if (legacy[name][prop] !== native[name][prop]) {
+          if (LOG_ONLY_STRUCTURAL.has(`${name}.${prop}`)) {
+            deferred.push(
+              `${name}.${prop}: legacy=${legacy[name][prop]} native=${native[name][prop]}`,
+            );
+            continue;
+          }
           structural.push(
             `${name}.${prop}: legacy=${legacy[name][prop]} native=${native[name][prop]}`,
           );
@@ -167,6 +186,10 @@ await captureShots({
     const tag = `k6-sidebar-surface ${width}-${theme}`;
     console.log(`${tag}: paint deltas (logged only): ${paint.length}`);
     for (const line of paint) {
+      console.log(`  ~ ${line}`);
+    }
+    console.log(`${tag}: deferred structural deltas (logged only): ${deferred.length}`);
+    for (const line of deferred) {
       console.log(`  ~ ${line}`);
     }
     if (structural.length) {
