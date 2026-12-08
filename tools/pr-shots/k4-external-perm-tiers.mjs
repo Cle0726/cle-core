@@ -21,6 +21,12 @@ const SESSION_KEY = "agent:main:demo-1";
 const SESSION_LABEL = "主对话";
 const ASSISTANT_REPLY =
   "好的，我先读一下 apps/metre-web 的权限组件，再按外部引擎的四档权限把芯片接上，完成后给你截图确认。";
+// main.ts `projectProvidersToEngineMenu` labels external engines brand-free, in
+// catalog order ("外部引擎 1", "外部引擎 2", ...). Claude is listed first in the
+// catalog fixture below, so it is "外部引擎 1".
+const CLAUDE_ENGINE_LABEL = "外部引擎 1";
+// Below this width metre-app switches <metre-live-layout> to overlay mode.
+const NARROW_BREAKPOINT_PX = 920;
 
 const SHOTS = [1440, 820].flatMap((width) =>
   ["day", "night"].map((theme) => ({
@@ -99,6 +105,7 @@ const fixtures = {
     thinkingLevel: "off",
     messages: [
       {
+        id: "msg-u1",
         role: "user",
         content: [
           {
@@ -109,6 +116,7 @@ const fixtures = {
         timestamp: NOW - 120_000,
       },
       {
+        id: "msg-a1",
         role: "assistant",
         content: [{ type: "text", text: ASSISTANT_REPLY }],
         timestamp: NOW - 60_000,
@@ -152,20 +160,21 @@ const fixtures = {
   "thread.pending.list": () => ({ items: [] }),
   "thread.background.list": () => ({ jobs: [] }),
   "agents.bridge.listSessions": () => ({ sessions: [] }),
+  // Order matters: the engine menu labels entries by catalog index (see CLAUDE_ENGINE_LABEL).
   "agents.bridge.catalog": () => ({
     items: [
-      {
-        provider: "antigravity",
-        status: "ready",
-        available: true,
-        models: ["gemini-3.5"],
-        capabilities: { ...bridgeCapabilities },
-      },
       {
         provider: "claude",
         status: "ready",
         available: true,
         models: ["claude-sonnet-5"],
+        capabilities: { ...bridgeCapabilities },
+      },
+      {
+        provider: "antigravity",
+        status: "ready",
+        available: true,
+        models: ["gemini-3.5"],
         capabilities: { ...bridgeCapabilities },
       },
     ],
@@ -185,7 +194,8 @@ function boardFixture(method) {
 function helloPayload() {
   return {
     type: "hello-ok",
-    protocol: 3,
+    // Matches PROTOCOL_VERSION / MIN_CLIENT_PROTOCOL_VERSION in transport/gateway-client.ts.
+    protocol: 4,
     server: { version: "cle-core-k4-shots", connId: "k4-shots-conn" },
     features: {
       methods: [...Object.keys(fixtures), "metre.board.get", "metre.board.list"],
@@ -258,13 +268,9 @@ function startServer(state) {
 
     if (pathname === `${BASE_PATH}/control-ui-config.json`) {
       res.writeHead(200, { "content-type": CONTENT_TYPES[".json"], "cache-control": "no-store" });
-      res.end(
-        JSON.stringify({
-          metreWebEnabled: true,
-          basePath: BASE_PATH,
-          wsUrl: `ws://127.0.0.1:${state.port}/ws`,
-        }),
-      );
+      // main.ts ignores any wsUrl here: `resolveWebSocketUrl` strips the trailing
+      // `/metre` from basePath and connects to the gateway root (`/`).
+      res.end(JSON.stringify({ metreWebEnabled: true, basePath: BASE_PATH }));
       return;
     }
     if (pathname === "/" || pathname === BASE_PATH) {
@@ -293,7 +299,8 @@ function startServer(state) {
     sendFile(res, path.join(distDir, "index.html"));
   });
 
-  const wss = new WebSocketServer({ server, path: "/ws" });
+  // No `path` filter: the client upgrades on `/` (see control-ui-config.json above).
+  const wss = new WebSocketServer({ server });
   wss.on("connection", (socket) => {
     const send = (frame) => socket.send(JSON.stringify(frame));
     send({
@@ -344,54 +351,28 @@ function startServer(state) {
 // Page helpers
 // ---------------------------------------------------------------------------
 
-async function firstVisible(candidates, timeout = 10_000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    for (const candidate of candidates) {
-      const locator = candidate.first();
-      if (await locator.isVisible().catch(() => false)) {
-        return locator;
-      }
-    }
-    await sleep(100);
-  }
-  return null;
-}
-
-async function selectSession(page) {
+async function selectSession(page, narrow) {
   const app = page.locator("metre-app");
   await app.waitFor({ state: "attached", timeout: 20_000 });
-  await app
-    .getByText(SESSION_LABEL, { exact: true })
-    .first()
-    .waitFor({ state: "attached", timeout: 20_000 });
 
-  const sessionItem = () => [
-    app.locator(`[data-session-key="${SESSION_KEY}"]`),
-    app.getByRole("button", { name: SESSION_LABEL }),
-    app.getByText(SESSION_LABEL, { exact: true }),
-  ];
+  // <metre-sidebar-panel> renders each session as `button.row-main[data-key]` (role="option").
+  const row = app.locator(`metre-sidebar-panel button.row-main[data-key="${SESSION_KEY}"]`).first();
+  await row.waitFor({ state: "attached", timeout: 20_000 });
+  const toggle = app.locator('metre-topbar button[data-testid="topbar-nav-toggle"]').first();
 
-  let item = await firstVisible(sessionItem(), 1_500);
-  if (!item) {
-    // Narrow layout: the sidebar is collapsed, open it first.
-    const toggle = await firstVisible(
-      [
-        app.locator('button[data-action="toggle-sidebar"]'),
-        app.locator('button[aria-label*="侧边栏"]'),
-        app.locator('button[aria-label*="会话"]'),
-        app.locator('button[aria-label*="sidebar" i]'),
-        app.locator('button[aria-label*="menu" i]'),
-        app.locator('button[title*="侧边栏"]'),
-      ],
-      5_000,
-    );
-    assert(toggle, "sidebar is hidden and no sidebar toggle button was found");
+  if (!(await row.isVisible())) {
+    // Sidebar collapsed: open it from the topbar hamburger first.
     await toggle.click();
-    item = await firstVisible(sessionItem(), 10_000);
+    await row.waitFor({ state: "visible", timeout: 10_000 });
   }
-  assert(item, `session "${SESSION_LABEL}" is not visible`);
-  await item.click();
+  await row.click();
+
+  if (narrow && (await toggle.getAttribute("aria-expanded")) === "true") {
+    // Overlay mode: the sidebar drawer stays open after a pick and covers the
+    // stage and composer, so close it before touching the composer chips.
+    await toggle.click();
+    await row.waitFor({ state: "hidden", timeout: 10_000 });
+  }
 
   await app
     .getByText(ASSISTANT_REPLY.slice(0, 12))
@@ -400,36 +381,40 @@ async function selectSession(page) {
 }
 
 async function switchToExternalEngine(page) {
-  const app = page.locator("metre-app");
-  const trigger = await firstVisible(
-    [
-      app.locator("metre-composer-bar metre-engine-menu button", { hasText: "内置引擎" }),
-      app.locator("metre-engine-menu button", { hasText: "内置引擎" }),
-      app.locator("metre-composer-bar button", { hasText: "内置引擎" }),
-    ],
-    15_000,
+  const engineMenu = page.locator("metre-app metre-composer-bar metre-engine-menu");
+  const trigger = engineMenu.locator('button[data-testid="engine-chip"]').first();
+  await trigger.waitFor({ state: "visible", timeout: 15_000 });
+  const triggerText = ((await trigger.textContent()) ?? "").trim();
+  assert(
+    triggerText.includes("内置引擎"),
+    `engine chip text is "${triggerText}", expected "内置引擎"`,
   );
-  assert(trigger, 'engine menu trigger ("内置引擎") not found in metre-composer-bar');
   await trigger.click();
 
-  // Prefer Claude: it supports all 4 permission tiers, Antigravity is capped to 1.
-  for (const label of ["Claude", "Antigravity"]) {
-    const option = await firstVisible(
-      [
-        app.locator("metre-engine-menu").getByRole("menuitemradio", { name: new RegExp(label) }),
-        app.locator("metre-engine-menu").getByRole("menuitem", { name: new RegExp(label) }),
-        app.locator("metre-engine-menu").getByRole("option", { name: new RegExp(label) }),
-        app.locator("metre-engine-menu button", { hasText: label }),
-        app.getByText(label, { exact: true }),
-      ],
-      label === "Claude" ? 5_000 : 2_000,
-    );
-    if (option) {
-      await option.click();
-      return label;
-    }
+  // Claude supports all 4 permission tiers; Antigravity is capped to 1.
+  const option = engineMenu
+    .getByRole("menuitemradio", { name: new RegExp(`^${CLAUDE_ENGINE_LABEL}`) })
+    .first();
+  await option.waitFor({ state: "visible", timeout: 10_000 });
+  await option.click();
+
+  // Picking an engine keeps the menu open (it expands that engine's model list);
+  // close it so it cannot cover the permission chips.
+  const popup = engineMenu.locator('[role="menu"]');
+  if ((await popup.count()) > 0) {
+    await trigger.click();
   }
-  throw new Error('[k4-perm] neither "Claude" nor "Antigravity" found in the engine menu');
+  try {
+    await popup.waitFor({ state: "detached", timeout: 3_000 });
+  } catch {
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "detached", timeout: 5_000 });
+  }
+
+  await engineMenu
+    .locator('button[data-testid="engine-chip"]', { hasText: CLAUDE_ENGINE_LABEL })
+    .first()
+    .waitFor({ state: "visible", timeout: 5_000 });
 }
 
 function parseRgb(value) {
@@ -477,8 +462,8 @@ async function captureShot(browser, state, shot, outDir) {
       waitUntil: "domcontentloaded",
     });
 
-    await selectSession(page);
-    const engine = await switchToExternalEngine(page);
+    await selectSession(page, shot.width < NARROW_BREAKPOINT_PX);
+    await switchToExternalEngine(page);
 
     const chips = page.locator("metre-app metre-perm-chips");
     const runtimeChip = chips.locator('button[data-chip-id="runtime-mode"]').first();
@@ -498,44 +483,35 @@ async function captureShot(browser, state, shot, outDir) {
     const menu = page.locator("metre-app .pk-perm-menu").first();
     const permOptions = menu.locator(".pk-perm-option");
     await permOptions.first().waitFor({ state: "visible", timeout: 10_000 });
-    let shownChipText = chipText;
-    if (engine === "Claude") {
-      const options = await permOptions.count();
-      assert(options === 4, `${name}: expected 4 Claude perm options, got ${options}`);
-      const optionTexts = (await permOptions.allTextContents()).map((t) => t.trim());
-      for (const tier of ["全放手", "自己判断", "改文件不问", "每步都问"]) {
-        assert(
-          optionTexts.some((t) => t.includes(tier)),
-          `${name}: Claude perm option "${tier}" missing (got ${optionTexts.join(" / ")})`,
-        );
-      }
-
-      // Pick a non-default tier and prove the chip reflects the live shell state.
-      await permOptions.filter({ hasText: "改文件不问" }).first().click();
-      const deadline = Date.now() + 10_000;
-      while (Date.now() < deadline) {
-        shownChipText = ((await runtimeChip.textContent()) ?? "").trim();
-        if (shownChipText.includes("改文件不问")) {
-          break;
-        }
-        await sleep(100);
-      }
+    const options = await permOptions.count();
+    assert(options === 4, `${name}: expected 4 Claude perm options, got ${options}`);
+    const optionTexts = (await permOptions.allTextContents()).map((t) => t.trim());
+    for (const tier of ["全放手", "自己判断", "改文件不问", "每步都问"]) {
       assert(
-        shownChipText.includes("改文件不问"),
-        `${name}: runtime-mode chip did not update to "改文件不问" (got "${shownChipText}")`,
+        optionTexts.some((t) => t.includes(tier)),
+        `${name}: Claude perm option "${tier}" missing (got ${optionTexts.join(" / ")})`,
       );
-      assert(
-        state.execApprovalsSetCalls === 0,
-        `${name}: exec.approvals.set was called ${state.execApprovalsSetCalls} time(s) after picking a tier`,
-      );
-
-      // Re-open the popover so the shot shows the updated chip and the 4-tier menu.
-      await runtimeChip.click();
-      await permOptions.first().waitFor({ state: "visible", timeout: 10_000 });
-    } else {
-      const options = await permOptions.count();
-      assert(options === 1, `${name}: expected 1 ${engine} perm option, got ${options}`);
     }
+
+    // Pick a non-default tier and prove the chip reflects the live shell state.
+    await permOptions.filter({ hasText: "改文件不问" }).first().click();
+    let shownChipText = chipText;
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      shownChipText = ((await runtimeChip.textContent()) ?? "").trim();
+      if (shownChipText.includes("改文件不问")) {
+        break;
+      }
+      await sleep(100);
+    }
+    assert(
+      shownChipText.includes("改文件不问"),
+      `${name}: runtime-mode chip did not update to "改文件不问" (got "${shownChipText}")`,
+    );
+
+    // Re-open the popover so the shot shows the updated chip and the 4-tier menu.
+    await runtimeChip.click();
+    await permOptions.first().waitFor({ state: "visible", timeout: 10_000 });
 
     assert(
       state.execApprovalsSetCalls === 0,
@@ -558,7 +534,7 @@ async function captureShot(browser, state, shot, outDir) {
 
     const file = path.join(outDir, shot.file);
     await page.screenshot({ path: file, animations: "disabled" });
-    console.log(`[k4-perm] ${shot.file} (${engine}, ${chipText})`);
+    console.log(`[k4-perm] ${shot.file} (${CLAUDE_ENGINE_LABEL}, ${shownChipText})`);
   } finally {
     await context.close();
   }
