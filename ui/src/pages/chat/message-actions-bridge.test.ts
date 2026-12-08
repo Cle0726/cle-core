@@ -38,25 +38,51 @@ function makeTarget(extra: Record<string, unknown> = {}) {
   return { target, clock };
 }
 
-function loadingDocument() {
-  const listeners: Array<() => void> = [];
+/** Fake page at a given readyState; DOMContentLoaded goes to document, load to window. */
+function pageAt(readyState: DocumentReadyState) {
+  const dom: Array<() => void> = [];
+  const load: Array<() => void> = [];
   const doc = {
-    readyState: "loading",
+    readyState,
     addEventListener: vi.fn((type: string, listener: () => void) => {
       if (type === "DOMContentLoaded") {
-        listeners.push(listener);
+        dom.push(listener);
+      }
+    }),
+  };
+  const target: MessageActionsBridgeTarget = {
+    document: doc as unknown as Document,
+    addEventListener: vi.fn((type: string, listener: () => void) => {
+      if (type === "load") {
+        load.push(listener);
       }
     }),
   };
   return {
-    doc: doc as unknown as Document,
-    fire() {
+    target,
+    contentLoaded() {
       doc.readyState = "interactive";
-      for (const listener of listeners.splice(0)) {
+      for (const listener of dom.splice(0)) {
+        listener();
+      }
+    },
+    loaded() {
+      doc.readyState = "complete";
+      for (const listener of load.splice(0)) {
         listener();
       }
     },
   };
+}
+
+/** laolao-message-actions.js: `if (window.__pinkieMessageActions) return;`, then assigns. */
+function legacyInjectionRuns(target: MessageActionsBridgeTarget) {
+  if (target[MESSAGE_ACTIONS_KEY]) {
+    return null;
+  }
+  const legacy = Object.freeze({ historyItem: () => "legacy" });
+  target[MESSAGE_ACTIONS_KEY] = legacy;
+  return legacy;
 }
 
 const bridgeOf = (target: MessageActionsBridgeTarget) =>
@@ -68,25 +94,35 @@ const history = [
 ];
 
 describe("message-actions bridge install", () => {
-  it("waits for DOMContentLoaded and leaves a legacy bridge that loaded first alone", () => {
-    const { doc, fire } = loadingDocument();
-    const target: MessageActionsBridgeTarget = { document: doc };
-    installMessageActionsBridge(target);
-    expect(Object.hasOwn(target, MESSAGE_ACTIONS_KEY)).toBe(false);
-    // The deferred legacy injection runs before DOMContentLoaded.
-    const legacy = Object.freeze({ historyItem: () => "legacy" });
-    target[MESSAGE_ACTIONS_KEY] = legacy;
-    fire();
-    expect(target[MESSAGE_ACTIONS_KEY]).toBe(legacy);
+  // Real boot order: main.ts runs from the same deferred queue as the legacy
+  // `<script defer>` injections and comes first, with readyState already
+  // "interactive"; DOMContentLoaded fires after the whole queue has run.
+  it("at interactive waits for DOMContentLoaded, so the legacy injection that runs next keeps working", () => {
+    const page = pageAt("interactive");
+    installMessageActionsBridge(page.target);
+    expect(Object.hasOwn(page.target, MESSAGE_ACTIONS_KEY)).toBe(false);
+    const legacy = legacyInjectionRuns(page.target);
+    expect(legacy).not.toBeNull();
+    page.contentLoaded();
+    page.loaded();
+    expect(page.target[MESSAGE_ACTIONS_KEY]).toBe(legacy);
   });
 
-  it("installs the native bridge at DOMContentLoaded when no legacy bridge loaded", () => {
-    const { doc, fire } = loadingDocument();
-    const target: MessageActionsBridgeTarget = { document: doc };
-    installMessageActionsBridge(target);
-    expect(bridgeOf(target)).toBeUndefined();
-    fire();
-    const bridge = bridgeOf(target);
+  it("while still loading waits for DOMContentLoaded as well", () => {
+    const page = pageAt("loading");
+    installMessageActionsBridge(page.target);
+    const legacy = legacyInjectionRuns(page.target);
+    expect(legacy).not.toBeNull();
+    page.contentLoaded();
+    expect(page.target[MESSAGE_ACTIONS_KEY]).toBe(legacy);
+  });
+
+  it("installs the native bridge at DOMContentLoaded when no legacy injection ran", () => {
+    const page = pageAt("interactive");
+    installMessageActionsBridge(page.target);
+    expect(bridgeOf(page.target)).toBeUndefined();
+    page.contentLoaded();
+    const bridge = bridgeOf(page.target);
     expect(bridge).toBeDefined();
     expect(Object.isFrozen(bridge)).toBe(true);
     expect(Object.keys(bridge ?? {}).toSorted()).toEqual([
@@ -96,18 +132,29 @@ describe("message-actions bridge install", () => {
       "plainText",
       "reloadHistory",
     ]);
+    // The load listener that also fires is a no-op.
+    page.loaded();
+    expect(bridgeOf(page.target)).toBe(bridge);
   });
 
-  it("installs immediately after parsing, and a second start is a no-op", () => {
-    const { target } = makeTarget();
-    installMessageActionsBridge(target);
-    const first = bridgeOf(target);
+  it("falls back to window load when booted after DOMContentLoaded", () => {
+    const page = pageAt("interactive");
+    installMessageActionsBridge(page.target);
+    // DOMContentLoaded already fired before the call, so only load arrives.
+    page.loaded();
+    expect(bridgeOf(page.target)).toBeDefined();
+  });
+
+  it("installs immediately once complete, and a second start is a no-op", () => {
+    const page = pageAt("complete");
+    installMessageActionsBridge(page.target);
+    const first = bridgeOf(page.target);
     expect(first).toBeDefined();
-    expect(startMessageActionsBridge(target)).toBeNull();
-    installMessageActionsBridge(target);
-    expect(bridgeOf(target)).toBe(first);
-    // The legacy file's guard `if (window.__pinkieMessageActions) return;` sees it.
-    expect(Boolean(target[MESSAGE_ACTIONS_KEY])).toBe(true);
+    expect(startMessageActionsBridge(page.target)).toBeNull();
+    installMessageActionsBridge(page.target);
+    expect(bridgeOf(page.target)).toBe(first);
+    // A legacy injection arriving this late sees it and stands down.
+    expect(legacyInjectionRuns(page.target)).toBeNull();
   });
 
   it("is wired from the UI entry", () => {
