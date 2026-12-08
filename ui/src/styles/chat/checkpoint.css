@@ -170,15 +170,14 @@
 .pinkie-ckpt-modal .pinkie-ckpt-file__note {
   flex: 0 0 auto;
   margin-left: auto;
-  color: #765064;
+  /* Follows the box's own text colour, not the page's day/night: the shared skin
+     can keep a light card under Pinkie night, where a fixed light note fell to
+     1.2:1. 92% stays >= 4.5:1 on the measured card (#c8b6c1-#cfc2c9) and dark box. */
+  color: color-mix(in srgb, currentColor 92%, transparent);
 }
 
 html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__path {
   background: rgba(255, 235, 245, 0.08);
-}
-
-html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
-  color: #c4afbb;
 }
 
 html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note {

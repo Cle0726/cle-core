@@ -61,14 +61,20 @@ describe("chat/checkpoint.css", () => {
       "color-scheme: dark",
     );
     expect(
-      declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__note"),
-    ).toContain("#c4afbb");
-    expect(
       declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__path"),
     ).toContain("background");
     expect(
       declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-note"),
     ).toContain("#ff9bb8");
+  });
+
+  it("keeps the right-hand file notes on the box's own text colour (no fixed light/dark grey)", () => {
+    // Under Pinkie night the shared skin can still paint a light card; a fixed
+    // night grey (#c4afbb) there was 1.2:1. The note follows currentColor instead.
+    expect(declarationsFor(".pinkie-ckpt-modal .pinkie-ckpt-file__note")).toContain(
+      "color: color-mix(in srgb, currentColor 92%, transparent)",
+    );
+    expect(rules).not.toMatch(/data-pinkie-night\][^{]*\.pinkie-ckpt-file__note/);
   });
 
   it("keeps the day palette inside the light card in dark theme mode (no light-on-light)", () => {
