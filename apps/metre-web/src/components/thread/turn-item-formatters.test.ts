@@ -196,6 +196,8 @@ describe("parseSubagentPayload: childThreadId only from explicit keys", () => {
   it("does not fall back to parent threadId or toolu_ ids", () => {
     expect(parseSubagentPayload("subagent.updated", { threadId: "agent:main", id: "toolu_01", status: "running" })?.childThreadId).toBeNull();
     expect(parseSubagentPayload("subagent.updated", { childThreadId: "toolu_01", status: "running" })?.childThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childThreadId: "toolu_01", status: "running" })?.stopThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childSessionKey: "agent:x:sub", status: "running" })?.stopThreadId).toBeNull();
     expect(parseSubagentPayload("subagent.updated", { sessionKey: "agent:x:sub", status: "running" })?.childThreadId).toBeNull();
     expect(parseSubagentPayload("subagent.updated", { childThreadId: "agent:main:sub:1", status: "running" })?.childThreadId).toBe("agent:main:sub:1");
   });

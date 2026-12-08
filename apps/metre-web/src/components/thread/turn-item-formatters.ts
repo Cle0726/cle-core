@@ -545,7 +545,10 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
   // parent threadId, and never treat a tool-use id (toolu_...) as a session.
   const explicitChildKey =
     readFieldStr(payload, "childThreadId") ?? readFieldStr(payload, "childSessionKey");
-  const stopThreadId = readFieldStr(payload, "childThreadId") ?? null;
+  // Stop needs an explicit childThreadId, with the same toolu_ guard as navigation.
+  const explicitStopId = readFieldStr(payload, "childThreadId");
+  const stopThreadId =
+    explicitStopId && !explicitStopId.startsWith("toolu_") ? explicitStopId : null;
   const childThreadId =
     explicitChildKey && !explicitChildKey.startsWith("toolu_") ? explicitChildKey : null;
   const title =

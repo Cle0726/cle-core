@@ -255,9 +255,14 @@ describe("pause gates new external voices", () => {
 });
 
 describe("scope boundary", () => {
-  const METHODS = ["metre.board.pause", "metre.board.stopAll", "metre.board.resume"] as const;
+  const METHODS = [
+    "metre.board.pause",
+    "metre.board.stopAll",
+    "metre.board.resume",
+    "metre.subagent.stop",
+  ] as const;
 
-  it("registers the three control methods with operator.write", () => {
+  it("registers the control write methods with operator.write", () => {
     for (const name of METHODS) {
       expect(CORE_GATEWAY_METHOD_SPECS.some((spec) => spec.name === name)).toBe(true);
       expect(resolveCoreOperatorGatewayMethodScope(name)).toBe("operator.write");
@@ -313,6 +318,10 @@ describe("scope boundary", () => {
     const locked = await dispatch("metre.board.resume", ["operator.write"]);
     expect(locked.mock.calls[0][0]).toBe(false);
     expect(locked.mock.calls[0][2]).toMatchObject({ message: PINKIE_METRE_LOCK_MESSAGE });
+
+    const stop = await dispatch("metre.subagent.stop", ["operator.write"]);
+    expect(stop.mock.calls[0][0]).toBe(false);
+    expect(stop.mock.calls[0][2]).toMatchObject({ message: PINKIE_METRE_LOCK_MESSAGE });
   });
 });
 
