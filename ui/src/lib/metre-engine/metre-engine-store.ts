@@ -49,6 +49,8 @@ export type EngineCatalog = {
   enabled?: boolean;
   running?: boolean;
   error?: string;
+  /** "live" once the engine service answered (not a cached / fallback list). */
+  source?: string;
   accountEngines?: Array<{ id: string; name: string }>;
 };
 export type EnginePref = {
@@ -57,8 +59,14 @@ export type EnginePref = {
   level?: string;
   folder?: string;
   threadId?: string;
+  /** 「先出方案」 is on. */
+  plan?: boolean;
+  /** Work Metre handed to an engine (pinkie_engine_task) and the Metre session that sent it. */
+  task?: boolean | string;
+  parentKey?: string;
 };
 export type EngineView = { pref?: EnginePref; summary?: { status?: string }; error?: string };
+// The stage (2/3) reads the full summary shape from metre-engine-text.ts.
 export type EnginePlayer = {
   id: string;
   name: string;
