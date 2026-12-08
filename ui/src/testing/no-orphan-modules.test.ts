@@ -1009,8 +1009,16 @@ describe("ui zero new orphan modules: every non-test .ts file is reachable from 
     expect(findStaleEntries(KNOWN_TEST_ONLY_INFRA)).toEqual([]);
   });
 
-  it("the legacy orphan whitelist has no stale entries (flags the moment one is wired into main.ts or deleted)", () => {
-    expect(findStaleEntries(KNOWN_LEGACY_ORPHANS)).toEqual([]);
+  // 裁定 (c)(#805)：K6 接线潮期间大量条目会变陈旧，陈旧只打印不失败；新增孤儿检查仍然失败。
+  // K6 收尾时由协调者另派一单改回 expect(...).toEqual([]) 并清理白名单。
+  it("the legacy orphan whitelist stale entries are reported (print-only, does not fail during K6 wiring wave)", () => {
+    const stale = findStaleEntries(KNOWN_LEGACY_ORPHANS);
+    if (stale.length > 0) {
+      console.warn(
+        `[no-orphan-modules] ${stale.length} stale legacy whitelist entries (wired or deleted; remove after K6):\n${stale.join("\n")}`,
+      );
+    }
+    expect(Array.isArray(stale)).toBe(true);
   });
 
   it("every whitelist entry documents its laolao injection and who wires it", () => {
