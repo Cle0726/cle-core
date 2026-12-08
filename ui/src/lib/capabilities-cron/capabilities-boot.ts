@@ -1,8 +1,4 @@
 import { createConnectorPanel, type ConnectorPanelHandle } from "../connectors/connector-panel.ts";
-import {
-  createResearchToggleMount,
-  type ResearchToggleHandle,
-} from "../connectors/research-button.ts";
 import { createCronPanel, type CronPanelHandle } from "./cron-panel.ts";
 
 export interface CapabilitiesPublicApi {
@@ -98,21 +94,24 @@ export function installCapabilities(
 
   const cronPanel: CronPanelHandle = createCronPanel({ doc, request });
   const connectorPanel: ConnectorPanelHandle = createConnectorPanel({ doc, request });
-  const researchToggle: ResearchToggleHandle = createResearchToggleMount({ win, doc, request });
 
   function mount(target: Element | null | undefined): void {
-    if (!target || target.querySelector("[data-pinkie-capabilities]")) {
+    if (!target) {
+      return;
+    }
+    const host = target.querySelector(".pinkie-user-settings__scroll") ?? target;
+    if (host.querySelector("[data-pinkie-capabilities]")) {
       return;
     }
     const wrapper = doc.createElement("div");
     wrapper.setAttribute("data-pinkie-capabilities", "1");
     cronPanel.mount(wrapper);
     connectorPanel.mount(wrapper);
-    const footer = target.querySelector(".pinkie-user-settings__footer");
-    if (footer && footer.parentNode) {
-      footer.parentNode.insertBefore(wrapper, footer);
+    const footer = host.querySelector(".pinkie-user-settings__footer");
+    if (footer && footer.parentNode === host) {
+      host.insertBefore(wrapper, footer);
     } else {
-      target.appendChild(wrapper);
+      host.appendChild(wrapper);
     }
   }
 
@@ -120,7 +119,7 @@ export function installCapabilities(
     mount(doc.querySelector("#laolao-user-settings .pinkie-user-settings__scroll"));
   }
 
-  const publicApi: CapabilitiesPublicApi = { mount };
+  const publicApi: CapabilitiesPublicApi = Object.freeze({ mount });
   win[PUBLIC_API_KEY] = publicApi;
 
   const onSettingsReady = (event: Event): void => {
@@ -141,8 +140,6 @@ export function installCapabilities(
     checkVisible();
   }
 
-  researchToggle.mountAll();
-
   const host: Record<string, unknown> = win;
   const pinkie = host.Pinkie as PinkieDomWatchHost | undefined;
   const poll = pinkie?.domWatch?.poll;
@@ -153,7 +150,6 @@ export function installCapabilities(
     const id = win.setInterval(fn, intervalMs);
     return () => win.clearInterval(id);
   };
-  const stopResearchPoll = startPoll(() => researchToggle.mountAll(), 1000);
   const stopVisiblePoll = startPoll(checkVisible, 1200);
 
   let disposed = false;
@@ -162,7 +158,6 @@ export function installCapabilities(
       return;
     }
     disposed = true;
-    stopPoll(stopResearchPoll);
     stopPoll(stopVisiblePoll);
     win.removeEventListener("pinkie:settings-ready", onSettingsReady);
     if (domReadyListening) {
@@ -171,7 +166,6 @@ export function installCapabilities(
     }
     cronPanel.dispose();
     connectorPanel.dispose();
-    researchToggle.dispose();
     if (win[PUBLIC_API_KEY] === publicApi) {
       delete win[PUBLIC_API_KEY];
     }

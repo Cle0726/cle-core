@@ -8,7 +8,9 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const SESSION_KEY = "agent:main:cap-shot";
 const now = Date.now();
-const ASSISTANT_REPLY = "深度研究开关已就绪，定时任务和连接器卡片也可以在设置里查看。";
+const ASSISTANT_REPLY = "定时任务与连接器面板已就绪，可在设置中查看和管理。";
+const CRON_JOB_NAME = "早上的天气";
+const CONNECTOR_NAME = "github";
 
 const scenario = {
   sessionKey: SESSION_KEY,
@@ -17,7 +19,7 @@ const scenario = {
   historyMessages: [
     {
       role: "user",
-      content: [{ type: "text", text: "帮我开启深度研究并查看定时任务配置。" }],
+      content: [{ type: "text", text: "帮我看看定时任务和连接器的配置。" }],
       timestamp: now - 60_000,
     },
     {
@@ -42,29 +44,49 @@ const scenario = {
           key: SESSION_KEY,
           agentId: "main",
           kind: "direct",
-          label: "能力与研究开关",
-          displayName: "能力与研究开关",
+          label: "定时任务与连接器",
+          displayName: "定时任务与连接器",
           model: "gpt-5.5",
           modelProvider: "openai",
           updatedAt: now,
         },
       ],
     },
-    "pinkie.research.status": { armed: true },
-    "pinkie.research.arm": { armed: true },
     "cron.list": {
       jobs: [
         {
           id: "j1",
-          name: "早上的天气",
+          name: CRON_JOB_NAME,
           enabled: true,
           schedule: { kind: "cron", expr: "0 8 * * *", tz: "Asia/Shanghai" },
           payload: { message: "查一下今天的天气" },
         },
+        {
+          id: "j2",
+          name: "每周复盘提醒",
+          enabled: true,
+          schedule: { kind: "cron", expr: "0 18 * * 5", tz: "Asia/Shanghai" },
+          payload: { message: "提醒我做本周复盘" },
+        },
       ],
     },
     "pinkie.cron.targets": { targets: [] },
-    "pinkie.connectors.list": { servers: [] },
+    "pinkie.connectors.list": {
+      servers: [
+        {
+          name: CONNECTOR_NAME,
+          status: "connected",
+          enabled: true,
+          tools: ["search_issues", "get_pull_request", "list_repositories"],
+        },
+        {
+          name: "notes",
+          status: "connected",
+          enabled: true,
+          tools: ["read_file", "list_directory"],
+        },
+      ],
+    },
   },
 };
 
@@ -79,37 +101,56 @@ await captureShots({
     );
     await page.reload();
 
-    await page
-      .getByText(ASSISTANT_REPLY, { exact: false })
-      .first()
-      .waitFor({ state: "visible", timeout: 30_000 });
+    await page.locator("#laolao-session-manager").waitFor({ state: "attached", timeout: 30_000 });
     await page
       .locator("#laolao-splash")
       .waitFor({ state: "hidden", timeout: 15_000 })
       .catch(() => {});
-
-    const hasMount = await page.evaluate(
+    await page.waitForFunction(
       () => typeof window["__pinkieCapabilities"]?.mount === "function",
+      null,
+      { timeout: 15_000 },
     );
-    assert.equal(hasMount, true, "__pinkieCapabilities.mount should be bundled into main");
 
-    const researchBtn = page.locator(".laolao-research-btn").first();
-    await researchBtn.waitFor({ state: "visible", timeout: 15_000 });
+    const settingsLink = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
+    if (await settingsLink.isVisible().catch(() => false)) {
+      await settingsLink.click();
+    } else {
+      await page.evaluate(() => {
+        document.querySelector('a.sidebar-footer-icon[aria-label="设置"]')?.click();
+      });
+    }
+
     await page
-      .waitForFunction(
-        () =>
-          document.querySelector(".laolao-research-btn")?.getAttribute("aria-pressed") === "true",
-        null,
-        { timeout: 15_000 },
-      )
-      .catch(() => {});
+      .locator("#laolao-user-settings:not([hidden])")
+      .waitFor({ state: "visible", timeout: 15_000 });
+    const capabilities = page.locator("#laolao-user-settings [data-pinkie-capabilities]").first();
+    await capabilities.waitFor({ state: "visible", timeout: 15_000 });
 
-    assert.equal(
-      await researchBtn.getAttribute("aria-pressed"),
-      "true",
-      "research button should reconcile armed state from pinkie.research.status",
+    await page.waitForFunction(
+      ([cronName, connectorName]) => {
+        const text =
+          document.querySelector("#laolao-user-settings [data-pinkie-capabilities]")?.textContent ||
+          "";
+        return text.includes(cronName) && text.includes(connectorName);
+      },
+      [CRON_JOB_NAME, CONNECTOR_NAME],
+      { timeout: 15_000 },
     );
-    const isOn = await researchBtn.evaluate((el) => el.classList.contains("is-on"));
-    assert.equal(isOn, true, "research button should carry the is-on class when armed");
+
+    await page.evaluate(() => {
+      const scroll = document.querySelector("#laolao-user-settings .pinkie-user-settings__scroll");
+      const target = scroll?.querySelector("[data-pinkie-capabilities]");
+      target?.scrollIntoView({ block: "start" });
+    });
+
+    const text = (await capabilities.textContent()) || "";
+    assert.ok(text.includes(CRON_JOB_NAME), "capabilities panel should list the mocked cron job");
+    assert.ok(text.includes(CONNECTOR_NAME), "capabilities panel should list the mocked connector");
+
+    const hasResearchBtn = await page.evaluate(
+      () => document.querySelector(".laolao-research-btn") !== null,
+    );
+    assert.equal(hasResearchBtn, false, "no research button should be mounted by this PR");
   },
 });
