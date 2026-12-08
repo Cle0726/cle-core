@@ -14,10 +14,10 @@ import {
   loadApprovalLevel,
   setApprovalLevel,
   availableRuntimeModes,
-  runtimeModeCapNote,
   type ApprovalLevelId,
   type ExecApprovalsGateway,
   type RuntimeModeDef,
+  type RuntimeModeId,
   type RuntimePolicy,
 } from "./perm-policy.js";
 import {
@@ -61,7 +61,20 @@ function estimateChipWidth(label: string): number {
 export function buildPermChipDefs(
   level: ApprovalLevelId | "custom",
   runtimePolicy: RuntimePolicy | null,
+  options?: { externalOnly?: boolean; selectedRuntimeMode?: RuntimeModeId | null },
 ): PermChipDef[] {
+  if (options?.externalOnly) {
+    // 外部引擎不走内置 exec.approvals：不出放手程度 / 允许清单芯片，只出引擎档位芯片。
+    if (!runtimePolicy) {
+      return [];
+    }
+    const modes = availableRuntimeModes(runtimePolicy);
+    const selected = options.selectedRuntimeMode ? modes.find((mode) => mode.id === options.selectedRuntimeMode) : undefined;
+    const selectedName = selected?.name ?? modes[modes.length - 1]?.name ?? "";
+    const label = "引擎：" + selectedName;
+    return [{ id: "runtime-mode", label, estimatedWidth: estimateChipWidth(label) }];
+  }
+
   const levelDef = APPROVAL_LEVELS.find((candidate) => candidate.id === level);
   const levelLabel = levelDef?.name ?? "自定义";
   const chips: PermChipDef[] = [{ id: "level", label: levelLabel, estimatedWidth: estimateChipWidth(levelLabel) }];
@@ -131,7 +144,7 @@ const DEFAULT_LAYOUT_INPUTS: PermChipsLayoutInputs = {
   avoidRects: [],
 };
 
-type OpenMenu = "level" | "allowlist" | "overflow" | null;
+type OpenMenu = "level" | "allowlist" | "runtime-mode" | "overflow" | null;
 
 @customElement("metre-perm-chips")
 export class MetrePermChips extends LitElement {
@@ -140,6 +153,10 @@ export class MetrePermChips extends LitElement {
   /** 不传表示内置会话（走 perm-policy 的三档）；传了表示外部引擎，按 maxRuntimeMode 封顶。 */
   @property({ attribute: false }) runtimePolicy: RuntimePolicy | null = null;
   @property({ attribute: false }) layoutInputs: PermChipsLayoutInputs = DEFAULT_LAYOUT_INPUTS;
+  /** 外部引擎会话：只出引擎档位芯片，不出内置 exec.approvals 的放手程度 / 允许清单芯片。 */
+  @property({ type: Boolean }) externalOnly = false;
+  /** 当前选中的引擎档位；为 null 或不在可选范围内时按最高可选档显示。 */
+  @property({ type: String }) runtimeMode: RuntimeModeId | null = null;
 
   @state() private level: ApprovalLevelId | "custom" | null = null;
   @state() private allowlistView: AllowlistSnapshotView | null = null;
@@ -539,6 +556,9 @@ export class MetrePermChips extends LitElement {
                 if (chip.id === "allowlist") {
                   this.toggleMenu("allowlist");
                 }
+                if (chip.id === "runtime-mode") {
+                  this.toggleMenu("runtime-mode");
+                }
               }}
             >
               ${chip.label}
@@ -549,21 +569,45 @@ export class MetrePermChips extends LitElement {
     `;
   }
 
-  private renderRuntimeModeNote(): TemplateResult | typeof nothing {
-    if (!this.runtimePolicy) {
+  private pickRuntimeMode(modeId: RuntimeModeId): void {
+    // 只更新本地选中档位并通知外层；引擎档位不走内置 exec.approvals，绝不碰 gateway。
+    this.runtimeMode = modeId;
+    this.openMenu = null;
+    this.dispatchEvent(new CustomEvent("metre-runtime-mode-change", { detail: { modeId }, bubbles: true, composed: true }));
+  }
+
+  private renderRuntimeModeMenu(): TemplateResult | typeof nothing {
+    if (this.openMenu !== "runtime-mode" || !this.runtimePolicy) {
       return nothing;
     }
     const modes: readonly RuntimeModeDef[] = availableRuntimeModes(this.runtimePolicy);
-    return html`<p class="pk-perm-note">${runtimeModeCapNote(this.runtimePolicy)}（可选：${modes.map((mode) => mode.name).join(" / ")}）</p>`;
+    const selected = this.runtimeMode ? modes.find((mode) => mode.id === this.runtimeMode) : undefined;
+    const activeId = selected?.id ?? modes[modes.length - 1]?.id ?? null;
+    const placement = this.placementFor(200, 180);
+    return html`
+      <div
+        class="pk-perm-pop pk-perm-menu"
+        role="menu"
+        aria-label="引擎档位"
+        style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
+      >
+        ${modes.map(
+          (mode) => html`
+            <button type="button" class="pk-perm-option" data-runtime-mode=${mode.id} aria-pressed=${String(activeId === mode.id)} @click=${() => this.pickRuntimeMode(mode.id)}>${mode.name}</button>
+          `,
+        )}
+      </div>
+    `;
   }
 
   override render(): TemplateResult {
     const level = this.level ?? "auto";
-    const chipDefs = buildPermChipDefs(level, this.runtimePolicy);
+    const chipDefs = buildPermChipDefs(level, this.runtimePolicy, { externalOnly: this.externalOnly, selectedRuntimeMode: this.runtimeMode });
     const { containerWidth, sendButtonWidth, overflowButtonWidth, gap } = this.layoutInputs;
     const layout = resolvePermChipLayout(chipDefs, containerWidth, sendButtonWidth, overflowButtonWidth, gap);
 
-    const menuForChip = (chipId: PermChipId): OpenMenu => (chipId === "level" ? "level" : chipId === "allowlist" ? "allowlist" : null);
+    const menuForChip = (chipId: PermChipId): OpenMenu =>
+      chipId === "level" ? "level" : chipId === "allowlist" ? "allowlist" : chipId === "runtime-mode" ? "runtime-mode" : null;
 
     return html`
       ${layout.visibleChips.map(
@@ -590,7 +634,7 @@ export class MetrePermChips extends LitElement {
       ${this.disabled ? nothing : this.renderLevelMenu()}
       ${this.disabled ? nothing : this.renderAllowlistMenu()}
       ${this.disabled ? nothing : this.renderOverflowMenu(layout)}
-      ${this.renderRuntimeModeNote()}
+      ${this.disabled ? nothing : this.renderRuntimeModeMenu()}
       ${this.errorText ? html`<p class="pk-perm-note" role="alert">${this.errorText}</p>` : nothing}
     `;
   }
