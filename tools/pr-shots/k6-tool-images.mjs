@@ -4,6 +4,13 @@
 // ships the legacy injection, so laolao-tool-images.js / .css are stubbed
 // (200, empty body) before navigation; every shot asserts the native
 // accessor owns window.Pinkie.toolImages and the legacy global is absent.
+//
+// Coordinator 12-08 05:21 (#522@131b193b): (1) the folded line read 「看了 2 张图片 from 截图 2.png」.
+// The English "from" is the kernel's read summary (src/agents/tool-display-common.ts), which the
+// stage's folded line falls back to when it has no live-run args record (history-only mock). The
+// prepare step seeds the record a live run writes (laolao:cle-tool-args:v1), and setup asserts no
+// English "from" on the folded line. (2) The missing-image tile is one line and as wide as its
+// text (tool-images.css); setup asserts it neither overflows nor overlaps its neighbours.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -97,6 +104,21 @@ async function stubLegacyInjection({ page }) {
   await page.route("**/laolao-tool-images.css*", (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
+  // What a live run records at tool start (laolao-cle-stage.js ARGS): the step's own args text.
+  await page.addInitScript(
+    (records) => {
+      const at = Date.now();
+      const args = {};
+      for (const [id, t] of records) {
+        args[id] = { k: "view", t, m: true, n: "read", at };
+      }
+      localStorage.setItem("laolao:cle-tool-args:v1", JSON.stringify(args));
+    },
+    [
+      ["read-a", "截图 1.png"],
+      ["read-b", "截图 2.png"],
+    ],
+  );
 }
 
 await captureShots({
@@ -155,5 +177,56 @@ await captureShots({
       `expected a +N strip with a file name: ${JSON.stringify(strips)}`,
     );
     await page.locator(".pinkie-tool-thumbs:visible").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const layout = await page.evaluate(() => {
+      const visible = (el) => el.getClientRects().length > 0;
+      const folded = [...document.querySelectorAll(".pinkie-process .cle-run:not(.cle-plan)")]
+        .filter(visible)
+        .map((b) => (b.textContent ?? "").replace(/\s+/g, " ").trim());
+      const gone = [...document.querySelectorAll(".pinkie-tool-thumb.is-gone")]
+        .filter(visible)
+        .map((cell) => {
+          const r = cell.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const lines = new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
+          const overlaps = [...cell.parentElement.children]
+            .filter((sib) => sib !== cell && visible(sib))
+            .filter((sib) => {
+              const s = sib.getBoundingClientRect();
+              const w = Math.min(r.right, s.right) - Math.max(r.left, s.left);
+              const h = Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top);
+              return w > 0.5 && h > 0.5;
+            })
+            .map((sib) => sib.className || sib.tagName);
+          return {
+            text: cell.textContent,
+            width: Math.round(r.width),
+            lines,
+            overflowX: cell.scrollWidth > cell.clientWidth + 1,
+            overflowY: cell.scrollHeight > cell.clientHeight + 1,
+            overlaps,
+          };
+        });
+      return { folded, gone };
+    });
+    console.log(`k6-tool-images layout: ${JSON.stringify(layout)}`);
+    assert.ok(layout.folded.length >= 1, JSON.stringify(layout));
+    for (const line of layout.folded) {
+      assert.doesNotMatch(line, /\bfrom\b/i, `folded line must not carry English "from": ${line}`);
+    }
+    assert.ok(
+      layout.gone.length >= 1,
+      `expected a visible missing-image tile: ${JSON.stringify(layout)}`,
+    );
+    for (const cell of layout.gone) {
+      assert.equal(
+        cell.lines,
+        1,
+        `missing-image text must stay on one line: ${JSON.stringify(cell)}`,
+      );
+      assert.equal(cell.overflowX || cell.overflowY, false, JSON.stringify(cell));
+      assert.deepEqual(cell.overlaps, [], `missing-image tile overlaps: ${JSON.stringify(cell)}`);
+    }
   },
 });
