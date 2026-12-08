@@ -65,6 +65,13 @@ import {
 export const LASER_ON_CLASS = "laolao-laser-on";
 export const LASER_ENTRY_ID = "pinkie-laser-entry";
 export const LASER_RAIL_ENTRY_ID = "pinkie-laser-rail-entry";
+/** Both launchers: a pointerdown inside either never dismisses the settings panel. */
+const LAUNCHERS = `#${LASER_ENTRY_ID}, #${LASER_RAIL_ENTRY_ID}`;
+/** Settings panel geometry: CSS width / max-height, viewport margin, anchor gap. */
+export const SETTINGS_WIDTH = 276;
+export const SETTINGS_MAX_HEIGHT = 600;
+export const SETTINGS_EDGE = 8;
+export const SETTINGS_GAP = 10;
 export const LASER_CANVAS_ID = "pinkie-laser-canvas";
 export const LASER_TOOLBAR_ID = "pinkie-laser-toolbar";
 export const LASER_HINT_ID = "pinkie-laser-hint";
@@ -620,11 +627,15 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   // Outside pointerdown closes the panel; the footer launcher itself does not
   // (its right-click toggles the panel).
   const onDismiss = (event: Event) => {
+    // A real right-click lands on the launcher's <svg> / <path> first, and
+    // the rail entry toggles the panel too: neither may close it here, or the
+    // contextmenu that follows reopens it at once.
     const target = event.target as Element | null;
     if (
       settingsPanel &&
       target &&
-      (settingsPanel.contains(target) || target.id === LASER_ENTRY_ID)
+      (settingsPanel.contains(target) ||
+        (typeof target.closest === "function" && Boolean(target.closest(LAUNCHERS))))
     ) {
       return;
     }
@@ -691,6 +702,28 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     row.append(label, swatches);
     return row;
   };
+  // Opens above the anchor when it fits (the footer launcher), below it
+  // otherwise (the rail entry near the top), and always stays on screen: top
+  // is clamped to [8, innerHeight - height - 8]. A zero-size anchor (hidden,
+  // display:none) falls back to the bottom-left corner.
+  function placeSettings(panel: HTMLElement, rect?: DOMRect) {
+    const edge = SETTINGS_EDGE;
+    const height = Math.min(panel.offsetHeight || SETTINGS_MAX_HEIGHT, win.innerHeight - 2 * edge);
+    const width = panel.offsetWidth || SETTINGS_WIDTH;
+    const shown = Boolean(rect && (rect.width || rect.height || rect.top || rect.left));
+    let left = edge;
+    let top = win.innerHeight - height - edge;
+    if (rect && shown) {
+      left = rect.left - 12;
+      const above = rect.top - SETTINGS_GAP - height;
+      top = above >= edge ? above : (rect.bottom || rect.top) + SETTINGS_GAP;
+    }
+    const maxTop = Math.max(edge, win.innerHeight - height - edge);
+    const maxLeft = Math.max(edge, win.innerWidth - width - edge);
+    panel.style.left = `${Math.round(Math.min(maxLeft, Math.max(edge, left)))}px`;
+    panel.style.top = `${Math.round(Math.min(maxTop, Math.max(edge, top)))}px`;
+    panel.style.removeProperty("bottom");
+  }
   function openSettings(anchor?: Element | null) {
     if (settingsPanel) {
       closeSettings();
@@ -729,11 +762,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     doc.body.append(panel);
     const at =
       anchor ?? doc.getElementById(LASER_ENTRY_ID) ?? doc.getElementById(LASER_RAIL_ENTRY_ID);
-    const rect = at?.getBoundingClientRect();
-    const left = rect ? rect.left - 12 : 8;
-    const top = rect ? rect.top : win.innerHeight;
-    panel.style.left = `${Math.min(win.innerWidth - panel.offsetWidth - 8, Math.max(8, left))}px`;
-    panel.style.bottom = `${Math.max(8, win.innerHeight - top + 10)}px`;
+    placeSettings(panel, at?.getBoundingClientRect());
     settingsPanel = panel;
 
     // Next task, so the right-click that opened the panel does not close it.
@@ -982,7 +1011,12 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       footer?.querySelector(".sidebar-footer-bar") ??
       footer;
     const existing = doc.getElementById(LASER_ENTRY_ID);
-    if (!bar || isMetre()) {
+    const metre = isMetre();
+    if (metre && active) {
+      // Switching into Metre closes an open toolbox: canvas and listeners go.
+      off();
+    }
+    if (!bar || metre) {
       existing?.remove();
       return;
     }

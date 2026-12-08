@@ -1,7 +1,7 @@
 /* K6: 演示工具箱第一半（laolao-laser-pointer.js 内联 <style> 与 laolao-night.css / laolao-metre-skin.css
    里的 laser 规则迁出，由 lib/laser-pointer/laser-pointer.ts 使用）：侧栏底部入口、全屏 overlay 画布、
    左缘工具条；第二半：提示条、右键设置面板、右侧 rail 入口在 Metre 的隐藏（rail 入口本身的样式在 side-layout.css）。
-   原注入靠 !important 压过页面样式；这里一律不用，改用 :not(#_laser) 抬高选择器权重（同 chat-usage.css）。 */
+   原注入靠强制优先级标记压过页面样式；这里一律不用，改用 :not(#_laser) 抬高选择器权重（同 chat-usage.css）。 */
 
 #pinkie-laser-entry {
   color: #a24a78;
@@ -114,20 +114,30 @@ html.laolao-laser-on:not(#_laser) #pinkie-laser-toolbar * {
   margin: 3px 0;
 }
 
-/* 夜间（原 laolao-night.css「演示工具箱」段的工具条部分）。 */
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar {
+/* 夜间（原 laolao-night.css「演示工具箱」段的工具条部分）；碧琪夜间与 Control UI 暗色主题同一套。 */
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-entry:not([aria-pressed="true"]) {
+  color: #f2a5c9;
+}
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser) #pinkie-laser-toolbar {
   background: rgba(36, 27, 41, 0.97);
   color: #eadfe5;
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar .laser-tool-btn {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-toolbar
+  .laser-tool-btn {
   color: #d6c7cf;
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar .laser-tool-btn:hover {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-toolbar
+  .laser-tool-btn:hover {
   background: rgba(255, 255, 255, 0.08);
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar .laser-tool-sep {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-toolbar
+  .laser-tool-sep {
   background: rgba(255, 255, 255, 0.1);
 }
 
@@ -343,31 +353,43 @@ html.laolao-laser-on:not(#_laser) #pinkie-laser-settings .laser-swatch {
 }
 
 /* 夜间（原 laolao-night.css「演示工具箱」段的提示条和设置面板部分）。 */
-html[data-pinkie-night]:not(#_laser) :is(#pinkie-laser-hint, #pinkie-laser-settings) {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  :is(#pinkie-laser-hint, #pinkie-laser-settings) {
   background: rgba(36, 27, 41, 0.97);
   color: #eadfe5;
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-settings h4 {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser) #pinkie-laser-settings h4 {
   color: #f3e8ee;
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-settings h4 button:hover {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-settings
+  h4
+  button:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #f3e8ee;
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-settings :is(h5, .laser-foot) {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-settings
+  :is(h5, .laser-foot) {
   color: #a3929c;
   border-color: rgba(255, 255, 255, 0.08);
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-settings .laser-row label {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-settings
+  .laser-row
+  label {
   color: #d9cbd2;
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-settings .laser-row output {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-settings
+  .laser-row
+  output {
   background: rgba(255, 255, 255, 0.08);
   color: #ffb3d1;
 }
-html[data-pinkie-night]:not(#_laser)
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
   #pinkie-laser-settings
   input[type="range"]::-webkit-slider-runnable-track {
   background: linear-gradient(
@@ -376,16 +398,20 @@ html[data-pinkie-night]:not(#_laser)
     rgba(255, 255, 255, 0.14) var(--p) 100%
   );
 }
-html[data-pinkie-night]:not(#_laser)
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
   #pinkie-laser-settings
   input[type="range"]::-webkit-slider-thumb {
   background: #f3e8ee;
   border-color: transparent;
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-settings .laser-swatch {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-settings
+  .laser-swatch {
   border-color: #2a2030;
 }
-html[data-pinkie-night]:not(#_laser) #pinkie-laser-settings .laser-swatch[aria-pressed="true"] {
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_laser)
+  #pinkie-laser-settings
+  .laser-swatch[aria-pressed="true"] {
   box-shadow:
     0 0 0 2px #2a2030,
     0 0 0 3.5px currentColor;
