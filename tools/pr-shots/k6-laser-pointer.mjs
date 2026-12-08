@@ -1,15 +1,17 @@
 // Run with: node --import tsx tools/pr-shots/k6-laser-pointer.mjs --out shots
-// K6: laolao-laser-pointer.js, first half ported to cle-core (12-07 19:29 ruling) —
+// K6: laolao-laser-pointer.js ported to cle-core (12-07 19:29 ruling) —
 // lib/laser-pointer/ draws the overlay canvas, the laser / pen / highlighter and
-// the left toolbar; the footer launcher #pinkie-laser-entry toggles it.
+// the left toolbar (first half), the spotlight / magnifier, the hint strip, the
+// right-click settings panel and the rail launcher (second half); the footer
+// launcher #pinkie-laser-entry toggles it.
 //
 // Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
 //   laolao-laser-pointer.js
 // is answered with an empty 200 (it has no .css; its style lived in the JS) so
 // the shots show only what the native code draws. Its night rules in
 // laolao-night.css still load but target the same ids, so they are left alone.
-// Two shots per theme at 1440 and 820: the laser trail, and pen strokes with
-// the toolbar revealed.
+// Four shots per theme at 1440 and 820: the laser trail; pen strokes with the
+// toolbar revealed; the spotlight with its hint strip; the settings panel.
 import { captureShots } from "./lib.mjs";
 
 const WIDTHS = [1440, 820];
@@ -69,20 +71,20 @@ async function closeNavDrawer(page) {
   await page.waitForTimeout(400);
 }
 
-async function openOverlay(page, label) {
-  // Draw only after the page has settled, so the trail is fresh at capture time.
-  await page
-    .locator("#laolao-splash")
-    .waitFor({ state: "hidden", timeout: 30_000 })
-    .catch(() => {});
+/**
+ * Presses the native laser entry the way a user can reach it. Below the
+ * 1100px breakpoint the sidebar is a drawer: it is opened from the topbar
+ * first and closed again afterwards. In Pinkie mode laolao-classic-shell.js
+ * folds secondary footer buttons (data-laolao-footer-secondary) into its 更多
+ * menu: the 演示工具 row clicks this native button and 演示工具设置 calls
+ * __laolaoLaser.openSettings. In control mode the button sits in the footer:
+ * left click opens the overlay, right click the settings panel. Returns
+ * "menu" or "footer", prefixed with "drawer " when the drawer was used.
+ */
+async function pressLaserEntry(page, action) {
   const entry = page.locator(".sidebar-shell__footer #pinkie-laser-entry");
   await entry.waitFor({ state: "attached", timeout: 30_000 });
-  // Below the 1100px breakpoint the sidebar is a drawer: open it from the
-  // topbar first, as a user would, and close it again once the overlay is on.
   const drawer = await openNavDrawer(page);
-  // In Pinkie mode laolao-classic-shell.js folds secondary footer buttons
-  // (data-laolao-footer-secondary) into its 更多 menu; the 演示工具 row there
-  // just clicks this native button. Follow the path a user would take.
   const path = await page
     .waitForFunction(
       () => {
@@ -104,17 +106,27 @@ async function openOverlay(page, label) {
   if (path === "menu") {
     await page.locator(".laolao-footer-more").first().click();
     const row = page.locator(
-      '.laolao-footer-overflow:not([hidden]) .laolao-footer-overflow__item[data-action="presentation"]',
+      `.laolao-footer-overflow:not([hidden]) .laolao-footer-overflow__item[data-action="${action}"]`,
     );
     await row.waitFor({ state: "visible", timeout: 10_000 });
     await row.click();
   } else {
-    await entry.click();
+    await entry.click(action === "presentation-settings" ? { button: "right" } : undefined);
   }
   if (drawer) {
     await closeNavDrawer(page);
   }
-  console.log(`k6-laser-pointer ${label}: opened via ${drawer ? "drawer " : ""}${path}`);
+  return drawer ? `drawer ${path}` : path;
+}
+
+async function openOverlay(page, label) {
+  // Draw only after the page has settled, so the trail is fresh at capture time.
+  await page
+    .locator("#laolao-splash")
+    .waitFor({ state: "hidden", timeout: 30_000 })
+    .catch(() => {});
+  const path = await pressLaserEntry(page, "presentation");
+  console.log(`k6-laser-pointer ${label}: opened via ${path}`);
   const report = await page.evaluate(
     (flag) => ({
       entries: document.querySelectorAll("#pinkie-laser-entry").length,
@@ -206,6 +218,106 @@ await captureShots({
     console.log(`k6-laser-pointer pen ${width}-${theme}: ${JSON.stringify(report)}`);
     if (report.strokes !== 2 || report.tool !== "hl" || !report.toolbarShown) {
       throw new Error(`unexpected pen state ${JSON.stringify(report)}`);
+    }
+  },
+});
+
+await captureShots({
+  name: "k6-laser-pointer-spot",
+  route: "chat",
+  widths: WIDTHS,
+  scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
+  prepare,
+  async setup({ page, width, theme }) {
+    await openOverlay(page, `spot ${width}-${theme}`);
+    await page.keyboard.press("4");
+    await page.mouse.move(sx(width)(720), 380, { steps: 6 });
+    await page.waitForTimeout(400);
+    const report = {
+      tool: await readLaser(page, "tool"),
+      hint: await page.evaluate(() => {
+        const hint = document.getElementById("pinkie-laser-hint");
+        return hint?.classList.contains("laolao-laser-hint--show") ? hint.textContent : null;
+      }),
+      railEntries: await page.evaluate(
+        () => document.querySelectorAll("#pinkie-laser-rail-entry").length,
+      ),
+    };
+    console.log(`k6-laser-pointer spot ${width}-${theme}: ${JSON.stringify(report)}`);
+    if (report.tool !== "spot" || !report.hint?.startsWith("聚光灯")) {
+      throw new Error(`unexpected spotlight state ${JSON.stringify(report)}`);
+    }
+  },
+});
+
+await captureShots({
+  name: "k6-laser-pointer-settings",
+  route: "chat",
+  widths: WIDTHS,
+  scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
+  prepare,
+  async setup({ page, width, theme }) {
+    await page
+      .locator("#laolao-splash")
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    // mac-review #567: opened from the right rail entry (near the top, or
+    // hidden with a zero rect at 820) the panel must stay on screen too.
+    const rail = await page.evaluate(() => {
+      const entry = document.getElementById("pinkie-laser-rail-entry");
+      if (!entry) {
+        return null;
+      }
+      const menu = () =>
+        entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      menu();
+      const rect = document.getElementById("pinkie-laser-settings")?.getBoundingClientRect();
+      menu();
+      return {
+        anchorTop: Math.round(entry.getBoundingClientRect().top),
+        top: rect ? Math.round(rect.top) : null,
+        bottom: rect ? Math.round(rect.bottom) : null,
+        inViewport: rect
+          ? rect.left >= 0 &&
+            rect.top >= 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight
+          : false,
+        closed: !document.getElementById("pinkie-laser-settings"),
+      };
+    });
+    console.log(`k6-laser-pointer settings ${width}-${theme}: rail ${JSON.stringify(rail)}`);
+    if (!rail?.inViewport || !rail.closed) {
+      throw new Error(`settings panel from the rail entry is off screen ${JSON.stringify(rail)}`);
+    }
+    const path = await pressLaserEntry(page, "presentation-settings");
+    console.log(`k6-laser-pointer settings ${width}-${theme}: opened via ${path}`);
+    const panel = page.locator("#pinkie-laser-settings");
+    await panel.waitFor({ state: "visible", timeout: 5_000 });
+    await page.waitForTimeout(300);
+    const report = await page.evaluate(() => {
+      const el = document.getElementById("pinkie-laser-settings");
+      const rect = el?.getBoundingClientRect();
+      return {
+        panels: document.querySelectorAll("#pinkie-laser-settings").length,
+        sliders: el?.querySelectorAll('input[type="range"]').length ?? 0,
+        swatches: el?.querySelectorAll(".laser-swatch").length ?? 0,
+        inViewport: rect
+          ? rect.left >= 0 &&
+            rect.top >= 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight
+          : false,
+      };
+    });
+    console.log(`k6-laser-pointer settings ${width}-${theme}: ${JSON.stringify(report)}`);
+    if (
+      report.panels !== 1 ||
+      report.sliders !== 9 ||
+      report.swatches !== 4 ||
+      !report.inViewport
+    ) {
+      throw new Error(`unexpected settings panel ${JSON.stringify(report)}`);
     }
   },
 });
