@@ -312,10 +312,22 @@ await captureShots({
         bar: pick(".pk-nb-bar", ["display", "align-items", "font-size"]),
         title: pick(".pk-nb-title", ["font-weight", "color"]),
         cells: pick(".pk-nb-cells", ["overflow-y"]),
-        cell: pick(".pk-nb-cell", ["display"]),
+        cell: pick(".pk-nb-cell:not(.is-md)", ["display"]),
         mdRun: pick(".pk-nb-cell.is-md .pk-nb-run", ["visibility"]),
-        input: pick(".pk-nb-input", ["font-family", "font-size", "border-radius"]),
-        result: pick(".pk-nb-result", ["white-space", "border-radius"]),
+        // Cell 0 is the markdown cell, so scope each input to its cell kind: code cells
+        // are monospace 12.5px, markdown cells inherit the prose font at 13px.
+        input: pick(".pk-nb-cell:not(.is-md) .pk-nb-input", [
+          "font-family",
+          "font-size",
+          "border-radius",
+          "color",
+        ]),
+        mdInput: pick(".pk-nb-cell.is-md .pk-nb-input", [
+          "font-family",
+          "font-size",
+          "border-radius",
+        ]),
+        result: pick(".pk-nb-cell:not(.is-md) .pk-nb-result", ["white-space", "border-radius"]),
         restart: pick(".pk-nb-restart", ["cursor", "border-radius"]),
       };
     });
@@ -344,12 +356,21 @@ await captureShots({
     if (!styles.input?.["font-family"]?.includes("ui-monospace")) {
       throw new Error(`input font-family is not monospace: ${styles.input?.["font-family"]}`);
     }
+    expectStyle("markdown input font-size", styles.mdInput?.["font-size"], "13px");
+    expectStyle("markdown input border-radius", styles.mdInput?.["border-radius"], "8px");
+    if (!styles.mdInput || styles.mdInput["font-family"].includes("ui-monospace")) {
+      throw new Error(
+        `markdown input font-family should inherit prose: ${styles.mdInput?.["font-family"]}`,
+      );
+    }
     if (theme === "dark") {
       expectStyle("night host background", styles.host?.["background-color"], "rgb(36, 28, 49)");
       expectStyle("night title color", styles.title?.color, "rgb(255, 232, 243)");
+      expectStyle("night code input color", styles.input?.color, "rgb(255, 232, 243)");
     } else if (
       styles.title?.color === "rgb(255, 232, 243)" ||
-      styles.host?.["background-color"] === "rgb(36, 28, 49)"
+      styles.host?.["background-color"] === "rgb(36, 28, 49)" ||
+      styles.input?.color === "rgb(255, 232, 243)"
     ) {
       throw new Error("light theme picked up the night notebook colors");
     }
