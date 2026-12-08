@@ -155,11 +155,10 @@ async function holdCard(page, row) {
     await page.evaluate(() => globalThis.k6PeekCloses.splice(0));
     await page.waitForTimeout(HOLD_MS);
     if ((await card.count()) === 1 && (await card.isVisible())) {
-      if (notes.length) {
-        console.log(
-          `k6-metre-peek: card held on try ${attempt}; earlier closes: ${notes.join(" | ")}`,
-        );
-      }
+      console.log(
+        `k6-metre-peek: card held at ${page.viewportSize()?.width} on try ${attempt}` +
+          (notes.length ? `; earlier closes: ${notes.join(" | ")}` : ""),
+      );
       return;
     }
     const why = await page.evaluate(() => [...new Set(globalThis.k6PeekCloses)].join(", "));
@@ -172,7 +171,7 @@ await captureShots({
   name: "k6-metre-peek",
   route: "chat",
   scenario,
-  async setup({ page }) {
+  async setup({ page, theme }) {
     const blocked = new Set();
     await page.route(BLOCKED_RE, (route) => {
       const file = new URL(route.request().url()).pathname.split("/").pop();
@@ -221,6 +220,14 @@ await captureShots({
     // The reload above brings the Metre splash back, and captureShots only
     // waits for it after setup: until it leaves it intercepts the hover.
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    // Likewise the theme and #laolao-session-manager: run 48003670330 held the
+    // card in setup, then the session manager mounted during captureShots' own
+    // waits, redrew the sidebar (collapsing it at 820) and the card closed
+    // before the picture. Wait for both here and let the layout settle, so
+    // the hover is the last thing before the shot.
+    await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(800);
     if (await row.isVisible()) {
       await holdCard(page, row);
     } else {
