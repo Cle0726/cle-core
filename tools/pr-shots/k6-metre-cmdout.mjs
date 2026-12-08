@@ -2,7 +2,7 @@
 // an exec step's output in the work process, now painted by the native
 // ui/src/lib/metre-cmdout/metre-cmdout-boot.ts (+ styles/metre-cmdout.css):
 //   $ npm test                         退出码 1        复制命令  复制输出
-// Day / night, 1440. Run with:
+// Day / night, 1440 and 820. Run with:
 //   node --import tsx tools/pr-shots/k6-metre-cmdout.mjs --out shots
 //
 // Blocked in Pinkie mode: laolao-metre-cmdout.js and laolao-metre-cmdout.css
@@ -112,6 +112,12 @@ async function openExecStep(page) {
   if (!(await details.evaluate((node) => node.open))) {
     await details.locator(":scope > .pinkie-process__summary").click();
   }
+  // In Pinkie mode the steps are folded into a tool group
+  // (「● 运行了 1 个命令 ›」, .cle-run); the step stays hidden until it opens.
+  const group = page.locator('.pinkie-process .cle-run[aria-expanded="false"]').first();
+  if (await group.count()) {
+    await group.click();
+  }
   const step = page.locator(".pinkie-process .chat-tool-msg-collapse").first();
   await step.waitFor({ timeout: 30_000 });
   if (!(await step.locator(".chat-tool-msg-body").count())) {
@@ -124,7 +130,7 @@ await captureShots({
   name: "k6-metre-cmdout",
   route: "chat",
   scenario,
-  widths: [1440],
+  widths: [1440, 820],
   async prepare({ page }) {
     if (pinkie) {
       await page.route(BLOCKED, (route) =>
