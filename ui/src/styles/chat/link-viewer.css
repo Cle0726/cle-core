@@ -1,0 +1,315 @@
+/* K6 laolao-link-viewer.js: in-app link preview dialog, rail browser launcher
+   and the "在侧栏打开" video action. Dialog rules are the injection's
+   laolao-theme.css block; launcher/video rules are its inline <style>.
+   The launcher and video action are Pinkie-only (html[data-laolao-mode]); the
+   dialog only opens in Pinkie mode (chat-pane showPreview). */
+
+.laolao-link-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10001; /* one above the image viewer */
+  display: flex;
+  flex-direction: column;
+  background: rgba(54, 23, 42, 0.55);
+  opacity: 0;
+  backdrop-filter: blur(10px) saturate(110%);
+  -webkit-backdrop-filter: blur(10px) saturate(110%);
+  transition: opacity 180ms ease;
+}
+
+.laolao-link-viewer.is-open {
+  opacity: 1;
+}
+
+.laolao-link-viewer__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(255, 252, 253, 0.92);
+  border-bottom: 1px solid var(--border, rgba(217, 89, 143, 0.22));
+  flex-shrink: 0;
+}
+
+.laolao-link-viewer__url {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-strong, #805269);
+  font:
+    500 12px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+  direction: ltr; /* URLs read left to right */
+}
+
+.laolao-link-viewer__external,
+.laolao-link-viewer__close {
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong, rgba(205, 70, 127, 0.38));
+  border-radius: 999px;
+  background: var(--accent-subtle, #ffe6f0);
+  color: var(--accent, #e94f91);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.laolao-link-viewer__external {
+  padding: 6px 14px;
+  font:
+    500 12px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+}
+
+.laolao-link-viewer__external:hover {
+  background: var(--accent, #e94f91);
+  color: var(--accent-foreground, #ffffff);
+}
+
+.laolao-link-viewer__close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font:
+    500 22px/24px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  display: grid;
+  place-items: center;
+}
+
+.laolao-link-viewer__close:hover {
+  background: var(--accent, #e94f91);
+  color: var(--accent-foreground, #ffffff);
+}
+
+.laolao-link-viewer__body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  background: rgba(255, 253, 253, 0.96);
+}
+
+.laolao-link-viewer__loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted-strong, #805269);
+  font:
+    500 14px/1.6 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+  pointer-events: none;
+}
+
+.laolao-link-viewer__loading::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 10px;
+  border: 2px solid var(--accent-muted, #f9b8d1);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: pinkieLinkSpinner 0.8s linear infinite;
+}
+
+@keyframes pinkieLinkSpinner {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.laolao-link-viewer__iframe {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: rgba(255, 253, 253, 0.96);
+  display: none; /* shown after the iframe's load event */
+}
+
+.laolao-link-viewer__fallback {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 28px;
+  text-align: center;
+  color: var(--muted-strong, #805269);
+  flex: 1 1 auto;
+}
+
+.laolao-link-viewer__fallback-icon {
+  font-size: 44px;
+  opacity: 0.85;
+}
+
+.laolao-link-viewer__fallback-title {
+  color: var(--text-strong, #3f1d30);
+  font:
+    600 17px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+}
+
+.laolao-link-viewer__fallback-hint {
+  max-width: 460px;
+  font:
+    400 13px/1.6 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+  color: var(--muted, #a36b82);
+}
+
+.laolao-link-viewer__fallback-url {
+  width: min(560px, 90%);
+  padding: 9px 12px;
+  border: 1px solid var(--border, rgba(217, 89, 143, 0.22));
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text, #623247);
+  font:
+    400 12px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  direction: ltr;
+  text-align: left;
+}
+
+.laolao-link-viewer__fallback-copy {
+  padding: 8px 22px;
+  border: 1px solid var(--accent, #e94f91);
+  border-radius: 999px;
+  background: var(--accent, #e94f91);
+  color: var(--accent-foreground, #ffffff);
+  cursor: pointer;
+  font:
+    500 13px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+  transition: background 120ms ease;
+}
+
+.laolao-link-viewer__fallback-copy:hover {
+  background: var(--accent-hover, #d83f7f);
+}
+
+/* Rail launcher (#laolao-browser-workspace-entry): hidden outside Pinkie mode. */
+#laolao-browser-workspace-entry {
+  display: none;
+}
+
+html[data-laolao-mode] #laolao-browser-workspace-entry {
+  display: flex;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0 auto;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  color: #668b97;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease,
+    transform 0.18s ease;
+}
+
+#laolao-browser-workspace-entry svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#laolao-browser-workspace-entry:hover {
+  color: #4f7f8d;
+  background: rgba(255, 250, 253, 0.72);
+}
+
+#laolao-browser-workspace-entry:active {
+  transform: scale(0.96);
+}
+
+#laolao-browser-workspace-entry:focus-visible {
+  outline: 2px solid rgba(207, 66, 130, 0.45);
+  outline-offset: -2px;
+}
+
+/* Expanded rail: only while the browser workspace is split or docked. */
+html[data-laolao-mode]
+  .chat-workspace-rail:not(.chat-workspace-rail--collapsed)
+  > #laolao-browser-workspace-entry {
+  display: none;
+}
+
+html[data-laolao-mode]:is(
+    [data-laolao-workspace-split="1"],
+    [data-laolao-workspace-dock="1"],
+    [data-laolao-browser-workspace="1"]
+  )
+  .chat-workspace-rail
+  > #laolao-browser-workspace-entry {
+  display: flex;
+}
+
+/* "在侧栏打开" next to attachment videos: hidden outside Pinkie mode. */
+.laolao-video-workspace-open {
+  display: none;
+}
+
+html[data-laolao-mode] .laolao-video-workspace-open {
+  display: inline-block;
+  align-self: flex-start;
+  border: 1px solid var(--border, rgba(145, 100, 121, 0.2));
+  border-radius: 8px;
+  padding: 5px 10px;
+  background: var(--bg-surface, transparent);
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+html[data-laolao-mode] .laolao-video-workspace-open:hover {
+  color: var(--accent);
+}
+
+html[data-laolao-mode]:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-video-workspace-open {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .laolao-link-viewer,
+  html[data-laolao-mode] #laolao-browser-workspace-entry {
+    transition: none;
+  }
+
+  .laolao-link-viewer__loading::before {
+    animation: none;
+  }
+}
