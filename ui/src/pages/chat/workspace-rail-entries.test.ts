@@ -1,6 +1,11 @@
 import { render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  PARTY_ENTRY_ARIA_LABEL,
+  PARTY_ENTRY_HREF,
+  PARTY_ENTRY_ID,
+  PARTY_ENTRY_LABEL_TEXT,
+  PARTY_ENTRY_TITLE,
   ROUNDTABLE_ENTRY_ARIA_LABEL,
   ROUNDTABLE_ENTRY_HREF,
   ROUNDTABLE_ENTRY_ID,
@@ -12,6 +17,8 @@ import {
   type SessionWorkspaceProps,
 } from "./components/chat-session-workspace.ts";
 import {
+  PARTY_ENTRY_ASSET,
+  PARTY_ENTRY_STYLE_ID,
   ROUNDTABLE_ENTRY_ASSET,
   ROUNDTABLE_ENTRY_STYLE_ID,
   syncWorkspaceRailEntries,
@@ -50,7 +57,56 @@ const flush = () => Promise.resolve();
 afterEach(() => {
   document.body.innerHTML = "";
   document.getElementById(ROUNDTABLE_ENTRY_STYLE_ID)?.remove();
+  document.getElementById(PARTY_ENTRY_STYLE_ID)?.remove();
   document.documentElement.removeAttribute("data-laolao-mode");
+});
+
+describe("party entry wiring", () => {
+  it("mounts 派对空间 with the legacy text, href and avatar", () => {
+    const rail = addRail();
+
+    syncWorkspaceRailEntries();
+
+    const link = document.getElementById(PARTY_ENTRY_ID) as HTMLAnchorElement;
+    expect(link.parentElement).toBe(rail);
+    expect(link.href).toBe(PARTY_ENTRY_HREF);
+    expect(link.title).toBe(PARTY_ENTRY_TITLE);
+    expect(link.getAttribute("aria-label")).toBe(PARTY_ENTRY_ARIA_LABEL);
+    expect(link.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
+    expect(link.querySelector("img")?.getAttribute("src")).toBe("/laolao-party-avatar-v1.png");
+    expect(workspaceRailAssetPath(PARTY_ENTRY_ASSET, "/openclaw/chat")).toBe(
+      "/openclaw/laolao-party-avatar-v1.png",
+    );
+  });
+
+  it("keeps the legacy load order: 派对空间 then 灵感圆桌 at the end of the rail", () => {
+    const rail = addRail();
+    rail.append(document.createElement("button"));
+
+    syncWorkspaceRailEntries();
+    syncWorkspaceRailEntries();
+
+    const ids = [...rail.children].map((node) => node.id);
+    expect(ids.slice(-2)).toEqual([PARTY_ENTRY_ID, ROUNDTABLE_ENTRY_ID]);
+    expect(document.querySelectorAll(`#${PARTY_ENTRY_STYLE_ID}`)).toHaveLength(1);
+    expect(document.getElementById(PARTY_ENTRY_STYLE_ID)?.textContent).toContain(
+      `#${PARTY_ENTRY_ID}`,
+    );
+  });
+
+  it("removes the party link without a rail and skips it in Metre", () => {
+    const rail = addRail();
+    syncWorkspaceRailEntries();
+    document.body.append(document.getElementById(PARTY_ENTRY_ID) as HTMLElement);
+    rail.remove();
+    syncWorkspaceRailEntries();
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    addRail();
+    syncWorkspaceRailEntries();
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+  });
 });
 
 describe("workspaceRailAssetPath", () => {
