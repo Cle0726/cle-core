@@ -81,9 +81,12 @@ async function exerciseSplit({ page, theme }) {
   const button = page.locator("#pinkie-study-desk [data-desk-split]");
   await button.waitFor({ timeout: 30_000 });
 
-  // The retired host / split must not have run, and their tags are gone.
+  // The retired host / split must not have run, and their tags are gone. Other
+  // laolao-study-desk-* view injections are still shipped and keep their tags.
   const state = await page.evaluate(() => ({
-    tags: document.querySelectorAll('script[src*="laolao-study-desk"]').length,
+    tags: document.querySelectorAll(
+      'script[src*="/laolao-study-desk.js"], script[src*="/laolao-study-desk-split.js"]',
+    ).length,
     legacySplit: Object.hasOwn(window, "__pinkieDeskSplit"),
     legacyDesk: Object.hasOwn(window, "__pinkieStudyDesk"),
     buttons: document.querySelectorAll("[data-desk-split]").length,
