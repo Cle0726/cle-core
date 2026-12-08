@@ -70,7 +70,20 @@ await captureShots({
         `::warning title=待 super-pinkie#892::${handles} .pinkie-sidebar-edge handles (entry module evaluated twice); expected 1 once #892 lands`,
       );
     }
-    await edge.first().click();
+    // With two handles they sit on the same spot and the later one covers the first
+    // (run 48033236004: "intercepts pointer events"), so click the one actually on
+    // top. With one handle this is that handle.
+    const topIndex = await edge.evaluateAll((nodes) => {
+      const box = nodes[0].getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return nodes.findIndex((node) => node === hit || node.contains(hit));
+    });
+    if (topIndex < 0) {
+      throw new Error(
+        `no .pinkie-sidebar-edge handle is on top at its own position (${handles} handles)`,
+      );
+    }
+    await edge.nth(topIndex).click();
     await page.locator('html[data-pinkie-sidebar-peek="1"]').waitFor({ state: "attached" });
     await page.waitForTimeout(500);
   },
