@@ -23,6 +23,7 @@ import { installMetrePrefs } from "./lib/metre-prefs/metre-prefs-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
 import { installMetreStageFx } from "./lib/metre-stagefx/metre-stagefx-boot.ts";
 import { installMetreThumbs } from "./lib/metre-thumbs/metre-thumbs-boot.ts";
+import { installModeSwitcher } from "./lib/mode-switch/mode-switcher-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
@@ -186,6 +187,8 @@ installMetreNotify();
 // deep-research toggle is wired by #479); inert when legacy laolao-capabilities.js owns it.
 installCapabilities();
 installRich();
+// K6: native mode switcher (catalog, dock, menu, transition).
+installModeSwitcher();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
