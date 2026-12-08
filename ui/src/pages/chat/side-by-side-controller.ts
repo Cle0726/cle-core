@@ -201,7 +201,8 @@ export interface SideBySideController extends SideBySideBridge {
 //
 // Follows the exact pattern established in `chat-resume.ts`:
 //   - Always installs `window.Pinkie.sideBySideNative` non-destructively.
-//   - Installs `window.Pinkie.sideBySide` ONLY when absent, tagging our value
+//   - Installs `window.Pinkie.sideBySide` ONLY when absent and no legacy
+//     `laolao-side-by-side.js` tag is in the page, tagging our value
 //     in `ownedBridgeValues` so legacy-presence detection never triggers on
 //     our own compat shim.
 //   - Tears down ONLY the keys this module actually installed once the last
@@ -259,6 +260,20 @@ function defaultLegacySideBySideActive(): boolean {
     return !ownedBridgeValues.has(value);
   }
   return true;
+}
+
+/**
+ * The legacy `laolao-side-by-side.js` is a deferred classic script, so it runs after this
+ * module and its first-owner rule (`if (ns.sideBySide) return;`) would see the compat shim
+ * and bail, leaving native to draw in a page that still ships the injection (C7). While its
+ * tag is in the page, leave `Pinkie.sideBySide` for it to claim; `isLegacyActive()` then
+ * makes native yield. Once super-pinkie drops the tag, the shim installs as before.
+ */
+const LEGACY_SIDE_BY_SIDE_SCRIPT = 'script[src*="/laolao-side-by-side.js"]';
+
+function legacySideBySideScriptPresent(): boolean {
+  const doc = (globalThis as { document?: Document }).document;
+  return Boolean(doc?.querySelector(LEGACY_SIDE_BY_SIDE_SCRIPT));
 }
 
 function defaultVisibilityState(): DocumentVisibilityState {
@@ -489,7 +504,7 @@ function acquireSideBySideBridge(entry: SideBySideBridgeEntry): void {
   }
 
   let compatValue: SideBySideBridge | null = null;
-  const ownsCompat = !("sideBySide" in pinkie);
+  const ownsCompat = !("sideBySide" in pinkie) && !legacySideBySideScriptPresent();
   if (ownsCompat) {
     compatValue = bridge;
     pinkie["sideBySide"] = compatValue;

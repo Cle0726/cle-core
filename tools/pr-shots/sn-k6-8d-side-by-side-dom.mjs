@@ -39,10 +39,11 @@ async function verifyLegacyBlocked(page) {
   if (pinkie && !blocked.some((u) => /\.js(?:\?|$)/.test(u))) {
     throw new Error("pinkie mode: laolao-side-by-side.js was never requested, block not verified");
   }
-  // Native side-by-side-controller installs one bridge object at both
-  // Pinkie.sideBySideNative and (as a compat alias) Pinkie.sideBySide. Only a
-  // sideBySide value that differs from the native bridge means the legacy
-  // injection claimed the slot.
+  // Native side-by-side-controller installs Pinkie.sideBySideNative, and the
+  // compat alias Pinkie.sideBySide only when no legacy laolao-side-by-side.js tag
+  // is in the page (here the tag stays, answered empty, so sideBySide stays
+  // absent). Only a sideBySide value that differs from the native bridge means
+  // the legacy injection claimed the slot.
   const legacyPresent = await page.evaluate(() => {
     const p = window.Pinkie;
     if (!p || !Object.hasOwn(p, "sideBySide") || p.sideBySide == null) {
