@@ -1,0 +1,53 @@
+name: Main core pack
+
+# Builds the full core once per push to main and keeps the packed tarball as an
+# artifact, so pr-shots can reuse it for ui-only PRs instead of rebuilding.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: main-core-pack-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  pack:
+    runs-on: ${{ fromJSON(vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+      - name: Enable Corepack & pnpm 11.2.2
+        shell: bash
+        run: |
+          export COREPACK_HOME="$RUNNER_TEMP/corepack"
+          mkdir -p "$RUNNER_TEMP/bin" "$COREPACK_HOME"
+          corepack enable --install-directory "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "COREPACK_HOME=$COREPACK_HOME" >> "$GITHUB_ENV"
+          PATH="$RUNNER_TEMP/bin:$PATH" corepack prepare pnpm@11.2.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - name: Build and pack core
+        shell: bash
+        env:
+          NODE_OPTIONS: --max-old-space-size=10240
+          OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "10240"
+        run: |
+          node scripts/build-cle-core.mjs
+          node --import tsx scripts/pack-cle-core.mjs --out-dir "$RUNNER_TEMP/cle-pack"
+          mkdir -p core-pack
+          cp "$RUNNER_TEMP"/cle-pack/*.tgz core-pack/
+          echo "${{ github.sha }}" > core-pack/SHA
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cle-core-pack-${{ github.sha }}
+          path: core-pack/
+          retention-days: 14
+          if-no-files-found: error
