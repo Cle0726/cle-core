@@ -245,16 +245,27 @@
    [data-sb-glide] on <html>; until then rows still answer the pointer). */
 html:not([data-sb-glide])
   .sidebar
-  :is(.sidebar-recent-session, .nav-item, .laolao-classic-more):hover {
+  :is(
+    .sidebar-recent-session:not(.sidebar-recent-session--active),
+    .nav-item,
+    .laolao-classic-more
+  ):hover {
   background: var(--sb-hover);
 }
 
-/* Section labels: small muted caption. */
-.sidebar .nav-section__label-text {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--sb-muted);
-  letter-spacing: 0.02em;
+/* The classic "more" toggle is indented past the row icons and reads as a
+   normal row label (13px ink, normal case), not as layout.css's uppercase
+   section caption. The small muted caption of the injection only targets
+   its own .laolao-group__label. */
+.sidebar .laolao-classic-more {
+  padding-left: 33px;
+}
+
+.sidebar .laolao-classic-more .nav-section__label-text {
+  font-size: 13px;
+  color: var(--sb-ink);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 /* New session: one quiet, full-width 32px row like the other shortcuts —
@@ -287,17 +298,8 @@ html:not([data-sb-glide])
 }
 
 .sidebar .sidebar-new-session .sidebar-new-session__icon {
-  display: inline-flex;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
   color: var(--accent);
   transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
-}
-
-.sidebar .sidebar-new-session .sidebar-new-session__icon svg {
-  width: 16px;
-  height: 16px;
 }
 
 .sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon {
