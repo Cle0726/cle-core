@@ -76,6 +76,9 @@ describe("metre-lock-gate", () => {
     expect(backdrop).toBeTruthy();
     expect(input.disabled).toBe(false);
     expect(el.shadowRoot!.textContent).toContain("输入开发者密码解锁 Metre");
+    // Metre carries no explanatory copy: title, input and buttons only.
+    expect(el.shadowRoot!.querySelector(".lock-gate__desc")).toBeNull();
+    expect(el.shadowRoot!.textContent).not.toContain("默认锁定");
   });
 
   it("disables the input and shows a message when not configured", async () => {
