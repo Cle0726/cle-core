@@ -96,6 +96,11 @@ const MAX_TEX_LENGTH = 16000;
  * `clekk-material://relative/<token>/<path>`, which the native handler resolves against the
  * Markdown file and checks again. Anything else (absolute paths, other schemes, `#`, `~`,
  * NUL, a missing/malformed token) yields '' and the image renders as its alt text.
+ *
+ * Trust boundary: `..` segments (e.g. `../../x.png`) are NOT rejected here, same as the
+ * original injection. Containment to the Markdown file's folder is the native
+ * `clekk-material://relative/` handler's job (MaterialPreview.swift), which validates the
+ * token and the resolved path again; this function only keeps non-local sources out.
  */
 export function previewImageSource(value: unknown, options: MarkdownPreviewOptions = {}): string {
   const src = String(value || "");
