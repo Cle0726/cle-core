@@ -23,6 +23,7 @@ import { installMetrePrefs } from "./lib/metre-prefs/metre-prefs-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
 import { installMetreStageFx } from "./lib/metre-stagefx/metre-stagefx-boot.ts";
 import { installMetreThumbs } from "./lib/metre-thumbs/metre-thumbs-boot.ts";
+import { installMetreTransition } from "./lib/metre-transition/metre-transition-boot.ts";
 import { installModeSwitcher } from "./lib/mode-switch/mode-switcher-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
@@ -103,6 +104,9 @@ installMetreKeymap();
 // K6: Metre whole-page moments on window.PinkieMetreStage (turn/lights/melody/lowStaff), called by
 // the Metre home and backdrop scripts (inert when the legacy laolao-metre-stagefx.js injection owns it).
 installMetreStageFx();
+// K6: Metre's enter/leave cover on window.PinkieMetreTransition, called by the mode switcher
+// (inert when the legacy laolao-metre-transition.js injection owns it).
+installMetreTransition();
 // K6-6: install the native window.Pinkie.modelNameUtil bridge
 // (joinVersionDigits/normalizeLabel). Inert when the legacy injection
 // already mounted its own modelNameUtil.
