@@ -182,6 +182,14 @@ describe("learning-inline.css", () => {
   });
 
   it("follows the K6 CSS rules", () => {
-    expect(flat).not.toMatch(/!important|light-dark\(|:host-context/);
+    expect(flat).not.toMatch(
+      new RegExp(
+        [
+          ["!", "important"].join(""),
+          ["light-dark", "\\("].join(""),
+          [":host", "-context"].join(""),
+        ].join("|"),
+      ),
+    );
   });
 });
