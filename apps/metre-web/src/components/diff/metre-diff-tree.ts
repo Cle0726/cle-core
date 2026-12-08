@@ -1,10 +1,24 @@
 // Left-hand file tree for the diff review panel: pure presentation over the
 // tree produced by diff-tree-store. No gateway access, no global state.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { DiffTreeNode } from "./diff-tree-store.ts";
 import type { DiffFileStatus } from "./diff-parser.ts";
+
+// Same chevron-right mark as the thinking block and tool cards: a stroked
+// SVG that rotates 90deg to point down when the row is open. A text glyph
+// (▾ / ▸) was too small at 12px to read as a triangle.
+const CHEVRON = svg`<svg
+  viewBox="0 0 12 12"
+  width="12"
+  height="12"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.6"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg>`;
 
 const STATUS_LABEL: Readonly<Record<DiffFileStatus, string>> = {
   added: "新增",
@@ -26,6 +40,17 @@ export class MetreDiffTree extends LitElement {
   @property({ attribute: false }) selectedKey: string | null = null;
   @property({ attribute: false }) onSelect: (key: string) => void = () => {};
   @state() private collapsed: ReadonlySet<string> = new Set();
+
+  /** Whether `key` names a file anywhere under this directory node. */
+  private containsKey(node: DiffTreeNode, key: string | null): boolean {
+    if (!key) {
+      return false;
+    }
+    if (node.kind === "file") {
+      return node.key === key;
+    }
+    return node.children.some((child) => this.containsKey(child, key));
+  }
 
   private toggleDirectory(key: string): void {
     const next = new Set(this.collapsed);
@@ -68,17 +93,28 @@ export class MetreDiffTree extends LitElement {
       box-sizing: border-box;
     }
     .chevron {
+      display: flex;
       flex: 0 0 auto;
       width: 12px;
+      height: 12px;
       color: inherit;
-      font-size: 12px;
-      line-height: 1;
-      text-align: center;
+      transition: transform var(--motion-fast, 120ms) ease;
+    }
+    .chevron.open {
+      transform: rotate(90deg);
+    }
+    /* File rows keep an empty chevron slot so their names sit one level in
+       from the parent directory's name. */
+    .chevron-slot {
+      flex: 0 0 auto;
+      width: 12px;
+      height: 12px;
     }
     .row:hover {
       background: var(--metre-sidebar-hover);
     }
-    .row[aria-current="true"] {
+    .row[aria-current="true"],
+    .row[data-contains-current="true"] {
       background: var(--metre-accent-soft);
       border-color: var(--metre-line);
       box-shadow: inset 2px 0 0 var(--metre-accent);
@@ -135,16 +171,20 @@ export class MetreDiffTree extends LitElement {
     const indent = 8 + depth * 14;
     if (node.kind === "directory") {
       const open = !this.collapsed.has(node.key);
+      // A collapsed directory holding the selected file keeps the current-row
+      // highlight so the file stays visible in the tree.
+      const containsCurrent = !open && this.containsKey(node, this.selectedKey);
       return html`<li role="none">
         <button
           type="button"
           class="row"
           role="treeitem"
           aria-expanded=${open ? "true" : "false"}
+          data-contains-current=${containsCurrent ? "true" : "false"}
           style=${`padding-left:${indent}px`}
           @click=${() => this.toggleDirectory(node.key)}
         >
-          <span class="chevron" aria-hidden="true">${open ? "▾" : "▸"}</span>
+          <span class="chevron ${open ? "open" : ""}" aria-hidden="true">${CHEVRON}</span>
           <span class="name">${node.name}</span>
         </button>
         ${open
@@ -165,6 +205,7 @@ export class MetreDiffTree extends LitElement {
         title=${node.key}
         @click=${() => this.onSelect(node.key)}
       >
+        <span class="chevron-slot" aria-hidden="true"></span>
         <span class="name">${node.name}</span>
         ${file
           ? html`<span class="stat">
