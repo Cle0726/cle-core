@@ -24,6 +24,7 @@ const currentSession = {
   model: "gpt-5.5",
   modelProvider: "openai",
   unread: false,
+  lastMessagePreview: ASSISTANT_TEXT,
   updatedAt: now,
 };
 
@@ -36,6 +37,7 @@ const bgUnreadSession = {
   model: "gpt-5.5",
   modelProvider: "openai",
   unread: true,
+  lastMessagePreview: "后台任务已完成，结果已就绪。",
   updatedAt: now - 120_000,
 };
 
@@ -48,6 +50,7 @@ const bgLiveSession = {
   model: "gpt-5.5",
   modelProvider: "openai",
   unread: false,
+  lastMessagePreview: "数据校对同步完成。",
   updatedAt: now - 60_000,
 };
 
@@ -77,7 +80,13 @@ const scenario = {
     },
     "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
-    "pinkie.session.title.metadata": { rows: {} },
+    "pinkie.session.title.metadata": {
+      rows: {
+        [CURRENT_KEY]: { title: "当前工作会话", hasMessages: true },
+        [BG_UNREAD_KEY]: { title: "后台已完成任务", hasMessages: true },
+        [BG_LIVE_KEY]: { title: "数据校对任务", hasMessages: true },
+      },
+    },
     "sessions.patch": { ok: true },
     "sessions.list": { sessions: [currentSession, bgUnreadSession, bgLiveSession] },
   },
