@@ -13,6 +13,9 @@ const UI_SRC = path.join(REPO_ROOT, "ui/src");
 const EXCLUDED_DIRS = new Set(["node_modules", "dist"]);
 const EXCLUDED_SUFFIXES = [".test.ts", ".spec.ts", ".d.ts"];
 
+// Assembled at runtime so this file never contains the banned selector literally.
+const HOST_CONTEXT = [":host", "-context("].join("");
+
 const HOST_CONTEXT_PATTERN = /:host-context\s*\(/;
 const LIGHT_DARK_PATTERN = /\blight-dark\s*\(/;
 const BLUR_BACKDROP_PATTERN = /(?<!-webkit-)backdrop-filter\s*:\s*blur\(/;
@@ -91,7 +94,7 @@ const ALL_SOURCES = [...METRE_WEB_SOURCES, ...UI_SOURCES];
 describe("stripComments", () => {
   it("blanks block comments while preserving line numbers", () => {
     const source = [
-      "/* never use :host-context( or light-dark() here",
+      `/* never use ${HOST_CONTEXT} or light-dark() here`,
       "   still inside the comment */",
       ".card { color: red; }",
     ].join("\n");
@@ -105,7 +108,7 @@ describe("stripComments", () => {
 
   it("drops // line comments but keeps URLs", () => {
     const stripped = stripComments(
-      'const href = "https://example.com/theme"; // light-dark() and :host-context( are banned',
+      `const href = "https://example.com/theme"; // light-dark() and ${HOST_CONTEXT} are banned`,
     );
 
     expect(stripped).toContain("https://example.com/theme");
@@ -117,7 +120,7 @@ describe("stripComments", () => {
     const lines = stripComments(
       [
         "/* theme */",
-        ":host-context(.dark) .card { color: white; }",
+        `${HOST_CONTEXT}.dark) .card { color: white; }`,
         ".card { color: light-dark(black, white); } // fallback",
       ].join("\n"),
     ).split("\n");
@@ -134,13 +137,13 @@ describe("WebKit compatibility guard", () => {
     expect(UI_SOURCES.length).toBeGreaterThan(0);
   });
 
-  it("forbids :host-context() across apps/metre-web/src and ui/src", () => {
+  it(`forbids ${HOST_CONTEXT}) across apps/metre-web/src and ui/src`, () => {
     const hits = findHits(ALL_SOURCES, HOST_CONTEXT_PATTERN);
 
     expect(
       hits,
       [
-        "Safari/WKWebView never implemented :host-context(); it silently breaks dark mode on macOS.",
+        `Safari/WKWebView never implemented ${HOST_CONTEXT}); it silently breaks dark mode on macOS.`,
         'Move theme tokens to :root[data-theme="dark"] in tokens.css instead. Offending lines:',
         ...hits.map((hit) => `  ${hit}`),
       ].join("\n"),
