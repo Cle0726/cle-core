@@ -3,13 +3,15 @@
 // N15 drill: the App's own native host (installStudyDesk() in ui/src/main.ts) mounts the
 // registered "drill" view. No second controller is created and no Vite source path is imported:
 // the desk restores its last pane from localStorage (pinkie-desk-pages:<sessionKey>), so seeding
-// {view:"drill"} makes the real host mount the drill view. With no drill gateway methods the
-// player falls back to localDrillRpc (fixtures), i.e. demo items.
+// {view:"drill"} makes the real host mount the drill view. The mock gateway answers unknown
+// methods with {} (not an error), so the scenario answers pinkie.learning.drill.settings.get
+// and pinkie.learning.drill.session itself with the player's own DRILL_FIXTURES.choice.
 // Before navigation the WHOLE legacy host injection is blanked (laolao-study-desk*.js / .css).
 // Styles come only from what the App itself loads: no addStyleTag, so a missing @import of the
 // drill stylesheet shows up in the shot and in the style assertion below.
 // Shots: 1440 / 820, day / night.
 import assert from "node:assert/strict";
+import { DRILL_FIXTURES } from "../../ui/src/lib/study-desk-views/drill.ts";
 import { captureShots } from "./lib.mjs";
 
 const pinkieMode = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
@@ -29,6 +31,13 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
+    "pinkie.learning.drill.settings.get": {},
+    "pinkie.learning.drill.session": {
+      sessionId: "n15-shot",
+      items: [structuredClone(DRILL_FIXTURES.choice)],
+      pending: 0,
+      dueLeft: 1,
+    },
   },
 };
 
