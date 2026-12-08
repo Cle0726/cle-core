@@ -201,19 +201,31 @@ await captureShots({
     // At 820 the shell starts with the sidebar collapsed, which would shoot an
     // empty sidebar for a PR about that list (run 47990210721). Open the
     // drawer with the topbar toggle, as a user would, and require every row.
-    const row = page.locator(`.session-row-host[data-session-key="${sessionKey}"]`).first();
+    const row = page
+      .locator(`.session-row-host[data-session-key="${sessionKey}"]`)
+      .filter({ visible: true })
+      .first();
     const toggle = page.locator(".topbar-nav-toggle").first();
     if (!(await row.isVisible()) && (await toggle.isVisible())) {
       await toggle.click();
     }
+    // Only visible rows count: run 48008055435 failed at 1440 with the row
+    // plainly on screen, because .first() picked an earlier hidden copy of
+    // the same title. On failure, say how many copies there were.
     for (const title of ROW_TITLES) {
-      await page
-        .locator("aside.sidebar .session-row-host")
-        .filter({ hasText: title })
+      const rows = page.locator("aside.sidebar .session-row-host").filter({ hasText: title });
+      await rows
+        .filter({ visible: true })
         .first()
         .waitFor({ state: "visible", timeout: 10_000 })
-        .catch(() => {
-          throw new Error(`sidebar row "${title}" not visible at ${page.viewportSize()?.width}px`);
+        .catch(async () => {
+          const all = await rows.count();
+          const shown = await rows.evaluateAll(
+            (nodes) => nodes.filter((node) => node.getClientRects().length > 0).length,
+          );
+          throw new Error(
+            `sidebar row "${title}" not visible at ${page.viewportSize()?.width}px (${all} matches, ${shown} with boxes)`,
+          );
         });
     }
 
