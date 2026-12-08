@@ -180,7 +180,10 @@ await captureShots({
     const entry = page.locator(".pk-mpr__status");
     await entry.waitFor({ state: "attached", timeout: 30_000 });
     await page.evaluate(
-      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      () =>
+        new Promise((r) => {
+          requestAnimationFrame(() => requestAnimationFrame(r));
+        }),
     );
     // Same check as super-pinkie tests/workbench-status-fit-real.test.mjs (C7):
     // no visible item on the status bar's right half is cut in half.
