@@ -1,0 +1,278 @@
+/* K6: native port of super-pinkie ui/injections/laolao-divider.css (laolao-divider:v1 分隔线式聊天排版).
+ * 去掉消息气泡；阅读区一层左右渐隐的底板；每轮对话前一条渐隐粉线 + ✦；用户消息右侧粉色竖线、玫瑰色文字。
+ * The legacy sheet padded every selector with :not(#p1):not(#p2):not(#p3) and important-flag overrides to beat the
+ * theme. Here both are gone: each legacy rule keeps its selector and values, followed by "对齐" rules for
+ * every native rule that sets the same properties on the same elements (that native selector with
+ * `:where(<legacy selector>)` appended to its subject: exact intersection, the native rule's own
+ * specificity, wins on order because this file is imported after the skin sheets). */
+
+html {
+  --pv-veil: rgba(255,249,251,.74);
+  --pv-line: rgba(233,79,145,.38);
+  --pv-accent: #e94f91;
+  --pv-user: #8a2f5a;
+  --pv-star: #f07aae;
+}
+
+html[data-pinkie-night] {
+  --pv-veil: rgba(28,19,32,.66);
+  --pv-line: rgba(255,127,179,.34);
+  --pv-accent: #ff7fb3;
+  --pv-user: #ffc6dd;
+  --pv-star: #ff9cc6;
+}
+
+html .chat-thread {
+  background: linear-gradient(90deg,transparent 24px,var(--pv-veil) 92px,var(--pv-veil) calc(100% - 92px),transparent calc(100% - 24px));
+}
+
+html .chat-thread-inner {
+  padding-block: 8px 24px;
+}
+
+html .chat-group .chat-bubble:not(.chat-bubble--tool-shell) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 4px;
+}
+
+/* 对齐 components.css 同选择器规则 */
+:root[data-theme-mode="light"] .chat-line.user .chat-bubble:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  border: 0;
+}
+
+/* 对齐 components.css 同选择器规则 */
+:root[data-theme-mode="light"] .chat-line.assistant .chat-bubble:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  border: 0;
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 4px;
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+.chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+
+@media (prefers-contrast: more) {
+  /* 对齐 skin-theme.css 同选择器规则 */
+  .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+    background: none;
+  }
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border: 0;
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+html[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 4px;
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+html[data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  border: 0;
+}
+
+/* 对齐 skin-redesign.css 同选择器规则 */
+html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  padding: 2px 4px;
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border: 0;
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  background: none;
+  border: 0;
+}
+
+html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell) {
+  padding: 4px 4px 2px;
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
+  padding: 4px 4px 2px;
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+html[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
+  padding: 4px 4px 2px;
+}
+
+/* 对齐 skin-redesign.css 同选择器规则 */
+html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
+  padding: 4px 4px 2px;
+}
+
+html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell) {
+  padding: 2px 14px 2px 4px;
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 components.css 同选择器规则 */
+:root[data-theme-mode="light"] .chat-line.user .chat-bubble:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 components.css 同选择器规则 */
+:root[data-theme-mode="light"] .chat-line.assistant .chat-bubble:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  padding: 2px 14px 2px 4px;
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+html[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  padding: 2px 14px 2px 4px;
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+html[data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 skin-redesign.css 同选择器规则 */
+html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  padding: 2px 14px 2px 4px;
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+  border-right: 3px solid var(--pv-accent);
+}
+
+html .chat-group.user .chat-text,
+html .chat-group.user .chat-text :is(p,li,span,strong,em) {
+  color: var(--pv-user);
+}
+
+/* 对齐 skin-theme.css 同选择器规则 */
+html[data-laolao-mode="learning"] .chat-group :is(.chat-bubble,.chat-group-content) .chat-text:where(html .chat-group.user .chat-text) {
+  color: var(--pv-user);
+}
+
+/* 对齐 night-skin.css 同选择器规则 */
+html[data-pinkie-night][data-laolao-mode="learning"] .chat-group :is(.chat-bubble) .chat-text:where(html .chat-group.user .chat-text) {
+  color: var(--pv-user);
+}
+
+html .chat-thread-inner>.chat-group.user {
+  position: relative;
+  margin-top: 30px;
+  padding-top: 26px;
+}
+
+@container pinkiechat (max-width: 680px) {
+  /* 对齐 skin-ui-subtraction.css 同选择器规则 */
+  html:not([data-laolao-plain-composer]) .chat-group.assistant:not(.chat-group--forwarded):where(html .chat-thread-inner>.chat-group.user) {
+    margin-top: 30px;
+  }
+}
+
+html .chat-thread-inner>.chat-group.user::before {
+  content: "";
+  position: absolute;
+  left: 46px;
+  right: 46px;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg,transparent,var(--pv-line) 30%,var(--pv-line) 70%,transparent);
+}
+
+html .chat-thread-inner>.chat-group.user::after {
+  content: "✦";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%,-52%);
+  font-size: 13px;
+  line-height: 1;
+  color: var(--pv-star);
+  padding: 0 10px;
+  text-shadow: 0 0 6px var(--pv-veil);
+}
+
+html .chat-thread-inner>.chat-group.user:first-child {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+html .chat-thread-inner>.chat-group.user:first-child::before,
+html .chat-thread-inner>.chat-group.user:first-child::after {
+  display: none;
+}
