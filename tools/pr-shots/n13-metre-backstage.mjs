@@ -24,6 +24,31 @@ const scenario = {
     "pinkie.run.status": { active: true, runId: "run-shot" },
     "pinkie.plan.get": { plan: null },
     "pinkie.engines.status": { enabled: true, running: true },
+    // The native run-status runtime double-checks an active run against sessions.list on its
+    // first tick; without this row the mock default (hasActiveRun: false) overrules run-shot
+    // as interrupted and the band never shows the unsynced state.
+    "sessions.list": {
+      count: 1,
+      defaults: { contextTokens: null, model: "gpt-5.5", modelProvider: "openai" },
+      path: "",
+      sessions: [
+        {
+          key: "agent:main:main",
+          agentId: "main",
+          kind: "direct",
+          displayName: "Main",
+          label: "Main",
+          hasActiveRun: true,
+          status: "running",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          contextTokens: null,
+          totalTokens: 0,
+          updatedAt: Date.now(),
+        },
+      ],
+      ts: Date.now(),
+    },
   },
 };
 
@@ -52,14 +77,22 @@ await captureShots({
     });
     const band = page.locator(".chat-main .agent-chat__composer-controls .pk-metre-backstage");
     await band.waitFor({ timeout: 30_000 });
-    // The unsynced text only appears after the 3s grace window and the next 1s repaint.
+    // The unsynced text only appears after the 3s grace window and the next 1s repaint. Stop
+    // early if run-status overruled the mock run as interrupted, so that fails with its cause.
+    const BAND_TEXT = ".chat-main .agent-chat__composer-controls .pk-metre-backstage span";
     await page.waitForFunction(
-      () =>
-        document.querySelector(".chat-main .agent-chat__composer-controls .pk-metre-backstage span")
-          ?.textContent === "不同步 · 同步",
-      null,
+      (sel) =>
+        document.querySelector(sel)?.textContent === "不同步 · 同步" ||
+        (document.body.textContent ?? "").includes("这一轮中断了"),
+      BAND_TEXT,
       { timeout: 10_000 },
     );
+    assert.equal(
+      await page.evaluate(() => (document.body.textContent ?? "").includes("这一轮中断了")),
+      false,
+      "run-status overruled the mock run as interrupted (check the sessions.list mock)",
+    );
+    assert.equal(await page.locator(BAND_TEXT).textContent(), "不同步 · 同步");
     const shape = await band.evaluate((el) => ({
       tag: el.tagName,
       popup: el.getAttribute("aria-haspopup"),
