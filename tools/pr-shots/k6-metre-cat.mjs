@@ -9,13 +9,13 @@
 // No other injection is blocked. Every shot asserts the native perch exists
 // and that window.__pinkieMetreCat was never published.
 import assert from "node:assert/strict";
-import { captureShots } from "./lib.mjs";
+import { assertNoPinkieModeLabel, captureShots, enterMetreMode } from "./lib.mjs";
 
 // Works in both modes: pinkie serves the installed bundle (legacy injection stubbed
 // below); bare serves this branch's own build, where no injection exists.
 const scenario = {
   assistantName: "Pinkie",
-  sessionKey: "main",
+  sessionKey: "agent:metre:main",
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -48,11 +48,7 @@ await captureShots({
   setup: async ({ page }) => {
     const input = page.locator(".agent-chat__composer-combobox textarea");
     await input.waitFor({ timeout: 30_000 });
-    // Enter Metre mode the way the host does: attribute + modechange.
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-laolao-mode", "metre");
-      window.dispatchEvent(new Event("laolao:modechange"));
-    });
+    await enterMetreMode(page);
     const perch = page.locator(
       ".agent-chat__composer-combobox .pk-metre-perch canvas.pk-metre-cat",
     );
@@ -75,5 +71,6 @@ await captureShots({
       }),
     );
     assert.ok(shipped, "cle-core stylesheet should carry the metre-cat perch rule");
+    await assertNoPinkieModeLabel(page);
   },
 });
