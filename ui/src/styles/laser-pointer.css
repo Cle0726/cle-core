@@ -1,0 +1,138 @@
+/* K6: 演示工具箱第一半（laolao-laser-pointer.js 内联 <style> 与 laolao-night.css / laolao-metre-skin.css
+   里的 laser 规则迁出，由 lib/laser-pointer/laser-pointer.ts 使用）：侧栏底部入口、全屏 overlay 画布、
+   左缘工具条。聚光灯 / 放大镜、右键设置面板、提示条随第二半迁。
+   原注入靠 !important 压过页面样式；这里一律不用，改用 :not(#_laser) 抬高选择器权重（同 chat-usage.css）。 */
+
+#pinkie-laser-entry {
+  color: #a24a78;
+}
+#pinkie-laser-entry svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+#pinkie-laser-entry[aria-pressed="true"] {
+  background: linear-gradient(180deg, #f067a4, #d13a7d);
+  color: #fff;
+  box-shadow:
+    0 4px 14px #d13a7d55,
+    inset 0 0 0 1px #ffffff2e;
+}
+#pinkie-laser-entry[aria-pressed="true"] svg {
+  filter: drop-shadow(0 0 5px #ffd3e8cc);
+}
+/* Metre 里没有激光笔（原 laolao-metre-skin.css）。 */
+html[data-laolao-mode="metre"]:not(#_laser) #pinkie-laser-entry {
+  display: none;
+}
+
+/* overlay 打开时隐藏原生光标；工具条是可交互的部件，光标要回来。 */
+html.laolao-laser-on:not(#_laser),
+html.laolao-laser-on:not(#_laser) * {
+  cursor: none;
+}
+html.laolao-laser-on:not(#_laser) #pinkie-laser-toolbar,
+html.laolao-laser-on:not(#_laser) #pinkie-laser-toolbar * {
+  cursor: pointer;
+}
+
+#pinkie-laser-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 10002;
+}
+
+#pinkie-laser-toolbar {
+  position: fixed;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%) translateX(calc(-100% + 8px));
+  z-index: 10004;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 9px 6px;
+  border-radius: 0 999px 999px 0;
+  background: rgba(255, 250, 253, 0.96);
+  box-shadow:
+    0 8px 26px #8f3f6b30,
+    inset 0 0 0 1px #f2cfe2;
+  opacity: 0.55;
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
+}
+#pinkie-laser-toolbar.laolao-laser-toolbar--show {
+  opacity: 1;
+  transform: translateY(-50%) translateX(6px);
+}
+#pinkie-laser-toolbar .laser-tool-btn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #b04e81;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    transform 0.18s;
+}
+#pinkie-laser-toolbar .laser-tool-btn svg {
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+}
+#pinkie-laser-toolbar .laser-tool-btn:hover {
+  background: #fbe9f2;
+  transform: translateY(-1px);
+}
+#pinkie-laser-toolbar .laser-tool-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, #f067a4, #d13a7d);
+  color: #fff;
+  box-shadow: 0 3px 10px #d13a7d4d;
+}
+#pinkie-laser-toolbar .laser-tool-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+  transform: none;
+  background: transparent;
+}
+#pinkie-laser-toolbar .laser-tool-sep {
+  width: 18px;
+  height: 1px;
+  background: #f0d3e2;
+  margin: 3px 0;
+}
+
+/* 夜间（原 laolao-night.css「演示工具箱」段的工具条部分）。 */
+html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar {
+  background: rgba(36, 27, 41, 0.97);
+  color: #eadfe5;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+}
+html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar .laser-tool-btn {
+  color: #d6c7cf;
+}
+html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar .laser-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+html[data-pinkie-night]:not(#_laser) #pinkie-laser-toolbar .laser-tool-sep {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #pinkie-laser-toolbar {
+    transition: none;
+  }
+}

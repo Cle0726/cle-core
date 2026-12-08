@@ -1,0 +1,135 @@
+// Run with: node --import tsx tools/pr-shots/k6-laser-pointer.mjs --out shots
+// K6: laolao-laser-pointer.js, first half ported to cle-core (12-07 19:29 ruling) —
+// lib/laser-pointer/ draws the overlay canvas, the laser / pen / highlighter and
+// the left toolbar; the footer launcher #pinkie-laser-entry toggles it.
+//
+// Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
+//   laolao-laser-pointer.js
+// is answered with an empty 200 (it has no .css; its style lived in the JS) so
+// the shots show only what the native code draws. Its night rules in
+// laolao-night.css still load but target the same ids, so they are left alone.
+// Two shots per theme at 1440: the laser trail, and pen strokes with the
+// toolbar revealed.
+import { captureShots } from "./lib.mjs";
+
+const BLOCKED = /\/laolao-laser-pointer\.js(?:\?|$)/;
+const API = "__laolaoLaser";
+const NATIVE_FLAG = "__pinkieLaserNative";
+const blocked = new Set();
+
+async function prepare({ page }) {
+  await page.route(BLOCKED, (route) => {
+    blocked.add(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
+  });
+}
+
+/** Calls a read-only member of window.__laolaoLaser in the page. */
+function readLaser(page, method) {
+  return page.evaluate(({ api, name }) => window[api]?.[name]?.() ?? null, {
+    api: API,
+    name: method,
+  });
+}
+
+async function openOverlay(page, label) {
+  // Draw only after the page has settled, so the trail is fresh at capture time.
+  await page
+    .locator("#laolao-splash")
+    .waitFor({ state: "hidden", timeout: 30_000 })
+    .catch(() => {});
+  const entry = page.locator(".sidebar-shell__footer #pinkie-laser-entry");
+  await entry.waitFor({ state: "visible", timeout: 30_000 });
+  await entry.click();
+  const report = await page.evaluate(
+    (flag) => ({
+      entries: document.querySelectorAll("#pinkie-laser-entry").length,
+      pressed: document.getElementById("pinkie-laser-entry")?.getAttribute("aria-pressed"),
+      canvases: document.querySelectorAll("#pinkie-laser-canvas").length,
+      toolbars: document.querySelectorAll("#pinkie-laser-toolbar").length,
+      native: Object.hasOwn(window, flag),
+    }),
+    NATIVE_FLAG,
+  );
+  report.active = await readLaser(page, "active");
+  console.log(`k6-laser-pointer ${label}: ${JSON.stringify(report)}`);
+  if (report.entries !== 1 || report.canvases !== 1 || report.toolbars !== 1) {
+    throw new Error(`expected one entry / canvas / toolbar, got ${JSON.stringify(report)}`);
+  }
+  if (!report.native || report.active !== true || report.pressed !== "true") {
+    throw new Error(`native laser pointer did not switch on: ${JSON.stringify(report)}`);
+  }
+  if (blocked.size === 0) {
+    console.warn("k6-laser-pointer: laolao-laser-pointer.js was never requested");
+  } else {
+    console.log(`k6-laser-pointer: blocked ${[...blocked].join(", ")}`);
+  }
+}
+
+await captureShots({
+  name: "k6-laser-pointer-laser",
+  route: "chat",
+  widths: [1440],
+  scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
+  prepare,
+  async setup({ page, width, theme }) {
+    await openOverlay(page, `laser ${width}-${theme}`);
+    await page.mouse.move(520, 420);
+    await page.mouse.down();
+    await page.mouse.up();
+    // A quick arc; the reduced-motion trail keeps the last ~450ms of it.
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 1.2;
+      await page.mouse.move(700 + Math.cos(a) * 160, 420 - Math.sin(a) * 110);
+    }
+    const points = (await readLaser(page, "trailPoints")) ?? 0;
+    console.log(`k6-laser-pointer laser ${width}-${theme}: trail points ${points}`);
+    if (points < 2) {
+      throw new Error("laser trail was not recorded");
+    }
+  },
+});
+
+await captureShots({
+  name: "k6-laser-pointer-pen",
+  route: "chat",
+  widths: [1440],
+  scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
+  prepare,
+  async setup({ page, width, theme }) {
+    await openOverlay(page, `pen ${width}-${theme}`);
+    await page.keyboard.press("2");
+    const stroke = async (pts) => {
+      await page.mouse.move(pts[0][0], pts[0][1]);
+      await page.mouse.down();
+      for (const [x, y] of pts.slice(1)) {
+        await page.mouse.move(x, y, { steps: 6 });
+      }
+      await page.mouse.up();
+    };
+    await stroke([
+      [560, 300],
+      [640, 270],
+      [740, 290],
+      [820, 340],
+    ]);
+    await page.keyboard.press("3");
+    await stroke([
+      [560, 420],
+      [880, 420],
+    ]);
+    // Reveal the edge-docked toolbar for the shot.
+    await page.mouse.move(30, 450, { steps: 4 });
+    const report = {
+      strokes: (await readLaser(page, "strokes")) ?? 0,
+      tool: await readLaser(page, "tool"),
+      toolbarShown: await page.evaluate(() =>
+        Boolean(document.querySelector("#pinkie-laser-toolbar.laolao-laser-toolbar--show")),
+      ),
+    };
+    console.log(`k6-laser-pointer pen ${width}-${theme}: ${JSON.stringify(report)}`);
+    if (report.strokes !== 2 || report.tool !== "hl" || !report.toolbarShown) {
+      throw new Error(`unexpected pen state ${JSON.stringify(report)}`);
+    }
+  },
+});
