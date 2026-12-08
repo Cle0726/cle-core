@@ -232,7 +232,7 @@ async function defaultAbortSession(
   const { chatHandlers } = await import("./chat.js");
   let ok = false;
   await chatHandlers["chat.abort"]({
-    ...(request as never),
+    ...request,
     params: { sessionKey: threadId },
     respond: (accepted: boolean) => {
       ok = accepted;
