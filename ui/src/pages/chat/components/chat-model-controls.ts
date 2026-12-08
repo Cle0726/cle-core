@@ -1,5 +1,5 @@
 // Chat-owned model, reasoning, and speed picker.
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type {
   GatewaySessionRow,
@@ -23,6 +23,7 @@ import {
   resolveChatThinkingSelectState,
 } from "../../../lib/chat/thinking.ts";
 import { modelSelectionPatch } from "../model-family-folding.ts";
+import { resolveModelSurface, surfaceRowStyle } from "./chat-model-surface.ts";
 
 // Ported from the injection's model-option click handler (laolao-model-picker.js):
 // selecting a model re-runs `modelSelectionPatch` so the workbuddy streaming
@@ -791,9 +792,30 @@ function renderChatModelReasoningSelect(params: {
     selectedModelValue === ""
       ? (orderedProviderGroups[0]?.[0] ?? selectedModelProvider)
       : selectedModelProvider;
+  const pickerDraft = draftStore.get();
+  const surface = resolveModelSurface({
+    sessionKey,
+    rows: modelOptions
+      .filter((option) => option.value !== "")
+      .map((option) => ({
+        value: option.value,
+        label: formatCombinedPickerModelOptionLabel(option, option.value === selectedModelValue),
+        providerLabel: formatChatModelProviderLabel(option.provider),
+        contextWindow: catalog.find(
+          (entry) => `${entry.provider}/${entry.id}` === option.value || entry.id === option.value,
+        )?.contextWindow,
+        disabled,
+      })),
+    selected: selectedModelValue,
+    confirmed:
+      !pickerDraft ||
+      (!pickerDraft.saving && pickerDraft.modelValue === pickerDraft.initialModelValue),
+    onRequestUpdate,
+  });
   const renderModelOption = (entry: ChatModelProviderOption) => {
     const selected = entry.value === selectedModelValue;
-    const modelLabel = formatCombinedPickerModelOptionLabel(entry, selected);
+    const surfaceRow = surface?.row(entry.value);
+    const modelLabel = surfaceRow?.label ?? formatCombinedPickerModelOptionLabel(entry, selected);
     return html`
       <div class="chat-controls__combined-model">
         <openclaw-tooltip .content=${modelLabel}>
@@ -802,6 +824,14 @@ function renderChatModelReasoningSelect(params: {
               ? "chat-controls__inline-select-option--selected"
               : ""}"
             data-chat-model-option=${entry.value}
+            data-pinkie-brand=${surfaceRow?.brand ?? nothing}
+            data-pinkie-context=${surfaceRow?.context ?? nothing}
+            title=${surfaceRow?.title ?? nothing}
+            aria-label=${surfaceRow?.ariaLabel ?? nothing}
+            style=${surfaceRow ? surfaceRowStyle(surfaceRow) : nothing}
+            ?hidden=${surfaceRow?.hidden ?? false}
+            ?data-pinkie-filter-hidden=${surfaceRow?.hidden ?? false}
+            ?data-chat-model-highlighted=${surfaceRow?.highlighted ?? false}
             role="option"
             aria-selected=${selected ? "true" : "false"}
             type="button"
@@ -892,7 +922,11 @@ function renderChatModelReasoningSelect(params: {
       <div
         class="chat-controls__inline-select-menu chat-controls__inline-select-menu--combined"
         aria-label=${t("chat.selectors.model")}
+        data-pinkie-picker-surface=${surface ? "1" : nothing}
+        ?data-pinkie-keyboard=${surface?.keyboard ?? false}
+        @pointerdown=${() => surface?.onPointerDown()}
       >
+        ${surface?.head ?? nothing}
         <div class="chat-controls__model-browser">
           <div class="chat-controls__provider-list" aria-label=${t("sessionsView.provider")}>
             <div class="chat-controls__inline-select-section-label">
@@ -939,6 +973,7 @@ function renderChatModelReasoningSelect(params: {
             )}
           </div>
         </div>
+        ${surface?.empty ?? nothing}
         ${showReasoningPanel
           ? html`
               <div class="chat-controls__reasoning-panel">
