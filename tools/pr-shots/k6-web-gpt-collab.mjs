@@ -14,7 +14,7 @@ const historyMessages = [
     content: [
       {
         type: "text",
-        text: "我在网页 GPT 那边起草了一份架构草稿，帮我把 composer 原生发送路径和协作面板的状态同步方案对一下。",
+        text: "我把下季度的产品发布计划草稿放在网页 GPT 那边了，帮我对一下时间线和里程碑安排。",
       },
     ],
     timestamp: now - 120_000,
@@ -24,7 +24,7 @@ const historyMessages = [
     content: [
       {
         type: "text",
-        text: "好的，我已经把草稿里的组件边界和原生发送钩子整理成问题发给网页 GPT 复核。它回复说边界划分合理，发送路径直接复用 composer 的原生钩子即可，状态同步走活动记录轮询，可以直接进入实现。",
+        text: "好的，已经把草稿里的关键时间线和里程碑整理后发给网页 GPT 复核。它回复说节奏安排合理，建议把内测反馈窗口提前两天，可以直接按新版排期推进。",
       },
     ],
     timestamp: now - 15_000,
@@ -56,8 +56,8 @@ await captureShots({
             key: sessionKey,
             sessionKey,
             agentId: "project",
-            label: "网页 GPT 协作面板",
-            lastMessagePreview: "已完成网页 GPT 协作记录同步",
+            label: "下季度发布排期",
+            lastMessagePreview: "已核对下季度发布时间线与里程碑",
             updatedAt: now - 15_000,
           },
         ],
@@ -79,14 +79,14 @@ await captureShots({
             id: "ev-1",
             stage: "received",
             label: "收到回复",
-            text: "已核对组件边界与原生发送钩子，可直接进入实现。",
+            text: "时间线节奏合理，建议内测反馈窗口提前两天。",
             at: now - 20_000,
           },
           {
             id: "ev-2",
             stage: "sent",
             label: "已发送",
-            text: "请帮我复核 composer 原生发送路径与状态同步。",
+            text: "请帮忙复核下季度产品发布计划的时间线与里程碑。",
             at: now - 45_000,
           },
         ],
@@ -109,7 +109,7 @@ await captureShots({
   },
   async setup({ page }) {
     await page
-      .getByText("已完成网页 GPT 协作记录同步")
+      .getByText("已核对下季度发布时间线与里程碑")
       .or(page.locator(".agent-chat__composer-actions"))
       .first()
       .waitFor({ state: "visible", timeout: 30_000 });
@@ -136,10 +136,14 @@ await captureShots({
       throw new Error("window.Pinkie.webGptCollab is not frozen");
     }
 
-    await page
-      .locator(".agent-chat__composer-actions .laolao-web-gpt-collab")
-      .first()
-      .waitFor({ state: "visible", timeout: 30_000 });
+    // Inactive composer tools are tucked into the tray (display: none), so only require mounting.
+    const collabSelector = ".agent-chat__composer-actions .laolao-web-gpt-collab";
+    const collabButton = page.locator(collabSelector).first();
+    await collabButton.waitFor({ state: "attached", timeout: 30_000 });
+    const ariaLabel = (await collabButton.getAttribute("aria-label"))?.trim();
+    if (!ariaLabel) {
+      throw new Error("web GPT collab button is missing an aria-label");
+    }
 
     await page.evaluate(() => window.Pinkie.webGptCollab.openPanel());
     await page
