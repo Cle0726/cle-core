@@ -881,6 +881,27 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
   white-space: pre;
 }
 
+html[data-laolao-mode="metre"][data-theme="dark"] .pk-eng-btn--primary:hover,
+html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-btn--primary:hover {
+  background: #fff;
+}
+html[data-laolao-mode="metre"][data-theme="dark"] .pk-eng-diff__l--add,
+html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-diff__l--add {
+  color: #9cc48a;
+}
+html[data-laolao-mode="metre"][data-theme="dark"] .pk-eng-diff__l--del,
+html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-diff__l--del {
+  color: #e09a8e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-eng-caret,
+  .pk-eng-dot--run,
+  .pk-eng-state--running i {
+    animation: none;
+  }
+}
+
 /* ---------- 一家引擎的打开、安装、登录（3.7） ---------- */
 .pk-eng-menu__group {
   padding: 10px 10px 4px;
@@ -1130,25 +1151,4 @@ html[data-laolao-mode="metre"] #laolao-session-manager .sidebar-recent-session__
 .pk-eng-more__meta {
   color: var(--metre-muted, #73726c);
   font-size: 11.5px;
-}
-
-html[data-laolao-mode="metre"][data-theme="dark"] .pk-eng-btn--primary:hover,
-html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-btn--primary:hover {
-  background: #fff;
-}
-html[data-laolao-mode="metre"][data-theme="dark"] .pk-eng-diff__l--add,
-html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-diff__l--add {
-  color: #9cc48a;
-}
-html[data-laolao-mode="metre"][data-theme="dark"] .pk-eng-diff__l--del,
-html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-diff__l--del {
-  color: #e09a8e;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pk-eng-caret,
-  .pk-eng-dot--run,
-  .pk-eng-state--running i {
-    animation: none;
-  }
 }
