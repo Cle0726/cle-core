@@ -86,6 +86,10 @@ export function createContextCompactDom(
   let unsubscribe: (() => void) | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let popover: HTMLElement | null = null;
+  // Nodes this module created itself. Legacy laolao-context-compact.js uses
+  // the very same class names, so withdrawal must never select by class
+  // alone or it deletes the legacy viewer (and its open state) every poll.
+  const owned = new WeakSet<Element>();
 
   const panelOf = (viewer: ViewerElement): HTMLElement | null => viewer["__lcvPanel"] ?? null;
 
@@ -173,6 +177,7 @@ export function createContextCompactDom(
 
   const makeButton = (): HTMLButtonElement => {
     const button = doc.createElement("button");
+    owned.add(button);
     button.type = "button";
     button.className = BUTTON_CLASS;
     button.setAttribute("aria-label", "手动整理上下文");
@@ -258,6 +263,8 @@ export function createContextCompactDom(
       `</section>`;
     const panel = viewer.querySelector(".laolao-context-viewer__popover") as HTMLElement;
     viewer["__lcvPanel"] = panel;
+    owned.add(viewer);
+    owned.add(panel);
     panel.querySelector(".laolao-context-viewer__compact")?.addEventListener("click", (event) => {
       event.preventDefault();
       viewer.removeAttribute("open");
@@ -446,6 +453,7 @@ export function createContextCompactDom(
     let node = host.querySelector(".laolao-compaction-notice") as HTMLElement | null;
     if (!node) {
       node = doc.createElement("div");
+      owned.add(node);
       node.className = "laolao-compaction-notice";
       node.setAttribute("role", "status");
       node.setAttribute("aria-live", "polite");
@@ -525,15 +533,23 @@ export function createContextCompactDom(
       // Legacy laolao-context-compact.js is present and owns this DOM.
       // Withdraw anything we rendered earlier (e.g. a takeover that lapsed)
       // so the two scripts never show two buttons or fight over one slot.
-      doc.querySelectorAll(`.${BUTTON_CLASS}`).forEach((node) => node.remove());
-      doc.querySelectorAll(".laolao-context-viewer").forEach((node) => {
-        panelOf(node as ViewerElement)?.remove();
-        node.remove();
-      });
-      doc
-        .querySelectorAll(".laolao-context-viewer__popover.is-floating")
+      // Only our own nodes: legacy's look identical and must stay intact.
+      const ownedOnly = (node: Element): boolean => owned.has(node);
+      Array.from(doc.querySelectorAll(`.${BUTTON_CLASS}`))
+        .filter(ownedOnly)
         .forEach((node) => node.remove());
-      doc.querySelectorAll(".laolao-compaction-notice").forEach((node) => node.remove());
+      Array.from(doc.querySelectorAll(".laolao-context-viewer"))
+        .filter(ownedOnly)
+        .forEach((node) => {
+          panelOf(node as ViewerElement)?.remove();
+          node.remove();
+        });
+      Array.from(doc.querySelectorAll(".laolao-context-viewer__popover.is-floating"))
+        .filter(ownedOnly)
+        .forEach((node) => node.remove());
+      Array.from(doc.querySelectorAll(".laolao-compaction-notice"))
+        .filter(ownedOnly)
+        .forEach((node) => node.remove());
       closePopover();
       return;
     }
@@ -543,7 +559,16 @@ export function createContextCompactDom(
     localizeCompactionDividers();
   }
 
+  // The document-level handlers below select viewers by global class, so
+  // while legacy laolao-context-compact.js owns the DOM they would act on
+  // ITS viewer too: closing it on the first Escape made the metre-workspace
+  // double-Esc / stop-button handler see no open layer and clear the
+  // composer (C7 "M5 b6 real page: K2 Esc"). Legacy installs identical
+  // handlers of its own, so stay fully passive until it is gone.
   const onPointerDown = (event: Event): void => {
+    if (isLegacyActive()) {
+      return;
+    }
     const target = event.target as Node | null;
     if (
       popover &&
@@ -561,7 +586,7 @@ export function createContextCompactDom(
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape") {
+    if (event.key !== "Escape" || isLegacyActive()) {
       return;
     }
     closePopover();
@@ -573,6 +598,9 @@ export function createContextCompactDom(
   };
 
   const onResize = (): void => {
+    if (isLegacyActive()) {
+      return;
+    }
     doc
       .querySelectorAll(".laolao-context-viewer[open]")
       .forEach((node) => placePanel(node as ViewerElement));
@@ -607,8 +635,8 @@ export function createContextCompactDom(
     unsubscribe?.();
     unsubscribe = null;
     closePopover();
-    doc
-      .querySelectorAll(".laolao-context-viewer__popover.is-floating")
+    Array.from(doc.querySelectorAll(".laolao-context-viewer__popover.is-floating"))
+      .filter((panel) => owned.has(panel))
       .forEach((panel) => panel.remove());
   }
 

@@ -138,6 +138,56 @@ describe("createContextCompactDom — legacy coexistence", () => {
     controller.emit(baseSnapshot());
     expect(document.querySelector(".laolao-context-compact-btn")).toBeNull();
   });
+
+  // Legacy laolao-context-compact.js renders DOM with the very same classes.
+  // C7 "M5 b6 real page: K2 Esc": native must leave that DOM entirely alone,
+  // or the double-Esc handler sees no open layer and clears the composer.
+  const legacyMarkup = () => {
+    document.body.innerHTML =
+      '<div class="agent-chat__composer-actions"><button class="laolao-context-compact-btn"></button></div>' +
+      '<div class="agent-chat__composer-meta"><details class="laolao-context-viewer" open><summary></summary>' +
+      '<section class="laolao-context-viewer__popover" role="dialog"></section></details></div>' +
+      '<div class="laolao-compaction-notice"></div><div id="outside"></div>';
+    return document.querySelector(".laolao-context-viewer") as HTMLDetailsElement;
+  };
+
+  it("never removes legacy-rendered button, viewer or notice while legacy is active", () => {
+    const viewer = legacyMarkup();
+    const controller = makeController(
+      baseSnapshot({ notice: { message: "m", description: "d", elapsed: "e" } }),
+    );
+    mountDom(controller, { isLegacyActive: () => true });
+    controller.emit(baseSnapshot());
+    expect(viewer.isConnected).toBe(true);
+    expect(viewer.open).toBe(true);
+    expect(document.querySelectorAll(".laolao-context-compact-btn")).toHaveLength(1);
+    expect(document.querySelectorAll(".laolao-compaction-notice")).toHaveLength(1);
+  });
+
+  it("does not close the legacy viewer on Escape while legacy is active", () => {
+    const viewer = legacyMarkup();
+    mountDom(makeController(), { isLegacyActive: () => true });
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+    expect(viewer.hasAttribute("open")).toBe(true);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("does not close the legacy viewer on an outside pointerdown while legacy is active", () => {
+    const viewer = legacyMarkup();
+    mountDom(makeController(), { isLegacyActive: () => true });
+    const outside = document.getElementById("outside") as HTMLElement;
+    outside.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(viewer.hasAttribute("open")).toBe(true);
+  });
+
+  it("dispose() leaves a legacy floating panel in place", () => {
+    document.body.innerHTML =
+      '<section class="laolao-context-viewer__popover is-floating" role="dialog"></section>';
+    const handle = mountDom(makeController(), { isLegacyActive: () => true });
+    handle.dispose();
+    expect(document.querySelector(".laolao-context-viewer__popover.is-floating")).not.toBeNull();
+  });
 });
 
 describe("createContextCompactDom — composer button", () => {
