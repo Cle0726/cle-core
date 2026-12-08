@@ -6,6 +6,7 @@
 // storage, observers, timers, sibling renderers) is injected, so the module has
 // no globals.
 
+import { formatPlotFormula } from "./inline-formula.ts";
 import {
   INLINE_DEVICE_KINDS,
   INLINE_EXPLORE_KINDS,
@@ -1661,12 +1662,7 @@ export function createLearningInline(deps: LearningInlineDeps): LearningInlineAp
             : live.family === "sine"
               ? a * Math.sin(b * x + c)
               : a * x * x + b * x + c;
-        formula.textContent =
-          live.family === "linear"
-            ? `f(x) = ${pretty(a)}x + ${pretty(b)}`
-            : live.family === "sine"
-              ? `f(x) = ${pretty(a)} sin(${pretty(b)}x + ${pretty(c)})`
-              : `f(x) = ${pretty(a)}x² + ${pretty(b)}x + ${pretty(c)}`;
+        formula.textContent = formatPlotFormula(live.family, { a, b, c });
         for (const [key, entry] of inputNodes) {
           entry.input.value = String(v[key]);
           entry.value.textContent = pretty(v[key]);
