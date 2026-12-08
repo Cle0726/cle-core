@@ -16,6 +16,9 @@ html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q {
   margin-top: 14px;
   border-top: 1px solid var(--metre-line-strong, var(--border));
   padding-top: 10px;
+  max-height: min(40vh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__head {
   margin-bottom: 6px;
