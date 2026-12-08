@@ -522,6 +522,9 @@ export class MetreSidebarPanel extends LitElement {
       overflow: hidden;
       clip: rect(0 0 0 0);
       white-space: nowrap;
+      background: transparent;
+      color: var(--metre-sidebar-muted);
+      border: none;
     }
   `;
 
