@@ -85,6 +85,7 @@ import {
   type DetailFullMessageResult,
   type SidebarFullMessageRequest,
 } from "./components/chat-sidebar.ts";
+import { toast } from "./components/message-actions-view.ts";
 import {
   startContextCompactionController,
   type ContextCompactionController,
@@ -106,6 +107,7 @@ import {
   createPublicProgressController,
   type PublicProgressController,
 } from "./public-progress-controller.ts";
+import { ResearchToggleController } from "./research-toggle-controller.ts";
 import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
@@ -194,6 +196,16 @@ class ChatPane extends LitElement {
   private askUserController: AskUserControllerApi | null = null;
   private askUserCard: AskUserCardView | null = null;
   private lastPushedRunActive = false;
+  private readonly researchController = new ResearchToggleController({
+    request: () => {
+      const client = this.state?.connected ? this.state.client : null;
+      return client
+        ? <T>(method: string, params: unknown) => client.request<T>(method, params)
+        : null;
+    },
+    toast,
+    requestUpdate: () => this.requestUpdate(),
+  });
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
   private markSessionRead(row: GatewaySessionRow | undefined) {
@@ -1004,6 +1016,13 @@ class ChatPane extends LitElement {
     if (runActive !== this.lastPushedRunActive) {
       this.lastPushedRunActive = runActive;
       this.resumeController?.onRunStateChange(runActive);
+      // The sent message consumed the research mark; let the gateway say so.
+      if (!runActive && state) {
+        this.researchController.onRunEnded(state.sessionKey);
+      }
+    }
+    if (state?.connected) {
+      this.researchController.syncIfSessionChanged(state.sessionKey);
     }
   }
 
@@ -1428,6 +1447,13 @@ class ChatPane extends LitElement {
         },
         onOpenSplitView: this.onOpenSplitView,
       }),
+      research:
+        state.connected && state.client && state.sessionKey
+          ? {
+              ...this.researchController.view(state.sessionKey),
+              onToggle: () => this.researchController.toggle(state.sessionKey),
+            }
+          : undefined,
       sessionWorkspace: createSessionWorkspaceProps(state),
       onOpenWorkspaceFile: (target) => openSessionWorkspaceFile(state, target),
       onRevealWorkspaceFile: (path) => revealSessionWorkspaceFile(state, path),
