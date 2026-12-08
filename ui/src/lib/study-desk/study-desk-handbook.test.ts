@@ -27,7 +27,7 @@ function setup(
       return { clips: [] };
     }
     return {};
-  }) as StudyDeskRequestFn);
+  }) as unknown as StudyDeskRequestFn);
   const kit = createDeskKit();
   const desk = createStudyDeskController({
     gwRequest,
