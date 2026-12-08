@@ -31,6 +31,7 @@ import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installRest } from "./lib/rest-boot.ts";
+import { installRich } from "./lib/rich-math/rich-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installSplashFx } from "./lib/splash-recap/splash-fx-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
@@ -184,6 +185,7 @@ installMetreNotify();
 // K6: cron + connectors settings panels (window.__pinkieCapabilities; composer
 // deep-research toggle is wired by #479); inert when legacy laolao-capabilities.js owns it.
 installCapabilities();
+installRich();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
