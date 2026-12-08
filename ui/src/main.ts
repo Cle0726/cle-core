@@ -20,6 +20,7 @@ import { installMetreNotify } from "./lib/metre-notify/metre-notify-boot.ts";
 import { installMetrePr } from "./lib/metre-pr/metre-pr-boot.ts";
 import { installMetrePrefs } from "./lib/metre-prefs/metre-prefs-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
+import { installMetreStageFx } from "./lib/metre-stagefx/metre-stagefx-boot.ts";
 import { installMetreThumbs } from "./lib/metre-thumbs/metre-thumbs-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
@@ -94,6 +95,9 @@ installCompactionGlyph();
 // K6: Metre keymap (? opens the shortcut overview, Windows / Linux Ctrl+B toggles the sidebar)
 // and window.Pinkie.metreKeymap.groups for the overview; inert with the legacy injection.
 installMetreKeymap();
+// K6: Metre whole-page moments on window.PinkieMetreStage (turn/lights/melody/lowStaff), called by
+// the Metre home and backdrop scripts (inert when the legacy laolao-metre-stagefx.js injection owns it).
+installMetreStageFx();
 // K6-6: install the native window.Pinkie.modelNameUtil bridge
 // (joinVersionDigits/normalizeLabel). Inert when the legacy injection
 // already mounted its own modelNameUtil.
