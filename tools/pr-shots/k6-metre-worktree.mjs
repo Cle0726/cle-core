@@ -143,5 +143,35 @@ await captureShots({
       .filter({ hasText: "login-blue" })
       .first()
       .waitFor({ state: "visible", timeout: 30_000 });
+    // Coordinator 12-08: above 1100px the branch name is shown in full (never "login-bl…")
+    // and the session name keeps the rest of the row; only the narrow drawer may ellipsize it.
+    const rows = await page
+      .locator(".session-row-host:visible .pk-ml-wt__branch")
+      .evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const name = n
+            .closest(".sidebar-recent-session__link")
+            ?.querySelector(":scope > .sidebar-recent-session__name");
+          return {
+            text: n.textContent,
+            cut: n.scrollWidth > n.clientWidth + 0.5,
+            nameWidth: name ? name.getBoundingClientRect().width : -1,
+          };
+        }),
+      );
+    console.log(`k6-metre-worktree ${width}: ${JSON.stringify(rows)}`);
+    if (rows.length === 0) {
+      throw new Error("no native .pk-ml-wt__branch on a visible row");
+    }
+    if (width > 1100) {
+      for (const row of rows) {
+        if (row.cut) {
+          throw new Error(`branch name truncated at ${width}: ${JSON.stringify(row)}`);
+        }
+        if (!(row.nameWidth > 0)) {
+          throw new Error(`session name squeezed out at ${width}: ${JSON.stringify(row)}`);
+        }
+      }
+    }
   },
 });

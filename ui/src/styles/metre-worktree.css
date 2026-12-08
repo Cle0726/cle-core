@@ -53,13 +53,42 @@ html[data-laolao-mode="metre"]
 /* 12-08（cle-core#463 看图退回）：会话名在有小字的行里不再用 flex-grow 吃掉剩余宽度（原来会话名和小字平分剩下的地方，
  * 小字只剩 6ch，截成「openc…」），并且最多占这一行的一半，长会话名让一点给分支名。
  * 小字拆成「目录 · 分支」三段：目录先缩（最少留一个「…」），分隔符不缩，分支名最后才缩，窄的时候读成「pinkie… · login-blue」。 */
-html[data-laolao-mode="metre"]
-  aside.sidebar
-  .session-row-host
-  .sidebar-recent-session__link:has(> .pk-ml-wt)
-  > .sidebar-recent-session__name {
-  flex: 0 1 auto;
-  max-width: 50%;
+@media (max-width: 1100px) {
+  html[data-laolao-mode="metre"]
+    aside.sidebar
+    .session-row-host
+    .sidebar-recent-session__link:has(> .pk-ml-wt)
+    > .sidebar-recent-session__name {
+    flex: 0 1 auto;
+    max-width: 50%;
+  }
+}
+/* 12-08（cle-core#463 第二次看图，协调者口径）：宽屏（> 1100px，与 layout.css 抽屉断点一致）分支名完整显示、不许截；
+ * 会话名弹性占剩下的地方（照常省略号），目录仍先缩。小字最少保住「…· 分支」整段，只有 ≤ 1100px 才让分支名也省略。 */
+@media (min-width: 1101px) {
+  html[data-laolao-mode="metre"]
+    aside.sidebar
+    .session-row-host
+    .sidebar-recent-session__link:has(> .pk-ml-wt)
+    > .sidebar-recent-session__name {
+    flex: 1 1 0px;
+    min-width: 0;
+    max-width: none;
+  }
+  html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt:has(.pk-ml-wt__branch) {
+    flex: 0 1 auto;
+    min-width: min-content;
+  }
+  html[data-laolao-mode="metre"]
+    aside.sidebar
+    .session-row-host
+    .pk-ml-wt__text:has(> .pk-ml-wt__branch) {
+    flex: 0 1 auto;
+    min-width: min-content;
+  }
+  html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt__branch {
+    flex: none;
+  }
 }
 html[data-laolao-mode="metre"]
   aside.sidebar
