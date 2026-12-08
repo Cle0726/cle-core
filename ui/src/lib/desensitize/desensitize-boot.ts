@@ -78,16 +78,6 @@ function createStorage(root: DesensitizeBootRoot): DraftStorage {
       }
       memory.set(key, value);
     },
-    removeItem(key: string): void {
-      memory.delete(key);
-      if (backing) {
-        try {
-          backing.removeItem(key);
-        } catch {
-          // Nothing else to clean up.
-        }
-      }
-    },
   };
 }
 
