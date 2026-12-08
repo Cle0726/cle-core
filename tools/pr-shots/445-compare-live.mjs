@@ -49,9 +49,48 @@ const MIME = {
 const FIXTURES = {
   connect: { protocol: 3, server: { version: "pr445-shots" } },
   "sessions.list": {
-    sessions: [{ key: "agent:main:demo-1", label: "主对话", updatedAt: 1765000000000 }],
+    sessions: [
+      {
+        key: "agent:main:demo-1",
+        label: "主对话",
+        updatedAt: 1765000000000,
+        lastMessagePreview: "好的，我先整理两套配置校验方案供并排对比。",
+      },
+    ],
   },
-  "chat.history": { messages: [] },
+  "chat.history": {
+    messages: [
+      {
+        id: "msg-u1",
+        role: "user",
+        content: [
+          { type: "text", text: "帮我对比一下配置模块拆分和单文件 schema 校验两种做法的取舍。" },
+        ],
+        timestamp: 1765000000000 - 60000,
+      },
+      {
+        id: "msg-a1",
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "好的，我先整理两套配置校验方案供并排对比，你可以直接从下方并排栏启动两个模型。",
+          },
+        ],
+        timestamp: 1765000000000 - 30000,
+      },
+    ],
+  },
+  "exec.approvals.get": {
+    path: "/mock/exec-approvals.json",
+    exists: true,
+    hash: "mock-hash-1",
+    file: {
+      version: 1,
+      defaults: { security: "allowlist", ask: "on-miss" },
+      agents: {},
+    },
+  },
   "thread.events.replay": { events: [], lastSequence: 0 },
   "pinkie.guard.metreStatus": { locked: false },
   "pinkie.guard.status": { locked: false },
@@ -239,6 +278,60 @@ function assertNoPageErrors(pageErrors, step) {
   }
 }
 
+const FORBIDDEN_TEXTS = ["无法解析的配置快照", "暂无内容"];
+
+async function assertVisualState(page, theme) {
+  const { backgroundColor, text } = await page.evaluate(() => {
+    // Collect text across <metre-app> and every nested open shadow root, since a shadow root's
+    // own textContent does not include the content of child components' shadow trees.
+    const collect = (root) => {
+      const parts = [];
+      const walk = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+          parts.push(node.textContent ?? "");
+          return;
+        }
+        if (node.shadowRoot) {
+          walk(node.shadowRoot);
+        }
+        for (const child of node.childNodes) {
+          walk(child);
+        }
+      };
+      walk(root);
+      return parts.join(" ");
+    };
+    const app = document.querySelector("metre-app");
+    return {
+      backgroundColor: getComputedStyle(document.body).backgroundColor,
+      text: app ? collect(app) : "",
+    };
+  });
+
+  const match = /rgba?\(\s*(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/.exec(
+    backgroundColor,
+  );
+  if (!match) {
+    throw new Error(`body backgroundColor "${backgroundColor}" is not an RGB value (${theme})`);
+  }
+  const [r, g, b] = match.slice(1, 4).map(Number);
+  if (theme === "night" && !(r < 40 && g < 40 && b < 40)) {
+    throw new Error(`night body background is not dark: ${backgroundColor}`);
+  }
+  if (theme === "day" && !(r > 220 && g > 220 && b > 220)) {
+    throw new Error(`day body background is not light: ${backgroundColor}`);
+  }
+
+  if (!text.trim()) {
+    throw new Error(`metre-app rendered no text (${theme})`);
+  }
+  for (const forbidden of FORBIDDEN_TEXTS) {
+    if (text.includes(forbidden)) {
+      throw new Error(`metre-app shows unexpected "${forbidden}" (${theme})`);
+    }
+  }
+}
+
 async function capture(page, pageErrors, file) {
   assertNoPageErrors(pageErrors, `rendering ${file}`);
   await page.screenshot({ path: path.join(out, file), animations: "disabled" });
@@ -311,6 +404,7 @@ try {
         keepA.waitFor({ state: "visible", timeout: COMPARE_TIMEOUT_MS }),
       ]);
       // Both branches complete with resolution buttons; compareActive still locks normal send.
+      await assertVisualState(page, shot.theme);
       await capture(page, pageErrors, `445-compare-${shot.theme}.png`);
 
       // Resolve, then close the dock to prove start -> complete -> resolve -> reset end-to-end.
