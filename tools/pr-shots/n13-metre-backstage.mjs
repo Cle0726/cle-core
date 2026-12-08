@@ -57,7 +57,21 @@ await captureShots({
     });
     const band = page.locator(".chat-main .agent-chat__composer-controls .pk-metre-backstage");
     await band.waitFor({ timeout: 30_000 });
-    assert.equal(await band.textContent(), "不同步 · 同步");
+    // The unsynced text only appears after the 3s grace window and the next 1s repaint.
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".chat-main .agent-chat__composer-controls .pk-metre-backstage")
+          ?.textContent === "不同步",
+      null,
+      { timeout: 10_000 },
+    );
+    const shape = await band.evaluate((el) => ({
+      tag: el.tagName,
+      role: el.getAttribute("role"),
+      tabindex: el.hasAttribute("tabindex"),
+      dot: Boolean(el.querySelector(":scope > i")),
+    }));
+    assert.deepEqual(shape, { tag: "SPAN", role: "status", tabindex: false, dot: true });
     assert.equal(await page.locator(".pk-metre-backstage").count(), 1);
     const leaked = await page.evaluate(() =>
       ["PinkieMetreBackstage", "__pinkieRunStatus", "__pinkieMetreBoardData"].filter((k) =>
