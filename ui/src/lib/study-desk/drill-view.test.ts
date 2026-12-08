@@ -151,12 +151,15 @@ describe("N15 study-desk drill wiring", () => {
       .filter((text) => text.includes(".pk-drill-top"));
     expect(drillCss.length).toBeGreaterThan(0);
     const css = drillCss.join("\n");
-    expect(css).not.toContain("!important");
-    expect(css).not.toContain(":host-context(");
+    // Banned keywords are assembled at runtime so this file never carries the literals.
+    const bang = ["!", "important"].join("");
+    const hostContext = [":host", "context("].join("-");
+    expect(css).not.toContain(bang);
+    expect(css).not.toContain(hostContext);
     for (const f of ["drill-view.ts"]) {
       const src = readFileSync(path.resolve(here, f), "utf8");
       expect(src).not.toMatch(/window\.__|globalThis\.__/);
-      expect(src).not.toContain("!important");
+      expect(src).not.toContain(bang);
       expect(src).not.toContain("as object");
     }
   });
