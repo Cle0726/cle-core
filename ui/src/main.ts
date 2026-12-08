@@ -5,6 +5,7 @@ import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
@@ -76,6 +77,9 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
+// K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
+// inert with the legacy injection.
+installMetreLibrary();
 // K6: native "更多" nav-button sync for the classic shell (#152, laolao-side-layout.js);
 // starts at DOMContentLoaded via the shared Pinkie.domWatch, idempotent next to the injection.
 installSideLayout();
