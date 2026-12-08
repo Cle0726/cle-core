@@ -7,8 +7,16 @@ import type {
   ExecApprovalRequest,
   ExecApprovalRequestPayload,
 } from "../app/exec-approval.ts";
-import "./modal-dialog.ts";
 import { t } from "../i18n/index.ts";
+import "./modal-dialog.ts";
+import {
+  metreApprovalTitle,
+  metreQueueActive,
+  metreRowError,
+  readMetreQueueEnv,
+  renderMetreApprovalQueue,
+  type MetreQueueRowState,
+} from "./metre-perm-queue.ts";
 
 const DEFAULT_EXEC_APPROVAL_DECISIONS = [
   "allow-once",
@@ -21,6 +29,13 @@ type ExecApprovalProps = {
   busy: boolean;
   error: string | null;
   onDecision: (decision: ExecApprovalDecision) => void | Promise<void>;
+  /** Resolve a queued (non-active) item by id; enables Metre's in-card list. */
+  onDecideFor?: (id: string, decision: ExecApprovalDecision) => void | Promise<void>;
+};
+
+type MetreCardExtras = {
+  rows: ReadonlyMap<string, MetreQueueRowState>;
+  onDecide: (item: ExecApprovalRequest, decision: ExecApprovalDecision) => void;
 };
 
 function formatRemaining(ms: number): string {
@@ -165,7 +180,7 @@ function renderUnavailableDecisionWarning(
     : html`<div class="exec-approval-warning">${t("execApproval.allowAlwaysUnavailable")}</div>`;
 }
 
-function renderExecApprovalPrompt(props: ExecApprovalProps) {
+function renderExecApprovalPrompt(props: ExecApprovalProps, metre: MetreCardExtras | null) {
   const active = props.queue[0];
   if (!active) {
     return nothing;
@@ -194,7 +209,9 @@ function renderExecApprovalPrompt(props: ExecApprovalProps) {
       <div class="exec-approval-card">
         <div class="exec-approval-header">
           <div>
-            <div id=${titleId} class="exec-approval-title">${title}</div>
+            <div id=${titleId} class="exec-approval-title">
+              ${metre ? metreApprovalTitle(active) : title}
+            </div>
             <div id=${descriptionId} class="exec-approval-sub">${remaining}</div>
           </div>
           ${queueCount > 1
@@ -206,6 +223,9 @@ function renderExecApprovalPrompt(props: ExecApprovalProps) {
         ${isPlugin ? renderPluginBody(active) : renderExecBody(request)}
         ${renderUnavailableDecisionWarning(active, decisions)}
         ${props.error ? html`<div class="exec-approval-error">${props.error}</div>` : nothing}
+        ${metre
+          ? renderMetreApprovalQueue(props.queue.slice(1), metre.rows, metre.onDecide)
+          : nothing}
         <div class="exec-approval-actions">
           ${decisions.map(
             (decision) => html`
@@ -231,13 +251,46 @@ class ExecApproval extends LitElement {
 
   @property({ attribute: false }) props?: ExecApprovalProps;
 
+  #metreRows = new Map<string, MetreQueueRowState>();
+
+  #metreDecide = (item: ExecApprovalRequest, decision: ExecApprovalDecision) => {
+    const decideFor = this.props?.onDecideFor;
+    if (!decideFor || this.#metreRows.get(item.id)?.busy) {
+      return;
+    }
+    this.#metreRows.set(item.id, { busy: true, error: null });
+    this.requestUpdate();
+    void (async () => {
+      try {
+        await decideFor(item.id, decision);
+        this.#metreRows.delete(item.id);
+      } catch (error) {
+        this.#metreRows.set(item.id, { busy: false, error: metreRowError(error) });
+      }
+      this.requestUpdate();
+    })();
+  };
+
   override connectedCallback() {
     super.connectedCallback();
     this.style.display = "contents";
   }
 
   override render() {
-    return this.props ? renderExecApprovalPrompt(this.props) : nothing;
+    if (!this.props) {
+      return nothing;
+    }
+    const ids = new Set(this.props.queue.map((entry) => entry.id));
+    for (const id of this.#metreRows.keys()) {
+      if (!ids.has(id)) {
+        this.#metreRows.delete(id);
+      }
+    }
+    const metre =
+      this.props.onDecideFor && metreQueueActive(readMetreQueueEnv())
+        ? { rows: this.#metreRows, onDecide: this.#metreDecide }
+        : null;
+    return renderExecApprovalPrompt(this.props, metre);
   }
 }
 
