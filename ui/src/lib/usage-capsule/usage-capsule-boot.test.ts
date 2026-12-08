@@ -188,6 +188,57 @@ describe("installUsageStats", () => {
     expect(document.querySelectorAll(".laolao-usage")).toHaveLength(1);
   });
 
+  it("only schedules a render frame for class flips on .chat-send-btn or #jobs .job", async () => {
+    const { root, observers } = makeRoot();
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.fn((cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    root.requestAnimationFrame = raf;
+    root.cancelAnimationFrame = vi.fn();
+    addHeader();
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="unrelated"></div><button class="chat-send-btn"></button><div id="jobs"><div class="job"></div></div>`,
+    );
+    boot = installUsageStats(root as unknown as UsageStatsRoot);
+    await flush(500);
+    expect(observers.length).toBeGreaterThan(0);
+    const classFlip = (selector: string) =>
+      ({
+        type: "attributes",
+        attributeName: "class",
+        target: document.querySelector(selector),
+        addedNodes: [],
+        removedNodes: [],
+      }) as unknown as MutationRecord;
+    const notify = (selector: string) => {
+      for (const { cb } of observers) {
+        cb([classFlip(selector)], {} as MutationObserver);
+      }
+    };
+    const runFrames = () => {
+      for (const cb of frames.splice(0)) {
+        cb(0);
+      }
+    };
+
+    const before = raf.mock.calls.length;
+    notify(".unrelated");
+    notify("html");
+    await flush(20);
+    expect(raf.mock.calls.length).toBe(before);
+
+    notify(".chat-send-btn");
+    expect(raf.mock.calls.length).toBe(before + 1);
+    runFrames();
+
+    notify("#jobs .job");
+    expect(raf.mock.calls.length).toBe(before + 2);
+    runFrames();
+  });
+
   it("refreshes on visibilitychange and on debounced laolao:sessions-changed", async () => {
     const { root, events, fetchMock } = makeRoot();
     addHeader();
@@ -234,7 +285,7 @@ describe("installUsageStats", () => {
 });
 
 describe("usage-capsule.css", () => {
-  it("defines the capsule and runtime chip without !important", () => {
+  it("defines the capsule and runtime chip without important overrides", () => {
     const css = readFileSync(join(import.meta.dirname, "../../styles/usage-capsule.css"), "utf8");
     expect(css).toContain(".laolao-usage");
     expect(css).toContain(".laolao-usage__chip--runtime");
