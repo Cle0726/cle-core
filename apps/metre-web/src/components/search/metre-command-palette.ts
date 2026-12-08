@@ -62,7 +62,8 @@ export class MetreCommandPalette extends LitElement {
     .backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.45);
+      background: rgba(27, 26, 24, 0.36);
+      backdrop-filter: blur(6px);
       display: flex;
       align-items: flex-start;
       justify-content: center;
@@ -74,34 +75,39 @@ export class MetreCommandPalette extends LitElement {
       flex-direction: column;
       width: min(560px, 90vw);
       max-height: 70vh;
-      background: var(--metre-surface, #1e1e1e);
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 8px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.18);
       padding: 10px;
-      font-family: var(--metre-sans, sans-serif);
-      color: var(--metre-text, #eee);
+      font-family: var(--metre-sans);
+      color: var(--metre-text);
       overflow: hidden;
     }
     .palette-input {
       box-sizing: border-box;
       width: 100%;
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 6px;
-      background: var(--metre-sidebar, #141414);
-      color: inherit;
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      background: var(--metre-sidebar);
+      color: var(--metre-text);
       font: inherit;
       font-size: 1em;
       padding: 10px 12px;
       flex-shrink: 0;
     }
+    .palette-input::placeholder {
+      color: var(--metre-muted);
+    }
     .palette-input:focus-visible {
-      outline: 2px solid var(--metre-accent, #5b9dd9);
+      outline: 2px solid var(--metre-accent);
       outline-offset: 1px;
     }
     .result-list {
       list-style: none;
       margin: 8px 0 0;
-      padding: 0;
+      padding: 8px 0 0;
+      border-top: 1px solid var(--metre-line);
       overflow-y: auto;
       min-height: 0;
     }
@@ -110,12 +116,16 @@ export class MetreCommandPalette extends LitElement {
       align-items: center;
       gap: 8px;
       padding: 8px 10px;
-      border-radius: 6px;
+      border-radius: 8px;
       cursor: pointer;
     }
-    .result-item.selected,
-    .result-item:hover {
-      background: var(--metre-line, #2a2a2a);
+    .result-item.selected {
+      background: var(--metre-accent-soft);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .result-item:hover:not(.selected) {
+      background: var(--metre-sidebar-hover);
     }
     .label {
       flex: 1 1 auto;
@@ -126,10 +136,11 @@ export class MetreCommandPalette extends LitElement {
     .category-badge {
       flex-shrink: 0;
       font-size: 0.75em;
-      color: var(--metre-muted, #999);
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 4px;
-      padding: 1px 6px;
+      color: var(--metre-muted);
+      border: 1px solid var(--metre-line);
+      border-radius: 999px;
+      padding: 1px 8px;
+      background: var(--metre-sidebar);
     }
     .shortcut-badge {
       display: flex;
@@ -137,23 +148,23 @@ export class MetreCommandPalette extends LitElement {
       flex-shrink: 0;
     }
     .shortcut-badge kbd {
-      font-family: var(--metre-mono, monospace);
+      font-family: var(--metre-mono);
       font-size: 0.75em;
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 4px;
+      border: 1px solid var(--metre-line);
+      border-radius: 6px;
       padding: 1px 6px;
-      background: var(--metre-sidebar, #141414);
-      color: inherit;
+      background: var(--metre-sidebar);
+      color: var(--metre-text);
     }
     .empty-state {
       padding: 16px 10px;
       text-align: center;
-      color: var(--metre-muted, #999);
+      color: var(--metre-muted);
       font-size: 0.9em;
     }
     @media (prefers-reduced-motion: no-preference) {
       .result-item {
-        transition: background-color 120ms ease;
+        transition: background-color var(--motion-fast, 120ms) ease;
       }
     }
   `;
