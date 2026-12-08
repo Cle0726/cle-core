@@ -1,0 +1,149 @@
+// K6: Metre「后台任务」page and its workbench tab button
+// (ported from laolao-metre-tasks.js, now installed from main.ts via metre-tasks-boot.ts).
+//
+// Pinkie mode only: the page lives in the skin's workbench (window.__pinkieWorkbench),
+// which bare mode does not have yet.
+import { captureShots } from "./lib.mjs";
+
+const now = Date.now();
+const sessionKey = "agent:metre:dashboard:current";
+
+const workStatus = {
+  sessionKey,
+  background: [
+    { id: 7, state: "running", command: "pnpm test -- ui/src/lib", startedAt: now - 125_000 },
+    {
+      id: 6,
+      state: "exited",
+      command: "git fetch gh",
+      woke: true,
+      startedAt: now - 600_000,
+      endedAt: now - 590_000,
+    },
+  ],
+  reasoning: {
+    jobs: [
+      {
+        id: "j1",
+        state: "done",
+        label: "独立解答",
+        model: "openai/gpt-5.5",
+        summary: "重连退避的上限要不要随抖动放宽",
+        startedAt: now - 420_000,
+        endedAt: now - 300_000,
+        hasOutput: true,
+      },
+    ],
+  },
+  tier: {
+    children: [
+      {
+        id: "c1",
+        state: "failed",
+        roleLabel: "审查",
+        model: "openai/gpt-5.5",
+        summary: "检查登录页的暗色对比度",
+        startedAt: now - 900_000,
+        endedAt: now - 840_000,
+        hasOutput: true,
+      },
+    ],
+  },
+};
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "把测试放到后台跑。" }],
+      timestamp: now - 130_000,
+    },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: "测试已经在后台跑了。" }],
+      stopReason: "stop",
+      timestamp: now - 120_000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    // The mode switcher derives Metre from agent:metre:* keys, and metre-lock
+    // would send a locked Metre back to chat.
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "pinkie.work.status": workStatus,
+    "pinkie.work.detail": { found: true, output: "上限保持 30 秒，抖动只加在下限上。" },
+    "sessions.list": {
+      count: 1,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [
+        {
+          key: sessionKey,
+          agentId: "metre",
+          kind: "direct",
+          label: "后台测试",
+          displayName: "后台测试",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          lastMessagePreview: "测试已经在后台跑了。",
+          updatedAt: now,
+        },
+      ],
+    },
+  },
+};
+
+await captureShots({
+  name: "k6-metre-tasks",
+  route: "chat",
+  scenario,
+  widths: [1440],
+  async setup({ page }) {
+    // captureShots seeds project mode; this init script runs after it, so the
+    // reload boots straight into Metre (the only mode the tab button shows in).
+    await page.addInitScript(() => {
+      localStorage.setItem("laolao:active-mode", "metre");
+      localStorage.setItem("laolao.workspaceMode.v1", "metre");
+      const markMetre = () => document.documentElement?.setAttribute("data-laolao-mode", "metre");
+      markMetre();
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState === "interactive") {
+          markMetre();
+        }
+      });
+    });
+    await page.reload();
+    await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    await page
+      .getByText("测试已经在后台跑了。", { exact: true })
+      .first()
+      .waitFor({ timeout: 30_000 });
+    const reopen = page.locator(".pk-wb-reopen");
+    await reopen.waitFor({ timeout: 30_000 });
+    await reopen.click();
+    const entry = page.locator(".pk-mtask__entry");
+    await entry.waitFor({ timeout: 30_000 });
+    await entry.click();
+    await page.locator(".pk-mtask__row").nth(3).waitFor({ timeout: 30_000 });
+    // The running count on the tab button comes from the same status.
+    await page.locator(".pk-mtask__entry .pk-mtask__count").waitFor({ timeout: 30_000 });
+    await page.locator('.pk-mtask__row[data-kind="job"] .pk-mtask__more').click();
+    await page
+      .locator(".pk-mtask__detail")
+      .filter({ hasText: "上限保持 30 秒" })
+      .waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(300);
+  },
+});
