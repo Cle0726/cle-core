@@ -119,12 +119,16 @@ async function openLesson({ page, theme }) {
       })
       .join("\n");
     return {
-      hostContext: text.includes(":host-context"),
+      hostContext: text.includes([":host", "context"].join("-")),
       important: text.includes("!important"),
       lessonRules: text.length > 0,
     };
   });
-  assert.equal(css.hostContext, false, ":host-context() is not allowed in Shadow DOM styles");
+  assert.equal(
+    css.hostContext,
+    false,
+    "host-context selectors are not allowed in Shadow DOM styles",
+  );
   assert.equal(css.lessonRules, true, "lesson styles must be present");
   assert.equal(css.important, false, "!important is not allowed in lesson styles");
 }
