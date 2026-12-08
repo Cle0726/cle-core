@@ -75,6 +75,12 @@ export const SETTINGS_GAP = 10;
 export const LASER_CANVAS_ID = "pinkie-laser-canvas";
 export const LASER_TOOLBAR_ID = "pinkie-laser-toolbar";
 export const LASER_HINT_ID = "pinkie-laser-hint";
+/** The chat composer (input box + toolbar row) the hint strip keeps clear of. */
+export const LASER_HINT_COMPOSER = ".agent-chat__input";
+/** Gap between the hint strip and the top of the composer, px. */
+export const LASER_HINT_COMPOSER_GAP = 12;
+/** The strip's CSS `bottom`: it never sits lower than this. */
+export const LASER_HINT_MIN_BOTTOM = 34;
 export const LASER_SETTINGS_ID = "pinkie-laser-settings";
 const TOOLBAR_SHOW = "laolao-laser-toolbar--show";
 const HINT_SHOW = "laolao-laser-hint--show";
@@ -189,6 +195,23 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   };
 
   // ---- hint strip -------------------------------------------------------------
+  // The strip's CSS keeps the injection's `bottom: 34px`, which at narrow
+  // widths lands on the composer's toolbar row. When a composer is on screen
+  // the strip sits LASER_HINT_COMPOSER_GAP px above it instead (never lower
+  // than the CSS spot); with no composer the CSS value stands.
+  const liftHintAboveComposer = (strip: HTMLElement) => {
+    const composer = doc.querySelector(LASER_HINT_COMPOSER);
+    const rect = composer?.getBoundingClientRect();
+    if (rect && rect.height > 0 && rect.top > 0 && rect.top < win.innerHeight) {
+      const bottom = Math.max(
+        LASER_HINT_MIN_BOTTOM,
+        win.innerHeight - rect.top + LASER_HINT_COMPOSER_GAP,
+      );
+      strip.style.bottom = `${Math.round(bottom)}px`;
+    } else {
+      strip.style.removeProperty("bottom");
+    }
+  };
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   const showHint = (text: string) => {
     let hint = doc.getElementById(LASER_HINT_ID);
@@ -199,6 +222,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     }
     const strip = hint;
     strip.textContent = text;
+    liftHintAboveComposer(strip);
     win.requestAnimationFrame(() => strip.classList.add(HINT_SHOW));
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => strip.classList.remove(HINT_SHOW), LASER_HINT_MS);
