@@ -170,6 +170,8 @@ async function openStage({ page }) {
 await captureShots({
   name: "n10-stage-modes",
   route: "chat",
+  // Learning mode hides the default sidebar session list; the native study desk is our landmark.
+  ready: "#pinkie-study-desk",
   scenario,
   prepare: stubLegacyInjection,
   setup: openStage,
