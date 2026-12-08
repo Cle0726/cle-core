@@ -793,3 +793,63 @@ describe("resolveNativeSideBySideSnapshot", () => {
     expect(resolveNativeSideBySideSnapshot(undefined, SESSION_KEY)).toBeNull();
   });
 });
+
+describe("legacy bridge claiming ownership after start", () => {
+  function setup(readyState: DocumentReadyState) {
+    let legacy = false;
+    const doc = Object.assign(new EventTarget(), { readyState }) as unknown as Document;
+    const controller = createSideBySideController({
+      isActive: () => true,
+      getSessionKey: () => SESSION_KEY,
+      request: vi.fn(async () => ({})),
+      isLegacyActive: () => legacy,
+      storage: null,
+      document: doc,
+      window: new EventTarget() as unknown as Window,
+    });
+    const listener = vi.fn();
+    controller.subscribe(listener);
+    controller.start();
+    return {
+      controller,
+      doc,
+      listener,
+      setLegacy: (value: boolean) => {
+        legacy = value;
+      },
+    };
+  }
+
+  it("notifies at DOMContentLoaded when a deferred legacy script took over", () => {
+    const h = setup("loading");
+    expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).not.toBeNull();
+    h.setLegacy(true);
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).toHaveBeenCalledTimes(1);
+    expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).toBeNull();
+    h.controller.dispose();
+  });
+
+  it("stays quiet at DOMContentLoaded when ownership did not change", () => {
+    const h = setup("loading");
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).not.toHaveBeenCalled();
+    h.controller.dispose();
+  });
+
+  it("does not listen once the document is already parsed", () => {
+    const h = setup("complete");
+    h.setLegacy(true);
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).not.toHaveBeenCalled();
+    h.controller.dispose();
+  });
+
+  it("drops the DOMContentLoaded listener on dispose", () => {
+    const h = setup("loading");
+    h.controller.dispose();
+    h.setLegacy(true);
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).not.toHaveBeenCalled();
+  });
+});
