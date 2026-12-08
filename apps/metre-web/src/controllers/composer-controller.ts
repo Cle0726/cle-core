@@ -208,6 +208,33 @@ export class ComposerController {
     return item !== undefined && canSteerQueueItemPure(item);
   }
 
+  /**
+   * 按当前会话队首顺序逐条调用注入的 `send`（通常是 bridge.sendTurn 的封装）。
+   * 一条送达（resolve）才出队；任一条 reject 即停止，失败项标记 sendState="failed"
+   * 并留在队首，其余队列原样保留。返回已送达的条数。
+   */
+  async drainQueue(send: (item: ComposerQueueItem) => Promise<unknown>): Promise<number> {
+    let delivered = 0;
+    for (;;) {
+      const head = visibleQueueItems(this.queue, this.activeSessionKey).find(
+        (item) => item.kind !== "steered",
+      );
+      if (head === undefined) {
+        return delivered;
+      }
+      try {
+        await send(head);
+      } catch {
+        this.queue = this.queue.map((item) =>
+          item.id === head.id ? { ...item, sendState: "failed" as const } : item,
+        );
+        return delivered;
+      }
+      this.queue = removeFromQueue(this.queue, head.id);
+      delivered += 1;
+    }
+  }
+
   queueItemDisplay(item: ComposerQueueItem, clipLimit: number): { text: string; tag: string } {
     return { text: clipQueueText(queueItemText(item), clipLimit), tag: queueItemTag(item) };
   }
