@@ -3,31 +3,33 @@
  * half of super-pinkie `laolao-metre-backstage.js`.
  *
  * Thin controller over the merged pure `metre-backstage` module (`describe` / `summary`).
- * It reads ONLY open signals -- `pinkie:run-view` (page busy/writing), the sidebar's
- * `pinkie:sidebar-gateway-lost` / `-ready` events (connection) and `pinkie:gateway-event`
- * `chat` frames (backend run active) -- and never the legacy globals
- * `__pinkieRunStatus`, `__laolaoSidebar.gwRequest` or `__pinkieMetreBoardData`.
+ * It reads ONLY open signals -- `pinkie:run-view` (page busy/writing), the
+ * `pinkie:sidebar-gateway-lost` / `-ready` events (connection; today these are dispatched only
+ * by the legacy `laolao-sidebar.js` injection) and `pinkie:gateway-event` `chat` frames (backend
+ * run active) -- and never the legacy globals `__pinkieRunStatus`, `__laolaoSidebar.gwRequest`
+ * or `__pinkieMetreBoardData`.
  *
- * Degraded scope: no external-engine voices, no resync button, no popover. Queue depth and
- * engine availability are accepted through `setQueue` / `setEngines` (no open signal wires them
- * yet, so they stay at 0 / unknown). The band is a clickable <button> with a colour-dot <i>,
- * placed in `.chat-main .agent-chat__composer-controls`, so #530 metre-keys.css styles it.
+ * Degraded scope (pending coordinator ruling): no queue depth, no engine availability, no
+ * external-engine voices, no details popover and no resync. The band is therefore not a
+ * button: a non-focusable `role="status"` <span> with a colour-dot <i> and a text <span>,
+ * placed in `.chat-main .agent-chat__composer-controls` so #530 metre-keys.css styles it. The
+ * legacy " · 同步" suffix (the popover's resync button) is not shown.
  * laolao-metre-backstage.js therefore cannot be deleted yet.
  *
- * Inert when the legacy injection is loaded (own `window.PinkieMetreBackstage` or an
- * existing `.pk-metre-backstage`; read-only check, never published). Publishes nothing on `window`.
+ * Yields to the legacy injection (own `window.PinkieMetreBackstage` or a `.pk-metre-backstage`
+ * that is not ours) at start and again on every paint; read-only check, never published.
+ * Publishes nothing on `window`.
  */
-import {
-  describe,
-  summary,
-  type EngineAvailability,
-  type Summary,
-} from "./metre-backstage/index.ts";
+import { describe, summary, type Summary } from "./metre-backstage/index.ts";
 
 const HOST = ".chat-main .agent-chat__composer-controls";
 // The legacy injection publishes window.PinkieMetreBackstage (Object.freeze of describe/summary/...).
 const LEGACY = "PinkieMetreBackstage";
 const TICK_MS = 1000;
+// summary() ends an unsynced run with the label of the legacy popover's resync button.
+const RESYNC_SUFFIX = " · 同步";
+const LOST = "pinkie:sidebar-gateway-lost";
+const READY = "pinkie:sidebar-gateway-ready";
 
 export interface MetreBackstageTarget {
   document: Document;
@@ -40,8 +42,6 @@ export interface MetreBackstageTarget {
 
 export interface MetreBackstageBoot {
   readonly summary: Summary;
-  setQueue(depth: number): void;
-  setEngines(engines: EngineAvailability | null): void;
   paint(): void;
   dispose(): void;
 }
@@ -57,18 +57,22 @@ export function startMetreBackstage(
   initialOnline: boolean | null = null,
 ): MetreBackstageBoot | null {
   const doc = target.document;
-  if (Object.hasOwn(target, LEGACY) || doc.querySelector(".pk-metre-backstage")) {
+  const legacyOwns = (own: Element | null): boolean =>
+    Object.hasOwn(target, LEGACY) ||
+    [...doc.querySelectorAll(".pk-metre-backstage")].some((el) => el !== own);
+  if (legacyOwns(null)) {
     return null;
   }
   let online: boolean | null = initialOnline;
   let backendActive: boolean | null = null;
   let busy = false;
   let writing = false;
-  let queue = 0;
-  let engines: EngineAvailability | null = null;
   let since = 0;
   let band: HTMLElement | null = null;
   let current: Summary = { tone: "off", text: "" };
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let disposed = false;
+  const offs: Array<() => void> = [];
 
   const isMetre = () => doc.documentElement.getAttribute("data-laolao-mode") === "metre";
 
@@ -78,8 +82,8 @@ export function startMetreBackstage(
       conn: online == null ? null : { online },
       status: backendActive == null ? null : { active: backendActive },
       page: { busy, writing },
-      queue,
-      engines,
+      queue: 0,
+      engines: null,
       voices: [],
       since,
       now: t,
@@ -93,6 +97,14 @@ export function startMetreBackstage(
   }
 
   function paint(): void {
+    if (disposed) {
+      return;
+    }
+    // The legacy injection may arrive late (async / dynamically inserted / after load).
+    if (legacyOwns(band)) {
+      dispose();
+      return;
+    }
     current = compute();
     const host = isMetre() ? doc.querySelector(HOST) : null;
     if (!host) {
@@ -100,10 +112,9 @@ export function startMetreBackstage(
       return;
     }
     if (!band) {
-      band = doc.createElement("button");
-      band.type = "button";
+      band = doc.createElement("span");
       band.className = "pk-metre-backstage";
-      band.setAttribute("aria-label", "后台状态");
+      band.setAttribute("role", "status");
       const dot = doc.createElement("i");
       dot.setAttribute("aria-hidden", "true");
       band.append(dot, doc.createElement("span"));
@@ -112,11 +123,11 @@ export function startMetreBackstage(
       host.append(band);
     }
     band.dataset.tone = current.tone;
-    const label = current.text || (current.tone === "ok" ? "后台正常" : "后台状态未知");
-    band.title = label;
     const span = band.querySelector("span");
     if (span) {
-      span.textContent = current.text;
+      span.textContent = current.text.endsWith(RESYNC_SUFFIX)
+        ? current.text.slice(0, -RESYNC_SUFFIX.length)
+        : current.text;
     }
   }
 
@@ -129,9 +140,34 @@ export function startMetreBackstage(
     }
   }
 
+  // The 1s repaint only runs while in Metre; it is cleared otherwise and restarted on modechange.
+  function syncTimer(): void {
+    if (isMetre() && timer == null) {
+      timer = target.setInterval(paint, TICK_MS);
+    } else if (!isMetre() && timer != null) {
+      target.clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function dispose(): void {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    if (timer != null) {
+      target.clearInterval(timer);
+      timer = null;
+    }
+    for (const off of offs.splice(0)) {
+      off();
+    }
+    band?.remove();
+    band = null;
+  }
+
   const onRunView: EventListener = (event) => {
     const detail = ((event as CustomEvent).detail ?? {}) as {
-      kind?: string;
       live?: { active?: boolean; state?: string };
     };
     busy = Boolean(detail.live?.active);
@@ -163,32 +199,19 @@ export function startMetreBackstage(
     online = true;
     paint();
   };
-  const offs: Array<() => void> = [];
+  const onMode: EventListener = () => {
+    syncTimer();
+    paint();
+  };
   for (const [type, fn] of [
     ["pinkie:run-view", onRunView],
     ["pinkie:gateway-event", onGateway],
-    ["pinkie:sidebar-gateway-lost", onLost],
-    ["pinkie:sidebar-gateway-ready", onReady],
-    [
-      "laolao:modechange",
-      () => {
-        syncTimer();
-        paint();
-      },
-    ],
+    [LOST, onLost],
+    [READY, onReady],
+    ["laolao:modechange", onMode],
   ] as Array<[string, EventListener]>) {
     target.addEventListener(type, fn);
     offs.push(() => target.removeEventListener(type, fn));
-  }
-  // The 1s repaint only runs while in Metre; it is cleared otherwise and restarted on modechange.
-  let timer: ReturnType<typeof setInterval> | null = null;
-  function syncTimer(): void {
-    if (isMetre() && timer == null) {
-      timer = target.setInterval(paint, TICK_MS);
-    } else if (!isMetre() && timer != null) {
-      target.clearInterval(timer);
-      timer = null;
-    }
   }
   syncTimer();
   paint();
@@ -196,41 +219,53 @@ export function startMetreBackstage(
     get summary() {
       return current;
     },
-    setQueue(depth) {
-      queue = Math.max(0, Math.floor(depth) || 0);
-      paint();
-    },
-    setEngines(next) {
-      engines = next;
-      paint();
-    },
     paint,
-    dispose() {
-      if (timer != null) {
-        target.clearInterval(timer);
-        timer = null;
-      }
-      for (const off of offs) {
-        off();
-      }
-      band?.remove();
-    },
+    dispose,
   };
 }
 
-/** Decides at DOMContentLoaded (after deferred legacy injections), so the two never both paint. */
+/**
+ * Decides at DOMContentLoaded (after deferred legacy injections), so the two never both paint.
+ * Connection events dispatched before that are remembered and handed to the boot. Returns a
+ * disposer (also cancels a boot that has not started yet).
+ */
 export function installMetreBackstage(
   target: MetreBackstageTarget = globalThis as unknown as MetreBackstageTarget,
-): void {
+): () => void {
   const doc = target.document;
   if (!doc) {
-    return;
+    return () => {};
   }
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startMetreBackstage(target), {
-      once: true,
-    });
-  } else {
-    startMetreBackstage(target);
+  let boot: MetreBackstageBoot | null = null;
+  if (doc.readyState !== "loading") {
+    boot = startMetreBackstage(target);
+    return () => {
+      boot?.dispose();
+      boot = null;
+    };
   }
+  let early: boolean | null = null;
+  const onEarlyLost: EventListener = () => {
+    early = false;
+  };
+  const onEarlyReady: EventListener = () => {
+    early = true;
+  };
+  target.addEventListener(LOST, onEarlyLost);
+  target.addEventListener(READY, onEarlyReady);
+  const unhookEarly = () => {
+    target.removeEventListener(LOST, onEarlyLost);
+    target.removeEventListener(READY, onEarlyReady);
+  };
+  const onLoaded = () => {
+    unhookEarly();
+    boot = startMetreBackstage(target, Date.now, early);
+  };
+  doc.addEventListener("DOMContentLoaded", onLoaded, { once: true });
+  return () => {
+    unhookEarly();
+    doc.removeEventListener("DOMContentLoaded", onLoaded);
+    boot?.dispose();
+    boot = null;
+  };
 }
