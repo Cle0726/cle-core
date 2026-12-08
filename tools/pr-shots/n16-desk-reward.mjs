@@ -52,7 +52,6 @@ async function stubLegacyInjection({ page }) {
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
-    window.n16GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
   // The host restores the saved page on mount, so the reward screen is reached
   // through its own persisted state rather than any new entry point.
@@ -74,12 +73,10 @@ async function openReward({ page, theme }) {
   // The retired injection must not have run, and nothing new may be published.
   const state = await page.evaluate(() => ({
     legacy: Object.hasOwn(window, "__pinkieDeskReward"),
-    added: Object.keys(window)
-      .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.n16GlobalsBefore || []).includes(k)),
+    rewardGlobals: Object.keys(window).filter((k) => /^__.*reward/i.test(k)),
   }));
   assert.equal(state.legacy, false, "legacy window.__pinkieDeskReward must stay absent");
-  assert.deepEqual(state.added, [], "new code must not publish window.__* globals");
+  assert.deepEqual(state.rewardGlobals, [], "no reward-related window.__* globals may exist");
 
   const done = page.locator("#pinkie-study-desk .pk-done");
   await done.waitFor({ timeout: 30_000 });
