@@ -133,3 +133,71 @@ describe("sidebar-autohide wiring", () => {
     expect(css).not.toMatch(/!important|light-dark\(|:host-context|OpenClaw/);
   });
 });
+
+// The Pinkie index.html runs the entry module before the legacy injection's
+// `defer` script, so at install time readyState is "interactive" and the flag
+// is not set yet: the start decision has to wait for DOMContentLoaded.
+describe("installSidebarAutohide while deferred injections are still queued", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, "readyState");
+  });
+
+  function interactive(): void {
+    Object.defineProperty(document, "readyState", {
+      configurable: true,
+      get: () => "interactive",
+    });
+  }
+
+  it("stands down when the injection sets its flag after install, before DOMContentLoaded", () => {
+    interactive();
+    document.body.innerHTML = SIDEBAR;
+    const timer = fakePoll();
+    const win = stubWindow();
+    const boot = installSidebarAutohide({ win, poll: timer.poll });
+    expect(boot).not.toBeNull();
+    running.push(boot!);
+    expect(boot!.controller).toBeNull();
+    expect(timer.calls).toHaveLength(0);
+    expect(document.querySelector(".pinkie-sidebar-edge")).toBeNull();
+    win[LEGACY_SIDEBAR_AUTOHIDE_FLAG] = true;
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(boot!.controller).toBeNull();
+    expect(timer.calls).toHaveLength(0);
+    expect(document.querySelector(".pinkie-sidebar-edge")).toBeNull();
+    expect(document.documentElement.hasAttribute("data-pinkie-sidebar-auto")).toBe(false);
+    // The native toggle is left to the injection: never tagged or relabelled.
+    expect(
+      document.querySelector(".sidebar button")!.hasAttribute("data-pinkie-sidebar-toggle"),
+    ).toBe(false);
+  });
+
+  it("starts once at DOMContentLoaded without the flag; a later load event adds nothing", () => {
+    interactive();
+    document.body.innerHTML = SIDEBAR;
+    const timer = fakePoll();
+    const boot = installSidebarAutohide({ win: stubWindow(), poll: timer.poll });
+    running.push(boot!);
+    expect(boot!.controller).toBeNull();
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(boot!.controller).not.toBeNull();
+    expect(timer.calls).toHaveLength(1);
+    expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
+    window.dispatchEvent(new Event("load"));
+    expect(timer.calls).toHaveLength(1);
+    expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
+  });
+
+  it("stop() before DOMContentLoaded cancels the pending start", () => {
+    interactive();
+    document.body.innerHTML = SIDEBAR;
+    const timer = fakePoll();
+    const boot = installSidebarAutohide({ win: stubWindow(), poll: timer.poll });
+    boot!.stop();
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    window.dispatchEvent(new Event("load"));
+    expect(boot!.controller).toBeNull();
+    expect(timer.calls).toHaveLength(0);
+    expect(document.querySelector(".pinkie-sidebar-edge")).toBeNull();
+  });
+});
