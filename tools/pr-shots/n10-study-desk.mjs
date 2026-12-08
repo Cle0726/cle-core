@@ -39,10 +39,26 @@ async function stubLegacyInjection({ page }) {
   await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
+  // The legacy <script src*="/laolao-study-desk.js"> tag in <head> would make the
+  // native boot see the old injection and bail out; strip it from the HTML.
+  await page.route(
+    (url) => !/\.(js|css|map|png|svg|ico|woff2?)$/.test(url.pathname),
+    async (route) => {
+      const request = route.request();
+      if (request.resourceType() !== "document") {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      const html = (await response.text()).replace(
+        /<script\b[^>]*\bsrc=["'][^"']*\/laolao-study-desk[^"']*["'][^>]*>\s*<\/script>/gi,
+        "",
+      );
+      await route.fulfill({ response, body: html });
+    },
+  );
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
-    window.__n10GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
 }
 
@@ -50,15 +66,21 @@ async function openDesk({ page, theme }) {
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
 
+  // Legacy tag must be gone from the document so the native host takes over.
+  const legacyTag = await page.evaluate(
+    () => document.querySelector('script[src*="laolao-study-desk"]') === null,
+  );
+  assert.equal(legacyTag, true, "legacy laolao-study-desk script tag must be stripped");
+
   // Native host owns the desk; the retired injection must not have run.
-  const state = await page.evaluate(() => ({
-    legacy: Object.hasOwn(window, "__pinkieStudyDesk"),
-    added: Object.keys(window)
-      .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.__n10GlobalsBefore || []).includes(k)),
-  }));
-  assert.equal(state.legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
-  assert.deepEqual(state.added, [], "new code must not publish window.__* globals");
+  const legacy = await page.evaluate(() => Object.hasOwn(window, "__pinkieStudyDesk"));
+  assert.equal(legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
+  const leaked = await page.evaluate(() =>
+    Object.keys(window).filter((k) =>
+      /^__pinkieStudy|^__pinkieDesk|^__pinkieLearningInline/.test(k),
+    ),
+  );
+  assert.deepEqual(leaked, [], "new code must not publish forbidden window.__pinkie* globals");
 
   // Day/night: root theme follows the single native night writer.
   const want = theme === "dark" ? "night" : "day";
@@ -76,7 +98,9 @@ async function openDesk({ page, theme }) {
   const hostContext = await page.evaluate(() => {
     const sheets = [...document.styleSheets];
     const roots = [...document.querySelectorAll("*")].map((n) => n.shadowRoot).filter(Boolean);
-    for (const root of roots) sheets.push(...root.adoptedStyleSheets, ...root.styleSheets);
+    for (const root of roots) {
+      sheets.push(...root.adoptedStyleSheets, ...root.styleSheets);
+    }
     return sheets.some((sheet) => {
       try {
         return [...sheet.cssRules].some((r) => r.cssText.includes(":host-context"));

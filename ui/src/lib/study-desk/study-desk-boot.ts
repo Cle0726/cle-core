@@ -8,7 +8,9 @@
  * - Passes `syncNightMode` as `onApplyNightTheme` so the day/night toggle
  *   (study-desk.ts `toggleTheme`) re-applies `html[data-pinkie-night]` through
  *   the single native writer (see #805 7504139955).
- * - Inert when the legacy injection already owns `window.__pinkieStudyDesk`.
+ * - Inert when the DOM already carries the legacy `laolao-study-desk.js` script entry
+ *   (the head fragment ships it as type="application/x-pinkie-legacy" until
+ *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
  */
 import { syncNightMode } from "../night-mode-boot.ts";
 import {
@@ -18,7 +20,7 @@ import {
 } from "./study-desk.ts";
 import type { StudyDeskRequestFn } from "./types.ts";
 
-const LEGACY_DESK = "__pinkieStudyDesk";
+const LEGACY_DESK_SCRIPT = 'script[src*="/laolao-study-desk.js"]';
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 
 type Rpc = (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
@@ -38,7 +40,7 @@ export function installStudyDesk(
   overrides: Partial<StudyDeskControllerOptions> = {},
 ): StudyDeskBoot | null {
   const doc = target.document;
-  if (!doc || Object.hasOwn(target, LEGACY_DESK)) {
+  if (!doc || doc.querySelector(LEGACY_DESK_SCRIPT)) {
     return null;
   }
   const gwRequest: StudyDeskRequestFn = (async (
@@ -61,11 +63,31 @@ export function installStudyDesk(
     ...overrides,
   });
 
-  const reconcile = (): void => controller.reconcile();
+  let disposed = false;
+  const onReady = (): void => {
+    if (disposed) {
+      return;
+    }
+    // The legacy injection may have been inserted while the document was loading:
+    // yield to it instead of running two desks.
+    if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
+      disposed = true;
+      controller.destroy();
+      return;
+    }
+    controller.reconcile();
+  };
   if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", reconcile, { once: true });
+    doc.addEventListener("DOMContentLoaded", onReady, { once: true });
   } else {
-    reconcile();
+    onReady();
   }
-  return { controller, dispose: () => controller.destroy() };
+  return {
+    controller,
+    dispose: () => {
+      disposed = true;
+      doc.removeEventListener("DOMContentLoaded", onReady);
+      controller.destroy();
+    },
+  };
 }
