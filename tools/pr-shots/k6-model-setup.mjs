@@ -23,6 +23,19 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const SETUP_KEY = "__pinkieModelSetup";
 
+// True only when the element's box lies horizontally inside the viewport.
+// isVisible() is not enough: an off-canvas sidebar still counts as visible.
+async function isInViewport(page, locator) {
+  if (!(await locator.isVisible().catch(() => false))) {
+    return false;
+  }
+  const box = await locator.boundingBox().catch(() => null);
+  const viewport = page.viewportSize();
+  return Boolean(
+    box && viewport && box.width > 0 && box.x >= 0 && box.x + box.width <= viewport.width,
+  );
+}
+
 const scenario = {
   assistantName: "Pinkie",
   sessionKey: "main",
@@ -89,9 +102,11 @@ async function setup({ page }) {
     { timeout: 15_000 },
   );
 
-  // At width 820 the sidebar may be collapsed, hiding the gear icon.
+  // At width 820 the sidebar is collapsed off-canvas (translateX(-100%)):
+  // Playwright still reports the gear as visible, but its box sits at x < 0,
+  // so only click it when it is really inside the viewport.
   const gear = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
-  if (await gear.isVisible().catch(() => false)) {
+  if (await isInViewport(page, gear)) {
     await gear.click();
   } else {
     const opened = await page.evaluate((setupKey) => {
@@ -164,7 +179,29 @@ async function setup({ page }) {
     throw new Error("k6-model-setup: bundled stylesheet lacks .pinkie-model-setup__list rules");
   }
 
-  await page.locator("#pinkie-model-setup").scrollIntoViewIfNeeded();
+  const panel = page.locator("#pinkie-model-setup");
+  await panel.scrollIntoViewIfNeeded();
+
+  // The shot must show the panel itself: inside the viewport and not covered
+  // (e.g. by the collapsed sidebar or its backdrop at 820).
+  if (!(await isInViewport(page, panel))) {
+    throw new Error(
+      `k6-model-setup: #pinkie-model-setup outside viewport (${JSON.stringify(await panel.boundingBox())})`,
+    );
+  }
+  const blocker = await panel.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const top = Math.max(rect.top, 0);
+    const bottom = Math.min(rect.bottom, window.innerHeight);
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, (top + bottom) / 2);
+    if (hit && el.contains(hit)) {
+      return null;
+    }
+    return hit ? `${hit.tagName.toLowerCase()}#${hit.id}.${hit.className}` : "nothing";
+  });
+  if (blocker) {
+    throw new Error(`k6-model-setup: #pinkie-model-setup is covered by ${blocker}`);
+  }
 
   if (interceptedJs < 1) {
     throw new Error(
