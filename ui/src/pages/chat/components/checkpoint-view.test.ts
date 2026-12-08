@@ -135,9 +135,10 @@ describe("renderCheckpointDialog", () => {
     render(renderCheckpointDialog(dialogView()), host);
     const box = host.querySelector(".laolao-modal.pinkie-ckpt-modal");
     expect(box?.querySelector(".laolao-modal__title")?.textContent).toBe("回到第 2 轮之前");
-    expect(box?.querySelector(".laolao-modal__body")?.textContent).toBe(
-      "第 2 轮和之后的对话会撤掉；这几轮里改过的文件会还原。",
-    );
+    // No explanation paragraph under the title (kx5 review of #502).
+    expect(box?.querySelector(".laolao-modal__body")).toBeNull();
+    expect(host.textContent).not.toContain("会撤掉");
+    expect(host.querySelector("openclaw-modal-dialog")?.hasAttribute("description")).toBe(false);
     expect(
       [...host.querySelectorAll(".pinkie-ckpt-group__title")].map((node) => node.textContent),
     ).toEqual(["会还原", "之后被别处改过（勾上才覆盖）", "还原不了"]);
