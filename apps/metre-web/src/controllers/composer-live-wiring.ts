@@ -433,6 +433,11 @@ function isTerminalTurnEvent(envelope: Pick<ThreadEventEnvelope, "kind">): boole
   );
 }
 
+/** Already-mapped attachment (has a string id) vs. a raw DOM File from the picker/paste. */
+function isAttachmentFile(file: File | AttachmentFile): file is AttachmentFile {
+  return "id" in file && typeof file.id === "string";
+}
+
 export class ComposerLiveWiring {
   private readonly ports: ComposerLiveWiringPorts;
   private readonly createId: () => string;
@@ -561,7 +566,7 @@ export class ComposerLiveWiring {
     const mapped: AttachmentFile[] = [];
     const blobById = new Map<string, Blob>();
     for (const file of files) {
-      if ("id" in file && typeof file.id === "string") {
+      if (isAttachmentFile(file)) {
         mapped.push(file);
       } else {
         const id = `att-${this.createId()}`;
