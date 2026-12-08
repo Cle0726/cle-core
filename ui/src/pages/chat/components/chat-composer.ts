@@ -118,7 +118,56 @@ type ChatComposerProps = {
   onScrollToBottom?: () => void;
   onAttachmentsChange?: (attachments: ChatAttachment[]) => void;
   onGoalCommand?: (command: string) => void;
+  research?: ChatComposerResearch;
 };
+
+/** K6 composer-tray: the 「深度研究」 switch state the pane hands down. */
+export type ChatComposerResearch = {
+  armed: boolean;
+  busy: boolean;
+  /** Resolves to the requested state (true = arming), or null when ignored. */
+  onToggle: () => Promise<boolean | null>;
+};
+
+const RESEARCH_TITLE_ON = "下一条消息会做深度研究（再点一下取消）";
+const RESEARCH_TITLE_OFF = "深度研究：查资料、交叉核对，写成带来源的报告";
+
+/**
+ * Native `.laolao-research-btn` (super-pinkie laolao-capabilities.js): same
+ * class, icon, label and titles, so composer-extensions.css and the tray's
+ * `find()` see exactly what the injection painted.
+ */
+export function renderComposerResearchButton(research: ChatComposerResearch | undefined) {
+  if (!research) {
+    return nothing;
+  }
+  const onClick = async (event: MouseEvent) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const requested = await research.onToggle();
+    if (requested === true) {
+      button.closest(".agent-chat__input")?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    }
+  };
+  return html`<button
+    type="button"
+    class="laolao-research-btn ${research.armed ? "is-on" : ""}"
+    aria-label="深度研究"
+    aria-pressed=${research.armed ? "true" : "false"}
+    title=${research.armed ? RESEARCH_TITLE_ON : RESEARCH_TITLE_OFF}
+    ?disabled=${research.busy}
+    @click=${onClick}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15 15 5 5" />
+      <path
+        class="laolao-research-btn__spark"
+        d="M10.5 7.6l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z"
+      />
+    </svg>
+    <span>深度研究</span>
+  </button>`;
+}
 
 type PendingClearedSubmittedDraft = {
   key: string;
@@ -2453,6 +2502,7 @@ export function renderChatComposer(props: ChatComposerProps) {
           </div>
           <div class="agent-chat__composer-actions">
             ${renderChatPrimaryActions(runControlsProps)}
+            ${renderComposerResearchButton(props.research)}
           </div>
         </div>
 

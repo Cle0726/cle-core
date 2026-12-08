@@ -100,6 +100,7 @@ export class MetreLiveLayout extends LitElement {
     }
     .row-topbar {
       flex: none;
+      height: var(--topbar-h, 48px);
       position: relative;
       z-index: var(--metre-z-bar, 20);
     }
