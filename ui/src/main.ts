@@ -20,6 +20,7 @@ import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installRest } from "./lib/rest-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
+import { installSplashFx } from "./lib/splash-recap/splash-fx-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
@@ -60,6 +61,8 @@ installRest();
 installPageWarmup();
 // K6-17: shared motion primitives on window.PinkieMotion (inert when a legacy injection owns it).
 installPinkieMotion();
+// K6: cold-start splash FX bridge on window.PinkieSplashFx (inert when a legacy injection owns it).
+installSplashFx();
 // K6: crew strip bridge window.PinkieCrew (inert when a legacy injection owns it).
 installPinkieCrew();
 // K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
