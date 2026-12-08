@@ -377,4 +377,36 @@ describe("feedback boot — legacy guard", () => {
     }
     expect(Object.keys(window).filter((name) => name.startsWith("__"))).toEqual(before);
   });
+
+  // The entry module runs while readyState is already "interactive", before laolao-feedback.js
+  // (defer, after the native-assets slot) has set its owner global.
+  it("still waits for DOMContentLoaded when the entry runs at readyState interactive", async () => {
+    Object.defineProperty(document, "readyState", { value: "interactive", configurable: true });
+    const target = makeTarget();
+    try {
+      settingsScroll();
+      installFeedback(target);
+      expect(document.querySelector("#pinkie-feedback-card")).toBeNull();
+      target[LEGACY_OWNER] = { mount() {} };
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      await flush();
+      expect(document.querySelector("#pinkie-feedback-card")).toBeNull();
+      expect(calls).toEqual([]);
+    } finally {
+      delete (document as unknown as Record<string, unknown>).readyState;
+    }
+  });
+
+  it("starts right away once the document is complete", async () => {
+    Object.defineProperty(document, "readyState", { value: "complete", configurable: true });
+    const target = makeTarget();
+    try {
+      settingsScroll();
+      installFeedback(target);
+      boot = startFeedback(target);
+      expect(document.querySelector("#pinkie-feedback-card")).not.toBeNull();
+    } finally {
+      delete (document as unknown as Record<string, unknown>).readyState;
+    }
+  });
 });
