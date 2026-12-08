@@ -11,7 +11,12 @@
  * globals. Chip styles live in `styles/metre-suggest.css` (imported from
  * styles.css).
  *
- * Inert when a legacy injection already owns `Pinkie.metreSuggest`.
+ * Idempotent: when `Pinkie.metreSuggest` already exists (a legacy injection, or
+ * an earlier install) it is reused and nothing is assigned or attached again.
+ * The property is published writable, because the legacy injection (strict
+ * mode) still does `window.Pinkie.metreSuggest = …` when it loads after this
+ * boot; once it has taken the name over, the native chips stand down so the
+ * row is never drawn twice.
  */
 import { KEY, createMetreSuggest, type MetreSuggestStorage } from "./metre-suggest.ts";
 
@@ -33,7 +38,10 @@ function storageOf(target: MetreSuggestTarget): MetreSuggestStorage | undefined 
   }
 }
 
-/** Installs the metre-suggest bridge. Returns it, or null (no document / legacy owns it). */
+/**
+ * Installs the metre-suggest bridge. Returns the bridge in use (an existing one is
+ * reused), or null when there is no document or `Pinkie` cannot take it.
+ */
 export function installMetreSuggest(
   target: MetreSuggestTarget = globalThis as unknown as MetreSuggestTarget,
 ): MetreSuggestBridge | null {
@@ -46,8 +54,13 @@ export function installMetreSuggest(
     return null;
   }
   if (existing && Object.hasOwn(existing, "metreSuggest")) {
+    const current = existing.metreSuggest;
+    return current && typeof current === "object" ? (current as MetreSuggestBridge) : null;
+  }
+  if (existing && !Object.isExtensible(existing)) {
     return null;
   }
+  const pinkie: Record<string, unknown> = existing ?? {};
   const raf =
     typeof target.requestAnimationFrame === "function"
       ? (target.requestAnimationFrame as (cb: FrameRequestCallback) => number).bind(target)
@@ -55,19 +68,21 @@ export function installMetreSuggest(
           cb(0);
           return 0;
         };
+  let bridge: MetreSuggestBridge | null = null;
   const suggest = createMetreSuggest({
     doc,
     win: target as unknown as Window,
     storage: storageOf(target),
     requestAnimationFrame: raf,
-    isMetre: () => doc.documentElement.getAttribute("data-laolao-mode") === "metre",
+    isMetre: () =>
+      pinkie.metreSuggest === bridge &&
+      doc.documentElement.getAttribute("data-laolao-mode") === "metre",
   });
-  const bridge: MetreSuggestBridge = Object.freeze({
+  bridge = Object.freeze({
     pick: suggest.pick,
     check: suggest.check,
     KEY,
   });
-  const pinkie = existing ?? {};
   if (pinkie !== existing) {
     target.Pinkie = pinkie as never;
   }
@@ -75,6 +90,7 @@ export function installMetreSuggest(
     value: bridge,
     enumerable: true,
     configurable: true,
+    writable: true,
   });
   suggest.attach();
   return bridge;
