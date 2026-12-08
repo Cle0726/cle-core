@@ -56,6 +56,43 @@ describe("shouldAskRunNotifyPermission", () => {
     ).toBe(true);
   });
 
+  it("native shell: asks only once the shell reported default and nothing was answered", () => {
+    const native = { ...ENV, hasNativeNotifier: true, notification: null };
+    expect(shouldAskRunNotifyPermission({ ...native, storage: memoryStorage() })).toBe(false);
+    expect(
+      shouldAskRunNotifyPermission({
+        ...native,
+        nativePermission: "default",
+        storage: memoryStorage(),
+      }),
+    ).toBe(true);
+    for (const nativePermission of ["granted", "denied", ""]) {
+      expect(
+        shouldAskRunNotifyPermission({ ...native, nativePermission, storage: memoryStorage() }),
+      ).toBe(false);
+    }
+    const asked = memoryStorage();
+    asked.setItem(RUN_NOTIFY_ASKED_KEY, "no");
+    expect(
+      shouldAskRunNotifyPermission({ ...native, nativePermission: "default", storage: asked }),
+    ).toBe(false);
+  });
+
+  it("native shell answer goes to pinkieNotify, not the browser", () => {
+    const native = { postMessage: vi.fn() };
+    const requestPermission = vi.fn();
+    const storage = memoryStorage();
+    answerRunNotifyPermission(true, {
+      native,
+      notification: { permission: "default", requestPermission },
+      storage,
+    });
+    expect(native.postMessage).toHaveBeenCalledWith({ action: "request-permission" });
+    expect(requestPermission).not.toHaveBeenCalled();
+    answerRunNotifyPermission(false, { native, notification: null, storage: memoryStorage() });
+    expect(native.postMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("never asks with a native notifier, a decided permission or a remembered answer", () => {
     expect(
       shouldAskRunNotifyPermission({ ...ENV, hasNativeNotifier: true, storage: memoryStorage() }),
