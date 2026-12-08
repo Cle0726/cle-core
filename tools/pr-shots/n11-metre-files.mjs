@@ -8,7 +8,10 @@
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
-const sessionKey = "agent:project:dashboard:current";
+// Metre session key: the legacy mode switcher derives data-laolao-mode from
+// the key on every render (popstate included), and the native controller
+// only holds files in Metre.
+const sessionKey = "agent:metre:dashboard:current";
 const WORKBENCH = "__pinkieWorkbench";
 const HELD_REASON = "Metre 正在改这个文件，这一轮结束后可以编辑";
 const LOCK = `.pk-wb-tab.is-active .pk-wb-tab__readonly[title="${HELD_REASON}"]`;
@@ -34,7 +37,7 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     // Metre is not locked in this shot, so the lock injection does not force chat.
     "pinkie.guard.metreStatus": { locked: false, configured: false, lockedUntil: 0 },
-    "pinkie.fs.status": { root: "/proj", agentId: "project" },
+    "pinkie.fs.status": { root: "/proj", agentId: "metre" },
     "pinkie.fs.list": { entries: [] },
     "pinkie.fs.read": {
       kind: "text",
@@ -71,16 +74,15 @@ await captureShots({
     if (legacy) {
       throw new Error("legacy laolao-metre-files.js must be stubbed in this shot");
     }
-    // The workbench reads the session from ?session= and needs a workbench mode;
-    // the native controller only holds files in Metre. replaceState fires no
-    // event, so dispatch popstate like a real navigation: the workbench's sync()
-    // then runs switchSession(), which loads pinkie.fs.status into state.info.
+    // The workbench reads the session from ?session=. replaceState fires no
+    // event, so dispatch popstate like a real navigation: the mode switcher
+    // re-renders from the agent:metre: key (data-laolao-mode="metre") and the
+    // workbench's sync() runs switchSession(), which loads pinkie.fs.status.
     await page.evaluate(
       async ({ name, key }) => {
         const url = new URL(location.href);
         url.searchParams.set("session", key);
         history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-        document.documentElement.setAttribute("data-laolao-mode", "metre");
         window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
         await Reflect.get(window, name).show();
       },
@@ -91,7 +93,11 @@ await captureShots({
         ({ name, key }) => {
           const state = Reflect.get(window, name)?.state;
           return Boolean(
-            state?.visible && state.key === key && state.info?.root && !state.info.error,
+            document.documentElement.dataset.laolaoMode === "metre" &&
+            state?.visible &&
+            state.key === key &&
+            state.info?.root &&
+            !state.info.error,
           );
         },
         { name: WORKBENCH, key: sessionKey },
@@ -131,7 +137,7 @@ await captureShots({
     const write = { phase: "start", name: "write", args: { path: "/proj/src/a.ts" } };
 
     // A write tool on another session must not lock.
-    await emit("tool", write, "agent:project:dashboard:other");
+    await emit("tool", write, "agent:metre:dashboard:other");
     await page.waitForTimeout(500);
     if ((await lock.count()) !== 0) {
       throw new Error("other sessionKey must not lock the tab");
