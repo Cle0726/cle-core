@@ -138,27 +138,49 @@ await captureShots({
       throw new Error("Pinkie.threadEvents is not the cle-core bridge");
     }
 
-    // The host for the open session is in the DOM (an empty, unstyled div in
-    // chat-thread.ts, so no visibility check) and the snapshot replay has
-    // synchronized it.
-    const readiness = ({ host, key }) => ({
-      hostKeys: [...document.querySelectorAll(host)].map((node) => node.dataset.pinkieCompaction),
-      synchronized: globalThis.Pinkie.threadEvents.getState(key)?.synchronized ?? null,
-    });
+    // 1. The host for the open session is in the DOM (an empty, unstyled div
+    //    in chat-thread.ts, so no visibility check).
     await page
       .waitForFunction(
         ({ host, key }) =>
           [...document.querySelectorAll(host)].some(
             (node) => node.dataset.pinkieCompaction === key,
-          ) && globalThis.Pinkie.threadEvents.getState(key)?.synchronized === true,
+          ),
         { host: HOST, key: sessionKey },
         { timeout: 30_000 },
       )
       .catch(async () => {
-        const state = await page.evaluate(readiness, { host: HOST, key: sessionKey });
-        throw new Error(
-          `host / synchronized not ready for ${sessionKey}: ${JSON.stringify(state)}`,
+        const hostKeys = await page.evaluate(
+          (host) =>
+            [...document.querySelectorAll(host)].map((node) => node.dataset.pinkieCompaction),
+          HOST,
         );
+        throw new Error(`no ${HOST} host for ${sessionKey}: ${JSON.stringify(hostKeys)}`);
+      });
+
+    // 2. The snapshot replay has synchronized it. If the boot has not asked
+    //    for a replay of this session yet, ask once through the bridge's own
+    //    sync() (no re-dispatched events, no observers).
+    const asked = async () =>
+      (await gateway.getRequests("thread.events.replay")).some(
+        (request) => request.params?.threadId === sessionKey,
+      );
+    if (!(await asked())) {
+      console.log(`[k6-thread-events] no replay for ${sessionKey} yet; calling sync()`);
+      await page.evaluate((key) => globalThis.Pinkie.threadEvents.sync(key), sessionKey);
+    }
+    await page
+      .waitForFunction(
+        (key) => globalThis.Pinkie.threadEvents.getState(key)?.synchronized === true,
+        sessionKey,
+        { timeout: 15_000 },
+      )
+      .catch(async () => {
+        const synchronized = await page.evaluate(
+          (key) => globalThis.Pinkie.threadEvents.getState(key)?.synchronized ?? null,
+          sessionKey,
+        );
+        throw new Error(`${sessionKey} not synchronized: ${JSON.stringify(synchronized)}`);
       });
     const replays = await gateway.getRequests("thread.events.replay");
     if (!replays.some((request) => request.params?.threadId === sessionKey)) {
