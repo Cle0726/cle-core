@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import { render } from "lit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { renderNativeAssistantActions, type SideBySideStarter } from "./message-actions-view.ts";
 
@@ -39,8 +39,24 @@ const flush = () =>
     setTimeout(resolve, 0);
   });
 
+const pinkieHost = globalThis as { Pinkie?: unknown };
+let savedPinkie: unknown;
+let hadPinkie = false;
+
+beforeEach(() => {
+  // vitest runs this file with `isolate: false`, so other files may have installed
+  // a live `Pinkie`; keep their value and give each case a clean slate.
+  hadPinkie = Object.hasOwn(pinkieHost, "Pinkie");
+  savedPinkie = pinkieHost.Pinkie;
+  delete pinkieHost.Pinkie;
+});
+
 afterEach(() => {
-  delete (globalThis as { Pinkie?: unknown }).Pinkie;
+  if (hadPinkie) {
+    pinkieHost.Pinkie = savedPinkie;
+  } else {
+    delete pinkieHost.Pinkie;
+  }
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -92,7 +108,14 @@ describe("并排再答 key", () => {
   });
 
   it("counts an undefined supported() as supported, like the legacy probe", () => {
-    expect(sbsButton(mount({ sideBySide: { supported: () => undefined } }))).not.toBeNull();
+    expect(
+      sbsButton(mount({ sideBySide: { supported: () => undefined, startComparison: vi.fn() } })),
+    ).not.toBeNull();
+  });
+
+  it("is absent when the bridge exposes neither start nor startComparison", () => {
+    expect(sbsButton(mount({ sideBySide: { supported: () => true } }))).toBeNull();
+    expect(sbsButton(mount({ sideBySide: { supported: () => undefined } }))).toBeNull();
   });
 
   it("reads the live Pinkie.sideBySide by default", () => {
@@ -137,6 +160,15 @@ describe("并排再答 key", () => {
     expect(startComparison).toHaveBeenCalledWith({ key: "agent:main:s1", entryId: "user" });
     await flush();
     expect(document.querySelector(".pinkie-msg-toast")?.textContent).toBe("先选两个模型");
+  });
+
+  it("survives a startComparison that resolves nothing", async () => {
+    const startComparison = vi.fn(() => undefined as unknown as Promise<never>);
+    const host = mount({ sideBySide: { startComparison } as SideBySideStarter });
+    expect(() => sbsButton(host)!.click()).not.toThrow();
+    await flush();
+    expect(startComparison).toHaveBeenCalledWith({ key: "agent:main:s1", entryId: "user" });
+    expect(document.querySelector(".pinkie-msg-toast")).toBeNull();
   });
 
   it("toasts a thrown start error instead of breaking the row", async () => {
