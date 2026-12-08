@@ -91,7 +91,6 @@ async function prepareHost({ page }) {
     setMode();
     document.addEventListener("readystatechange", setMode);
     document.addEventListener("DOMContentLoaded", setMode);
-    window.n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
 }
 
@@ -145,27 +144,28 @@ async function openDrill({ page, theme }) {
   const state = await page.evaluate(() => ({
     legacy: Object.hasOwn(window, "__pinkieDrill"),
     legacyDesk: Object.hasOwn(window, "__pinkieStudyDesk"),
-    added: Object.keys(window)
-      .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.n15GlobalsBefore || []).includes(k)),
+    // Only the names this feature could publish. A whole-`__*` snapshot is useless here:
+    // the bundle installs dozens of unrelated legacy injections, each with its own globals.
+    leaked: Object.keys(window).filter((k) =>
+      /^__pinkieStudy|^__pinkieDesk|^__pinkieDrill/.test(k),
+    ),
   }));
   assert.equal(state.legacy, false, "legacy window.__pinkieDrill must stay absent");
   assert.equal(state.legacyDesk, false, "legacy window.__pinkieStudyDesk must stay absent");
-  // The installed bundle still ships legacy injections this PR does not retire, and they
-  // publish their own globals; cle-core code (ui/src) references none of these names
-  // (same set as #532 n10-study-desk.mjs). Anything outside it comes from the new code.
+  // prepareHost blanks every laolao-study-desk*.js, so the retired host publishes nothing.
+  // The injections that stay installed still publish these five; cle-core (ui/src) references
+  // none of them. Anything outside this set would come from the new code.
   const LEGACY_OWNED = new Set([
-    "__pinkieLearningInline", // laolao-learning-inline.js
-    "__pinkieDeskIcons", // vendor/lucide/icons.js
-    "__pinkieDeskVendors", // vendor/study-desk-after.js
-    "__pinkieDeskKit", // laolao-desk-kit.js
     "__pinkieDeskChat", // laolao-desk-chat.js
+    "__pinkieDeskKit", // laolao-desk-kit.js
     "__pinkieDeskReward", // laolao-desk-reward.js
+    "__pinkieDeskVendors", // vendor/study-desk-after.js
+    "__pinkieDeskPreviousVendors", // vendor/study-desk-before.js
   ]);
   assert.deepEqual(
-    state.added.filter((k) => !LEGACY_OWNED.has(k)),
+    state.leaked.filter((k) => !LEGACY_OWNED.has(k)),
     [],
-    "new code must not publish window.__* globals",
+    "new code must not publish forbidden window.__pinkie* globals",
   );
 
   // Production styles only: the drill rules must come from a stylesheet the App loaded itself.
