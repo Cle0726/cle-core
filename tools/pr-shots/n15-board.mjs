@@ -4,6 +4,8 @@
 // retires are answered with 200 and an empty body:
 //   - laolao-study-desk*.js   (legacy host + legacy board)
 //   - laolao-study-desk*.css
+// and the <script src=".../laolao-study-desk*.js"> tags are removed from the HTML:
+// the native host yields while the laolao-study-desk.js entry is in the DOM.
 // Shots: Pinkie mode, 1440 / 820, day / night. If the installed bundle cannot be
 // reached (bare mode), run with SHOTS_MODE=bare and say so in the PR.
 import assert from "node:assert/strict";
@@ -57,6 +59,20 @@ async function stubLegacyInjection({ page }) {
   );
   await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+  );
+  await page.route(
+    (url) => !/\.(js|css|map|png|svg|ico|woff2?)$/.test(url.pathname),
+    async (route) => {
+      if (route.request().resourceType() !== "document") {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      const html = (await response.text()).replace(
+        /<script\b[^>]*\bsrc=["'][^"']*\/laolao-study-desk[^"']*["'][^>]*>\s*<\/script>/gi,
+        "",
+      );
+      await route.fulfill({ response, body: html });
+    },
   );
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
@@ -116,15 +132,24 @@ async function openBoard({ page, theme }) {
     assert.equal((await metric.locator(".b-unit").textContent())?.trim(), want.unit);
     assert.equal((await metric.locator(".b-delta").textContent())?.trim(), want.note);
   }
-  // Legacy host/board DOM must be absent; the native root is the only desk.
+  // Laid out by cle-core: laolao-study-desk-board.css is blanked, so the metric grid
+  // must come from study-desk-core.css (#pinkie-study-desk .b-metrics).
+  assert.equal(
+    await page
+      .locator("#pinkie-study-desk .b-metrics")
+      .evaluate((n) => getComputedStyle(n).display),
+    "grid",
+    ".b-metrics must be laid out by study-desk-core.css",
+  );
+  // Legacy host/board must not have run and their script tags are stripped. The
+  // <link> tags stay in the HTML (only their responses are blanked), so they are not counted.
   assert.equal(await page.locator("#pinkie-study-desk").count(), 1, "single native desk root");
   const legacy = await page.evaluate(
     () =>
-      document.querySelectorAll(
-        "[id^='laolao-study-desk'], link[href*='laolao-study-desk'], script[src*='laolao-study-desk']",
-      ).length,
+      document.querySelectorAll("[id^='laolao-study-desk'], script[src*='laolao-study-desk']")
+        .length,
   );
-  assert.equal(legacy, 0, "legacy laolao-study-desk DOM/assets must not be present");
+  assert.equal(legacy, 0, "legacy laolao-study-desk DOM / script tags must not be present");
   const added = await page.evaluate(
     (known) =>
       Object.keys(window)
