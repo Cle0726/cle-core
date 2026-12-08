@@ -78,13 +78,28 @@ await captureShots({
         status: api?.status?.(),
         homes: document.querySelectorAll(".laolao-startup-home").length,
         greeting: document.querySelector(".laolao-startup-home h2")?.textContent ?? "",
-        legacyCss: [...document.styleSheets].some((s) =>
-          /laolao-startup-home\.css/.test(s.href || ""),
-        ),
+        // The stubbed legacy <link> stays in document.styleSheets with an empty
+        // body, so only a legacy sheet that actually carries rules counts.
+        legacyCss: [...document.styleSheets].some((s) => {
+          if (!/laolao-startup-home\.css/.test(s.href || "")) {
+            return false;
+          }
+          try {
+            return s.cssRules.length > 0;
+          } catch {
+            return true;
+          }
+        }),
       };
     }, HOME_KEY);
     console.log("[startup-home] legacy injection blocked", st);
     console.log("[startup-home] boot", report);
+    const stubbed = (ext) => st.blocked.some((u) => new URL(u).pathname.endsWith(`.${ext}`));
+    if (st.pinkie && !(stubbed("js") && stubbed("css"))) {
+      throw new Error(
+        `expected both legacy startup-home files stubbed, got ${JSON.stringify(st.blocked)}`,
+      );
+    }
     if (!report.native || !report.status?.active || report.homes !== 1 || report.legacyCss) {
       throw new Error(`expected one native startup home, got ${JSON.stringify(report)}`);
     }
