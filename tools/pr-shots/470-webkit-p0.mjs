@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // PR #470 screenshots (WebKit :host-context dark-token fix + 820px topbar-h
 // overlay fix in apps/metre-web). Same shape as 449-vparity.mjs: build
-// apps/metre-web, then drive metre-web-suite.mjs against that build -- here
-// twice into the same --out directory, because the wanted matrix is not a
-// single themes x viewports product:
-//   - mw-split-board night @ wide (1440x900)
+// apps/metre-web, then drive metre-web-suite.mjs against that build once,
+// capturing the full 4-shot mw-split-board matrix:
+//   - mw-split-board day + night @ wide (1440x900)
 //   - mw-split-board day + night @ narrow (820x1180)
-// Finally one classic Pinkie-mode home capture through lib.mjs's
-// captureShots, confirming that standalone apps/metre-web/src/styles/tokens.css's
-// `--topbar-h: 48px` does not shift the classic UI.
+// Finally classic Pinkie-mode home captures through lib.mjs's captureShots at
+// 1440 and 820 in light and dark, confirming that standalone
+// apps/metre-web/src/styles/tokens.css's `--topbar-h: 48px` does not shift
+// the classic UI.
 //
 // Usage (matches every other tools/pr-shots/*.mjs script's --out contract):
 //   node --import tsx tools/pr-shots/470-webkit-p0.mjs --out <dir>
@@ -66,18 +66,15 @@ function runSuite(themes, viewports) {
   );
 }
 
-console.log("470-webkit-p0: capturing mw-split-board night @ wide...");
-runSuite("night", "wide");
-
-console.log("470-webkit-p0: capturing mw-split-board day,night @ narrow...");
-runSuite("day,night", "narrow");
+console.log("470-webkit-p0: capturing mw-split-board day,night @ wide,narrow...");
+runSuite("day,night", "wide,narrow");
 
 console.log("470-webkit-p0: capturing classic Pinkie home...");
 await captureShots({
   name: "470-classic-pinkie-home",
   route: "chat",
-  widths: [1440],
-  themes: ["light"],
+  widths: [1440, 820],
+  themes: ["light", "dark"],
   scenario: {
     assistantName: "Pinkie",
     sessionKey: "agent:project:dashboard:current",
