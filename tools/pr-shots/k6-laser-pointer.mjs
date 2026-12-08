@@ -240,10 +240,24 @@ await captureShots({
       railEntries: await page.evaluate(
         () => document.querySelectorAll("#pinkie-laser-rail-entry").length,
       ),
+      // Coordinator 05:14: the strip must sit above the composer, not on its
+      // toolbar row. Positive = clear gap in px between strip and composer.
+      hintClearance: await page.evaluate(() => {
+        const hint = document.getElementById("pinkie-laser-hint")?.getBoundingClientRect();
+        const composer = document.querySelector(".agent-chat__input")?.getBoundingClientRect();
+        if (!hint || !composer || composer.height === 0) {
+          return null;
+        }
+        // The show transition slides 8px up; measure the settled position.
+        return Math.round(composer.top - hint.bottom);
+      }),
     };
     console.log(`k6-laser-pointer spot ${width}-${theme}: ${JSON.stringify(report)}`);
     if (report.tool !== "spot" || !report.hint?.startsWith("聚光灯")) {
       throw new Error(`unexpected spotlight state ${JSON.stringify(report)}`);
+    }
+    if (report.hintClearance == null || report.hintClearance < 4) {
+      throw new Error(`hint strip overlaps the composer: ${JSON.stringify(report)}`);
     }
   },
 });
