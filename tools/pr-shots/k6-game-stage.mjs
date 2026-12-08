@@ -108,6 +108,22 @@ await captureShots({
           // The desk's chat view is pointer-events:none; the practice set takes input.
           pointerEvents: "auto",
         });
+        // #613 shots 48036726508: a fixed 8% inset ran over the session sidebar and the
+        // composer. Lay the set over the chat column instead: the widest visible
+        // textarea's left/right edges, ending just above it.
+        const composer = [...document.querySelectorAll("textarea")]
+          .map((el) => el.getBoundingClientRect())
+          .filter((r) => r.width > 200 && r.height > 0)
+          .toSorted((a, b) => b.width - a.width)[0];
+        if (composer && composer.top - 76 >= 360) {
+          Object.assign(host.style, {
+            inset: "auto",
+            top: "64px",
+            left: `${Math.round(composer.left)}px`,
+            width: `${Math.round(composer.width)}px`,
+            maxHeight: `${Math.round(composer.top - 76)}px`,
+          });
+        }
         desk.append(host);
         const items = [
           { qkind: "choice", point: "时态", no: 3, itemId: "shot-1" },
