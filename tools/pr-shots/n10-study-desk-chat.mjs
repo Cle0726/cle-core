@@ -158,7 +158,7 @@ async function openChatCard({ page, theme }) {
   await page.waitForFunction(cardShown, undefined, { timeout: 15_000 });
   await page.mouse.move(0, 0);
 
-  // Shadow DOM stylesheets must not use :host-context().
+  // Shadow DOM stylesheets must not use host-context selectors (keyword built at runtime).
   const banned = [":host", "context"].join("-");
   const hostContext = await page.evaluate((needle) => {
     const sheets = [...document.styleSheets];
@@ -181,6 +181,8 @@ await captureShots({
   name: "n10-study-desk-chat",
   route: "chat",
   scenario,
+  // The default sidebar session list is hidden in learning mode; the desk is the landmark.
+  ready: "#pinkie-study-desk",
   widths: [1440, 820],
   prepare: stubLegacyInjection,
   setup: openChatCard,
