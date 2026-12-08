@@ -20,6 +20,7 @@ import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
+import { installGamePractice } from "./pages/chat/game-practice-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
@@ -94,6 +95,9 @@ installComposerTray();
 // K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
 // Inert when the legacy injection already owns Pinkie.metreAllow.
 installMetreAllow();
+// K6: study-game question bank (desk views gamepractice / gamepracset) as
+// window.__pinkieGamePractice (replaces laolao-game-practice.js).
+installGamePractice();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
