@@ -25,6 +25,7 @@ const FAILURE_SENTINEL = "The agent run failed before producing a reply.";
 const FAILURE_NOTICE = "这次模型调用失败，碧琪暂时没能完成回复。";
 const MODE_ATTR = "data-laolao-mode";
 const MODE_EVENT = "laolao:modechange";
+const LEGACY_SCRIPT_SELECTOR = 'script[src*="/laolao-phrases.js"]';
 
 let handle: InstallHandle | null = null;
 
@@ -98,10 +99,36 @@ function teardownCalls(h: ObserverHandle): number {
   );
 }
 
+function installDomWatch() {
+  const observers: ObserverHandle[] = [];
+  const createObserver = vi.fn(() => {
+    const observer = makeObserverHandle();
+    observers.push(observer);
+    return observer;
+  });
+  host().Pinkie = { domWatch: { createObserver } };
+  return { createObserver, observers };
+}
+
+function appendLegacyScript(src: string): HTMLScriptElement {
+  const script = document.createElement("script");
+  script.setAttribute("src", src);
+  document.head.append(script);
+  return script;
+}
+
+function modeListenerAdds(...spies: Array<{ mock: { calls: unknown[][] } }>): number {
+  return spies.flatMap((spy) => spy.mock.calls).filter((call) => call[0] === MODE_EVENT).length;
+}
+
 afterEach(() => {
   handle?.dispose();
   handle = null;
   vi.restoreAllMocks();
+  for (const script of document.querySelectorAll(LEGACY_SCRIPT_SELECTOR)) {
+    script.remove();
+  }
+  delete document.head.dataset.pinkieBrandTitleWatch;
   document.body.innerHTML = "";
   document.documentElement.removeAttribute(MODE_ATTR);
   delete host().Pinkie;
@@ -117,6 +144,16 @@ describe("installPhrases", () => {
     expect(result).toBeNull();
     expect(host().Pinkie?.["phrases"]).toBe(existing);
     expect(existing).toEqual({ marker: "keep-me" });
+  });
+
+  it("returns null immediately when the document is complete and the legacy script is present", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
+    appendLegacyScript("/laolao-phrases.js");
+
+    const result = installPhrases({ win: window, doc: document });
+
+    expect(result).toBeNull();
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
   });
 
   it("installs a frozen public api on window.Pinkie.phrases and removes it on dispose", () => {
@@ -220,13 +257,7 @@ describe("installPhrases", () => {
   });
 
   it("dispose removes the mode listener, stops domWatch observers and deletes the api", () => {
-    const observers: ObserverHandle[] = [];
-    const createObserver = vi.fn(() => {
-      const observer = makeObserverHandle();
-      observers.push(observer);
-      return observer;
-    });
-    host().Pinkie = { domWatch: { createObserver } };
+    const { createObserver, observers } = installDomWatch();
 
     const result = boot();
     expect(createObserver).toHaveBeenCalled();
@@ -249,5 +280,58 @@ describe("installPhrases", () => {
     document.body.append(bubble);
     fireModeChange("metre");
     expect(bubble.textContent).toContain(FAILURE_NOTICE);
+  });
+});
+
+describe("legacy script coexistence after DOMContentLoaded", () => {
+  it("yields completely when legacy /laolao-phrases.js script tag is present by DCL", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    const winAdd = vi.spyOn(window, "addEventListener");
+    const docAdd = vi.spyOn(document, "addEventListener");
+    const { createObserver } = installDomWatch();
+    const button = el("button", "New session");
+    document.body.append(button);
+
+    handle = installPhrases({ win: window, doc: document });
+
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
+    expect(createObserver).not.toHaveBeenCalled();
+    expect(modeListenerAdds(winAdd, docAdd)).toBe(0);
+
+    appendLegacyScript("/laolao-phrases.js?v=1");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
+    expect(createObserver).toHaveBeenCalledTimes(0);
+    expect(modeListenerAdds(winAdd, docAdd)).toBe(0);
+    expect(button.textContent).toBe("New session");
+  });
+
+  it("activates once on DCL when no legacy script tag is present, and ignores subsequent load", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    const winAdd = vi.spyOn(window, "addEventListener");
+    const docAdd = vi.spyOn(document, "addEventListener");
+    const { createObserver } = installDomWatch();
+    const button = el("button", "New session");
+    document.body.append(button);
+
+    handle = installPhrases({ win: window, doc: document });
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+
+    const published = host().Pinkie?.["phrases"];
+    expect(published).toBeDefined();
+    expect(Object.isFrozen(published)).toBe(true);
+    expect(button.textContent).toBe("新会话");
+    expect(document.head.dataset.pinkieBrandTitleWatch).toBe("1");
+    const observersAfterDcl = createObserver.mock.calls.length;
+    const modeListenersAfterDcl = modeListenerAdds(winAdd, docAdd);
+    expect(observersAfterDcl).toBeGreaterThan(0);
+    expect(modeListenersAfterDcl).toBe(1);
+
+    window.dispatchEvent(new Event("load"));
+
+    expect(createObserver).toHaveBeenCalledTimes(observersAfterDcl);
+    expect(modeListenerAdds(winAdd, docAdd)).toBe(modeListenersAfterDcl);
+    expect(host().Pinkie?.["phrases"]).toBe(published);
   });
 });
