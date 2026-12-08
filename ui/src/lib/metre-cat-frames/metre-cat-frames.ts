@@ -31,7 +31,7 @@ export interface CatActDef {
 export type CatActs = Record<string, CatActDef>;
 
 export interface CanvasLike {
-  fillStyle: string;
+  fillStyle: string | CanvasGradient | CanvasPattern;
   fillRect(x: number, y: number, w: number, h: number): void;
 }
 

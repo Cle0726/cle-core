@@ -36,7 +36,7 @@ function createFakeCtx(): { ctx: CanvasLike; calls: FakeCtxCall[] } {
   const ctx: CanvasLike = {
     fillStyle: "",
     fillRect(x: number, y: number, w: number, h: number): void {
-      calls.push({ style: ctx.fillStyle, x, y, w, h });
+      calls.push({ style: ctx.fillStyle as string, x, y, w, h });
     },
   };
   return { ctx, calls };
