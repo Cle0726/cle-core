@@ -29,7 +29,7 @@ permissions:
   contents: read
 jobs:
   select:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       has_scripts: ${{ steps.select.outputs.has_scripts }}
