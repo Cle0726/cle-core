@@ -41,6 +41,7 @@ import { installBiqiNotices } from "./pages/chat/biqi-notices-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
+import { installGameExam } from "./pages/chat/game-exam-boot.ts";
 import { installWorkbenchTerm } from "./lib/workbench/workbench-term-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
@@ -125,6 +126,9 @@ installImageViewer();
 // K6-26: Metre composer thumbnails open in that lightbox (window.Pinkie.metreThumbs); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-metre-thumbs.js injection is loaded.
 installMetreThumbs();
+// K6: study-game exam hall (study-desk view gameexam) as window.__pinkieGameExam, replacing
+// laolao-game-exam.js; registers with the live study desk once it appears.
+installGameExam();
 // K6-15: show Pinkie's first-person "我" as "碧琪" in the chat window (text nodes only).
 // Inert when the legacy injection owns window.__pinkieFirstPerson.
 installFirstPerson();
