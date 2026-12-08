@@ -20,8 +20,24 @@
  * 不引入 `metre-tempo-chip.ts`（避免与并行的 `kx10` 线冲突）——节拍档位通过
  * `slot="tempo"` 由上层组合传入；引擎/模型/权限芯片同理通过 `slot="leading"` 组合。
  *
- * Scope note: 本文件与其测试是这个 PR 的全部范围，不接入 `metre-app.ts` / `main.ts` /
- * `tokens.css` / `composer-controls.ts`——接线是后续 K8-3 PR 的事。
+ * [kx9] 1:1 视觉还原 Lane C 补充（对照真机基线图 `metre-board-{day,night}.png`）：
+ * 整条输入栏从满宽丑陋方框改为居中最大宽 760px 的圆角悬浮白卡（夜间深卡），上方
+ * 贴一条像素音乐厅剪影 + 像素黑猫（纯展示，来自新增的 `../stage/metre-concert-art.ts`，
+ * 本文件不画一个像素，只挂载两个现成元素）；卡片下方新增一条独立的精致控制条——
+ * Baton / Virtuoso 模式切换胶囊（本组件自行持有选中态并派发
+ * `metre-orchestration-mode`，不接业务状态机，和 `slashMenu` 的自持有模式一致）、
+ * `leading`/`tempo` 两个既有插槽（原来挂在输入条内，现挪到控制条里，插槽名与既有
+ * 单测断言的 `slot[name="leading"]`/`slot[name="tempo"]` 不变）、排队徽标（原位置
+ * 不变的展示内容，只是外层容器换了地方）、用量环 + 在线状态点（纯展示，由
+ * `usageRatio`/`connectionState` 两个可选属性驱动，默认不画任何动态数据）、以及
+ * `···` 更多按钮（只派发 `metre-composer-more`，不自带菜单——打开什么菜单是调用方
+ * 的业务决定，不是这个纯展示组件该管的事）。输入条内新增一个可选的斜体节奏提示
+ * 文案（`hintLabel`，默认空串不渲染），位置在送出圆按钮左侧，是展示文案，不是节拍
+ * 档位本身（节拍档位仍然是下方控制条里的 `tempo` 插槽）。
+ *
+ * Scope note: 本文件与其测试、以及新增的纯像素模块 `../stage/metre-concert-art.ts`
+ * 是这一轮改动的全部范围，不接入 `metre-app.ts` / `main.ts` / `tokens.css` /
+ * `composer-controls.ts`。
  */
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -43,6 +59,7 @@ import {
 import "../assist/metre-slash-menu-view.ts";
 import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
 import { isSendableKeydown as isSendableKeydownPure } from "./composer-controls.ts";
+import "../stage/metre-concert-art.ts";
 
 /** Fired on every keystroke in the textarea, with the live draft text. */
 export const COMPOSER_INPUT_EVENT = "metre-composer-input";
@@ -56,6 +73,10 @@ export const COMPOSER_ATTACH_EVENT = "metre-composer-attach";
 export const COMPOSER_ATTACHMENT_REMOVE_EVENT = "metre-composer-attachment-remove";
 /** Fired when the user dismisses the optional quoted-reply pill. */
 export const COMPOSER_QUOTE_CLEAR_EVENT = "metre-composer-quote-clear";
+/** Fired when the user switches the Baton/Virtuoso orchestration-mode pill. */
+export const COMPOSER_ORCHESTRATION_MODE_EVENT = "metre-orchestration-mode";
+/** Fired when the user clicks the control bar's "···" overflow button. */
+export const COMPOSER_MORE_EVENT = "metre-composer-more";
 
 export interface ComposerInputEventDetail {
   readonly value: string;
@@ -71,6 +92,13 @@ export interface ComposerAttachEventDetail {
 
 export interface ComposerAttachmentRemoveEventDetail {
   readonly id: string;
+}
+
+/** Baton = 指挥分派多个子代理；Virtuoso = 一个人奏完全曲，见 `laolao-metre-brand.js`。 */
+export type OrchestrationMode = "baton" | "virtuoso";
+
+export interface ComposerOrchestrationModeEventDetail {
+  readonly mode: OrchestrationMode;
 }
 
 /** Textarea stops growing past this height (CSS px) and scrolls internally instead. */
@@ -99,6 +127,30 @@ export class MetreComposerBar extends LitElement {
   /** Optional slash-command set; empty (default) means the slash menu never opens. */
   @property({ attribute: false }) slashCommands: readonly SlashCommand[] = [];
 
+  /**
+   * Optional italic hint word rendered just left of the send button (e.g. a current
+   * activity tag). Purely decorative display text owned by the host; empty (default)
+   * renders nothing. Not the same thing as the `tempo` slot's tempo-tier chip.
+   */
+  @property({ type: String, attribute: "hint-label" }) hintLabel = "";
+
+  /**
+   * Which orchestration mode's pill currently reads as selected in the control bar.
+   * This component owns no dispatch/sub-agent state machine -- it only reflects the
+   * caller-supplied mode and dispatches `metre-orchestration-mode` on a click, the
+   * same "self-held, non-authoritative" pattern already used for `slashMenu` below.
+   */
+  @property({ type: String, attribute: "orchestration-mode" }) orchestrationMode: OrchestrationMode =
+    "baton";
+
+  /** Decorative usage-ring fill ratio in [0, 1]; purely visual, no live data wired here. */
+  @property({ type: Number, attribute: "usage-ratio" }) usageRatio = 0;
+
+  /** Decorative connection-state dot color; purely visual, no live data wired here. */
+  @property({ type: String, attribute: "connection-state" }) connectionState:
+    | "online"
+    | "offline" = "online";
+
   /** Internal slash-menu state; derives from `value` + `slashCommands`, not host-settable. */
   @state() private slashMenu: SlashMenuState = CLOSED_SLASH_MENU_STATE;
 
@@ -117,25 +169,84 @@ export class MetreComposerBar extends LitElement {
       box-sizing: border-box;
       font-family: var(--metre-sans);
       color: var(--metre-text);
+      /* 像素资产权威配色（抄 laolao-metre-backdrop.js 的 PALETTES），只在本组件的
+         悬浮卡片/控制条/送出圆按钮这几处局部语义变量上用，tokens.css 是禁区。 */
+      --metre-composer-card-bg: #ffffff;
+      --metre-composer-card-border: var(--metre-line);
+      --metre-composer-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+      --metre-composer-send-bg: var(--metre-accent, #2f4bb0);
+      --metre-composer-send-ink: #ffffff;
     }
-    .bar {
+    :host-context([data-theme="dark"]) {
+      --metre-composer-card-bg: #1f1f1d;
+      --metre-composer-card-border: var(--metre-line-strong);
+      --metre-composer-card-shadow: none;
+      --metre-composer-send-bg: var(--metre-accent, #93a5ee);
+      --metre-composer-send-ink: #151514;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .stagefx {
+      width: min(100%, 760px);
+      height: 36px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .stagefx-hall {
+      width: 60%;
+      max-width: 228px;
+      height: 32px;
+    }
+    .stagefx-cat {
+      position: absolute;
+      right: 14%;
+      bottom: 0;
+      width: 28px;
+      height: 26px;
+    }
+    .card {
+      width: 100%;
+      max-width: 760px;
+      box-sizing: border-box;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      box-sizing: border-box;
-      padding: 10px 12px;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 10px;
-      background: var(--metre-surface);
+      padding: 10px 14px;
+      border: 1px solid var(--metre-composer-card-border);
+      border-radius: 18px;
+      background: var(--metre-composer-card-bg);
+      box-shadow: var(--metre-composer-card-shadow);
       transition: border-color var(--motion-fast, 150ms) ease;
     }
-    .bar:focus-within {
+    .card:focus-within {
       border-color: var(--metre-accent);
     }
     .attachments ::slotted(*) {
       display: inline-flex;
     }
+    .input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: none;
+    }
     .input {
+      flex: 1 1 auto;
       width: 100%;
       box-sizing: border-box;
       resize: none;
@@ -157,35 +268,12 @@ export class MetreComposerBar extends LitElement {
       opacity: 0.6;
       cursor: not-allowed;
     }
-    .toolbar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .leading {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow: hidden;
-    }
-    .trailing {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .hint {
       flex: none;
-      margin-left: auto;
-    }
-    .queued-badge {
-      flex: none;
+      font-style: italic;
       font-size: 12px;
       color: var(--metre-muted);
       white-space: nowrap;
-    }
-    .tempo {
-      display: flex;
-      align-items: center;
     }
     .file-input {
       position: absolute;
@@ -226,42 +314,145 @@ export class MetreComposerBar extends LitElement {
     .submit {
       flex: none;
       box-sizing: border-box;
-      min-height: 32px;
-      min-width: 64px;
-      padding: 0 14px;
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      padding: 0;
       border: 1px solid transparent;
-      border-radius: 999px;
-      background: var(--metre-accent);
-      color: var(--metre-surface);
-      font-size: 13px;
+      border-radius: 50%;
+      background: var(--metre-composer-send-bg);
+      color: var(--metre-composer-send-ink);
+      font-size: 0;
+      line-height: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .submit::before {
+      content: "↑";
+      font-size: 15px;
+      line-height: 1;
     }
     .submit:disabled {
       background: var(--metre-line-strong);
       color: var(--metre-muted);
     }
     .submit.stop {
-      background: transparent;
-      border-color: var(--metre-line-strong);
-      color: var(--metre-text);
+      border-radius: 10px;
+      background: var(--metre-danger);
+      color: var(--metre-surface);
+    }
+    .submit.stop::before {
+      content: "■";
+      font-size: 12px;
     }
     .submit.stop:hover:not(:disabled) {
-      border-color: var(--metre-accent);
+      opacity: 0.85;
+    }
+    .control-bar {
+      width: 100%;
+      max-width: 760px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      height: 32px;
+      padding: 0 4px;
+    }
+    .mode-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex: none;
+    }
+    .mode-seg {
+      border: none;
+      background: transparent;
+      padding: 5px 9px;
+      border-radius: 7px;
+      font-size: 13px;
+      color: var(--metre-muted);
+    }
+    .mode-seg[aria-pressed="true"] {
+      background: var(--metre-text);
+      color: var(--metre-surface);
+      font-weight: 500;
+    }
+    .leading {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--metre-muted);
+      font-size: 13px;
+    }
+    .tempo {
+      display: flex;
+      align-items: center;
+      flex: none;
+    }
+    .control-bar-trailing {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: none;
+      margin-left: auto;
+    }
+    .queued-badge {
+      flex: none;
+      font-size: 12px;
+      color: var(--metre-muted);
+      white-space: nowrap;
+    }
+    .usage-ring {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: conic-gradient(
+        var(--metre-accent) calc(var(--metre-composer-usage-ratio, 0) * 360deg),
+        var(--metre-line) 0deg
+      );
+    }
+    .status-dot {
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--metre-v2);
+    }
+    .status-dot[data-state="offline"] {
+      background: var(--metre-v4);
+    }
+    .more {
+      flex: none;
+      border: none;
+      background: transparent;
+      color: var(--metre-muted);
+      padding: 0 4px;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .more:hover:not(:disabled) {
       color: var(--metre-accent);
     }
-    :host([data-reduce-motion]) .bar,
+    :host([data-reduce-motion]) .card,
     :host([data-reduce-motion]) button {
       transition: none;
     }
     @media (prefers-reduced-motion: reduce) {
-      .bar,
+      .card,
       button {
         transition: none;
       }
     }
     @media (prefers-contrast: more) {
-      .bar,
+      .card,
       .submit,
-      .attach {
+      .attach,
+      .mode-seg[aria-pressed="true"] {
         outline: 1px solid var(--metre-text);
         outline-offset: 1px;
       }
@@ -319,46 +510,50 @@ export class MetreComposerBar extends LitElement {
     const hasText = this.value.trim().length > 0;
     const submitDisabled = !this.streaming && (this.disabled || !hasText);
     return html`
-      <div class="bar" part="bar">
-        <div class="attachments">
-          <slot name="attachments"></slot>
-          ${this.attachments.entries.length > 0
-            ? html`<metre-attachment-tray
-                .model=${this.attachments}
-                @attachment-removed=${this.handleAttachmentRemoved}
-              ></metre-attachment-tray>`
-            : nothing}
+      <div class="shell" part="bar">
+        <div class="stagefx" aria-hidden="true">
+          <metre-concert-skyline class="stagefx-hall"></metre-concert-skyline>
+          <metre-concert-cat class="stagefx-cat"></metre-concert-cat>
         </div>
-        ${this.quotedReply
-          ? html`<metre-quote-reply-pill
-              .state=${this.quotedReply}
-              @quote-dismiss=${this.handleQuoteDismiss}
-            ></metre-quote-reply-pill>`
-          : nothing}
-        <textarea
-          class="input"
-          .value=${this.value}
-          ?disabled=${this.disabled}
-          rows="1"
-          placeholder="跟 Metre 说点什么…"
-          aria-label="消息输入框"
-          @input=${this.handleInput}
-          @keydown=${this.handleKeydown}
-        ></textarea>
-        ${this.slashMenu.isOpen
-          ? html`<metre-slash-menu-view
-              .state=${this.slashMenu}
-              .commands=${this.slashCommands}
-              @slash-select=${this.handleSlashSelect}
-            ></metre-slash-menu-view>`
-          : nothing}
-        <div class="toolbar">
-          <div class="leading"><slot name="leading"></slot></div>
-          <div class="trailing">
-            ${this.queuedCount > 0
-              ? html`<span class="queued-badge" role="status">排队 ${this.queuedCount} 条</span>`
+        <div class="card">
+          <div class="attachments">
+            <slot name="attachments"></slot>
+            ${this.attachments.entries.length > 0
+              ? html`<metre-attachment-tray
+                  .model=${this.attachments}
+                  @attachment-removed=${this.handleAttachmentRemoved}
+                ></metre-attachment-tray>`
               : nothing}
-            <div class="tempo"><slot name="tempo"></slot></div>
+          </div>
+          ${this.quotedReply
+            ? html`<metre-quote-reply-pill
+                .state=${this.quotedReply}
+                @quote-dismiss=${this.handleQuoteDismiss}
+              ></metre-quote-reply-pill>`
+            : nothing}
+          <div class="input-row">
+            <div class="tools">
+              <button
+                type="button"
+                class="attach"
+                aria-label="添加附件"
+                ?disabled=${this.disabled}
+                @click=${this.handleAttachClick}
+              >
+                附件
+              </button>
+            </div>
+            <textarea
+              class="input"
+              .value=${this.value}
+              ?disabled=${this.disabled}
+              rows="1"
+              placeholder="要做什么？"
+              aria-label="消息输入框"
+              @input=${this.handleInput}
+              @keydown=${this.handleKeydown}
+            ></textarea>
+            ${this.hintLabel ? html`<span class="hint">${this.hintLabel}</span>` : nothing}
             <input
               class="file-input"
               type="file"
@@ -369,21 +564,56 @@ export class MetreComposerBar extends LitElement {
             />
             <button
               type="button"
-              class="attach"
-              aria-label="添加附件"
-              ?disabled=${this.disabled}
-              @click=${this.handleAttachClick}
-            >
-              附件
-            </button>
-            <button
-              type="button"
               class="submit ${this.streaming ? "stop" : "send"}"
               aria-label=${this.streaming ? "停止" : "发送"}
               ?disabled=${submitDisabled}
               @click=${this.handleToggleClick}
             >
               ${this.streaming ? "停止" : "发送"}
+            </button>
+          </div>
+          ${this.slashMenu.isOpen
+            ? html`<metre-slash-menu-view
+                .state=${this.slashMenu}
+                .commands=${this.slashCommands}
+                @slash-select=${this.handleSlashSelect}
+              ></metre-slash-menu-view>`
+            : nothing}
+        </div>
+        <div class="control-bar">
+          <div class="mode-switch" role="group" aria-label="指挥模式">
+            <button
+              type="button"
+              class="mode-seg"
+              aria-pressed=${this.orchestrationMode === "baton"}
+              @click=${() => this.handleOrchestrationModeClick("baton")}
+            >
+              Baton
+            </button>
+            <button
+              type="button"
+              class="mode-seg"
+              aria-pressed=${this.orchestrationMode === "virtuoso"}
+              @click=${() => this.handleOrchestrationModeClick("virtuoso")}
+            >
+              Virtuoso
+            </button>
+          </div>
+          <div class="leading"><slot name="leading"></slot></div>
+          <div class="tempo"><slot name="tempo"></slot></div>
+          <div class="control-bar-trailing">
+            ${this.queuedCount > 0
+              ? html`<span class="queued-badge" role="status">排队 ${this.queuedCount} 条</span>`
+              : nothing}
+            <span
+              class="usage-ring"
+              role="img"
+              aria-label="用量 ${Math.round(this.usageRatio * 100)}%"
+              style=${`--metre-composer-usage-ratio: ${this.usageRatio}`}
+            ></span>
+            <span class="status-dot" data-state=${this.connectionState} role="status"></span>
+            <button type="button" class="more" aria-label="更多" @click=${this.handleMoreClick}>
+              ···
             </button>
           </div>
         </div>
@@ -543,10 +773,32 @@ export class MetreComposerBar extends LitElement {
       new CustomEvent<void>(COMPOSER_QUOTE_CLEAR_EVENT, { bubbles: true, composed: true }),
     );
   };
+
+  private readonly handleOrchestrationModeClick = (mode: OrchestrationMode): void => {
+    if (mode === this.orchestrationMode) {
+      return;
+    }
+    this.orchestrationMode = mode;
+    this.dispatchEvent(
+      new CustomEvent<ComposerOrchestrationModeEventDetail>(COMPOSER_ORCHESTRATION_MODE_EVENT, {
+        detail: { mode },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  };
+
+  private readonly handleMoreClick = (): void => {
+    this.dispatchEvent(new CustomEvent<void>(COMPOSER_MORE_EVENT, { bubbles: true, composed: true }));
+  };
 }
 
 declare global {
   interface HTMLElementTagNameMap {
     "metre-composer-bar": MetreComposerBar;
+  }
+  interface HTMLElementEventMap {
+    "metre-orchestration-mode": CustomEvent<ComposerOrchestrationModeEventDetail>;
+    "metre-composer-more": CustomEvent<void>;
   }
 }
