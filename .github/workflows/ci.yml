@@ -145,7 +145,7 @@ jobs:
               test/scripts/pnpm-runner.test.ts \
               test/scripts/run-with-env.test.ts \
               test/scripts/ui.test.ts \
-              test/scripts/vitest-process-group.test.ts
+              test/scripts/vitest-process-group.test.ts \n              src/gateway/server-methods
           fi
 
       - name: Pack npm-compatible tarball & SHA-256
