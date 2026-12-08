@@ -32,6 +32,9 @@ await captureShots({
       null,
       { timeout: 30_000 },
     );
+    // mac-review 20:27Z: like k6-learning-devices, open the dialog only after the entry splash is
+    // gone so the top bar is laid out.
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     const report = await page.evaluate(async () => {
       const api = window.Pinkie.learning.practice;
       await api.open("agent:learning:main");
