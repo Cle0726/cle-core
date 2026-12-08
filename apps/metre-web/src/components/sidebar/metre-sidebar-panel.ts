@@ -304,10 +304,16 @@ export class MetreSidebarPanel extends LitElement {
       color: var(--metre-sidebar-muted);
       border: 1px solid var(--metre-line-strong);
     }
+    /* 四个文字按钮常驻会把 280px 侧栏里的标题挤没：平时收起，悬停或键盘焦点进行时才出现；
+       右键菜单始终提供同样的操作。 */
     .row-actions {
       flex: 0 0 auto;
-      display: inline-flex;
+      display: none;
       gap: 2px;
+    }
+    .row:hover .row-actions,
+    .row:focus-within .row-actions {
+      display: inline-flex;
     }
     .action-btn {
       border: 0;

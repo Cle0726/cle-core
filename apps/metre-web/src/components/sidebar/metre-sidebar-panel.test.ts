@@ -709,6 +709,13 @@ describe("metre-sidebar-panel brand hygiene", () => {
     expect(String(ctor.styles)).not.toContain("!important");
   });
 
+  it("keeps row actions collapsed until the row is hovered or holds focus", () => {
+    const ctor = customElements.get("metre-sidebar-panel") as unknown as { styles: unknown };
+    const css = String(ctor.styles).replace(/\s+/g, " ");
+    expect(css).toMatch(/\.row-actions \{[^}]*display: none;/);
+    expect(css).toMatch(/\.row:hover \.row-actions, \.row:focus-within \.row-actions \{ display: inline-flex; \}/);
+  });
+
   it("never mentions a third-party brand name anywhere in its rendered output", async () => {
     const { el } = await mountSidebarPanel();
 
