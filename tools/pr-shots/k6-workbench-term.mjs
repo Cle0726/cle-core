@@ -138,8 +138,10 @@ await captureShots({
     // Open it: the native session plan goes opening → mount and the bench swaps the
     // card for the live panel, which opens the gateway terminal.
     await go.click();
+    // The panel host has no box of its own (its shadow content does), so wait for
+    // it to be attached rather than visible.
     const panel = page.locator(".pk-wb-term openclaw-terminal-panel");
-    await panel.waitFor({ timeout: 30_000 });
+    await panel.waitFor({ state: "attached", timeout: 30_000 });
     await page.locator(".pk-wb-empty--terminal").waitFor({ state: "detached", timeout: 10_000 });
     const open = await gateway.waitForRequest("terminal.open");
     assert.equal(open.params?.agentId, "project");
