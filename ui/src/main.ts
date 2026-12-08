@@ -44,6 +44,7 @@ import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
 import { installWorkbenchTerm } from "./lib/workbench/workbench-term-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
+import { installMetrePreview } from "./pages/chat/metre-preview-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
@@ -149,6 +150,9 @@ installFeedback();
 // K6: Metre 对话/技能 settings cards, send-key Enter intercept and pending auto-scroll. Raises
 // window.__pinkieMetrePrefsNative first; the legacy laolao-metre-prefs.js returns when it sees it.
 installMetrePrefs();
+// N11b: native metre-preview chips (window.Pinkie.metrePreview); decides at
+// DOMContentLoaded and stays inert when the legacy laolao-metre-preview.js injection owns it.
+installMetrePreview();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
