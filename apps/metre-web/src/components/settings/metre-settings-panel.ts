@@ -259,7 +259,8 @@ export class MetreSettingsPanel extends LitElement {
         )}
       </section>
 
-      <section>
+      <section aria-labelledby="new-metre-label">
+        <label class="section-label" id="new-metre-label">新版 Metre Web</label>
         <button type="button" class="revert-link" @click=${this.onRevertToLegacy}>回退旧版界面</button>
       </section>
 
