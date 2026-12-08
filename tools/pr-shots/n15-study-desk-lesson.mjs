@@ -15,6 +15,9 @@ const SESSION_KEY = "agent:learning:main";
 const scenario = {
   assistantName: "Pinkie",
   sessionKey: SESSION_KEY,
+  // lib.mjs seeds laolao:active-mode after prepare(); without this it would overwrite
+  // the learning mode back to "project".
+  activeMode: "learning",
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -39,10 +42,6 @@ async function stubLegacyInjection({ page }) {
       contentType: isCss ? "text/css" : "text/javascript",
       body: "",
     });
-  });
-  await page.addInitScript(() => {
-    localStorage.setItem("laolao:active-mode", "learning");
-    localStorage.setItem("laolao.workspaceMode.v1", "learning");
   });
 }
 
@@ -135,7 +134,7 @@ async function openLesson({ page, theme }) {
 
 await captureShots({
   name: "n15-study-desk-lesson",
-  route: `chat?session=${encodeURIComponent(SESSION_KEY)}`,
+  route: "chat",
   scenario,
   widths: [1440, 820],
   prepare: stubLegacyInjection,
