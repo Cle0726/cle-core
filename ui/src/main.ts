@@ -3,6 +3,7 @@ import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installCompanion } from "./lib/companion/companion-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
@@ -79,6 +80,9 @@ installSessionListBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
+// K6-20: 小碧琪 composer buddy, menu, quotes and mode ambient (window.__pinkieBuddy); after
+// installSelectionActions so 「问碧琪」 can register. Inert while laolao-companion.js owns it.
+installCompanion();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
