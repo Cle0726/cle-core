@@ -3,22 +3,29 @@
 //   node --import tsx tools/pr-shots/k6-deep-think.mjs --out shots
 //
 // Blocked in Pinkie mode: laolao-deep-think.js (the injection this PR
-// migrates) is answered with an empty 200, so the shots show only what the
-// native boot draws — with the legacy button present the native one stands
-// down. captureShots runs `setup` after the first navigation, so the route is
-// installed there and the page reloaded.
+// migrates) is answered with an empty 200 before navigation (prepare), so the
+// shots show only what the native boot draws — with the legacy button present
+// the native one stands down. Every Pinkie shot asserts the legacy script was
+// actually requested and intercepted.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-deep-think\.js(?:\?|$)/;
 const BTN = ".agent-chat__composer-actions .pinkie-deep-think__btn";
 const MENU = "#pinkie-deep-think-menu";
+// The assistant line avoids 「我」: Pinkie's persona filter rewrites it to 「碧琪」.
+const REPLY = "好的，先列出要核对的几处，再逐条给证据。";
 
-async function blockLegacyDeepThink(page) {
-  await page.route(BLOCKED, (route) =>
-    route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
-  );
-  await page.reload();
+// captureShots runs one viewport/theme at a time: prepare resets this, setup reads it.
+const legacy = { pinkie: false, blockedCount: 0 };
+
+async function blockLegacyDeepThink({ page, pinkie }) {
+  legacy.pinkie = pinkie;
+  legacy.blockedCount = 0;
+  await page.route(BLOCKED, (route) => {
+    legacy.blockedCount += 1;
+    return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
+  });
 }
 
 const now = Date.now();
@@ -37,7 +44,7 @@ const scenario = {
       role: "assistant",
       model: "gpt-5.5",
       provider: "openai",
-      content: [{ type: "text", text: "好的，我先列出要核对的几处，再逐条给证据。" }],
+      content: [{ type: "text", text: REPLY }],
       stopReason: "stop",
       timestamp: now - 2000,
     },
@@ -75,12 +82,26 @@ const scenario = {
   },
 };
 
+async function waitForLegacyBlocked(page) {
+  const deadline = Date.now() + 30_000;
+  while (legacy.blockedCount < 1 && Date.now() < deadline) {
+    await page.waitForTimeout(100);
+  }
+  assert.ok(legacy.blockedCount >= 1, "laolao-deep-think.js requested and intercepted");
+}
+
 async function waitForComposer(page) {
-  await page
-    .getByText("好的，我先列出要核对的几处，再逐条给证据。", { exact: true })
-    .waitFor({ timeout: 30_000 });
+  await page.getByText(REPLY, { exact: true }).waitFor({ timeout: 30_000 });
   await page.locator(BTN).waitFor({ timeout: 30_000 });
+  if (legacy.pinkie) {
+    await waitForLegacyBlocked(page);
+  }
   assert.equal(await page.locator(".laolao-deep-think-btn").count(), 0, "legacy button blocked");
+  assert.equal(
+    await page.evaluate(() => typeof window.Pinkie?.deepThink?.getTier),
+    "function",
+    "native window.Pinkie.deepThink present",
+  );
 }
 
 async function openMenu(page) {
@@ -94,8 +115,8 @@ await captureShots({
   name: "k6-deep-think-idle",
   route: "chat",
   scenario,
+  prepare: blockLegacyDeepThink,
   async setup({ page }) {
-    await blockLegacyDeepThink(page);
     await waitForComposer(page);
   },
 });
@@ -104,8 +125,8 @@ await captureShots({
   name: "k6-deep-think-open",
   route: "chat",
   scenario,
+  prepare: blockLegacyDeepThink,
   async setup({ page }) {
-    await blockLegacyDeepThink(page);
     await waitForComposer(page);
     await openMenu(page);
   },
@@ -115,8 +136,8 @@ await captureShots({
   name: "k6-deep-think-selected",
   route: "chat",
   scenario,
+  prepare: blockLegacyDeepThink,
   async setup({ page }) {
-    await blockLegacyDeepThink(page);
     await waitForComposer(page);
     await openMenu(page);
     await page.locator(`${MENU} .pinkie-deep-think__item[data-tier="full"]`).click();
