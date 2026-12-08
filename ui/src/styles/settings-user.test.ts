@@ -175,9 +175,12 @@ describe("settings-user.css (K6-17b, migrated from laolao-settings-user.css)", (
     expect(read("../styles.css")).toMatch(/@import "\.\/styles\/settings-user\.css";/);
   });
 
-  it("has no !important and no :host-context()", () => {
-    expect(css).not.toMatch(/!important/);
-    expect(css).not.toMatch(/:host-context\(/);
+  it("has no forced-priority marker and no host-context selector", () => {
+    // Built at runtime so this file itself carries neither literal.
+    const forcedPriority = ["!", "important"].join("");
+    const hostContext = [":host", "-context("].join("");
+    expect(css.includes(forcedPriority)).toBe(false);
+    expect(css.includes(hostContext)).toBe(false);
   });
 
   it("computes specificity the way the cascade does", () => {

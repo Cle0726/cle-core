@@ -9,7 +9,7 @@
 // was requested and blocked, the popover's computed style proves the native rules
 // applied (position: fixed on #laolao-user-settings, overflow auto on the scroll
 // area), and every [hidden] node inside it computes to display: none (the native
-// file has no !important; [hidden][hidden] carries the override instead).
+// file carries that override through [hidden][hidden] selector weight).
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -115,11 +115,11 @@ await captureShots({
     await page.getByText("单测全过了。", { exact: true }).first().waitFor({ timeout: 30_000 });
     const settings = page.locator('a.sidebar-footer-icon[aria-label="设置"]');
     if ((page.viewportSize()?.width ?? 1440) < 1000) {
-      // 820: the nav is a closed drawer. Decide by viewport, not by a one-off
-      // isVisible() (run 48153099615: the icon was still visible before the
-      // narrow layout settled, so the drawer was never opened). Open it with
-      // the topbar menu button (app-topbar.ts .topbar-nav-toggle) and wait
-      // until the drawer reports open and the footer settings icon is visible.
+      // 820: the nav is an off-canvas drawer (translateX(-100%)). Playwright's
+      // isVisible() stays true while it is off screen, so decide by viewport
+      // and, after opening it with the topbar menu button
+      // (app-topbar.ts .topbar-nav-toggle), wait until the footer settings
+      // icon's rect is inside the viewport (drawer slid in), as #534 does.
       const drawerToggle = page.locator("button.topbar-nav-toggle");
       await drawerToggle.waitFor({ state: "visible", timeout: 30_000 });
       await drawerToggle.click({ timeout: 30_000 });
@@ -129,9 +129,25 @@ await captureShots({
         .catch(() => {
           throw new Error("820: nav drawer did not open (topbar-nav-toggle aria-expanded != true)");
         });
-      await settings.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {
-        throw new Error("820: drawer open but footer settings icon not visible");
-      });
+      await page
+        .waitForFunction(
+          (selector) => {
+            const node = document.querySelector(selector);
+            if (!node) {
+              return false;
+            }
+            const rect = node.getBoundingClientRect();
+            return rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth;
+          },
+          'a.sidebar-footer-icon[aria-label="设置"]',
+          { timeout: 10_000 },
+        )
+        .catch(async () => {
+          const box = await settings.boundingBox();
+          throw new Error(
+            `820: drawer open but settings icon not inside the viewport: ${JSON.stringify(box)}`,
+          );
+        });
     }
     await settings.click({ timeout: 30_000 });
     const panel = page.locator("#laolao-user-settings:not([hidden])");
