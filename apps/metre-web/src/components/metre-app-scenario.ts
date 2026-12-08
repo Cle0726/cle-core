@@ -58,6 +58,7 @@ import type {
   CompareModel as ScenarioCompareModel,
   DiffModel,
   LockCurtainModel,
+  FullShellComposerEngine,
   FullShellModel,
   FullShellSessionRow,
   ScenarioAppSnapshot,
@@ -94,7 +95,7 @@ export function renderScenario(
     // `mw-split-board` only -- assembles the real three-column
     // `<metre-live-layout>` shell instead of this function's own
     // `.scenario-*` markup below (see `renderFullShellScenario`'s header).
-    return renderFullShellScenario(snapshot, connectionModel, splitMode);
+    return renderFullShellScenario(snapshot, connectionModel, splitMode, focusManager);
   }
   const voiceParts = snapshot.offline
     ? [
@@ -182,6 +183,7 @@ function renderFullShellScenario(
   snapshot: ScenarioAppSnapshot,
   connectionModel: ConnectionModel,
   splitMode: SplitMode,
+  focusManager: FocusManager,
 ): TemplateResult {
   const fullShell = snapshot.fullShell as FullShellModel;
   const workbench = snapshot.workbench as WorkbenchModel;
@@ -203,7 +205,18 @@ function renderFullShellScenario(
         <metre-timeline .items=${fullShell.turnItems.map(toThreadTurnItem)}></metre-timeline>
       </div>
       <div slot="composer" class="composer-dock">
-        <metre-composer-bar .value=${fullShell.composerDraftZh}>
+        <metre-composer-bar
+          .value=${fullShell.composerDraftZh}
+          usage-ratio=${fullShell.composerUsageRatio}
+          connection-state=${connectionModel.status === "online" ? "online" : "offline"}
+        >
+          ${fullShell.composerEngine
+            ? html`<metre-engine-menu
+                slot="leading"
+                .focusManager=${focusManager}
+                .menuState=${fullShellEngineMenuState(fullShell.composerEngine)}
+              ></metre-engine-menu>`
+            : nothing}
           <metre-tempo-chip slot="tempo"></metre-tempo-chip>
         </metre-composer-bar>
       </div>
@@ -212,6 +225,23 @@ function renderFullShellScenario(
       </div>
     </metre-live-layout>
   `;
+}
+
+/** Display-only engine menu state for a full-shell scenario's composer pick. */
+function fullShellEngineMenuState(engine: FullShellComposerEngine): EngineMenuState {
+  return {
+    engines: [
+      {
+        id: engine.engineId,
+        label: engine.engineLabel,
+        kind: "built-in",
+        available: true,
+        models: [{ id: engine.modelId, label: engine.modelLabel }],
+      },
+    ],
+    selectedEngineId: engine.engineId,
+    selectedModelId: engine.modelId,
+  };
 }
 
 /** `renderFullShellScenario`'s third column only -- deliberately does NOT
