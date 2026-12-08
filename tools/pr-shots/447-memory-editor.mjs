@@ -5,8 +5,11 @@
 //
 // Like 448-sessions-board.mjs this builds apps/metre-web itself and serves
 // dist/metre-web under /metre/, but instead of replacing the page's global
-// WebSocket it runs a real loopback WebSocketServer at /ws and points
-// /metre/control-ui-config.json's wsUrl at it. The mock speaks just enough of
+// WebSocket it runs a real loopback WebSocketServer on the same HTTP server.
+// The server does not restrict the upgrade path: main.ts's
+// resolveWebSocketUrl("/metre") ignores control-ui-config.json's wsUrl and
+// connects to ws://127.0.0.1:<port>/ (root path), so upgrades on / as well as
+// the advertised /ws are accepted. The mock speaks just enough of
 // transport/gateway-client.ts's wire protocol: `connect.challenge` event ->
 // `connect` req -> `hello-ok` res, then fixed replies for the RPCs the live
 // shell issues on connect plus `pinkie.metre.memory` (list/pin/edit/delete).
@@ -146,11 +149,13 @@ function createResponder() {
   ];
   const messages = [
     {
+      id: "msg-u1",
       role: "user",
       content: [{ type: "text", text: "帮我把“一个补丁一个提交并配测试”记进项目记忆里。" }],
       timestamp: now - 120_000,
     },
     {
+      id: "msg-a1",
       role: "assistant",
       content: [
         {
@@ -228,7 +233,7 @@ function createResponder() {
 }
 
 const rpcLog = [];
-const wss = new WebSocketServer({ server, path: "/ws" });
+const wss = new WebSocketServer({ server });
 wss.on("connection", (socket) => {
   const respond = createResponder();
   const send = (frame) => socket.send(JSON.stringify(frame));
@@ -305,8 +310,9 @@ async function capture(shot) {
     reducedMotion: "reduce",
   });
   const pageErrors = [];
+  let page;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
     page.on("pageerror", (error) => pageErrors.push(String(error)));
     page.on("console", (message) => {
       if (message.type() === "error") {
