@@ -6,7 +6,9 @@
 //
 // Metre mode, 1440 and 820, day / night. Four Metre sessions: running,
 // waiting, error, and an unread idle one, with updatedAt spread over
-// 刚刚 / N 分钟前 / HH:MM / 昨天.
+// 刚刚 / N 分钟前 / HH:MM / 昨天. At 820 the shell starts with the sidebar
+// collapsed, so setup opens the drawer and fails unless all four rows are
+// visible (run 47990210721 shot 820 with no list at all).
 //
 // Legacy injection blocked (17:32 rule): every request for
 //   laolao-metre-list.js
@@ -22,6 +24,8 @@ const min = 60_000;
 const sessionKey = "agent:metre:dashboard:current";
 const BLOCKED = ["laolao-metre-list.js"];
 const BLOCKED_RE = /\/laolao-metre-list\.js(?:\?|$)/;
+// Every row must be on screen in every shot (at 820 via the sidebar drawer).
+const ROW_TITLES = ["重连退避加抖动", "审 #479 会话导出", "macOS CI 排查", "补 UPSTREAM.md"];
 
 const base = {
   agentId: "metre",
@@ -190,12 +194,31 @@ await captureShots({
       throw new Error("window.PinkieMetreList is not the cle-core bridge");
     }
 
-    // Show the hover actions (置顶 / 重命名 / 归档) on the running row when the
-    // sidebar is on screen.
+    // The reload brings the splash back and captureShots only waits for it
+    // after setup; until it leaves it covers the page and eats clicks / hover.
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+
+    // At 820 the shell starts with the sidebar collapsed, which would shoot an
+    // empty sidebar for a PR about that list (run 47990210721). Open the
+    // drawer with the topbar toggle, as a user would, and require every row.
     const row = page.locator(`.session-row-host[data-session-key="${sessionKey}"]`).first();
-    if (await row.isVisible()) {
-      await row.hover();
+    const toggle = page.locator(".topbar-nav-toggle").first();
+    if (!(await row.isVisible()) && (await toggle.isVisible())) {
+      await toggle.click();
     }
+    for (const title of ROW_TITLES) {
+      await page
+        .locator("aside.sidebar .session-row-host")
+        .filter({ hasText: title })
+        .first()
+        .waitFor({ state: "visible", timeout: 10_000 })
+        .catch(() => {
+          throw new Error(`sidebar row "${title}" not visible at ${page.viewportSize()?.width}px`);
+        });
+    }
+
+    // Show the hover actions (置顶 / 重命名 / 归档) on the running row.
+    await row.hover();
     await page.waitForTimeout(300);
   },
 });
