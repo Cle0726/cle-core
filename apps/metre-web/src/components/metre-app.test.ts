@@ -968,16 +968,24 @@ describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
     // "主对话" tab, which leaves `<metre-workbench-pane>`'s default slot
     // empty (its content div only paints while a tab is selected -- see
     // that component's `renderBody()`), so every past screenshot of this
-    // column was an empty tab shell. This asserts real summary content is
-    // actually present in the slot, not just the tab's metadata.
+    // column was an empty tab shell.
+    //
+    // VP-BOARD: the slot now mounts the real `<metre-ensemble-board>`
+    // skeleton (not bare text), so the presence check is on the board
+    // element and its (empty, non-fabricated) model -- `textContent` can't
+    // see into the board's own shadow root.
     const workbenchPane = app.shadowRoot!.querySelector("metre-workbench-pane");
     expect(workbenchPane).not.toBeNull();
     const summaryBody = workbenchPane!.querySelector('[data-testid="scenario-summary-body"]');
     expect(summaryBody).not.toBeNull();
-    expect(summaryBody!.textContent?.trim().length).toBeGreaterThan(0);
+    const board = summaryBody!.querySelector("metre-ensemble-board");
+    expect(board).not.toBeNull();
+    expect((board as unknown as { model: unknown }).model).toEqual(
+      projectLiveEnsembleBoardModel(null),
+    );
     // The single active tab is the summary itself -- never a tab that
     // switches back to "主对话", which already owns its own column here.
     expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
-    expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
+    expect(app.shadowRoot!.querySelector("metre-diff-panel")).toBeNull();
   });
 });
