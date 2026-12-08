@@ -1,6 +1,13 @@
 // K6 metre-skin (JS half of laolao-metre-skin.js): the Metre chat page with the
 // skin controller now started by the native
-// ui/src/lib/metre-skin/metre-skin-boot.ts from main.ts. Day / night, 1440.
+// ui/src/lib/metre-skin/metre-skin-boot.ts from main.ts. Day / night, 1440 / 820.
+//
+// The Metre cat on the composer strolls at random when motion is on, which made
+// day and night disagree (one shot caught it mid-walk 107px from home). Pinkie's
+// motion setting is `pinkie.motion.reduce.v1` and laolao-motion-preference.js
+// rewrites the reduced-motion media queries to follow it, so the context's
+// reducedMotion alone does not hold; the key is set to "1" before load and the
+// cat is asserted to sit at its home spot in every shot.
 // Run with:
 //   node --import tsx tools/pr-shots/k6-metre-skin.mjs --out shots
 //
@@ -106,6 +113,24 @@ async function openMetre(page) {
   );
 }
 
+// Pinkie mode: motion is reduced and the composer cat sits at home (no stroll
+// offset), so day and night show it in the same place over its blue shadow.
+async function assertCatHome(page) {
+  await page.locator(".agent-chat__composer-combobox > .pk-metre-perch").waitFor({
+    state: "attached",
+    timeout: 15_000,
+  });
+  const cat = await page.evaluate(() => ({
+    reduce: document.documentElement.hasAttribute("data-pinkie-reduce-motion"),
+    transform: document.querySelector(".pk-metre-perch")?.style.transform ?? null,
+  }));
+  assert.equal(cat.reduce, true, "Pinkie motion setting must be reduce");
+  assert.ok(
+    ["", "translateX(0)", "translateX(0px)"].includes(cat.transform),
+    `cat must sit at home, got transform ${JSON.stringify(cat.transform)}`,
+  );
+}
+
 // e2e fallback: no Pinkie bundle, so switch to Metre and add a decorative sheet by hand.
 async function fakeMetre(page) {
   await page
@@ -130,18 +155,19 @@ await captureShots({
   name: "k6-metre-skin",
   route: "chat",
   scenario,
-  widths: [1440],
   async prepare({ page, pinkie }) {
     if (pinkie) {
       await page.route(BLOCKED, (route) =>
         route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
       );
+      await page.addInitScript(() => localStorage.setItem("pinkie.motion.reduce.v1", "1"));
     }
   },
   async setup({ page }) {
     const pinkie = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
     if (pinkie) {
       await openMetre(page);
+      await assertCatHome(page);
     } else {
       await fakeMetre(page);
     }
