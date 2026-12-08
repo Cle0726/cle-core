@@ -7,6 +7,7 @@ import { installComposerTray } from "./lib/composer-extensions/composer-tray-boo
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
+import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
@@ -62,6 +63,9 @@ installPinkieMotion();
 installPinkieCrew();
 // K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
 installCompactionGlyph();
+// K6: Metre keymap (? opens the shortcut overview, Windows / Linux Ctrl+B toggles the sidebar)
+// and window.Pinkie.metreKeymap.groups for the overview; inert with the legacy injection.
+installMetreKeymap();
 // K6-6: install the native window.Pinkie.modelNameUtil bridge
 // (joinVersionDigits/normalizeLabel). Inert when the legacy injection
 // already mounted its own modelNameUtil.
