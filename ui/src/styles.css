@@ -3,6 +3,7 @@
 @import "./styles/layout.css";
 @import "./styles/sidebar-surface.css";
 @import "./styles/layout.mobile.css";
+@import "./styles/sidebar-autohide.css";
 @import "./styles/components.css";
 @import "./styles/activity.css";
 @import "./styles/chat.css";

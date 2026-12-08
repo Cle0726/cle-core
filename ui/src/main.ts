@@ -6,7 +6,6 @@ import { installCapabilities } from "./lib/capabilities-cron/capabilities-boot.t
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
 import { installDesensitize } from "./lib/desensitize/desensitize-boot.ts";
-import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
@@ -35,19 +34,20 @@ import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installRest } from "./lib/rest-boot.ts";
 import { installRich } from "./lib/rich-math/rich-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
-import { installRecap } from "./lib/splash-recap/recap-boot.ts";
-import { installSplashFx } from "./lib/splash-recap/splash-fx-boot.ts";
-import { installTokenFormat } from "./lib/token-format-boot.ts";
-import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installBiqiNotices } from "./pages/chat/biqi-notices-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installDesktopApps } from "./pages/chat/desktop-apps-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
-import { installWorkbenchTerm } from "./lib/workbench/workbench-term-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installMetrePreview } from "./pages/chat/metre-preview-boot.ts";
+import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
+import { installRecap } from "./lib/splash-recap/recap-boot.ts";
+import { installSidebarAutohide } from "./lib/sidebar-autohide/sidebar-autohide-boot.ts";
+import { installSplashFx } from "./lib/splash-recap/splash-fx-boot.ts";
+import { installTokenFormat } from "./lib/token-format-boot.ts";
+import { installWorkbenchTerm } from "./lib/workbench/workbench-term-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
@@ -208,6 +208,9 @@ installModeSwitcher();
 installRecap();
 // K6: native desktop apps surface; inert with the legacy injection.
 installDesktopApps();
+// K6: sidebar auto-hide (收起后完全隐藏，左边缘留把手); inert while the legacy
+// injection owns window.__pinkieSidebarAutohide.
+installSidebarAutohide();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
