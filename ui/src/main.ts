@@ -2,6 +2,7 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
+import { installCleSignature } from "./lib/cle-signature/cle-signature-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
@@ -60,6 +61,9 @@ installPinkieMotion();
 installPinkieCrew();
 // K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
 installCompactionGlyph();
+// K6: 「C.le.」 signature geometry on window.CleSignature / window.Pinkie.cleSignature.
+// Inert when the legacy laolao-cle-signature.js injection already owns window.CleSignature.
+installCleSignature();
 // K6-6: install the native window.Pinkie.modelNameUtil bridge
 // (joinVersionDigits/normalizeLabel). Inert when the legacy injection
 // already mounted its own modelNameUtil.
