@@ -1,6 +1,7 @@
 import { consume } from "@lit/context";
 import { html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
+import { styleMap } from "lit/directives/style-map.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { GatewaySessionRow } from "../../api/types.ts";
 import {
@@ -110,7 +111,18 @@ import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
-import { startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
+import {
+  answerRunNotifyPermission,
+  createRunNotifyAsk,
+  RUN_NOTIFY_ASK,
+  RUN_NOTIFY_PREFS_KEY,
+  shouldAskRunNotifyPermission,
+  type RunNotifyAsk,
+  type RunNotifyPermissionApi,
+  type RunNotifyStorage,
+} from "./run-notify-ask.ts";
+import { readRunNotifyPrefs, takeNotifyPrefs, type NotifyPrefs } from "./run-notify-helpers.ts";
+import { hasNativeRunNotifier, startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { scheduleChatScroll } from "./scroll.ts";
@@ -188,6 +200,9 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
+  private runNotifyAsk: RunNotifyAsk | null = null;
+  private runNotifyAskOpen = false;
+  private runNotifyNotifyPrefs: NotifyPrefs = { done: true, waiting: true };
   private processCardController: ProcessCardController | null = null;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
@@ -874,10 +889,11 @@ class ChatPane extends LitElement {
           event.payload as CompactionEventPayload | null | undefined,
         );
         this.sideBySideController?.handleGatewayEvent(event.event, event.payload);
-        this.runNotifyHost?.controller.handleGatewayEvent(
+        this.runNotifyHost?.handleGatewayEvent(
           event.event,
-          event.payload as Parameters<RunNotifyHost["controller"]["handleGatewayEvent"]>[1],
+          event.payload as Parameters<RunNotifyHost["handleGatewayEvent"]>[1],
         );
+        this.runNotifyAsk?.check();
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
         this.planController?.handleGatewayEvent({
           ...(event.payload as Record<string, unknown> | null),
@@ -904,6 +920,14 @@ class ChatPane extends LitElement {
     // K6-15 run-notify: one host per pane, all converging on a page-local
     // store. Controllers read prefs from the native bridge when available and
     // keep the legacy pinkie:prefs-change contract without adding a global.
+    const runNotifyStorage = readRunNotifyStorage();
+    const readListPrefs = () => {
+      try {
+        return readRunNotifyPrefs(runNotifyStorage?.getItem(RUN_NOTIFY_PREFS_KEY) ?? null);
+      } catch {
+        return readRunNotifyPrefs(null);
+      }
+    };
     const runNotifyHost = startRunNotifyHost(getRunNotifyStore(), {
       isVisible: () => !document.hidden,
       getCurrentSession: () => this.state?.sessionKey ?? "",
@@ -912,29 +936,79 @@ class ChatPane extends LitElement {
         const row = sessionsState.result?.sessions?.find((session) => session.key === key);
         return resolveSessionDisplayName(key, row);
       },
+      // 设置 → 外观与声音「碧琪做完时提醒我」: list / title switches.
+      prefs: readListPrefs(),
+      openSession: (key) => {
+        // The desktop shell publishes its own session opener; browsers switch here.
+        const bridge = (
+          globalThis as unknown as Record<
+            string,
+            { openSession?: (key: string) => unknown } | undefined
+          >
+        )["__pinkieNativeBridge"];
+        if (typeof bridge?.openSession === "function") {
+          bridge.openSession(key);
+          return;
+        }
+        this.context.gateway.setSessionKey(key);
+      },
     });
     this.runNotifyHost = runNotifyHost;
+    // First long run with notifications still undecided: 碧琪 asks once.
+    const runNotifyAsk = createRunNotifyAsk({
+      isVisible: () => !document.hidden,
+      getCurrentSession: () => this.state?.sessionKey ?? "",
+      getRunStartedAt: (key) => runNotifyHost.controller.getRunStartedAt(key),
+      canAsk: () =>
+        this.active &&
+        shouldAskRunNotifyPermission({
+          notifyPrefs: this.runNotifyNotifyPrefs,
+          hasNativeNotifier: hasNativeRunNotifier(),
+          notification: readNotificationApi(),
+          storage: runNotifyStorage,
+        }),
+      onChange: (open) => {
+        this.runNotifyAskOpen = open;
+        this.requestUpdate();
+      },
+    });
+    this.runNotifyAsk = runNotifyAsk;
     const handleRunRecovered = (event: Event) => {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
       runNotifyHost.controller.handleRunRecovered(detail ?? null);
+      runNotifyAsk.check();
     };
     const handleVisibility = () => {
       if (!document.hidden) {
         runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
+        runNotifyAsk.check();
       }
     };
     const handlePrefsChange = (event: Event) => {
       const detail = (event as CustomEvent<unknown>).detail;
       runNotifyHost.controller.setNotifyPrefs(detail);
+      this.runNotifyNotifyPrefs = takeNotifyPrefs(detail, this.runNotifyNotifyPrefs);
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === RUN_NOTIFY_PREFS_KEY) {
+        runNotifyHost.controller.setPrefs(readListPrefs());
+      }
     };
     window.addEventListener("pinkie:run-recovered", handleRunRecovered);
     window.addEventListener("pinkie:prefs-change", handlePrefsChange);
+    window.addEventListener("storage", handleStorage);
     document.addEventListener("visibilitychange", handleVisibility);
     chatState.addCleanup(() => {
       window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
       window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
+      window.removeEventListener("storage", handleStorage);
       document.removeEventListener("visibilitychange", handleVisibility);
+      runNotifyAsk.dispose();
       runNotifyHost.dispose();
+      if (this.runNotifyAsk === runNotifyAsk) {
+        this.runNotifyAsk = null;
+        this.runNotifyAskOpen = false;
+      }
       if (this.runNotifyHost === runNotifyHost) {
         this.runNotifyHost = null;
       }
@@ -1548,8 +1622,55 @@ class ChatPane extends LitElement {
             }}
           ></laolao-ask-card>`
         : nothing}
+      ${this.runNotifyAskOpen ? this.renderRunNotifyAsk() : nothing}
     `;
   }
+
+  // Injection `showPrompt()`: fixed above the composer, left-aligned with it.
+  private renderRunNotifyAsk() {
+    const rect = this.querySelector(".agent-chat__input")?.getBoundingClientRect();
+    if (!rect?.width) {
+      return nothing;
+    }
+    const answer = (yes: boolean) => {
+      answerRunNotifyPermission(yes, {
+        notification: readNotificationApi(),
+        storage: readRunNotifyStorage(),
+      });
+      this.runNotifyAsk?.close();
+    };
+    return html`<div
+      class="pk-notify-ask"
+      role="dialog"
+      aria-label=${RUN_NOTIFY_ASK.text}
+      style=${styleMap({
+        left: `${Math.round(rect.left)}px`,
+        bottom: `${Math.round(window.innerHeight - rect.top + 46)}px`,
+      })}
+    >
+      <img src="laolao-pinkie-status-asking.png" alt="" />
+      <span>${RUN_NOTIFY_ASK.text}</span>
+      <button type="button" class="pk-run__btn" data-act="answer" @click=${() => answer(true)}>
+        ${RUN_NOTIFY_ASK.yes}
+      </button>
+      <button type="button" class="pk-run__btn" @click=${() => answer(false)}>
+        ${RUN_NOTIFY_ASK.no}
+      </button>
+    </div>`;
+  }
+}
+
+function readRunNotifyStorage(): RunNotifyStorage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readNotificationApi(): RunNotifyPermissionApi | null {
+  const api = (globalThis as unknown as { Notification?: unknown }).Notification;
+  return typeof api === "function" ? (api as RunNotifyPermissionApi) : null;
 }
 
 guardChatPaneRender(ChatPane);
