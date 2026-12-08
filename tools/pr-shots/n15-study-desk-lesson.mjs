@@ -145,4 +145,6 @@ await captureShots({
   widths: [1440, 820],
   prepare: stubLegacyInjection,
   setup: openLesson,
+  // Learning mode hides #laolao-session-manager; the desk is the landmark.
+  ready: "#pinkie-study-desk",
 });
