@@ -246,6 +246,27 @@ describe("installLearningPractice", () => {
     expect(dialog.textContent).toContain("学习服务正在连接");
   });
 
+  it("opens below the app top bar and aligns the card slot with the tabs", async () => {
+    const bar = document.createElement("div");
+    bar.className = "topbar";
+    bar.getBoundingClientRect = () => ({ top: 0, bottom: 57.6, left: 0, right: 820 }) as DOMRect;
+    document.body.append(bar);
+    try {
+      const bridge = installLearningPractice({ document } as never)!;
+      await bridge.open("agent:learning:main");
+      const dialog = document.querySelector<HTMLDialogElement>("dialog.pinkie-practice-dialog")!;
+      expect(dialog.style.getPropertyValue("--pinkie-practice-top")).toBe("58px");
+      expect(dialog.lastElementChild?.className).toBe("pinkie-practice-slot");
+      const css = read("ui/src/styles/learning-practice.css");
+      expect(css).toMatch(/inset-block-start: calc\(var\(--pinkie-practice-top, 0px\) \+ 12px\)/);
+      expect(css).toMatch(
+        /:is\([^)]*\.pinkie-il-items[^)]*\.pinkie-practice-slot[^)]*\) \{\s*margin: 8px;/,
+      );
+    } finally {
+      bar.remove();
+    }
+  });
+
   it("closes the dialog on a backdrop click (as the injection did)", async () => {
     const bridge = installLearningPractice({ document } as never)!;
     await bridge.open("agent:learning:main");
