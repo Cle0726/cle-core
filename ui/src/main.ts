@@ -8,6 +8,7 @@ import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
 import { installMetreBrand } from "./lib/metre-brand/metre-brand-boot.ts";
+import { installMetreFav } from "./lib/metre-fav/metre-fav-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
@@ -101,6 +102,8 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
+// K6: native Metre favourite models bridge (window.Pinkie.metre.fav); inert when legacy injection owns it.
+installMetreFav();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
