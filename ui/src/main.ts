@@ -10,9 +10,11 @@ import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
+import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
+import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
@@ -67,6 +69,12 @@ installImageViewer();
 // K6-15: show Pinkie's first-person "我" as "碧琪" in the chat window (text nodes only).
 // Inert when the legacy injection owns window.__pinkieFirstPerson.
 installFirstPerson();
+// K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
+// DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
+installComposerBang();
+// K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
+// Inert while a legacy injection (or a future real implementation) already owns it.
+installSessionListBridge();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
