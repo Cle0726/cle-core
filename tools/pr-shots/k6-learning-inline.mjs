@@ -231,6 +231,23 @@ await captureShots({
         window.Pinkie.learning.inline.mount({ v: 1, sessionKey: session, kind, id, title }, slot);
       }
     });
+    // run 48155134145: a card that leaves the panel viewport unloads (inline-view.ts setVisible ->
+    // unload), so with the panel scrolled to the plot the quiz at the top had no options. Count
+    // the quiz options while the quiz is in view, before scrolling down to the plot.
+    await page.waitForFunction(
+      () => {
+        const panel = document.getElementById("k6-learning-inline-shot");
+        if (!panel) {
+          return false;
+        }
+        panel.scrollTop = 0;
+        const count = panel.querySelectorAll(".pinkie-il-choice").length;
+        panel.dataset.options = String(count);
+        return count === 3;
+      },
+      null,
+      { polling: 200, timeout: 15_000 },
+    );
     // run 48044813553: cards load only once they intersect (IntersectionObserver, clipped by
     // the panel's overflow). After the top trims the plot card sat below the panel fold and
     // never drew its svg. Keep the panel scrolled to its end while the cards load; the scroll
@@ -323,7 +340,8 @@ await captureShots({
           ? Math.round(panelBox.top - plotCard.getBoundingClientRect().top)
           : null,
         cards: panel.querySelectorAll(".pinkie-learning-inline").length,
-        options: panel.querySelectorAll(".pinkie-il-choice").length,
+        // Counted while the quiz was in view (see above); it may have unloaded since.
+        options: Number(panel.dataset.options ?? 0),
         flowSteps: panel.querySelectorAll(".pinkie-il-flow button").length,
         plots: panel.querySelectorAll(".pinkie-il-plot svg").length,
         legacy: Object.hasOwn(window, "__pinkieLearningInline"),
