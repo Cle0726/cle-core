@@ -6,10 +6,10 @@
  * Pure rules plus a small timer-driven scheduler; the chat pane renders the
  * prompt from `onChange`. No DOM, no observers, no `window.__*` globals.
  *
- * Native shells report their permission state through a page global
- * (`window.__pinkieNotifyPermission`) that K6 code may not define, so with a
- * native notifier present the prompt is not shown -- the same as the
- * injection before the shell has reported a state.
+ * Native shells report their permission state through `window.__pinkieNotifyPermission`
+ * (published by run-notify-global.ts). With a native notifier the prompt is shown only once the
+ * shell has reported "default" -- the same as the injection, which also stayed silent before the
+ * shell answered.
  */
 
 import { RUN_NOTIFY_LONG_RUN_MS, type NotifyPrefs } from "./run-notify-helpers.ts";
@@ -38,6 +38,8 @@ export type RunNotifyPermissionApi = {
 export type RunNotifyAskEnv = {
   notifyPrefs: Partial<NotifyPrefs>;
   hasNativeNotifier: boolean;
+  /** Permission the native shell reported ("default" / "granted" / "denied"), null before it did. */
+  nativePermission?: string | null;
   notification: RunNotifyPermissionApi | null | undefined;
   storage: RunNotifyStorage | null | undefined;
 };
@@ -56,7 +58,7 @@ export function shouldAskRunNotifyPermission(env: RunNotifyAskEnv): boolean {
     return false;
   }
   if (env.hasNativeNotifier) {
-    return false;
+    return env.nativePermission === "default" && !alreadyAsked(env.storage);
   }
   if (!env.notification || env.notification.permission !== "default") {
     return false;
@@ -64,10 +66,12 @@ export function shouldAskRunNotifyPermission(env: RunNotifyAskEnv): boolean {
   return !alreadyAsked(env.storage);
 }
 
-/** Exact injection `answerPermission()`: remember the answer, ask the browser on yes. */
+/** Exact injection `answerPermission()`: remember the answer, then ask the shell or the browser. */
 export function answerRunNotifyPermission(
   yes: boolean,
-  env: Pick<RunNotifyAskEnv, "notification" | "storage">,
+  env: Pick<RunNotifyAskEnv, "notification" | "storage"> & {
+    native?: { postMessage?: (message: unknown) => void } | null;
+  },
 ): void {
   try {
     env.storage?.setItem(RUN_NOTIFY_ASKED_KEY, yes ? "yes" : "no");
@@ -75,6 +79,16 @@ export function answerRunNotifyPermission(
     // Private mode / quota: the question may come back next time, as before.
   }
   if (!yes) {
+    return;
+  }
+  const postNative = env.native?.postMessage?.bind(env.native);
+  if (postNative) {
+    try {
+      // WKWebView message handler (pinkieNotify), not window.postMessage: no targetOrigin.
+      postNative({ action: "request-permission" });
+    } catch {
+      // Shell bridge gone: nothing else to ask.
+    }
     return;
   }
   try {

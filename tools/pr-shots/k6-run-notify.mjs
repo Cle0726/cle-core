@@ -94,16 +94,32 @@ await captureShots({
       await beat();
     }
     await page.locator(".pk-notify-ask").waitFor({ timeout: 15000 });
-    const row = page.locator(`.sidebar-recent-session[data-session-key="${sessionKey}"]`);
-    await row.waitFor({ timeout: 15000 });
-    await page
-      .locator(
-        `.sidebar-recent-session[data-session-key="${sessionKey}"][data-pinkie-run="running"]`,
-      )
-      .waitFor({ timeout: 15000 });
-    assert.equal(await row.getAttribute("data-pinkie-run"), "running");
+    // In Pinkie mode the visible session list is laolao-session-list.js's (#laolao-session-manager);
+    // the native AppSidebar row that carries the native mark stays hidden until K6-2d replaces that
+    // list. While laolao-run-notify.js ships it keeps painting the visible rows (run-notify-global.ts
+    // gives way at DOMContentLoaded), so here the native row is checked, not the visible one.
+    await page.waitForFunction(
+      (key) =>
+        [...document.querySelectorAll(`.sidebar-recent-session[data-session-key="${key}"]`)].some(
+          (row) =>
+            !row.closest("#laolao-session-manager") &&
+            row.getAttribute("data-pinkie-run") === "running",
+        ),
+      sessionKey,
+      { timeout: 15000 },
+    );
     const interrupted = await page.getByText("这一轮中断了").count();
     assert.equal(interrupted, 0, "the turn must still be live, not interrupted");
+    // #486 (04:22): native publishes the legacy names the shell and other injections read.
+    const globals = await page.evaluate(
+      ([api, permission]) => ({
+        native: Boolean(window[api]?.[Symbol.for("cle-core.run-notify.native")]),
+        decide: typeof window[api]?.decide,
+        permission: typeof window[permission],
+      }),
+      ["__pinkieRunNotify", "__pinkieNotifyPermission"],
+    );
+    assert.deepEqual(globals, { native: true, decide: "function", permission: "function" });
     if (blocked.size === 0) {
       console.warn("k6-run-notify: laolao-run-notify.js was never requested");
     } else {

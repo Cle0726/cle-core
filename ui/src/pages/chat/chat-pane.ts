@@ -112,7 +112,6 @@ import {
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
 import {
-  answerRunNotifyPermission,
   createRunNotifyAsk,
   RUN_NOTIFY_ASK,
   RUN_NOTIFY_PREFS_KEY,
@@ -121,6 +120,13 @@ import {
   type RunNotifyPermissionApi,
   type RunNotifyStorage,
 } from "./run-notify-ask.ts";
+import {
+  answerRunNotify,
+  nativeNotifyPermission,
+  onRunNotifyGlobalChange,
+  onRunNotifyOwnerDecided,
+  registerRunNotifyPane,
+} from "./run-notify-global.ts";
 import { readRunNotifyPrefs, takeNotifyPrefs, type NotifyPrefs } from "./run-notify-helpers.ts";
 import { hasNativeRunNotifier, startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
@@ -917,102 +923,125 @@ class ChatPane extends LitElement {
         this.applySessionsState(state);
       }),
     );
-    // K6-15 run-notify: one host per pane, all converging on a page-local
-    // store. Controllers read prefs from the native bridge when available and
-    // keep the legacy pinkie:prefs-change contract without adding a global.
-    const runNotifyStorage = readRunNotifyStorage();
-    const readListPrefs = () => {
-      try {
-        return readRunNotifyPrefs(runNotifyStorage?.getItem(RUN_NOTIFY_PREFS_KEY) ?? null);
-      } catch {
-        return readRunNotifyPrefs(null);
-      }
-    };
-    const runNotifyHost = startRunNotifyHost(getRunNotifyStore(), {
-      isVisible: () => !document.hidden,
-      getCurrentSession: () => this.state?.sessionKey ?? "",
-      getSessionName: (key) => {
-        const sessionsState = this.context.sessions.state;
-        const row = sessionsState.result?.sessions?.find((session) => session.key === key);
-        return resolveSessionDisplayName(key, row);
-      },
-      // 设置 → 外观与声音「碧琪做完时提醒我」: list / title switches.
-      prefs: readListPrefs(),
-      openSession: (key) => {
-        // The desktop shell publishes its own session opener; browsers switch here.
-        const bridge = (
-          globalThis as unknown as Record<
-            string,
-            { openSession?: (key: string) => unknown } | undefined
-          >
-        )["__pinkieNativeBridge"];
-        if (typeof bridge?.openSession === "function") {
-          bridge.openSession(key);
-          return;
+    // The owner of window.__pinkieRunNotify is decided at DOMContentLoaded (run-notify-global.ts):
+    // while laolao-run-notify.js ships it keeps marks and notifications and this pane starts no
+    // host; otherwise the host starts once native is decided.
+    const startRunNotify = () => {
+      // K6-15 run-notify: one host per pane, all converging on a page-local
+      // store. Controllers read prefs from the native bridge when available and
+      // keep the legacy pinkie:prefs-change contract without adding a global.
+      const runNotifyStorage = readRunNotifyStorage();
+      const readListPrefs = () => {
+        try {
+          return readRunNotifyPrefs(runNotifyStorage?.getItem(RUN_NOTIFY_PREFS_KEY) ?? null);
+        } catch {
+          return readRunNotifyPrefs(null);
         }
-        this.context.gateway.setSessionKey(key);
-      },
-    });
-    this.runNotifyHost = runNotifyHost;
-    // First long run with notifications still undecided: 碧琪 asks once.
-    const runNotifyAsk = createRunNotifyAsk({
-      isVisible: () => !document.hidden,
-      getCurrentSession: () => this.state?.sessionKey ?? "",
-      getRunStartedAt: (key) => runNotifyHost.controller.getRunStartedAt(key),
-      canAsk: () =>
-        this.active &&
-        shouldAskRunNotifyPermission({
-          notifyPrefs: this.runNotifyNotifyPrefs,
-          hasNativeNotifier: hasNativeRunNotifier(),
-          notification: readNotificationApi(),
-          storage: runNotifyStorage,
-        }),
-      onChange: (open) => {
-        this.runNotifyAskOpen = open;
-        this.requestUpdate();
-      },
-    });
-    this.runNotifyAsk = runNotifyAsk;
-    const handleRunRecovered = (event: Event) => {
-      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      runNotifyHost.controller.handleRunRecovered(detail ?? null);
-      runNotifyAsk.check();
-    };
-    const handleVisibility = () => {
-      if (!document.hidden) {
-        runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
+      };
+      const runNotifyHost = startRunNotifyHost(getRunNotifyStore(), {
+        isVisible: () => !document.hidden,
+        getCurrentSession: () => this.state?.sessionKey ?? "",
+        getSessionName: (key) => {
+          const sessionsState = this.context.sessions.state;
+          const row = sessionsState.result?.sessions?.find((session) => session.key === key);
+          return resolveSessionDisplayName(key, row);
+        },
+        // 设置 → 外观与声音「碧琪做完时提醒我」: list / title switches.
+        prefs: readListPrefs(),
+        openSession: (key) => {
+          // The desktop shell publishes its own session opener; browsers switch here.
+          const bridge = (
+            globalThis as unknown as Record<
+              string,
+              { openSession?: (key: string) => unknown } | undefined
+            >
+          )["__pinkieNativeBridge"];
+          if (typeof bridge?.openSession === "function") {
+            bridge.openSession(key);
+            return;
+          }
+          this.context.gateway.setSessionKey(key);
+        },
+      });
+      this.runNotifyHost = runNotifyHost;
+      // First long run with notifications still undecided: 碧琪 asks once.
+      const runNotifyAsk = createRunNotifyAsk({
+        isVisible: () => !document.hidden,
+        getCurrentSession: () => this.state?.sessionKey ?? "",
+        getRunStartedAt: (key) => runNotifyHost.controller.getRunStartedAt(key),
+        canAsk: () =>
+          this.active &&
+          shouldAskRunNotifyPermission({
+            notifyPrefs: this.runNotifyNotifyPrefs,
+            hasNativeNotifier: hasNativeRunNotifier(),
+            nativePermission: nativeNotifyPermission(),
+            notification: readNotificationApi(),
+            storage: runNotifyStorage,
+          }),
+        onChange: (open) => {
+          this.runNotifyAskOpen = open;
+          this.requestUpdate();
+        },
+      });
+      this.runNotifyAsk = runNotifyAsk;
+      const handleRunRecovered = (event: Event) => {
+        const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+        runNotifyHost.controller.handleRunRecovered(detail ?? null);
         runNotifyAsk.check();
-      }
+      };
+      const handleVisibility = () => {
+        if (!document.hidden) {
+          runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
+          runNotifyAsk.check();
+        }
+      };
+      const handlePrefsChange = (event: Event) => {
+        const detail = (event as CustomEvent<unknown>).detail;
+        runNotifyHost.controller.setNotifyPrefs(detail);
+        this.runNotifyNotifyPrefs = takeNotifyPrefs(detail, this.runNotifyNotifyPrefs);
+      };
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === RUN_NOTIFY_PREFS_KEY) {
+          runNotifyHost.controller.setPrefs(readListPrefs());
+        }
+      };
+      // window.__pinkieRunNotify (run-notify-global.ts) broadcasts viewed / setPrefs to every pane;
+      // a reported shell permission may make the ask due.
+      const unregisterPane = registerRunNotifyPane({
+        viewed: (key) => runNotifyHost.controller.viewed(key),
+        setPrefs: (next) => runNotifyHost.controller.setPrefs(next),
+        currentSession: () => this.state?.sessionKey ?? "",
+      });
+      const offGlobalChange = onRunNotifyGlobalChange(() => runNotifyAsk.check());
+      window.addEventListener("pinkie:run-recovered", handleRunRecovered);
+      window.addEventListener("pinkie:prefs-change", handlePrefsChange);
+      window.addEventListener("storage", handleStorage);
+      document.addEventListener("visibilitychange", handleVisibility);
+      chatState.addCleanup(() => {
+        window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
+        window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
+        window.removeEventListener("storage", handleStorage);
+        document.removeEventListener("visibilitychange", handleVisibility);
+        unregisterPane();
+        offGlobalChange();
+        runNotifyAsk.dispose();
+        runNotifyHost.dispose();
+        if (this.runNotifyAsk === runNotifyAsk) {
+          this.runNotifyAsk = null;
+          this.runNotifyAskOpen = false;
+        }
+        if (this.runNotifyHost === runNotifyHost) {
+          this.runNotifyHost = null;
+        }
+      });
     };
-    const handlePrefsChange = (event: Event) => {
-      const detail = (event as CustomEvent<unknown>).detail;
-      runNotifyHost.controller.setNotifyPrefs(detail);
-      this.runNotifyNotifyPrefs = takeNotifyPrefs(detail, this.runNotifyNotifyPrefs);
-    };
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === RUN_NOTIFY_PREFS_KEY) {
-        runNotifyHost.controller.setPrefs(readListPrefs());
-      }
-    };
-    window.addEventListener("pinkie:run-recovered", handleRunRecovered);
-    window.addEventListener("pinkie:prefs-change", handlePrefsChange);
-    window.addEventListener("storage", handleStorage);
-    document.addEventListener("visibilitychange", handleVisibility);
-    chatState.addCleanup(() => {
-      window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
-      window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
-      window.removeEventListener("storage", handleStorage);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      runNotifyAsk.dispose();
-      runNotifyHost.dispose();
-      if (this.runNotifyAsk === runNotifyAsk) {
-        this.runNotifyAsk = null;
-        this.runNotifyAskOpen = false;
-      }
-      if (this.runNotifyHost === runNotifyHost) {
-        this.runNotifyHost = null;
-      }
-    });
+    chatState.addCleanup(
+      onRunNotifyOwnerDecided((owner) => {
+        if (owner === "native") {
+          startRunNotify();
+        }
+      }),
+    );
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
     void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
     void runStatusRuntime.selectSession(pageState.sessionKey);
@@ -1633,10 +1662,7 @@ class ChatPane extends LitElement {
       return nothing;
     }
     const answer = (yes: boolean) => {
-      answerRunNotifyPermission(yes, {
-        notification: readNotificationApi(),
-        storage: readRunNotifyStorage(),
-      });
+      answerRunNotify(yes);
       this.runNotifyAsk?.close();
     };
     return html`<div
