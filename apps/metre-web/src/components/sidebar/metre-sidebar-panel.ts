@@ -17,7 +17,6 @@ import { filterSessionTreeByKeyword } from "./keyword-filter.js";
 import { groupSidebarSessions, type SidebarGroup, type SidebarSessionMeta } from "./pin-archive.js";
 import { formatSidebarTimestamp } from "./relative-time.js";
 import {
-  iconFilter,
   iconMore,
   iconModeMark,
   iconPalette,
@@ -475,9 +474,14 @@ export class MetreSidebarPanel extends LitElement {
     }
     .status-filters {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
       gap: 4px;
       padding: 0 10px 6px;
+    }
+    .status-filters::-webkit-scrollbar {
+      display: none;
     }
     .status-pill {
       border: 1px solid var(--metre-line-strong);
@@ -488,6 +492,8 @@ export class MetreSidebarPanel extends LitElement {
       padding: 2px 8px;
       border-radius: 999px;
       cursor: pointer;
+      flex: 0 0 auto;
+      white-space: nowrap;
     }
     .status-pill[aria-pressed="true"] {
       color: var(--metre-accent);
@@ -657,7 +663,6 @@ export class MetreSidebarPanel extends LitElement {
           <button type="button" class="nav-item" @click=${() => this.emitNav("workbench")}>
             ${iconWorks()} 作品
           </button>
-          <button type="button" class="nav-item" @click=${this.expandSearch}>${iconFilter()} 筛选</button>
           <button type="button" class="nav-item" @click=${() => this.emitNav("usage")}>${iconUsage()} 用量</button>
         </div>
 
@@ -666,9 +671,10 @@ export class MetreSidebarPanel extends LitElement {
             ? html`<p class="empty">${this.keyword.trim().length > 0 ? "没有找到匹配的会话" : "暂无会话"}</p>`
             : html`
                 ${pinnedGroup && pinnedGroup.nodes.length > 0
-                  ? html`<ul class="group-list" role="presentation" data-group="pinned">
-                      ${pinnedGroup.nodes.map((node) => this.renderRow(node, rovingKey, nowMs))}
-                    </ul>`
+                  ? html`<span class="day-label" data-label="pinned">置顶</span>
+                      <ul class="group-list" role="presentation" data-group="pinned">
+                        ${pinnedGroup.nodes.map((node) => this.renderRow(node, rovingKey, nowMs))}
+                      </ul>`
                   : nothing}
                 ${today.length > 0
                   ? html`

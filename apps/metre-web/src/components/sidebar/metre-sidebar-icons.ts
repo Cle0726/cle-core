@@ -65,13 +65,6 @@ export function iconWorks(): SVGTemplateResult {
   </svg>`;
 }
 
-/** "筛选" (filter): a funnel. */
-export function iconFilter(): SVGTemplateResult {
-  return svg`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-    <path d="M4 4.5h12l-4.5 5.5v5l-3 1.5v-6.5z" />
-  </svg>`;
-}
-
 /** "用量" (usage): ascending bar chart. */
 export function iconUsage(): SVGTemplateResult {
   return svg`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
