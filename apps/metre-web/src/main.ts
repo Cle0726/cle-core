@@ -1160,6 +1160,16 @@ export async function bootstrap(): Promise<void> {
   // The shell owns sidebar selection changes locally (keyboard jump/cycle,
   // click); reflect them back into the URL and the model it was given so a
   // later refresh/share keeps pointing at the same session.
+  app.addEventListener("metre-subagent-stop", (event) => {
+    const detail = (event as CustomEvent<{ childThreadId: string }>).detail;
+    if (!detail || typeof detail.childThreadId !== "string") {
+      return;
+    }
+    void gateway
+      .request("metre.subagent.stop", { childThreadId: detail.childThreadId })
+      .catch(() => {});
+  });
+
   app.addEventListener("metre-session-jump", (event) => {
     const detail = (event as CustomEvent<{ key: string }>).detail;
     if (!detail || typeof detail.key !== "string") {

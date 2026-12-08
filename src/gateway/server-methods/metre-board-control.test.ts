@@ -315,3 +315,55 @@ describe("scope boundary", () => {
     expect(locked.mock.calls[0][2]).toMatchObject({ message: PINKIE_METRE_LOCK_MESSAGE });
   });
 });
+
+describe("metre.subagent.stop", () => {
+  it("aborts a running built-in child via abortSession", async () => {
+    const subsystem = seed();
+    const { bridge, stopSession } = fakeBridge([]);
+    const abortSession = vi.fn(async () => true);
+    const handlers = createMetreBoardHandlers(subsystem, { bridge, abortSession });
+    const reply = await call(handlers, "metre.subagent.stop", { childThreadId: "builtin" });
+    expect(reply.ok).toBe(true);
+    expect(reply.payload).toEqual({ changed: true, stopped: true, childThreadId: "builtin" });
+    expect(abortSession.mock.calls[0][0]).toBe("builtin");
+    expect(stopSession).not.toHaveBeenCalled();
+  });
+
+  it("stops an external child through the bridge, never chat.abort", async () => {
+    const subsystem = seed();
+    const { bridge, stopSession } = fakeBridge(["ext"]);
+    const abortSession = vi.fn(async () => true);
+    const handlers = createMetreBoardHandlers(subsystem, { bridge, abortSession });
+    const reply = await call(handlers, "metre.subagent.stop", { childThreadId: "ext" });
+    expect(reply.payload.stopped).toBe(true);
+    expect(stopSession.mock.calls[0][0]).toBe("ext");
+    expect(abortSession).not.toHaveBeenCalled();
+  });
+
+  it("is a no-op for an idle child and reports failed aborts", async () => {
+    const subsystem = seed();
+    const { bridge } = fakeBridge([]);
+    const abortSession = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const handlers = createMetreBoardHandlers(subsystem, { bridge, abortSession });
+    const idle = await call(handlers, "metre.subagent.stop", { childThreadId: "idle" });
+    expect(idle.payload).toEqual({ changed: false, stopped: false, childThreadId: "idle" });
+    expect(abortSession).not.toHaveBeenCalled();
+    const failed = await call(handlers, "metre.subagent.stop", { childThreadId: "builtin" });
+    expect(failed.ok).toBe(true);
+    expect(failed.payload.stopped).toBe(false);
+  });
+
+  it("rejects missing or unknown childThreadId", async () => {
+    const handlers = createMetreBoardHandlers(seed(), { bridge: fakeBridge([]).bridge });
+    expect((await call(handlers, "metre.subagent.stop", {})).ok).toBe(false);
+    const unknown = await call(handlers, "metre.subagent.stop", { childThreadId: "nope" });
+    expect(unknown.ok).toBe(false);
+    expect(unknown.error.code).toBe("INVALID_REQUEST");
+  });
+
+  it("requires operator.write scope", () => {
+    expect(resolveCoreOperatorGatewayMethodScope("metre.subagent.stop")).toBe("operator.write");
+  });
+});

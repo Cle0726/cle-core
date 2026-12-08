@@ -634,6 +634,38 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
     }
   });
 
+  it("shows a stop button on running subagent cards and emits metre-subagent-stop", async () => {
+    const stopped: string[] = [];
+    const onStop = (event: Event) => {
+      stopped.push((event as CustomEvent<{ childThreadId: string }>).detail.childThreadId);
+    };
+    document.body.addEventListener("metre-subagent-stop", onStop);
+    try {
+      const mk = (status: string): ThreadTurnItem => ({
+        type: "event",
+        id: "sub-s",
+        sequence: 30,
+        threadId: "t1",
+        kind: "subagent.updated",
+        envelope: {
+          sequence: 30,
+          threadId: "t1",
+          kind: "subagent.updated",
+          payload: { childThreadId: "agent:metre:main:subagent:w2", title: "跑测试", status },
+        },
+      });
+      const running = await mountItem(mk("running"));
+      const btn = running.el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="turn-subagent-stop"]');
+      expect(btn).not.toBeNull();
+      btn!.click();
+      expect(stopped).toEqual(["agent:metre:main:subagent:w2"]);
+      const done = await mountItem(mk("completed"));
+      expect(done.el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop"]')).toBeNull();
+    } finally {
+      document.body.removeEventListener("metre-subagent-stop", onStop);
+    }
+  });
+
   it("renders approval_request and background_work/continuation_cancelled cleanly without raw JSON", async () => {
     const approval: ThreadTurnItem = {
       type: "event",

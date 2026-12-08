@@ -421,6 +421,50 @@ export function createMetreBoardHandlers(
       }
     },
 
+    "metre.subagent.stop": async ({ params, respond, ...request }) => {
+      try {
+        const current = resolveSubsystem();
+        const raw = paramRecord(params).childThreadId;
+        if (typeof raw !== "string" || raw.trim() === "") {
+          reject(respond, "childThreadId is required");
+          return;
+        }
+        const childThreadId = raw.trim();
+        if (!current.listThreads().some((entry) => entry.threadId === childThreadId)) {
+          reject(respond, `unknown thread ${childThreadId}`);
+          return;
+        }
+        const bridge = resolveBridge();
+        const isExternal = bridge
+          .listSessions()
+          .some((session) => session.threadId === childThreadId && session.status !== "closed");
+        if (
+          !isExternal &&
+          !ACTIVE_LIFECYCLE_STATES.has(current.lifecycle.getState(childThreadId).state)
+        ) {
+          respond(true, { changed: false, stopped: false, childThreadId });
+          return;
+        }
+        let stopped = false;
+        try {
+          if (isExternal) {
+            await bridge.stopSession(childThreadId, { reason: "metre_subagent_stop" });
+            stopped = true;
+          } else {
+            stopped = await abortSession(childThreadId, request as MetreBoardAbortContext);
+          }
+        } catch {
+          stopped = false;
+        }
+        respond(true, { changed: stopped, stopped, childThreadId });
+      } catch (error) {
+        if (!isDomainError(error)) {
+          throw error;
+        }
+        respond(false, undefined, toInvalidRequest(error));
+      }
+    },
+
     "metre.board.snapshot": ({ params, respond }) => {
       const parsedScope = readScope(paramRecord(params), respond);
       if (!parsedScope.ok) {
