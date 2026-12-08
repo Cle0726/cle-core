@@ -42,9 +42,12 @@ export function metreRowDecisions(item: ExecApprovalRequest): readonly ExecAppro
 }
 
 export function metreRowText(item: ExecApprovalRequest): string {
-  const text =
-    item.kind === "plugin" ? item.pluginTitle || "插件审批" : (item.request.command ?? "");
-  return clip(text, 80);
+  return clip(metreRowFullText(item), 80);
+}
+
+/** Unclipped row text: the hover title, so a cut-off command can still be read in full. */
+export function metreRowFullText(item: ExecApprovalRequest): string {
+  return item.kind === "plugin" ? item.pluginTitle || "插件审批" : (item.request.command ?? "");
 }
 
 /** Session name as the sidebar shows it; falls back to the key's last segment. */
@@ -96,7 +99,7 @@ export function renderMetreApprovalQueue(
       const who = sessionName(item.request.sessionKey);
       return html`<div class="pk-perm-q__row" data-id=${item.id}>
         <div class="pk-perm-q__info">
-          <code class="pk-perm-q__cmd">${metreRowText(item)}</code>
+          <code class="pk-perm-q__cmd" title=${metreRowFullText(item)}>${metreRowText(item)}</code>
           ${who ? html`<span class="pk-perm-q__who">${who}</span>` : nothing}
           ${state?.error
             ? html`<span class="pk-perm-q__err" role="alert">${state.error}</span>`

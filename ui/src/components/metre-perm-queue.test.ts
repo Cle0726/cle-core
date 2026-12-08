@@ -250,6 +250,21 @@ describe("openclaw-exec-approval in Metre", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("puts the full command in the row title when the shown text is clipped", async () => {
+    metre();
+    const long = `pnpm run ${"x".repeat(120)}`;
+    const host = await mount({
+      queue: [item("a"), item("b", { request: { command: long } })],
+      busy: false,
+      error: null,
+      onDecision: vi.fn(),
+      onDecideFor: vi.fn(),
+    });
+    const cmd = host.querySelector(".pk-perm-q__row .pk-perm-q__cmd");
+    expect(cmd?.textContent).toBe(clip(long, 80));
+    expect(cmd?.getAttribute("title")).toBe(long);
+  });
+
   it("renders no list when only one item is pending", async () => {
     metre();
     const host = await mount({
