@@ -1,15 +1,17 @@
 // Run with: node --import tsx tools/pr-shots/k6-laser-pointer.mjs --out shots
-// K6: laolao-laser-pointer.js, first half ported to cle-core (12-07 19:29 ruling) —
+// K6: laolao-laser-pointer.js ported to cle-core (12-07 19:29 ruling) —
 // lib/laser-pointer/ draws the overlay canvas, the laser / pen / highlighter and
-// the left toolbar; the footer launcher #pinkie-laser-entry toggles it.
+// the left toolbar (first half), the spotlight / magnifier, the hint strip, the
+// right-click settings panel and the rail launcher (second half); the footer
+// launcher #pinkie-laser-entry toggles it.
 //
 // Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
 //   laolao-laser-pointer.js
 // is answered with an empty 200 (it has no .css; its style lived in the JS) so
 // the shots show only what the native code draws. Its night rules in
 // laolao-night.css still load but target the same ids, so they are left alone.
-// Two shots per theme at 1440: the laser trail, and pen strokes with the
-// toolbar revealed.
+// Four shots per theme at 1440: the laser trail; pen strokes with the toolbar
+// revealed; the spotlight with its hint strip; the settings panel.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-laser-pointer\.js(?:\?|$)/;
@@ -130,6 +132,78 @@ await captureShots({
     console.log(`k6-laser-pointer pen ${width}-${theme}: ${JSON.stringify(report)}`);
     if (report.strokes !== 2 || report.tool !== "hl" || !report.toolbarShown) {
       throw new Error(`unexpected pen state ${JSON.stringify(report)}`);
+    }
+  },
+});
+
+await captureShots({
+  name: "k6-laser-pointer-spot",
+  route: "chat",
+  widths: [1440],
+  scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
+  prepare,
+  async setup({ page, width, theme }) {
+    await openOverlay(page, `spot ${width}-${theme}`);
+    await page.keyboard.press("4");
+    await page.mouse.move(720, 380, { steps: 6 });
+    await page.waitForTimeout(400);
+    const report = {
+      tool: await readLaser(page, "tool"),
+      hint: await page.evaluate(() => {
+        const hint = document.getElementById("pinkie-laser-hint");
+        return hint?.classList.contains("laolao-laser-hint--show") ? hint.textContent : null;
+      }),
+      railEntries: await page.evaluate(
+        () => document.querySelectorAll("#pinkie-laser-rail-entry").length,
+      ),
+    };
+    console.log(`k6-laser-pointer spot ${width}-${theme}: ${JSON.stringify(report)}`);
+    if (report.tool !== "spot" || !report.hint?.startsWith("聚光灯")) {
+      throw new Error(`unexpected spotlight state ${JSON.stringify(report)}`);
+    }
+  },
+});
+
+await captureShots({
+  name: "k6-laser-pointer-settings",
+  route: "chat",
+  widths: [1440],
+  scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
+  prepare,
+  async setup({ page, width, theme }) {
+    await page
+      .locator("#laolao-splash")
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    const entry = page.locator(".sidebar-shell__footer #pinkie-laser-entry");
+    await entry.waitFor({ state: "visible", timeout: 30_000 });
+    await entry.click({ button: "right" });
+    const panel = page.locator("#pinkie-laser-settings");
+    await panel.waitFor({ state: "visible", timeout: 5_000 });
+    await page.waitForTimeout(300);
+    const report = await page.evaluate(() => {
+      const el = document.getElementById("pinkie-laser-settings");
+      const rect = el?.getBoundingClientRect();
+      return {
+        panels: document.querySelectorAll("#pinkie-laser-settings").length,
+        sliders: el?.querySelectorAll('input[type="range"]').length ?? 0,
+        swatches: el?.querySelectorAll(".laser-swatch").length ?? 0,
+        inViewport: rect
+          ? rect.left >= 0 &&
+            rect.top >= 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight
+          : false,
+      };
+    });
+    console.log(`k6-laser-pointer settings ${width}-${theme}: ${JSON.stringify(report)}`);
+    if (
+      report.panels !== 1 ||
+      report.sliders !== 9 ||
+      report.swatches !== 4 ||
+      !report.inViewport
+    ) {
+      throw new Error(`unexpected settings panel ${JSON.stringify(report)}`);
     }
   },
 });

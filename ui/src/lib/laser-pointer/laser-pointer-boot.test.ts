@@ -2,7 +2,7 @@
 
 // K6 laser-pointer boot: the window.__pinkieLaserNative flag the legacy
 // laolao-laser-pointer.js guard reads, the DOMContentLoaded decision, inertness
-// next to the legacy window.__laolaoLaser, and the footer re-mount poll.
+// next to the legacy window.__laolaoLaser, and the footer / rail re-mount poll.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LEGACY_API,
@@ -25,6 +25,12 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
+
+function rail(): void {
+  const aside = document.createElement("aside");
+  aside.className = "chat-workspace-rail chat-workspace-rail--collapsed";
+  document.body.append(aside);
+}
 
 function footer(): void {
   const shell = document.createElement("div");
@@ -69,11 +75,17 @@ describe("installLaserPointer", () => {
   it("attaches right away once the document is parsed and publishes window.__laolaoLaser", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     installLaserPointer(win);
-    const api = win[LEGACY_API] as { active(): boolean; toggle(): void; tool(): string };
+    const api = win[LEGACY_API] as {
+      active(): boolean;
+      toggle(): void;
+      tool(): string;
+      openSettings(): void;
+    };
     expect(api).toBeDefined();
     expect(Object.isFrozen(api)).toBe(true);
     expect(Object.getOwnPropertyDescriptor(win, LEGACY_API)?.enumerable).toBe(false);
     expect(api.tool()).toBe("laser");
+    expect(typeof api.openSettings).toBe("function");
     api.toggle();
     expect(api.active()).toBe(true);
     api.toggle();
@@ -91,23 +103,29 @@ describe("startLaserPointer", () => {
     expect(document.getElementById("pinkie-laser-entry")).toBeNull();
   });
 
-  it("mounts the footer launcher now and re-mounts it through Pinkie.domWatch.poll at 1.5s", () => {
+  it("mounts both launchers now and re-mounts them through Pinkie.domWatch.poll at 1.5s", () => {
     const poll = vi.fn();
     win.Pinkie = { domWatch: { poll } };
     footer();
+    rail();
     started = startLaserPointer(win);
     expect(started).not.toBeNull();
     expect(document.querySelectorAll("#pinkie-laser-entry").length).toBe(1);
-    expect(poll).toHaveBeenCalledTimes(1);
-    expect(poll.mock.calls[0][1]).toBe(1500);
+    expect(document.querySelectorAll("#pinkie-laser-rail-entry").length).toBe(1);
+    expect(poll.mock.calls.map((call) => call[1])).toEqual([1500, 1500]);
     document.getElementById("pinkie-laser-entry")?.remove();
-    (poll.mock.calls[0][0] as () => void)();
+    document.getElementById("pinkie-laser-rail-entry")?.remove();
+    for (const [mount] of poll.mock.calls) {
+      (mount as () => void)();
+    }
     expect(document.querySelectorAll("#pinkie-laser-entry").length).toBe(1);
+    expect(document.querySelectorAll("#pinkie-laser-rail-entry").length).toBe(1);
   });
 
   it("falls back to a 1.5s interval without domWatch", () => {
     const interval = vi.spyOn(window, "setInterval").mockReturnValue(0 as never);
     started = startLaserPointer(win);
     expect(interval).toHaveBeenCalledWith(started?.mountLauncher, 1500);
+    expect(interval).toHaveBeenCalledWith(started?.mountRail, 1500);
   });
 });

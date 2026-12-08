@@ -12,8 +12,9 @@
  *
  * When it does attach it publishes the same `window.__laolaoLaser` surface (an
  * existing contract: classic-shell and the 进阶调节 checks read it, it is not a
- * new global) and re-mounts the footer launcher through `Pinkie.domWatch.poll`
- * at the injection's 1.5s, looked up at attach time. No observers.
+ * new global; classic-shell's 演示工具设置 calls its `openSettings`) and
+ * re-mounts the rail and footer launchers through `Pinkie.domWatch.poll` at
+ * the injection's 1.5s, looked up at attach time. No observers.
  */
 import { createLaserPointer, type LaserPointer, type LaserTuning } from "./laser-pointer.ts";
 
@@ -58,6 +59,7 @@ export function startLaserPointer(target: LaserPointerTarget): LaserPointer | nu
       on: pointer.on,
       off: pointer.off,
       setTool: pointer.setTool,
+      openSettings: pointer.openSettings,
       active: pointer.active,
       tool: pointer.tool,
       settings: pointer.settings,
@@ -73,12 +75,15 @@ export function startLaserPointer(target: LaserPointerTarget): LaserPointer | nu
     configurable: true,
   });
   const poll = target.Pinkie?.domWatch?.poll;
-  if (typeof poll === "function") {
-    poll(pointer.mountLauncher, MOUNT_POLL_MS);
-  } else {
-    win.setInterval(pointer.mountLauncher, MOUNT_POLL_MS);
+  for (const mount of [pointer.mountRail, pointer.mountLauncher]) {
+    if (typeof poll === "function") {
+      poll(mount, MOUNT_POLL_MS);
+    } else {
+      win.setInterval(mount, MOUNT_POLL_MS);
+    }
   }
   pointer.mountLauncher();
+  pointer.mountRail();
   return pointer;
 }
 

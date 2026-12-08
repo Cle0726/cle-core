@@ -1,8 +1,15 @@
 // K6 laser-pointer ink: the pure trail / evaporation / stroke / key decisions
 // ported from laolao-laser-pointer.js, checked against the injection's numbers.
 import { describe, expect, it } from "vitest";
-import { LASER_COLOR_PRESETS, LASER_DEFAULTS, type LaserSettings } from "../laser-settings.ts";
 import {
+  LASER_COLOR_PRESETS,
+  LASER_DEFAULTS,
+  loadLaserSettings,
+  type LaserSettings,
+} from "../laser-settings.ts";
+import {
+  LASER_HINTS,
+  LASER_SETTING_SECTIONS,
   LASER_TOOL_ORDER,
   LASER_TOOLS,
   applyWheel,
@@ -13,6 +20,8 @@ import {
   isLaserTool,
   laserPalette,
   laserSegment,
+  laserSliderFill,
+  magCrop,
   pushStrokePoint,
   pushTrailPoint,
   resolveLaserKey,
@@ -27,15 +36,18 @@ const fresh = (): LaserSettings => ({ ...LASER_DEFAULTS });
 const rose = LASER_COLOR_PRESETS[0];
 
 describe("tools", () => {
-  it("lists the first-half tools in injection order with the injection's labels", () => {
-    expect(LASER_TOOL_ORDER).toEqual(["laser", "pen", "hl"]);
+  it("lists the five tools in injection order with the injection's labels", () => {
+    expect(LASER_TOOL_ORDER).toEqual(["laser", "pen", "hl", "spot", "mag"]);
     expect(LASER_TOOL_ORDER.map((id) => LASER_TOOLS[id].label)).toEqual([
       "激光笔",
       "画笔",
       "荧光笔",
+      "聚光灯",
+      "放大镜",
     ]);
     expect(isLaserTool("pen")).toBe(true);
-    expect(isLaserTool("spot")).toBe(false);
+    expect(isLaserTool("spot")).toBe(true);
+    expect(isLaserTool("zoom")).toBe(false);
     expect(isLaserTool("toString")).toBe(false);
   });
 });
@@ -147,9 +159,11 @@ describe("resolveLaserKey", () => {
     expect(resolveLaserKey({ key: "C", shiftKey: true })).toEqual({ type: "clear" });
   });
 
-  it("ignores second-half digits, other modifiers and non-character keys", () => {
-    expect(resolveLaserKey({ key: "4" })).toBeNull();
-    expect(resolveLaserKey({ key: "5" })).toBeNull();
+  it("maps 4 / 5 to the spotlight / magnifier; ignores other digits, modifiers and named keys", () => {
+    expect(resolveLaserKey({ key: "4" })).toEqual({ type: "tool", tool: "spot" });
+    expect(resolveLaserKey({ key: "5" })).toEqual({ type: "tool", tool: "mag" });
+    expect(resolveLaserKey({ key: "6" })).toBeNull();
+    expect(resolveLaserKey({ key: "0" })).toBeNull();
     expect(resolveLaserKey({ key: "1", altKey: true })).toBeNull();
     expect(resolveLaserKey({ key: "c", ctrlKey: true })).toBeNull();
     expect(resolveLaserKey({ key: "z", metaKey: true, altKey: true })).toBeNull();
@@ -167,6 +181,16 @@ describe("applyWheel", () => {
     s.hlWidth = 31;
     applyWheel(s, "hl", -1);
     expect(s.hlWidth).toBe(32);
+    expect(applyWheel(s, "spot", -1)).toBe("spotRadius");
+    expect(s.spotRadius).toBe(140);
+    s.spotRadius = 65;
+    applyWheel(s, "spot", 1);
+    expect(s.spotRadius).toBe(60);
+    expect(applyWheel(s, "mag", -1)).toBe("magZoom");
+    expect(s.magZoom).toBeCloseTo(2.1);
+    s.magZoom = 3;
+    applyWheel(s, "mag", -1);
+    expect(s.magZoom).toBe(3);
     s.width = 0.5;
     applyWheel(s, "laser", 1);
     expect(s.width).toBe(0.5);
@@ -179,5 +203,80 @@ describe("toolbarProximity", () => {
     expect(toolbarProximity(56)).toBe("keep");
     expect(toolbarProximity(220)).toBe("keep");
     expect(toolbarProximity(221)).toBe("hide");
+  });
+});
+
+describe("magCrop", () => {
+  it("takes the 2R/zoom slice of the capture around the pointer's screen position", () => {
+    // Retina capture (2x) of a 1440x900 screen, pointer at the centre, 2x zoom.
+    expect(
+      magCrop({ width: 2880, height: 1800 }, { width: 1440, height: 900 }, { x: 720, y: 450 }, 2),
+    ).toEqual({ sx: 1330, sy: 831.25, sw: 220, sh: 137.5 });
+    expect(
+      magCrop({ width: 1440, height: 900 }, { width: 1440, height: 900 }, { x: 0, y: 0 }, 3, 60),
+    ).toEqual({ sx: -20, sy: -12.5, sw: 40, sh: 25 });
+  });
+});
+
+describe("settings sliders", () => {
+  const sliders = LASER_SETTING_SECTIONS.flatMap((section) => section.sliders);
+
+  it("lists the injection's three sections and nine sliders with their ranges and steps", () => {
+    expect(LASER_SETTING_SECTIONS.map((section) => section.title)).toEqual([
+      "激光笔",
+      "画笔 / 荧光笔",
+      "聚光灯 / 放大镜",
+    ]);
+    expect(sliders.map((r) => [r.key, r.label, r.min, r.max, r.step])).toEqual([
+      ["width", "粗细", 0.5, 2, 0.1],
+      ["trail", "轨迹时长", 400, 6000, 100],
+      ["glow", "辉光", 0, 2, 0.1],
+      ["penWidth", "画笔粗细", 1, 8, 0.5],
+      ["hlWidth", "荧光宽幅", 8, 32, 1],
+      ["hlAlpha", "荧光浓度", 0.15, 0.6, 0.01],
+      ["spotRadius", "光孔大小", 60, 300, 5],
+      ["spotDim", "压暗程度", 0.3, 0.8, 0.05],
+      ["magZoom", "放大倍率", 1.5, 3, 0.1],
+    ]);
+  });
+
+  it("uses the same bounds as the stored-settings clamps", () => {
+    for (const r of sliders) {
+      expect(loadLaserSettings(() => JSON.stringify({ [r.key]: 1e9 }))[r.key]).toBe(r.max);
+      expect(loadLaserSettings(() => JSON.stringify({ [r.key]: -1e9 }))[r.key]).toBe(r.min);
+    }
+  });
+
+  it("formats readouts like the injection", () => {
+    const fmt = Object.fromEntries(sliders.map((r) => [r.key, r.format]));
+    expect(fmt.width(1)).toBe("1.0×");
+    expect(fmt.trail(6000)).toBe("6.0s");
+    expect(fmt.trail(400)).toBe("0.4s");
+    expect(fmt.glow(0)).toBe("0.0×");
+    expect(fmt.penWidth(2.5)).toBe("2.5px");
+    expect(fmt.hlWidth(18)).toBe("18px");
+    expect(fmt.hlAlpha(0.32)).toBe("32%");
+    expect(fmt.spotRadius(130)).toBe("130px");
+    expect(fmt.spotDim(0.55)).toBe("55%");
+    expect(fmt.magZoom(2)).toBe("2.0×");
+  });
+
+  it("fills the track up to the current value", () => {
+    expect(laserSliderFill(0.5, 0.5, 2)).toBe("0%");
+    expect(laserSliderFill(2, 0.5, 2)).toBe("100%");
+    expect(laserSliderFill(180, 60, 300)).toBe("50%");
+  });
+});
+
+describe("hints", () => {
+  it("keeps the injection's texts", () => {
+    expect(LASER_TOOLS.spot.hint).toBe("聚光灯 · 讲哪里亮哪里 · ⇧滚轮调孔径");
+    expect(LASER_TOOLS.mag.hint).toBe("放大镜 · 圆形放大区跟随光标 · ⇧滚轮调倍率");
+    expect(LASER_HINTS).toEqual({
+      on: "演示工具已开启 · 1-5 切换 · ⇧滚轮调粗细 · ⌘Z 撤销 · 左缘唤出工具条 · ESC 退出",
+      magUnsupported: "当前环境不支持屏幕捕获，已切换到聚光灯",
+      magEnded: "屏幕共享已结束，切换到聚光灯",
+      magDenied: "未获得屏幕录制权限，已切换到聚光灯",
+    });
   });
 });
