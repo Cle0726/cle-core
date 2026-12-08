@@ -705,6 +705,15 @@ export class MetreApp extends LitElement {
       min-height: 0;
       overflow: hidden;
     }
+    .scenario-summary-nav-toggle {
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
     @media (max-width: 919px) {
       .scenario-workbench {
         position: absolute;

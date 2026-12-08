@@ -3,15 +3,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDesktopAppsController,
   type DesktopAppsController,
+  type DesktopAppsNativeMessage,
   type DesktopAppsOptions,
 } from "./desktop-apps-controller.ts";
+import type { DesktopAppArtifact } from "./desktop-apps-name.ts";
+
+// DesktopAppArtifact only declares `title`; fixtures carry the extra fields a
+// real artifact has. Returning through this helper skips the excess-property
+// check on object literals without changing what the controller receives.
+const artifact = (fields: { id?: string; kind?: string; title?: unknown }): DesktopAppArtifact =>
+  fields;
 
 interface Harness {
   controller: DesktopAppsController;
   calls: Array<{
     kind: string;
     method?: string;
-    message?: string;
+    message?: DesktopAppsNativeMessage;
     params?: unknown;
     timeout?: number;
   }>;
@@ -74,9 +82,9 @@ describe("K6-15a desktop-apps controller", () => {
   it("does not touch the gateway when there is no native host", async () => {
     const h = harness();
     h.nativeHost = false;
-    await expect(h.controller.install({ id: "a", title: "x.html" }, "x", [], false)).resolves.toBe(
-      false,
-    );
+    await expect(
+      h.controller.install(artifact({ id: "a", title: "x.html" }), "x", [], false),
+    ).resolves.toBe(false);
     expect(h.calls.filter((c) => c.kind === "rpc" || c.kind === "native")).toHaveLength(0);
   });
 
@@ -101,7 +109,7 @@ describe("K6-15a desktop-apps controller", () => {
       toast: (text) => toasts.push(text),
     });
     await expect(
-      controller.install({ id: "art-7", title: "作品.html" }, "作品", [], false),
+      controller.install(artifact({ id: "art-7", title: "作品.html" }), "作品", [], false),
     ).resolves.toBe(false);
     expect(calls.filter((c) => c.method === "pinkie.apps.remove")).toHaveLength(1);
     expect(calls.some((c) => c.kind === "rpc" && c.method === "pinkie.apps.install")).toBe(true);
@@ -123,9 +131,9 @@ describe("K6-15a desktop-apps controller", () => {
       isNativeHost: () => true,
       toast: (text) => toasts.push(text),
     });
-    await expect(controller.install({ id: "art-x", title: "x" }, "x", [], false)).resolves.toBe(
-      false,
-    );
+    await expect(
+      controller.install(artifact({ id: "art-x", title: "x" }), "x", [], false),
+    ).resolves.toBe(false);
     expect(toasts.some((text) => text.includes("名字重复"))).toBe(true);
     expect(calls.some((c) => c.kind === "native")).toBe(false);
   });
@@ -223,7 +231,9 @@ describe("K6-15a desktop-apps controller", () => {
       isNativeHost: () => true,
       toast: () => {},
     });
-    const result = await controller.artifactViewerAction({ id: "art-1", kind: "html", title: "x" });
+    const result = await controller.artifactViewerAction(
+      artifact({ id: "art-1", kind: "html", title: "x" }),
+    );
     expect(result.canInstall).toBe(true);
     expect(result.installed).toBe(true);
     expect(calls).toHaveLength(1);
@@ -241,7 +251,7 @@ describe("K6-15a desktop-apps controller", () => {
       isNativeHost: () => false,
       toast: () => {},
     });
-    expect(await controller.artifactViewerAction({ id: "a", kind: "html" })).toEqual({
+    expect(await controller.artifactViewerAction(artifact({ id: "a", kind: "html" }))).toEqual({
       canInstall: false,
       installed: false,
     });
