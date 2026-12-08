@@ -139,6 +139,10 @@ await captureShots({
       null,
       { timeout: 30_000 },
     );
+    // Same as k6-learning-devices (#545) / k6-learning-inline (#568): measure and render only
+    // after the entry splash is gone, as lib.mjs does before capture.
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     const stage = page.locator(".laolao-learning-stage:not([hidden])").first();
     try {
       await stage.waitFor({ state: "visible", timeout: 20_000 });
@@ -154,12 +158,38 @@ await captureShots({
             const box = el.getBoundingClientRect();
             return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== "hidden";
           };
+          const tag = (el) =>
+            el
+              ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}` +
+                `.${String(el.className?.baseVal ?? el.className).split(" ")[0]}`
+              : null;
+          // run 48036794425: stage connected, not [hidden], yet 0×0 and outside any group.
+          // Record its own box, its parent, and the first ancestor that is display:none /
+          // zero-sized, to tell a hidden anchor (wrong composer) from a CSS collapse.
+          const hiddenAncestor = (el) => {
+            for (let a = el.parentElement; a; a = a.parentElement) {
+              const cs = getComputedStyle(a);
+              const r = a.getBoundingClientRect();
+              if (cs.display === "none" || r.width === 0 || r.height === 0) {
+                return `${tag(a)} display=${cs.display} ${Math.round(r.width)}x${Math.round(r.height)}`;
+              }
+            }
+            return null;
+          };
           const where = (el) => {
             const group = el.closest(".chat-group");
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
             return {
               visible: visible(el),
               group: group ? group.className : null,
               groupDisplay: group ? getComputedStyle(group).display : null,
+              display: cs.display,
+              size: `${Math.round(r.width)}x${Math.round(r.height)}@${Math.round(r.left)},${Math.round(r.top)}`,
+              minHeight: cs.minHeight,
+              children: el.childElementCount,
+              parent: tag(el.parentElement),
+              hiddenAncestor: hiddenAncestor(el),
             };
           };
           const active = document.querySelector(
@@ -174,9 +204,15 @@ await captureShots({
             stages: [...document.querySelectorAll(".laolao-learning-stage")].map((el) =>
               Object.assign(where(el), { hidden: el.hidden }),
             ),
-            composer: Boolean(
-              document.querySelector(".agent-chat__composer-shell, .agent-chat__input"),
-            ),
+            // stage-view anchors on the *first* composer shell; list every one in DOM order.
+            composers: [
+              ...document.querySelectorAll(".agent-chat__composer-shell, .agent-chat__input"),
+            ].map((el) => ({
+              el: tag(el),
+              visible: visible(el),
+              parent: tag(el.parentElement),
+              hiddenAncestor: hiddenAncestor(el),
+            })),
             inlineSource: window.Pinkie?.learning?.inline ? "native" : inline ? "legacy" : null,
             inlineOwnsMain: inline?.hasActivity?.("agent:learning:main", id) ?? null,
             inlineOwnsPage: pageKey ? (inline?.hasActivity?.(pageKey, id) ?? null) : null,
