@@ -5,6 +5,8 @@
 /* Floating panels (outline, @ menu) sit over the chat: --card is translucent glass in the Pinkie
    skin (skin-theme.css), so they use the opaque --pt-float instead of --pt-card. */
 html[data-pinkie-night] { --pt-card:#2a2027; --pt-text:#f3e9ef; --pt-float:#2a2027 }
+/* Upstream dark themes without the Pinkie night flag still need a dark floating panel. */
+html:is([data-theme="dark"], [data-theme-mode="dark"]) { --pt-float:#2a2027 }
 
 /* H1 ghost entry beside 新会话 */
 .sidebar-sessions { position:relative }
@@ -80,7 +82,7 @@ html[data-pinkie-night] .pinkie-paste-editor { background:#1f181d }
 .pinkie-chip--web[aria-pressed="true"] { color:color-mix(in srgb,var(--pt-accent) 85%,var(--pt-text)) }
 .pinkie-chip--web[aria-pressed="false"] { opacity:.55 }
 .pinkie-chip--web[aria-pressed="false"] span { text-decoration:line-through }
-.pinkie-style-menu { position:fixed;z-index:2147482500;min-width:180px;padding:4px;border:1px solid var(--pt-line);border-radius:10px;background:#fffafc;color:var(--pt-text);box-shadow:0 10px 30px rgba(40,20,32,.16);font-size:13px }
+.pinkie-style-menu { position:fixed;z-index:2147482500;min-width:180px;padding:4px;border:1px solid var(--pt-line);border-radius:10px;background:var(--pt-float);color:var(--pt-text);box-shadow:0 10px 30px rgba(40,20,32,.16);font-size:13px }
 .pinkie-style-menu__item { display:flex;align-items:center;width:100%;min-height:30px;padding:0 10px 0 28px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;position:relative }
 .pinkie-style-menu__item[aria-checked="true"]::before { content:"✓";position:absolute;left:10px;color:var(--pt-accent) }
 .pinkie-style-menu__item:hover,.pinkie-style-menu__item:focus-visible { background:color-mix(in srgb,var(--pt-accent) 10%,transparent);outline:none }
@@ -129,4 +131,3 @@ html:not(#p1):not(#p2):not(#p3) aside.sidebar .sidebar-nav > .nav-section:not(.n
 
 /* Collapsed sidebar is an icon rail: the 临时 ghost entry has no room there. */
 html:not(#p1):not(#p2):not(#p3) .sidebar.sidebar--collapsed .pinkie-temp-entry { display:none }
-html[data-pinkie-night] .pinkie-style-menu { background:#2a2027 }

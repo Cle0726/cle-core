@@ -29,8 +29,14 @@ describe("session-tools.css (laolao-session-tools.css)", () => {
       text.split("\n").find((line) => line.startsWith(`${selector} {`)) ?? "";
     expect(rule(".pinkie-outline")).toContain("background:var(--pt-float)");
     expect(rule(".pinkie-mention")).toContain("background:var(--pt-float)");
+    expect(rule(".pinkie-style-menu")).toContain("background:var(--pt-float)");
     const floats = [...text.matchAll(/--pt-float:([^;}]+)/g)].map((m) => m[1].trim());
-    expect(floats).toEqual(["#fffafc", "#2a2027"]);
+    expect(floats).toEqual(["#fffafc", "#2a2027", "#2a2027"]);
+    // Upstream dark themes without the Pinkie night flag get the dark panel too.
+    expect(rule('html:is([data-theme="dark"], [data-theme-mode="dark"])')).toBe(
+      'html:is([data-theme="dark"], [data-theme-mode="dark"]) { --pt-float:#2a2027 }',
+    );
+    expect(text).not.toContain("html[data-pinkie-night] .pinkie-style-menu");
   });
 
   it("is imported by styles.css", () => {
