@@ -126,6 +126,7 @@ export type MetreBoardApi = {
 
 type DomWatchObserverLike = {
   watch?: (node: Node, options: MutationObserverInit) => unknown;
+  disconnect?: () => void;
 };
 
 export type MetreBoardDeps = {
@@ -143,6 +144,8 @@ export type MetreBoard = {
   readonly api: MetreBoardApi;
   /** Hooks up observers / listeners and runs the first sync (the injection's `start`). */
   start(): void;
+  /** Disconnects both observers, drops the listeners and cancels the pending sync. */
+  dispose(): void;
 };
 
 const svg = (w: number, h: number, body: string, cls = "") =>
@@ -649,8 +652,16 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
   }
 
   let queued = false;
+  let disposed = false;
+  let syncTimer = 0;
+  let shellObserver: DomWatchObserverLike | null = null;
+  let rootObserver: MutationObserver | null = null;
+  const listeners = new AbortController();
   function sync(): void {
     queued = false;
+    if (disposed) {
+      return;
+    }
     if (!isMetre()) {
       if (api.isOpen) {
         api.close();
@@ -662,23 +673,23 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     place();
   }
   const queue = () => {
-    if (!queued) {
+    if (!queued && !disposed) {
       queued = true;
-      win.setTimeout(sync, SYNC_MS);
+      syncTimer = win.setTimeout(sync, SYNC_MS);
     }
   };
 
   let started = false;
   function start(): void {
-    if (started) {
+    if (started || disposed) {
       return;
     }
     started = true;
     // The sidebar entry area is cleared on every repaint and the home is replaced wholesale:
     // watch only the shell that holds them, never the chat thread.
     const shell = doc.querySelector(".shell") || doc.body;
-    deps
-      .createObserver?.((records) => {
+    shellObserver =
+      deps.createObserver?.((records) => {
         if (!isMetre()) {
           return;
         }
@@ -691,15 +702,16 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
         ) {
           queue();
         }
-      })
-      ?.watch?.(shell, { childList: true });
+      }) ?? null;
+    shellObserver?.watch?.(shell, { childList: true });
     // 1:1 port of super-pinkie ui/injections/laolao-metre-board.js:342 (same root target,
     // attributeFilter and callback); moves onto Pinkie.domWatch with the dom-watch sweep.
-    new win.MutationObserver(queue).observe(root, {
+    rootObserver = new win.MutationObserver(queue);
+    rootObserver.observe(root, {
       attributes: true,
       attributeFilter: ["data-laolao-mode", "data-laolao-startup-home"],
     });
-    win.addEventListener("resize", queue);
+    win.addEventListener("resize", queue, { signal: listeners.signal });
     // Esc closes only with focus in the panel or as an overlay; inputs handle their own Esc (K8-4).
     doc.addEventListener(
       "keydown",
@@ -719,7 +731,7 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
         event.stopPropagation();
         api.close();
       },
-      true,
+      { capture: true, signal: listeners.signal },
     );
     // Overlay: clicking something else in the sidebar returns to the chat. Docked: stay open.
     doc.addEventListener(
@@ -736,10 +748,22 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
           api.close();
         }
       },
-      true,
+      { capture: true, signal: listeners.signal },
     );
     sync();
   }
 
-  return { api, start };
+  function dispose(): void {
+    disposed = true;
+    queued = false;
+    win.clearTimeout(syncTimer);
+    win.clearTimeout(leaveTimer);
+    shellObserver?.disconnect?.();
+    shellObserver = null;
+    rootObserver?.disconnect();
+    rootObserver = null;
+    listeners.abort();
+  }
+
+  return { api, start, dispose };
 }
