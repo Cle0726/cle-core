@@ -550,7 +550,13 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
   return boot;
 }
 
-/** Boot entry: decides at DOMContentLoaded, after every deferred injection has run. */
+/**
+ * Boot entry: decides at DOMContentLoaded, after every deferred injection has run.
+ *
+ * The entry module runs with `readyState` already `interactive`: in Pinkie's index.html it sits
+ * at the head fragment's native-assets slot, before `laolao-feedback.js` (defer), so the legacy
+ * owner global is not set yet. Only a fully loaded document (`complete`) is decided right away.
+ */
 export function installFeedback(
   target: FeedbackTarget = globalThis as unknown as FeedbackTarget,
 ): void {
@@ -558,9 +564,9 @@ export function installFeedback(
   if (!doc) {
     return;
   }
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startFeedback(target), { once: true });
-  } else {
+  if (doc.readyState === "complete") {
     startFeedback(target);
+    return;
   }
+  doc.addEventListener("DOMContentLoaded", () => void startFeedback(target), { once: true });
 }
