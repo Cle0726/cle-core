@@ -150,8 +150,14 @@ await captureShots({
       .locator(`aside.sidebar .session-row-host[data-session-key="${sessionKey}"]`)
       .first();
     await row.waitFor({ state: "attached", timeout: 30_000 });
+    // The reload above brings the Metre splash back, and captureShots only
+    // waits for it after setup: until it leaves it intercepts the hover.
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     if (await row.isVisible()) {
-      await row.locator(".sidebar-recent-session__link").first().hover();
+      const link = row.locator(".sidebar-recent-session__link").first();
+      await link.waitFor({ state: "visible", timeout: 10_000 });
+      await link.scrollIntoViewIfNeeded();
+      await link.hover();
       const card = page.locator("#pk-mpeek");
       await card.waitFor({ timeout: 10_000 });
       await card.locator(".pk-mpeek__text").filter({ hasText: "抖动已经加在上限之前" }).waitFor();
