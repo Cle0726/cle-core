@@ -1,3 +1,0 @@
-/* metre-backstage-boot.ts —— 降级版状态带：挂在 .chat-main .agent-chat__composer-controls，
- * 按钮与色点 <i> 的样式由 metre-keys.css 的 .pk-metre-backstage 规则提供；这里只保证非 Metre 不显示。 */
-html:not([data-laolao-mode="metre"]) .pk-metre-backstage { display: none !important; }
