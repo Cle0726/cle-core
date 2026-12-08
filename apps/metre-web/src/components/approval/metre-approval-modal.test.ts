@@ -2,10 +2,33 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-approval-modal.ts";
-import { formatApprovalPayload, formatDescendantBadge, type MetreApprovalModal } from "./metre-approval-modal.ts";
+import {
+  formatApprovalPayload,
+  formatDescendantBadge,
+  resolveAlwaysAllowPattern,
+  type MetreApprovalModal,
+} from "./metre-approval-modal.ts";
 import { ApprovalController, type ApprovalRequestPort } from "./approval-controller.ts";
 import { buildApprovalQueue } from "./approval-queue-store.ts";
 import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
+import type { ExecApprovalsFile, ExecApprovalsGateway, ExecApprovalsSnapshot } from "../permissions/perm-policy.ts";
+
+function makeAllowlistGateway(initialFile: ExecApprovalsFile, initialHash = "h0") {
+  let file = initialFile;
+  let hash = initialHash;
+  const gateway: ExecApprovalsGateway = {
+    get: vi.fn(async (): Promise<ExecApprovalsSnapshot> => ({ file, hash })),
+    set: vi.fn(async ({ file: nextFile, baseHash }) => {
+      if (baseHash !== hash) {
+        throw new Error("base hash changed since last load");
+      }
+      file = nextFile;
+      hash = hash + "+1";
+      return { file, hash };
+    }),
+  };
+  return { gateway, getFile: () => file };
+}
 
 function record(overrides: Partial<PendingRequestRecord> = {}): PendingRequestRecord {
   return {
@@ -276,5 +299,88 @@ describe("metre-approval-modal / ask_user routing", () => {
     const { el } = await mountModal(buildApprovalQueue([], [child]));
     const badge = el.shadowRoot!.querySelector(".approval-card__badge")?.textContent?.trim();
     expect(badge).toBe("子会话：清理构建缓存");
+  });
+});
+
+describe("metre-approval-modal / 始终允许", () => {
+  it("resolveAlwaysAllowPattern reads the first argv token from a structured exec_approval payload", () => {
+    const item = { ...record(), isDescendant: false, payload: { command: "git push", commandArgv: ["git", "push"] } };
+    expect(resolveAlwaysAllowPattern(item)).toBe("git");
+  });
+
+  it("resolveAlwaysAllowPattern falls back to the first whitespace token of plain text", () => {
+    const item = { ...record(), isDescendant: false, payload: "rm -rf tmp/" };
+    expect(resolveAlwaysAllowPattern(item)).toBe("rm");
+  });
+
+  it("resolveAlwaysAllowPattern returns null for a non exec_approval source", () => {
+    const item = {
+      ...record({ source: "user_question", payload: { question: "继续吗？", options: [] } }),
+      isDescendant: false,
+    };
+    expect(resolveAlwaysAllowPattern(item)).toBeNull();
+  });
+
+  it("hides the 始终允许 button when the controller was not wired with an allowlist gateway", async () => {
+    const controller = new ApprovalController(createPort(async () => ({})), "agent:main:main");
+    const queue = buildApprovalQueue([record({ payload: { command: "git push" } })]);
+    const { el } = await mountModal(queue, controller);
+
+    const buttons = [...el.shadowRoot!.querySelectorAll(".approval-card__actions button")].map(
+      (button) => button.textContent?.trim(),
+    );
+    expect(buttons).not.toContain("始终允许");
+  });
+
+  it("writes the allowlist entry then resolves when 始终允许 is clicked", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway, getFile } = makeAllowlistGateway({ version: 1 });
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+    const onQueueChanged = vi.fn();
+    const queue = buildApprovalQueue([record({ payload: { command: "git push" } })]);
+    const { el } = await mountModal(queue, controller, onQueueChanged);
+
+    const buttons = [...el.shadowRoot!.querySelectorAll(".approval-card__actions button")];
+    const alwaysButton = buttons.find((button) => button.textContent?.trim() === "始终允许") as HTMLButtonElement;
+    expect(alwaysButton).toBeTruthy();
+    alwaysButton.click();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(getFile().agents?.metre?.allowlist).toEqual([{ pattern: "git" }]);
+    expect(requestSpy).toHaveBeenCalledWith(
+      "thread.pending.resolve",
+      expect.objectContaining({ requestId: "req-1" }),
+    );
+    expect(onQueueChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an inline error and keeps the card open when the allowlist write fails", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const gateway: ExecApprovalsGateway = {
+      get: vi.fn(async () => ({ file: { version: 1 }, hash: "h0" })),
+      set: vi.fn(async () => {
+        throw new Error("写入允许清单失败");
+      }),
+    };
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+    const queue = buildApprovalQueue([record({ payload: { command: "git push" } })]);
+    const { el } = await mountModal(queue, controller);
+
+    const buttons = [...el.shadowRoot!.querySelectorAll(".approval-card__actions button")];
+    const alwaysButton = buttons.find((button) => button.textContent?.trim() === "始终允许") as HTMLButtonElement;
+    alwaysButton.click();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    await el.updateComplete;
+
+    expect(requestSpy).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.querySelector(".approval-card__error")?.textContent).toContain("写入允许清单失败");
+    const dialog = el.shadowRoot!.querySelector("dialog.approval-dialog") as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
   });
 });

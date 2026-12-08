@@ -16,21 +16,27 @@ export class MetreQuoteReplyPill extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      font-family: var(--metre-sans);
     }
     .pill {
       display: flex;
       align-items: baseline;
       gap: 8px;
-      border: 1px solid var(--metre-line-strong);
-      border-left: 3px solid var(--metre-accent);
+      box-sizing: border-box;
+      border: 0;
+      border-left: 2px solid var(--metre-accent);
       background: var(--metre-accent-soft);
-      border-radius: 6px;
+      color: var(--metre-text);
+      border-radius: 0 6px 6px 0;
       padding: 6px 10px;
       font-size: 13px;
     }
     .author {
       font-weight: 600;
       color: var(--metre-accent);
+      background: var(--metre-accent-soft);
+      border-radius: 4px;
+      padding: 1px 6px;
       flex-shrink: 0;
     }
     .excerpt {
@@ -42,13 +48,27 @@ export class MetreQuoteReplyPill extends LitElement {
       color: var(--metre-text);
     }
     .dismiss {
-      border: none;
+      border: 1px solid transparent;
       background: transparent;
       color: var(--metre-muted);
+      border-radius: 999px;
       cursor: pointer;
-      padding: 0 2px;
+      padding: 0 6px;
+      font: inherit;
       font-size: 13px;
-      line-height: 1;
+      line-height: 1.4;
+      transition:
+        color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease;
+    }
+    .dismiss:hover {
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .dismiss:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
   `;
 

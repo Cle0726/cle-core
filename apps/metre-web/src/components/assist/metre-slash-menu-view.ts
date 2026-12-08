@@ -28,15 +28,18 @@ export class MetreSlashMenuView extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      font-family: var(--metre-sans);
     }
     .menu {
       min-width: 220px;
       max-height: 260px;
       overflow-y: auto;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 8px;
-      background: var(--metre-surface);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+      box-sizing: border-box;
+      border: 1px solid var(--metre-line);
+      border-radius: 12px;
+      background: var(--metre-card);
+      color: var(--metre-text);
+      box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
       padding: 4px;
     }
     .row {
@@ -44,15 +47,24 @@ export class MetreSlashMenuView extends LitElement {
       flex-direction: column;
       gap: 2px;
       padding: 6px 10px;
-      border-radius: 6px;
+      border-radius: 8px;
+      color: var(--metre-text);
       cursor: pointer;
+    }
+    .row:hover {
+      background: var(--metre-sidebar-hover);
     }
     .row.highlighted {
       background: var(--metre-accent-soft);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
     }
     .row .label {
+      font-family: var(--metre-mono);
       font-size: 13px;
       color: var(--metre-text);
+    }
+    .row.highlighted .label {
+      color: var(--metre-accent);
     }
     .row .hint {
       font-size: 12px;

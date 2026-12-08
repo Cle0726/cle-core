@@ -47,6 +47,20 @@ export interface ExternalProviderAvailability {
   readonly checkedAt: number;
 }
 
+/**
+ * Explicit, per-provider capability flags for the engine menu's gating logic.
+ * Each flag reflects what this module's own adapters actually implement
+ * (see `src/gateway/agents-bridge/{claude,codex,antigravity}.ts`), never a
+ * guess: a `false` here means the adapter has no code path for that feature
+ * today.
+ */
+export interface ExternalProviderCapabilities {
+  readonly supportsEffort: boolean;
+  readonly supportsInterject: boolean;
+  readonly supportsModelSelection: boolean;
+  readonly supportsApproval: boolean;
+}
+
 /** Sanitized catalog entry consumed by `pinkie_models` and Metre sub-sessions. */
 export interface ExternalProviderCatalogItem {
   readonly id: string;
@@ -56,6 +70,8 @@ export interface ExternalProviderCatalogItem {
   readonly status: ProviderAvailabilityStatus;
   readonly subscriptionBadgeZh: string;
   readonly guidanceZh: string | null;
+  readonly models: readonly string[];
+  readonly capabilities: ExternalProviderCapabilities;
 }
 
 export interface ProviderExecResult {
@@ -113,6 +129,47 @@ const PROVIDER_SPECS: Record<ExternalProviderName, ProviderProbeSpec> = {
     binaryName: "antigravity",
     versionArgs: ["--version"],
     loginArgs: ["auth", "status"],
+  },
+};
+
+/**
+ * Officially-supported model ids per engine, sourced from each adapter's own
+ * invocation surface (see `setModel`/`SAFE_MODEL` in `claude.ts` and the
+ * `model` passthrough in `codex.ts`) -- never fabricated. Antigravity's ACP
+ * `ensureThread`/`startTurn` signatures carry no `model` field at all (see
+ * `antigravity.ts`), so it has no selectable models.
+ */
+export const PROVIDER_MODELS: Record<ExternalProviderName, readonly string[]> = {
+  claude: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+  codex: ["gpt-5.1-codex", "gpt-5.1-codex-mini", "gpt-5.1-codex-max"],
+  antigravity: [],
+};
+
+/**
+ * Explicit per-engine capability flags (see `ExternalProviderCapabilities`
+ * doc comment). `supportsEffort` is false for all three: none of the local
+ * adapters forward an effort/thinking parameter to the underlying engine
+ * today. `supportsApproval` is true for all three: each has a real
+ * approval request/response path in its own adapter.
+ */
+export const PROVIDER_CAPABILITIES: Record<ExternalProviderName, ExternalProviderCapabilities> = {
+  claude: {
+    supportsEffort: false,
+    supportsInterject: true,
+    supportsModelSelection: true,
+    supportsApproval: true,
+  },
+  codex: {
+    supportsEffort: false,
+    supportsInterject: true,
+    supportsModelSelection: true,
+    supportsApproval: true,
+  },
+  antigravity: {
+    supportsEffort: false,
+    supportsInterject: false,
+    supportsModelSelection: false,
+    supportsApproval: true,
   },
 };
 
@@ -564,5 +621,7 @@ export function toExternalProviderCatalogItem(
     status: report.status,
     subscriptionBadgeZh: EXTERNAL_SUBSCRIPTION_BADGE_ZH,
     guidanceZh: report.loginGuidanceZh ?? report.installGuidanceZh,
+    models: PROVIDER_MODELS[report.provider],
+    capabilities: PROVIDER_CAPABILITIES[report.provider],
   };
 }

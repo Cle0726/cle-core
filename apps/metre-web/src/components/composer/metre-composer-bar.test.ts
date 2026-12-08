@@ -478,13 +478,51 @@ describe("metre-composer-bar slash command menu", () => {
     expect(event.detail.value).toBe("/nonexistent");
   });
 
-  it("does not hijack Escape/Arrow keys in the slash menu during IME composition", async () => {
+  it("does not hijack Escape in the slash menu during IME composition", async () => {
     const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
     const esc = keydownEvent({ key: "Escape", isComposing: true });
     textarea(el).dispatchEvent(esc);
     await el.updateComplete;
 
     expect(esc.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack ArrowDown in the slash menu during IME composition", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const arrowDown = keydownEvent({ key: "ArrowDown", isComposing: true });
+    textarea(el).dispatchEvent(arrowDown);
+    await el.updateComplete;
+
+    expect(arrowDown.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack Enter in the slash menu during IME composition, and does not fill or submit", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    const enter = keydownEvent({ key: "Enter", isComposing: true });
+    textarea(el).dispatchEvent(enter);
+    await el.updateComplete;
+
+    expect(enter.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack the IME commit keydown (keyCode 229) in the slash menu", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    const enter229 = keydownEvent({ key: "Enter", keyCode: 229 });
+    textarea(el).dispatchEvent(enter229);
+    await el.updateComplete;
+
+    expect(enter229.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
     expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
   });
 });
@@ -527,3 +565,34 @@ describe("metre-composer-bar brand hygiene", () => {
 function metreComposerBarCtor(): { styles: unknown } {
   return customElements.get("metre-composer-bar") as unknown as { styles: unknown };
 }
+
+describe("metre-composer-bar usage ring label", () => {
+  it("shows no percentage label while there is no usage reading", async () => {
+    const { el } = await mountComposerBar();
+
+    expect(el.shadowRoot!.querySelector(".usage-label")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".usage-ring")?.getAttribute("aria-label")).toBe("用量 0%");
+  });
+
+  it("renders the rounded percentage next to the ring once usage is wired", async () => {
+    const { el } = await mountComposerBar();
+    el.usageRatio = 0.131;
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".usage-label")?.textContent).toBe("13%");
+    expect(el.shadowRoot!.querySelector(".usage-ring")?.getAttribute("aria-label")).toBe("用量 13%");
+  });
+
+  it("clamps an out-of-range ratio before drawing it", async () => {
+    const { el } = await mountComposerBar();
+    el.usageRatio = 4;
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".usage-label")?.textContent).toBe("100%");
+    expect(
+      (el.shadowRoot!.querySelector(".usage-ring") as HTMLElement).style.getPropertyValue(
+        "--metre-composer-usage-ratio",
+      ),
+    ).toBe("1");
+  });
+});
