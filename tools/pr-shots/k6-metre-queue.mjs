@@ -69,10 +69,25 @@ await captureShots({
         }
       });
     });
-    await page.reload();
+    // run 48036784963: after a bare reload the page settled on a fresh 「新会话」 row instead of
+    // the mocked session, the first send's run was not tracked (chatRunId null, input not
+    // cleared on the follow-up). Route to the Metre session explicitly, as k6-sidebar-publish
+    // does, and only start once the routed session has stayed put after the splash.
+    await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
     await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
     await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    const routedKey = () =>
+      page.evaluate(() => new URL(location.href).searchParams.get("session") ?? "");
+    await page.waitForFunction(
+      (key) => new URL(location.href).searchParams.get("session") === key,
+      sessionKey,
+      { timeout: 15_000 },
+    );
+    await page.waitForTimeout(800);
+    if ((await routedKey()) !== sessionKey) {
+      throw new Error(`k6-metre-queue: page left ${sessionKey} for ${await routedKey()}`);
+    }
 
     const input = page.locator(".agent-chat__composer-combobox textarea").first();
     await input.waitFor({ state: "visible", timeout: 30_000 });
@@ -80,9 +95,11 @@ await captureShots({
     await input.fill("帮我整理这周的周报");
     await send.click();
     const request = await gateway.waitForRequest("chat.send");
+    const runSessionKey = request.params.sessionKey || sessionKey;
+    console.log(`k6-metre-queue: first send on ${runSessionKey} (routed ${await routedKey()})`);
     await gateway.emitGatewayEvent("agent", {
       runId: request.params.idempotencyKey,
-      sessionKey,
+      sessionKey: runSessionKey,
       stream: "lifecycle",
       data: { phase: "start" },
     });
@@ -122,6 +139,14 @@ await captureShots({
         const state = pane?.state;
         return {
           mode: document.documentElement.getAttribute("data-laolao-mode"),
+          href: location.pathname + location.search,
+          paneSession: state?.sessionKey ?? null,
+          activeRow:
+            document
+              .querySelector(".sidebar-recent-session--active .sidebar-recent-session__name")
+              ?.textContent?.trim() ?? null,
+          input: document.querySelector(".agent-chat__composer-combobox textarea")?.value ?? null,
+          stopBtn: document.querySelectorAll(".chat-send-btn--stop").length,
           chatRunId: state?.chatRunId ?? null,
           queue: (state?.chatQueue ?? []).map((item) => ({
             kind: item.kind,
