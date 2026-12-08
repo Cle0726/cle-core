@@ -27,6 +27,7 @@ import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
+import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
@@ -100,6 +101,8 @@ installImageViewer();
 // K6-15: show Pinkie's first-person "我" as "碧琪" in the chat window (text nodes only).
 // Inert when the legacy injection owns window.__pinkieFirstPerson.
 installFirstPerson();
+// K6: ?game-demo FX showcase (replaces laolao-game-demo.js); inert without the parameter.
+installGameDemo();
 // K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
 installComposerBang();
