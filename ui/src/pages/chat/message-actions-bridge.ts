@@ -1,0 +1,183 @@
+/**
+ * K6-6 message-actions compat bridge: the native `window.__pinkieMessageActions`.
+ *
+ * Shape and behavior match the legacy laolao-message-actions.js export
+ * (`Object.freeze({plainText, historyItem, reloadHistory, paint, failureSay})`).
+ * Seven not-yet-migrated injections read it: laolao-artifacts, -chat-usage,
+ * -metre-backstage, -metre-cite, -metre-files, -metre-preview, -session-tools
+ * and -side-by-side use `historyItem`, `reloadHistory` and `paint`; the other
+ * two members are kept so the object is a drop-in.
+ *
+ * Coexistence: the legacy file starts with `if (window.__pinkieMessageActions)
+ * return;`, so a native object published first would switch off the whole
+ * injection (including its failure card, which has no native renderer yet).
+ * The decision therefore waits for DOMContentLoaded, by which time every
+ * deferred injection has run: when the legacy object is there the native
+ * bridge stays inert and never overwrites it; when it is not, the native one
+ * is installed once (a second start is a no-op).
+ *
+ * The action rows themselves are already native (chat-message.ts /
+ * message-actions-view.ts, K6-6). `reloadHistory` reloads through the pane's
+ * own loadChatHistory; the pane refreshes variants and ratings when its
+ * history changes (chat-pane.ts updated()). `paint` re-renders the panes.
+ */
+import { entryIdOf, markdownToPlainText, matchHistoryItem } from "./message-actions-helpers.ts";
+
+export const MESSAGE_ACTIONS_KEY = "__pinkieMessageActions";
+const PANE_SELECTOR = "openclaw-chat-pane";
+const MOTION_KEY = "__pinkieMotion";
+
+const trailingDigit = (at: string) => (/\d$/.test(at) ? " " : "");
+
+/** Failure-card wording by failure kind, verbatim from the injection's FAILURE_SAY. */
+export const FAILURE_SAY = Object.freeze({
+  account: (m: string, at?: string) =>
+    at
+      ? `「${m}」的额度用完了，${at}${trailingDigit(at)}恢复。急的话先换一个模型。`
+      : `「${m}」现在用不了：模型那边没有可用的账号（或额度用完了），等多久都不会好。`,
+  key: (m: string) => `「${m}」现在用不了：模型的密钥不对或过期了。`,
+  missing: (m: string) => `「${m}」现在用不了：模型那边找不到这个模型。`,
+  busy: (m: string, at?: string) =>
+    `「${m}」那边正忙，排队的人太多，${at ? at + trailingDigit(at) + "再发就好" : "过一会儿再发就好"}。`,
+  timeout: (m: string) => `「${m}」太久没回话，这一轮先停下了。`,
+  network: () => "网络断了一下，碧琪没够着模型。看看网络或代理，再发一次。",
+  down: (m: string) => `「${m}」那边出了故障，这次没回出来。`,
+  other: (m: string) => `这次没连上「${m}」，没能回出来。`,
+});
+
+export type MessageActionsBridge = Readonly<{
+  plainText: (markdown: unknown) => string;
+  historyItem: typeof matchHistoryItem;
+  reloadHistory: (pane: unknown, key: unknown, focusId?: unknown) => Promise<void>;
+  paint: () => void;
+  failureSay: typeof FAILURE_SAY;
+}>;
+
+type PaneState = { sessionKey?: unknown; chatMessages?: unknown };
+type PaneLike = {
+  state?: PaneState;
+  requestUpdate?: () => void;
+  querySelectorAll?: (selector: string) => ArrayLike<Element>;
+};
+
+export type MessageActionsBridgeTarget = Record<string, unknown> & {
+  document?: Document;
+  requestAnimationFrame?: (callback: FrameRequestCallback) => number;
+};
+
+export type MessageActionsBridgeDeps = {
+  /** Reloads the pane's history in place (default: chat-history.ts loadChatHistory). */
+  loadHistory?: (state: PaneState) => Promise<unknown>;
+};
+
+const defaultLoadHistory = async (state: PaneState) => {
+  // Lazy: keeps the chat history module out of the entry chunk.
+  const { loadChatHistory } = await import("./chat-history.ts");
+  await loadChatHistory(state as Parameters<typeof loadChatHistory>[0]);
+};
+
+export function createMessageActionsBridge(
+  target: MessageActionsBridgeTarget,
+  deps: MessageActionsBridgeDeps = {},
+): MessageActionsBridge {
+  const loadHistory = deps.loadHistory ?? defaultLoadHistory;
+  const nextFrame = (callback: FrameRequestCallback) =>
+    typeof target.requestAnimationFrame === "function"
+      ? target.requestAnimationFrame(callback)
+      : setTimeout(() => callback(Date.now()), 16);
+
+  async function reloadHistory(pane: unknown, key: unknown, focusId: unknown = "") {
+    const host = pane as PaneLike | null | undefined;
+    const state = host?.state;
+    if (!state || typeof key !== "string" || !key) {
+      return;
+    }
+    try {
+      if (state.sessionKey === key) {
+        await loadHistory(state);
+        if (state.sessionKey === key) {
+          host?.requestUpdate?.();
+        }
+      }
+    } catch {
+      // Same as the injection: a failed reload leaves the thread as it was.
+    }
+    const focus = typeof focusId === "string" ? focusId : "";
+    if (!focus) {
+      return;
+    }
+    nextFrame(() =>
+      nextFrame(() => {
+        const bubbles = Array.from(host?.querySelectorAll?.(".chat-bubble[data-message-id]") ?? []);
+        const hit = bubbles.find(
+          (node) =>
+            entryIdOf(
+              matchHistoryItem((node as HTMLElement).dataset?.messageId, state.chatMessages),
+            ) === focus,
+        );
+        const reduce = Boolean((target[MOTION_KEY] as { reduce?: unknown } | undefined)?.reduce);
+        hit?.scrollIntoView?.({ block: "center", behavior: reduce ? "auto" : "smooth" });
+      }),
+    );
+  }
+
+  let frame = false;
+  function paint() {
+    if (frame) {
+      return;
+    }
+    frame = true;
+    nextFrame(() => {
+      frame = false;
+      for (const pane of Array.from(target.document?.querySelectorAll(PANE_SELECTOR) ?? [])) {
+        (pane as PaneLike).requestUpdate?.();
+      }
+    });
+  }
+
+  return Object.freeze({
+    plainText: markdownToPlainText,
+    historyItem: matchHistoryItem,
+    reloadHistory,
+    paint,
+    failureSay: FAILURE_SAY,
+  });
+}
+
+/**
+ * Installs the native bridge now. Returns null when something (the legacy
+ * injection, or an earlier start) already owns `__pinkieMessageActions`.
+ */
+export function startMessageActionsBridge(
+  target: MessageActionsBridgeTarget = globalThis as unknown as MessageActionsBridgeTarget,
+  deps: MessageActionsBridgeDeps = {},
+): MessageActionsBridge | null {
+  if (Object.hasOwn(target, MESSAGE_ACTIONS_KEY)) {
+    return null;
+  }
+  const bridge = createMessageActionsBridge(target, deps);
+  Object.defineProperty(target, MESSAGE_ACTIONS_KEY, {
+    value: bridge,
+    writable: false,
+    enumerable: true,
+    configurable: false,
+  });
+  return bridge;
+}
+
+/** Boot entry: decides at DOMContentLoaded, after every deferred injection has run. */
+export function installMessageActionsBridge(
+  target: MessageActionsBridgeTarget = globalThis as unknown as MessageActionsBridgeTarget,
+): void {
+  const doc = target.document;
+  if (!doc) {
+    return;
+  }
+  if (doc.readyState === "loading") {
+    doc.addEventListener("DOMContentLoaded", () => void startMessageActionsBridge(target), {
+      once: true,
+    });
+  } else {
+    startMessageActionsBridge(target);
+  }
+}

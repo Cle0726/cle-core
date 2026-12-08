@@ -1,0 +1,258 @@
+/* @vitest-environment jsdom */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  FAILURE_SAY,
+  MESSAGE_ACTIONS_KEY,
+  installMessageActionsBridge,
+  startMessageActionsBridge,
+  type MessageActionsBridge,
+  type MessageActionsBridgeTarget,
+} from "./message-actions-bridge.ts";
+import { markdownToPlainText, matchHistoryItem } from "./message-actions-helpers.ts";
+
+/** rAF queue the test flushes by hand. */
+function frames() {
+  const queue: FrameRequestCallback[] = [];
+  return {
+    raf: (callback: FrameRequestCallback) => queue.push(callback),
+    flush() {
+      while (queue.length) {
+        queue.shift()?.(0);
+      }
+    },
+    get pending() {
+      return queue.length;
+    },
+  };
+}
+
+function makeTarget(extra: Record<string, unknown> = {}) {
+  const clock = frames();
+  const target: MessageActionsBridgeTarget = {
+    document,
+    requestAnimationFrame: clock.raf,
+    ...extra,
+  };
+  return { target, clock };
+}
+
+function loadingDocument() {
+  const listeners: Array<() => void> = [];
+  const doc = {
+    readyState: "loading",
+    addEventListener: vi.fn((type: string, listener: () => void) => {
+      if (type === "DOMContentLoaded") {
+        listeners.push(listener);
+      }
+    }),
+  };
+  return {
+    doc: doc as unknown as Document,
+    fire() {
+      doc.readyState = "interactive";
+      for (const listener of listeners.splice(0)) {
+        listener();
+      }
+    },
+  };
+}
+
+const bridgeOf = (target: MessageActionsBridgeTarget) =>
+  target[MESSAGE_ACTIONS_KEY] as MessageActionsBridge | undefined;
+
+const history = [
+  { role: "user", timestamp: 1000, content: "问", __openclaw: { id: "e-user" } },
+  { role: "assistant", timestamp: 2000, content: "答", __openclaw: { id: "e-answer" } },
+];
+
+describe("message-actions bridge install", () => {
+  it("waits for DOMContentLoaded and leaves a legacy bridge that loaded first alone", () => {
+    const { doc, fire } = loadingDocument();
+    const target: MessageActionsBridgeTarget = { document: doc };
+    installMessageActionsBridge(target);
+    expect(Object.hasOwn(target, MESSAGE_ACTIONS_KEY)).toBe(false);
+    // The deferred legacy injection runs before DOMContentLoaded.
+    const legacy = Object.freeze({ historyItem: () => "legacy" });
+    target[MESSAGE_ACTIONS_KEY] = legacy;
+    fire();
+    expect(target[MESSAGE_ACTIONS_KEY]).toBe(legacy);
+  });
+
+  it("installs the native bridge at DOMContentLoaded when no legacy bridge loaded", () => {
+    const { doc, fire } = loadingDocument();
+    const target: MessageActionsBridgeTarget = { document: doc };
+    installMessageActionsBridge(target);
+    expect(bridgeOf(target)).toBeUndefined();
+    fire();
+    const bridge = bridgeOf(target);
+    expect(bridge).toBeDefined();
+    expect(Object.isFrozen(bridge)).toBe(true);
+    expect(Object.keys(bridge ?? {}).toSorted()).toEqual([
+      "failureSay",
+      "historyItem",
+      "paint",
+      "plainText",
+      "reloadHistory",
+    ]);
+  });
+
+  it("installs immediately after parsing, and a second start is a no-op", () => {
+    const { target } = makeTarget();
+    installMessageActionsBridge(target);
+    const first = bridgeOf(target);
+    expect(first).toBeDefined();
+    expect(startMessageActionsBridge(target)).toBeNull();
+    installMessageActionsBridge(target);
+    expect(bridgeOf(target)).toBe(first);
+    // The legacy file's guard `if (window.__pinkieMessageActions) return;` sees it.
+    expect(Boolean(target[MESSAGE_ACTIONS_KEY])).toBe(true);
+  });
+
+  it("is wired from the UI entry", () => {
+    const main = readFileSync(join(import.meta.dirname, "..", "..", "main.ts"), "utf8");
+    expect(main).toContain(
+      'import { installMessageActionsBridge } from "./pages/chat/message-actions-bridge.ts";',
+    );
+    expect(main).toMatch(/^installMessageActionsBridge\(\);$/m);
+  });
+});
+
+describe("message-actions bridge members", () => {
+  it("historyItem and plainText are the native helpers", () => {
+    const { target } = makeTarget();
+    const bridge = startMessageActionsBridge(target);
+    expect(bridge?.historyItem).toBe(matchHistoryItem);
+    expect(bridge?.plainText).toBe(markdownToPlainText);
+    expect(bridge?.historyItem("msg:assistant:2000:0", history)).toBe(history[1]);
+    expect(bridge?.historyItem("msg:assistant:9999:0", history)).toBeNull();
+    expect(bridge?.plainText("**粗** `码` [链](https://x)")).toBe("粗 码 链");
+  });
+
+  it("reloadHistory reloads the pane's history only while the key is still selected", async () => {
+    const loadHistory = vi.fn(async (state: { sessionKey?: unknown; chatMessages?: unknown }) => {
+      state.chatMessages = [...history];
+    });
+    const { target } = makeTarget();
+    const bridge = startMessageActionsBridge(target, { loadHistory });
+    const pane = {
+      state: { sessionKey: "agent:main:a", chatMessages: [] as unknown[] },
+      requestUpdate: vi.fn(),
+      querySelectorAll: () => [],
+    };
+    await bridge?.reloadHistory(pane, "agent:main:a");
+    expect(loadHistory).toHaveBeenCalledWith(pane.state);
+    expect(pane.state.chatMessages).toHaveLength(2);
+    expect(pane.requestUpdate).toHaveBeenCalledTimes(1);
+
+    // Another session is selected: nothing is reloaded into this pane.
+    await bridge?.reloadHistory(pane, "agent:main:b");
+    expect(loadHistory).toHaveBeenCalledTimes(1);
+
+    // The user switched session while the reload was in flight: no repaint for the old key.
+    loadHistory.mockImplementationOnce(async (state: { sessionKey?: unknown }) => {
+      state.sessionKey = "agent:main:c";
+    });
+    await bridge?.reloadHistory(pane, "agent:main:a");
+    expect(pane.requestUpdate).toHaveBeenCalledTimes(1);
+
+    // Missing pane / key never throws.
+    await expect(bridge?.reloadHistory(null, "agent:main:a")).resolves.toBeUndefined();
+    await expect(bridge?.reloadHistory(pane, "")).resolves.toBeUndefined();
+  });
+
+  it("reloadHistory swallows a failed reload like the injection", async () => {
+    const { target } = makeTarget();
+    const bridge = startMessageActionsBridge(target, {
+      loadHistory: () => Promise.reject(new Error("offline")),
+    });
+    const pane = { state: { sessionKey: "k" }, requestUpdate: vi.fn() };
+    await expect(bridge?.reloadHistory(pane, "k")).resolves.toBeUndefined();
+    expect(pane.requestUpdate).not.toHaveBeenCalled();
+  });
+
+  it("reloadHistory scrolls the focused entry into view two frames later", async () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div class="chat-bubble" data-message-id="msg:user:1000:0"></div>
+      <div class="chat-bubble" data-message-id="msg:assistant:2000:0"></div>`;
+    const [userBubble, answerBubble] = Array.from(
+      root.querySelectorAll<HTMLElement>(".chat-bubble"),
+    );
+    userBubble.scrollIntoView = vi.fn();
+    answerBubble.scrollIntoView = vi.fn();
+    const pane = Object.assign(root, {
+      state: { sessionKey: "k", chatMessages: history },
+      requestUpdate: vi.fn(),
+    });
+
+    const { target, clock } = makeTarget();
+    const bridge = startMessageActionsBridge(target, { loadHistory: async () => {} });
+    await bridge?.reloadHistory(pane, "k", "e-answer");
+    expect(answerBubble.scrollIntoView).not.toHaveBeenCalled();
+    clock.flush();
+    expect(answerBubble.scrollIntoView).toHaveBeenCalledWith({
+      block: "center",
+      behavior: "smooth",
+    });
+    expect(userBubble.scrollIntoView).not.toHaveBeenCalled();
+
+    // 减少动效 (window.__pinkieMotion.reduce) jumps instead of animating.
+    const reduced = makeTarget({ __pinkieMotion: { reduce: true } });
+    const still = startMessageActionsBridge(reduced.target, { loadHistory: async () => {} });
+    await still?.reloadHistory(pane, "k", "e-user");
+    reduced.clock.flush();
+    expect(userBubble.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
+  });
+
+  it("paint coalesces into one frame and re-renders every chat pane", () => {
+    const host = document.createElement("div");
+    const panes = ["openclaw-chat-pane", "openclaw-chat-pane"].map((tag) =>
+      Object.assign(document.createElement(tag), { requestUpdate: vi.fn() }),
+    );
+    host.append(...panes);
+    document.body.append(host);
+    try {
+      const { target, clock } = makeTarget();
+      const bridge = startMessageActionsBridge(target);
+      bridge?.paint();
+      bridge?.paint();
+      expect(clock.pending).toBe(1);
+      expect(panes[0].requestUpdate).not.toHaveBeenCalled();
+      clock.flush();
+      for (const pane of panes) {
+        expect(pane.requestUpdate).toHaveBeenCalledTimes(1);
+      }
+      bridge?.paint();
+      expect(clock.pending).toBe(1);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("failureSay keeps the injection's wording", () => {
+    const { target } = makeTarget();
+    expect(startMessageActionsBridge(target)?.failureSay).toBe(FAILURE_SAY);
+    expect(Object.isFrozen(FAILURE_SAY)).toBe(true);
+    expect(FAILURE_SAY.account("Codex", "今天 17:43")).toBe(
+      "「Codex」的额度用完了，今天 17:43 恢复。急的话先换一个模型。",
+    );
+    expect(FAILURE_SAY.account("Codex", "明天早上")).toBe(
+      "「Codex」的额度用完了，明天早上恢复。急的话先换一个模型。",
+    );
+    expect(FAILURE_SAY.account("Codex")).toBe(
+      "「Codex」现在用不了：模型那边没有可用的账号（或额度用完了），等多久都不会好。",
+    );
+    expect(FAILURE_SAY.busy("Codex", "17:50")).toBe(
+      "「Codex」那边正忙，排队的人太多，17:50 再发就好。",
+    );
+    expect(FAILURE_SAY.busy("Codex")).toBe("「Codex」那边正忙，排队的人太多，过一会儿再发就好。");
+    expect(FAILURE_SAY.key("M")).toBe("「M」现在用不了：模型的密钥不对或过期了。");
+    expect(FAILURE_SAY.missing("M")).toBe("「M」现在用不了：模型那边找不到这个模型。");
+    expect(FAILURE_SAY.timeout("M")).toBe("「M」太久没回话，这一轮先停下了。");
+    expect(FAILURE_SAY.network()).toBe("网络断了一下，碧琪没够着模型。看看网络或代理，再发一次。");
+    expect(FAILURE_SAY.down("M")).toBe("「M」那边出了故障，这次没回出来。");
+    expect(FAILURE_SAY.other("M")).toBe("这次没连上「M」，没能回出来。");
+  });
+});
