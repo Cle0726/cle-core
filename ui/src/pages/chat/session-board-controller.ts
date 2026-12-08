@@ -34,6 +34,13 @@ export interface SessionBoardMetreHost {
 /** Global the Metre console injection publishes (`laolao-metre-board.js`). */
 export const SESSION_BOARD_METRE_HOST_KEY = "__pinkieMetreBoard";
 
+/**
+ * Key the legacy `laolao-session-board.js` injection publishes on `window.Pinkie`.
+ * While that injection is still shipped it draws its own pill, panel and Metre block,
+ * so the native board stands down instead of drawing a second "在跑 N" pill.
+ */
+export const SESSION_BOARD_LEGACY_UI_KEY = "sessionBoardUi";
+
 export interface SessionBoardControllerOptions {
   /** Called whenever the board's own state changed and the host must re-render. */
   requestUpdate: () => void;
@@ -113,6 +120,9 @@ export class SessionBoardController {
       this.options.requestUpdate();
     });
     listen("pinkie:metre-board-open", () => {
+      if (this.legacyActive()) {
+        return;
+      }
       this.board.start().catch(() => {});
       this.view = this.board.view();
       this.paintMetre();
@@ -189,6 +199,12 @@ export class SessionBoardController {
     return this.panelOpen;
   }
 
+  /** True while the legacy `laolao-session-board.js` injection owns the board (see {@link SESSION_BOARD_LEGACY_UI_KEY}). */
+  legacyActive(): boolean {
+    const pinkie = (this.win as unknown as { Pinkie?: Record<string, unknown> | null }).Pinkie;
+    return Boolean(pinkie?.[SESSION_BOARD_LEGACY_UI_KEY]);
+  }
+
   private metreHost(): SessionBoardMetreHost | undefined {
     return (this.win as unknown as Record<string, SessionBoardMetreHost | undefined>)[
       SESSION_BOARD_METRE_HOST_KEY
@@ -210,7 +226,12 @@ export class SessionBoardController {
   }
 
   private readBadge(): void {
-    if (this.panelOpen || this.metreShown() || this.now() - this.badgeAt < SESSION_BOARD_BADGE_MS) {
+    if (
+      this.legacyActive() ||
+      this.panelOpen ||
+      this.metreShown() ||
+      this.now() - this.badgeAt < SESSION_BOARD_BADGE_MS
+    ) {
       return;
     }
     if (!this.options.getClient()) {
@@ -231,7 +252,7 @@ export class SessionBoardController {
   // ---------- open / close ----------
 
   open(): boolean {
-    if (this.skin() === "metre") {
+    if (this.skin() === "metre" || this.legacyActive()) {
       return false;
     }
     this.lastFocus = this.doc.activeElement;
@@ -282,6 +303,9 @@ export class SessionBoardController {
   // ---------- pill ----------
 
   renderPill(): TemplateResult | typeof nothing {
+    if (this.legacyActive()) {
+      return nothing;
+    }
     if (!this.options.getClient() && !this.panelOpen) {
       return nothing;
     }
@@ -425,7 +449,7 @@ export class SessionBoardController {
 
   private paintMetre(focusFold = false): void {
     const board = this.metreHost();
-    if (!board || !this.metreShown()) {
+    if (!board || !this.metreShown() || this.legacyActive()) {
       return;
     }
     if (!this.metreNode) {

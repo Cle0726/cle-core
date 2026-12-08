@@ -1,6 +1,7 @@
 import { html, render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  SESSION_BOARD_LEGACY_UI_KEY,
   SESSION_BOARD_METRE_HOST_KEY,
   SessionBoardController,
 } from "./session-board-controller.ts";
@@ -259,5 +260,83 @@ describe("SessionBoardController", () => {
     expect(document.body.querySelector(".pk-sb-panel-host")).not.toBeNull();
     h.controller.detach();
     expect(document.body.querySelector(".pk-sb-panel-host")).toBeNull();
+  });
+});
+
+// While super-pinkie still ships the legacy laolao-session-board.js injection it draws
+// its own "在跑 N" pill before the new-session control (and publishes
+// window.Pinkie.sessionBoardUi). The native board must stand down, or the sidebar
+// shows two pills (pr-shots #468 / #717, pinkie + Metre).
+describe("SessionBoardController alongside the legacy injection", () => {
+  const pinkieGlobal = () => window as unknown as { Pinkie?: Record<string, unknown> };
+  /** What laolao-session-board.js leaves behind: its own pill + window.Pinkie.sessionBoardUi. */
+  const loadLegacy = () => {
+    pinkieGlobal().Pinkie = { ...pinkieGlobal().Pinkie, [SESSION_BOARD_LEGACY_UI_KEY]: {} };
+    const legacyPill = document.createElement("button");
+    legacyPill.className = "pk-sb-pill";
+    legacyPill.textContent = "在跑 1";
+    document.body.append(legacyPill);
+    return legacyPill;
+  };
+  const visiblePills = () =>
+    [...document.querySelectorAll<HTMLButtonElement>(".pk-sb-pill")].filter((p) => !p.hidden);
+
+  beforeEach(() => {
+    document.documentElement.removeAttribute("data-laolao-mode");
+  });
+  afterEach(() => {
+    delete pinkieGlobal().Pinkie;
+    delete metreGlobals()[SESSION_BOARD_METRE_HOST_KEY];
+    document.body.replaceChildren();
+  });
+
+  it("draws no pill of its own, so the sidebar has exactly one 在跑 pill", async () => {
+    const legacyPill = loadLegacy();
+    const h = setup([running("agent:main:a")]);
+    window.dispatchEvent(new Event("laolao:sessions-changed"));
+    await flush();
+    h.paint();
+    expect(h.root.querySelector(".pk-sb-pill")).toBeNull();
+    expect(visiblePills()).toEqual([legacyPill]);
+    // No duplicate badge reads behind the legacy board's back.
+    expect(h.request.mock.calls.filter(([m]) => m === "sessions.list")).toHaveLength(0);
+    expect(h.controller.open()).toBe(false);
+    expect(document.body.querySelector(".pk-sb-panel")).toBeNull();
+    h.controller.detach();
+  });
+
+  it("does not fill the Metre 全部会话 block the legacy injection already fills", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const fill = vi.fn();
+    metreGlobals()[SESSION_BOARD_METRE_HOST_KEY] = { isOpen: true, fill };
+    loadLegacy();
+    const h = setup([running("agent:metre:a")]);
+    window.dispatchEvent(new Event("pinkie:metre-board-open"));
+    await flush();
+    expect(fill).not.toHaveBeenCalled();
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.root.querySelector(".pk-sb-pill")).toBeNull();
+    h.controller.detach();
+  });
+
+  it("takes its pill down on the next paint when the legacy injection loads late", async () => {
+    const h = setup([running("agent:main:a")]);
+    window.dispatchEvent(new Event("laolao:sessions-changed"));
+    await flush();
+    expect(h.root.querySelector<HTMLButtonElement>(".pk-sb-pill")?.hidden).toBe(false);
+    const legacyPill = loadLegacy();
+    h.paint();
+    expect(visiblePills()).toEqual([legacyPill]);
+    h.controller.detach();
+  });
+
+  it("still owns the pill when the legacy injection is not loaded", async () => {
+    pinkieGlobal().Pinkie = { domWatch: {} };
+    const h = setup([running("agent:main:a")]);
+    window.dispatchEvent(new Event("laolao:sessions-changed"));
+    await flush();
+    expect(visiblePills()).toHaveLength(1);
+    expect(visiblePills()[0]?.parentElement).toBe(h.root);
+    h.controller.detach();
   });
 });
