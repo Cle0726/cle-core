@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installModeSwitcher } from "./mode-switcher-boot.ts";
 
@@ -409,9 +410,10 @@ describe("mode-switch static invariants", () => {
     "mode-switcher-dock.ts",
     "mode-switcher-catalog.ts",
   ] as const;
+  const here = dirname(fileURLToPath(import.meta.url));
 
   it.each(files)("%s creates zero MutationObserver instances", (file) => {
-    const source = readFileSync(resolve(process.cwd(), "src/lib/mode-switch", file), "utf8");
+    const source = readFileSync(resolve(here, file), "utf8");
     expect(source.length).toBeGreaterThan(0);
     expect(source.match(/\bnew\s+MutationObserver\b/g) ?? []).toHaveLength(0);
   });
