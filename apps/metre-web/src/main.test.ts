@@ -800,7 +800,10 @@ describe("Phase 2b live-shell projections", () => {
           },
         ],
         plan: [],
-        pending: [],
+        pending: [
+          { id: "p1", threadId: "t1", source: "approval", summary: "s1", createdAt: 1 },
+          { id: "p2", threadId: "t1", source: "user_question", summary: "s2", createdAt: 2 },
+        ],
         changes: [],
         measures: [],
         errors: [],
