@@ -7,15 +7,53 @@ import type {
   StudyDeskViewContext,
   StudyDeskViewSpec,
 } from "../study-desk/index.ts";
+import { formatRefToken } from "./handbook.ts";
 import { mountVocabView, type VocabKitAdapter, type VocabViewContext } from "./vocab.ts";
 
 export type VocabWireHost = Pick<
   StudyDeskController,
-  "registerView" | "askBiqi" | "icon" | "sticker" | "pages" | "go"
+  "registerView" | "askBiqi" | "icon" | "sticker" | "pages" | "go" | "notice"
 >;
 
 export interface VocabWireOptions {
-  onRevealOrigin?: (ref: string) => void;
+  /** Shows a resolved origin (desk-chat reveal). Without it the host notice shows the quote. */
+  onRevealOrigin?: (origin: Record<string, unknown> | undefined) => void;
+}
+
+/** Same text as the legacy laolao-study-desk.js askRef; the marker lets desk-chat draw the ref card. */
+export function vocabAskRefMessage(ref: string, label: string): string {
+  return formatRefToken(`请帮我讲清楚「${label}」，先引导我回忆。`, ref);
+}
+
+type RefRequest = (
+  method: string,
+  params?: Record<string, unknown>,
+  timeout?: number,
+) => Promise<{ cards?: Array<{ origin?: Record<string, unknown> }> } | undefined>;
+
+/** Legacy revealRef: resolve the ref, then reveal cards[0].origin. */
+async function revealVocabRef(
+  host: VocabWireHost,
+  ctx: StudyDeskViewContext,
+  options: VocabWireOptions,
+  ref: string,
+): Promise<void> {
+  let origin: Record<string, unknown> | undefined;
+  try {
+    const result = await (ctx.request as unknown as RefRequest)("pinkie.learning.ref.resolve", {
+      refs: [ref],
+    });
+    origin = result?.cards?.[0]?.origin;
+  } catch (error) {
+    host.notice(error instanceof Error ? error.message : String(error));
+    return;
+  }
+  if (options.onRevealOrigin) {
+    options.onRevealOrigin(origin);
+    return;
+  }
+  const quote = typeof origin?.quote === "string" ? origin.quote.slice(0, 120) : "";
+  host.notice(quote ? `出处是这句话：「${quote}」` : "这一条没有记下出处");
 }
 
 function fallbackIcon(name: string): HTMLElement {
@@ -41,9 +79,11 @@ export function buildVocabViewContext(
         return host.pages().some((p) => p.state === state && p.focused);
       },
       askRef: (ref, label) => {
-        void host.askBiqi(`关于生词「${label}」(${ref})：`);
+        void host.askBiqi(vocabAskRefMessage(ref, label));
       },
-      revealRef: (ref) => options.onRevealOrigin?.(ref),
+      revealRef: (ref) => {
+        void revealVocabRef(host, ctx, options, ref);
+      },
     },
     pane: ctx.pane,
     motion: ctx.motion,
