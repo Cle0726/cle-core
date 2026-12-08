@@ -15,7 +15,9 @@
  * Inert when the legacy injection is loaded: the decision waits for
  * DOMContentLoaded, by which time every deferred injection has already run.
  * No observers (gateway events plus `Pinkie.domWatch.poll`, as the injection
- * did), no new `window.__*`: the read contract is `window.Pinkie.toolImages`.
+ * did). The bridge is published on `window.Pinkie.toolImages` and, for the
+ * injections that still read it (laolao-cle-stage.js, cle-core's cle-stage-boot),
+ * on the injection's own name `window.__pinkieToolImages`.
  *
  * Source: ui/injections/laolao-tool-images.js + laolao-tool-images.css
  */
@@ -29,7 +31,8 @@ import {
   type ToolImageStripModel,
 } from "./tool-images.ts";
 
-// Legacy globals this boot only reads (never adds).
+// The injection's bridge name: native publishes it (same object as Pinkie.toolImages)
+// unless the legacy injection already owns it.
 const LEGACY_TOOL_IMAGES = "__pinkieToolImages";
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 const LEGACY_TOOL_KIND = "__pinkieToolKind";
@@ -393,6 +396,15 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   // Native installed first, so it wins: a late `Pinkie.toolImages = …` write
   // is ignored instead of throwing (see model-name-util-boot.ts, #432).
   Object.defineProperty(pinkie, "toolImages", {
+    get: () => bridge,
+    set: () => {},
+    enumerable: true,
+    configurable: false,
+  });
+  // kx8 ledger #916: laolao-cle-stage.js and cle-stage-boot still read
+  // `window.__pinkieToolImages.traces[callId]`. Same bridge, same rule: a late
+  // write (the injection's own assignment) is ignored instead of throwing.
+  Object.defineProperty(target, LEGACY_TOOL_IMAGES, {
     get: () => bridge,
     set: () => {},
     enumerable: true,
