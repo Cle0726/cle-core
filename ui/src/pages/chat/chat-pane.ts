@@ -74,6 +74,7 @@ import {
   type ChatPageHost,
 } from "./chat-state.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
+import { getChatViewport } from "./chat-viewport-boot.ts";
 import { renderChatControls } from "./components/chat-controls.ts";
 import {
   createSessionWorkspaceProps,
@@ -1005,9 +1006,12 @@ class ChatPane extends LitElement {
       this.lastPushedRunActive = runActive;
       this.resumeController?.onRunStateChange(runActive);
     }
+    // K6 laolao-perf: rows/anchors resync after each render (no observer, no polling).
+    getChatViewport()?.sync(this);
   }
 
   override disconnectedCallback() {
+    getChatViewport()?.release(this);
     this.nativeDraftCleanup?.();
     this.nativeDraftCleanup = null;
     this.announceCommandPaletteTarget(null);
