@@ -64,6 +64,10 @@ const scenario = {
 };
 
 let legacyBlocked = 0;
+// An empty response alone leaves the <script> tag in the DOM; the native boot yields
+// while that tag is present (legacy still ships it), so drop the tag from the document.
+const LEGACY_TAG = /<script\b[^>]*\/laolao-mode-switcher\.js[^>]*>\s*<\/script>[^\S\n]*\n?/g;
+let strippedTags = 0;
 
 await captureShots({
   name: "k6-mode-switcher",
@@ -79,6 +83,19 @@ await captureShots({
         body: "",
       });
     });
+    // Registered last, so Playwright consults it first; non-documents fall back.
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() !== "document") {
+        await route.fallback();
+        return;
+      }
+      const response = await route.fetch();
+      const body = (await response.text()).replace(LEGACY_TAG, () => {
+        strippedTags += 1;
+        return "";
+      });
+      await route.fulfill({ response, body });
+    });
   },
   async setup({ page }) {
     await page.getByText(ASSISTANT_TEXT).first().waitFor({ state: "visible", timeout: 30_000 });
@@ -88,9 +105,13 @@ await captureShots({
       .catch(() => {});
 
     assert.ok(
-      legacyBlocked >= 1,
-      `[k6-mode-switcher] legacy laolao-mode-switcher.js was not intercepted (blocked=${legacyBlocked})`,
+      strippedTags + legacyBlocked >= 1,
+      `[k6-mode-switcher] legacy laolao-mode-switcher.js was not intercepted (stripped=${strippedTags}, blocked=${legacyBlocked})`,
     );
+    const legacyTags = await page.evaluate(
+      () => document.querySelectorAll('script[src*="/laolao-mode-switcher.js"]').length,
+    );
+    assert.equal(legacyTags, 0, "[k6-mode-switcher] legacy <script> tag was not stripped");
 
     const api = await page.evaluate(() => {
       const ms = window.Pinkie?.modeSwitcher;
