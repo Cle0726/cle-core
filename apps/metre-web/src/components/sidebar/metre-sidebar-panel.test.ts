@@ -76,8 +76,8 @@ function filterInput(el: MetreSidebarPanel): HTMLInputElement {
   return el.shadowRoot!.querySelector(".filter-input") as HTMLInputElement;
 }
 
-function statusFilterSelect(el: MetreSidebarPanel): HTMLSelectElement {
-  return el.shadowRoot!.querySelector(".filter-select") as HTMLSelectElement;
+function filterSegments(el: MetreSidebarPanel): HTMLButtonElement[] {
+  return Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".status-filter-row .filter-seg"));
 }
 
 function listEl(el: MetreSidebarPanel): HTMLElement {
@@ -94,10 +94,25 @@ function rowKeys(el: MetreSidebarPanel): string[] {
   );
 }
 
-function actionButton(el: MetreSidebarPanel, key: string, label: string): HTMLButtonElement | null {
-  return rowButton(el, key)?.parentElement?.querySelector<HTMLButtonElement>(
-    `.action-btn[aria-label="${label}"]`,
-  ) ?? null;
+function moreButton(el: MetreSidebarPanel, key: string): HTMLButtonElement | null {
+  return rowButton(el, key)?.parentElement?.querySelector<HTMLButtonElement>(".more-btn") ?? null;
+}
+
+/** Opens the row's menu through its … button (unless it is already open for that row) and returns the menu item with this label. */
+async function actionButton(el: MetreSidebarPanel, key: string, label: string): Promise<HTMLButtonElement | null> {
+  const more = moreButton(el, key);
+  if (!more) {
+    return null;
+  }
+  if (more.getAttribute("aria-expanded") !== "true") {
+    more.click();
+    await el.updateComplete;
+  }
+  return (
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".context-menu-item")).find(
+      (item) => item.textContent?.trim() === label,
+    ) ?? null
+  );
 }
 
 function dispatchKeydown(target: HTMLElement, key: string): void {
@@ -239,18 +254,25 @@ describe("metre-sidebar-panel keyword filter", () => {
 });
 
 describe("metre-sidebar-panel status filter", () => {
-  it("renders all five status options with the controlled value selected", async () => {
+  it("renders all five status options as a segmented control with the controlled value pressed", async () => {
     const { el } = await mountSidebarPanel({ filter: "running" });
 
-    const select = statusFilterSelect(el);
-    expect(Array.from(select.options).map((option) => option.value)).toEqual([
+    const segments = filterSegments(el);
+    expect(segments.map((segment) => segment.dataset.filter)).toEqual([
       "all",
       "running",
       "waiting",
       "unread",
       "error",
     ]);
-    expect(select.value).toBe("running");
+    expect(segments.map((segment) => segment.textContent?.trim())).toEqual(["全部", "在跑", "等你", "未读", "出错"]);
+    expect(
+      segments.filter((segment) => segment.getAttribute("aria-pressed") === "true").map((segment) => segment.dataset.filter),
+    ).toEqual(["running"]);
+    const group = el.shadowRoot!.querySelector(".status-filter-row")!;
+    expect(group.getAttribute("role")).toBe("group");
+    expect(group.getAttribute("aria-label")).toBe("状态筛选");
+    expect(el.shadowRoot!.querySelector("select")).toBeNull();
   });
 
   it("dispatches a bubbling, composed metre-sidebar-filter-change event with the selected value", async () => {
@@ -258,15 +280,27 @@ describe("metre-sidebar-panel status filter", () => {
     const handler = vi.fn();
     document.body.addEventListener(SIDEBAR_FILTER_CHANGE_EVENT, handler);
 
-    const select = statusFilterSelect(el);
-    select.value = "unread";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    filterSegments(el)
+      .find((segment) => segment.dataset.filter === "unread")!
+      .click();
 
     expect(handler).toHaveBeenCalledTimes(1);
     const event = handler.mock.calls[0]![0] as CustomEvent<SidebarFilterChangeEventDetail>;
     expect(event.detail.filter).toBe("unread");
     expect(event.bubbles).toBe(true);
     expect(event.composed).toBe(true);
+  });
+
+  it("clicking the already-pressed segment does not dispatch", async () => {
+    const { el } = await mountSidebarPanel({ filter: "running" });
+    const handler = vi.fn();
+    el.addEventListener(SIDEBAR_FILTER_CHANGE_EVENT, handler);
+
+    filterSegments(el)
+      .find((segment) => segment.dataset.filter === "running")!
+      .click();
+
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it("hides rows that do not match a non-all status filter (host is expected to re-apply it via the filter prop)", async () => {
@@ -280,7 +314,7 @@ describe("metre-sidebar-panel rename", () => {
   it("enters rename mode on the rename action, pre-filling the current label", async () => {
     const { el } = await mountSidebarPanel();
 
-    actionButton(el, ROW_B.key, "重命名")!.click();
+    (await actionButton(el, ROW_B.key, "重命名"))!.click();
     await el.updateComplete;
 
     const input = el.shadowRoot!.querySelector<HTMLInputElement>(`.rename-input[data-key="${ROW_B.key}"]`);
@@ -294,7 +328,7 @@ describe("metre-sidebar-panel rename", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_RENAME_EVENT, handler);
 
-    actionButton(el, ROW_B.key, "重命名")!.click();
+    (await actionButton(el, ROW_B.key, "重命名"))!.click();
     await el.updateComplete;
     const input = el.shadowRoot!.querySelector<HTMLInputElement>(`.rename-input[data-key="${ROW_B.key}"]`)!;
     input.value = "  新名字  ";
@@ -314,7 +348,7 @@ describe("metre-sidebar-panel rename", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_RENAME_EVENT, handler);
 
-    actionButton(el, ROW_B.key, "重命名")!.click();
+    (await actionButton(el, ROW_B.key, "重命名"))!.click();
     await el.updateComplete;
     const input = el.shadowRoot!.querySelector<HTMLInputElement>(`.rename-input[data-key="${ROW_B.key}"]`)!;
     input.value = "   ";
@@ -331,7 +365,7 @@ describe("metre-sidebar-panel rename", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_RENAME_EVENT, handler);
 
-    actionButton(el, ROW_B.key, "重命名")!.click();
+    (await actionButton(el, ROW_B.key, "重命名"))!.click();
     await el.updateComplete;
     const input = el.shadowRoot!.querySelector<HTMLInputElement>(`.rename-input[data-key="${ROW_B.key}"]`)!;
     dispatchKeydown(input, "Escape");
@@ -346,7 +380,7 @@ describe("metre-sidebar-panel rename", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_RENAME_EVENT, handler);
 
-    actionButton(el, ROW_B.key, "重命名")!.click();
+    (await actionButton(el, ROW_B.key, "重命名"))!.click();
     await el.updateComplete;
     const cancelButton = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".action-btn")).find(
       (button) => button.textContent?.trim() === "取消",
@@ -363,7 +397,7 @@ describe("metre-sidebar-panel rename", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_RENAME_EVENT, handler);
 
-    actionButton(el, ROW_B.key, "重命名")!.click();
+    (await actionButton(el, ROW_B.key, "重命名"))!.click();
     await el.updateComplete;
     const input = el.shadowRoot!.querySelector<HTMLInputElement>(`.rename-input[data-key="${ROW_B.key}"]`)!;
     dispatchKeydown(input, "Enter");
@@ -380,11 +414,11 @@ describe("metre-sidebar-panel delete (two-step confirm)", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_DELETE_EVENT, handler);
 
-    actionButton(el, ROW_B.key, "删除")!.click();
+    (await actionButton(el, ROW_B.key, "删除"))!.click();
     await el.updateComplete;
 
     expect(handler).not.toHaveBeenCalled();
-    expect(actionButton(el, ROW_B.key, "确认删除")).not.toBeNull();
+    expect((await actionButton(el, ROW_B.key, "确认删除"))).not.toBeNull();
   });
 
   it("second click on the armed button dispatches metre-sidebar-delete with the key", async () => {
@@ -392,28 +426,28 @@ describe("metre-sidebar-panel delete (two-step confirm)", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_DELETE_EVENT, handler);
 
-    actionButton(el, ROW_B.key, "删除")!.click();
+    (await actionButton(el, ROW_B.key, "删除"))!.click();
     await el.updateComplete;
-    actionButton(el, ROW_B.key, "确认删除")!.click();
+    (await actionButton(el, ROW_B.key, "确认删除"))!.click();
     await el.updateComplete;
 
     expect(handler).toHaveBeenCalledTimes(1);
     const event = handler.mock.calls[0]![0] as CustomEvent<SidebarSessionEventDetail>;
     expect(event.detail.key).toBe(ROW_B.key);
-    expect(actionButton(el, ROW_B.key, "删除")).not.toBeNull();
+    expect((await actionButton(el, ROW_B.key, "删除"))).not.toBeNull();
   });
 
   it("starting a rename on another row disarms a pending delete confirmation", async () => {
     const { el } = await mountSidebarPanel();
 
-    actionButton(el, ROW_B.key, "删除")!.click();
+    (await actionButton(el, ROW_B.key, "删除"))!.click();
     await el.updateComplete;
-    expect(actionButton(el, ROW_B.key, "确认删除")).not.toBeNull();
+    expect((await actionButton(el, ROW_B.key, "确认删除"))).not.toBeNull();
 
-    actionButton(el, ROW_D.key, "重命名")!.click();
+    (await actionButton(el, ROW_D.key, "重命名"))!.click();
     await el.updateComplete;
 
-    expect(actionButton(el, ROW_B.key, "删除")).not.toBeNull();
+    expect((await actionButton(el, ROW_B.key, "删除"))).not.toBeNull();
   });
 });
 
@@ -422,9 +456,9 @@ describe("metre-sidebar-panel pending/disabled state", () => {
     const { el } = await mountSidebarPanel({ pendingSessionKeys: new Set([ROW_B.key]) });
 
     for (const label of ["置顶", "归档", "重命名", "删除"]) {
-      expect(actionButton(el, ROW_B.key, label)!.disabled).toBe(true);
+      expect((await actionButton(el, ROW_B.key, label))!.disabled).toBe(true);
     }
-    expect(actionButton(el, ROW_D.key, "置顶")!.disabled).toBe(false);
+    expect((await actionButton(el, ROW_D.key, "置顶"))!.disabled).toBe(false);
   });
 });
 
@@ -514,6 +548,70 @@ describe("metre-sidebar-panel right-click context menu", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await el.updateComplete;
 
+    expect(el.shadowRoot!.querySelector(".context-menu")).toBeNull();
+  });
+});
+
+describe("metre-sidebar-panel … button", () => {
+  it("shows one … button per row instead of inline pin/archive/rename/delete buttons", async () => {
+    const { el } = await mountSidebarPanel();
+
+    const actions = rowButton(el, ROW_B.key)!.parentElement!.querySelector(".row-actions")!;
+    const buttons = Array.from(actions.querySelectorAll("button"));
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.classList.contains("more-btn")).toBe(true);
+    expect(buttons[0]!.textContent?.trim()).toBe("⋯");
+    expect(buttons[0]!.getAttribute("aria-label")).toBe("会话操作");
+    expect(buttons[0]!.getAttribute("aria-haspopup")).toBe("menu");
+    expect(el.shadowRoot!.querySelector(".action-btn")).toBeNull();
+  });
+
+  it("opens the same four-item menu as right-click, and a second click closes it", async () => {
+    const { el } = await mountSidebarPanel();
+    const more = moreButton(el, ROW_B.key)!;
+
+    more.click();
+    await el.updateComplete;
+    const items = Array.from(el.shadowRoot!.querySelectorAll(".context-menu-item")).map((node) =>
+      node.textContent?.trim(),
+    );
+    expect(items).toEqual(["置顶", "归档", "重命名", "删除"]);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(more.closest(".row")!.classList.contains("menu-open")).toBe(true);
+
+    more.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".context-menu")).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("Escape closes a menu opened from the … button and returns focus to it", async () => {
+    const { el } = await mountSidebarPanel();
+    const more = moreButton(el, ROW_B.key)!;
+
+    more.click();
+    await el.updateComplete;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await el.updateComplete;
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".context-menu")).toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(more);
+  });
+
+  it("delete confirms inside the menu: the first click arms it and keeps the menu open", async () => {
+    const { el } = await mountSidebarPanel();
+    const handler = vi.fn();
+    el.addEventListener(SIDEBAR_DELETE_EVENT, handler);
+
+    (await actionButton(el, ROW_B.key, "删除"))!.click();
+    await el.updateComplete;
+    expect(handler).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.querySelector(".context-menu")).not.toBeNull();
+
+    (await actionButton(el, ROW_B.key, "确认删除"))!.click();
+    await el.updateComplete;
+    expect(handler).toHaveBeenCalledTimes(1);
     expect(el.shadowRoot!.querySelector(".context-menu")).toBeNull();
   });
 });
@@ -647,9 +745,7 @@ describe("metre-sidebar-panel event contract", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_TOGGLE_PIN_EVENT, handler);
 
-    const pinButton = rowButton(el, ROW_B.key)!.parentElement!.querySelector<HTMLButtonElement>(
-      '.action-btn[aria-label="置顶"]',
-    )!;
+    const pinButton = (await actionButton(el, ROW_B.key, "置顶"))!;
     pinButton.click();
 
     expect(handler).toHaveBeenCalledTimes(1);
@@ -660,9 +756,7 @@ describe("metre-sidebar-panel event contract", () => {
   it("labels the pin action as unpin for an already-pinned session", async () => {
     const { el } = await mountSidebarPanel();
 
-    const pinButton = rowButton(el, ROW_A.key)!.parentElement!.querySelector<HTMLButtonElement>(
-      '.action-btn[aria-label="取消置顶"]',
-    );
+    const pinButton = (await actionButton(el, ROW_A.key, "取消置顶"));
     expect(pinButton).not.toBeNull();
   });
 
@@ -671,9 +765,7 @@ describe("metre-sidebar-panel event contract", () => {
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_TOGGLE_ARCHIVE_EVENT, handler);
 
-    const archiveButton = rowButton(el, ROW_D.key)!.parentElement!.querySelector<HTMLButtonElement>(
-      '.action-btn[aria-label="归档"]',
-    )!;
+    const archiveButton = (await actionButton(el, ROW_D.key, "归档"))!;
     archiveButton.click();
 
     expect(handler).toHaveBeenCalledTimes(1);
@@ -714,6 +806,12 @@ describe("metre-sidebar-panel brand hygiene", () => {
     const css = String(ctor.styles).replace(/\s+/g, " ");
     expect(css).toMatch(/\.row-actions \{[^}]*display: none;/);
     expect(css).toMatch(/\.row:hover \.row-actions, \.row:focus-within \.row-actions \{ display: inline-flex; \}/);
+  });
+
+  it("keeps the row time visible while the … button shows", () => {
+    const ctor = customElements.get("metre-sidebar-panel") as unknown as { styles: unknown };
+    const css = String(ctor.styles).replace(/\s+/g, " ");
+    expect(css).not.toMatch(/\.row:(hover|focus-within) \.time/);
   });
 
   it("never mentions a third-party brand name anywhere in its rendered output", async () => {
