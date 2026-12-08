@@ -15,7 +15,7 @@
  * runs first, the (deferred) injection sees the slot taken
  * (`if (window.__pinkieMetreBoard) return;`) and stays inert itself, so the two
  * never both draw. Styles still come from `laolao-metre-board.css` in this step;
- * they move to `styles/` in a follow-up (two `!important` rules need rework).
+ * they move to `styles/` in a follow-up (two forced-priority rules need rework).
  */
 import { createMetreBoard, type MetreBoard, type MetreBoardDeps } from "./metre-board.ts";
 
