@@ -87,6 +87,8 @@ describe("projectMetreBoardFromEvents 空输入", () => {
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
       rawCount: 0,
       lastSequence: 0,
+      staleVoiceCount: 0,
+      stale: false,
     });
   });
 
@@ -1229,6 +1231,85 @@ describe("内置网关事件投影补齐", () => {
       ],
     });
     expect(withPriority.pending[0].summary).toBe("优先摘要");
+  });
+});
+
+describe("没动静（stale）判定", () => {
+  it("run 状态超过阈值无新事件记为没动静", () => {
+    const events = [ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {}, at: 0 })];
+    const snapshot = projectMetreBoardFromEvents({ events, now: 90_000 + 1 });
+    const voice = snapshot.voices[0];
+    expect(voice.mark).toBe("run");
+    expect(voice.lastActiveAt).toBe(0);
+    expect(voice.stale).toBe(true);
+    expect(snapshot.staleVoiceCount).toBe(1);
+    expect(snapshot.stale).toBe(true);
+  });
+
+  it("未超过阈值不算没动静", () => {
+    const events = [ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {}, at: 0 })];
+    const snapshot = projectMetreBoardFromEvents({ events, now: 90_000 });
+    expect(snapshot.voices[0].stale).toBe(false);
+    expect(snapshot.staleVoiceCount).toBe(0);
+    expect(snapshot.stale).toBe(false);
+  });
+
+  it("done 状态即使长期无事件也不算没动静（mark 非 run 时不判定）", () => {
+    const base = [ev({ sequence: 1, threadId: "t1", kind: "turn.end", payload: {}, at: 0 })];
+    const snapshot = projectMetreBoardFromEvents({ events: base, now: 90_000 * 10 });
+    const voice = snapshot.voices[0];
+    expect(voice.mark).toBe("done");
+    expect(voice.stale).toBe(false);
+    expect(snapshot.staleVoiceCount).toBe(0);
+  });
+
+  it("wait 状态即使长期无事件也不算没动静", () => {
+    const base = [
+      ev({ sequence: 1, threadId: "t1", kind: "ask_user", payload: { id: "q1" }, at: 0 }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events: base, now: 90_000 * 10 });
+    const voice = snapshot.voices[0];
+    expect(voice.mark).toBe("wait");
+    expect(voice.stale).toBe(false);
+    expect(snapshot.staleVoiceCount).toBe(0);
+  });
+
+  it("lastActiveAt 取事件到达时间与结束时间字段中的较大值", () => {
+    const events = [
+      ev({ sequence: 1, threadId: "t1", kind: "dispatch", payload: {}, at: 0 }),
+      ev({
+        sequence: 2,
+        threadId: "t1",
+        kind: "lifecycle",
+        payload: { phase: "ended", endedAt: 50_000 },
+        at: 10,
+      }),
+    ];
+    const voice = projectMetreBoardFromEvents({ events, now: 50_000 }).voices[0];
+    expect(voice.lastActiveAt).toBe(50_000);
+  });
+
+  it("多个声部混合时 staleVoiceCount 与 stale 按没动静的 run 声部计数", () => {
+    const now = 90_000 + 1;
+    const events = [
+      ev({ sequence: 1, threadId: "stale-run", kind: "dispatch", payload: {}, at: 0 }),
+      ev({ sequence: 2, threadId: "fresh-run", kind: "dispatch", payload: {}, at: now - 1 }),
+      ev({ sequence: 3, threadId: "finished", kind: "dispatch", payload: {}, at: 0 }),
+      ev({ sequence: 4, threadId: "finished", kind: "turn.end", payload: {}, at: 1 }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events, now });
+    const byThread = new Map(snapshot.voices.map((v) => [v.threadId, v]));
+    expect(byThread.get("stale-run")?.stale).toBe(true);
+    expect(byThread.get("fresh-run")?.stale).toBe(false);
+    expect(byThread.get("finished")?.stale).toBe(false);
+    expect(snapshot.staleVoiceCount).toBe(1);
+    expect(snapshot.stale).toBe(true);
+  });
+
+  it("空快照的 staleVoiceCount 与 stale 均为零值", () => {
+    const snapshot = projectMetreBoardFromEvents({ now: 1 });
+    expect(snapshot.staleVoiceCount).toBe(0);
+    expect(snapshot.stale).toBe(false);
   });
 });
 

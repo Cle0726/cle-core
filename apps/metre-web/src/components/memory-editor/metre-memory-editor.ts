@@ -51,10 +51,13 @@ export class MetreMemoryEditor extends LitElement {
     ul {
       list-style: none;
       margin: 0;
-      padding: 0;
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 8px;
+      border: 1px solid var(--metre-line);
+      border-radius: 12px;
+      background: var(--metre-card);
     }
     li {
       display: flex;
@@ -71,21 +74,29 @@ export class MetreMemoryEditor extends LitElement {
       font: inherit;
       color: var(--metre-text);
       background: var(--metre-surface);
-      border: 1px solid var(--metre-accent);
-      border-radius: 4px;
-      padding: 2px 6px;
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
+      padding: 6px 10px;
+      transition: border-color var(--motion-fast, 160ms) ease, box-shadow var(--motion-fast, 160ms) ease;
+    }
+    .edit-input:focus-visible {
+      outline: none;
+      border-color: var(--metre-accent);
+      box-shadow: 0 0 0 2px var(--metre-accent-soft);
     }
     .trigger {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 2px 8px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      border-radius: 999px;
+      padding: 4px 12px;
       cursor: pointer;
       font-size: 0.85em;
       color: var(--metre-muted);
+      transition: border-color var(--motion-fast, 160ms) ease, color var(--motion-fast, 160ms) ease;
     }
     .trigger:hover {
       border-color: var(--metre-accent);
+      color: var(--metre-accent);
     }
     .empty {
       color: var(--metre-muted);

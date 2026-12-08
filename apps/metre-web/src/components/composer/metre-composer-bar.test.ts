@@ -478,13 +478,51 @@ describe("metre-composer-bar slash command menu", () => {
     expect(event.detail.value).toBe("/nonexistent");
   });
 
-  it("does not hijack Escape/Arrow keys in the slash menu during IME composition", async () => {
+  it("does not hijack Escape in the slash menu during IME composition", async () => {
     const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
     const esc = keydownEvent({ key: "Escape", isComposing: true });
     textarea(el).dispatchEvent(esc);
     await el.updateComplete;
 
     expect(esc.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack ArrowDown in the slash menu during IME composition", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const arrowDown = keydownEvent({ key: "ArrowDown", isComposing: true });
+    textarea(el).dispatchEvent(arrowDown);
+    await el.updateComplete;
+
+    expect(arrowDown.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack Enter in the slash menu during IME composition, and does not fill or submit", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    const enter = keydownEvent({ key: "Enter", isComposing: true });
+    textarea(el).dispatchEvent(enter);
+    await el.updateComplete;
+
+    expect(enter.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack the IME commit keydown (keyCode 229) in the slash menu", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    const enter229 = keydownEvent({ key: "Enter", keyCode: 229 });
+    textarea(el).dispatchEvent(enter229);
+    await el.updateComplete;
+
+    expect(enter229.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
     expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
   });
 });

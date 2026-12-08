@@ -20,6 +20,7 @@ import {
   type Scheduler,
 } from "../transport/gateway-client.ts";
 import { ThreadRpcClient, ThreadRpcRequestError } from "../transport/thread-rpc-client.ts";
+import { ThreadReconnectCatchup } from "../transport/reconnect-catchup.ts";
 import type { ThreadEventEnvelope } from "../transport/rpc-types.ts";
 import { LiveShellFacade, type LiveShellRpcPort } from "../controllers/live-shell-facade.ts";
 import type { BoardControllerSchedulerPort, BoardControllerState } from "../controllers/board-controller.ts";
@@ -814,5 +815,235 @@ describe("场景6（W1）：旧会话 chat.history 载入、乐观回显与断�
         item.type === "event" ? `${item.kind}:${(item.envelope.payload as { text?: string }).text}` : item.type,
       ),
     ).toEqual(["user_message:无 K1 路径测试", "assistant_message:收到，已处理"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 场景7（W2）：助手增量合并成一条 + 重连后与 chat.history 去重 + 未知 kind 推进序号
+// ---------------------------------------------------------------------------
+
+describe("场景7（W2）：流式助手增量合并与丰富事件类型投影", () => {
+  it("同 run 的多条 assistant_message 增量合并为一条，重连后与落盘历史去重且未知 kind 正常推进序号", async () => {
+    const env = createEnvironment();
+    const { harness, threadBridge } = env;
+
+    const replayLog: ThreadEventEnvelope[] = [];
+    const persisted: Array<Record<string, unknown>> = [];
+
+    harness.onRequest("chat.history", () => ({
+      sessionKey: THREAD_ID,
+      messages: [...persisted],
+    }));
+    harness.onRequest("thread.events.replay", (params) => {
+      const after = (params?.afterSequence as number | undefined) ?? 0;
+      return {
+        threadId: THREAD_ID,
+        mode: after > 0 ? "delta" : "snapshot",
+        events: replayLog.filter((ev) => ev.sequence > after),
+        lastSequence: replayLog.at(-1)?.sequence ?? 0,
+        synchronized: true,
+      };
+    });
+
+    harness.connectAndHandshake();
+    await threadBridge.sync(THREAD_ID);
+
+    const streamEvents: ThreadEventEnvelope[] = [
+      {
+        sequence: 1,
+        threadId: THREAD_ID,
+        kind: "assistant_message",
+        commandId: "run-w2",
+        at: 1000,
+        payload: { runId: "run-w2", stream: "assistant", data: { text: "正在", delta: "正在" } },
+      },
+      {
+        sequence: 2,
+        threadId: THREAD_ID,
+        kind: "assistant_message",
+        commandId: "run-w2",
+        at: 1050,
+        payload: { runId: "run-w2", stream: "assistant", data: { text: "正在检查", delta: "检查" } },
+      },
+      {
+        sequence: 3,
+        threadId: THREAD_ID,
+        kind: "assistant_message",
+        commandId: "run-w2",
+        at: 1100,
+        payload: { runId: "run-w2", stream: "assistant", data: { text: "正在检查完成。", delta: "完成。" } },
+      },
+      {
+        sequence: 4,
+        threadId: THREAD_ID,
+        kind: "agent_patch",
+        at: 1200,
+        payload: { data: { modified: ["src/app.ts"], summary: "修改 1 个文件" } },
+      },
+      {
+        sequence: 5,
+        threadId: THREAD_ID,
+        kind: "future.experimental.kind",
+        at: 1300,
+        payload: { ignored: true },
+      },
+    ];
+    replayLog.push(...streamEvents);
+    for (const ev of streamEvents) {
+      harness.gateway.handleFrame({ type: "event", event: "thread.event", payload: ev });
+    }
+    await flushAsync();
+
+    // 3 条同 run 助手增量合并成 1 条，总计 3 条（合并后的助手消息 + patch + 未知 kind）。
+    const items = threadBridge.projectedItems(THREAD_ID);
+    expect(items).toHaveLength(3);
+    expect(items[0]?.type).toBe("event");
+    expect((items[0] as { type: "event"; envelope: { payload: { text?: string } } }).envelope.payload.text).toBe(
+      "正在检查完成。",
+    );
+    expect((items[1] as { type: "event"; kind: string }).kind).toBe("agent_patch");
+    expect((items[2] as { type: "event"; kind: string; sequence: number }).kind).toBe("future.experimental.kind");
+    expect(items[2]?.sequence).toBe(5);
+
+    // 重连后 chat.history 返回同一条已落盘的完整助手消息 -> 与合并后的 live 助手消息去重为零重复。
+    persisted.push({
+      id: "hist-a1",
+      role: "assistant",
+      runId: "run-w2",
+      content: "正在检查完成。",
+      timestamp: 1100,
+    });
+    harness.disconnectAbruptly();
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    const afterReconnect = await threadBridge.handleConnectionRestored(THREAD_ID);
+    expect(afterReconnect).toHaveLength(3);
+    expect(
+      afterReconnect.filter((i) => i.type === "event" && i.kind === "assistant_message"),
+    ).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 场景8（W3）：重连后多会话并发补齐（replay + thread.pending.list + thread.background.list）
+// ---------------------------------------------------------------------------
+
+describe("场景8（W3）：重连后多会话并发补齐，开着会话 A 时会话 B 的审批与后台任务在回到 B 前已就位", () => {
+  it("断线重连后并发补齐选中会话 A、副栏声部与侧栏会话 B，切换回 B 前审批与后台任务已全部就位", async () => {
+    const env = createEnvironment();
+    const { harness, threadBridge } = env;
+
+    const sessionA = "agent:metre:session-A";
+    const sessionB = "agent:metre:session-B";
+    const replayByThread: Record<string, ThreadEventEnvelope[]> = {
+      [sessionA]: [{ sequence: 1, threadId: sessionA, kind: "assistant_message", payload: { text: "A 初始" } }],
+      [sessionB]: [{ sequence: 1, threadId: sessionB, kind: "assistant_message", payload: { text: "B 初始" } }],
+    };
+    const pendingByThread: Record<string, Array<Record<string, unknown>>> = {
+      [sessionA]: [],
+      [sessionB]: [],
+    };
+    const backgroundByThread: Record<string, Array<Record<string, unknown>>> = {
+      [sessionA]: [],
+      [sessionB]: [],
+    };
+    const requestedMethods: Array<{ method: string; threadId: string }> = [];
+
+    harness.onRequest("chat.history", (params) => ({
+      sessionKey: String(params?.sessionKey ?? ""),
+      messages: [],
+    }));
+    harness.onRequest("thread.events.replay", (params) => {
+      const threadId = String(params?.threadId ?? "");
+      const after = (params?.afterSequence as number | undefined) ?? 0;
+      requestedMethods.push({ method: "thread.events.replay", threadId });
+      const list = replayByThread[threadId] ?? [];
+      return {
+        threadId,
+        mode: after > 0 ? "delta" : "snapshot",
+        events: list.filter((ev) => ev.sequence > after),
+        lastSequence: list.at(-1)?.sequence ?? 0,
+        synchronized: true,
+      };
+    });
+    harness.onRequest("thread.pending.list", (params) => {
+      const threadId = String(params?.threadId ?? "");
+      requestedMethods.push({ method: "thread.pending.list", threadId });
+      return {
+        threadId,
+        pending: pendingByThread[threadId] ?? [],
+        descendants: [],
+      };
+    });
+    harness.onRequest("thread.background.list", (params) => {
+      const threadId = String(params?.threadId ?? "");
+      requestedMethods.push({ method: "thread.background.list", threadId });
+      return {
+        threadId,
+        jobs: backgroundByThread[threadId] ?? [],
+      };
+    });
+
+    const catchup = new ThreadReconnectCatchup({
+      rpc: { request: (method, params) => harness.gateway.request(method, params ?? {}) },
+      replayThread: (threadId) => threadBridge.handleConnectionRestored(threadId),
+    });
+
+    harness.connectAndHandshake();
+    await threadBridge.sync(sessionA);
+
+    // 断线期间：用户停留在会话 A，后台的会话 B 产生新事件、一条待审批请求和一条后台任务。
+    harness.disconnectAbruptly();
+    replayByThread[sessionB]!.push({
+      sequence: 2,
+      threadId: sessionB,
+      kind: "assistant_message",
+      payload: { role: "assistant", text: "B 断线期间的进展" },
+    });
+    pendingByThread[sessionB]!.push({
+      id: "apr-b-reconnect",
+      threadId: sessionB,
+      source: "exec_approval",
+      state: "pending",
+      createdAt: 5000,
+      payload: { command: "git push" },
+    });
+    backgroundByThread[sessionB]!.push({
+      jobId: "bg-b-build",
+      detail: "后台打包",
+      startedAt: 4000,
+    });
+
+    // 重连恢复：仍然停留在会话 A，并发补齐选中 A + 侧栏 B。
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    requestedMethods.length = 0;
+
+    const summary = await catchup.catchUp({
+      selectedKey: sessionA,
+      sidebarSessions: [
+        { key: sessionA, label: "会话 A", updatedAt: 100 },
+        { key: sessionB, label: "会话 B", hasActiveRun: true, updatedAt: 200 },
+      ],
+    });
+
+    expect(summary.targetThreadIds).toEqual([sessionA, sessionB]);
+    expect(requestedMethods).toEqual(
+      expect.arrayContaining([
+        { method: "thread.events.replay", threadId: sessionA },
+        { method: "thread.pending.list", threadId: sessionA },
+        { method: "thread.background.list", threadId: sessionA },
+        { method: "thread.events.replay", threadId: sessionB },
+        { method: "thread.pending.list", threadId: sessionB },
+        { method: "thread.background.list", threadId: sessionB },
+      ]),
+    );
+
+    // 关键验收：在用户切回会话 B 之前，B 的审批队列、后台任务和补发事件均已就位。
+    expect(catchup.getCachedApprovalQueue(sessionB)?.primary?.id).toBe("apr-b-reconnect");
+    expect(catchup.getBackgroundJobs(sessionB)).toEqual([
+      { jobId: "bg-b-build", detail: "后台打包", startedAt: 4000 },
+    ]);
+    expect(threadBridge.projectedItems(sessionB).map((item) => item.sequence)).toEqual([1, 2]);
   });
 });
