@@ -129,10 +129,13 @@ await captureShots({
     if (width < 900) {
       if (!(await filter.isVisible())) {
         const toggle = page
-          .locator('[aria-label*="侧栏"]:visible, .nav-toggle:visible, .pk-sb-toggle:visible')
+          .locator(
+            'button[aria-label*="侧边栏"]:visible, button[aria-label*="侧栏"]:visible, .nav-toggle:visible, .pk-sb-toggle:visible, header button:has(svg):visible',
+          )
           .first();
         if ((await toggle.count()) > 0) {
           await toggle.click();
+          await filter.waitFor({ state: "visible", timeout: 15_000 });
         }
       }
       await filter.waitFor({ state: "attached", timeout: 30_000 });
