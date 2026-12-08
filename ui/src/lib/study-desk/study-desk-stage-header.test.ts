@@ -10,9 +10,12 @@ const QUESTIONS = [
 
 function mountDesk() {
   document.documentElement.dataset.laolaoMode = "learning";
-  const gwRequest = vi.fn(async (method: string) => {
+  const gwRequest = vi.fn(async (method: string, params?: Record<string, unknown>) => {
     if (method === "pinkie.learning.desk.set") {
       return { setId: "set-1", title: "加法热身", questions: QUESTIONS };
+    }
+    if (method === "pinkie.learning.desk.answer") {
+      return { correct: true, answer: params?.answer };
     }
     return {};
   });
@@ -39,6 +42,8 @@ const flush = () =>
   });
 
 afterEach(() => {
+  // isolate:false — the controller persists the workspace to localStorage; don't leak it to other files.
+  localStorage.clear();
   document.body.innerHTML = "";
   delete document.documentElement.dataset.pinkieStudyDesk;
   delete document.documentElement.dataset.laolaoMode;
@@ -117,6 +122,60 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
     expect(top?.querySelector(".clock")?.textContent).toMatch(/^\d{2}:\d{2}$/);
     // Question body still renders below the header.
     expect(stageHost()?.querySelector(".q-text")?.textContent).toBe("1 + 1 = ?");
+    desk.destroy();
+  });
+
+  it("keeps the clock running after focus moves to the desk chat and back", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
+    });
+    try {
+      // Fake performance.now() starts at 0, which the stage reads as "not timing" (activeAt = 0).
+      vi.advanceTimersByTime(1);
+      const { desk } = mountDesk();
+      const started = desk.startSet();
+      await vi.advanceTimersByTimeAsync(0);
+      await started;
+      const clock = () => stageHost()?.querySelector(".s-top .clock")?.textContent;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(clock()).toBe("00:02");
+
+      desk.toggleChat(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(clock()).toBe("00:02");
+
+      const stagePage = desk.pages().find((p) => p.view === "stage");
+      expect(stagePage).toBeTruthy();
+      desk.focusPane(stagePage?.id ?? "");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(clock()).toBe("00:05");
+      desk.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks the progress cell and streak in place after answering", async () => {
+    const { desk } = mountDesk();
+    await desk.startSet();
+    await flush();
+    const stage = (desk.local() as unknown as { stage?: { streak: number } }).stage;
+    expect(stage).toBeTruthy();
+    if (stage) {
+      stage.streak = 1;
+    }
+    const host = stageHost();
+    host?.querySelector<HTMLButtonElement>(".opts button")?.click();
+    host?.querySelector<HTMLButtonElement>("button.confirm-answer")?.click();
+    await flush();
+
+    const seg = host?.querySelector(".s-top .segs i");
+    expect(seg?.className).toBe("ok");
+    expect(seg?.getAttribute("aria-label")).toBe("第 1 题答对");
+    expect(seg?.querySelector("svg")).not.toBeNull();
+    const streak = host?.querySelector(".s-top .streak");
+    expect(streak?.classList.contains("on")).toBe(true);
+    expect(streak?.textContent).toBe("连对 2");
     desk.destroy();
   });
 });
