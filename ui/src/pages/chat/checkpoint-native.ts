@@ -113,6 +113,9 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
   let version = 0;
   // True from a click until the preview / restore flow settles with no dialog.
   let acting = false;
+  // True while a click waits for an in-flight list: that list's result is not the
+  // end of the flow and must not close it (the preview has not even been sent).
+  let waitingForList = false;
   let openKey = "";
   let openEntryId = "";
   let signature = "";
@@ -128,7 +131,7 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
     onHistoryReload: () => options.reload(),
     onDraftFill: (text) => options.fillDraft(text),
     onChange: (snapshot) => {
-      if (acting && !snapshot.busy && !snapshot.preview) {
+      if (acting && !waitingForList && !snapshot.busy && !snapshot.preview) {
         acting = false;
         openEntryId = "";
         // Preview refused ("先停下再回退"), preview failed, or restore done.
@@ -136,6 +139,8 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
         const text = snapshot.status || snapshot.error;
         if (text) {
           notify(text);
+          // Toasted once: clear it so a later list result cannot carry it again.
+          controller.dismiss();
         }
       }
       version += 1;
@@ -157,8 +162,14 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
     openKey = options.sessionKey();
     openEntryId = entryId;
     const key = openKey;
-    // Let an in-flight list settle first: its result would close the dialog.
-    void (loading ?? Promise.resolve()).then(() => controller.preview(key, entryId));
+    // Let an in-flight list settle first; until then onChange must not end the flow.
+    waitingForList = true;
+    void (loading ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => {
+        waitingForList = false;
+        return controller.preview(key, entryId);
+      });
   };
 
   return {
