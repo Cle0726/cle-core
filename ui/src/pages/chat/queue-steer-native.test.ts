@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createNativeQueueSteer,
+  INTERRUPT_FAILED_NOTICE,
   INTERRUPT_TIMEOUT_NOTICE,
   isLegacyQueueSteerInstalled,
   lazyQueueRecoveryBridge,
@@ -220,6 +221,35 @@ describe("queue-steer native wiring", () => {
     });
     expect(idle.steer("z")).toBe(false);
     expect(native.steer("missing")).toBe(false);
+  });
+
+  it("abort or retry throwing: a toast, no rejection, the row shows again", async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+
+    // Abort throws (queue-row path): no rejection escapes, the message stays queued.
+    const stopFails = makeRunningPane({ queue: [{ id: "q1", text: "queued", sendAttempts: 0 }] });
+    stopFails.abort.mockRejectedValueOnce(new Error("gateway down"));
+    const first = createNativeQueueSteer(stopFails.pane, { scope: { __laolaoToast: notify } });
+    expect(first.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notify).toHaveBeenCalledWith(INTERRUPT_FAILED_NOTICE);
+    expect(first.view()?.hiddenQueueIds).toEqual([]);
+    expect(stopFails.state.chatQueue.map((item) => item.id)).toEqual(["q1"]);
+    expect(stopFails.retry).not.toHaveBeenCalled();
+
+    // Send-next throws (composer path): interceptSend still resolves.
+    notify.mockClear();
+    const sendFails = makeRunningPane();
+    sendFails.retry.mockRejectedValueOnce(new Error("send failed"));
+    const second = createNativeQueueSteer(sendFails.pane, { scope: { __laolaoToast: notify } });
+    const done = second.interceptSend(sendFails.composerSend("a"));
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(done).resolves.toBeUndefined();
+    expect(sendFails.retry).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(INTERRUPT_FAILED_NOTICE);
+    expect(second.view()?.hiddenQueueIds).toEqual([]);
+    expect(sendFails.state.chatQueue.map((item) => item.id)).toEqual(["a"]);
   });
 
   it("resolves the recovery bridge at call time", async () => {
