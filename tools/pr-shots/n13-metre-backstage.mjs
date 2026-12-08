@@ -73,11 +73,11 @@ await captureShots({
     }));
     assert.deepEqual(shape, { tag: "SPAN", role: "status", tabindex: false, dot: true });
     assert.equal(await page.locator(".pk-metre-backstage").count(), 1);
-    const leaked = await page.evaluate(() =>
-      ["PinkieMetreBackstage", "__pinkieRunStatus", "__pinkieMetreBoardData"].filter((k) =>
-        Object.hasOwn(window, k),
-      ),
-    );
-    assert.deepEqual(leaked, [], "native band must not publish legacy globals");
+    // Only laolao-metre-backstage.js publishes PinkieMetreBackstage and it is stubbed above, so
+    // its absence proves the native band publishes nothing. __pinkieRunStatus /
+    // __pinkieMetreBoardData belong to laolao-run-status.js / laolao-metre-board-data.js, which
+    // stay live here; the band never reads them (unit tests cover that).
+    const published = await page.evaluate(() => Object.hasOwn(window, "PinkieMetreBackstage"));
+    assert.equal(published, false, "native band must not publish window.PinkieMetreBackstage");
   },
 });
