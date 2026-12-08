@@ -50,3 +50,36 @@ html[data-laolao-mode="metre"]
   color: var(--metre-text);
   opacity: 0.72;
 }
+/* 12-08（cle-core#463 看图退回）：会话名在有小字的行里不再用 flex-grow 吃掉剩余宽度（原来会话名和小字平分剩下的地方，
+ * 小字只剩 6ch，截成「openc…」），并且最多占这一行的一半，长会话名让一点给分支名。
+ * 小字拆成「目录 · 分支」三段：目录先缩（最少留一个「…」），分隔符不缩，分支名最后才缩，窄的时候读成「pinkie… · login-blue」。 */
+html[data-laolao-mode="metre"]
+  aside.sidebar
+  .session-row-host
+  .sidebar-recent-session__link:has(> .pk-ml-wt)
+  > .sidebar-recent-session__name {
+  flex: 0 1 auto;
+  max-width: 50%;
+}
+html[data-laolao-mode="metre"]
+  aside.sidebar
+  .session-row-host
+  .pk-ml-wt__text:has(> .pk-ml-wt__dir) {
+  display: flex;
+}
+html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt__dir {
+  flex: 0 1000 auto;
+  min-width: 1ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt__sep {
+  flex: none;
+  white-space: pre;
+}
+html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt__branch {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
