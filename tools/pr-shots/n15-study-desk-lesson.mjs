@@ -63,23 +63,20 @@ async function openLesson({ page, theme }) {
     want,
   );
 
-  // Switch the stage to the lesson ("讲") mode when its tab is present.
-  const learn = page.locator('#pinkie-study-desk [data-stage-mode="learn"]').first();
+  // Open the stage from the desk rail, then pick the lesson ("讲") entry of the stage
+  // header mode bar (ported from legacy laolao-study-desk.js stageHeader: .modes button[data-mode]).
+  const stageNav = page.locator('#pinkie-study-desk .rail-nav [data-go="stage"]');
+  await stageNav.waitFor({ state: "visible", timeout: 30_000 });
+  await stageNav.click();
+  const learn = page.locator('#pinkie-study-desk .modes [data-mode="learn"]');
   await learn.waitFor({ state: "visible", timeout: 30_000 });
+  assert.equal(await learn.count(), 1, "exactly one learn entry in the stage mode bar");
   await learn.click();
   await page.waitForFunction(
-    () => {
-      const el = document.querySelector('#pinkie-study-desk [data-stage-mode="learn"]');
-      const stage = document.querySelector("#pinkie-study-desk");
-      return (
-        Boolean(el) &&
-        (el.getAttribute("aria-selected") === "true" ||
-          el.classList.contains("active") ||
-          el.getAttribute("aria-pressed") === "true") &&
-        Boolean(stage) &&
-        stage.getBoundingClientRect().height > 0
-      );
-    },
+    () =>
+      document
+        .querySelector('#pinkie-study-desk .modes [data-mode="learn"]')
+        ?.classList.contains("on") === true,
     undefined,
     { timeout: 30_000 },
   );
