@@ -9,7 +9,6 @@ const SKIN_STYLESHEETS = [
   "skin-theme.css",
   "skin-ui-subtraction.css",
   "skin-redesign.css",
-  "night-skin.css",
   "ui-font.css",
 ] as const;
 
@@ -26,7 +25,7 @@ describe("M9-1 skin stylesheet imports", () => {
   const stylesCss = readFileSync(resolve(here, "../styles.css"), "utf8");
   const imports = importSpecifiers(stylesCss);
 
-  it("imports all five skin stylesheets from styles.css", () => {
+  it("imports the four M9-1 skin stylesheets from styles.css", () => {
     for (const name of SKIN_STYLESHEETS) {
       expect(imports).toContain(`./styles/${name}`);
     }
@@ -42,6 +41,11 @@ describe("M9-1 skin stylesheet imports", () => {
     }
   });
 
+  it("styles.css itself avoids !important / :host-context", () => {
+    expect(stylesCss).not.toMatch(/!important/i);
+    expect(stylesCss).not.toContain(":host-context(");
+  });
+
   it.each(SKIN_STYLESHEETS)(
     "%s exists, is non-empty and avoids !important / :host-context",
     (name) => {
@@ -54,8 +58,10 @@ describe("M9-1 skin stylesheet imports", () => {
     },
   );
 
-  it("night-skin.css is scoped to data-pinkie-night", () => {
-    expect(stripComments(readSkin("night-skin.css"))).toContain("data-pinkie-night");
+  // Option B: night-skin.css is deferred to a separate cutover, after the legacy side-layout /
+  // sidebar / usage-stats stylesheets with !important light backgrounds have been retired.
+  it("does not import night-skin.css yet (deferred night cutover)", () => {
+    expect(imports).not.toContain("./styles/night-skin.css");
   });
 
   it("ui-font.css defines font rules", () => {
