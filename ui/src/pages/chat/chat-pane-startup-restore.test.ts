@@ -36,6 +36,7 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
   hasPendingMath: () => false,
 }));
 
+import { createAskUserController } from "./ask-user-controller.ts";
 import "./chat-pane.ts";
 
 const SESSION = "agent:main:main";
@@ -53,10 +54,15 @@ function paneProto(): SnapshotApplier {
   return ctor.prototype as unknown as SnapshotApplier;
 }
 
-function harness(options: { active?: boolean } = {}) {
+function harness(
+  options: { active?: boolean; askUserController?: { restoreFromHistory: unknown } } = {},
+) {
   const restoreFromHistory = vi.fn();
   const sendPendingSkillWorkshopRevision = vi.fn();
-  const chatMessages = [{ role: "assistant", content: [{ type: "text", text: RESULT }] }];
+  const chatMessages = [
+    { role: "assistant", content: "old" },
+    { role: "toolresult", toolName: "ask_user", toolCallId: "t1", content: RESULT },
+  ];
   const state = {
     sessionKey: SESSION,
     chatMessages,
@@ -74,7 +80,7 @@ function harness(options: { active?: boolean } = {}) {
     paneId: "single",
     connectedClient: null,
     connectionGeneration: 0,
-    askUserController: { restoreFromHistory },
+    askUserController: options.askUserController ?? { restoreFromHistory },
     sendPendingSkillWorkshopRevision,
     onPaneSessionChange: vi.fn(),
     context: {
@@ -140,6 +146,20 @@ describe("chat-pane startup ask-user restore", () => {
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
     expect(h.sendPendingSkillWorkshopRevision).not.toHaveBeenCalled();
+  });
+
+  it("shows the card once when switchPaneSession restores the same history again", async () => {
+    const onChange = vi.fn();
+    const controller = createAskUserController({ getSessionKey: () => SESSION, onChange });
+    const h = harness({ askUserController: controller });
+    paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
+    await flush();
+    expect(controller.getSnapshot().card?.record.id).toBe("ask-1");
+    expect(controller.getSnapshot().card?.fromHistory).toBe(true);
+    // Same history replayed by the switchPaneSession path must be a no-op.
+    controller.restoreFromHistory(h.chatMessages);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().card?.record.id).toBe("ask-1");
   });
 
   it("does not restore when the client went stale before startup finished", async () => {
