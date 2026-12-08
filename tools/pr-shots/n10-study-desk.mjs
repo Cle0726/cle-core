@@ -117,9 +117,11 @@ async function openDesk({ page, theme }) {
   );
 }
 
+// captureShots only accepts a bare path (lib.mjs rejects query strings); the session is
+// selected through scenario.sessionKey, which lib.mjs seeds into the control settings.
 await captureShots({
   name: "n10-study-desk",
-  route: `chat?session=${encodeURIComponent(SESSION_KEY)}`,
+  route: "chat",
   scenario,
   prepare: stubLegacyInjection,
   setup: openDesk,
