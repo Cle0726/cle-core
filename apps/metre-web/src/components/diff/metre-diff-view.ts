@@ -16,7 +16,9 @@ export class MetreDiffView extends LitElement {
       overflow: auto;
       font-family: var(--metre-mono);
       font-size: 13px;
-      line-height: 1.5;
+      line-height: 1.55;
+      background: var(--metre-card);
+      color: var(--metre-text);
     }
     .empty {
       display: grid;
@@ -27,11 +29,12 @@ export class MetreDiffView extends LitElement {
       padding: 24px;
     }
     .path-header {
-      padding: 8px 12px;
+      padding: 10px 12px;
       border-bottom: 1px solid var(--metre-line);
       font-family: var(--metre-sans);
       font-size: 13px;
       color: var(--metre-text);
+      background: var(--metre-sidebar);
       display: flex;
       gap: 8px;
       align-items: baseline;
@@ -53,7 +56,8 @@ export class MetreDiffView extends LitElement {
     tr.hunk-header td {
       background: var(--metre-sidebar);
       color: var(--metre-muted);
-      padding: 2px 12px;
+      padding: 4px 12px;
+      border-bottom: 1px solid var(--metre-line);
       font-family: var(--metre-sans);
       font-size: 12px;
     }
@@ -74,11 +78,11 @@ export class MetreDiffView extends LitElement {
     }
     tr.add td.content,
     tr.add td.lineno {
-      background: var(--metre-accent-soft);
+      background: color-mix(in srgb, var(--metre-v2) 8%, var(--metre-card));
     }
     tr.del td.content,
     tr.del td.lineno {
-      background: color-mix(in srgb, var(--metre-danger) 12%, transparent);
+      background: color-mix(in srgb, var(--metre-danger) 8%, var(--metre-card));
     }
     tr.add td.content::before {
       content: "+";

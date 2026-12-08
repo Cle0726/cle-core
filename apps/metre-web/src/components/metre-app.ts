@@ -108,7 +108,7 @@ import {
 } from "../state/thread-store.js";
 import type { GatewayConnectionState } from "../transport/gateway-client.js";
 import { ChatHistoryLoader } from "../transport/chat-history-client.js";
-import type { SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
+import type { BackgroundWorkRecord, SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { ThreadStreamClient, type ThreadRpc } from "../transport/thread-stream-client.js";
 import { SafetyAndA11yController, type SafetyControllerPorts } from "../controllers/safety-controller.js";
 import { nthVisibleSessionKey, stepSessionKey, type StepDirection } from "./sidebar/index.js";
@@ -222,6 +222,22 @@ export interface MetreTelemetrySummary {
   readonly context: ContextCapacity | null;
 }
 
+/** Composer usage-ring fill in [0, 1]: context tokens used / limit, or 0
+ * while no context reading has been wired through yet. */
+export function composerUsageRatio(summary: MetreTelemetrySummary | null | undefined): number {
+  const context = summary?.context;
+  if (!context || !(context.limit > 0) || !Number.isFinite(context.used)) {
+    return 0;
+  }
+  return Math.min(1, Math.max(0, context.used / context.limit));
+}
+
+/** Composer status dot: the bar only distinguishes online / offline, so a
+ * reconnect attempt in progress reads as offline (writes are guarded too). */
+export function composerConnectionState(status: ConnectionModel["status"]): "online" | "offline" {
+  return status === "online" ? "online" : "offline";
+}
+
 export interface MetreAppModel {
   readonly sessions: readonly SessionRow[];
   readonly connection: GatewayConnectionState;
@@ -295,6 +311,8 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Optional active background jobs for the selected session (`thread.background.list`). */
+  readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -820,6 +838,19 @@ export class MetreApp extends LitElement {
     }
   }
 
+  /** Reconciles a single thread (used by multi-session reconnect catch-up for primary & watched threads). */
+  async syncThread(threadId: string): Promise<readonly ThreadTurnItem[]> {
+    const bridge = this.ensureBridge();
+    if (!bridge) {
+      return [];
+    }
+    const items = await bridge.handleConnectionRestored(threadId);
+    if (threadId === this.model.selectedKey) {
+      this.items = items;
+    }
+    return items;
+  }
+
   override updated(changed: PropertyValues): void {
     if (!changed.has("model")) {
       return;
@@ -871,7 +902,7 @@ export class MetreApp extends LitElement {
 
   override render(): TemplateResult {
     if (this.scenarioSnapshot) {
-      return renderScenario(this.scenarioSnapshot, this.focusManager, HOME_STAGE_DEFAULT_MODEL);
+      return renderScenario(this.scenarioSnapshot, this.focusManager, HOME_STAGE_DEFAULT_MODEL, this.splitMode);
     }
     return this.renderLive();
   }
@@ -929,6 +960,8 @@ export class MetreApp extends LitElement {
             .value=${this.composerDraft}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled}
+            usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
+            connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
             }}
@@ -948,6 +981,11 @@ export class MetreApp extends LitElement {
                 ></metre-engine-menu>`
               : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
+            ${this.model.safety ? html`<metre-perm-chips
+              slot="leading"
+              .gateway=${this.model.safety.execApprovalsGateway}
+              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
+            ></metre-perm-chips>` : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
@@ -1135,7 +1173,11 @@ export class MetreApp extends LitElement {
             .usage=${this.model.telemetrySummary.usage}
           ></metre-telemetry-bar>`
         : nothing}
-      <metre-timeline .items=${this.items}></metre-timeline>
+      <metre-timeline
+        .items=${this.items}
+        .backgroundJobs=${this.model.backgroundJobs ?? []}
+        .sessionKey=${selectedKey}
+      ></metre-timeline>
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
     `;
   }
