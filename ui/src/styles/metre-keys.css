@@ -48,9 +48,10 @@ html[data-laolao-mode="metre"]
     border-color 120ms ease-out,
     translate 60ms ease-out;
 }
-/* 删乐手的 ×：metre-engine.css 把它绝对定位在乐手行右端；上面这条的 position: relative
- * 特异性更高，会把它挤成乐手行下面单独一行的宽框（旧注入也这样）。这里放回去，框线和底色照上面。 */
-html[data-laolao-mode="metre"] .pk-eng-menu__drop {
+/* 删乐手的 ×：metre-engine.css 把它绝对定位在乐手行右端；上面这条普通键的 position: relative
+ * 是 (0,2,1)，会把它挤成乐手行下面单独一行的宽框。旧注入 laolao-metre-keys.css 还在页上、排在打包
+ * css 之后，也有同一条 (0,2,1)，同特异性它赢，所以这里要 (0,3,1) 才放得回去。框线和底色照上面。 */
+html[data-laolao-mode="metre"] .pk-eng-menu__item--player > .pk-eng-menu__drop {
   position: absolute;
 }
 html[data-laolao-mode="metre"] :is(.pk-eng-chip, .pk-eng-menu__item) {
