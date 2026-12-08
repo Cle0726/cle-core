@@ -1,0 +1,42 @@
+/* K6-17 UI font: native replacement for the font half of super-pinkie
+ * `ui/injections/laolao-platform-surface.css` (the WebGL probe half already lives in
+ * lib/platform-surface-boot.ts).
+ *
+ * One licensed, bundled typeface on both systems, no network font requests. The font file
+ * itself ships with the installer (not in git); when /fonts/PinkieUI-NotoSansSC.woff2 is
+ * missing the stack falls back to the system Chinese sans-serif faces.
+ *
+ * Instead of forcing font-family on body / .shell / form controls / ~20 label classes with
+ * override flags like the injection does, this points the base token --font-body at
+ * --cle-sans: body (base.css `font: ... var(--font-body)`) and every component using
+ * var(--font-body) pick it up, and form controls inherit through base.css
+ * `button, input, textarea, select { font: inherit }`.
+ *
+ * Pure additive stylesheet, NOT imported into ui/src/styles.css yet (same as the K6-27 skin
+ * trio and night-skin.css); it lands with the skin import, which also does the visual check
+ * against the legacy file. The Windows study-desk `.desk-date-row` padding from the same
+ * legacy file goes with the study-desk wiring, not here. */
+
+@font-face {
+  font-family: "Pinkie UI";
+  src: url("/fonts/PinkieUI-NotoSansSC.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --pinkie-ui-font:
+    "Pinkie UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --cle-sans: var(--pinkie-ui-font);
+  --font-body: var(--cle-sans);
+}
+
+body {
+  font-family: var(--cle-sans);
+}
+
+/* Preserve formula, terminal and code fonts. */
+html body :is(pre, pre code) {
+  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+}
