@@ -6,6 +6,7 @@ import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreCite } from "./lib/metre-cite/metre-cite-boot.ts";
+import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
@@ -79,6 +80,9 @@ installSessionListBridge();
 // K6: Metre citation badges / sources row / hover card (window.Pinkie.metreCite);
 // inert when the legacy laolao-metre-cite.js injection already owns it.
 installMetreCite();
+// K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
+// inert with the legacy injection.
+installMetreLibrary();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
