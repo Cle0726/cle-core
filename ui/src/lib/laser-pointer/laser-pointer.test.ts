@@ -1,14 +1,19 @@
 /* @vitest-environment jsdom */
 
-// K6 laser-pointer (first half): overlay lifecycle, global listeners bound only
-// while active, pen / highlighter strokes with undo / redo, keys, Shift+wheel,
-// the left toolbar and the sidebar footer launcher.
+// K6 laser-pointer: overlay lifecycle, global listeners bound only while
+// active, pen / highlighter strokes with undo / redo, keys, Shift+wheel, the
+// left toolbar and the sidebar footer launcher (first half); the hint strip,
+// spotlight / magnifier, settings panel and rail launcher (second half).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LASER_SETTINGS_KEY } from "../laser-settings.ts";
+import { LASER_HINTS, LASER_TOOLS } from "./laser-ink.ts";
 import {
   LASER_CANVAS_ID,
   LASER_ENTRY_ID,
+  LASER_HINT_ID,
   LASER_ON_CLASS,
+  LASER_RAIL_ENTRY_ID,
+  LASER_SETTINGS_ID,
   LASER_TOOLBAR_ID,
   createLaserPointer,
   type LaserPointer,
@@ -19,6 +24,8 @@ const GLOBAL_TYPES = ["resize", "pointermove", "pointerdown", "pointerup", "keyd
 let pointer: LaserPointer | null = null;
 let frames: FrameRequestCallback[] = [];
 let clock = 0;
+// Canvas calls made by the frame loop, by method name.
+let drawn: string[] = [];
 
 function fakeContext(): CanvasRenderingContext2D {
   const gradient = { addColorStop: vi.fn() };
@@ -30,7 +37,9 @@ function fakeContext(): CanvasRenderingContext2D {
       if (key === "createRadialGradient") {
         return () => gradient;
       }
-      return vi.fn();
+      return () => {
+        drawn.push(String(key));
+      };
     },
     set(store, key, value) {
       store[key] = value;
@@ -54,6 +63,41 @@ function pointerEvent(type: string, x: number, y: number, button = 0): void {
   window.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button, bubbles: true }));
 }
 
+function runFrames(t = 0): void {
+  for (const cb of frames.splice(0)) {
+    cb(t);
+  }
+}
+
+const flush = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+const hintText = () => document.getElementById(LASER_HINT_ID)?.textContent;
+
+function stubCapture(result?: Promise<MediaStream>) {
+  let ended: (() => void) | null = null;
+  const track = {
+    stop: vi.fn(),
+    addEventListener: (type: string, fn: () => void) => {
+      if (type === "ended") {
+        ended = fn;
+      }
+    },
+  };
+  const stream = {
+    getTracks: () => [track],
+    getVideoTracks: () => [track],
+  } as unknown as MediaStream;
+  const getDisplayMedia = vi.fn(() => result ?? Promise.resolve(stream));
+  Object.defineProperty(navigator, "mediaDevices", {
+    value: { getDisplayMedia },
+    configurable: true,
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  return { track, stream, getDisplayMedia, end: () => ended?.() };
+}
+
 function pressKey(init: KeyboardEventInit, target: EventTarget = window): KeyboardEvent {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
   target.dispatchEvent(event);
@@ -73,6 +117,7 @@ function footer(): HTMLElement {
 beforeEach(() => {
   frames = [];
   clock = 0;
+  drawn = [];
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
     () => fakeContext() as never,
   );
@@ -90,6 +135,7 @@ afterEach(() => {
   document.documentElement.className = "";
   document.documentElement.removeAttribute("data-laolao-mode");
   window.localStorage.clear();
+  delete (navigator as unknown as Record<string, unknown>).mediaDevices;
   vi.restoreAllMocks();
 });
 
@@ -104,7 +150,7 @@ describe("overlay lifecycle", () => {
     expect(bar?.getAttribute("role")).toBe("toolbar");
     expect(
       [...bar!.querySelectorAll<HTMLElement>("[data-tool]")].map((b) => b.getAttribute("title")),
-    ).toEqual(["激光笔（1）", "画笔（2）", "荧光笔（3）"]);
+    ).toEqual(["激光笔（1）", "画笔（2）", "荧光笔（3）", "聚光灯（4）", "放大镜（5）"]);
     expect([...bar!.querySelectorAll<HTMLElement>("[data-act]")].map((b) => b.dataset.act)).toEqual(
       ["undo", "redo", "clear", "close"],
     );
@@ -164,7 +210,7 @@ describe("tools and strokes", () => {
     expect(p.trailPoints()).toBe(0);
     pointerEvent("pointermove", 140, 100);
     expect(p.trailPoints()).toBe(0);
-    p.setTool("spot");
+    p.setTool("zoom");
     expect(p.tool()).toBe("pen");
   });
 
@@ -221,12 +267,12 @@ describe("tools and strokes", () => {
 });
 
 describe("keyboard and wheel", () => {
-  it("switches tools with 1-3, undoes with Cmd/Ctrl+Z, clears with C, leaves on Escape", () => {
+  it("switches tools with 1-5, undoes with Cmd/Ctrl+Z, clears with C, leaves on Escape", () => {
     const p = make();
     p.on();
     pressKey({ key: "2" });
     expect(p.tool()).toBe("pen");
-    pressKey({ key: "4" });
+    pressKey({ key: "6" });
     expect(p.tool()).toBe("pen");
     pointerEvent("pointerdown", 10, 10);
     pointerEvent("pointermove", 40, 10);
@@ -321,8 +367,10 @@ describe("footer launcher", () => {
     const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     btn.dispatchEvent(menu);
     expect(menu.defaultPrevented).toBe(true);
+    expect(document.getElementById(LASER_SETTINGS_ID)).not.toBeNull();
     btn.click();
     expect(p.active()).toBe(false);
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
     expect(btn.getAttribute("aria-pressed")).toBe("false");
   });
 
@@ -340,5 +388,282 @@ describe("footer launcher", () => {
     document.querySelector(".sidebar-shell__footer")?.remove();
     p.mountLauncher();
     expect(document.getElementById(LASER_ENTRY_ID)).toBeNull();
+  });
+});
+
+describe("hint strip", () => {
+  it("announces the toolbox and each tool, slides away after 2.6s and leaves with the overlay", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const p = make();
+      p.on();
+      const hint = document.getElementById(LASER_HINT_ID)!;
+      expect(hint.textContent).toBe(LASER_HINTS.on);
+      expect(hint.classList.contains("laolao-laser-hint--show")).toBe(false);
+      runFrames();
+      expect(hint.classList.contains("laolao-laser-hint--show")).toBe(true);
+      vi.advanceTimersByTime(2599);
+      expect(hint.classList.contains("laolao-laser-hint--show")).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(hint.classList.contains("laolao-laser-hint--show")).toBe(false);
+      p.setTool("hl");
+      expect(document.getElementById(LASER_HINT_ID)).toBe(hint);
+      expect(hint.textContent).toBe("荧光笔 · 半透明宽笔触，不遮字");
+      p.off();
+      expect(document.getElementById(LASER_HINT_ID)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("spotlight and magnifier", () => {
+  it("4 selects the spotlight, which dims the screen around the pointer and retunes its aperture", () => {
+    const p = make();
+    p.on();
+    pointerEvent("pointermove", 300, 300);
+    runFrames(16);
+    expect(drawn).not.toContain("fillRect");
+    pressKey({ key: "4" });
+    expect(p.tool()).toBe("spot");
+    expect(hintText()).toBe(LASER_TOOLS.spot.hint);
+    pointerEvent("pointermove", 320, 300);
+    expect(p.trailPoints()).toBe(0);
+    drawn = [];
+    runFrames(32);
+    expect(drawn).toContain("fillRect");
+    window.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -100, shiftKey: true, cancelable: true }),
+    );
+    expect(p.settings.spotRadius).toBe(140);
+  });
+
+  it("falls back to the spotlight with the injection's hint where screen capture is missing", () => {
+    const p = make();
+    p.on();
+    pressKey({ key: "5" });
+    expect(p.tool()).toBe("spot");
+    expect(hintText()).toBe(LASER_HINTS.magUnsupported);
+  });
+
+  it("captures the screen for the lens and stops the capture when the tool changes", async () => {
+    const media = stubCapture();
+    const p = make();
+    p.on();
+    p.setTool("mag");
+    expect(media.getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: false });
+    await flush();
+    expect(p.tool()).toBe("mag");
+    expect(hintText()).toBe(LASER_TOOLS.mag.hint);
+    pointerEvent("pointermove", 200, 200);
+    drawn = [];
+    runFrames(16);
+    expect(drawn.filter((name) => name === "arc").length).toBeGreaterThanOrEqual(2);
+    p.setTool("pen");
+    expect(media.track.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to the spotlight when the share ends or permission is refused", async () => {
+    const media = stubCapture();
+    const p = make();
+    p.on();
+    p.setTool("mag");
+    await flush();
+    media.end();
+    expect(media.track.stop).toHaveBeenCalled();
+    expect(p.tool()).toBe("spot");
+    expect(hintText()).toBe(LASER_HINTS.magEnded);
+
+    media.getDisplayMedia.mockImplementationOnce(() => Promise.reject(new Error("denied")));
+    p.setTool("mag");
+    await flush();
+    expect(p.tool()).toBe("spot");
+    expect(hintText()).toBe(LASER_HINTS.magDenied);
+  });
+
+  it("captures only while the overlay is on and releases a capture that resolves after off()", async () => {
+    let resolve!: (stream: MediaStream) => void;
+    const media = stubCapture(
+      new Promise<MediaStream>((r) => {
+        resolve = r;
+      }),
+    );
+    const p = make();
+    p.setTool("mag");
+    expect(media.getDisplayMedia).not.toHaveBeenCalled();
+    p.on();
+    expect(media.getDisplayMedia).toHaveBeenCalledTimes(1);
+    p.off();
+    resolve(media.stream);
+    await flush();
+    expect(media.track.stop).toHaveBeenCalledTimes(1);
+    expect(p.tool()).toBe("mag");
+  });
+});
+
+describe("settings panel", () => {
+  it("opens from the launcher's right-click with the injection's sliders, colours and foot", () => {
+    footer();
+    const p = make();
+    p.mountLauncher();
+    const btn = document.getElementById(LASER_ENTRY_ID)!;
+    vi.spyOn(btn, "getBoundingClientRect").mockReturnValue({ left: 100, top: 700 } as DOMRect);
+    btn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    const panel = document.getElementById(LASER_SETTINGS_ID)!;
+    expect(panel.getAttribute("role")).toBe("dialog");
+    expect(panel.getAttribute("aria-label")).toBe("演示工具设置");
+    expect(panel.querySelector("h4")?.firstChild?.textContent).toBe("演示工具设置");
+    expect([...panel.querySelectorAll("h5")].map((h) => h.textContent)).toEqual([
+      "激光笔",
+      "画笔 / 荧光笔",
+      "聚光灯 / 放大镜",
+    ]);
+    expect([...panel.querySelectorAll(".laser-row label")].map((l) => l.textContent)).toEqual([
+      "粗细",
+      "轨迹时长",
+      "辉光",
+      "画笔粗细",
+      "荧光宽幅",
+      "荧光浓度",
+      "光孔大小",
+      "压暗程度",
+      "放大倍率",
+      "颜色",
+    ]);
+    expect(panel.querySelectorAll('input[type="range"]').length).toBe(9);
+    expect(
+      [...panel.querySelectorAll(".laser-swatch")].map((s) => s.getAttribute("aria-pressed")),
+    ).toEqual(["true", "false", "false", "false"]);
+    expect(panel.querySelector(".laser-foot")?.textContent).toBe("右键图标随时调整 · 设置自动保存");
+    expect(panel.style.left).toBe("88px");
+    expect(panel.style.bottom).toBe("78px");
+    btn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+  });
+
+  it("applies and saves slider and colour changes live", () => {
+    const p = make();
+    p.openSettings();
+    const panel = document.getElementById(LASER_SETTINGS_ID)!;
+    const inputs = panel.querySelectorAll<HTMLInputElement>('input[type="range"]');
+    expect(inputs[0].style.getPropertyValue("--p")).toBe(`${((1 - 0.5) / 1.5) * 100}%`);
+    const trail = inputs[1];
+    trail.value = "6000";
+    trail.dispatchEvent(new Event("input"));
+    expect(p.settings.trail).toBe(6000);
+    expect(trail.closest(".laser-row")?.querySelector("output")?.textContent).toBe("6.0s");
+    expect(trail.style.getPropertyValue("--p")).toBe("100%");
+    const saved = () => JSON.parse(window.localStorage.getItem(LASER_SETTINGS_KEY) ?? "{}");
+    expect(saved().trail).toBe(6000);
+    const swatches = panel.querySelectorAll<HTMLButtonElement>(".laser-swatch");
+    swatches[2].click();
+    expect(p.settings.color).toBe(2);
+    expect(saved().color).toBe(2);
+    expect(swatches[2].getAttribute("aria-pressed")).toBe("true");
+    expect(swatches[0].getAttribute("aria-pressed")).toBe("false");
+    panel.querySelector<HTMLButtonElement>("h4 button")!.click();
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+  });
+
+  it("closes on an outside pointerdown or the first Escape; the next Escape leaves the toolbox", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const add = vi.spyOn(window, "addEventListener");
+      const remove = vi.spyOn(window, "removeEventListener");
+      const p = make();
+      p.on();
+      p.openSettings();
+      const panel = document.getElementById(LASER_SETTINGS_ID)!;
+      // The opening click must not close it: the listener arrives a task later.
+      document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      expect(document.getElementById(LASER_SETTINGS_ID)).toBe(panel);
+      vi.advanceTimersByTime(0);
+      const dismiss = add.mock.calls.findLast((c) => c[0] === "pointerdown")?.[1];
+      panel.querySelector("input")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      expect(document.getElementById(LASER_SETTINGS_ID)).toBe(panel);
+      document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+      expect(remove).toHaveBeenCalledWith("pointerdown", dismiss);
+      expect(p.active()).toBe(true);
+
+      p.openSettings();
+      pressKey({ key: "Escape" });
+      expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+      expect(p.active()).toBe(true);
+      pressKey({ key: "Escape" });
+      expect(p.active()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes with the overlay", () => {
+    const p = make();
+    p.on();
+    p.openSettings();
+    p.off();
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+    expect(document.getElementById(LASER_HINT_ID)).toBeNull();
+  });
+});
+
+describe("rail launcher", () => {
+  function rail(): HTMLElement {
+    const aside = document.createElement("aside");
+    aside.className = "chat-workspace-rail chat-workspace-rail--collapsed";
+    const browser = document.createElement("button");
+    browser.id = "laolao-browser-workspace-entry";
+    aside.append(browser);
+    document.body.append(aside);
+    return aside;
+  }
+
+  it("mounts once ahead of the browser entry with the wand icon and shares toggle and right-click", () => {
+    const aside = rail();
+    footer();
+    const p = make();
+    p.mountRail();
+    p.mountRail();
+    p.mountLauncher();
+    const entries = document.querySelectorAll(`#${LASER_RAIL_ENTRY_ID}`);
+    expect(entries.length).toBe(1);
+    const btn = entries[0] as HTMLButtonElement;
+    expect(btn.parentElement).toBe(aside);
+    expect(btn.nextElementSibling?.id).toBe("laolao-browser-workspace-entry");
+    expect(btn.className).toBe("pinkie-rail-quick");
+    expect(btn.querySelector("svg")?.getAttribute("data-pinkie-ic")).toBe("wand");
+    expect(btn.title).toBe("演示工具：左键开启，右键设置（ESC 退出）");
+    expect(btn.getAttribute("aria-label")).toBe("演示工具：激光笔、画笔、荧光笔、聚光灯、放大镜");
+    btn.click();
+    expect(p.active()).toBe(true);
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(document.getElementById(LASER_ENTRY_ID)?.getAttribute("aria-pressed")).toBe("true");
+    const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    btn.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+    expect(document.getElementById(LASER_SETTINGS_ID)).not.toBeNull();
+    btn.click();
+    expect(p.active()).toBe(false);
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+  });
+
+  it("leaves in Metre or with the rail, and on dispose", () => {
+    const aside = rail();
+    const p = make();
+    p.mountRail();
+    expect(document.getElementById(LASER_RAIL_ENTRY_ID)).not.toBeNull();
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    p.mountRail();
+    expect(document.getElementById(LASER_RAIL_ENTRY_ID)).toBeNull();
+    document.documentElement.removeAttribute("data-laolao-mode");
+    p.mountRail();
+    p.dispose();
+    pointer = null;
+    expect(document.getElementById(LASER_RAIL_ENTRY_ID)).toBeNull();
+    p.mountRail();
+    aside.remove();
+    p.mountRail();
+    expect(document.getElementById(LASER_RAIL_ENTRY_ID)).toBeNull();
   });
 });

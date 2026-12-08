@@ -6,9 +6,8 @@
  * colours, the click ripple, and the keyboard / Shift+wheel / edge-toolbar
  * decisions. Numbers are the injection's own.
  *
- * The spotlight and magnifier tools (and their wheel steps) arrive with the
- * second half; `LASER_TOOL_ORDER` therefore lists only the three tools this
- * half draws, so keys 4 / 5 do nothing yet.
+ * Second half: the spotlight and magnifier tools with their wheel steps, the
+ * magnifier crop, the settings-panel sliders and the hint texts.
  *
  * No DOM reads/writes, no CSS, no window globals.
  */
@@ -19,7 +18,7 @@ import {
   type LaserSettings,
 } from "../laser-settings.ts";
 
-export type LaserTool = "laser" | "pen" | "hl";
+export type LaserTool = "laser" | "pen" | "hl" | "spot" | "mag";
 export type InkKind = "pen" | "hl";
 
 export type LaserToolSpec = {
@@ -28,10 +27,16 @@ export type LaserToolSpec = {
   icon: string;
 };
 
-/** Injection `TOOL_ORDER` (first half: laser / pen / highlighter). */
-export const LASER_TOOL_ORDER: readonly LaserTool[] = Object.freeze(["laser", "pen", "hl"]);
+/** Injection `TOOL_ORDER`: digit keys 1-5 follow it. */
+export const LASER_TOOL_ORDER: readonly LaserTool[] = Object.freeze([
+  "laser",
+  "pen",
+  "hl",
+  "spot",
+  "mag",
+]);
 
-/** Injection `TOOLS` entries for the three first-half tools, verbatim. */
+/** Injection `TOOLS`, verbatim. */
 export const LASER_TOOLS: Readonly<Record<LaserTool, LaserToolSpec>> = Object.freeze({
   laser: {
     label: "激光笔",
@@ -47,6 +52,16 @@ export const LASER_TOOLS: Readonly<Record<LaserTool, LaserToolSpec>> = Object.fr
     label: "荧光笔",
     hint: "荧光笔 · 半透明宽笔触，不遮字",
     icon: '<path d="M5 15.5 13.5 7l3.5 3.5L8.5 19l-4.7 1.2 1.2-4.7Z"/><path d="M15 5.5l2-2 3.5 3.5-2 2"/>',
+  },
+  spot: {
+    label: "聚光灯",
+    hint: "聚光灯 · 讲哪里亮哪里 · ⇧滚轮调孔径",
+    icon: '<circle cx="12" cy="12" r="5.5"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>',
+  },
+  mag: {
+    label: "放大镜",
+    hint: "放大镜 · 圆形放大区跟随光标 · ⇧滚轮调倍率",
+    icon: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.3 15.3 20 20"/><path d="M8.2 10.5h4.6M10.5 8.2v4.6"/>',
   },
 });
 
@@ -267,13 +282,20 @@ export function resolveLaserKey(
   return null;
 }
 
-type WheelSpec = { key: "width" | "penWidth" | "hlWidth"; min: number; max: number; step: number };
+type WheelSpec = {
+  key: "width" | "penWidth" | "hlWidth" | "spotRadius" | "magZoom";
+  min: number;
+  max: number;
+  step: number;
+};
 
-/** Injection `WHEEL_STEPS` for the first-half tools. */
+/** Injection `WHEEL_STEPS`. */
 const WHEEL_STEPS: Readonly<Record<LaserTool, WheelSpec>> = Object.freeze({
   laser: { key: "width", min: 0.5, max: 2, step: 0.1 },
   pen: { key: "penWidth", min: 1, max: 8, step: 0.5 },
   hl: { key: "hlWidth", min: 8, max: 32, step: 2 },
+  spot: { key: "spotRadius", min: 60, max: 300, step: 10 },
+  mag: { key: "magZoom", min: 1.5, max: 3, step: 0.1 },
 });
 
 /** Shift+wheel retunes the active tool in place (wheel down thins). Returns the field changed. */
@@ -301,3 +323,110 @@ export function toolbarProximity(x: number): "show" | "hide" | "keep" {
   }
   return "keep";
 }
+
+/** Spotlight: the dim starts at 85% of the aperture and is full at 130%. */
+export const LASER_SPOT_INNER = 0.85;
+export const LASER_SPOT_OUTER = 1.3;
+/** Magnifier lens radius (px). */
+export const LASER_LENS_RADIUS = 110;
+
+export type MagCrop = { sx: number; sy: number; sw: number; sh: number };
+type Size = { width: number; height: number };
+
+/**
+ * Injection `drawLens` source rectangle: the slice of the screen-capture video
+ * around the pointer's screen coordinates that fills the 2R lens at `zoom`.
+ */
+export function magCrop(
+  video: Size,
+  screen: Size,
+  at: { x: number; y: number },
+  zoom: number,
+  radius: number = LASER_LENS_RADIUS,
+): MagCrop {
+  const scale = video.width / screen.width;
+  const sw = ((radius * 2) / zoom) * scale;
+  const sh = sw * (video.height / video.width);
+  return {
+    sx: at.x * scale - sw / 2,
+    sy: at.y * (video.height / screen.height) - sh / 2,
+    sw,
+    sh,
+  };
+}
+
+export type LaserSliderKey =
+  | "width"
+  | "trail"
+  | "glow"
+  | "penWidth"
+  | "hlWidth"
+  | "hlAlpha"
+  | "spotRadius"
+  | "spotDim"
+  | "magZoom";
+export type LaserSlider = {
+  key: LaserSliderKey;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  format: (value: number) => string;
+};
+export type LaserSliderSection = { title: string; sliders: readonly LaserSlider[] };
+
+const times = (v: number) => `${v.toFixed(1)}×`;
+const percent = (v: number) => `${Math.round(v * 100)}%`;
+const px1 = (v: number) => `${v.toFixed(1)}px`;
+const px0 = (v: number) => `${v.toFixed(0)}px`;
+
+/** Injection `openSettings` sliders: sections, labels, ranges, steps and readouts verbatim. */
+export const LASER_SETTING_SECTIONS: readonly LaserSliderSection[] = Object.freeze([
+  {
+    title: "激光笔",
+    sliders: [
+      { key: "width", label: "粗细", min: 0.5, max: 2, step: 0.1, format: times },
+      {
+        key: "trail",
+        label: "轨迹时长",
+        min: 400,
+        max: 6000,
+        step: 100,
+        format: (v: number) => `${(v / 1000).toFixed(1)}s`,
+      },
+      { key: "glow", label: "辉光", min: 0, max: 2, step: 0.1, format: times },
+    ],
+  },
+  {
+    title: "画笔 / 荧光笔",
+    sliders: [
+      { key: "penWidth", label: "画笔粗细", min: 1, max: 8, step: 0.5, format: px1 },
+      { key: "hlWidth", label: "荧光宽幅", min: 8, max: 32, step: 1, format: px0 },
+      { key: "hlAlpha", label: "荧光浓度", min: 0.15, max: 0.6, step: 0.01, format: percent },
+    ],
+  },
+  {
+    title: "聚光灯 / 放大镜",
+    sliders: [
+      { key: "spotRadius", label: "光孔大小", min: 60, max: 300, step: 5, format: px0 },
+      { key: "spotDim", label: "压暗程度", min: 0.3, max: 0.8, step: 0.05, format: percent },
+      { key: "magZoom", label: "放大倍率", min: 1.5, max: 3, step: 0.1, format: times },
+    ],
+  },
+] satisfies LaserSliderSection[]);
+
+/** The `--p` fill stop of a range track. */
+export function laserSliderFill(value: number, min: number, max: number): string {
+  return `${((value - min) / (max - min)) * 100}%`;
+}
+
+/** Injection hint-strip texts outside the per-tool hints, verbatim. */
+export const LASER_HINTS = Object.freeze({
+  on: "演示工具已开启 · 1-5 切换 · ⇧滚轮调粗细 · ⌘Z 撤销 · 左缘唤出工具条 · ESC 退出",
+  magUnsupported: "当前环境不支持屏幕捕获，已切换到聚光灯",
+  magEnded: "屏幕共享已结束，切换到聚光灯",
+  magDenied: "未获得屏幕录制权限，已切换到聚光灯",
+});
+/** The hint strip slides away after 2.6s. */
+export const LASER_HINT_MS = 2600;
+export const LASER_SETTINGS_FOOT = "右键图标随时调整 · 设置自动保存";

@@ -1,26 +1,29 @@
 /**
  * K6 laser-pointer: native port of super-pinkie
- * `ui/injections/laolao-laser-pointer.js`, first half per the 12-07 19:29
- * ruling — the single overlay canvas, the laser / pen / highlighter tools, the
- * edge-docked left toolbar and the keyboard (1-3, Cmd/Ctrl+Z, C, Escape), plus
- * Shift+wheel retuning for those three tools and the sidebar footer launcher.
- * The spotlight / magnifier, the right-click settings panel and the hint strip
- * are the second half.
+ * `ui/injections/laolao-laser-pointer.js` per the 12-07 19:29 ruling.
+ * First half: the single overlay canvas, the laser / pen / highlighter tools,
+ * the edge-docked left toolbar, the keyboard (1-5, Cmd/Ctrl+Z, C, Escape),
+ * Shift+wheel retuning and the sidebar footer launcher.
+ * Second half: the spotlight / magnifier, the right-click settings panel, the
+ * hint strip and the right workspace-rail launcher.
  *
  * Ported section by section, not redesigned: same element ids and class names
- * (the night skin and 进阶调节 checks target them), same numbers, same strokes.
- * Every window / document listener is bound in `on()` and released in `off()`;
- * nothing global stays attached while the overlay is off. The launcher is
+ * (the night skin, classic-shell and the 进阶调节 checks target them), same
+ * numbers, same strokes, same texts. Every window / document listener of the
+ * overlay is bound in `on()` and released in `off()`; the settings panel's
+ * outside-click listener lives only while the panel is open. The launchers are
  * re-mounted by the caller's poll (the injection's 1.5s domWatch poll), no
  * observers. Styles live in `styles/laser-pointer.css`.
  */
 import {
+  LASER_COLOR_PRESETS,
   laserIdleMs,
   laserTrailMs,
   loadLaserSettings,
   LASER_SETTINGS_KEY,
   type LaserSettings,
 } from "../laser-settings.ts";
+import { pinkieIconMarkup } from "../pinkie-icons.ts";
 import {
   applyWheel,
   evaporation,
@@ -31,9 +34,18 @@ import {
   isLaserTool,
   laserPalette,
   laserSegment,
+  laserSliderFill,
   laserSvg,
+  magCrop,
   LASER_ACTION_ICONS,
+  LASER_HINT_MS,
+  LASER_HINTS,
+  LASER_LENS_RADIUS,
   LASER_MAX_RIPPLES,
+  LASER_SETTING_SECTIONS,
+  LASER_SETTINGS_FOOT,
+  LASER_SPOT_INNER,
+  LASER_SPOT_OUTER,
   LASER_TOOL_ORDER,
   LASER_TOOLS,
   pushStrokePoint,
@@ -44,6 +56,7 @@ import {
   toolbarProximity,
   trimTrail,
   type InkStroke,
+  type LaserSlider,
   type LaserTool,
   type Ripple,
   type TrailPoint,
@@ -51,11 +64,16 @@ import {
 
 export const LASER_ON_CLASS = "laolao-laser-on";
 export const LASER_ENTRY_ID = "pinkie-laser-entry";
+export const LASER_RAIL_ENTRY_ID = "pinkie-laser-rail-entry";
 export const LASER_CANVAS_ID = "pinkie-laser-canvas";
 export const LASER_TOOLBAR_ID = "pinkie-laser-toolbar";
+export const LASER_HINT_ID = "pinkie-laser-hint";
+export const LASER_SETTINGS_ID = "pinkie-laser-settings";
 const TOOLBAR_SHOW = "laolao-laser-toolbar--show";
+const HINT_SHOW = "laolao-laser-hint--show";
 const ENTRY_TITLE = "演示工具：左键开启，右键设置（ESC 退出）";
 const ENTRY_LABEL = "演示工具：激光笔、画笔、荧光笔、聚光灯、放大镜";
+const SETTINGS_TITLE = "演示工具设置";
 
 /** The 进阶调节 store as far as this tool reads it (`window.PinkieTuning`). */
 export type LaserTuning = {
@@ -74,12 +92,14 @@ export interface LaserPointerHost {
   now?: () => number;
 }
 
-/** The `window.__laolaoLaser` surface the injection published (first-half members). */
+/** The `window.__laolaoLaser` surface the injection published. */
 export interface LaserPointerApi {
   toggle(): void;
   on(): void;
   off(): void;
   setTool(next: string): void;
+  /** Toggles the settings panel next to `anchor` (classic-shell passes its footer menu button). */
+  openSettings(anchor?: Element | null): void;
   active(): boolean;
   tool(): LaserTool;
   settings: LaserSettings;
@@ -95,7 +115,9 @@ export interface LaserPointerApi {
 export interface LaserPointer extends LaserPointerApi {
   /** Idempotent: (re)places the sidebar footer launcher, removes it when there is no footer. */
   mountLauncher(): void;
-  /** Leaves the overlay and removes the launcher. */
+  /** Idempotent: (re)places the workspace-rail launcher, removes it when there is no rail. */
+  mountRail(): void;
+  /** Leaves the overlay, closes the panel and removes both launchers and the hint. */
   dispose(): void;
 }
 
@@ -136,7 +158,8 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   let dpr = 1;
   let seen = false;
   let lastMoveAt = 0;
-  const cursor = { x: 0, y: 0 };
+  // Client coordinates for drawing, screen coordinates for the magnifier crop.
+  const cursor = { x: 0, y: 0, sx: 0, sy: 0 };
   const points: TrailPoint[] = [];
   const ripples: Ripple[] = [];
   const strokes: InkStroke[] = [];
@@ -156,6 +179,26 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
         : Math.min(win.devicePixelRatio || 1, 2.5);
     canvas.width = Math.round(win.innerWidth * dpr);
     canvas.height = Math.round(win.innerHeight * dpr);
+  };
+
+  // ---- hint strip -------------------------------------------------------------
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  const showHint = (text: string) => {
+    let hint = doc.getElementById(LASER_HINT_ID);
+    if (!hint) {
+      hint = doc.createElement("div");
+      hint.id = LASER_HINT_ID;
+      doc.body.append(hint);
+    }
+    const strip = hint;
+    strip.textContent = text;
+    win.requestAnimationFrame(() => strip.classList.add(HINT_SHOW));
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => strip.classList.remove(HINT_SHOW), LASER_HINT_MS);
+  };
+  const removeHint = () => {
+    clearTimeout(hintTimer);
+    doc.getElementById(LASER_HINT_ID)?.remove();
   };
 
   // ---- drawing --------------------------------------------------------------
@@ -252,6 +295,129 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     c.stroke();
   };
 
+  // Spotlight: one radial gradient covering the whole screen — transparent
+  // inside the aperture, dim outside. Strokes drawn afterwards stay lit.
+  const drawSpot = (c: CanvasRenderingContext2D, x: number, y: number) => {
+    const r = settings.spotRadius;
+    const dim = c.createRadialGradient(x, y, r * LASER_SPOT_INNER, x, y, r * LASER_SPOT_OUTER);
+    dim.addColorStop(0, "rgba(24,10,18,0)");
+    dim.addColorStop(1, `rgba(24,10,18,${settings.spotDim})`);
+    c.fillStyle = dim;
+    c.fillRect(0, 0, win.innerWidth, win.innerHeight);
+    c.strokeStyle = "rgba(255,255,255,.5)";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.arc(x, y, r * 1.02, 0, Math.PI * 2);
+    c.stroke();
+  };
+
+  // Magnifier: a circular lens sampling the live screen-capture video around
+  // the cursor. Screen coordinates come from pointer events, so the crop
+  // stays aligned even when the window is not fullscreen.
+  let magStream: MediaStream | null = null;
+  let magVideo: HTMLVideoElement | null = null;
+  // Bumped by every start / stop so a capture that resolves late (the tool
+  // changed, or the overlay closed, while the picker was up) is released.
+  let magRequest = 0;
+  const stopMag = () => {
+    magRequest++;
+    for (const track of magStream?.getTracks() ?? []) {
+      track.stop();
+    }
+    magStream = null;
+    if (magVideo) {
+      magVideo.srcObject = null;
+      magVideo = null;
+    }
+  };
+  // Falls back to the spotlight; the reason is shown after the spotlight's own
+  // hint so it stays on screen.
+  const fallBackToSpot = (text: string) => {
+    if (active && tool === "mag") {
+      setTool("spot");
+      showHint(text);
+    }
+  };
+  const startMag = async () => {
+    const media = win.navigator?.mediaDevices;
+    if (typeof media?.getDisplayMedia !== "function") {
+      fallBackToSpot(LASER_HINTS.magUnsupported);
+      return;
+    }
+    const request = ++magRequest;
+    try {
+      const stream = await media.getDisplayMedia({ video: true, audio: false });
+      if (request !== magRequest) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
+      magStream = stream;
+      const video = doc.createElement("video");
+      video.muted = true;
+      video.srcObject = stream;
+      magVideo = video;
+      await video.play();
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        if (magStream !== stream) {
+          return;
+        }
+        stopMag();
+        fallBackToSpot(LASER_HINTS.magEnded);
+      });
+    } catch {
+      if (request !== magRequest) {
+        return;
+      }
+      stopMag();
+      fallBackToSpot(LASER_HINTS.magDenied);
+    }
+  };
+  const drawLens = (c: CanvasRenderingContext2D) => {
+    const pal = laserPalette(settings);
+    const R = LASER_LENS_RADIUS;
+    const video = magVideo;
+    if (video && video.readyState >= 2 && video.videoWidth) {
+      const crop = magCrop(
+        { width: video.videoWidth, height: video.videoHeight },
+        {
+          width: win.screen?.width || win.innerWidth,
+          height: win.screen?.height || win.innerHeight,
+        },
+        { x: cursor.sx, y: cursor.sy },
+        settings.magZoom,
+        R,
+      );
+      c.save();
+      c.beginPath();
+      c.arc(cursor.x, cursor.y, R, 0, Math.PI * 2);
+      c.clip();
+      c.drawImage(
+        video,
+        crop.sx,
+        crop.sy,
+        crop.sw,
+        crop.sh,
+        cursor.x - R,
+        cursor.y - R,
+        R * 2,
+        R * 2,
+      );
+      c.restore();
+    }
+    c.strokeStyle = `rgba(${pal.pink[0]},${pal.pink[1]},${pal.pink[2]},.95)`;
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.arc(cursor.x, cursor.y, R, 0, Math.PI * 2);
+    c.stroke();
+    c.strokeStyle = "rgba(255,255,255,.8)";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.arc(cursor.x, cursor.y, R - 3.5, 0, Math.PI * 2);
+    c.stroke();
+  };
+
   // Small ring cursor for pen / highlighter so the hidden native cursor still
   // has an on-screen presence sized to the stroke.
   const drawToolCursor = (c: CanvasRenderingContext2D) => {
@@ -282,6 +448,9 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, win.innerWidth, win.innerHeight);
 
+    if (tool === "spot" && seen) {
+      drawSpot(c, cursor.x, cursor.y);
+    }
     for (const s of strokes) {
       drawStroke(c, s);
     }
@@ -333,6 +502,9 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
 
     if (seen) {
       drawToolCursor(c);
+    }
+    if (tool === "mag" && seen) {
+      drawLens(c);
     }
   };
 
@@ -418,6 +590,132 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     }
   };
 
+  // ---- settings popover (right-click a launcher) ------------------------------
+  let settingsPanel: HTMLElement | null = null;
+  let dismissTimer: ReturnType<typeof setTimeout> | undefined;
+  // Outside pointerdown closes the panel; the footer launcher itself does not
+  // (its right-click toggles the panel).
+  const onDismiss = (event: Event) => {
+    const target = event.target as Element | null;
+    if (
+      settingsPanel &&
+      target &&
+      (settingsPanel.contains(target) || target.id === LASER_ENTRY_ID)
+    ) {
+      return;
+    }
+    closeSettings();
+  };
+  function closeSettings() {
+    clearTimeout(dismissTimer);
+    win.removeEventListener("pointerdown", onDismiss);
+    settingsPanel?.remove();
+    settingsPanel = null;
+  }
+  const sliderRow = (spec: LaserSlider) => {
+    const row = doc.createElement("div");
+    row.className = "laser-row";
+    const name = doc.createElement("label");
+    name.textContent = spec.label;
+    const input = doc.createElement("input");
+    input.type = "range";
+    input.min = String(spec.min);
+    input.max = String(spec.max);
+    input.step = String(spec.step);
+    input.value = String(settings[spec.key]);
+    input.setAttribute("aria-label", spec.label);
+    const out = doc.createElement("output");
+    out.textContent = spec.format(settings[spec.key]);
+    // 轨道左边按当前值填色，一眼看出大概在哪个位置
+    const fill = () =>
+      input.style.setProperty("--p", laserSliderFill(Number(input.value), spec.min, spec.max));
+    fill();
+    input.addEventListener("input", () => {
+      settings[spec.key] = Number(input.value);
+      saveSettings();
+      out.textContent = spec.format(settings[spec.key]);
+      fill();
+    });
+    row.append(name, input, out);
+    return row;
+  };
+  const colorRow = () => {
+    const row = doc.createElement("div");
+    row.className = "laser-row laser-row--colors";
+    const label = doc.createElement("label");
+    label.textContent = "颜色";
+    const swatches = doc.createElement("div");
+    swatches.className = "laser-swatches";
+    LASER_COLOR_PRESETS.forEach((preset, index) => {
+      const sw = doc.createElement("button");
+      sw.type = "button";
+      sw.className = "laser-swatch";
+      sw.style.background = preset.css;
+      sw.style.color = preset.css;
+      sw.title = preset.name;
+      sw.setAttribute("aria-label", `主题色：${preset.name}`);
+      sw.setAttribute("aria-pressed", settings.color === index ? "true" : "false");
+      sw.addEventListener("click", () => {
+        settings.color = index;
+        saveSettings();
+        for (const el of swatches.querySelectorAll(".laser-swatch")) {
+          el.setAttribute("aria-pressed", el === sw ? "true" : "false");
+        }
+      });
+      swatches.append(sw);
+    });
+    row.append(label, swatches);
+    return row;
+  };
+  function openSettings(anchor?: Element | null) {
+    if (settingsPanel) {
+      closeSettings();
+      return;
+    }
+    const panel = doc.createElement("div");
+    panel.id = LASER_SETTINGS_ID;
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", SETTINGS_TITLE);
+
+    const head = doc.createElement("h4");
+    head.textContent = SETTINGS_TITLE;
+    const closer = doc.createElement("button");
+    closer.type = "button";
+    closer.textContent = "✕";
+    closer.setAttribute("aria-label", "关闭设置");
+    closer.addEventListener("click", () => closeSettings());
+    head.append(closer);
+    panel.append(head);
+
+    for (const section of LASER_SETTING_SECTIONS) {
+      const title = doc.createElement("h5");
+      title.textContent = section.title;
+      panel.append(title);
+      for (const spec of section.sliders) {
+        panel.append(sliderRow(spec));
+      }
+    }
+    panel.append(colorRow());
+
+    const foot = doc.createElement("div");
+    foot.className = "laser-foot";
+    foot.textContent = LASER_SETTINGS_FOOT;
+    panel.append(foot);
+
+    doc.body.append(panel);
+    const at =
+      anchor ?? doc.getElementById(LASER_ENTRY_ID) ?? doc.getElementById(LASER_RAIL_ENTRY_ID);
+    const rect = at?.getBoundingClientRect();
+    const left = rect ? rect.left - 12 : 8;
+    const top = rect ? rect.top : win.innerHeight;
+    panel.style.left = `${Math.min(win.innerWidth - panel.offsetWidth - 8, Math.max(8, left))}px`;
+    panel.style.bottom = `${Math.max(8, win.innerHeight - top + 10)}px`;
+    settingsPanel = panel;
+
+    // Next task, so the right-click that opened the panel does not close it.
+    dismissTimer = setTimeout(() => win.addEventListener("pointerdown", onDismiss), 0);
+  }
+
   // ---- stroke management ----------------------------------------------------
   function undoStroke() {
     const s = strokes.pop();
@@ -440,14 +738,24 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     syncToolbar();
   }
 
+  // ---- tool switching ---------------------------------------------------------
   function setTool(next: string) {
     if (!isLaserTool(next)) {
       return;
+    }
+    const prev = tool;
+    if (prev === "mag" && next !== "mag") {
+      stopMag();
     }
     tool = next;
     drawing = null;
     points.length = 0;
     syncToolbar();
+    showHint(LASER_TOOLS[next].hint);
+    // Screen capture runs only while the overlay is on; on() starts it otherwise.
+    if (next === "mag" && prev !== "mag" && active) {
+      void startMag();
+    }
   }
 
   // ---- pointer + keyboard (bound only while active) -------------------------
@@ -455,6 +763,8 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     const t = now();
     cursor.x = event.clientX;
     cursor.y = event.clientY;
+    cursor.sx = event.screenX;
+    cursor.sy = event.screenY;
     seen = true;
     syncToolbarProximity(event.clientX);
     if (drawing) {
@@ -499,6 +809,11 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
+      // Settings panel gets the first Escape; the toolbox itself gets the next.
+      if (settingsPanel) {
+        closeSettings();
+        return;
+      }
       off();
       return;
     }
@@ -548,7 +863,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   };
 
   const syncButton = () => {
-    for (const btn of doc.querySelectorAll(`#${LASER_ENTRY_ID}`)) {
+    for (const btn of doc.querySelectorAll(`#${LASER_ENTRY_ID}, #${LASER_RAIL_ENTRY_ID}`)) {
       btn.setAttribute("aria-pressed", active ? "true" : "false");
     }
   };
@@ -574,6 +889,10 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     buildToolbar();
     rafId = win.requestAnimationFrame(frame);
     syncButton();
+    showHint(LASER_HINTS.on);
+    if (tool === "mag") {
+      void startMag();
+    }
   }
 
   function off() {
@@ -590,6 +909,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     win.removeEventListener("keydown", onKey);
     win.removeEventListener("wheel", onWheel);
     root.removeEventListener("pointerleave", onLeave);
+    stopMag();
     clearTimeout(toolbarHideTimer);
     canvas?.remove();
     canvas = null;
@@ -602,12 +922,33 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     redoStack.length = 0;
     drawing = null;
     seen = false;
+    closeSettings();
+    removeHint();
     syncButton();
   }
 
   const toggle = () => (active ? off() : on());
 
-  // ---- global sidebar footer launcher -----------------------------------------
+  // ---- launchers ----------------------------------------------------------------
+  // Left-click toggles the overlay, right-click toggles the settings panel.
+  const launcher = (id: string, className: string, icon: string) => {
+    const btn = doc.createElement("button");
+    btn.id = id;
+    btn.type = "button";
+    btn.className = className;
+    btn.title = ENTRY_TITLE;
+    btn.setAttribute("aria-label", ENTRY_LABEL);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.innerHTML = icon;
+    btn.addEventListener("click", toggle);
+    btn.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openSettings(btn);
+    });
+    return btn;
+  };
+  const isMetre = () => root.getAttribute("data-laolao-mode") === "metre";
+
   // The toolbox is global, not tied to one mode's workspace rail: it mounts
   // into the sidebar footer icon bar. Metre has no laser pointer.
   const mountLauncher = () => {
@@ -616,27 +957,20 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       footer?.querySelector(".sidebar-footer-actions") ??
       footer?.querySelector(".sidebar-footer-bar") ??
       footer;
-    let btn = doc.getElementById(LASER_ENTRY_ID);
-    if (!bar || root.getAttribute("data-laolao-mode") === "metre") {
-      btn?.remove();
+    const existing = doc.getElementById(LASER_ENTRY_ID);
+    if (!bar || isMetre()) {
+      existing?.remove();
       return;
     }
-    if (btn?.parentElement === bar) {
+    if (existing?.parentElement === bar) {
       return;
     }
-    btn?.remove();
-    btn = doc.createElement("button");
-    btn.id = LASER_ENTRY_ID;
-    (btn as HTMLButtonElement).type = "button";
-    btn.className = "sidebar-brand__icon sidebar-footer-icon";
-    btn.title = ENTRY_TITLE;
-    btn.setAttribute("aria-label", ENTRY_LABEL);
-    btn.setAttribute("aria-pressed", active ? "true" : "false");
-    btn.innerHTML = laserSvg(LASER_TOOLS.laser.icon);
-    btn.addEventListener("click", toggle);
-    // Right-click opens the settings panel in the second half; until then it
-    // only keeps the browser menu away, as the injection did.
-    btn.addEventListener("contextmenu", (event) => event.preventDefault());
+    existing?.remove();
+    const btn = launcher(
+      LASER_ENTRY_ID,
+      "sidebar-brand__icon sidebar-footer-icon",
+      laserSvg(LASER_TOOLS.laser.icon),
+    );
     const more = bar.querySelector(".laolao-footer-more");
     if (more) {
       more.before(btn);
@@ -645,11 +979,34 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     }
   };
 
+  // The right rail gets the same launcher, right under the day/night toggle,
+  // ahead of the browser / party entries.
+  const mountRail = () => {
+    const rail = doc.querySelector(".chat-workbench > .chat-workspace-rail, .chat-workspace-rail");
+    const existing = doc.getElementById(LASER_RAIL_ENTRY_ID);
+    if (!rail || isMetre()) {
+      existing?.remove();
+      return;
+    }
+    if (existing?.parentElement === rail) {
+      return;
+    }
+    existing?.remove();
+    const btn = launcher(
+      LASER_RAIL_ENTRY_ID,
+      "pinkie-rail-quick",
+      pinkieIconMarkup("wand") || laserSvg(LASER_TOOLS.laser.icon),
+    );
+    const anchor = rail.querySelector("#laolao-browser-workspace-entry, #pinkie-party-entry");
+    rail.insertBefore(btn, anchor?.parentElement === rail ? anchor : null);
+  };
+
   return {
     toggle,
     on,
     off,
     setTool,
+    openSettings,
     active: () => active,
     tool: () => tool,
     settings,
@@ -660,9 +1017,13 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     redo: redoStroke,
     clear: clearStrokes,
     mountLauncher,
+    mountRail,
     dispose() {
       off();
+      closeSettings();
+      removeHint();
       doc.getElementById(LASER_ENTRY_ID)?.remove();
+      doc.getElementById(LASER_RAIL_ENTRY_ID)?.remove();
     },
   };
 }
