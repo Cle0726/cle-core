@@ -1,10 +1,15 @@
 /* K6 metre-outputs（原 laolao-metre-outputs.css）—— T3 #23「本会话文件」那一页（ui/src/lib/metre-outputs），只在 Metre。
  * 页面骨架用工作台自己的 .pk-wb-page；这里只管列表的排版。颜色全用 Metre 变量，日夜跟着变量走；
- * 按钮边框用 --metre-muted（日夜对底都 >= 3:1，和 laolao-metre-pr.css 同一条）。选择器只带 html[data-laolao-mode="metre"] 和本文件自己的类名。 */
+ * 按钮边框用 --metre-muted（日夜对底都 >= 3:1，和 laolao-metre-pr.css 同一条）。选择器只带 html[data-laolao-mode="metre"] 和本文件自己的类名（顶对齐那条借工作台的 .pk-wb-preview.is-page 圈住本页）。 */
 html[data-laolao-mode="metre"] .pk-mout {
   max-width: 860px;
   font: 400 13px/1.55 var(--metre-sans);
   color: var(--metre-text);
+}
+/* 工作台的 .pk-wb-preview 是 grid + place-items/align-content: center；.is-page 只把 display 改成 block、没清 align-content，
+ * 而 Chromium 123 起 align-content 对 block 容器也生效，整页就被竖着居中（上面空出约 300px）。只给本页改成顶对齐。 */
+html[data-laolao-mode="metre"] .pk-wb-preview.is-page:has(> .pk-mout) {
+  align-content: start;
 }
 html[data-laolao-mode="metre"] .pk-mout__bar {
   display: flex;

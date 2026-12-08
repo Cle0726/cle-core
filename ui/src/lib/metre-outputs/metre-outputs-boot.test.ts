@@ -217,7 +217,7 @@ describe("installMetreOutputs", () => {
       "作品库",
     ]);
     expect(rows[1].querySelector(".pk-mout__dir")?.textContent).toBe("src");
-    expect(box.querySelector(".pk-mout__meta")?.textContent).toBe("3 个文件 · 最后改的在上面");
+    expect(box.querySelector(".pk-mout__meta")?.textContent).toBe("3 个文件");
     expect(statusOf(bench)?.textContent).toBe("文件 3");
 
     rows[2].querySelector<HTMLButtonElement>(".pk-mout__name")?.click();

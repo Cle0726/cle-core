@@ -251,7 +251,7 @@ export function installMetreOutputs(
     if (s.busy) {
       return "正在看作品库…";
     }
-    return rows.length ? `${rows.length} 个文件 · 最后改的在上面` : "";
+    return rows.length ? `${rows.length} 个文件` : "";
   };
 
   function render(box: HTMLElement): void {
