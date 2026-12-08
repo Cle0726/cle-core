@@ -24,6 +24,11 @@ import {
   requestSessionUsageTimeSeries,
 } from "../../lib/sessions/index.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import {
+  createCacheRefreshScheduler,
+  isUsageCachePending,
+  renderCachePanel,
+} from "./cache-panel.ts";
 import { mergeUsageCacheStatus } from "./cache-status.ts";
 import type { ProviderUsageSummary } from "./data-types.ts";
 import { selectUsageSessionKeys, toggleUsageRangeSelection } from "./helpers.ts";
@@ -138,12 +143,23 @@ class UsagePage extends LitElement {
   private subscriptions: Array<() => void> = [];
   private routeDataInitialized = false;
   private routeDataEnabled = true;
+  private readonly cacheRefresh = createCacheRefreshScheduler({
+    isPending: () =>
+      isUsageCachePending([this.usageResult?.cacheStatus, this.usageCostSummary?.cacheStatus]),
+    isActive: () => this.isConnected,
+    isLoading: () => this.usageLoading,
+    reload: () => this.reloadUsage(),
+  });
+  private readonly onModeChange = () => this.requestUpdate();
 
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener("laolao:modechange", this.onModeChange);
     this.subscriptions = [
       this.context.gateway.subscribe((snapshot) => this.applyGatewaySnapshot(snapshot)),
       this.context.agents.subscribe(() => this.requestUpdate()),
+      () => window.removeEventListener("laolao:modechange", this.onModeChange),
+      () => this.cacheRefresh.stop(),
     ];
     this.applyGatewaySnapshot(this.context.gateway.snapshot, true);
   }
@@ -158,6 +174,8 @@ class UsagePage extends LitElement {
     if (changed.has("routeData")) {
       this.ensureInitialData();
     }
+    // K6 laolao-usage-cache: keep reloading while the usage cache rebuilds.
+    this.cacheRefresh.check();
   }
 
   override disconnectedCallback() {
@@ -662,6 +680,9 @@ class UsagePage extends LitElement {
         </div>
       </section>
       ${renderUsage(props)}
+      ${renderCachePanel(this.usageResult?.aggregates?.byModel, {
+        metre: document.documentElement.getAttribute("data-laolao-mode") === "metre",
+      })}
     `;
   }
 }
