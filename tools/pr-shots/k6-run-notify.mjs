@@ -59,7 +59,7 @@ await captureShots({
       },
     ],
   },
-  setup: async ({ page, gateway }) => {
+  setup: async ({ page, gateway, width }) => {
     const blocked = new Set();
     await page.route(BLOCKED, (route) => {
       blocked.add(new URL(route.request().url()).pathname);
@@ -88,6 +88,15 @@ await captureShots({
         data: { phase: "start" },
       });
     await beat();
+    // An empty assistant delta makes the pane own the run (chatRunId) with an empty stream, so the
+    // live process card and its "思考中" line are drawn every time instead of depending on when
+    // sessions.list's hasActiveRun lands (1440-light / 820-light once shot without it).
+    await gateway.emitGatewayEvent("chat", {
+      runId,
+      sessionKey,
+      state: "delta",
+      message: { role: "assistant", content: [{ type: "text", text: "" }] },
+    });
     // 61 s in 10-second steps with a heartbeat each time: never 30 s of silence.
     for (const step of [10_000, 10_000, 10_000, 10_000, 10_000, 11_000]) {
       await page.clock.fastForward(step);
@@ -108,6 +117,66 @@ await captureShots({
       sessionKey,
       { timeout: 15000 },
     );
+    // kx1 14:25Z: the shot must show the visible row with its running circle, not the list's
+    // "正在读取…" placeholder. 820 collapses the sidebar, so only wide viewports check it.
+    if (width >= 1000) {
+      const visibleRowRunning = (key) => {
+        const list = document.querySelector("#laolao-session-manager");
+        if (!list || list.textContent.includes("正在读取")) {
+          return false;
+        }
+        const row = [...list.querySelectorAll(`.session-row-host[data-session-key="${key}"]`)].find(
+          (node) => node.getClientRects().length > 0,
+        );
+        const circle = row?.querySelector(".pinkie-session-status--running");
+        return Boolean(
+          row?.textContent?.includes("销售数据整理") && circle?.getClientRects().length,
+        );
+      };
+      try {
+        await page.waitForFunction(visibleRowRunning, sessionKey, { timeout: 15000 });
+      } catch (error) {
+        const sidebar = await page.evaluate(
+          () =>
+            document.querySelector("#laolao-session-manager")?.textContent ??
+            "(#laolao-session-manager missing)",
+        );
+        throw new Error(
+          `k6-run-notify ${width}: visible sidebar row "销售数据整理" with its running circle never appeared; sidebar text:\n${sidebar}`,
+          { cause: error },
+        );
+      }
+    }
+    // kx1 12-07 point 1: every shot shows the live "思考中 1分x秒" status line (1440-light once
+    // shot before the stage had drawn it). Wait for a visible one at every size.
+    try {
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll(".chat-thread .cle-status")].some(
+            (node) => node.getClientRects().length > 0 && node.textContent.includes("思考中"),
+          ),
+        undefined,
+        { timeout: 15000 },
+      );
+    } catch (error) {
+      const thread = await page.evaluate(() => {
+        const pane = document.querySelector("openclaw-chat-pane")?.state;
+        return JSON.stringify({
+          cards: [...document.querySelectorAll(".chat-group--process")].map((card) => ({
+            live: card.querySelector("details")?.dataset.live,
+            status: [...card.querySelectorAll(".cle-status")].map((node) => node.textContent),
+            summary: card.querySelector(".pinkie-process__summary")?.textContent?.trim(),
+          })),
+          runId: pane?.chatRunId ?? null,
+          stream: pane?.chatStream ?? null,
+          groups: document.querySelectorAll(".chat-thread .chat-group").length,
+        });
+      });
+      throw new Error(
+        `k6-run-notify ${width}: visible "思考中" status line never appeared; thread text:\n${thread}`,
+        { cause: error },
+      );
+    }
     const interrupted = await page.getByText("这一轮中断了").count();
     assert.equal(interrupted, 0, "the turn must still be live, not interrupted");
     // #486 (04:22): native publishes the legacy names the shell and other injections read.
