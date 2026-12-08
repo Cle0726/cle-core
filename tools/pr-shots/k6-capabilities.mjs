@@ -15,6 +15,11 @@ const CRON_JOB_NAME = "早上的天气";
 const CONNECTOR_ID = "github";
 const CONNECTOR_DISPLAY = "GitHub";
 
+const SETTINGS_LINK = 'a.sidebar-footer-icon[aria-label="设置"]';
+const SIDEBAR_TOGGLE =
+  '.topbar-nav-toggle, button[aria-label="展开侧边栏"], [data-pinkie-sidebar-toggle]';
+
+// Reset in prepare() so every viewport/theme run asserts its own interception.
 let legacyBlocked = 0;
 
 const scenario = {
@@ -108,12 +113,59 @@ function readPanel([cronName, connectorId, connectorDisplay]) {
   return { hasJob, hasConn };
 }
 
+// Runs in the page: true when the element is laid out inside the viewport (not off-canvas).
+function isInViewport(selector) {
+  const el = document.querySelector(selector);
+  if (!el) {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.left >= 0 && rect.right > 0 && rect.width > 0 && rect.height > 0;
+}
+
+// Runs in the page: last-resort path when no sidebar toggle can reveal the settings link.
+function openSettingsInPage(selector) {
+  const setup = window["__pinkieModelSetup"];
+  if (typeof setup?.openSettings === "function") {
+    setup.openSettings();
+    return;
+  }
+  document.querySelector(selector)?.click();
+}
+
+async function findVisibleToggle(page) {
+  const toggles = page.locator(SIDEBAR_TOGGLE);
+  const count = await toggles.count();
+  for (let i = 0; i < count; i += 1) {
+    const toggle = toggles.nth(i);
+    if (await toggle.isVisible().catch(() => false)) {
+      return toggle;
+    }
+  }
+  return null;
+}
+
+async function openSettings(page) {
+  // At 820px the sidebar is collapsed off-canvas (left < 0), so expand it first.
+  if (!(await page.evaluate(isInViewport, SETTINGS_LINK))) {
+    const toggle = await findVisibleToggle(page);
+    if (!toggle) {
+      await page.evaluate(openSettingsInPage, SETTINGS_LINK);
+      return;
+    }
+    await toggle.click();
+    await page.waitForFunction(isInViewport, SETTINGS_LINK, { timeout: 10_000 });
+  }
+  await page.locator(SETTINGS_LINK).first().click();
+}
+
 await captureShots({
   name: "k6-capabilities",
   route: "chat",
   scenario,
   widths: [1440, 820],
   async prepare({ page }) {
+    legacyBlocked = 0;
     await page.route(/\/laolao-capabilities\.js(?:\?|$)/, (route) => {
       legacyBlocked += 1;
       return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
@@ -133,14 +185,7 @@ await captureShots({
 
     assert.ok(legacyBlocked >= 1, "legacy laolao-capabilities.js must be intercepted");
 
-    const settingsLink = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
-    if (await settingsLink.isVisible().catch(() => false)) {
-      await settingsLink.click();
-    } else {
-      await page.evaluate(() => {
-        document.querySelector('a.sidebar-footer-icon[aria-label="设置"]')?.click();
-      });
-    }
+    await openSettings(page);
 
     await page
       .locator("#laolao-user-settings:not([hidden])")
