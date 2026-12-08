@@ -16,6 +16,9 @@ const now = Date.now();
 const sessionKey = "agent:metre:dashboard:current";
 const BLOCKED = ["laolao-metre-outputs.js", "laolao-metre-outputs.css"];
 const WORKBENCH_KEY = "__pinkieWorkbench";
+// OUTPUTS_PAGE in ui/src/lib/metre-outputs/metre-outputs-boot.ts: the key of the
+// 「文件 N」 factory in the workbench's extraStatus Map.
+const OUTPUTS_STATUS_KEY = "outputs";
 const BLOCKED_RE = /\/laolao-metre-outputs\.(?:js|css)(?:\?|$)/;
 
 const write = (id, name, path) => ({ type: "toolCall", id, name, arguments: { path } });
@@ -83,7 +86,22 @@ const scenario = {
     "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
-    "pinkie.fs.status": { root: "/mock/workspace" },
+    // The workbench closes every tab when pinkie.fs.status reports a new root
+    // (the gateway mock answers unknown methods with {} = root undefined), so
+    // give it a stable root and only open the page after it was adopted. The
+    // rest is what opening the workbench asks for (tree, git, quick-open list,
+    // extensions), answered with empty but well-formed results.
+    "pinkie.fs.status": {
+      root: "/mock/workspace",
+      workspaceRoot: "/mock/workspace",
+      name: "workspace",
+      bound: true,
+      agentId: "metre",
+    },
+    "pinkie.fs.list": { entries: [] },
+    "pinkie.fs.git": { changes: [] },
+    "pinkie.fs.find": { files: [] },
+    "pinkie.ext.list": { items: [] },
     "pinkie.artifacts.list": {
       ok: true,
       items: [
@@ -161,8 +179,9 @@ await captureShots({
       throw new Error("Pinkie.metreOutputs was not published by the cle-core module");
     }
 
-    // Open through the real entry only: the 「文件 N」 status item must be visible
-    // at every width/theme (no API fallback).
+    // metre-outputs-boot registers 「文件 N」 at boot (DOMContentLoaded while the
+    // document is still interactive), not when the workbench opens: it must
+    // already sit in the workbench's extraStatus Map while the bench is closed.
     await page.waitForFunction(
       (key) => typeof globalThis[key]?.openPage === "function",
       WORKBENCH_KEY,
@@ -170,6 +189,40 @@ await captureShots({
         timeout: 30_000,
       },
     );
+    const before = await page.evaluate(
+      ({ key, id }) => {
+        const bench = globalThis[key];
+        const items = bench?.extraStatus;
+        const isMap = items instanceof Map;
+        return {
+          visible: Boolean(bench?.state?.visible),
+          registered: isMap && typeof items.get(id) === "function",
+          keys: isMap ? [...items.keys()] : null,
+        };
+      },
+      { key: WORKBENCH_KEY, id: OUTPUTS_STATUS_KEY },
+    );
+    if (before.visible) {
+      throw new Error("the workbench should still be closed before its real entry is clicked");
+    }
+    if (!before.registered) {
+      throw new Error(
+        `metre-outputs-boot did not register ${JSON.stringify(OUTPUTS_STATUS_KEY)} in ` +
+          `${WORKBENCH_KEY}.extraStatus before the workbench opened (keys: ${JSON.stringify(before.keys)})`,
+      );
+    }
+
+    // Open the workbench through its real 「工作台」 button: the same entry at every
+    // width/theme, and no Pinkie.metreOutputs.open() / workbench API fallback.
+    const reopen = page.locator(".pk-wb-reopen");
+    await reopen.waitFor({ state: "visible", timeout: 30_000 });
+    await reopen.click();
+    // Wait until the workbench adopted the mocked root (it closes all tabs on a
+    // root change); opening the outputs page before that loses it.
+    await page
+      .locator(".pk-wb-welcome__sub")
+      .filter({ hasText: "项目文件夹 · /mock/workspace" })
+      .waitFor({ timeout: 30_000 });
     const status = page.locator(".pk-mout__status:visible");
     const expectStatus = async (text) => {
       await status.filter({ hasText: text }).first().waitFor({ state: "visible", timeout: 30_000 });
