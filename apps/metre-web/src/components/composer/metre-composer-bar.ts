@@ -246,6 +246,10 @@ export class MetreComposerBar extends LitElement {
     .card:focus-within {
       border-color: var(--metre-accent);
     }
+    /* Same column as .card / .stagefx so the strip sits flush on the card. */
+    metre-queue-strip {
+      width: min(100%, 760px);
+    }
     .card--with-queue {
       border-top-left-radius: 0;
       border-top-right-radius: 0;
