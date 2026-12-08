@@ -3,6 +3,7 @@ import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installWebGptCollab } from "./lib/composer-extensions/web-gpt-collab-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
@@ -79,6 +80,8 @@ installSessionListBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
+// K6: native Web GPT collaboration button/panel + send hook (window.Pinkie.webGptCollab); inert with legacy injection.
+installWebGptCollab();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
