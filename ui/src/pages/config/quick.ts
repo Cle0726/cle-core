@@ -86,6 +86,8 @@ export type QuickSettingsProps = {
   onPermissionPresetChange?: (id: PresetId) => void;
   /** Pinkie mode: the legacy settings-user card owns the presets, so this row yields. */
   permissionPresetsHidden?: boolean;
+  /** Last preset save failure (the highlight has already rolled back). */
+  permissionPresetError?: string | null;
 
   // Gateway host
   systemInfo?: SystemInfoResult | null;
@@ -522,11 +524,13 @@ function renderAutomationsCard(props: QuickSettingsProps) {
 }
 
 // 17a settings-user: the same three presets as the legacy 「碧琪能做什么」 card
-// (laolao-settings-user.js:489-503). Like the other rows in this card a choice only patches
-// the form and is applied with the page's Save/Apply. No match means a custom config.
+// (laolao-settings-user.js:489-503). Unlike the other rows in this card a choice saves at
+// once, as the legacy card does (permission-preset-save.ts): the quick view has no Save/Apply.
+// No match means a custom config.
 function renderPermissionPresetRow(
   active: PresetId | null,
   onChange: (id: PresetId) => void,
+  error: string | null,
 ): TemplateResult {
   return html`
     <div class="qs-row qs-row--stacked" data-testid="qs-permission-presets">
@@ -550,6 +554,11 @@ function renderPermissionPresetRow(
         ? html`<span class="muted" data-testid="qs-permission-presets-custom"
             >${t("quickSettings.security.permissionPresetCustom")}</span
           >`
+        : nothing}
+      ${error
+        ? html`<div class="callout danger" role="alert" data-testid="qs-permission-presets-error">
+            ${t("quickSettings.security.permissionPresetSaveFailed", { error })}
+          </div>`
         : nothing}
     </div>
   `;
@@ -617,6 +626,7 @@ function renderSecurityCard(props: QuickSettingsProps) {
           ? renderPermissionPresetRow(
               props.permissionPreset ?? null,
               props.onPermissionPresetChange,
+              props.permissionPresetError ?? null,
             )
           : nothing}
         <div class="qs-row">

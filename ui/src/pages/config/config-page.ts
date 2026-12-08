@@ -24,13 +24,14 @@ import { renderSettingsWorkspace } from "../../components/settings-workspace.ts"
 import { t } from "../../i18n/index.ts";
 import { isMissingOperatorReadScopeError } from "../../lib/gateway-errors.ts";
 import { renderMcp } from "./mcp.ts";
+import { PermissionPresetSaver } from "./permission-preset-save.ts";
 import { getPresetById } from "./presets.ts";
 import {
   renderQuickSettings,
   type QuickSettingsChannel,
   type QuickSettingsSecurity,
 } from "./quick.ts";
-import { matchingPreset, presetChanges } from "./user-settings-rules.ts";
+import { matchingPreset, presetChanges, type PresetId } from "./user-settings-rules.ts";
 import {
   createConfigViewState,
   renderConfig,
@@ -338,6 +339,7 @@ export class ConfigPage extends LitElement {
   @state() private customThemeImportFocusToken = 0;
   private customThemeImportSelectOnSuccess = false;
   private readonly configViewState: ConfigViewState = createConfigViewState();
+  private readonly permissionPresetSaver = new PermissionPresetSaver(() => this.requestUpdate());
   private systemInfoClient: GatewayBrowserClient | null = null;
   private systemInfoLoading = false;
   private systemInfoRequestId = 0;
@@ -785,6 +787,32 @@ export class ConfigPage extends LitElement {
     });
   }
 
+  /**
+   * 17a: a preset click saves at once (the quick view has no Save/Apply), same call as the
+   * legacy settings-user card. After the save, a clean form reloads from the gateway; a dirty
+   * draft keeps its other edits and takes the preset values so the row stays highlighted.
+   */
+  private savePermissionPreset(id: PresetId): Promise<boolean> {
+    const runtimeConfig = this.context.runtimeConfig;
+    const { client, connected } = runtimeConfig.state;
+    return this.permissionPresetSaver.select(
+      id,
+      client && connected ? (method, params) => client.request(method, params) : null,
+      {
+        extraParams: () => ({ sessionKey: runtimeConfig.state.applySessionKey }),
+        afterSave: async () => {
+          const configState = runtimeConfig.state;
+          if (configState.configFormDirty && configState.configForm) {
+            for (const [path, value] of presetChanges(id, configState.configForm)) {
+              runtimeConfig.patchForm(path, value);
+            }
+          }
+          await runtimeConfig.refresh();
+        },
+      },
+    );
+  }
+
   private renderQuickConfig(configObject: Record<string, unknown>) {
     const runtimeConfig = this.context.runtimeConfig;
     const agentsDefaults = asConfigRecord(asConfigRecord(configObject.agents)?.defaults);
@@ -878,13 +906,10 @@ export class ConfigPage extends LitElement {
       onPairMobile: () => void this.context.overlays.openDevicePairSetup(),
       onBrowserEnabledToggle: (enabled) => runtimeConfig.patchForm(["browser", "enabled"], enabled),
       onToolProfileChange: (profile) => runtimeConfig.patchForm(["tools", "profile"], profile),
-      permissionPreset: matchingPreset(configObject),
+      permissionPreset: this.permissionPresetSaver.active(matchingPreset(configObject)),
       permissionPresetsHidden: legacyUserSettingsLoaded(),
-      onPermissionPresetChange: (id) => {
-        for (const [path, value] of presetChanges(id, configObject)) {
-          runtimeConfig.patchForm(path, value);
-        }
-      },
+      permissionPresetError: this.permissionPresetSaver.error,
+      onPermissionPresetChange: (id) => void this.savePermissionPreset(id),
       assistantAvatar: appConfig.assistantIdentity.avatar,
       assistantAvatarUrl: appConfig.assistantIdentity.avatar,
       assistantAvatarSource: appConfig.assistantIdentity.avatarSource,

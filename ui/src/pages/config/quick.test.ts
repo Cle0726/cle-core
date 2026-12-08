@@ -648,6 +648,26 @@ describe("renderQuickSettings", () => {
       expect(row(container)).toBeNull();
     });
 
+    it("shows the save failure next to the rolled-back highlight", () => {
+      const container = document.createElement("div");
+      render(
+        renderQuickSettings(
+          createProps({
+            permissionPreset: "work",
+            onPermissionPresetChange: vi.fn(),
+            permissionPresetError: "gateway offline",
+          }),
+        ),
+        container,
+      );
+
+      const active = row(container)?.querySelectorAll(".qs-segmented__btn--active");
+      expect([...(active ?? [])].map((b) => b.textContent?.trim())).toEqual(["能帮忙干活"]);
+      const error = container.querySelector('[data-testid="qs-permission-presets-error"]');
+      expect(error?.getAttribute("role")).toBe("alert");
+      expect(error?.textContent).toContain("gateway offline");
+    });
+
     it("stays out of the card without a preset handler", () => {
       const container = document.createElement("div");
       render(renderQuickSettings(createProps()), container);

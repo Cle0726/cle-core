@@ -441,6 +441,7 @@ export const ru: TranslationMap = {
       toolProfile: "Профиль инструмента",
       permissionPresets: "Permission presets",
       permissionPresetCustom: "Current config: custom (change it in Advanced settings)",
+      permissionPresetSaveFailed: "Couldn't save the preset: {error}",
     },
   },
   execApproval: {

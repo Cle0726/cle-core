@@ -435,6 +435,7 @@ export const zh_TW: TranslationMap = {
       toolProfile: "Tool profile",
       permissionPresets: "權限預設",
       permissionPresetCustom: "目前設定：自訂（在進階設定中修改）",
+      permissionPresetSaveFailed: "預設沒有儲存成功：{error}",
     },
   },
   execApproval: {
