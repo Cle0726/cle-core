@@ -34,17 +34,17 @@ function readLaser(page, method) {
   });
 }
 
-async function openOverlay(page, label) {
-  // Draw only after the page has settled, so the trail is fresh at capture time.
-  await page
-    .locator("#laolao-splash")
-    .waitFor({ state: "hidden", timeout: 30_000 })
-    .catch(() => {});
+/**
+ * Presses the native laser entry the way a user can reach it. In Pinkie mode
+ * laolao-classic-shell.js folds secondary footer buttons
+ * (data-laolao-footer-secondary) into its 更多 menu: the 演示工具 row clicks
+ * this native button and 演示工具设置 calls __laolaoLaser.openSettings. In
+ * control mode the button sits in the footer: left click opens the overlay,
+ * right click the settings panel. Returns "menu" or "footer".
+ */
+async function pressLaserEntry(page, action) {
   const entry = page.locator(".sidebar-shell__footer #pinkie-laser-entry");
   await entry.waitFor({ state: "attached", timeout: 30_000 });
-  // In Pinkie mode laolao-classic-shell.js folds secondary footer buttons
-  // (data-laolao-footer-secondary) into its 更多 menu; the 演示工具 row there
-  // just clicks this native button. Follow the path a user would take.
   const path = await page
     .waitForFunction(
       () => {
@@ -66,13 +66,23 @@ async function openOverlay(page, label) {
   if (path === "menu") {
     await page.locator(".laolao-footer-more").first().click();
     const row = page.locator(
-      '.laolao-footer-overflow:not([hidden]) .laolao-footer-overflow__item[data-action="presentation"]',
+      `.laolao-footer-overflow:not([hidden]) .laolao-footer-overflow__item[data-action="${action}"]`,
     );
     await row.waitFor({ state: "visible", timeout: 10_000 });
     await row.click();
   } else {
-    await entry.click();
+    await entry.click(action === "presentation-settings" ? { button: "right" } : undefined);
   }
+  return path;
+}
+
+async function openOverlay(page, label) {
+  // Draw only after the page has settled, so the trail is fresh at capture time.
+  await page
+    .locator("#laolao-splash")
+    .waitFor({ state: "hidden", timeout: 30_000 })
+    .catch(() => {});
+  const path = await pressLaserEntry(page, "presentation");
   console.log(`k6-laser-pointer ${label}: opened via ${path}`);
   const report = await page.evaluate(
     (flag) => ({
@@ -206,9 +216,8 @@ await captureShots({
       .locator("#laolao-splash")
       .waitFor({ state: "hidden", timeout: 30_000 })
       .catch(() => {});
-    const entry = page.locator(".sidebar-shell__footer #pinkie-laser-entry");
-    await entry.waitFor({ state: "visible", timeout: 30_000 });
-    await entry.click({ button: "right" });
+    const path = await pressLaserEntry(page, "presentation-settings");
+    console.log(`k6-laser-pointer settings ${width}-${theme}: opened via ${path}`);
     const panel = page.locator("#pinkie-laser-settings");
     await panel.waitFor({ state: "visible", timeout: 5_000 });
     await page.waitForTimeout(300);
