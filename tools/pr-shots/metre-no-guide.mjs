@@ -8,6 +8,9 @@
 //                                  state: no 「从日期范围开始」 card title and the filter box has no
 //                                  「例如 key:… minTokens:2000」 placeholder. Outside Metre both stay
 //                                  (ui/src/pages/usage/view.test.ts).
+//   metre-no-guide-files-pinkie-1440-*  Metre chat with the file panel open (unbound project): the
+//                                  explorer keeps only 「打开项目文件夹…」 (no 「在项目里写代码…」
+//                                  sentence) and the composer model name is not squeezed to 「G…」.
 //
 // Not a K6 migration: no legacy injection is involved, so nothing is blocked.
 import assert from "node:assert/strict";
@@ -120,6 +123,119 @@ await captureShots({
     assert.equal(report.emptyTitles, 0, "empty-state title still rendered");
     assert.ok(!report.text.includes("从日期范围开始"), "「从日期范围开始」 still shown");
     assert.equal(report.placeholder, "", `filter placeholder still set: ${report.placeholder}`);
+    await page.waitForTimeout(300);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// (C) Metre with the file panel open (coordinator 11:5x / 12:2x), 1440 day / night
+// ---------------------------------------------------------------------------
+// The panel is the workbench explorer, still drawn by laolao-workbench.js in Pinkie mode; the
+// sentence is hidden by ui/src/styles/metre-no-guide.css. run 47983139943 (#467) showed the
+// composer model name squeezed to 「G…」 while the panel was open.
+const filesScenario = {
+  ...scenario,
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "把重试上限改成 30 秒。" }],
+      timestamp: now - 130_000,
+    },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: "上限改成 30 秒了。" }],
+      stopReason: "stop",
+      timestamp: now - 120_000,
+    },
+  ],
+  methodResponses: {
+    ...scenario.methodResponses,
+    // An unbound workspace: the explorer shows its empty state with the open-folder button.
+    "pinkie.fs.status": { root: "/mock/workspace", agentId: "metre", bound: false },
+  },
+};
+
+await captureShots({
+  name: "metre-no-guide-files",
+  route: "chat",
+  scenario: filesScenario,
+  widths: [1440],
+  async setup({ page }) {
+    await page.addInitScript(() => {
+      localStorage.setItem("laolao:active-mode", "metre");
+      localStorage.setItem("laolao.workspaceMode.v1", "metre");
+      const markMetre = () => document.documentElement?.setAttribute("data-laolao-mode", "metre");
+      markMetre();
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState === "interactive") {
+          markMetre();
+        }
+      });
+    });
+    await page.reload();
+    await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    await page
+      .getByText("上限改成 30 秒了。", { exact: true })
+      .first()
+      .waitFor({ timeout: 30_000 });
+    const reopen = page.locator(".pk-wb-reopen");
+    await reopen.waitFor({ timeout: 30_000 });
+    await reopen.click();
+    const open = page.locator(".pk-wb-empty .pk-wb-open-project");
+    await open.first().waitFor({ state: "visible", timeout: 30_000 });
+    await page.locator(".agent-chat__input .chat-controls__inline-select-label").first().waitFor();
+    await page.waitForTimeout(500);
+    const report = await page.evaluate(() => {
+      const empty = document.querySelector(".pk-wb-empty");
+      const sentence = empty?.querySelector("p");
+      const button = empty?.querySelector(".pk-wb-open-project");
+      const label = document.querySelector(
+        ".agent-chat__input .chat-controls__model .chat-controls__inline-select-label",
+      );
+      const box = (el) => {
+        const r = el?.getBoundingClientRect();
+        return r ? [r.left, r.top, r.right, r.bottom].map(Math.round) : null;
+      };
+      const input = document.querySelector(".agent-chat__input");
+      const row = label?.closest(".agent-chat__composer-controls, .agent-chat__composer-footer");
+      const shown = (el) => Boolean(el && el.getClientRects().length > 0);
+      return {
+        sentence: sentence ? { text: sentence.textContent, shown: shown(sentence) } : null,
+        button: button ? { text: button.textContent.trim(), shown: shown(button) } : null,
+        label: label
+          ? {
+              text: label.textContent.trim(),
+              client: label.clientWidth,
+              scroll: label.scrollWidth,
+              box: box(label),
+            }
+          : null,
+        input: box(input),
+        row: row
+          ? [...row.children]
+              .filter((el) => el.getClientRects().length > 0)
+              .map((el) => `${String(el.className).split(" ")[0]} ${box(el).join(",")}`)
+          : [],
+      };
+    });
+    console.log(`metre-no-guide-files: ${JSON.stringify(report)}`);
+    assert.ok(report.button?.shown, "「打开项目文件夹…」 button missing");
+    assert.equal(report.button.text, "打开项目文件夹…");
+    assert.ok(!report.sentence?.shown, `file panel sentence still shown: ${report.sentence?.text}`);
+    assert.ok(report.label, "composer model label missing");
+    // Not squeezed to one letter: the whole name fits, or at least 40px of it shows before the…
+    assert.ok(
+      report.label.scroll <= report.label.client + 1 || report.label.client >= 40,
+      `model name squeezed: ${JSON.stringify(report.label)}`,
+    );
+    const labelRight = report.label.box[2];
+    const inputRight = report.input?.[2] ?? Infinity;
+    assert.ok(
+      labelRight <= inputRight + 1,
+      `model name runs past the composer: ${JSON.stringify(report)}`,
+    );
     await page.waitForTimeout(300);
   },
 });
