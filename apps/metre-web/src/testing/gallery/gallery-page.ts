@@ -36,6 +36,16 @@ import {
   DRAFT_STASH_STORAGE_PREFIX,
   type DraftStashStorage,
 } from "../../components/composer/draft-stash.js";
+import "../../components/pin-bar/metre-message-pins.js";
+import { pinIdForTurn } from "../../components/thread/metre-timeline.js";
+import { extractReadableMessage } from "../../components/thread/metre-turn-item.js";
+import {
+  MESSAGE_PINS_STORAGE_PREFIX,
+  pinPreview,
+  type MessagePin,
+  type MessagePinStorage,
+} from "../../components/pin-bar/message-pins.js";
+import type { ThreadTurnItem } from "../../state/thread-store.js";
 
 const GALLERY_STASH_SESSION = "agent:metre:gallery";
 /** Fixed clock so the stash menu's relative times are deterministic. */
@@ -49,6 +59,37 @@ function galleryStashStorage(): DraftStashStorage {
     { id: "g2", text: "补一张夜间主题的截图", at: GALLERY_STASH_NOW - 2 * 3_600_000 },
   ];
   const data = new Map([[DRAFT_STASH_STORAGE_PREFIX + GALLERY_STASH_SESSION, JSON.stringify(items)]]);
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
+
+const GALLERY_PIN_SESSION = "agent:metre:gallery";
+
+/** Pins the first two pinnable fixture messages, deterministically (fixed `at`). */
+function galleryPins(items: readonly ThreadTurnItem[]): readonly MessagePin[] {
+  const pins: MessagePin[] = [];
+  for (const item of items) {
+    const id = pinIdForTurn(item);
+    if (!id || item.type !== "event") {
+      continue;
+    }
+    const readable = extractReadableMessage(item.kind, item.envelope.payload);
+    if (readable?.role) {
+      pins.push({ id, role: readable.role, text: pinPreview(readable.text), at: pins.length + 1 });
+    }
+    if (pins.length === 2) {
+      break;
+    }
+  }
+  return pins;
+}
+
+/** In-memory storage seeded with `pins`, so the gallery never touches real localStorage. */
+function galleryPinStorage(pins: readonly MessagePin[]): MessagePinStorage {
+  const data = new Map([[MESSAGE_PINS_STORAGE_PREFIX + GALLERY_PIN_SESSION, JSON.stringify(pins)]]);
   return {
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => void data.set(key, value),
@@ -113,6 +154,10 @@ export class MetreGalleryPage extends LitElement {
   /** Shared by both draft-stash sections. */
   private readonly stashStorage = galleryStashStorage();
 
+  /** Two pinned fixture messages for the pin sections, plus the in-memory storage holding them. */
+  private readonly pins = galleryPins(this.fixtures.timelineItems);
+  private readonly pinStorage = galleryPinStorage(this.pins);
+
   override createRenderRoot(): this {
     return this;
   }
@@ -144,6 +189,20 @@ export class MetreGalleryPage extends LitElement {
         ${sectionF(
           "metre-timeline",
           html`<metre-timeline .items=${f.timelineItems}></metre-timeline>`,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-timeline (pins)",
+          html`<metre-timeline
+            .items=${f.timelineItems}
+            .sessionKey=${GALLERY_PIN_SESSION}
+            .pinStorage=${this.pinStorage}
+          ></metre-timeline>`,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-message-pins (open)",
+          html`<metre-message-pins .pins=${this.pins} .open=${true}></metre-message-pins>`,
           "760px",
         )}
         ${sectionF(

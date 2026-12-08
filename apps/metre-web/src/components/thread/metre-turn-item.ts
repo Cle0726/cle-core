@@ -26,7 +26,7 @@
 // (thinking/tool/code/fallback JSON) keep their visible label unchanged.
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
 import "../thinking/metre-thinking-block.js";
 import "../tool-cards/metre-tool-card.js";
@@ -247,9 +247,36 @@ export function normalizeCodeBlockPayload(payload: unknown): NormalizedCodeBlock
   };
 }
 
+/** Fired (bubbles, composed) when a message's pin button is pressed. */
+export const TURN_PIN_TOGGLE_EVENT = "metre-turn-pin-toggle";
+
+export interface TurnPinToggleDetail {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
 @customElement("metre-turn-item")
 export class MetreTurnItem extends LitElement {
   @property({ attribute: false }) item!: ThreadTurnItem;
+  /** Stable pin id for a conversational message; empty means no pin button. */
+  @property({ attribute: false }) pinId = "";
+  @property({ attribute: false }) pinned = false;
+
+  @state() private pinFlash = false;
+
+  /** Focus this message's pin button (used after the last pin is removed from the bar). */
+  focusPinButton(): void {
+    this.renderRoot.querySelector<HTMLButtonElement>(".pin")?.focus({ preventScroll: true });
+  }
+
+  /** Briefly highlight this message after jumping to it from the pinned list. */
+  flashPin(): void {
+    this.pinFlash = false;
+    void this.updateComplete.then(() => {
+      this.pinFlash = true;
+    });
+  }
 
   static override styles = css`
     :host {
@@ -329,6 +356,50 @@ export class MetreTurnItem extends LitElement {
     }
     .event:has(.message-body--user) {
       align-items: flex-end;
+    }
+    .pin-footer {
+      display: flex;
+    }
+    .pin {
+      margin-left: -5px;
+      padding: 0 5px;
+      min-height: 22px;
+      border: 0;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--metre-muted);
+      font: 11px/1.2 var(--metre-sans);
+      cursor: pointer;
+      opacity: 0;
+    }
+    :host(:hover) .pin,
+    :host(:focus-within) .pin,
+    .pin[aria-pressed="true"] {
+      opacity: 1;
+    }
+    .pin[aria-pressed="true"] {
+      color: var(--metre-accent);
+    }
+    .pin:is(:hover, :focus-visible) {
+      background: var(--metre-sidebar-hover);
+      color: var(--metre-text);
+      opacity: 1;
+    }
+    .event.pin-flash {
+      animation: pin-flash 1.2s ease-out;
+    }
+    @keyframes pin-flash {
+      from {
+        box-shadow: inset 2px 0 0 var(--metre-accent);
+      }
+      to {
+        box-shadow: inset 2px 0 0 transparent;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .event.pin-flash {
+        animation-duration: 1ms;
+      }
     }
     .patch-card,
     .plan-card,
@@ -471,11 +542,44 @@ export class MetreTurnItem extends LitElement {
     const readable = extractReadableMessage(item.kind, item.envelope.payload);
     const kindClass = readable?.role ? "kind sr-only" : "kind";
     return html`
-      <div class="event">
+      <div
+        class=${this.pinFlash ? "event pin-flash" : "event"}
+        @animationend=${(event: AnimationEvent) => {
+          if (event.animationName === "pin-flash") {
+            this.pinFlash = false;
+          }
+        }}
+      >
         <span class=${kindClass}>${readable ? readable.label : describeEventKind(item.kind)}</span>
         ${this.renderEventBody(item, readable)}
+        ${readable?.role && this.pinId ? this.renderPinFooter(readable.role, readable.text) : nothing}
       </div>
     `;
+  }
+
+  private renderPinFooter(role: "user" | "assistant", text: string): TemplateResult {
+    const on = this.pinned;
+    return html`
+      <div class="pin-footer">
+        <button
+          type="button"
+          class="pin"
+          aria-pressed=${String(on)}
+          aria-label=${on ? "取消置顶这条" : "置顶这条"}
+          @click=${() => this.emitPinToggle(role, text)}
+        >${on ? "已置顶" : "置顶"}</button>
+      </div>
+    `;
+  }
+
+  private emitPinToggle(role: "user" | "assistant", text: string): void {
+    this.dispatchEvent(
+      new CustomEvent<TurnPinToggleDetail>(TURN_PIN_TOGGLE_EVENT, {
+        detail: { id: this.pinId, role, text },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private renderEventBody(
