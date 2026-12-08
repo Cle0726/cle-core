@@ -62,9 +62,27 @@ await captureShots({
       panel.id = "k6-learning-explore-shot";
       panel.className = "pinkie-learning-inline";
       const shell = document.querySelector(".agent-chat__composer-shell")?.getBoundingClientRect();
+      // run 48010649526 / 48013615048: top:16px still ran into the header pills left of
+      // 累计估算. Start below every fixed/sticky overlay near the top that crosses the
+      // composer's column, same rule as k6-learning-devices (#545).
+      let top = 16;
+      if (shell && shell.width > 0) {
+        for (const el of document.body.querySelectorAll("*")) {
+          if (!/^(fixed|sticky)$/.test(getComputedStyle(el).position)) {
+            continue;
+          }
+          const r = el.getBoundingClientRect();
+          const small = r.width * r.height < innerWidth * innerHeight * 0.4;
+          const crosses = r.left < shell.right && r.right > shell.left;
+          if (r.width > 0 && r.height > 0 && small && crosses && r.top < 160) {
+            top = Math.max(top, r.bottom + 12);
+          }
+        }
+      }
       const box =
         shell && shell.width > 0 && shell.top > 200
-          ? `left:${Math.round(shell.left)}px;width:${Math.round(shell.width)}px;top:16px;` +
+          ? `left:${Math.round(shell.left)}px;width:${Math.round(shell.width)}px;` +
+            `top:${Math.round(top)}px;` +
             `bottom:${Math.round(innerHeight - shell.top + 12)}px;`
           : "inset:16px 16px 16px auto;width:min(760px,calc(100vw - 32px));";
       panel.style.cssText =
