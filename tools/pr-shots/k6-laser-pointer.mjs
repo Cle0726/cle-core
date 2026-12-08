@@ -54,8 +54,10 @@ async function openNavDrawer(page) {
 }
 
 /**
- * Closes the drawer again. The overlay canvas now covers the page, so the
- * toggle is clicked from the page rather than through the pointer.
+ * Closes the drawer again. The overlay canvas never blocks clicks
+ * (`pointer-events: none`), but the open toolbox listens to `pointerdown` on
+ * window, so a real click would leave a ripple / stroke in the shot; the
+ * toggle is clicked from the page instead.
  */
 async function closeNavDrawer(page) {
   await page.evaluate((open) => {

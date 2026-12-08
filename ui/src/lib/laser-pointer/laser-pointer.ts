@@ -617,7 +617,12 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       footer?.querySelector(".sidebar-footer-bar") ??
       footer;
     let btn = doc.getElementById(LASER_ENTRY_ID);
-    if (!bar || root.getAttribute("data-laolao-mode") === "metre") {
+    const metre = root.getAttribute("data-laolao-mode") === "metre";
+    if (metre && active) {
+      // Switching into Metre closes an open toolbox: canvas and listeners go.
+      off();
+    }
+    if (!bar || metre) {
       btn?.remove();
       return;
     }
