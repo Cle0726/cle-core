@@ -47,6 +47,18 @@ describe("metre-engine.css", () => {
     expect(unstyled).toEqual([]);
   });
 
+  it("hides the closed changes drawer and lets it cover the stage below 860px", () => {
+    expect(declarationsFor(".pk-eng-drawer[hidden]")).toContain("display: none");
+    expect(declarationsFor(".pk-eng-drawer")).toContain("grid-column: 2");
+    const from = rules.indexOf("@media (max-width: 860px)");
+    expect(from).toBeGreaterThan(0);
+    const narrow = rules.slice(from, rules.indexOf("@media", from + 1));
+    expect(narrow).toMatch(
+      /\.pk-eng-stage--drawer \.pk-eng-drawer \{[^}]*position: absolute;[^}]*inset: 0;/,
+    );
+    expect(narrow).toContain("grid-template-columns: minmax(0, 1fr) 0");
+  });
+
   it("keeps the remove-account / remove-engine link in the warning colour", () => {
     expect(declarationsFor(".pk-eng-setup__link--warn")).toContain(
       "color: var(--metre-warn, #9a4a1f)",
