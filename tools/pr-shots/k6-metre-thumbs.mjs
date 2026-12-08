@@ -64,7 +64,9 @@ await captureShots({
       ctx.fillRect(0, 0, 480, 320);
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(60, 60, 360, 200);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      const blob = await new Promise((resolve) => {
+        canvas.toBlob(resolve, "image/png");
+      });
       const input = document.querySelector(".agent-chat__photo-input");
       const transfer = new DataTransfer();
       transfer.items.add(new File([blob], "metre-thumb.png", { type: "image/png" }));
