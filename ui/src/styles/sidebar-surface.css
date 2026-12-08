@@ -241,8 +241,99 @@
   transform: translateY(-1px);
 }
 
+/* Hover fallback while no sliding glow is mounted (the glow mover sets
+   [data-sb-glide] on <html>; until then rows still answer the pointer). */
+html:not([data-sb-glide])
+  .sidebar
+  :is(.sidebar-recent-session, .nav-item, .laolao-classic-more):hover {
+  background: var(--sb-hover);
+}
+
+/* Section labels: small muted caption. */
+.sidebar .nav-section__label-text {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sb-muted);
+  letter-spacing: 0.02em;
+}
+
+/* New session: one quiet, full-width 32px row like the other shortcuts —
+   no card, no lift, ink text; only the plus keeps the accent. */
+.sidebar .sidebar-new-session:not(.sidebar-new-session--worktree) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sb-ink);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  transform: none;
+}
+
+.sidebar .sidebar-new-session:not(.sidebar-new-session--worktree):hover:not(:disabled) {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+  box-shadow: none;
+  transform: none;
+}
+
+.sidebar .sidebar-new-session .sidebar-new-session__icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.sidebar .sidebar-new-session .sidebar-new-session__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon {
+  transform: rotate(90deg);
+}
+
+/* The worktree twin stays out of the quiet shortcut column. */
+.sidebar .sidebar-new-session--worktree {
+  display: none;
+}
+
+/* Collapsed icon rail: new session is a centred 36px icon button, no label. */
+.sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) {
+  justify-content: center;
+  gap: 0;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin: 0 auto;
+  padding: 0;
+  border-radius: 9px;
+}
+
+.sidebar.sidebar--collapsed
+  .sidebar-new-session:not(.sidebar-new-session--worktree)
+  > :not(.sidebar-new-session__icon) {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sb-glide {
+  .sb-glide,
+  .sidebar .sidebar-new-session .sidebar-new-session__icon {
     transition: none;
+  }
+
+  .sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon {
+    transform: none;
   }
 }

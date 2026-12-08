@@ -41,3 +41,124 @@ describe("sidebar surface skin", () => {
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);
   });
 });
+
+// Rule body for an exact selector (whitespace-normalised), or null.
+function ruleBody(selector: string): string | null {
+  const norm = (value: string) => value.replace(/\s+/g, " ").trim();
+  const want = norm(selector);
+  const flat = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const match of flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (norm(match[1]) === want) {
+      return norm(match[2]);
+    }
+  }
+  return null;
+}
+
+// Parity ledger against super-pinkie ui/injections/laolao-sidebar-surface.css.
+// Every rule group of the injection lands in exactly one bucket; only the
+// "native" bucket is painted here, the rest names who owns it.
+const PARITY = {
+  native: [
+    "surface: shell-nav / sidebar mist / right-edge fade / flat chrome (K6-26 #155)",
+    "rows: transparent rounded rows, active card + growing dot, sliding glow (K6-26 #155)",
+    "footer + brand icons: icon-only, lift on hover (K6-26 #155)",
+    "rows: hover fallback while no glow is mounted",
+    "section label caption",
+    "S1/S12: new session as a quiet 32px shortcut row, accent plus",
+    "S1/S12: worktree twin hidden",
+    "collapsed rail: 36px centred new-session icon, label hidden",
+  ],
+  ownedElsewhere: {
+    "autohide slide-out / card / peek / edge handle": "sidebar-autohide (#494)",
+    "grid-template-columns layout rewrite": "side-layout (#500)",
+  },
+  injectionDomOnly: [
+    "#laolao-session-manager group heads / rows / fold / origin / away / workers / fade mask",
+    ".laolao-session-controls search pill, managed buttons, .pinkie-sidebar-entry",
+    ".pinkie-session-search-* dialog (S8)",
+    ".pinkie-connection-status (S6)",
+    "new-session ::after shortcut hint (data-pinkie-shortcut)",
+  ],
+  notApplicable: {
+    "≤1100 drawer solid base (B11·S5)": "native --panel is opaque in every theme",
+    "night --sb-status-* values": "no native consumer of --sb-status-* yet",
+  },
+} as const;
+
+describe("sidebar surface parity with the legacy injection", () => {
+  it("accounts for every injection rule group exactly once", () => {
+    const all = [
+      ...PARITY.native,
+      ...Object.keys(PARITY.ownedElsewhere),
+      ...PARITY.injectionDomOnly,
+      ...Object.keys(PARITY.notApplicable),
+    ];
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.length).toBe(17);
+  });
+
+  it("paints the new-session button as a quiet 32px shortcut row", () => {
+    const body = ruleBody(".sidebar .sidebar-new-session:not(.sidebar-new-session--worktree)");
+    expect(body).not.toBeNull();
+    for (const decl of [
+      "height: 32px",
+      "min-height: 32px",
+      "padding: 0 12px",
+      "border-radius: 8px",
+      "background: transparent",
+      "box-shadow: none",
+      "color: var(--sb-ink)",
+      "font-weight: 400",
+    ]) {
+      expect(body).toContain(decl);
+    }
+  });
+
+  it("keeps only the plus in the accent and turns it on hover", () => {
+    expect(ruleBody(".sidebar .sidebar-new-session .sidebar-new-session__icon")).toContain(
+      "color: var(--accent)",
+    );
+    expect(
+      ruleBody(".sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon"),
+    ).toContain("transform: rotate(90deg)");
+  });
+
+  it("hides the worktree twin", () => {
+    expect(ruleBody(".sidebar .sidebar-new-session--worktree")).toBe("display: none;");
+  });
+
+  it("shrinks new session to a centred 36px icon on the collapsed rail", () => {
+    const body = ruleBody(
+      ".sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree)",
+    );
+    expect(body).toContain("width: 36px");
+    expect(body).toContain("height: 36px");
+    expect(body).toContain("justify-content: center");
+    expect(
+      ruleBody(
+        ".sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) > :not(.sidebar-new-session__icon)",
+      ),
+    ).toBe("display: none;");
+  });
+
+  it("keeps a hover tint on rows while no sliding glow is mounted", () => {
+    expect(
+      ruleBody(
+        "html:not([data-sb-glide]) .sidebar :is(.sidebar-recent-session, .nav-item, .laolao-classic-more):hover",
+      ),
+    ).toBe("background: var(--sb-hover);");
+  });
+
+  it("captions section labels in the muted ink", () => {
+    const body = ruleBody(".sidebar .nav-section__label-text");
+    expect(body).toContain("font-size: 11.5px");
+    expect(body).toContain("color: var(--sb-muted)");
+  });
+
+  it("never styles injection-only DOM (that waits for the sidebar wiring)", () => {
+    expect(css).not.toMatch(
+      /#laolao-session-manager|pinkie-session-search|pinkie-connection-status|data-pinkie-shortcut/,
+    );
+  });
+});
