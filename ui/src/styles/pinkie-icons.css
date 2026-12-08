@@ -5,8 +5,9 @@
  * - 减少动效：原文用强制覆盖把动画关掉；这里反过来，所有 animation / transition（和齿轮旋转）只在
  *   「没要求减少动效」时才写（@media no-preference + 零权重的 :where(html:not([data-pinkie-reduce-motion]))）。
  * - 夜间小记号走 :root[data-theme-mode="dark"]。
- * - 原文最后一段「每一个图标都会回应」的全局兜底（全应用所有按钮里的 svg 弹跳 / 按下缩 / 菜单依次蹦出 /
- *   下拉箭头翻转，以及配套的全局减少动效强制覆盖）没迁，等协调者裁定（watch.escalate）。 */
+ * - 原文最后一段「每一个图标都会回应」的全局兜底，按协调者 12-07 19:21 裁定 (3) 只迁下拉小箭头
+ *   （svg[class*="caret"] / svg[class*="chevron"]）的悬停下点与展开翻转，放在动效段里；全应用按钮 svg
+ *   的悬停弹跳 / 按下缩 / 菜单依次蹦出不迁，删注入后随之消失。 */
 
 .pinkie-ic {
   --pk-mark: var(--accent, #d9508d);
@@ -316,5 +317,22 @@ html
     animation:
       pinkie-ic-in 0.42s cubic-bezier(0.3, 1.6, 0.5, 1) backwards,
       pinkie-ic-breathe 3.2s ease-in-out 0.5s infinite;
+  }
+
+  /* 下拉小箭头：悬停时往下点一下，展开时翻过来。 */
+  :where(html:not([data-pinkie-reduce-motion]))
+    :is(button, [role="button"], summary)
+    :is(svg[class*="caret"], svg[class*="chevron"]) {
+    transition: transform 0.28s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  :where(html:not([data-pinkie-reduce-motion]))
+    :is(button, [role="button"], summary):is(:hover, :focus-visible)
+    :is(svg[class*="caret"], svg[class*="chevron"]) {
+    transform: translateY(1.5px);
+  }
+  :where(html:not([data-pinkie-reduce-motion]))
+    :is(button, [role="button"], summary)[aria-expanded="true"]
+    :is(svg[class*="caret"], svg[class*="chevron"]) {
+    transform: rotate(180deg);
   }
 }
