@@ -7,8 +7,8 @@
 //   laolao-mode-menu-fx.css
 // is answered with an empty 200 so the shot shows only what the native stylesheet
 // draws. The legacy laolao-mode-switcher.js still renders the switcher and menu DOM
-// (its native boot is cle-core#610). captureShots runs `setup` after the first
-// navigation, so the route is installed there and the page reloaded.
+// (its native boot is cle-core#610). The route goes in `prepare`, which captureShots
+// runs before the first navigation, so the legacy sheet is never applied.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-mode-menu-fx\.css(?:\?|$)/;
@@ -39,15 +39,16 @@ await captureShots({
   route: "chat",
   scenario,
   widths: [1440, 820],
+  async prepare({ page }) {
+    await page.route(BLOCKED, (route) =>
+      route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+    );
+  },
   async setup({ page }) {
     if (!pinkie) {
       // Without the skin injection nothing renders the switcher yet (native boot: #610).
       return;
     }
-    await page.route(BLOCKED, (route) =>
-      route.fulfill({ status: 200, contentType: "text/css", body: "" }),
-    );
-    await page.reload();
     await page
       .getByText("点左上角的头像就能挑模式。", { exact: true })
       .first()
@@ -73,7 +74,6 @@ await captureShots({
     if (isolation !== "isolate") {
       throw new Error(`mode-menu-fx.css not applied: portrait isolation=${isolation}`);
     }
-    // Entry motion: --laolao-mode-fx-entry (640ms) plus the 40ms-per-row stagger.
-    await page.waitForTimeout(1_000);
+    // No settle wait: captureShots runs with reducedMotion "reduce", so the entry motion never plays.
   },
 });
