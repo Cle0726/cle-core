@@ -201,6 +201,29 @@ describe("study-desk handbook wiring", () => {
     expect(views).toBeGreaterThan(core);
   });
 
+  it("pads .desk-date-row clear of the floating .desk-page-tools", () => {
+    const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+    const core = readFileSync(path.join(repo, "ui/src/styles/study-desk-core.css"), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const rules = (selector: string) =>
+      [...core.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((m) => m[1].trim() === selector)
+        .map((m) => m[2]);
+    const px = (decls: string | undefined, prop: string) =>
+      Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(decls ?? "")?.[1] ?? Number.NaN);
+    // 剪报本 ends the row; the tools (close button) float over the page's top-right corner.
+    const tools = rules("#pinkie-study-desk.pk-ink .desk-page-tools").find((d) =>
+      /position:\s*absolute/.test(d),
+    );
+    const action = rules("#pinkie-study-desk.pk-ink .desk-page-action")[0];
+    const row = rules("#pinkie-study-desk.pk-ink .desk-page .desk-date-row")[0];
+    const corner = px(tools, "right") + px(action, "width");
+    expect(corner).toBeGreaterThan(0);
+    expect(px(row, "padding-right")).toBeGreaterThanOrEqual(corner + 8);
+  });
+
   it("entry view title is 手账条目", () => {
     const { desk } = setup();
     desk.go("entry", { ref: "kp:a.1" });
