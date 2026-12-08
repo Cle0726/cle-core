@@ -1,3 +1,4 @@
+import { createRewardViewSpec } from "./reward-view.ts";
 /**
  * Native Study Desk shell controller (migrated from `laolao-study-desk.js`).
  *
@@ -320,6 +321,7 @@ export function createStudyDeskController(
             deskView: rawView,
             notesRoute: config.notesRoute as Record<string, unknown> | undefined,
             vocabRoute: config.vocabRoute as Record<string, unknown> | undefined,
+            rewardSummary: config.rewardSummary as Record<string, unknown> | undefined,
           },
           z: i + 1,
           host: null,
@@ -1493,6 +1495,12 @@ export function createStudyDeskController(
     title: "舞台",
     mount: (host) => mountStageView(focusedPane(), host),
   });
+  const rewardSpec = createRewardViewSpec({
+    storage,
+    getStickerSrc: sticker,
+    onAgain: (viewCtx) => viewCtx.go("drill"),
+  });
+  registerView("reward", rewardSpec);
   registerView("library", {
     title: "书架",
     mount: (host) => {
@@ -1548,6 +1556,7 @@ export function createStudyDeskController(
     win.removeEventListener("popstate", onReconcile);
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
+    rewardSpec.dispose();
   }
 
   return {
