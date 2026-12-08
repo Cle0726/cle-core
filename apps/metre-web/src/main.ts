@@ -1,4 +1,5 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
+import { bindCompareLive } from "./controllers/compare-live-wire.js";
 import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
@@ -40,6 +41,7 @@ import {
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import { createBoundComposerWiring, type ComposerLiveWiring } from "./controllers/composer-live-wiring.js";
 import {
   SidebarManagementBridge,
   type SidebarSessionRow,
@@ -56,6 +58,11 @@ import type { MetreSettingsState } from "./components/settings/settings-store.js
 import type { ExportConfirmDetail } from "./components/export/metre-export-dialog.js";
 import { ApprovalController } from "./components/approval/approval-controller.js";
 import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
+import {
+  describeSubagentStopError,
+  describeSubagentStopReply,
+  type SubagentStopDetail,
+} from "./components/thread/subagent-stop.js";
 import {
   MetreLockController,
   type MetreLockStatus,
@@ -614,6 +621,10 @@ export interface LiveShellActionPorts {
     readonly text: string;
     readonly idempotencyKey: string;
   }) => void;
+  /** Optional live composer wiring handling queue/tempo/attachments/quote/errors. */
+  readonly composerWiring?: ComposerLiveWiring;
+  /** Optional error callback invoked when `chat.send` or `chat.abort` rejects. */
+  readonly onSendError?: (error: unknown) => void;
 }
 
 export interface LiveShellActionHandle {
@@ -725,7 +736,8 @@ export function bindLiveShellActions(
       return;
     }
     const text = detail.text.trim();
-    if (!text) {
+    const hasAttachments = Boolean(ports.composerWiring?.hasPendingAttachments());
+    if (!text && !hasAttachments) {
       return;
     }
     const eventKey = normalizeSessionKey(detail.key);
@@ -736,6 +748,10 @@ export function bindLiveShellActions(
       // sending -- updates the selection state, URL `?session=`, and UI repaint -- so the send is
       // never silently dropped (K8-3 Bootstrap Phase 2) and a refresh/share keeps pointing at it.
       ports.setSelectedKey(sessionKey);
+    }
+    if (ports.composerWiring) {
+      void ports.composerWiring.submit({ sessionKey, text });
+      return;
     }
     const idempotencyKey = randomIdempotencyKey();
     try {
@@ -750,8 +766,8 @@ export function bindLiveShellActions(
         idempotencyKey,
       })
       .then(() => ports.refreshSessions())
-      .catch(() => {
-        // Safe fallback: no error-surfacing UI slot for a failed send yet.
+      .catch((error: unknown) => {
+        ports.onSendError?.(error);
       });
   };
 
@@ -761,8 +777,8 @@ export function bindLiveShellActions(
     if (!sessionKey) {
       return;
     }
-    void ports.rpc.request("chat.abort", { sessionKey }).catch(() => {
-      // Safe fallback: no error-surfacing UI slot for a failed abort yet.
+    void ports.rpc.request("chat.abort", { sessionKey }).catch((error: unknown) => {
+      ports.onSendError?.(error);
     });
   };
 
@@ -964,6 +980,19 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
+  const compareWire = bindCompareLive({
+    target: app,
+    rpc: gateway,
+    onChange: () => requestRepaint?.(),
+  });
+  const { wiring: composerWiring, dispose: disposeComposer } = createBoundComposerWiring(app, {
+    rpc: gateway,
+    storage: window.localStorage,
+    refreshSessions: () => refreshSessions(),
+    onChange: () => requestRepaint?.(),
+    scheduler: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (h) => window.clearTimeout(h as number) },
+    initialSendKey: currentSettings.sendKey,
+  });
   const diffWorkbenchWire = bindDiffWorkbenchLive({
     target: app,
     rpc: gateway,
@@ -1093,6 +1122,7 @@ export async function bootstrap(): Promise<void> {
     }
     const locked = Boolean(lockStatus?.locked);
     const boardState = liveFacade.getBoardState();
+    const streaming = isSelectedSessionStreaming(selectedKey, sessions, boardState, locked);
     app.model = {
       sessions,
       connection: gateway.getState(),
@@ -1102,7 +1132,8 @@ export async function bootstrap(): Promise<void> {
       onManualRetry: () => gateway.start(),
       theme,
       locked,
-      streaming: isSelectedSessionStreaming(selectedKey, sessions, boardState, locked),
+      streaming,
+      ...composerWiring.syncAndProjectModelPatch({ sessionKey: selectedKey, streaming, locked, connected: gateway.getState() === "connected", sendKey: currentSettings.sendKey }),
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,
@@ -1124,6 +1155,7 @@ export async function bootstrap(): Promise<void> {
       onRuntimeModeChange: handleRuntimeModeChange,
       sidebarActions,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
+      ...compareWire.getModelFields(),
       ...diffWorkbenchWire.getModelFields(),
     };
   };
@@ -1223,11 +1255,13 @@ export async function bootstrap(): Promise<void> {
     if (state === "connected") {
       void refreshLockStatus();
       void refreshApprovals();
+      void composerWiring.refreshSlashCommands();
       void refreshSessions().then(() => runReconnectCatchup());
       void diffWorkbenchWire.refreshActiveDiff();
     }
   });
   gateway.onEvent((event) => {
+    compareWire.ingestGatewayEvent(event);
     if (event.event === "sessions.changed") {
       void refreshSessions();
     }
@@ -1241,6 +1275,7 @@ export async function bootstrap(): Promise<void> {
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
     app.onThreadEvent(envelope);
     liveFacade.notifyThreadEvent();
+    composerWiring.notifyThreadEvent(envelope);
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
@@ -1252,6 +1287,29 @@ export async function bootstrap(): Promise<void> {
         void reconnectCatchup.refreshPendingForThread(envelope.threadId);
       }
     }
+  });
+
+  // One stop request per child at a time; the card shows why a stop did not take.
+  const stoppingSubagents = new Set<string>();
+  app.addEventListener("metre-subagent-stop", (event) => {
+    const detail = (event as CustomEvent<SubagentStopDetail>).detail;
+    if (!detail || typeof detail.childThreadId !== "string") {
+      return;
+    }
+    const { childThreadId } = detail;
+    const settle = typeof detail.settle === "function" ? detail.settle : () => {};
+    if (stoppingSubagents.has(childThreadId)) {
+      settle(null);
+      return;
+    }
+    stoppingSubagents.add(childThreadId);
+    void gateway
+      .request("metre.subagent.stop", { childThreadId })
+      .then(
+        (reply) => settle(describeSubagentStopReply(reply)),
+        (error) => settle(describeSubagentStopError(error)),
+      )
+      .finally(() => stoppingSubagents.delete(childThreadId));
   });
 
   // The shell owns sidebar selection changes locally (keyboard jump/cycle,
@@ -1320,6 +1378,8 @@ export async function bootstrap(): Promise<void> {
     onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) => {
       app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey);
     },
+    composerWiring,
+    onSendError: (error) => composerWiring.reportError(error, "操作失败"),
   });
 
   const disposeLiveShell = () => {
@@ -1327,9 +1387,11 @@ export async function bootstrap(): Promise<void> {
     approvalRefreshSeq += 1;
     unsubBoard();
     unsubProviders();
+    disposeComposer();
     unsubSidebar();
     liveFacade.dispose();
     actionsHandle.dispose();
+    compareWire.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);
   window.addEventListener("beforeunload", disposeLiveShell);

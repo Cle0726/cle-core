@@ -1,0 +1,483 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installModeSwitcher } from "./mode-switcher-boot.ts";
+
+type Handle = NonNullable<ReturnType<typeof installModeSwitcher>>;
+
+interface PinkieHost {
+  modeSwitcher?: unknown;
+  [key: string]: unknown;
+}
+
+type ListenerCall = readonly [type: string, listener: unknown, options?: unknown];
+
+const MODES = ["chat", "project", "thinking", "learning", "unrestricted", "metre"] as const;
+const MODE_IDS: readonly string[] = MODES;
+
+const live = new Set<Handle>();
+
+function host(): { Pinkie?: PinkieHost } {
+  return window as unknown as { Pinkie?: PinkieHost };
+}
+
+function install(): Handle {
+  const handle = installModeSwitcher({ win: window, doc: document });
+  if (handle === null) {
+    throw new Error("installModeSwitcher unexpectedly returned null");
+  }
+  live.add(handle);
+  return handle;
+}
+
+function release(handle: Handle): void {
+  live.delete(handle);
+  handle.dispose();
+}
+
+function flush(ms = 32): Promise<void> {
+  return new Promise((done) => {
+    setTimeout(done, ms);
+  });
+}
+
+function setUrl(search: string): void {
+  history.replaceState(null, "", `/${search}`);
+}
+
+function mountChrome(): { identity: HTMLElement; crumb: HTMLElement } {
+  const brand = document.createElement("div");
+  brand.className = "sidebar-brand";
+  const identity = document.createElement("div");
+  identity.className = "sidebar-brand__identity";
+  brand.append(identity);
+  const crumb = document.createElement("span");
+  crumb.className = "laolao-classic-breadcrumb__mode";
+  document.body.append(brand, crumb);
+  return { identity, crumb };
+}
+
+function switcherEl(): HTMLElement {
+  const el = document.querySelector<HTMLElement>(".laolao-mode-switcher");
+  if (el === null) {
+    throw new Error(".laolao-mode-switcher is not mounted");
+  }
+  return el;
+}
+
+function clickSwitcher(): void {
+  const el = switcherEl();
+  const target = el.querySelector<HTMLElement>("button") ?? el;
+  target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function isMenuOpen(): boolean {
+  const menu = document.querySelector<HTMLElement>(".laolao-mode-menu");
+  return (
+    menu !== null && menu.isConnected && !menu.hidden && menu.getAttribute("aria-hidden") !== "true"
+  );
+}
+
+function optionModes(): string[] {
+  const options = Array.from(
+    document.querySelectorAll<HTMLElement>(".laolao-mode-menu .laolao-mode-menu__option"),
+  );
+  return options.map((option) => {
+    const candidates = [...Object.values(option.dataset), option.getAttribute("value")];
+    const found = candidates.find(
+      (value): value is string => typeof value === "string" && MODE_IDS.includes(value),
+    );
+    return found ?? "";
+  });
+}
+
+function isAbortedSignalOptions(options: unknown): boolean {
+  if (typeof options !== "object" || options === null) {
+    return false;
+  }
+  const signal: unknown = Reflect.get(options, "signal");
+  return signal instanceof AbortSignal && signal.aborted;
+}
+
+function countCleaned(
+  adds: readonly ListenerCall[],
+  removes: readonly ListenerCall[],
+  type: string,
+): number {
+  const added = adds.filter((call) => call[0] === type);
+  for (const [, listener, options] of added) {
+    const removed = removes.some((call) => call[0] === type && call[1] === listener);
+    expect(removed || isAbortedSignalOptions(options)).toBe(true);
+  }
+  return added.length;
+}
+
+beforeEach(() => {
+  setUrl("");
+});
+
+afterEach(() => {
+  for (const handle of live) {
+    handle.dispose();
+  }
+  live.clear();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+  localStorage.clear();
+  sessionStorage.clear();
+  delete document.documentElement.dataset.laolaoMode;
+  Reflect.deleteProperty(window, "Pinkie");
+  history.replaceState(null, "", "/");
+});
+
+describe("installModeSwitcher — coexistence", () => {
+  it("returns null and preserves a pre-existing window.Pinkie.modeSwitcher and sibling keys", () => {
+    const existing = Object.freeze({ owner: "someone-else" });
+    const sibling = { marker: true };
+    host().Pinkie = { modeSwitcher: existing, sibling };
+    mountChrome();
+
+    const result = installModeSwitcher({ win: window, doc: document });
+
+    expect(result).toBeNull();
+    expect(host().Pinkie?.modeSwitcher).toBe(existing);
+    expect(host().Pinkie?.sibling).toBe(sibling);
+    expect(document.querySelector(".laolao-mode-switcher")).toBeNull();
+  });
+
+  it("second install while active returns null without throwing or mutating the published api", () => {
+    const first = install();
+    const published = host().Pinkie?.modeSwitcher;
+    expect(published).toBe(first.publicApi);
+
+    let second: ReturnType<typeof installModeSwitcher> = null;
+    expect(() => {
+      second = installModeSwitcher({ win: window, doc: document });
+    }).not.toThrow();
+
+    expect(second).toBeNull();
+    expect(host().Pinkie?.modeSwitcher).toBe(published);
+  });
+});
+
+describe("installModeSwitcher — publication lifecycle", () => {
+  it("publishes a frozen api on window.Pinkie.modeSwitcher", () => {
+    const handle = install();
+    const api = handle.publicApi;
+
+    expect(host().Pinkie?.modeSwitcher).toBe(api);
+    expect(Object.isFrozen(api)).toBe(true);
+    expect(typeof api.activeMode).toBe("function");
+    expect(typeof api.switchMode).toBe("function");
+    expect(typeof api.render).toBe("function");
+    expect(typeof api.closeMenu).toBe("function");
+    expect(typeof handle.dispose).toBe("function");
+  });
+
+  it("removes window.Pinkie.modeSwitcher on dispose()", () => {
+    const handle = install();
+    release(handle);
+
+    expect(host().Pinkie?.modeSwitcher).toBeUndefined();
+  });
+
+  it("does not delete window.Pinkie.modeSwitcher on dispose() when replaced by someone else", () => {
+    const handle = install();
+    const pinkie = host().Pinkie;
+    if (pinkie === undefined) {
+      throw new Error("window.Pinkie was not created");
+    }
+    const replacement = Object.freeze({ owner: "replacement" });
+    pinkie.modeSwitcher = replacement;
+
+    release(handle);
+
+    expect(host().Pinkie?.modeSwitcher).toBe(replacement);
+  });
+
+  it("can be reinstalled after dispose()", () => {
+    const first = install();
+    const firstApi = first.publicApi;
+    release(first);
+
+    const second = install();
+
+    expect(second.publicApi).not.toBe(firstApi);
+    expect(host().Pinkie?.modeSwitcher).toBe(second.publicApi);
+  });
+});
+
+describe("installModeSwitcher — activeMode()", () => {
+  it("defaults to chat", () => {
+    const { publicApi } = install();
+    expect(publicApi.activeMode()).toBe("chat");
+  });
+
+  it("resolves project from ?session=agent:project:demo", () => {
+    setUrl("?session=agent:project:demo");
+    const { publicApi } = install();
+    expect(publicApi.activeMode()).toBe("project");
+  });
+
+  it("resolves metre from ?session=agent:roles:pinkie-child:c1", () => {
+    setUrl("?session=agent:roles:pinkie-child:c1");
+    const { publicApi } = install();
+    expect(publicApi.activeMode()).toBe("metre");
+  });
+
+  it("falls back to localStorage laolao:active-mode", () => {
+    localStorage.setItem("laolao:active-mode", "thinking");
+    const { publicApi } = install();
+    expect(publicApi.activeMode()).toBe("thinking");
+  });
+
+  it("prefers the session URL over localStorage", () => {
+    localStorage.setItem("laolao:active-mode", "learning");
+    setUrl("?session=agent:project:demo");
+    const { publicApi } = install();
+    expect(publicApi.activeMode()).toBe("project");
+  });
+});
+
+describe("installModeSwitcher — render()", () => {
+  it("sets data-laolao-mode and dispatches laolao:modechange", () => {
+    setUrl("?session=agent:project:demo");
+    mountChrome();
+    const seen = new Set<Event>();
+    const onChange = (event: Event): void => {
+      seen.add(event);
+    };
+    window.addEventListener("laolao:modechange", onChange);
+    document.addEventListener("laolao:modechange", onChange);
+
+    try {
+      const { publicApi } = install();
+      publicApi.render();
+
+      expect(document.documentElement.dataset.laolaoMode).toBe("project");
+      expect(seen.size).toBeGreaterThanOrEqual(1);
+      for (const event of seen) {
+        if (event instanceof CustomEvent && typeof event.detail === "object" && event.detail) {
+          const mode: unknown = Reflect.get(event.detail, "mode");
+          if (mode !== undefined) {
+            expect(mode).toBe("project");
+          }
+        }
+      }
+    } finally {
+      window.removeEventListener("laolao:modechange", onChange);
+      document.removeEventListener("laolao:modechange", onChange);
+    }
+  });
+
+  it("mounts .laolao-mode-switcher inside .sidebar-brand__identity idempotently", () => {
+    const { identity } = mountChrome();
+    const { publicApi } = install();
+
+    publicApi.render();
+    publicApi.render();
+    publicApi.render();
+
+    const switchers = document.querySelectorAll(".laolao-mode-switcher");
+    expect(switchers).toHaveLength(1);
+    expect(identity.contains(switchers[0] ?? null)).toBe(true);
+  });
+
+  it("updates .laolao-classic-breadcrumb__mode text per mode", () => {
+    const { crumb } = mountChrome();
+    const { publicApi } = install();
+
+    publicApi.render();
+    const chatLabel = crumb.textContent?.trim() ?? "";
+    expect(chatLabel).not.toBe("");
+
+    setUrl("?session=agent:project:demo");
+    publicApi.render();
+    const projectLabel = crumb.textContent?.trim() ?? "";
+    expect(projectLabel).not.toBe("");
+    expect(projectLabel).not.toBe(chatLabel);
+    expect(document.documentElement.dataset.laolaoMode).toBe("project");
+  });
+});
+
+describe("installModeSwitcher — menu", () => {
+  it("opens .laolao-mode-menu with all six options on click", async () => {
+    mountChrome();
+    const { publicApi } = install();
+    publicApi.render();
+
+    clickSwitcher();
+    await flush();
+
+    expect(isMenuOpen()).toBe(true);
+    const modes = optionModes();
+    expect(modes).toHaveLength(6);
+    expect([...modes].toSorted()).toEqual([...MODE_IDS].toSorted());
+  });
+
+  it("closeMenu() closes the menu", async () => {
+    mountChrome();
+    const { publicApi } = install();
+    publicApi.render();
+
+    clickSwitcher();
+    await flush();
+    expect(isMenuOpen()).toBe(true);
+
+    publicApi.closeMenu();
+    await flush();
+    expect(isMenuOpen()).toBe(false);
+  });
+
+  it("Escape closes the menu", async () => {
+    mountChrome();
+    const { publicApi } = install();
+    publicApi.render();
+
+    clickSwitcher();
+    await flush();
+    expect(isMenuOpen()).toBe(true);
+
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await flush();
+    expect(isMenuOpen()).toBe(false);
+  });
+});
+
+describe("installModeSwitcher — dispose()", () => {
+  it("removes popstate and pinkie:open-session-in-mode listeners cleanly", () => {
+    const winAdd = vi.spyOn(window, "addEventListener");
+    const winRemove = vi.spyOn(window, "removeEventListener");
+    const docAdd = vi.spyOn(document, "addEventListener");
+    const docRemove = vi.spyOn(document, "removeEventListener");
+
+    mountChrome();
+    const handle = install();
+    handle.publicApi.render();
+    release(handle);
+
+    const winAdds: readonly ListenerCall[] = winAdd.mock.calls;
+    const winRemoves: readonly ListenerCall[] = winRemove.mock.calls;
+    const docAdds: readonly ListenerCall[] = docAdd.mock.calls;
+    const docRemoves: readonly ListenerCall[] = docRemove.mock.calls;
+
+    for (const type of ["popstate", "pinkie:open-session-in-mode"]) {
+      const total =
+        countCleaned(winAdds, winRemoves, type) + countCleaned(docAdds, docRemoves, type);
+      expect(total).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("ignores popstate after dispose()", async () => {
+    mountChrome();
+    const handle = install();
+    handle.publicApi.render();
+    expect(document.documentElement.dataset.laolaoMode).toBe("chat");
+
+    release(handle);
+    setUrl("?session=agent:project:demo");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await flush();
+
+    expect(document.documentElement.dataset.laolaoMode).not.toBe("project");
+  });
+
+  it("disconnects the Pinkie.domWatch observer so later DOM changes do not remount", async () => {
+    mountChrome();
+    const handle = install();
+    handle.publicApi.render();
+    release(handle);
+
+    document.body.innerHTML = "";
+    const { identity } = mountChrome();
+    identity.append(document.createElement("span"));
+    await flush();
+
+    expect(document.querySelector(".laolao-mode-switcher")).toBeNull();
+    expect(host().Pinkie?.modeSwitcher).toBeUndefined();
+  });
+});
+
+describe("mode-switch static invariants", () => {
+  const files = [
+    "mode-switcher-boot.ts",
+    "mode-switcher-menu.ts",
+    "mode-switcher-transition.ts",
+    "mode-switcher-dock.ts",
+    "mode-switcher-catalog.ts",
+  ] as const;
+  const here = dirname(fileURLToPath(import.meta.url));
+
+  it.each(files)("%s creates zero MutationObserver instances", (file) => {
+    const source = readFileSync(resolve(here, file), "utf8");
+    expect(source.length).toBeGreaterThan(0);
+    expect(source.match(/\bnew\s+MutationObserver\b/g) ?? []).toHaveLength(0);
+  });
+});
+
+describe("installModeSwitcher — legacy laolao-mode-switcher.js", () => {
+  function appendLegacyScript(src = "/laolao-mode-switcher.js?v=1"): void {
+    const script = document.createElement("script");
+    script.src = src;
+    document.head.append(script);
+  }
+
+  function setReadyState(state: DocumentReadyState): void {
+    Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, "readyState");
+    document.head.querySelectorAll("script").forEach((script) => script.remove());
+  });
+
+  it.each(["complete", "interactive"] as const)(
+    "returns null when the %s page already carries the legacy script",
+    async (state) => {
+      setReadyState(state);
+      mountChrome();
+      appendLegacyScript();
+
+      expect(installModeSwitcher({ win: window, doc: document })).toBeNull();
+      await flush();
+
+      expect(host().Pinkie?.modeSwitcher).toBeUndefined();
+      expect(document.querySelector(".laolao-mode-switcher")).toBeNull();
+    },
+  );
+
+  it("yields at DOMContentLoaded when the legacy script tag was parsed", async () => {
+    setReadyState("loading");
+    mountChrome();
+    install();
+    expect(host().Pinkie?.modeSwitcher).toBeDefined();
+
+    appendLegacyScript();
+    setReadyState("interactive");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+
+    expect(host().Pinkie?.modeSwitcher).toBeUndefined();
+    expect(document.querySelector(".laolao-mode-switcher")).toBeNull();
+    expect(document.querySelectorAll(".laolao-mode-menu")).toHaveLength(0);
+  });
+
+  it("renders at DOMContentLoaded without the legacy script and opens exactly one menu", async () => {
+    setReadyState("loading");
+    mountChrome();
+    install();
+
+    setReadyState("interactive");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+    clickSwitcher();
+    await flush();
+
+    expect(isMenuOpen()).toBe(true);
+    expect(document.querySelectorAll(".laolao-mode-menu")).toHaveLength(1);
+  });
+});
