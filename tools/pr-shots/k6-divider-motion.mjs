@@ -3,6 +3,13 @@
 // Blocked legacy injection (200, empty body): laolao-divider.css, laolao-motion-system.css, plus the five
 // legacy skin sheets that cle-core#653 replaces: while those still load, their important-flag rules
 // decide the cascade and the native port cannot be seen at all.
+// laolao-night.css is NOT blocked (cle-core#653 Option B keeps it legacy until night-skin is
+// migrated). In the dark theme its ID-specificity important rules still own the chat bubbles
+// (user bubble 1px border, assistant bubble gradient + shadow); the legacy divider used to beat
+// them with :not(#p1):not(#p2):not(#p3), the native port (no important flag) cannot. So the
+// bubble checks are per theme: light asserts the native divider look, dark asserts what
+// laolao-night actually paints. Thread veil, the turn separator and motion tokens are native
+// in both themes.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -71,7 +78,7 @@ await captureShots({
       });
     }
   },
-  async setup({ page }) {
+  async setup({ page, theme }) {
     await page.locator(".chat-thread-inner > .chat-group.user").nth(1).waitFor({ timeout: 30_000 });
     const hits = hitsByPage.get(page);
     for (const [file, n] of hits) {
@@ -91,6 +98,7 @@ await captureShots({
         threadBg: cs(thread)?.backgroundImage || "",
         userBorderRight: cs(userBubble)?.borderRightWidth || "",
         userBorderStyle: cs(userBubble)?.borderRightStyle || "",
+        userBorderTop: cs(userBubble)?.borderTopWidth || "",
         assistantBg: cs(aBubble)?.backgroundImage || "",
         assistantShadow: cs(aBubble)?.boxShadow || "",
         star: cs(users[1], "::after")?.content || "",
@@ -101,10 +109,19 @@ await captureShots({
       };
     });
     assert.match(got.threadBg, /linear-gradient/, `reading veil missing: ${got.threadBg}`);
-    assert.equal(got.userBorderRight, "3px", "user message pink rule");
-    assert.equal(got.userBorderStyle, "solid", "user message pink rule style");
-    assert.equal(got.assistantBg, "none", "assistant bubble must be flat");
-    assert.equal(got.assistantShadow, "none", "assistant bubble must have no shadow");
+    assert.equal(got.userBorderStyle, "solid", "user message rule style");
+    if (theme === "dark") {
+      // laolao-night.css (legacy, Option B) owns the bubbles at night; see the header comment.
+      assert.equal(got.userBorderRight, "1px", "night: laolao-night user bubble border");
+      assert.equal(got.userBorderTop, "1px", "night: laolao-night border is on every side");
+      assert.match(got.assistantBg, /linear-gradient/, "night: laolao-night assistant gradient");
+      assert.notEqual(got.assistantShadow, "none", "night: laolao-night assistant shadow");
+    } else {
+      assert.equal(got.userBorderRight, "3px", "user message pink rule");
+      assert.equal(got.userBorderTop, "0px", "user message has only the right rule");
+      assert.equal(got.assistantBg, "none", "assistant bubble must be flat");
+      assert.equal(got.assistantShadow, "none", "assistant bubble must have no shadow");
+    }
     assert.equal(got.star, '"✦"', "turn separator ✦");
     assert.equal(got.firstStar, "none", "no separator before the first turn");
     assert.ok(got.motionFast, "motion tokens defined");
