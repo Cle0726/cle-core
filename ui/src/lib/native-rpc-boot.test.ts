@@ -40,6 +40,29 @@ describe("installNativeRpc", () => {
     await expect(pending).resolves.toEqual({ ok: true });
   });
 
+  it("hands over to a late legacy injection without stranding native requests", async () => {
+    const { target, post } = makeTarget();
+    installNativeRpc(target);
+    const before = (target.pinkieNative as (m: unknown) => Promise<unknown>)({ type: "ping" });
+    const sent = post.mock.calls[0]?.[0] as { reqId: string };
+
+    // laolao-native.js (defer) runs later and plain-assigns both globals.
+    const legacyReply = vi.fn();
+    const legacyRequest = vi.fn().mockResolvedValue({ legacy: true });
+    target[REPLY_KEY] = legacyReply;
+    target.pinkieNative = legacyRequest;
+
+    (target[REPLY_KEY] as (id: string, payload: unknown) => void)(sent.reqId, { ok: true });
+    await expect(before).resolves.toEqual({ ok: true });
+    expect(legacyReply).toHaveBeenCalledWith(sent.reqId, { ok: true });
+
+    expect(target.pinkieNative).toBe(legacyRequest);
+    await expect(
+      (target.pinkieNative as (m: unknown) => Promise<unknown>)({ type: "ping" }),
+    ).resolves.toEqual({ legacy: true });
+    expect(post).toHaveBeenCalledOnce();
+  });
+
   it("does not claim the legacy __pinkieNativeBridge name", () => {
     const { target } = makeTarget();
     installNativeRpc(target);
