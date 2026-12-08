@@ -8,7 +8,7 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const now = Date.now();
 const assistantReply =
-  "整理好了，我把几份零散的说明合成了一份 requirements.html，先在右边帮你打开了，你看看还有哪里要补。";
+  "整理好了，几份零散的说明已合成一份 requirements.html，先在右边帮你打开了，你看看还有哪里要补。";
 const requiredMethods = [
   "openPreview",
   "closePreview",
@@ -67,6 +67,8 @@ await captureShots({
   scenario,
   widths: [1440, 820],
   async prepare({ page }) {
+    legacyHits.js = 0;
+    legacyHits.css = 0;
     await page.route(/\/laolao-material-preview\.js(?:\?|$)/, (route) => {
       legacyHits.js += 1;
       return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
@@ -77,7 +79,10 @@ await captureShots({
     });
   },
   async setup({ page }) {
-    await page.getByText(assistantReply).first().waitFor({ state: "visible", timeout: 30_000 });
+    await page
+      .getByText("先在右边帮你打开了")
+      .first()
+      .waitFor({ state: "visible", timeout: 30_000 });
     await page
       .locator("#laolao-splash")
       .waitFor({ state: "hidden" })
