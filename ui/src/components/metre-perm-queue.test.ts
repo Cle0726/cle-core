@@ -99,6 +99,27 @@ describe("metre-perm-queue helpers", () => {
     expect(block).toContain("overflow-y: auto");
   });
 
+  it("draws the command as the legacy content-width chip, not a full-row strip", () => {
+    const css = readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../styles/metre-perm.css"),
+      "utf8",
+    );
+    const start = css.indexOf("openclaw-exec-approval .pk-perm-q__cmd {");
+    expect(start).toBeGreaterThan(-1);
+    const block = css.slice(start, css.indexOf("}", start));
+    for (const decl of [
+      "align-self: flex-start",
+      "max-width: 100%",
+      "box-sizing: border-box",
+      "padding: 1px 6px",
+      "border-radius: 4px",
+      "border: 1px solid var(--metre-line-strong, var(--border))",
+      "background: var(--metre-bg, var(--bg))",
+    ]) {
+      expect(block).toContain(decl);
+    }
+  });
+
   it("keeps the legacy wording, defaults and clipping", () => {
     expect(metreApprovalTitle(item("x"))).toBe("要跑一条命令，等你批");
     expect(metreApprovalTitle(item("x", { kind: "plugin" }))).toBe("一个插件在等你批");
