@@ -48,13 +48,14 @@ export function installLessonView(
   options: LessonWireOptions = {},
 ): LessonWire {
   const win = options.window ?? window;
+  const doc = win.document;
   const instances = new Map<object, LessonController>();
 
   const adapterFor = (ctx: StudyDeskViewContext): LessonDeskAdapter => {
     const state = ctx.pane?.state ?? {};
     const paneKey = state as Record<string, unknown>;
     return {
-      icon: (name, opts) => (ctx.icon ? ctx.icon(name, opts) : document.createElement("i")),
+      icon: (name, opts) => (ctx.icon ? ctx.icon(name, opts) : doc.createElement("i")),
       sticker: ctx.sticker,
       local: () => paneKey,
       sessionKey: () => (typeof ctx.sessionKey === "function" ? ctx.sessionKey() : ctx.sessionKey),
@@ -68,7 +69,11 @@ export function installLessonView(
       switchStageMode: desk.switchStageMode,
       askBiqi: desk.askBiqi,
       startSet: (opts) =>
-        void ctx.startSet?.({ chapter: opts.chapter ?? "", item: opts.item ?? 0, size: opts.size }),
+        void ctx.startSet?.({
+          chapter: opts.chapter ?? "",
+          item: opts.item ?? 0,
+          size: opts.size,
+        }),
       claimHeavy: desk.claimHeavy,
       motion: ctx.motion,
       get chat() {
@@ -104,16 +109,25 @@ export function installLessonView(
   };
   const onSync = (): void => each((c) => c.sync());
   const onPlace = (): void => each((c) => c.place());
-  const onDispose = (): void => each((c) => c.dispose());
-  const onVisibility = (): void => each((c) => (document.hidden ? c.pause() : c.sync()));
+  const disposeAll = (): void => {
+    each((c) => c.dispose());
+    instances.clear();
+  };
+  const onDispose = (): void => disposeAll();
+  const onPageHide = (e: Event): void => {
+    if (!(e as PageTransitionEvent).persisted) {
+      disposeAll();
+    }
+  };
+  const onVisibility = (): void => each((c) => (doc.hidden ? c.pause() : c.sync()));
 
   for (const name of SYNC_EVENTS) {
     win.addEventListener(name, onSync);
   }
   win.addEventListener(PLACE_EVENT, onPlace);
   win.addEventListener(DISPOSE_EVENT, onDispose);
-  win.addEventListener("pagehide", onDispose);
-  document.addEventListener("visibilitychange", onVisibility);
+  win.addEventListener("pagehide", onPageHide);
+  doc.addEventListener("visibilitychange", onVisibility);
 
   return {
     forContext,
@@ -123,10 +137,9 @@ export function installLessonView(
       }
       win.removeEventListener(PLACE_EVENT, onPlace);
       win.removeEventListener(DISPOSE_EVENT, onDispose);
-      win.removeEventListener("pagehide", onDispose);
-      document.removeEventListener("visibilitychange", onVisibility);
-      each((c) => c.dispose());
-      instances.clear();
+      win.removeEventListener("pagehide", onPageHide);
+      doc.removeEventListener("visibilitychange", onVisibility);
+      disposeAll();
     },
   };
 }
