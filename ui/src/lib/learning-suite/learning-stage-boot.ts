@@ -15,10 +15,15 @@
  *
  * Publishes `Pinkie.learning.stage` (`current`, `render`, `dispose`) and
  * `Pinkie.learning.notes` (`open` / `close` / `quiz` / `retry` / `correction`, as the injection
- * exposed them on `__pinkieLearningNotes`). That global is never written here: the legacy file's
- * one-line guard points it at `Pinkie.learning.notes` for the study-desk injections that still
- * read it. When the legacy injection already installed its own notes global, this boot is inert,
- * and it steps aside if that global turns up before the page finished loading.
+ * exposed them on `__pinkieLearningNotes`). That global is never written here.
+ *
+ * Coexistence with the legacy file: super-pinkie `ui/injections/laolao-learning-stage.js` has no
+ * guard on main yet; the paired super-pinkie PR (win/kx9-learning-stage-legacy-yield) adds one
+ * line at its top: when `Pinkie.learning.notes` exists it aliases `__pinkieLearningNotes` to that
+ * very object (for the study-desk injections that still read it) and returns. Until that lands,
+ * the legacy injection wins: if its own notes global is already there this boot is inert, and it
+ * steps aside when that global turns up before the page finished loading. The alias to our own
+ * `notes` object is not a takeover (`legacyOwns`).
  * Page styles live in `styles/learning-stage.css` (imported from styles.css).
  */
 import { createLearningStage, type LearningNotesApi, type StageRemote } from "./stage-view.ts";
