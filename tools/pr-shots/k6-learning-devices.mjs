@@ -40,6 +40,10 @@ await captureShots({
       .first()
       .waitFor({ state: "visible", timeout: 15_000 })
       .catch(() => console.warn("k6-learning-devices: composer not visible, using fallback box"));
+    // run 48014387472: the occlusion check ran before captureShots' own splash wait, so the
+    // entry splash was still on top. Wait for it here, same as lib.mjs does before capture.
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     const report = await page.evaluate(async () => {
       const api = window.Pinkie.learning.devices;
       await api.ready;
