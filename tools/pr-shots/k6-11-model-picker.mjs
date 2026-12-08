@@ -49,31 +49,36 @@ const scenario = {
   },
 };
 
-// NOTE on what this can assert: CI runs SHOTS_MODE=pinkie, which serves the
-// packaged C.le. core with super-pinkie's injections on top. In pinkie mode,
-// `laolao-model-picker.js` still redraws the whole picker surface wholesale
-// (see docs/cle-core-1120/K6-11-model-picker-wiring.md "本 PR 没接的" — the
-// visual/popup-positioning work isn't wired yet, so the injection is not
-// removed), which replaces the native combined-tier markup this PR adds
-// (`[data-chat-thinking-slider="true"]`) before it can ever appear. So the
-// native slider is only observable in `bare` mode, which never runs the
-// injection layer at all. Pinkie mode instead asserts the legacy picker's own
-// stable DOM (the search input it creates) just to confirm the popover opened
-// and capture the shot for human review, matching the ask-user.mjs /
-// chat-basics.mjs precedent for pinkie-only legacy-surface limitations.
+// CI runs SHOTS_MODE=pinkie: the packaged C.le. core with super-pinkie's
+// injections on top. `laolao-model-picker.js` (+ .css) would redraw the whole
+// picker surface wholesale and replace the native combined-tier markup this
+// PR adds before it can appear, so -- per the 12-07 17:32 rule for pinkie-mode
+// shots, same `prepare` hook as k6-4d-tool-stream.mjs -- those two files are
+// answered with empty 200s and every mode asserts the native slider itself.
+const BLOCKED_INJECTIONS = [
+  ["laolao-model-picker.js", "text/javascript"],
+  ["laolao-model-picker.css", "text/css"],
+];
+
 await captureShots({
   name: "k6-11-model-picker",
   route: "chat",
   scenario,
-  widths: [1440],
+  widths: [1440, 820],
+  async prepare({ page, pinkie }) {
+    if (!pinkie) {
+      return;
+    }
+    for (const [file, contentType] of BLOCKED_INJECTIONS) {
+      // Injections load as `/<file>?v=<hash>`; match the path with or without the query.
+      const pattern = new RegExp(`/${file.replaceAll(".", "\\.")}(?:\\?.*)?$`);
+      await page.route(pattern, (route) => route.fulfill({ status: 200, contentType, body: "" }));
+    }
+  },
   async setup({ page }) {
     const trigger = page.locator("details.chat-controls__model > summary").first();
     await trigger.waitFor({ state: "visible", timeout: 30_000 });
     await trigger.click();
-    if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
-      await page.locator(".chat-controls__model-search").waitFor({ timeout: 30_000 });
-    } else {
-      await page.locator('[data-chat-thinking-slider="true"]').waitFor({ timeout: 30_000 });
-    }
+    await page.locator('[data-chat-thinking-slider="true"]').waitFor({ timeout: 30_000 });
   },
 });
