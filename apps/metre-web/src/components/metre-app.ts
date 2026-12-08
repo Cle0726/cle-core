@@ -124,6 +124,8 @@ import type { ApprovalController } from "./approval/approval-controller.js";
 import "./approval/metre-lock-gate.js";
 import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
+import { resolveLivePermChipsProps } from "./permissions/external-perm-wiring.js";
+import type { RuntimeModeId } from "./permissions/perm-policy.js";
 import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
 import type { PaneMode } from "../controllers/pane-controller.js";
@@ -292,6 +294,10 @@ export interface MetreAppModel {
   readonly engineMenuState?: EngineMenuState | null;
   /** Optional host callback invoked when the user picks an engine or model. */
   readonly onEngineMenuChange?: ((state: EngineMenuState) => void) | null;
+  /** Optional selected runtime permission mode for `<metre-perm-chips>`. */
+  readonly selectedRuntimeMode?: RuntimeModeId | null;
+  /** Optional host callback invoked when the user picks a runtime mode. */
+  readonly onRuntimeModeChange?: ((modeId: RuntimeModeId) => void) | null;
   /** Optional live ensemble board data -- accepts either the raw
    * `MetreBoardSnapshotView` from `#342`/`#349` or a pre-built
    * `EnsembleBoardModel`. Absent/null renders the empty board safely. */
@@ -1127,11 +1133,28 @@ export class MetreApp extends LitElement {
               @metre-draft-stash-change=${(event: CustomEvent<DraftStashChangeDetail>) =>
                 this.handleDraftStashChange(event.detail.value)}
             ></metre-draft-stash>
-            ${this.model.safety ? html`<metre-perm-chips
-              slot="leading"
-              .gateway=${this.model.safety.execApprovalsGateway}
-              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
-            ></metre-perm-chips>` : nothing}
+            ${this.model.safety
+              ? ((safety) => {
+                  const permProps = resolveLivePermChipsProps({
+                    selectedEngineId: this.model.engineMenuState?.selectedEngineId,
+                    shellDisabled:
+                      guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false,
+                    safetyRuntimePolicy: safety.runtimePolicy,
+                    execApprovalsGateway: safety.execApprovalsGateway,
+                    selectedRuntimeMode: this.model.selectedRuntimeMode,
+                  });
+                  return html`<metre-perm-chips
+                    slot="leading"
+                    .gateway=${permProps.gateway}
+                    .runtimePolicy=${permProps.runtimePolicy}
+                    .externalOnly=${permProps.externalOnly}
+                    .runtimeMode=${permProps.runtimeMode}
+                    .disabled=${permProps.disabled}
+                    @metre-runtime-mode-change=${(event: CustomEvent<{ modeId: RuntimeModeId }>) =>
+                      this.model.onRuntimeModeChange?.(event.detail.modeId)}
+                  ></metre-perm-chips>`;
+                })(this.model.safety)
+              : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
