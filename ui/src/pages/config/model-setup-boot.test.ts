@@ -1,0 +1,382 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  installModelSetup,
+  type ModelSetupBootHandle,
+  type ModelSetupBootRoot,
+} from "./model-setup-boot.ts";
+import { providerMeta } from "./model-setup-helpers.ts";
+import type { ModelSetupListPayload, ModelSetupProviderRow } from "./model-setup-wizard.ts";
+
+const NATIVE_FLAG = "__pinkieModelSetupNative";
+const SETUP_KEY = "__pinkieModelSetup";
+const SIDEBAR_KEY = "__laolaoSidebar";
+
+const managedRow = {
+  id: "deepseek",
+  label: "DeepSeek",
+  enabled: true,
+  managed: true,
+  isDefault: true,
+  models: [
+    {
+      id: "deepseek-chat",
+      name: "DeepSeek Chat",
+      vision: false,
+      reasoning: false,
+      contextWindow: 128000,
+    },
+  ],
+} as unknown as ModelSetupProviderRow;
+
+const existingRow = {
+  id: "ollama",
+  label: "Ollama",
+  enabled: true,
+  managed: false,
+  isDefault: false,
+  models: [],
+} as unknown as ModelSetupProviderRow;
+
+const readyPayload = {
+  needsSetup: false,
+  providers: [managedRow, existingRow],
+  defaultModel: "deepseek/deepseek-chat",
+} as unknown as ModelSetupListPayload;
+
+const emptyPayload = {
+  needsSetup: true,
+  providers: [],
+} as unknown as ModelSetupListPayload;
+
+type GwMock = ReturnType<typeof makeGw>;
+
+function makeGw(listPayload: ModelSetupListPayload) {
+  return vi.fn(async (method: string) => {
+    if (method === "pinkie.modelSetup.presets") {
+      return { presets: [] };
+    }
+    if (method === "pinkie.modelSetup.list") {
+      return listPayload;
+    }
+    throw new Error(`unexpected method ${method}`);
+  });
+}
+
+function makeStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear: () => {
+      store.clear();
+    },
+    getItem: (key: string) => store.get(key) ?? null,
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+  };
+}
+
+function makeRoot(gw?: GwMock, pathname = "/chat") {
+  const setTimeoutSpy = vi.fn((fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms));
+  const clearTimeoutSpy = vi.fn((id?: ReturnType<typeof setTimeout>) => {
+    globalThis.clearTimeout(id);
+  });
+  const setIntervalSpy = vi.fn((fn: () => void, ms?: number) => globalThis.setInterval(fn, ms));
+  const clearIntervalSpy = vi.fn((id?: ReturnType<typeof setInterval>) => {
+    globalThis.clearInterval(id);
+  });
+  const root: ModelSetupBootRoot = {
+    document,
+    location: { pathname, hash: "", assign: vi.fn() } as unknown as Location,
+    sessionStorage: makeStorage(),
+    confirm: vi.fn(() => false),
+    setTimeout: setTimeoutSpy as unknown as typeof setTimeout,
+    clearTimeout: clearTimeoutSpy as unknown as typeof clearTimeout,
+    setInterval: setIntervalSpy as unknown as typeof setInterval,
+    clearInterval: clearIntervalSpy as unknown as typeof clearInterval,
+    dispatchEvent: vi.fn(() => true),
+  };
+  if (gw) {
+    root[SIDEBAR_KEY] = { gwRequest: gw };
+  }
+  return { root, setTimeoutSpy, clearTimeoutSpy, setIntervalSpy, clearIntervalSpy };
+}
+
+const handles: ModelSetupBootHandle[] = [];
+
+function install(root: ModelSetupBootRoot): ModelSetupBootHandle {
+  const handle = installModelSetup(root);
+  if (!handle) {
+    throw new Error("installModelSetup returned null");
+  }
+  handles.push(handle);
+  return handle;
+}
+
+function requireApi(handle: ModelSetupBootHandle) {
+  const api = handle.api;
+  if (!api) {
+    throw new Error("model setup api not published");
+  }
+  return api;
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 3; i += 1) {
+    await new Promise<void>((resolve) => {
+      globalThis.setTimeout(resolve, 0);
+    });
+  }
+}
+
+afterEach(() => {
+  for (const handle of handles.splice(0)) {
+    handle.dispose();
+  }
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+
+describe("installModelSetup native flag", () => {
+  it("synchronously sets a non-enumerable read-only native flag", () => {
+    const { root } = makeRoot();
+    install(root);
+    expect(root[NATIVE_FLAG]).toBe(true);
+    const descriptor = Object.getOwnPropertyDescriptor(root, NATIVE_FLAG);
+    expect(descriptor?.value).toBe(true);
+    expect(descriptor?.enumerable).toBe(false);
+    expect(descriptor?.writable).toBe(false);
+    expect(Object.keys(root)).not.toContain(NATIVE_FLAG);
+    expect(() => {
+      "use strict";
+      root[NATIVE_FLAG] = false;
+    }).toThrow();
+    expect(root[NATIVE_FLAG]).toBe(true);
+  });
+
+  it("returns null without a document", () => {
+    const { root } = makeRoot();
+    delete root.document;
+    expect(installModelSetup(root)).toBeNull();
+    expect(root[SETUP_KEY]).toBeUndefined();
+  });
+});
+
+describe("legacy injection guard", () => {
+  it("stays inert when the legacy injection already owns the setup key", async () => {
+    const gw = makeGw(emptyPayload);
+    const { root } = makeRoot(gw);
+    const legacy = { legacy: true };
+    root[SETUP_KEY] = legacy;
+    const handle = install(root);
+    expect(handle.api).toBeNull();
+    expect(root[SETUP_KEY]).toBe(legacy);
+    await flush();
+    expect(gw).not.toHaveBeenCalled();
+    expect(document.querySelector(".pinkie-model-guide")).toBeNull();
+    handle.dispose();
+    expect(root[SETUP_KEY]).toBe(legacy);
+  });
+});
+
+describe("native mount and api surface", () => {
+  it("publishes a frozen api with mount/refresh/openSettings/checkGuide", () => {
+    const { root } = makeRoot(makeGw(readyPayload));
+    const handle = install(root);
+    const api = requireApi(handle);
+    expect(root[SETUP_KEY]).toBe(api);
+    expect(Object.isFrozen(api)).toBe(true);
+    expect(Object.keys(api).toSorted()).toEqual(["checkGuide", "mount", "openSettings", "refresh"]);
+    for (const key of ["mount", "refresh", "openSettings", "checkGuide"] as const) {
+      expect(typeof api[key]).toBe("function");
+    }
+  });
+
+  it("mounts the settings card with heading and add-provider button", () => {
+    const { root } = makeRoot();
+    const api = requireApi(install(root));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const card = api.mount(container);
+    expect(card.id).toBe("pinkie-model-setup");
+    expect(container.querySelector("#pinkie-model-setup")).toBe(card);
+    expect(card.querySelector("h3")?.textContent).toBe("模型服务");
+    const buttons = Array.from(card.querySelectorAll("button")).map((node) => node.textContent);
+    expect(buttons).toContain("＋ 添加服务商");
+    expect(card.querySelector(".pinkie-model-setup__list")).not.toBeNull();
+  });
+
+  it("refresh loads providers through gwRequest and renders rows", async () => {
+    const gw = makeGw(readyPayload);
+    const { root } = makeRoot(gw);
+    const api = requireApi(install(root));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    api.mount(container);
+    await api.refresh();
+    await flush();
+
+    expect(gw).toHaveBeenCalledWith("pinkie.modelSetup.list", {}, expect.any(Number));
+    expect(gw).toHaveBeenCalledWith("pinkie.modelSetup.presets", {}, expect.any(Number));
+
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>(".pinkie-model-setup__provider"),
+    );
+    expect(rows).toHaveLength(2);
+
+    const [first, second] = rows;
+    expect(first.querySelector(".pinkie-model-setup__provider-title")?.textContent).toContain(
+      "DeepSeek",
+    );
+    expect(first.querySelector(".pinkie-model-setup__provider-title")?.textContent).toContain(
+      "默认",
+    );
+    expect(first.querySelector(".pinkie-model-setup__provider-meta")?.textContent).toBe(
+      providerMeta(managedRow),
+    );
+    expect(first.querySelector(".pinkie-model-setup__provider-actions")).not.toBeNull();
+    expect(first.querySelector(".pinkie-model-setup__caps")).not.toBeNull();
+
+    expect(second.querySelector(".pinkie-model-setup__provider-title")?.textContent).toContain(
+      "本机已有",
+    );
+    expect(second.querySelector(".pinkie-model-setup__provider-meta")?.textContent).toBe(
+      providerMeta(existingRow),
+    );
+    expect(second.querySelector(".pinkie-model-setup__provider-actions")).toBeNull();
+  });
+
+  it("renders the empty hint when no providers exist", async () => {
+    const gw = makeGw({ needsSetup: false, providers: [] } as unknown as ModelSetupListPayload);
+    const { root } = makeRoot(gw);
+    const api = requireApi(install(root));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    api.mount(container);
+    await api.refresh();
+    expect(container.querySelector(".pinkie-model-setup__empty")).not.toBeNull();
+    expect(container.querySelectorAll(".pinkie-model-setup__provider")).toHaveLength(0);
+  });
+});
+
+describe("checkGuide", () => {
+  it("shows the guide dialog on /chat when setup is needed", async () => {
+    const gw = makeGw(emptyPayload);
+    const { root } = makeRoot(gw);
+    const api = requireApi(install(root));
+    await api.checkGuide();
+    await flush();
+    const guides = document.querySelectorAll(".pinkie-model-guide");
+    expect(guides).toHaveLength(1);
+    const guide = guides[0];
+    expect(guide.getAttribute("role")).toBe("dialog");
+    expect(guide.textContent).toContain("先给碧琪接上一个模型");
+    expect(gw).toHaveBeenCalledWith("pinkie.modelSetup.list", {}, 10000);
+  });
+
+  it("does not show the guide when a model is ready", async () => {
+    const gw = makeGw(readyPayload);
+    const { root } = makeRoot(gw);
+    const api = requireApi(install(root));
+    await api.checkGuide();
+    await flush();
+    expect(gw).toHaveBeenCalledWith("pinkie.modelSetup.list", {}, 10000);
+    expect(document.querySelector(".pinkie-model-guide")).toBeNull();
+  });
+
+  it("does not show the guide on settings pages", async () => {
+    const { root } = makeRoot(makeGw(emptyPayload), "/settings/general");
+    const api = requireApi(install(root));
+    await api.checkGuide();
+    await flush();
+    expect(document.querySelector(".pinkie-model-guide")).toBeNull();
+  });
+
+  it("stays hidden after the user dismissed it this session", async () => {
+    const { root } = makeRoot(makeGw(emptyPayload));
+    root.sessionStorage?.setItem("pinkie-model-setup-later", "1");
+    const api = requireApi(install(root));
+    await api.checkGuide();
+    await flush();
+    expect(document.querySelector(".pinkie-model-guide")).toBeNull();
+  });
+});
+
+describe("dispose", () => {
+  it("removes the guide overlay and deletes the published api", async () => {
+    const { root } = makeRoot(makeGw(emptyPayload));
+    const handle = install(root);
+    const api = requireApi(handle);
+    await api.checkGuide();
+    await flush();
+    expect(document.querySelector(".pinkie-model-guide")).not.toBeNull();
+
+    handle.dispose();
+    expect(document.querySelector(".pinkie-model-guide")).toBeNull();
+    expect(Object.hasOwn(root, SETUP_KEY)).toBe(false);
+    expect(handle.api).toBeNull();
+  });
+
+  it("clears pending timers and intervals", () => {
+    const { root, setTimeoutSpy, clearTimeoutSpy, setIntervalSpy, clearIntervalSpy } = makeRoot();
+    const handle = install(root);
+    const api = requireApi(handle);
+    // No gateway yet: checkGuide retries via a timeout, mount polls via an interval.
+    expect(setTimeoutSpy).toHaveBeenCalled();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    api.mount(container);
+    expect(setIntervalSpy).toHaveBeenCalled();
+
+    const timeoutIds = setTimeoutSpy.mock.results.map((result) => result.value);
+    const intervalIds = setIntervalSpy.mock.results.map((result) => result.value);
+
+    handle.dispose();
+    for (const id of timeoutIds) {
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(id);
+    }
+    for (const id of intervalIds) {
+      expect(clearIntervalSpy).toHaveBeenCalledWith(id);
+    }
+    expect(Object.hasOwn(root, SETUP_KEY)).toBe(false);
+  });
+
+  it("is idempotent and leaves a foreign setup key alone", () => {
+    const { root } = makeRoot();
+    const handle = install(root);
+    const foreign = { foreign: true };
+    root[SETUP_KEY] = foreign;
+    handle.dispose();
+    handle.dispose();
+    expect(root[SETUP_KEY]).toBe(foreign);
+  });
+});
+
+describe("model-setup.css guardrails", () => {
+  const candidates = [
+    path.resolve(process.cwd(), "ui/src/styles/model-setup.css"),
+    path.resolve(process.cwd(), "src/styles/model-setup.css"),
+  ];
+  const cssPath = candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[1];
+  const css = fs.readFileSync(cssPath, "utf8");
+
+  it("uses zero !important", () => {
+    expect(css.match(/!\s*important/gi) ?? []).toHaveLength(0);
+  });
+
+  it("scopes the provider list under the user settings page", () => {
+    expect(css).toContain("#laolao-user-settings .pinkie-model-setup__list");
+  });
+
+  it("styles the main-screen guide", () => {
+    expect(css).toContain(".pinkie-model-guide");
+  });
+});
