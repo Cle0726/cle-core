@@ -10,7 +10,10 @@ import { LASER_HINTS, LASER_TOOLS } from "./laser-ink.ts";
 import {
   LASER_CANVAS_ID,
   LASER_ENTRY_ID,
+  LASER_HINT_COMPOSER,
+  LASER_HINT_COMPOSER_GAP,
   LASER_HINT_ID,
+  LASER_HINT_MIN_BOTTOM,
   LASER_ON_CLASS,
   LASER_RAIL_ENTRY_ID,
   LASER_SETTINGS_ID,
@@ -413,6 +416,60 @@ describe("hint strip", () => {
       expect(document.getElementById(LASER_HINT_ID)).toBeNull();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("sits above the composer instead of on its toolbar row, and keeps the CSS spot without one", () => {
+    // Without a composer the strip keeps the injection's CSS `bottom: 34px`.
+    const p = make();
+    p.on();
+    const hint = document.getElementById(LASER_HINT_ID)!;
+    expect(hint.style.bottom).toBe("");
+
+    // An 820-wide chat page: input box + toolbar row from y=782 to the bottom.
+    const composer = document.createElement("div");
+    composer.className = LASER_HINT_COMPOSER.slice(1);
+    const top = window.innerHeight - 118;
+    composer.getBoundingClientRect = () =>
+      ({
+        top,
+        bottom: top + 88,
+        left: 0,
+        right: 820,
+        width: 820,
+        height: 88,
+        x: 0,
+        y: top,
+      }) as DOMRect;
+    document.body.append(composer);
+    try {
+      p.setTool("spot");
+      expect(hint.textContent).toBe(LASER_TOOLS.spot.hint);
+      expect(hint.style.bottom).toBe(`${118 + LASER_HINT_COMPOSER_GAP}px`);
+
+      // A composer hugging the bottom edge never pushes the strip below its CSS spot.
+      const low = window.innerHeight - 10;
+      composer.getBoundingClientRect = () =>
+        ({
+          top: low,
+          bottom: low + 10,
+          left: 0,
+          right: 820,
+          width: 820,
+          height: 10,
+          x: 0,
+          y: low,
+        }) as DOMRect;
+      p.setTool("hl");
+      expect(hint.style.bottom).toBe(`${LASER_HINT_MIN_BOTTOM}px`);
+
+      // A hidden composer (display:none, zero rect) is ignored.
+      composer.getBoundingClientRect = () =>
+        ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0 }) as DOMRect;
+      p.setTool("spot");
+      expect(hint.style.bottom).toBe("");
+    } finally {
+      composer.remove();
     }
   });
 });
