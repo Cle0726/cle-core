@@ -17,7 +17,7 @@
  * The workbench (`window.__pinkieWorkbench`) and the library viewer
  * (`window.PinkieArtifacts`) belong to other injections and are looked up on
  * every use. No timers and no observers: the status item is registered right
- * away, on DOMContentLoaded only while the document is still loading, and
+ * away, on DOMContentLoaded unless the document is already complete, and
  * again on the window events the injection already listened to. Styles live in
  * `ui/src/styles/metre-outputs.css` (imported from `ui/src/styles.css`).
  *
@@ -415,8 +415,10 @@ export function installMetreOutputs(
   listen("pinkie:session-selected", onSessionSelected);
   listen("laolao:modechange", onModeChange);
   listen("laolao:splash-cleared", onReady);
+  // Module scripts run while readyState is "interactive", before DOMContentLoaded;
+  // only a "complete" document has nothing left to wait for (attach() above covers it).
   attach();
-  if (!wb()?.extraStatus && doc.readyState === "loading") {
+  if (!wb()?.extraStatus && doc.readyState !== "complete") {
     doc.addEventListener("DOMContentLoaded", onReady, { once: true });
   }
 
