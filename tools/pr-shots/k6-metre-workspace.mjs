@@ -120,7 +120,11 @@ await captureShots({
     );
     await page.evaluate(() => window.Pinkie.metreWorkspace.ensure());
 
-    const filter = page.locator(".pk-mw-filter").first();
+    const filter = page.locator(".pk-metre-nav--filter").first();
+
+    if ((await page.locator("#laolao-splash").count()) > 0) {
+      await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    }
 
     if (width < 900) {
       if (!(await filter.isVisible())) {
@@ -137,7 +141,10 @@ await captureShots({
     await filter.waitFor({ state: "visible", timeout: 30_000 });
     await filter.click();
     await page.locator(".pk-mw-filter-menu").first().waitFor({ state: "visible", timeout: 15_000 });
-    await page.locator(".pk-mw-filter-item").first().waitFor({ state: "visible", timeout: 15_000 });
+    await page
+      .locator('.pk-mw-filter-menu [role="menuitemradio"], .pk-mw-filter-menu__item')
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 });
     await page.waitForTimeout(200);
   },
 });
