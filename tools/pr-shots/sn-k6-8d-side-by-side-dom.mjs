@@ -6,6 +6,23 @@
 // have finished and the user is choosing which answer to keep.
 import { captureShots } from "./lib.mjs";
 
+// CI diagnostics for #441: print the options actually rendered, whether the
+// picker row is still attached, and which catalog RPCs the page issued.
+async function dumpSbsOptions(page, gateway, tag) {
+  console.log(
+    `[sbs:${tag}] options`,
+    await page
+      .locator(".pinkie-sbs-pick__select option")
+      .evaluateAll((os) => os.map((o) => o.value)),
+  );
+  console.log(`[sbs:${tag}] rows`, await page.locator(".pinkie-sbs-models").count());
+  const methods = (await gateway.getRequests()).map((r) => r.method);
+  console.log(
+    `[sbs:${tag}] catalog rpc`,
+    methods.filter((m) => /models|metadata|startup/.test(m)),
+  );
+}
+
 const sessionKey = "agent:main:main";
 const leftKey =
   "agent:main:internal-session-effects:pinkie-side-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-left";
@@ -13,8 +30,8 @@ const rightKey =
   "agent:main:internal-session-effects:pinkie-side-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-right";
 
 const models = [
-  { provider: "openai", id: "gpt-5.5", name: "GPT-5.5" },
-  { provider: "anthropic", id: "claude-opus-5.5", name: "Claude Opus 5.5" },
+  { provider: "openai", id: "gpt-5.5", name: "GPT-5.5", available: true },
+  { provider: "anthropic", id: "claude-opus-5.5", name: "Claude Opus 5.5", available: true },
 ];
 
 const sideBySideView = {
@@ -44,7 +61,7 @@ await captureShots({
   name: "sn-k6-8d-side-by-side-armed",
   route: "chat",
   scenario: baseScenario,
-  async setup({ page }) {
+  async setup({ page, gateway }) {
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
     // The composer tray can collapse this toggle ~1s after mount (tray.ts
     // polls every 1000ms); a real click would then flake on CI timing the
@@ -61,10 +78,12 @@ await captureShots({
     // <option> elements inside a <select> are never Playwright-"visible"
     // (only the <select> box paints) — wait for them to be attached to the
     // DOM instead, which is what actually signals the catalog has arrived.
+    await dumpSbsOptions(page, gateway, "before-openai");
     await page
       .locator('.pinkie-sbs-pick__select option[value="openai/gpt-5.5"]')
       .first()
       .waitFor({ state: "attached" });
+    await dumpSbsOptions(page, gateway, "before-anthropic");
     await page
       .locator('.pinkie-sbs-pick__select option[value="anthropic/claude-opus-5.5"]')
       .first()
@@ -120,7 +139,7 @@ await captureShots({
       },
     },
   },
-  async setup({ page }) {
+  async setup({ page, gateway }) {
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
     // The composer tray can collapse this toggle ~1s after mount (tray.ts
     // polls every 1000ms); a real click would then flake on CI timing the
@@ -137,10 +156,12 @@ await captureShots({
     // <option> elements inside a <select> are never Playwright-"visible"
     // (only the <select> box paints) — wait for them to be attached to the
     // DOM instead, which is what actually signals the catalog has arrived.
+    await dumpSbsOptions(page, gateway, "before-openai");
     await page
       .locator('.pinkie-sbs-pick__select option[value="openai/gpt-5.5"]')
       .first()
       .waitFor({ state: "attached" });
+    await dumpSbsOptions(page, gateway, "before-anthropic");
     await page
       .locator('.pinkie-sbs-pick__select option[value="anthropic/claude-opus-5.5"]')
       .first()
