@@ -49,10 +49,12 @@ async function startPinkieServer(root) {
 }
 
 // setup runs independently for each viewport/theme, after the mock is installed.
+// prepare (optional) runs before navigation, e.g. to stub one legacy injection.
 export async function captureShots({
   name,
   route,
   scenario = {},
+  prepare,
   setup,
   widths = [1440, 820],
   themes = ["light", "dark"],
@@ -83,6 +85,7 @@ export async function captureShots({
         try {
           const page = await context.newPage();
           const gateway = await installMockGateway(page, scenario);
+          await prepare?.({ page, gateway, width, theme, pinkie });
           if (pinkie)
             await page.addInitScript(
               ({ theme, sessionKey }) => {
