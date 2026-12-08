@@ -45,7 +45,9 @@ async function prepare({ page, pinkie }) {
 const now = Date.now();
 const scenario = {
   sessionKey: "agent:main:main",
-  // Recent rows (the home lists them via __laolaoSidebar.gwRequest in pinkie mode).
+  // Recent rows (the home lists them via __laolaoSidebar.gwRequest in pinkie mode). The legacy
+  // sidebar only lists rows with a lastMessagePreview, so each row carries one and the sidebar
+  // 最近 shows the same three sessions as the home.
   methodResponses: {
     "sessions.list": {
       count: 3,
@@ -53,9 +55,24 @@ const scenario = {
       path: "",
       ts: now,
       sessions: [
-        { key: "agent:main:main", derivedTitle: "今天的安排", updatedAt: now - 60_000 },
-        { key: "agent:main:work-1", derivedTitle: "重构首页", updatedAt: now - 3_600_000 },
-        { key: "agent:main:trip", derivedTitle: "周末去哪儿", updatedAt: now - 86_400_000 },
+        {
+          key: "agent:main:main",
+          derivedTitle: "今天的安排",
+          updatedAt: now - 60_000,
+          lastMessagePreview: "下午三点和小林对一下排期",
+        },
+        {
+          key: "agent:main:work-1",
+          derivedTitle: "重构首页",
+          updatedAt: now - 3_600_000,
+          lastMessagePreview: "先把最近列表挪到输入框下面",
+        },
+        {
+          key: "agent:main:trip",
+          derivedTitle: "周末去哪儿",
+          updatedAt: now - 86_400_000,
+          lastMessagePreview: "西湖边走走，再找家面馆",
+        },
       ],
     },
   },
