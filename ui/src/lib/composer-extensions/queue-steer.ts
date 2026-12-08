@@ -120,23 +120,23 @@ export interface FollowUpToggleCopy {
 }
 
 /**
- * Follow-up toggle copy (label, aria-label, title) for a mode. The legacy
- * injection labelled the queue mode「结束后发」on the button but「结束后发送」
- * on the queue row and in its toasts; review on #468 asked for one spelling,
- * so the button now uses the row's full「结束后发送」too.
+ * Follow-up toggle copy (label, aria-label, title) for a mode, verbatim from
+ * the legacy injection: the button says「结束后发」while the queue row and
+ * toasts say「结束后发送」. K6 is a faithful port; unifying the wording is a
+ * separate ticket (#468 re-review ruling).
  */
 export function followUpToggleCopy(mode: FollowUpMode): FollowUpToggleCopy {
   return mode === "queue"
     ? {
-        label: "结束后发送",
-        ariaLabel: "当前：结束后发送（点击切换为立即追加）",
-        title: "当前发送方式：本轮结束后发送。点此切换为立即追加。",
+        label: "结束后发",
+        ariaLabel: "当前：结束后发（点击切换为立即追加）",
+        title: "当前发送方式：本轮结束后发。点此切换为立即追加。",
         pressed: true,
       }
     : {
         label: "立即追加",
-        ariaLabel: "当前：立即追加（点击切换为结束后发送）",
-        title: "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发送。",
+        ariaLabel: "当前：立即追加（点击切换为结束后发）",
+        title: "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发。",
         pressed: false,
       };
 }
