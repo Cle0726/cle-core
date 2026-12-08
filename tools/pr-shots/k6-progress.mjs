@@ -2,7 +2,11 @@
 // `pinkie-public-progress` marker class (scopes the public-progress styles in
 // skin-theme.css), the default assistant name is shown as 碧琪 on the five
 // Pinkie agent families, and the one-time v3 settings migration runs (native
-// reasoning box off, public tool calls / commentary on). Day / night, 1440.
+// reasoning box off, public tool calls / commentary on). The history has a
+// commentary line followed by a public tool call, so the public-progress
+// styles are on screen: the commentary sits in 碧琪的工作过程 and the tool row
+// (opened before the shot) wears the pink public-progress frame. Day / night,
+// 1440 / 820.
 // Run with:
 //   node --import tsx tools/pr-shots/k6-progress.mjs --out shots
 //
@@ -15,6 +19,9 @@ import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-progress\.js(?:\?|$)/;
 const FLAG = "laolao:public-progress:v3";
+// The pink tool-row frame comes from the Pinkie theme stylesheet (not blocked);
+// e2e mode has no theme, so only the DOM is checked there.
+const pinkieMode = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
 
 const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
@@ -28,6 +35,24 @@ const scenario = {
       role: "user",
       content: [{ type: "text", text: "帮我整理一下这周的进度。" }],
       timestamp: now - 4000,
+    },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [
+        { type: "text", text: "我先把这周的任务清单读一遍。" },
+        { type: "toolCall", id: "read-1", name: "read", arguments: { path: "notes/week.md" } },
+      ],
+      stopReason: "toolUse",
+      timestamp: now - 3500,
+    },
+    {
+      role: "toolResult",
+      toolCallId: "read-1",
+      toolName: "read",
+      content: "- [x] 登录页\n- [x] 设置页\n- [x] 导出\n- [ ] 作品库\n- [ ] 通知",
+      timestamp: now - 3000,
     },
     {
       role: "assistant",
@@ -67,7 +92,6 @@ await captureShots({
   name: "k6-progress",
   route: "chat",
   scenario,
-  widths: [1440],
   async setup({ page }) {
     await page.route(BLOCKED, (route) =>
       route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
@@ -85,6 +109,12 @@ await captureShots({
         { timeout: 15_000 },
       )
       .catch(() => undefined);
+    // Open the public tool row so its body (and the pink frame) is in the shot.
+    await page.locator(".pinkie-public-progress .chat-tool-msg-summary").first().click();
+    await page
+      .locator(".pinkie-public-progress .chat-tool-msg-body")
+      .first()
+      .waitFor({ timeout: 10_000 });
     const state = await page.evaluate((flag) => {
       const panes = [...document.querySelectorAll("openclaw-chat-pane")];
       const pane = panes[0];
@@ -98,6 +128,16 @@ await captureShots({
         tools: settings.chatShowToolCalls,
         commentary: settings.chatPersistCommentary,
         flag: localStorage.getItem(flag),
+        toolRows: document.querySelectorAll(".pinkie-public-progress .chat-tool-msg-collapse")
+          .length,
+        frame: (() => {
+          const row = document.querySelector(".pinkie-public-progress .chat-tool-msg-collapse");
+          const css = row ? getComputedStyle(row) : null;
+          return css ? css.borderTopLeftRadius : null;
+        })(),
+        commentaryShown: [...document.querySelectorAll(".pinkie-process .chat-text")].some((el) =>
+          el.textContent.includes("这周的任务清单读一遍"),
+        ),
       };
     }, FLAG);
     const ok =
@@ -106,7 +146,10 @@ await captureShots({
       state.thinking === false &&
       state.tools === true &&
       state.commentary === true &&
-      state.flag === "1";
+      state.flag === "1" &&
+      state.toolRows === 1 &&
+      (!pinkieMode || state.frame === "16px") &&
+      state.commentaryShown === true;
     if (!ok) {
       throw new Error(`public progress not applied natively: ${JSON.stringify(state)}`);
     }
