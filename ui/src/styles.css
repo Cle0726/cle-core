@@ -18,6 +18,7 @@
 @import "./styles/metre-backdrop.css";
 @import "./styles/config-quick.css";
 @import "./styles/power-settings.css";
+@import "./styles/update-dialog.css";
 @import "./styles/cron-quick-create.css";
 @import "./styles/sessions.css";
 @import "./styles/skill-install.css";
