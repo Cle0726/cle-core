@@ -1,11 +1,24 @@
 import { captureShots } from "./lib.mjs";
 
 // K6-4d: tool-stream kind dots (data-tool-kind colored .chat-tool-dot) + the
-// live pulsing badge on the last in-progress tool row. No existing scenario
-// exercises a multi-kind, still-running tool group, so this one builds one:
-// history ends on an assistant turn that already ran a search + a read, then
-// the setup sends a follow-up and drives the gateway through a live `exec`
-// tool call so the shot shows every kind dot plus the live badge together.
+// live run indicator on an in-progress tool call. History ends on an
+// assistant turn that already ran a search + a read (two different kind-dot
+// colors on always-visible chat-tool-msg-summary buttons), then the setup
+// sends a follow-up and drives the mock gateway through a live `run_command`
+// tool call so the shot also shows the exec-kind dot plus the app's real
+// live-run cue.
+//
+// Earlier drafts of this script waited on `[data-tool-live="1"]` /
+// `.chat-tool-live-badge`, markup that only exists in chat-message.ts's
+// multi-row "activity group" branch (group.isStreaming === true, reachable
+// only from a hand-built MessageGroup in unit tests). The real
+// send -> gateway-event -> render pipeline never takes that branch for a
+// single in-flight tool call: a live run instead renders through the
+// pinkie-process timeline card (chat-timeline-render.ts), whose own
+// `.pinkie-process__status[data-live="1"]` (bare mode) / super-pinkie
+// `.cle-status` injection (pinkie mode) is the actual on-screen live cue —
+// confirmed by dumping the live DOM during a real run. This matches the
+// mode-conditional pattern chat-basics.mjs already uses for the same card.
 const now = Date.now();
 
 const scenario = {
@@ -127,9 +140,30 @@ await captureShots({
       stream: "tool",
       data: { phase: "start", name: "run_command", toolCallId: "exec-live-1" },
     });
-    await page.locator('[data-tool-live="1"]').first().waitFor({ timeout: 30_000 });
-    await page.locator(".chat-tool-live-badge").first().waitFor();
-    await page.locator('[data-tool-kind="exec"] .chat-tool-dot').first().waitFor();
+
+    // The in-progress run renders as its own pinkie-process timeline card,
+    // appended after the two history cards (search, read) — not the
+    // activity-group live badge (see note above). .last() is the new live
+    // card; .first() would still be the earlier search-history card, which
+    // has no exec kind dot and never resolves.
+    const card = page.locator(".pinkie-process").last();
+    await card.waitFor();
+    if (!(await card.evaluate((node) => node.open))) {
+      await card.locator("summary").click();
+    }
+    if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
+      await card.locator(".cle-status").first().waitFor();
+    }
+    await card.locator('[data-tool-kind="exec"] .chat-tool-dot').first().waitFor();
+    // In bare mode .pinkie-process__status is an empty native placeholder —
+    // the super-pinkie skin is what paints a visible cue into it (.cle-status
+    // above). The native live cue lives on the composer instead, same as
+    // chat-basics.mjs's equivalent wait.
+    await page
+      .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
+      .waitFor({
+        state: (process.env.SHOTS_MODE || "pinkie") === "pinkie" ? "attached" : "visible",
+      });
     await page.waitForTimeout(300);
   },
 });
