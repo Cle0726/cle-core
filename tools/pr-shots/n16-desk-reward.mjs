@@ -131,6 +131,21 @@ async function openReward({ page, theme }) {
     want,
   );
 
+  // Opening/closing the chat card goes through the host's go("deskchat") path, whose
+  // not-yet-registered view leaves a transient notice in .desk-status (pre-existing host
+  // behaviour, not reward copy). Wait for it to clear, then assert the captured frame has
+  // no toast at all — a reward screen must not carry "这一页正在准备…".
+  await page.waitForFunction(
+    () => !document.querySelector("#pinkie-study-desk .desk-status")?.classList.contains("show"),
+    undefined,
+    { timeout: 10_000 },
+  );
+  assert.equal(
+    await page.locator("#pinkie-study-desk .desk-status.show").count(),
+    0,
+    "no transient toast when the reward screen is captured",
+  );
+
   // Production styles only: the reward rules must come from a stylesheet the App loaded
   // itself (styles.css imports study-desk-views.css). Banned keywords are assembled at
   // runtime so this script never carries the literals.
