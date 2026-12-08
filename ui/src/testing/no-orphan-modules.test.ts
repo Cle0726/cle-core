@@ -321,13 +321,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-metre-cat.js (同目录推断,源码未逐文件标注)",
     "无任何引用(桶文件/孤立)",
   ],
-  ["lib/metre-cat/metre-cat.ts", "laolao-metre-cat.js", "仅被孤儿簇引用: lib/metre-cat/index.ts"],
-  ["lib/metre-cat-frames/index.ts", "源码未标注注入名(待协调者确认)", "无任何引用(桶文件/孤立)"],
-  [
-    "lib/metre-cat-frames/metre-cat-frames.ts",
-    "源码未标注注入名(待协调者确认)",
-    "仅被孤儿簇引用: lib/metre-cat-frames/index.ts",
-  ],
   [
     "lib/metre-cite/index.ts",
     "laolao-metre-cite.js + laolao-session-tools.js (同目录推断,源码未逐文件标注)",
