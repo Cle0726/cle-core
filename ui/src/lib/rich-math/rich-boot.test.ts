@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installRich } from "./rich-boot.ts";
 
 type Installed = NonNullable<ReturnType<typeof installRich>>;
 type GlobalBag = Record<string, unknown>;
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 const bag = (): GlobalBag => window as unknown as GlobalBag;
 
@@ -255,6 +258,29 @@ describe("scan: followups", () => {
     expect(text).toContain("Show details");
     expect(text).toContain("Export CSV");
   });
+
+  it("keeps followups past a trailing compaction marker and clears them after a user reply", async () => {
+    const { publicApi } = install();
+    const inner = mountThread();
+    addGroup(
+      inner,
+      "assistant",
+      codeBlock("followups", JSON.stringify(["Show details", "Export CSV"])),
+    );
+    inner.append(el("div", "pinkie-chat-compaction"));
+
+    await scanNow(publicApi);
+
+    expect(inner.querySelectorAll(".pk-follow").length).toBeGreaterThan(0);
+
+    const reply = el("p");
+    reply.textContent = "Thanks";
+    addGroup(inner, "user", reply);
+
+    await scanNow(publicApi);
+
+    expect(inner.querySelectorAll(".pk-follow")).toHaveLength(0);
+  });
 });
 
 describe("scan: sortable tables", () => {
@@ -305,9 +331,99 @@ describe("scan: sortable tables", () => {
   });
 });
 
+describe("app fullscreen height", () => {
+  const richCss = readFileSync(resolve(here, "../../styles/chat/rich.css"), "utf8");
+  let style: HTMLStyleElement | null = null;
+  let hadSidebar = false;
+  let prevSidebar: unknown;
+
+  beforeEach(() => {
+    const w = bag();
+    hadSidebar = "__laolaoSidebar" in w;
+    prevSidebar = w["__laolaoSidebar"];
+    w["__laolaoSidebar"] = {
+      gwRequest: async (method: string) =>
+        method === "pinkie.rich.app.put"
+          ? { id: "app-1", token: "tok-1", url: "about:blank?x=1" }
+          : {},
+    };
+  });
+
+  afterEach(() => {
+    style?.remove();
+    style = null;
+    const w = bag();
+    if (hadSidebar) {
+      w["__laolaoSidebar"] = prevSidebar;
+    } else {
+      delete w["__laolaoSidebar"];
+    }
+    hadSidebar = false;
+    prevSidebar = undefined;
+  });
+
+  it("fills the box in fullscreen and restores the last reported height on exit", async () => {
+    const { publicApi } = install();
+    const inner = mountThread();
+    addGroup(inner, "assistant", codeBlock("app", "<title>Demo</title><p>hi</p>"));
+
+    await scanNow(publicApi);
+
+    const frame = await vi.waitFor(() => {
+      const found = inner.querySelector<HTMLIFrameElement>(".pk-app__frame");
+      if (found === null) {
+        throw new Error("app frame not rendered yet");
+      }
+      return found;
+    });
+
+    style = document.createElement("style");
+    style.textContent = richCss;
+    document.head.append(style);
+
+    const full = inner.querySelector<HTMLElement>("[data-pk-full]");
+    expect(full).not.toBeNull();
+    if (full === null) {
+      throw new Error("fullscreen toggle not rendered");
+    }
+    let box: HTMLElement | null = frame.parentElement;
+    while (box !== null && !box.contains(full)) {
+      box = box.parentElement;
+    }
+    expect(box).not.toBeNull();
+    if (box === null) {
+      throw new Error("app box not found");
+    }
+
+    const sendSize = (height: number): void => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "pinkie-app-size", id: "app-1", token: "tok-1", height },
+          source: frame.contentWindow,
+        }),
+      );
+    };
+
+    sendSize(360);
+    expect(frame.style.height).toBe("360px");
+
+    full.click();
+    expect(box.classList.contains("is-full")).toBe(true);
+    expect(frame.style.height).toBe("");
+    expect(getComputedStyle(frame).height).toBe("100%");
+
+    sendSize(480);
+    expect(frame.style.height).toBe("");
+
+    full.click();
+    expect(box.classList.contains("is-full")).toBe(false);
+    expect(frame.style.height).toBe("480px");
+  });
+});
+
 describe("stylesheet invariants", () => {
-  const richCss = readFileSync(resolve(process.cwd(), "src/styles/chat/rich.css"), "utf8");
-  const stylesCss = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+  const richCss = readFileSync(resolve(here, "../../styles/chat/rich.css"), "utf8");
+  const stylesCss = readFileSync(resolve(here, "../../styles.css"), "utf8");
 
   it("styles.css imports ./styles/chat/rich.css", () => {
     expect(stylesCss).toMatch(/@import\s+(?:url\()?["']\.\/styles\/chat\/rich\.css["']/);

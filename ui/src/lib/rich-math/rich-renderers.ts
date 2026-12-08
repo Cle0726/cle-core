@@ -30,9 +30,11 @@ export interface RichRenderers {
 }
 
 interface AppEntry {
+  box: HTMLElement;
   frame: HTMLIFrameElement;
   id: string;
   token: string;
+  lastHeight?: string;
 }
 interface ChartHelpers {
   el: (tag: string, cls?: string, text?: string | null) => HTMLElement;
@@ -267,6 +269,15 @@ export function createRichRenderers(deps: RichRenderersDeps): RichRenderers {
     if (on && fullBox && fullBox !== box) {
       setFull(fullBox, false);
     }
+    const app = apps.get(box);
+    if (app) {
+      if (on) {
+        app.lastHeight = app.lastHeight ?? (app.frame.style.height || undefined);
+        app.frame.style.removeProperty("height");
+      } else if (app.lastHeight) {
+        app.frame.style.height = app.lastHeight;
+      }
+    }
     box.classList.toggle("is-full", on);
     doc.documentElement.classList.toggle("pk-app-full", on);
     const btn = box.querySelector<HTMLElement>("[data-pk-full]");
@@ -355,6 +366,7 @@ export function createRichRenderers(deps: RichRenderersDeps): RichRenderers {
     });
     tools.append(restart, full, source);
     apps.set(box, {
+      box,
       frame,
       id: String(result?.["id"] ?? ""),
       token: String(result?.["token"] ?? ""),
@@ -388,7 +400,11 @@ export function createRichRenderers(deps: RichRenderersDeps): RichRenderers {
         d["id"] === app.id &&
         d["token"] === app.token
       ) {
-        app.frame.style.height = `${Math.round(Math.max(96, Math.min(720, height)))}px`;
+        const nextHeight = `${Math.round(Math.max(96, Math.min(720, height)))}px`;
+        app.lastHeight = nextHeight;
+        if (!app.box.classList.contains("is-full")) {
+          app.frame.style.height = nextHeight;
+        }
       }
     }
   };

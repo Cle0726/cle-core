@@ -302,10 +302,12 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
   function placeInThread(inner: Element): void {
     const clear = (): void => inner.querySelectorAll(".pk-follow").forEach((n) => n.remove());
     // 只跟在整段对话的最后一条上：用户已经接着说话了，旧的建议就不再出现
-    const last = inner.lastElementChild;
+    const groups = Array.from(inner.children).filter((child) =>
+      child.classList.contains("chat-group"),
+    );
+    const last = groups[groups.length - 1] ?? null;
     if (
       !last ||
-      !last.classList.contains("chat-group") ||
       !last.classList.contains("assistant") ||
       last.querySelector(".chat-bubble.streaming")
     ) {
