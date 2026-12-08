@@ -47,7 +47,6 @@ const sessions = [
     displayName: "审 #479 会话导出",
     lastMessagePreview: "要不要把导出格式改成 JSONL？",
     hasActiveRun: false,
-    phase: "waiting",
     updatedAt: now - 3 * min,
   },
   {
@@ -101,7 +100,16 @@ const scenario = {
     // The mode switcher derives Metre from agent:metre:* keys, and metre-lock
     // would send a locked Metre back to chat.
     "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
-    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    // laolao-session-list.js sets every row's phase from lineage.states on each
+    // load (a phase on the row itself is overwritten), so waiting / error live here.
+    "pinkie.session.lineage": {
+      children: {},
+      states: {
+        "agent:metre:dashboard:review-479": { phase: "waiting" },
+        "agent:metre:dashboard:ci-macos": { phase: "error" },
+      },
+      away: {},
+    },
     "pinkie.session.title.metadata": { rows: {} },
     "pinkie.fs.status": {
       root: "/mock/cle-core",
