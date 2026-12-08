@@ -224,6 +224,8 @@ describe("metre-lock unlock dialog", () => {
     await settle();
     expect(dialog()?.getAttribute("role")).toBe("dialog");
     expect(dialog()?.textContent).toContain("输入开发者密码解锁 Metre");
+    // Metre rule: no explanatory paragraph, only the title, the field and the buttons.
+    expect(dialog()?.querySelectorAll("p:not(.laolao-metre-lock-dialog__error)")).toHaveLength(0);
     expect(document.activeElement).toBe(field());
 
     submit("");
