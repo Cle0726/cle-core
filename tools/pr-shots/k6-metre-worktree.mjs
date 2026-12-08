@@ -147,9 +147,14 @@ await captureShots({
     // and the session name keeps at least 3em. Only a branch longer than the whole row
     // (the fixture's refactor/gateway-reconnect-backoff-and-jitter) may ellipsize.
     // "cut" compares against the .pk-ml-wt clip box, not the branch's own scroll box.
-    const rows = await page
-      .locator(".session-row-host:visible .pk-ml-wt__branch")
-      .evaluateAll((nodes) =>
+    // kx13 23:15Z: the list repaints after setup (run 48164685361 logged linkWidth
+    // 182 -> 128 at 1440 and 202 -> 179 at 820). Measuring here caught the pre-repaint
+    // DOM and was a false green: the final screenshot showed `p · login-bl…`.
+    // Wait for the splash to settle, then re-read twice a frame apart and assert the
+    // settled DOM matches what the screenshot will capture.
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
+    const measure = () =>
+      page.locator(".session-row-host:visible .pk-ml-wt__branch").evaluateAll((nodes) =>
         nodes.map((n) => {
           const link = n.closest(".sidebar-recent-session__link");
           const name = link?.querySelector(":scope > .sidebar-recent-session__name");
@@ -170,7 +175,19 @@ await captureShots({
           };
         }),
       );
-    console.log(`k6-metre-worktree ${width}: ${JSON.stringify(rows)}`);
+    let rows = await measure();
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => resolve());
+        }),
+    );
+    const settled = await measure();
+    if (JSON.stringify(rows) !== JSON.stringify(settled)) {
+      console.log(`k6-metre-worktree ${width}: still repainting, re-reading after another frame`);
+      rows = await measure();
+    }
+    console.log(`k6-metre-worktree ${width} (settled): ${JSON.stringify(rows)}`);
     if (rows.length === 0) {
       throw new Error("no native .pk-ml-wt__branch on a visible row");
     }

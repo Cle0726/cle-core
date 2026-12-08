@@ -63,22 +63,22 @@ html[data-laolao-mode="metre"]
     max-width: 50%;
   }
 }
-/* 12-08（cle-core#463 第二次看图，协调者口径）：宽屏（> 1100px，与 layout.css 抽屉断点一致）放得下的分支名完整显示；
- * 会话名弹性占剩下的地方（照常省略号，至少留 3em），目录仍先缩。≤ 1100px 保持上面的 50% 封顶。 */
+/* 12-08（cle-core#463 第二/三次看图，kx13 复审）：宽屏（> 1100px，与 layout.css 抽屉断点一致）放得下的分支名完整显示。
+ * kx13 23:15Z 实拍：上一版把会话名设成 flex-grow:1000，名称把小字挤到 min-content，1440 反而截成「p · login-bl…」，
+ * 820 却完整。改成和窄屏同一套收缩顺序（名称不抢剩余、小字吃剩余、目录先缩到 1ch、分支最后缩），
+ * 只是宽屏不对会话名做 50% 封顶。≤ 1100px 保持上面的 50% 封顶。 */
 @media (min-width: 1101px) {
-  /* 会话名基准取自身宽度、收缩权重 1000：放不下时会话名先缩，但至少留 3em（约 3 个字），之后才轮到小字。
-   * 小字里仍是目录先缩到 1ch，分支最后缩：短分支（如 login-blue）完整显示；只有分支本身比整行还长时才出省略号。 */
   html[data-laolao-mode="metre"]
     aside.sidebar
     .session-row-host
     .sidebar-recent-session__link:has(> .pk-ml-wt)
     > .sidebar-recent-session__name {
-    flex: 1 1000 auto;
+    flex: 0 1 auto;
     min-width: 3em;
     max-width: none;
   }
   html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt:has(.pk-ml-wt__branch) {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-width: 0;
   }
 }
