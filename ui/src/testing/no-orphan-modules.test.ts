@@ -879,7 +879,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
   ["pages/chat/crew-summary.ts", "laolao-crew.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/deep-think-arm.ts", "laolao-deep-think.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/desktop-apps-controller.ts", "laolao-desktop-apps.js", "无生产引用,仅 1 个测试引用"],
-  ["pages/chat/session-cards.ts", "laolao-session-cards.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/session-tools-mention.ts", "laolao-session-tools.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/session-tools-paste.ts", "laolao-session-tools.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/sidebar-effort.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
