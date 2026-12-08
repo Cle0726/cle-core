@@ -274,11 +274,22 @@ export function createLearningReminderController(
   const resizeObserver =
     typeof ResizeObserver === "function" ? new ResizeObserver(() => queue()) : null;
 
+  /**
+   * Drops the host class unless another reminder line is still in that header
+   * (the legacy injection's, when this controller yields to it): that line
+   * relies on the class and its owner will not add it again.
+   */
+  function releaseHost(host: HTMLElement | null): void {
+    if (host && !host.querySelector(`#${ID}`)) {
+      host.classList.remove("pinkie-learning-reminder-host");
+    }
+  }
+
   function remove(): void {
     stopTimer();
     resizeObserver?.disconnect();
     state.node?.remove();
-    state.host?.classList.remove("pinkie-learning-reminder-host");
+    releaseHost(state.host);
     state.node = null;
     state.host = null;
   }
