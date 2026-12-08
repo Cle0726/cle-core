@@ -28,11 +28,15 @@ export interface LearningReminderOptions {
   document?: Document;
   window?: Window;
   now?: () => number;
+  /** While true the controller stays inactive (e.g. a legacy injection owns the line). */
+  isSuppressed?: () => boolean;
 }
 
 export interface LearningReminderController {
   refresh: (force?: boolean) => Promise<void>;
   reconcile: () => void;
+  /** Coalesces a reconcile into the next animation frame. */
+  queue: () => void;
   remove: () => void;
   getExams: () => LearningReminderExam[];
   destroy: () => void;
@@ -102,7 +106,7 @@ export function createLearningReminderController(
   };
 
   const isActive = (): boolean => {
-    if (root.dataset.laolaoMode !== "learning") {
+    if (root.dataset.laolaoMode !== "learning" || options.isSuppressed?.()) {
       return false;
     }
     const owner = /^agent:([^:]+):/.exec(resolveKey())?.[1];
@@ -386,6 +390,7 @@ export function createLearningReminderController(
   return {
     refresh,
     reconcile,
+    queue,
     remove,
     getExams,
     destroy,
