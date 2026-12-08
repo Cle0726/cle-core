@@ -166,7 +166,9 @@ await captureShots({
 
     const chip = page.locator(".chat-main .agent-chat__composer-controls > .pk-eng-chip");
     await chip.waitFor({ timeout: 30_000 });
-    const chips = await page.locator(".pk-eng-chip").count();
+    // laolao-metre-perm.js draws its permission chip with the same base class
+    // (`pk-eng-chip pk-perm-chip`); only the engine chip counts here.
+    const chips = await page.locator(".pk-eng-chip:not(.pk-perm-chip)").count();
     if (chips !== 1) {
       throw new Error(`expected exactly one engine chip, found ${chips}`);
     }
