@@ -238,15 +238,37 @@ function installMockGatewaySocket(selectedKey) {
 }
 
 const THEMES = ["day", "night"];
-const VIEWPORT = { width: 1440, height: 900 };
+// Optional overrides for wrappers (e.g. vp-empty.mjs): PR_SHOTS_WIDTHS="1440,820"
+// adds a -<width> suffix per shot; PR_SHOTS_PREFIX renames the "448" prefix.
+// With neither set, output is exactly the original two shots per theme.
+const WIDTHS = (process.env.PR_SHOTS_WIDTHS ?? "")
+  .split(",")
+  .map((w) => Number.parseInt(w.trim(), 10))
+  .filter((w) => Number.isFinite(w) && w > 0);
+const VIEWPORTS = WIDTHS.length > 0 ? WIDTHS : [1440];
+const SHOT_PREFIX = process.env.PR_SHOTS_PREFIX || "448";
+const VIEWPORT_HEIGHT = 900;
+// Below metre-live-layout's 920px breakpoint the sidebar is an overlay
+// drawer that starts open and hides the conversation; close it so the
+// shots show the stage underneath (reopened via the topbar to reach the entry).
+const NARROW_MAX = 919;
+
+async function closeNarrowSidebar(page, width) {
+  if (width > NARROW_MAX) {
+    return;
+  }
+  await page.locator("metre-sidebar-panel button[aria-label='收起侧栏']").first().click();
+  await page.waitForTimeout(300);
+}
 
 const browser = await chromium.launch({ headless: true });
 const errors = [];
 const notes = [];
 
-async function captureTheme(theme) {
+async function captureTheme(theme, width) {
+  const suffix = WIDTHS.length > 0 ? `-${width}` : "";
   const context = await browser.newContext({
-    viewport: VIEWPORT,
+    viewport: { width, height: VIEWPORT_HEIGHT },
     deviceScaleFactor: 1,
     colorScheme: theme === "night" ? "dark" : "light",
     locale: "zh-CN",
@@ -289,12 +311,17 @@ async function captureTheme(theme) {
         message: `<html data-theme=${htmlAttrs["data-theme"]}>, expected ${expectedTheme}`,
       });
     }
+    await closeNarrowSidebar(page, width);
     await page.screenshot({
-      path: path.join(out, `448-sidebar-entry-${theme}.png`),
+      path: path.join(out, `${SHOT_PREFIX}-sidebar-entry-${theme}${suffix}.png`),
       timeout: 30_000,
     });
-    console.log("captured", `448-sidebar-entry-${theme}.png`);
+    console.log("captured", `${SHOT_PREFIX}-sidebar-entry-${theme}${suffix}.png`);
 
+    if (width <= NARROW_MAX) {
+      await page.locator("metre-topbar button[aria-label='切换侧边栏']").click();
+      await entry.waitFor({ state: "visible", timeout: 15_000 });
+    }
     await entry.click();
     const board = page.locator("metre-all-sessions-board");
     await board.waitFor({ state: "visible", timeout: 15_000 });
@@ -303,11 +330,13 @@ async function captureTheme(theme) {
     if (pressed !== "true") {
       errors.push({ theme, kind: "assert", message: `entry aria-pressed=${pressed} after open` });
     }
+    // Narrow: the board sheet now covers the drawer (and its close), so this is
+    // the state a user actually sees; no forced clicks.
     await page.screenshot({
-      path: path.join(out, `448-sessions-board-${theme}.png`),
+      path: path.join(out, `${SHOT_PREFIX}-sessions-board-${theme}${suffix}.png`),
       timeout: 30_000,
     });
-    console.log("captured", `448-sessions-board-${theme}.png`);
+    console.log("captured", `${SHOT_PREFIX}-sessions-board-${theme}${suffix}.png`);
 
     const requests = await page.evaluate(() => window.prShots448Mock?.requests ?? []);
     notes.push({ theme, requests });
@@ -318,7 +347,9 @@ async function captureTheme(theme) {
 
 try {
   for (const theme of THEMES) {
-    await captureTheme(theme);
+    for (const width of VIEWPORTS) {
+      await captureTheme(theme, width);
+    }
   }
 } finally {
   await browser.close();
@@ -326,7 +357,10 @@ try {
 }
 
 const reportPath = path.join(out, "report.json");
-fs.writeFileSync(reportPath, JSON.stringify({ themes: THEMES, errors, notes }, null, 2));
+fs.writeFileSync(
+  reportPath,
+  JSON.stringify({ themes: THEMES, widths: VIEWPORTS, errors, notes }, null, 2),
+);
 if (errors.length > 0) {
   console.error(`${errors.length} error(s) -- see ${reportPath}`);
   process.exitCode = 1;
