@@ -43,6 +43,9 @@ afterEach(() => {
   delete w[SIDEBAR];
   delete w[RUN_STATUS];
   document.body.innerHTML = "";
+  // The UI suite runs with isolate: false; leaving ?session= behind changes
+  // sessionNow() for later files (metre-library compares it to the bench key).
+  window.history.replaceState(null, "", "/");
 });
 
 describe("formatSessionReplaced (legacy shape)", () => {
