@@ -73,8 +73,8 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       height: 100%;
       padding: 0 12px;
       box-sizing: border-box;
-      background: var(--metre-surface);
-      border-bottom: 1px solid var(--metre-line);
+      background: var(--metre-bg);
+      border-bottom: none;
       color: var(--metre-text);
     }
     button {
@@ -82,7 +82,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       background: transparent;
       color: inherit;
       cursor: pointer;
-      border-radius: 6px;
+      border-radius: 8px;
       padding: 6px 8px;
       font-size: 13px;
     }
@@ -106,7 +106,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 500;
     }
     .running-pill {
       flex: 0 0 auto;

@@ -121,7 +121,11 @@ export class SafetyAndA11yController {
     router: ShortcutRouter = new ShortcutRouter(),
   ) {
     this.lockController = new MetreLockController(ports.lockPort);
-    this.approvalController = new ApprovalController(ports.approvalPort, ports.approvalThreadId);
+    this.approvalController = new ApprovalController(
+      ports.approvalPort,
+      ports.approvalThreadId,
+      ports.execApprovalsGateway,
+    );
     this.shortcutRouter = router;
     // 锁屏层优先级仅次于 ime，一旦激活对任何动作都 handle() -> true：硬阻断，
     // 不是「不处理」而是直接吞掉事件，绝不下传给更低优先级层。

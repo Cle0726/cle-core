@@ -78,22 +78,23 @@ export class MetreLockGate extends LitElement {
       z-index: 300;
       display: grid;
       place-items: center;
-      background: rgba(0, 0, 0, 0.32);
+      background: var(--metre-bg);
     }
     .lock-gate__dialog {
-      width: min(360px, calc(100vw - 32px));
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 10px;
-      background: var(--metre-surface);
+      width: min(400px, 100%);
+      box-sizing: border-box;
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      background: var(--metre-card);
       color: var(--metre-text);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
-      padding: 16px;
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.16);
+      padding: 24px 26px 22px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
     .lock-gate__title {
-      font-size: 15px;
+      font-size: 16px;
       font-weight: 600;
       margin: 0;
     }
@@ -101,16 +102,16 @@ export class MetreLockGate extends LitElement {
       font-size: 12px;
       color: var(--metre-muted);
       margin: 0;
-      line-height: 1.5;
+      line-height: 1.55;
     }
     .lock-gate__input {
       box-sizing: border-box;
       width: 100%;
       border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
+      border-radius: 10px;
       background: var(--metre-bg);
       color: var(--metre-text);
-      padding: 8px 10px;
+      padding: 10px 12px;
       font: inherit;
     }
     .lock-gate__input:disabled {
@@ -129,10 +130,10 @@ export class MetreLockGate extends LitElement {
     }
     button.lock-gate__btn {
       border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      background: var(--metre-card);
       color: var(--metre-text);
-      border-radius: 6px;
-      padding: 6px 14px;
+      border-radius: 10px;
+      padding: 9px 16px;
       font: inherit;
       cursor: pointer;
     }
@@ -142,7 +143,8 @@ export class MetreLockGate extends LitElement {
     }
     button.lock-gate__btn--primary {
       border-color: var(--metre-accent);
-      color: var(--metre-accent);
+      background: var(--metre-accent);
+      color: var(--metre-card);
     }
   `;
 

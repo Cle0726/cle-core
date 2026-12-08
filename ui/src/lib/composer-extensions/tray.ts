@@ -12,6 +12,13 @@
  * 本身不直接依赖任何特定的轮询实现。
  */
 
+import {
+  canCaptureScreenshot,
+  createScreenshotIcon,
+  runScreenshot,
+  type ScreenshotHost,
+} from "./shot.ts";
+
 export type TrayRowGroup = "session" | "window";
 
 export type TrayRowState = { kind: "switch"; on: boolean } | { kind: "value"; value: string };
@@ -393,6 +400,25 @@ export const buildAttachRow = (
   return row;
 };
 
+/** 「添加」组末尾的「截图」那一格的 data-key（原注入 laolao-composer-shot.js 用的同一个）。 */
+export const SCREENSHOT_ROW_KEY = "attach-shot";
+
+/** 这个输入框对应的原生「照片」文件框：截下来的那张图交给它，和用户自己选图走同一条路。 */
+export const findPhotoInput = (input: Element | null | undefined): HTMLInputElement | null =>
+  input
+    ?.closest(".agent-chat__composer-shell")
+    ?.querySelector<HTMLInputElement>(".agent-chat__photo-input") ?? null;
+
+/** 「截图」一格：图标套上工具箱自己的线宽类名（pinkie-ic / pk-a），名字只有「截图」，不加说明。 */
+export const buildScreenshotRow = (doc: Document, onSelect: () => void): HTMLDivElement => {
+  const icon = createScreenshotIcon();
+  icon.setAttribute("class", "pinkie-ic");
+  icon.querySelector("rect")?.setAttribute("class", "pk-a");
+  const row = createRowButton(doc, { icon, name: "截图" }, onSelect);
+  row.dataset.key = SCREENSHOT_ROW_KEY;
+  return row;
+};
+
 export const buildRowItem = (
   doc: Document,
   entry: { row: TrayRowDef; node: TrayTargetElement; state: TrayRowState },
@@ -431,6 +457,10 @@ export interface TrayAdapters {
   pollDom?: (callback: () => void, intervalMs: number) => (() => void) | void;
   /** 控制器建好后要不要立刻挂上礼物盒按钮（DOM 就位时同步挂，还没就位时等 DOMContentLoaded）。默认 true。 */
   autoMount?: boolean;
+  /** 「截图」失败时给用户的一句话。默认走全部注入功能共用的 `laolao:toast` 通知出口。 */
+  notice?: (message: string) => void;
+  /** 是不是 Mac（只有 Mac 才有「系统设置 → 隐私与安全性 → 屏幕录制」可指）。默认看 navigator.platform。 */
+  isMac?: () => boolean;
 }
 
 export interface TrayController {
@@ -445,6 +475,17 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
   const win = adapters.window ?? window;
   const root = doc.documentElement;
   const ctx: TrayRowContext = { root };
+  const notice =
+    adapters.notice ??
+    ((message: string) => {
+      win.dispatchEvent(new CustomEvent("laolao:toast", { detail: { message } }));
+    });
+  const isMac = adapters.isMac ?? (() => /^Mac/i.test(win.navigator?.platform || ""));
+  const screenshotHost = (input: Element): ScreenshotHost => ({
+    getAttachTarget: () => findPhotoInput(input),
+    notice,
+    isMac,
+  });
 
   let menu: HTMLDivElement | null = null;
   let anchor: HTMLButtonElement | null = null;
@@ -506,9 +547,13 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
       node: entry.node,
       state: entry.row.state(entry.node),
     }));
+    // 「截图」接在「添加」那一排末尾：没有「添加」组、环境没有 getDisplayMedia、或者照片框停用
+    //（还不能发消息）时不出这一格。
+    const shotHost = screenshotHost(input);
+    const withShot = options.length > 0 && canCaptureScreenshot(shotHost);
     // 只在内容真的变了时重画，开着菜单的这段时间里焦点和悬停不会被打断。
     const nextSignature = computeSignature(
-      options.map(extractText),
+      [...options.map(extractText), ...(withShot ? [SCREENSHOT_ROW_KEY] : [])],
       entries.map((entry) => ({
         key: entry.row.key,
         state: entry.state,
@@ -525,16 +570,22 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
     signature = nextSignature;
 
     const parts: HTMLElement[] = [];
-    const attachGroup = buildTrayGroup(
-      doc,
-      "attach",
-      options.map((option, index) =>
-        buildAttachRow(doc, option, index, () => {
-          close();
-          option.click();
-        }),
-      ),
+    const attachRows = options.map((option, index) =>
+      buildAttachRow(doc, option, index, () => {
+        close();
+        option.click();
+      }),
     );
+    if (withShot) {
+      // 先关菜单，再弹浏览器自己的「选择要共享的屏幕或窗口」。
+      attachRows.push(
+        buildScreenshotRow(doc, () => {
+          close();
+          void runScreenshot(shotHost);
+        }),
+      );
+    }
+    const attachGroup = buildTrayGroup(doc, "attach", attachRows);
     if (attachGroup) {
       parts.push(attachGroup);
     }
