@@ -1,0 +1,19 @@
+/* Metre settings: labels, controls and status only.
+ * The Pinkie settings injection paints a gray explanation under nearly every
+ * card and row. Professional Metre users don't need that copy; the five Pinkie
+ * modes keep it unchanged. The selector carries html[data-laolao-mode="metre"]
+ * plus the settings id, so it outranks the injected `#laolao-user-settings ...`
+ * rules without !important (and without touching Shadow DOM / :host-context).
+ * Status text (aria-live status, version/guard values, channel count, the
+ * custom-style character counter, warnings and empty states) stays visible. */
+html[data-laolao-mode="metre"]
+  #laolao-user-settings
+  :is(
+    .pinkie-user-settings__intro-copy,
+    .pinkie-user-settings__card-hint,
+    .pinkie-user-settings__hint:not(.pinkie-user-settings__counter),
+    .pinkie-user-settings__soft-note,
+    .pinkie-user-settings__preset-detail
+  ) {
+  display: none;
+}
