@@ -128,6 +128,7 @@ import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
 import type { TopbarPaneMode } from "./topbar/topbar-state.js";
 import "./workbench/metre-workbench-pane.js";
+import type { WorkbenchTab } from "./workbench/workbench-tabs-store.js";
 import "./diff/metre-diff-panel.js";
 import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
@@ -222,6 +223,22 @@ export interface MetreTelemetrySummary {
   readonly context: ContextCapacity | null;
 }
 
+/** Composer usage-ring fill in [0, 1]: context tokens used / limit, or 0
+ * while no context reading has been wired through yet. */
+export function composerUsageRatio(summary: MetreTelemetrySummary | null | undefined): number {
+  const context = summary?.context;
+  if (!context || !(context.limit > 0) || !Number.isFinite(context.used)) {
+    return 0;
+  }
+  return Math.min(1, Math.max(0, context.used / context.limit));
+}
+
+/** Composer status dot: the bar only distinguishes online / offline, so a
+ * reconnect attempt in progress reads as offline (writes are guarded too). */
+export function composerConnectionState(status: ConnectionModel["status"]): "online" | "offline" {
+  return status === "online" ? "online" : "offline";
+}
+
 export interface MetreAppModel {
   readonly sessions: readonly SessionRow[];
   readonly connection: GatewayConnectionState;
@@ -257,6 +274,12 @@ export interface MetreAppModel {
   /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
    * empty string (renders an empty diff panel) when absent. */
   readonly diffText?: string;
+  /** Optional live workbench tabs for `<metre-workbench-pane>`. */
+  readonly workbenchTabs?: readonly WorkbenchTab[];
+  /** Active tab id inside `<metre-workbench-pane>`. */
+  readonly workbenchActiveTabId?: string | null;
+  /** Active tab text content rendered inside `<metre-workbench-pane>`'s default slot. */
+  readonly workbenchActiveContent?: string | null;
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
@@ -553,6 +576,16 @@ export class MetreApp extends LitElement {
       min-height: 0;
       display: flex;
       flex-direction: column;
+    }
+    .workbench-content {
+      margin: 0;
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--metre-text);
     }
     .overlay-backdrop {
       position: fixed;
@@ -944,6 +977,8 @@ export class MetreApp extends LitElement {
             .value=${this.composerDraft}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled}
+            usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
+            connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
             }}
@@ -963,6 +998,11 @@ export class MetreApp extends LitElement {
                 ></metre-engine-menu>`
               : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
+            ${this.model.safety ? html`<metre-perm-chips
+              slot="leading"
+              .gateway=${this.model.safety.execApprovalsGateway}
+              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
+            ></metre-perm-chips>` : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
@@ -1164,7 +1204,12 @@ export class MetreApp extends LitElement {
       case "diff":
         return html`<metre-diff-panel .diffText=${this.model.diffText ?? ""}></metre-diff-panel>`;
       case "workbench":
-        return html`<metre-workbench-pane .tabs=${[]} .activeTabId=${null}></metre-workbench-pane>`;
+        return html`<metre-workbench-pane
+          .tabs=${this.model.workbenchTabs ?? []}
+          .activeTabId=${this.model.workbenchActiveTabId ?? null}
+        >${this.model.workbenchActiveContent != null
+          ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
+          : nothing}</metre-workbench-pane>`;
       case "score":
         return html`<metre-ensemble-board
           .model=${this.ensembleBoardModel()}
