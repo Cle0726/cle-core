@@ -62,6 +62,16 @@ describe("metre-timeline: empty and populated rendering", () => {
     expect((rendered[0] as MetreTurnItem).item).toEqual(items[0]);
     expect((rendered[2] as MetreTurnItem).item).toEqual(items[2]);
   });
+
+  it("wraps rendered items in the centered reading column, omitted entirely in the empty state", async () => {
+    const { el: empty } = await mountTimeline([]);
+    expect(empty.shadowRoot!.querySelector(".column")).toBeNull();
+
+    const { el: populated } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const column = populated.shadowRoot!.querySelector(".column");
+    expect(column).not.toBeNull();
+    expect(column!.querySelectorAll("metre-turn-item").length).toBe(2);
+  });
 });
 
 describe("metre-timeline: scroll anchor and back-to-bottom", () => {
@@ -224,5 +234,45 @@ describe("metre-timeline: unread count", () => {
 
     expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
     expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+  });
+
+  it("resets the stale unread count when the item list shrinks while locked away from the bottom (session switch)", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("1");
+
+    // Switching to a different, shorter session's item list -- not new unread
+    // messages, so the stale badge from the old session must not survive.
+    el.items = [makeEventItem(101)];
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+  });
+});
+
+describe("metre-timeline: background jobs strip (W3)", () => {
+  it("omits the background strip when backgroundJobs is empty and renders active jobs when populated", async () => {
+    const { el } = await mountTimeline([makeEventItem(1)]);
+    expect(el.shadowRoot!.querySelector('[data-testid="timeline-background-strip"]')).toBeNull();
+
+    el.backgroundJobs = [
+      { jobId: "job-1", detail: "编译任务", startedAt: 100 },
+      { jobId: "job-2", startedAt: 200 },
+    ];
+    await el.updateComplete;
+
+    const strip = el.shadowRoot!.querySelector('[data-testid="timeline-background-strip"]');
+    expect(strip).not.toBeNull();
+    expect(strip?.getAttribute("role")).toBe("status");
+    expect(strip?.textContent).toContain("后台任务（2）");
+    expect(strip?.textContent).toContain("job-1 · 编译任务");
+    expect(strip?.textContent).toContain("job-2");
   });
 });
