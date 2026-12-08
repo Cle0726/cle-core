@@ -1,7 +1,35 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { renderRunStatusBar } from "./run-status-bar.ts";
 import { describeRunStatus } from "./run-status-describe.ts";
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Returns the bodies of every `{...}` block whose opening is matched by `opener` (which must end at `{`).
+function blockBodies(css: string, opener: RegExp): string[] {
+  const bodies: string[] = [];
+  for (const match of css.matchAll(opener)) {
+    const open = (match.index ?? 0) + match[0].length - 1;
+    let depth = 0;
+    for (let i = open; i < css.length; i++) {
+      if (css[i] === "{") {
+        depth++;
+      } else if (css[i] === "}" && --depth === 0) {
+        bodies.push(css.slice(open + 1, i));
+        break;
+      }
+    }
+  }
+  return bodies;
+}
+
+function ruleBodies(css: string, selector: string): string[] {
+  return blockBodies(css, new RegExp(`(?:^|[\\s,}])${escapeRegExp(selector)}\\s*\\{`, "g"));
+}
 
 describe("run status bar", () => {
   it("renders the described state and only calls an action on user input", () => {
@@ -41,5 +69,29 @@ describe("run status bar", () => {
     face?.dispatchEvent(new Event("error"));
     expect(dotFace?.style.display).toBe("none");
     expect(face?.style.display).toBe("none");
+  });
+
+  it("lets pointer events pass through the composer overlay except on its interactive parts", () => {
+    const css = readFileSync(
+      resolve(import.meta.dirname, "../../styles/chat/run-status.css"),
+      "utf8",
+    );
+    expect(ruleBodies(css, ".agent-chat__composer-shell .pinkie-run-native").join("\n")).toContain(
+      "pointer-events: none;",
+    );
+    expect(
+      ruleBodies(
+        css,
+        ".agent-chat__composer-shell .pinkie-run-native > .pinkie-run-native__details",
+      ).join("\n"),
+    ).toContain("pointer-events: none;");
+    expect(ruleBodies(css, ".pinkie-run-native .pk-run__body").join("\n")).toContain(
+      "pointer-events: auto;",
+    );
+    const containerDot = blockBodies(css, /@container[^{]*\{/g)
+      .flatMap((body) => ruleBodies(body, ".pinkie-run-native .pk-run__dot"))
+      .join("\n");
+    expect(containerDot).toContain("pointer-events: auto;");
+    expect(css).not.toMatch(/!\s*important/i);
   });
 });
