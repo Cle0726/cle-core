@@ -66,6 +66,7 @@ import {
   resolvePreferredSessionForAgent,
   resolveSessionAgentFilterOptions,
 } from "../lib/sessions/session-options.ts";
+import { publishSidebarHandle } from "../lib/sidebar-publish/sidebar-publish.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
@@ -215,6 +216,7 @@ class AppSidebar extends LitElement {
   private sessionRowsByAgent: Record<string, SessionsListResult["sessions"]> = {};
   private sessionCreatedOrder = new Map<string, number>();
   private gatewayClient: GatewayBrowserClient | null = null;
+  private disposeSidebarHandle: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
     ReturnType<typeof globalThis.setTimeout>
@@ -224,6 +226,14 @@ class AppSidebar extends LitElement {
     super.connectedCallback();
     this.style.display = "contents";
     this.startSubscriptions();
+    this.disposeSidebarHandle = publishSidebarHandle({
+      getRequest: () => {
+        const client = this.gatewayClient;
+        return client ? (method, params) => client.request(method, params) : null;
+      },
+      navigateSession: (key) => this.selectSession(key),
+      isConnected: () => this.connected,
+    });
   }
 
   override disconnectedCallback() {
@@ -246,6 +256,8 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents?.();
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
+    this.disposeSidebarHandle?.();
+    this.disposeSidebarHandle = null;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
