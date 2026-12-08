@@ -25,7 +25,7 @@ function buildPane(): {
   pane: HTMLElement;
   setHistory: (history: readonly MetrePreviewMessage[]) => void;
 } {
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+  const pane = document.createElement("openclaw-chat-pane") as unknown as HTMLElement & {
     state?: { chatMessages?: readonly MetrePreviewMessage[] };
   };
   pane.setAttribute("active", "");
