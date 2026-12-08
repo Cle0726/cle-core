@@ -141,10 +141,33 @@ await captureShots({
         flag: localStorage.getItem(flag),
         toolRows: document.querySelectorAll(".pinkie-public-progress .chat-tool-msg-collapse")
           .length,
+        // The row sits in the work process, which Pinkie's tool-rows skin draws
+        // flat, so its computed radius is 0. Read the 16px frame from the theme
+        // rule the marker class scopes instead.
         frame: (() => {
-          const row = document.querySelector(".pinkie-public-progress .chat-tool-msg-collapse");
-          const css = row ? getComputedStyle(row) : null;
-          return css ? css.borderTopLeftRadius : null;
+          for (const sheet of document.styleSheets) {
+            let rules;
+            try {
+              rules = sheet.cssRules;
+            } catch {
+              continue;
+            }
+            // Walk into @media / @layer / @supports blocks too.
+            const stack = [...rules];
+            while (stack.length) {
+              const rule = stack.pop();
+              if (rule.cssRules) {
+                stack.push(...rule.cssRules);
+              }
+              if (
+                rule.selectorText?.includes(".pinkie-public-progress .chat-tool-msg-collapse") &&
+                rule.style?.borderRadius
+              ) {
+                return rule.style.borderRadius;
+              }
+            }
+          }
+          return null;
         })(),
         commentaryShown: [...document.querySelectorAll(".pinkie-process .chat-text")].some((el) =>
           el.textContent.includes("这周的任务清单读一遍"),
