@@ -1,0 +1,114 @@
+// K6-15 progress (laolao-progress.js): the chat pane carries the
+// `pinkie-public-progress` marker class (scopes the public-progress styles in
+// skin-theme.css), the default assistant name is shown as 碧琪 on the five
+// Pinkie agent families, and the one-time v3 settings migration runs (native
+// reasoning box off, public tool calls / commentary on). Day / night, 1440.
+// Run with:
+//   node --import tsx tools/pr-shots/k6-progress.mjs --out shots
+//
+// Blocked in Pinkie mode: laolao-progress.js (the injection this PR migrates)
+// is answered with an empty 200, so everything asserted below is done by the
+// native chat pane. captureShots runs `setup` after the first navigation, so
+// the route is installed there and the page reloaded. The v3 migration flag is
+// cleared before that load so the migration is observed, not inherited.
+import { captureShots } from "./lib.mjs";
+
+const BLOCKED = /\/laolao-progress\.js(?:\?|$)/;
+const FLAG = "laolao:public-progress:v3";
+
+const now = Date.now();
+const sessionKey = "agent:project:dashboard:current";
+const scenario = {
+  // A default name: the native pane must alias it to 碧琪.
+  assistantName: "Assistant",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "帮我整理一下这周的进度。" }],
+      timestamp: now - 4000,
+    },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: "好的，这周完成了三项，还剩两项在做。" }],
+      stopReason: "stop",
+      timestamp: now - 2000,
+    },
+  ],
+  methodResponses: {
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "sessions.list": {
+      count: 1,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [
+        {
+          key: sessionKey,
+          agentId: "project",
+          kind: "direct",
+          label: "当前对话",
+          displayName: "当前对话",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          lastMessagePreview: "这周完成了三项",
+          updatedAt: now,
+        },
+      ],
+    },
+  },
+};
+
+await captureShots({
+  name: "k6-progress",
+  route: "chat",
+  scenario,
+  widths: [1440],
+  async setup({ page }) {
+    await page.route(BLOCKED, (route) =>
+      route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+    );
+    await page.addInitScript((flag) => localStorage.removeItem(flag), FLAG);
+    await page.reload();
+    await page
+      .getByText("好的，这周完成了三项，还剩两项在做。", { exact: true })
+      .waitFor({ timeout: 30_000 });
+    // The alias lands after the gateway snapshot / identity load; wait for it.
+    await page
+      .waitForFunction(
+        () => document.querySelector("openclaw-chat-pane")?.state?.assistantName === "碧琪",
+        undefined,
+        { timeout: 15_000 },
+      )
+      .catch(() => undefined);
+    const state = await page.evaluate((flag) => {
+      const panes = [...document.querySelectorAll("openclaw-chat-pane")];
+      const pane = panes[0];
+      const settings = pane?.state?.settings ?? {};
+      return {
+        panes: panes.length,
+        marked:
+          panes.length > 0 && panes.every((el) => el.classList.contains("pinkie-public-progress")),
+        name: pane?.state?.assistantName,
+        thinking: settings.chatShowThinking,
+        tools: settings.chatShowToolCalls,
+        commentary: settings.chatPersistCommentary,
+        flag: localStorage.getItem(flag),
+      };
+    }, FLAG);
+    const ok =
+      state.marked &&
+      state.name === "碧琪" &&
+      state.thinking === false &&
+      state.tools === true &&
+      state.commentary === true &&
+      state.flag === "1";
+    if (!ok) {
+      throw new Error(`public progress not applied natively: ${JSON.stringify(state)}`);
+    }
+  },
+});
