@@ -21,7 +21,7 @@ import { createImmersion, type Immersion } from "./immersion/index.ts";
 
 type DomWatchLike = {
   createObserver?: (callback: MutationCallback) => MutationObserver;
-  poll?: (fn: () => void, ms: number) => void;
+  poll?: (fn: () => void, ms: number) => unknown;
 };
 
 type QuietLike = {
@@ -35,6 +35,8 @@ type ImmersionTarget = Record<string, unknown> & {
   cancelAnimationFrame?: (handle: number) => void;
   setTimeout?: (callback: () => void, ms: number) => number;
   clearTimeout?: (handle: number) => void;
+  setInterval?: (callback: () => void, ms: number) => number;
+  clearInterval?: (handle: number) => void;
   MutationObserver?: typeof MutationObserver;
   performance?: { now: () => number };
 };
@@ -61,6 +63,12 @@ export function installImmersion(
   const Observer = target.MutationObserver;
   const domWatch = (): DomWatchLike | undefined =>
     (target.Pinkie as { domWatch?: DomWatchLike } | undefined)?.domWatch;
+  // The tick re-finds .chat-thread and re-creates the observer, so after dispose it
+  // must never run again: guard it, and stop whatever timer we were handed back.
+  // __pinkieQuiet.interval() returns only `true` (no handle), so there the guard is
+  // what keeps a later resume() from reviving the controller.
+  let disposed = false;
+  const stops: Array<() => void> = [];
   const immersion = createImmersion({
     doc,
     win: target as unknown as Window,
@@ -77,18 +85,35 @@ export function installImmersion(
       return observer;
     },
     poll: (fn, ms) => {
+      const tick = () => {
+        if (!disposed) {
+          fn();
+        }
+      };
       const quiet = target[QUIET_KEY] as QuietLike | undefined;
-      if (typeof quiet?.interval === "function" && quiet.interval("immersion", fn, ms)) {
+      if (typeof quiet?.interval === "function" && quiet.interval("immersion", tick, ms)) {
         return;
       }
       const watchPoll = domWatch()?.poll;
       if (typeof watchPoll === "function") {
-        watchPoll(fn, ms);
-      } else {
-        target.setInterval?.(fn, ms);
+        const handle = watchPoll(tick, ms) as { stop?: () => void } | undefined;
+        if (typeof handle?.stop === "function") {
+          stops.push(() => handle.stop!());
+        }
+      } else if (typeof target.setInterval === "function") {
+        const id = target.setInterval(tick, ms);
+        stops.push(() => target.clearInterval?.(id));
       }
     },
   });
+  const baseDispose = immersion.dispose;
+  immersion.dispose = () => {
+    disposed = true;
+    for (const stop of stops.splice(0)) {
+      stop();
+    }
+    baseDispose();
+  };
   Object.defineProperty(target, KEY, {
     value: {
       get energy() {

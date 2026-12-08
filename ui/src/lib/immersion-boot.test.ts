@@ -112,6 +112,94 @@ describe("installImmersion", () => {
     }
   });
 
+  describe("after dispose the poll never revives the thread observer", () => {
+    function setup(extra: (createObserver: ReturnType<typeof vi.fn>) => Record<string, unknown>) {
+      vi.useFakeTimers();
+      const thread = document.createElement("div");
+      thread.className = "chat-thread";
+      document.body.append(thread);
+      const createObserver = vi.fn((callback: MutationCallback) => new MutationObserver(callback));
+      const target: Record<string, unknown> = {
+        document,
+        matchMedia: () => ({ matches: false }),
+        requestAnimationFrame: (callback: (time: number) => void) =>
+          setTimeout(() => callback(0), 0) as unknown as number,
+        cancelAnimationFrame: (handle: number) => clearTimeout(handle),
+        setTimeout: (callback: () => void, ms: number) =>
+          setTimeout(callback, ms) as unknown as number,
+        clearTimeout: (handle: number) => clearTimeout(handle),
+        setInterval: (fn: () => void, ms: number) => setInterval(fn, ms) as unknown as number,
+        clearInterval: (handle: number) => clearInterval(handle),
+        MutationObserver,
+        performance: { now: () => 0 },
+        ...extra(createObserver),
+      };
+      return { target, createObserver, thread };
+    }
+
+    it("stops its own setInterval", () => {
+      const { target, createObserver, thread } = setup((spy) => ({
+        Pinkie: { domWatch: { createObserver: spy } },
+      }));
+      try {
+        installImmersion(target);
+        expect(createObserver).toHaveBeenCalledOnce();
+        resetImmersionForTests();
+        vi.advanceTimersByTime(3_000);
+        expect(createObserver).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        thread.remove();
+      }
+    });
+
+    it("stops the domWatch.poll handle", () => {
+      const stop = vi.fn();
+      let tick: (() => void) | null = null;
+      const { target, createObserver, thread } = setup((spy) => ({
+        Pinkie: {
+          domWatch: {
+            createObserver: spy,
+            poll: (fn: () => void) => {
+              tick = fn;
+              return { stop };
+            },
+          },
+        },
+      }));
+      try {
+        installImmersion(target);
+        resetImmersionForTests();
+        expect(stop).toHaveBeenCalledOnce();
+        tick!();
+        expect(createObserver).toHaveBeenCalledOnce();
+      } finally {
+        thread.remove();
+      }
+    });
+
+    it("turns a __pinkieQuiet tick (no handle to stop) into a no-op", () => {
+      let tick: (() => void) | null = null;
+      const { target, createObserver, thread } = setup((spy) => ({
+        __pinkieQuiet: {
+          interval: (_name: string, fn: () => void) => {
+            tick = fn;
+            return true;
+          },
+        },
+        Pinkie: { domWatch: { createObserver: spy } },
+      }));
+      try {
+        installImmersion(target);
+        resetImmersionForTests();
+        tick!();
+        expect(createObserver).toHaveBeenCalledOnce();
+      } finally {
+        thread.remove();
+      }
+    });
+  });
+
   it("is inert when a legacy injection already owns __pinkieImmersion", () => {
     const owner = { legacy: true };
     const { target, intervals } = makeTarget({ [KEY]: owner });
