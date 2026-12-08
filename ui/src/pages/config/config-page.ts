@@ -108,6 +108,15 @@ const KNOWN_CHANNELS = [
 const BASE_RADII = { sm: 6, md: 10, lg: 14, xl: 20, full: 9999, default: 10 };
 const SYSTEM_INFO_POLL_INTERVAL_MS = 10_000;
 
+/**
+ * Pinkie mode: the legacy laolao-settings-user.js (a defer script, lines 5-6) publishes this
+ * flag and renders its own 「碧琪能做什么」 preset card, so the Quick settings preset row
+ * yields to it. Read-only; never written here.
+ */
+export function legacyUserSettingsLoaded(target: object = globalThis): boolean {
+  return Boolean(Reflect.get(target, "__laolaoUserSettingsPageLoaded"));
+}
+
 function isUnknownSystemInfoMethodError(error: unknown): boolean {
   return (
     error instanceof GatewayRequestError &&
@@ -360,6 +369,15 @@ export class ConfigPage extends LitElement {
         this.settings = loadSettings();
       }),
     ];
+    if (globalThis.document && document.readyState !== "complete") {
+      // The legacy settings-user flag is published by a defer script. Deferred and module
+      // scripts run while readyState is already "interactive", and DOMContentLoaded fires
+      // after all of them; render again then so the preset row can yield to it. If the
+      // event has already fired the listener never runs and is removed on disconnect.
+      const rerender = () => this.requestUpdate();
+      document.addEventListener("DOMContentLoaded", rerender, { once: true });
+      this.stops.push(() => document.removeEventListener("DOMContentLoaded", rerender));
+    }
     this.handleSystemInfoGatewaySnapshot(this.context.gateway.snapshot);
     const config = this.context.runtimeConfig.state;
     if (!config.configSnapshot && !config.configLoading) {
@@ -861,6 +879,7 @@ export class ConfigPage extends LitElement {
       onBrowserEnabledToggle: (enabled) => runtimeConfig.patchForm(["browser", "enabled"], enabled),
       onToolProfileChange: (profile) => runtimeConfig.patchForm(["tools", "profile"], profile),
       permissionPreset: matchingPreset(configObject),
+      permissionPresetsHidden: legacyUserSettingsLoaded(),
       onPermissionPresetChange: (id) => {
         for (const [path, value] of presetChanges(id, configObject)) {
           runtimeConfig.patchForm(path, value);

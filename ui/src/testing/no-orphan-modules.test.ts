@@ -897,6 +897,11 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-power-settings.js",
     "无生产引用,仅 1 个测试引用",
   ],
+  [
+    "pages/config/project-folder-bridge.ts",
+    "laolao-settings-user.js",
+    "无生产引用,仅 1 个测试引用(待文件夹选择界面接线)",
+  ],
   ["pages/config/rest-state.ts", "laolao-rest.js", "无生产引用,仅 1 个测试引用"],
   ["pages/config/update-dialog.ts", "laolao-update-dialog.js", "无生产引用,仅 1 个测试引用"],
   ["pages/usage/cache-rate.ts", "laolao-usage-cache.js", "无生产引用,仅 1 个测试引用"],

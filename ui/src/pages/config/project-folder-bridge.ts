@@ -1,8 +1,15 @@
-// Native project-folder picker bridge for the settings page.
-// Publishes window.__laolaoProjectFolderResult (the Win/Mac shell callback) and
-// requests a folder through window.webkit.messageHandlers.laolaoProjectFolder.
-// Ported from super-pinkie ui/injections/laolao-settings-user.js (K6-18 / 17a).
-// Inert when a legacy injection already owns the callback (no double run).
+// Native project-folder picker bridge (K6-18 / 17a), ported from super-pinkie
+// ui/injections/laolao-settings-user.js:1018-1042. Requests a folder through
+// window.webkit.messageHandlers.laolaoProjectFolder and settles on the shell's
+// window.__laolaoProjectFolderResult callback.
+//
+// Not installed yet: nothing in cle-core chooses a folder (the legacy QQ binding panel has
+// no counterpart here). Wire installProjectFolderBridge() together with that consumer.
+//
+// Ownership: in Pinkie mode the base callback is laolao-sidebar.js:640, a synchronous head
+// script that runs before modules, so the typeof guard below yields to it. settings-user,
+// capabilities and workbench only swap in their own handler for one request and restore
+// the previous one afterwards; they are not owners.
 
 export const PROJECT_FOLDER_RESULT_KEY = "__laolaoProjectFolderResult";
 export const PROJECT_FOLDER_TIMEOUT_MS = 120_000;
@@ -52,7 +59,7 @@ export function installProjectFolderBridge(
   target: ProjectFolderTarget = globalThis as unknown as ProjectFolderTarget,
 ): ProjectFolderBridge | null {
   if (typeof target[PROJECT_FOLDER_RESULT_KEY] === "function") {
-    return null; // legacy injection owns the callback
+    return null; // laolao-sidebar.js already owns the callback
   }
   const pending = new Map<string, (payload: ProjectFolderPayload) => void>();
   const poster = (): Poster | null => {
@@ -81,7 +88,6 @@ export function installProjectFolderBridge(
         }
         seq += 1;
         const requestId = target.crypto?.randomUUID?.() ?? `${Date.now()}-${seq}`;
-        let timer: unknown;
         const finish = (payload: ProjectFolderPayload) => {
           if (!pending.delete(requestId)) {
             return;
@@ -89,9 +95,11 @@ export function installProjectFolderBridge(
           target.clearTimeout(timer);
           resolve(payload);
         };
+        const timer = target.setTimeout(() => finish({ timeout: true }), PROJECT_FOLDER_TIMEOUT_MS);
         pending.set(requestId, finish);
-        timer = target.setTimeout(() => finish({ timeout: true }), PROJECT_FOLDER_TIMEOUT_MS);
         try {
+          // WebKit messageHandlers.postMessage takes no targetOrigin; this is not window.postMessage.
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin
           bridge.postMessage({ action: "choose", context: "qq", requestId, path });
         } catch {
           finish({ error: true });

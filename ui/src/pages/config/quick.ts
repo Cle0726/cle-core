@@ -84,6 +84,8 @@ export type QuickSettingsProps = {
   onToolProfileChange?: (profile: string) => void;
   permissionPreset?: PresetId | null;
   onPermissionPresetChange?: (id: PresetId) => void;
+  /** Pinkie mode: the legacy settings-user card owns the presets, so this row yields. */
+  permissionPresetsHidden?: boolean;
 
   // Gateway host
   systemInfo?: SystemInfoResult | null;
@@ -519,6 +521,40 @@ function renderAutomationsCard(props: QuickSettingsProps) {
   `;
 }
 
+// 17a settings-user: the same three presets as the legacy 「碧琪能做什么」 card
+// (laolao-settings-user.js:489-503). Like the other rows in this card a choice only patches
+// the form and is applied with the page's Save/Apply. No match means a custom config.
+function renderPermissionPresetRow(
+  active: PresetId | null,
+  onChange: (id: PresetId) => void,
+): TemplateResult {
+  return html`
+    <div class="qs-row qs-row--stacked" data-testid="qs-permission-presets">
+      <span class="qs-row__label">${t("quickSettings.security.permissionPresets")}</span>
+      <div class="qs-segmented">
+        ${PRESET_CARDS.map(
+          (card) => html`
+            <button
+              class="qs-segmented__btn qs-segmented__btn--compact ${card.id === active
+                ? "qs-segmented__btn--active"
+                : ""}"
+              title=${card.detail}
+              @click=${() => onChange(card.id as PresetId)}
+            >
+              ${card.title}
+            </button>
+          `,
+        )}
+      </div>
+      ${active === null
+        ? html`<span class="muted" data-testid="qs-permission-presets-custom"
+            >${t("quickSettings.security.permissionPresetCustom")}</span
+          >`
+        : nothing}
+    </div>
+  `;
+}
+
 function renderSecurityCard(props: QuickSettingsProps) {
   const { gatewayAuth, execPolicy, deviceAuth, browserEnabled, toolProfile } = props.security;
   const normalizedToolProfile = toolProfile.trim() || "full";
@@ -577,25 +613,12 @@ function renderSecurityCard(props: QuickSettingsProps) {
             )}
           </div>
         </div>
-        <div class="qs-row qs-row--stacked" data-testid="qs-permission-presets">
-          <span class="qs-row__label">权限预设</span>
-          <div class="qs-segmented">
-            ${PRESET_CARDS.map(
-              (card) => html`
-                <button
-                  class="qs-segmented__btn qs-segmented__btn--compact ${card.id ===
-                  props.permissionPreset
-                    ? "qs-segmented__btn--active"
-                    : ""}"
-                  title=${card.detail}
-                  @click=${() => props.onPermissionPresetChange?.(card.id as PresetId)}
-                >
-                  ${card.title}
-                </button>
-              `,
-            )}
-          </div>
-        </div>
+        ${props.onPermissionPresetChange && !props.permissionPresetsHidden
+          ? renderPermissionPresetRow(
+              props.permissionPreset ?? null,
+              props.onPermissionPresetChange,
+            )
+          : nothing}
         <div class="qs-row">
           <span class="qs-row__label">Device auth</span>
           <span class="qs-row__value">
