@@ -38,6 +38,11 @@ await captureShots({
       .first()
       .waitFor({ state: "visible", timeout: 15_000 })
       .catch(() => console.warn("k6-learning-inline: composer not visible, using fallback box"));
+    // run 48036765414: the panel box was measured while the entry splash was still up, before
+    // the header pills and the Pinkie sprite existed, so it ran under both. Wait for the splash
+    // here, same as k6-learning-devices (#545) and lib.mjs before capture.
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     await page.evaluate(() => {
       const session = "agent:learning:main";
       const records = {
@@ -88,11 +93,14 @@ await captureShots({
           visual: {
             definition: {
               family: "quadratic",
-              domain: [-5, 5],
+              // run 48036765414: inline-view keeps one y scale for the whole slider envelope
+              // (by design, so dragging does not rescale). With a∈[-3,3], b/c∈[-5,5] on [-5,5]
+              // that is ±121.8 and the parabola looked flat; ranges sized for a readable curve.
+              domain: [-3, 3],
               parameters: [
-                { key: "a", label: "a", min: -3, max: 3, step: 0.1 },
-                { key: "b", label: "b", min: -5, max: 5, step: 0.5 },
-                { key: "c", label: "c", min: -5, max: 5, step: 1 },
+                { key: "a", label: "a", min: 0.5, max: 2, step: 0.1 },
+                { key: "b", label: "b", min: -2, max: 2, step: 0.5 },
+                { key: "c", label: "c", min: -3, max: 3, step: 1 },
               ],
             },
             state: { values: { a: 1, b: -1, c: -2 } },
@@ -121,32 +129,96 @@ await captureShots({
       // above it, so neither the composer nor the icon rail is covered (run 47986704493).
       const panel = document.createElement("div");
       panel.id = "k6-learning-inline-shot";
-      const shell = document.querySelector(".agent-chat__composer-shell")?.getBoundingClientRect();
-      // run 48010649526 / 48013615048: top:16px still ran into the header pills left of
-      // 累计估算. Start below every fixed/sticky overlay near the top that crosses the
-      // composer's column, same rule as k6-learning-devices (#545).
-      let top = 16;
-      if (shell && shell.width > 0) {
-        for (const el of document.body.querySelectorAll("*")) {
-          if (!/^(fixed|sticky)$/.test(getComputedStyle(el).position)) {
-            continue;
-          }
-          const r = el.getBoundingClientRect();
-          const small = r.width * r.height < innerWidth * innerHeight * 0.4;
-          const crosses = r.left < shell.right && r.right > shell.left;
-          if (r.width > 0 && r.height > 0 && small && crosses && r.top < 160) {
-            top = Math.max(top, r.bottom + 12);
-          }
+      const shellEl = document.querySelector(".agent-chat__composer-shell");
+      const shell = shellEl?.getBoundingClientRect();
+      const box = {
+        left: Math.max(16, innerWidth - 16 - 720),
+        right: innerWidth - 16,
+        top: 16,
+        bottom: innerHeight - 16,
+      };
+      if (shell && shell.width > 0 && shell.top > 200) {
+        Object.assign(box, { left: shell.left, right: shell.right, bottom: shell.top - 12 });
+      }
+      const area = innerWidth * innerHeight;
+      const shown = (el, r) => {
+        const cs = getComputedStyle(el);
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          cs.display !== "none" &&
+          cs.visibility !== "hidden" &&
+          Number(cs.opacity) > 0
+        );
+      };
+      const crosses = (r) =>
+        r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
+      const name = (el) =>
+        `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}` +
+        `.${String(el.className?.baseVal ?? el.className).split(" ")[0]}`;
+      const trims = [];
+      const candidates = [...document.body.querySelectorAll("*")].filter(
+        (el) => !(shellEl && (shellEl.contains(el) || el.contains(shellEl))),
+      );
+      // run 48010649526 / 48013615048 / 48036765414: the header pills left of 累计估算 still
+      // sat over the panel top. The header strip is not always fixed/sticky (layout.css drops
+      // .topbar to static), so clear every visible painted thing in the top band of the
+      // column, whatever its position.
+      for (const el of candidates) {
+        const r = el.getBoundingClientRect();
+        const painted =
+          /^(IMG|SVG|CANVAS|BUTTON|INPUT|svg)$/.test(el.tagName) ||
+          [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if (
+          painted &&
+          r.top < 160 &&
+          r.bottom < 240 &&
+          r.width * r.height < area * 0.4 &&
+          crosses(r) &&
+          shown(el, r) &&
+          r.bottom + 12 > box.top
+        ) {
+          box.top = r.bottom + 12;
+          trims.push(`top<-${name(el)}`);
         }
       }
-      const box =
-        shell && shell.width > 0 && shell.top > 200
-          ? `left:${Math.round(shell.left)}px;width:${Math.round(shell.width)}px;` +
-            `top:${Math.round(top)}px;` +
-            `bottom:${Math.round(innerHeight - shell.top + 12)}px;`
-          : "inset:16px 16px 16px auto;width:min(720px,calc(100vw - 32px));";
+      // Positioned decorations inside the box (the Pinkie sprite above the composer, the rail):
+      // trim the edge that keeps the biggest remainder, same rule as k6-learning-devices (#545).
+      for (const el of candidates) {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const decor =
+          el.id === "pk-sprite" ||
+          /^(IMG|CANVAS|svg)$/.test(el.tagName) ||
+          (cs.backgroundImage !== "none" && !cs.backgroundImage.startsWith("linear-gradient"));
+        if (
+          !/^(fixed|absolute|sticky)$/.test(cs.position) ||
+          !decor ||
+          r.width * r.height > area * 0.25 ||
+          !crosses(r) ||
+          !shown(el, r)
+        ) {
+          continue;
+        }
+        const cut = [
+          ["right", (r.left - 12 - box.left) * (box.bottom - box.top)],
+          ["bottom", (box.right - box.left) * (r.top - 12 - box.top)],
+          ["left", (box.right - r.right - 12) * (box.bottom - box.top)],
+        ].toSorted((x, y) => y[1] - x[1])[0][0];
+        if (cut === "right") {
+          box.right = r.left - 12;
+        } else if (cut === "bottom") {
+          box.bottom = r.top - 12;
+        } else {
+          box.left = r.right + 12;
+        }
+        trims.push(`${cut}<-${name(el)}`);
+      }
+      panel.dataset.trims = JSON.stringify(trims);
       panel.style.cssText =
-        `position:fixed;${box}z-index:9999;overflow:auto;display:grid;gap:14px;` +
+        `position:fixed;left:${Math.round(box.left)}px;top:${Math.round(box.top)}px;` +
+        `width:${Math.round(box.right - box.left)}px;height:${Math.round(box.bottom - box.top)}px;` +
+        "box-sizing:border-box;z-index:9999;overflow:auto;display:grid;gap:14px;" +
         "align-content:start;padding:14px;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.18)";
       document.body.append(panel);
       for (const [id, kind, title] of [
@@ -177,11 +249,41 @@ await captureShots({
       if (plotCard) {
         panel.scrollTop +=
           plotCard.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom + 14;
+        // run 48036765414: that left the quiz card sliced at the panel top (buttons without
+        // their question). Snap down to the next card boundary so the first visible card is
+        // whole; the plot stays fully in view as long as its own top is not passed.
+        const need = panel.scrollTop;
+        const next = [...panel.children]
+          .map((slot) => slot.offsetTop - 14)
+          .filter((y) => y >= need - 1)
+          .toSorted((x, y) => x - y)[0];
+        const plotSlot = [...panel.children].find((slot) => slot.contains(plotCard));
+        if (next !== undefined && plotSlot && next <= plotSlot.offsetTop - 14) {
+          const room = panel.scrollHeight - panel.clientHeight;
+          if (room < next) {
+            // Like the empty stream space under the newest message.
+            const spacer = document.createElement("div");
+            spacer.style.height = `${Math.ceil(next - room)}px`;
+            panel.append(spacer);
+          }
+          panel.scrollTop = next;
+        }
       }
       const svg = panel.querySelector(".pinkie-il-plot svg");
       const composer = document.querySelector(".agent-chat__composer-shell");
       const panelBox = panel.getBoundingClientRect();
+      const firstShown = [...panel.children].find(
+        (slot) => slot.getBoundingClientRect().bottom > panelBox.top + 14,
+      );
       return {
+        box: [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom].map(Math.round),
+        trims: JSON.parse(panel.dataset.trims || "[]"),
+        firstCut: firstShown
+          ? Math.round(panelBox.top + 14 - firstShown.getBoundingClientRect().top)
+          : null,
+        plotTopCut: plotCard
+          ? Math.round(panelBox.top - plotCard.getBoundingClientRect().top)
+          : null,
         cards: panel.querySelectorAll(".pinkie-learning-inline").length,
         options: panel.querySelectorAll(".pinkie-il-choice").length,
         flowSteps: panel.querySelectorAll(".pinkie-il-flow button").length,
@@ -223,6 +325,17 @@ await captureShots({
     }
     if (report.plotCut === null || report.plotCut > 0) {
       throw new Error(`function plot is cut off by ${report.plotCut}px`);
+    }
+    // run 48036765414: panel under the header pills and the sprite, quiz card sliced at the top.
+    const [left, top, right, bottom] = report.box;
+    if (right - left < 340 || bottom - top < 320) {
+      throw new Error(`inline panel box too small after trims ${JSON.stringify(report)}`);
+    }
+    if (report.firstCut === null || report.firstCut > 1) {
+      throw new Error(`first visible card is cut off by ${report.firstCut}px`);
+    }
+    if (report.plotTopCut === null || report.plotTopCut > 0) {
+      throw new Error(`function plot top is cut off by ${report.plotTopCut}px`);
     }
     if (blocked.size === 0) {
       console.warn("k6-learning-inline: legacy inline injection was never requested");
