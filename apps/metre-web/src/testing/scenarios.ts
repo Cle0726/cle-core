@@ -190,6 +190,16 @@ const SCENARIO_TABLE: Readonly<Record<ScenarioId, ScenarioFixture>> = {
       navToggleHittable: true,
       summaryUsesRealData: true,
       summaryUsesPlaceholderImage: false,
+      // Real multi-session sidebar data (parent + child) for the complete-shell
+      // render: <metre-sidebar-panel> needs more than one row to exercise its
+      // tree indentation, and the composer needs a non-empty draft to prove
+      // the dock isn't an empty placeholder.
+      sidebarSessions: [
+        { key: "split-s1", labelZh: "主对话", updatedAtOffset: 0, hasActiveRun: true },
+        { key: "split-s2", labelZh: "发布前检查", updatedAtOffset: -12 },
+        { key: "split-s3", labelZh: "子会话：补截图", parentSessionKey: "split-s2", updatedAtOffset: -10 },
+      ],
+      composerDraftZh: "再帮我确认一下总谱里的声部标注",
     },
   },
   "mw-ensemble-all": {

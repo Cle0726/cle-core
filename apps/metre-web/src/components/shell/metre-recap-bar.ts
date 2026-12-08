@@ -39,10 +39,11 @@ export class MetreRecapBar extends LitElement {
       box-sizing: border-box;
       padding: 6px 10px 6px 12px;
       border: 1px solid var(--metre-line, var(--metre-line-strong));
-      border-radius: 6px;
-      background: var(--metre-surface);
+      border-radius: 8px;
+      background: var(--metre-card);
       color: var(--metre-text);
       font-family: var(--metre-sans);
+      box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
       transition: border-color var(--motion-fast, 180ms) ease;
     }
     .bar:hover {
@@ -72,6 +73,7 @@ export class MetreRecapBar extends LitElement {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      color: var(--metre-text);
     }
     .line:not(:first-child) {
       display: none;
@@ -84,10 +86,10 @@ export class MetreRecapBar extends LitElement {
       z-index: 12;
       box-sizing: border-box;
       padding: 11px 14px 12px;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
-      background: var(--metre-surface);
-      box-shadow: var(--metre-pop-shadow, 0 10px 30px rgba(0, 0, 0, 0.14));
+      border: 1px solid var(--metre-line);
+      border-radius: 12px;
+      background: var(--metre-card);
+      box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
     }
     .body.expanded .line {
       margin: 4px 0 0;
@@ -113,11 +115,11 @@ export class MetreRecapBar extends LitElement {
       justify-content: center;
       flex: none;
       min-height: 24px;
-      padding: 0 8px;
-      border: 1px solid transparent;
-      border-radius: 5px;
-      background: transparent;
-      color: var(--metre-muted);
+      padding: 0 10px;
+      border: 1px solid var(--metre-line);
+      border-radius: 999px;
+      background: var(--metre-card);
+      color: var(--metre-text);
       font: inherit;
       font-size: 12px;
       cursor: pointer;
@@ -128,14 +130,20 @@ export class MetreRecapBar extends LitElement {
     }
     button:hover {
       color: var(--metre-accent);
-      border-color: var(--metre-line-strong);
+      border-color: var(--metre-accent);
+      background: var(--metre-accent-soft);
+    }
+    button:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     button[aria-expanded="true"] {
       color: var(--metre-accent);
       border-color: var(--metre-accent);
+      background: var(--metre-accent-soft);
     }
     .close {
-      border-color: var(--metre-muted);
+      border-color: var(--metre-line);
       color: var(--metre-text);
     }
     .close:hover {

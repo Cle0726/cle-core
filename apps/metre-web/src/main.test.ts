@@ -53,6 +53,7 @@ import {
   projectProvidersToEngineMenu,
   resolveBootstrapConfigPath,
   resolveScenarioThemeOverride,
+  resolveSecondaryPaneThreadIds,
   resolveSettingsThemeAttributes,
   resolveStoredThemeMode,
   resolveVisibleApprovalQueue,
@@ -1055,5 +1056,66 @@ describe("Phase 2b live-shell projections", () => {
     expect(isApprovalRelatedThreadEvent({ kind: "assistant_delta" })).toBe(false);
     expect(isApprovalRelatedThreadEvent({ kind: "tool_call" })).toBe(false);
     expect(isApprovalRelatedThreadEvent({ kind: "session_replaced" })).toBe(false);
+  });
+
+  it("extracts secondary-pane voice thread IDs only when board is unlocked", () => {
+    const unlockedBoard: BoardControllerState = {
+      status: "ready",
+      snapshot: {
+        generatedAt: 100,
+        voices: [
+          {
+            threadId: "agent:metre:voice-1",
+            parentThreadId: null,
+            title: "声部1",
+            model: null,
+            external: false,
+            provider: null,
+            mark: "run",
+            status: "running",
+            doing: true,
+            startedAt: 1,
+            endedAt: null,
+            requestAt: null,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+          },
+          {
+            threadId: "agent:metre:voice-2",
+            parentThreadId: "agent:metre:voice-1",
+            title: "声部2",
+            model: null,
+            external: false,
+            provider: null,
+            mark: "wait",
+            status: "waiting",
+            doing: false,
+            startedAt: 2,
+            endedAt: null,
+            requestAt: 3,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+          },
+        ],
+        plan: [],
+        pending: [],
+        changes: [],
+        measures: [],
+        errors: [],
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+        rawCount: 2,
+        lastSequence: 2,
+      },
+      pendingCount: 1,
+      lastFetchedAt: 100,
+      onlyPending: false,
+      externalOnly: false,
+      errorMessageZh: null,
+    };
+
+    expect(resolveSecondaryPaneThreadIds(unlockedBoard, false)).toEqual([
+      "agent:metre:voice-1",
+      "agent:metre:voice-2",
+    ]);
+    expect(resolveSecondaryPaneThreadIds(unlockedBoard, true)).toEqual([]);
+    expect(resolveSecondaryPaneThreadIds({ ...unlockedBoard, status: "locked" }, false)).toEqual([]);
   });
 });

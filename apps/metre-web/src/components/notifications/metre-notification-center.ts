@@ -34,6 +34,11 @@ export class MetreNotificationCenter extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      background: var(--metre-card);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+      overflow: hidden;
     }
     .empty {
       padding: 16px;
@@ -44,31 +49,43 @@ export class MetreNotificationCenter extends LitElement {
       display: flex;
       justify-content: flex-end;
       gap: 8px;
-      padding: 6px 8px;
+      padding: 8px 10px;
       border-bottom: 1px solid var(--metre-line);
     }
     .toolbar button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 2px 8px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      border-radius: 999px;
+      padding: 4px 12px;
       cursor: pointer;
       color: var(--metre-text);
+      transition: background var(--motion-fast, 160ms) ease, border-color var(--motion-fast, 160ms) ease;
+    }
+    .toolbar button:hover {
+      background: var(--metre-sidebar-hover);
+      border-color: var(--metre-accent);
     }
     ul {
       list-style: none;
       margin: 0;
-      padding: 0;
+      padding: 6px;
     }
     li {
       display: flex;
       align-items: flex-start;
       gap: 8px;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--metre-line);
+      padding: 8px 10px;
+      margin-bottom: 2px;
+      border-radius: 8px;
+      border-left: 2px solid transparent;
+      transition: background var(--motion-fast, 160ms) ease;
+    }
+    li:hover {
+      background: var(--metre-sidebar-hover);
     }
     li[data-read="false"] {
       background: var(--metre-accent-soft);
+      border-left-color: var(--metre-accent);
     }
     .body {
       flex: 1;
@@ -105,6 +122,13 @@ export class MetreNotificationCenter extends LitElement {
       background: transparent;
       cursor: pointer;
       color: var(--metre-muted);
+      border-radius: 999px;
+      padding: 2px 6px;
+      transition: background var(--motion-fast, 160ms) ease, color var(--motion-fast, 160ms) ease;
+    }
+    .actions button:hover {
+      background: var(--metre-sidebar-hover);
+      color: var(--metre-text);
     }
   `;
 
