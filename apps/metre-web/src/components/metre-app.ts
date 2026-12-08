@@ -1153,6 +1153,7 @@ export class MetreApp extends LitElement {
       <metre-timeline
         .items=${this.items}
         .backgroundJobs=${this.model.backgroundJobs ?? []}
+        .sessionKey=${selectedKey}
       ></metre-timeline>
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
     `;
