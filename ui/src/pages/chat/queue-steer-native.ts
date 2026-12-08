@@ -25,7 +25,8 @@
  * the run) and a toast says so. Interrupts run one at a time; nothing here
  * calls chat.send itself. While the legacy injection is still on the page
  * (`window.__laolaoQueueSteer`) this module stands down completely. It
- * installs no globals and no DOM observers.
+ * installs no globals and no DOM observers. Pane cleanup calls `dispose()`:
+ * in-flight settle polling stops and nothing is sent after it.
  */
 
 import {
@@ -130,6 +131,8 @@ export interface NativeQueueSteer {
   steer(id: string): boolean;
   /** Periodic receipt check (prune only). */
   tick(): void;
+  /** Pane cleanup: stops in-flight settle polling; nothing is sent afterwards. */
+  dispose(): void;
   readonly controller: QueueSteerController;
 }
 
@@ -153,7 +156,9 @@ export function createNativeQueueSteer(
       renderDomControls: false,
     });
   const settleTimeoutMs = options.settleTimeoutMs ?? INTERRUPT_SETTLE_TIMEOUT_MS;
-  const active = () => !isLegacyQueueSteerInstalled(scope) && controller.isIncludedModePane(target);
+  let disposed = false;
+  const active = () =>
+    !disposed && !isLegacyQueueSteerInstalled(scope) && controller.isIncludedModePane(target);
 
   const paneState = () => (target as unknown as { state?: InterruptPaneState }).state ?? null;
   const queue = () => paneState()?.chatQueue ?? [];
@@ -183,19 +188,31 @@ export function createNativeQueueSteer(
     const item = findItem(id);
     return !busy() || !item || isInFlight(item);
   };
+  /** Pending settle waits, so dispose() can stop their polling. */
+  const waits = new Set<() => void>();
   const waitSettled = (id: string) =>
     new Promise<boolean>((resolve) => {
       let waited = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (value: boolean) => {
+        clearTimeout(timer);
+        waits.delete(stop);
+        resolve(value);
+      };
+      const stop = () => finish(false);
       const check = () => {
-        if (settled(id)) {
-          resolve(true);
+        if (disposed) {
+          finish(false);
+        } else if (settled(id)) {
+          finish(true);
         } else if (waited >= settleTimeoutMs) {
-          resolve(false);
+          finish(false);
         } else {
           waited += INTERRUPT_POLL_MS;
-          setTimeout(check, INTERRUPT_POLL_MS);
+          timer = setTimeout(check, INTERRUPT_POLL_MS);
         }
       };
+      waits.add(stop);
       check();
     });
 
@@ -209,17 +226,17 @@ export function createNativeQueueSteer(
   };
 
   /**
-   * Never rejects. Every exit (sent, timed out, failed, nothing to do)
-   * releases the claim and shows the row again, so the row's "立即追加"
-   * keeps working; a failed stop / send-next leaves the message queued and
-   * says so.
+   * Never rejects. Every exit (sent, timed out, failed, nothing to do,
+   * disposed) releases the claim and shows the row again, so the row's
+   * "立即追加" keeps working; a failed stop / send-next leaves the message
+   * queued and says so.
    */
   const interruptThenSend = async (id: string): Promise<void> => {
     claimed.add(id);
     try {
       const state = paneState();
       const item = findItem(id);
-      if (!state || !item || isInFlight(item) || !busy()) {
+      if (disposed || !state || !item || isInFlight(item) || !busy()) {
         return;
       }
       moveToFront(id);
@@ -227,18 +244,22 @@ export function createNativeQueueSteer(
       repaint();
       await state.handleAbortChat?.({ preserveDraft: true });
       if (!(await waitSettled(id))) {
-        notifyQueueSteer(INTERRUPT_TIMEOUT_NOTICE, scope);
+        if (!disposed) {
+          notifyQueueSteer(INTERRUPT_TIMEOUT_NOTICE, scope);
+        }
         return;
       }
       const next = findItem(id);
-      if (next && !isInFlight(next) && !busy()) {
+      if (!disposed && next && !isInFlight(next) && !busy()) {
         await state.retryQueuedChatMessage?.(id);
       }
     } catch {
-      notifyQueueSteer(INTERRUPT_FAILED_NOTICE, scope);
+      if (!disposed) {
+        notifyQueueSteer(INTERRUPT_FAILED_NOTICE, scope);
+      }
     } finally {
       claimed.delete(id);
-      if (hidden.delete(id)) {
+      if (hidden.delete(id) && !disposed) {
         repaint();
       }
     }
@@ -287,9 +308,18 @@ export function createNativeQueueSteer(
       return true;
     },
     tick() {
-      if (!isLegacyQueueSteerInstalled(scope)) {
+      if (!disposed && !isLegacyQueueSteerInstalled(scope)) {
         void controller.pruneDelivered(target);
       }
+    },
+    dispose() {
+      disposed = true;
+      // Each stop() removes itself; deleting the visited entry is safe for a Set.
+      for (const stop of waits) {
+        stop();
+      }
+      hidden.clear();
+      claimed.clear();
     },
   };
 }

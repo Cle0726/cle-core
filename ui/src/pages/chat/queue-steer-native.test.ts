@@ -286,6 +286,28 @@ describe("queue-steer native wiring", () => {
     expect(sendFails.state.chatQueue.map((item) => item.id)).toEqual(["a"]);
   });
 
+  it("dispose() stops an in-flight interrupt: nothing is sent after pane cleanup", async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const run = makeRunningPane({
+      queue: [{ id: "q1", text: "queued", sendAttempts: 0 }],
+      settleAfterMs: 100,
+    });
+    const native = createNativeQueueSteer(run.pane, { scope: { __laolaoToast: notify } });
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(run.abort).toHaveBeenCalledTimes(1);
+
+    native.dispose();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(run.calls).toEqual(["abort", "terminal"]);
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(native.view()).toBeNull();
+    expect(native.steer("q1")).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("resolves the recovery bridge at call time", async () => {
     const scope: Record<string, unknown> = {};
     const bridge = lazyQueueRecoveryBridge(scope);

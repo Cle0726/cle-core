@@ -607,6 +607,8 @@ class ChatPane extends LitElement {
     const queueSteerTimer = setInterval(() => queueSteer.tick(), 1000);
     chatState.addCleanup(() => {
       clearInterval(queueSteerTimer);
+      // Stops an in-flight interrupt's settle polling: no send after cleanup.
+      queueSteer.dispose();
       if (this.queueSteer === queueSteer) {
         this.queueSteer = null;
       }
