@@ -463,4 +463,19 @@ describe("metre-engine boot with the stage", () => {
     }
     expect(document.querySelector(".pk-eng-stage")).toBeNull();
   });
+
+  it("leaves the injection's data-pk-engine alone when disposed while it is on the page", async () => {
+    (globalThis as unknown as Record<string, unknown>)[SIDEBAR_KEY] = { gwRequest: vi.fn() };
+    const tag = document.createElement("script");
+    tag.setAttribute("src", "/laolao-metre-engine.js");
+    document.head.append(tag);
+    // the injection's own stage is up
+    document.documentElement.setAttribute("data-pk-engine", "on");
+    document.documentElement.dataset.pkEngineTitle = "登录页表单校验";
+    const boot = installMetreEngine(globalThis as never)!;
+    await boot.refresh();
+    boot.dispose();
+    expect(document.documentElement.getAttribute("data-pk-engine")).toBe("on");
+    expect(document.documentElement.dataset.pkEngineTitle).toBe("登录页表单校验");
+  });
 });
