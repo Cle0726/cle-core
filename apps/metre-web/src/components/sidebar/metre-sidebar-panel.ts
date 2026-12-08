@@ -30,7 +30,12 @@ import {
   iconUsage,
   iconWorks,
 } from "./metre-sidebar-icons.js";
-import { flattenSessionTree, type SessionTreeNode } from "../../state/session-tree-store.js";
+import {
+  filterSessionTree,
+  flattenSessionTree,
+  type SessionFilter,
+  type SessionTreeNode,
+} from "../../state/session-tree-store.js";
 
 export type { SidebarSessionMeta } from "./pin-archive.js";
 
@@ -43,6 +48,9 @@ export const SIDEBAR_TOGGLE_PIN_EVENT = "metre-sidebar-toggle-pin";
 /** Fired when the user toggles a session's archived state. */
 export const SIDEBAR_TOGGLE_ARCHIVE_EVENT = "metre-sidebar-toggle-archive";
 /** Fired when the user collapses the sidebar on a narrow screen. */
+export const SIDEBAR_RENAME_EVENT = "metre-sidebar-rename";
+export const SIDEBAR_DELETE_EVENT = "metre-sidebar-delete";
+export const SIDEBAR_FILTER_EVENT = "metre-sidebar-filter";
 export const SIDEBAR_CLOSE_EVENT = "metre-sidebar-close";
 /** Fired when the user activates one of the vertical nav items below the new-conversation button. */
 export const SIDEBAR_NAV_EVENT = "metre-sidebar-nav";
@@ -58,6 +66,26 @@ export interface SidebarSessionEventDetail {
 }
 
 export type SidebarNavTarget = "score" | "workbench" | "usage";
+
+export interface SidebarRenameEventDetail {
+  readonly key: string;
+  readonly label: string;
+}
+
+export interface SidebarFilterEventDetail {
+  readonly filter: SessionFilter;
+}
+
+export const SIDEBAR_FILTER_OPTIONS: readonly {
+  readonly id: SessionFilter;
+  readonly label: string;
+}[] = [
+  { id: "all", label: "全部" },
+  { id: "running", label: "在跑" },
+  { id: "waiting", label: "等你" },
+  { id: "unread", label: "未读" },
+  { id: "error", label: "出错" },
+];
 
 export interface SidebarNavEventDetail {
   readonly target: SidebarNavTarget;
@@ -112,11 +140,15 @@ export class MetreSidebarPanel extends LitElement {
    * `footer` slot, untouched.)
    */
   @property({ type: Boolean }) connected = true;
+  @property({ attribute: false }) statusFilter: SessionFilter = "all";
 
   @state() private keyword = "";
   @state() private archivedExpanded = false;
   @state() private focusedKey: string | null = null;
   @state() private searchExpanded = false;
+  @state() private renamingKey: string | null = null;
+  @state() private renameDraft = "";
+  @state() private deleteArmedKey: string | null = null;
 
   /** Recomputed on every render; read by the list's keydown handler. */
   private visibleKeys: readonly string[] = [];
@@ -442,6 +474,49 @@ export class MetreSidebarPanel extends LitElement {
       background: var(--metre-sidebar-active);
       color: var(--metre-text);
     }
+    .action-btn--danger {
+      color: var(--metre-danger);
+    }
+    .rename-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      box-sizing: border-box;
+      border: 1px solid var(--metre-accent);
+      border-radius: 6px;
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      font: inherit;
+      font-size: 13px;
+      margin: 3px 0 3px 4px;
+      padding: 3px 6px;
+    }
+    .rename-input:focus {
+      outline: none;
+    }
+    .status-filter {
+      display: flex;
+      gap: 2px;
+      padding: 2px 10px 4px;
+    }
+    .status-chip {
+      border: 0;
+      background: transparent;
+      color: var(--metre-sidebar-muted);
+      font: inherit;
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .status-chip:hover {
+      background: var(--metre-sidebar-hover);
+      color: var(--metre-text);
+    }
+    .status-chip[aria-selected="true"] {
+      background: var(--metre-sidebar-active);
+      color: var(--metre-text);
+    }
     .empty {
       color: var(--metre-sidebar-muted);
       font-size: 12.5px;
@@ -527,7 +602,10 @@ export class MetreSidebarPanel extends LitElement {
 
   override render(): TemplateResult {
     const nowMs = Date.now();
-    const filteredRoots = filterSessionTreeByKeyword(this.roots, this.keyword);
+    const filteredRoots = filterSessionTreeByKeyword(
+      filterSessionTree(this.roots, this.statusFilter),
+      this.keyword,
+    );
     const flat = flattenSessionTree(filteredRoots);
     const groups = groupSidebarSessions(flat, this.metaByKey);
     const pinnedGroup = groups.find((group) => group.id === "pinned");
@@ -585,6 +663,20 @@ export class MetreSidebarPanel extends LitElement {
                 </button>`
               : nothing}
           </div>
+        </div>
+
+        <div class="status-filter" role="tablist" aria-label="状态筛选">
+          ${SIDEBAR_FILTER_OPTIONS.map(
+            (option) => html`<button
+              type="button"
+              class="status-chip"
+              role="tab"
+              aria-selected=${this.statusFilter === option.id}
+              @click=${() => this.emitFilter(option.id)}
+            >
+              ${option.label}
+            </button>`,
+          )}
         </div>
 
         <div class="nav-list">
@@ -692,7 +784,19 @@ export class MetreSidebarPanel extends LitElement {
     return html`
       <li role="none">
         <div class="row" aria-selected=${this.selectedKey === key}>
-          <button
+          ${this.renamingKey === key
+            ? html`<input
+                type="text"
+                class="rename-input"
+                aria-label="重命名会话"
+                .value=${this.renameDraft}
+                @input=${(event: Event) => {
+                  this.renameDraft = (event.target as HTMLInputElement).value;
+                }}
+                @keydown=${(event: KeyboardEvent) => this.handleRenameKeydown(event, key)}
+                @blur=${() => this.commitRename(key)}
+              />`
+            : html`<button
             type="button"
             class="row-main"
             role="option"
@@ -708,7 +812,7 @@ export class MetreSidebarPanel extends LitElement {
             <span class="name">${label}</span>
             ${this.renderBadges(node)}
             ${timeLabel.length > 0 ? html`<span class="time">${timeLabel}</span>` : nothing}
-          </button>
+          </button>`}
           <span class="row-actions">
             <button
               type="button"
@@ -725,6 +829,23 @@ export class MetreSidebarPanel extends LitElement {
               @click=${() => this.emitToggleArchive(key)}
             >
               ${archived ? "取消归档" : "归档"}
+            </button>
+            <button
+              type="button"
+              class="action-btn"
+              aria-label="重命名"
+              @click=${() => this.beginRename(key, label)}
+            >
+              重命名
+            </button>
+            <button
+              type="button"
+              class="action-btn ${this.deleteArmedKey === key ? "action-btn--danger" : ""}"
+              aria-label=${this.deleteArmedKey === key ? "确认删除" : "删除"}
+              @click=${() => this.handleDeleteClick(key)}
+              @blur=${() => this.disarmDelete(key)}
+            >
+              ${this.deleteArmedKey === key ? "确认删除" : "删除"}
             </button>
           </span>
         </div>
@@ -852,6 +973,77 @@ export class MetreSidebarPanel extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  private emitFilter(filter: SessionFilter): void {
+    this.dispatchEvent(
+      new CustomEvent<SidebarFilterEventDetail>(SIDEBAR_FILTER_EVENT, {
+        detail: { filter },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private beginRename(key: string, label: string): void {
+    this.deleteArmedKey = null;
+    this.renamingKey = key;
+    this.renameDraft = label;
+    void this.updateComplete.then(() => {
+      const input = this.renderRoot.querySelector<HTMLInputElement>(".rename-input");
+      input?.focus();
+      input?.select();
+    });
+  }
+
+  private handleRenameKeydown(event: KeyboardEvent, key: string): void {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      this.commitRename(key);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      this.renamingKey = null;
+    }
+  }
+
+  private commitRename(key: string): void {
+    if (this.renamingKey !== key) {
+      return;
+    }
+    const label = this.renameDraft.trim();
+    this.renamingKey = null;
+    if (label.length === 0) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<SidebarRenameEventDetail>(SIDEBAR_RENAME_EVENT, {
+        detail: { key, label },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private handleDeleteClick(key: string): void {
+    if (this.deleteArmedKey !== key) {
+      this.deleteArmedKey = key;
+      return;
+    }
+    this.deleteArmedKey = null;
+    this.dispatchEvent(
+      new CustomEvent<SidebarSessionEventDetail>(SIDEBAR_DELETE_EVENT, {
+        detail: { key },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private disarmDelete(key: string): void {
+    if (this.deleteArmedKey === key) {
+      this.deleteArmedKey = null;
+    }
   }
 
   private readonly emitClose = (): void => {
