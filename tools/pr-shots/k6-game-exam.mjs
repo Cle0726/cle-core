@@ -182,7 +182,8 @@ async function setup({ page }) {
 
 await captureShots({
   name: "k6-game-exam",
-  route: `chat?session=${encodeURIComponent(SESSION_KEY)}`,
+  // lib.mjs only accepts [a-zA-Z0-9/_-] routes; the session comes from scenario.sessionKey.
+  route: "chat",
   scenario,
   prepare,
   setup,
