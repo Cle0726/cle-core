@@ -130,45 +130,6 @@ describe("ComposerController", () => {
       expect(controller.snapshot().queueItems).toHaveLength(3);
     });
 
-    it("drainQueue sends the active session's items in order and dequeues each on success", async () => {
-      const controller = makeController();
-      controller.setQueueItems(items);
-      controller.setActiveSessionKey("s1");
-      const sent: string[] = [];
-      const count = await controller.drainQueue(async (item) => {
-        sent.push(item.id);
-      });
-      expect(count).toBe(2);
-      expect(sent).toEqual(["a", "b"]);
-      expect(controller.snapshot().queueItems).toEqual([]);
-      controller.setActiveSessionKey("s2");
-      expect(controller.snapshot().queueItems.map((i) => i.id)).toEqual(["c"]);
-    });
-
-    it("drainQueue stops at the first rejection, marks it failed and keeps the rest", async () => {
-      const controller = makeController();
-      controller.setQueueItems(items);
-      controller.setActiveSessionKey("s1");
-      const send = vi
-        .fn<(item: ComposerQueueItem) => Promise<unknown>>()
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error("disconnected"));
-      expect(await controller.drainQueue(send)).toBe(1);
-      expect(send).toHaveBeenCalledTimes(2);
-      const left = controller.snapshot().queueItems;
-      expect(left.map((i) => i.id)).toEqual(["b"]);
-      expect(left[0]?.sendState).toBe("failed");
-    });
-
-    it("drainQueue skips steered items and is a no-op on an empty queue", async () => {
-      const controller = makeController();
-      const send = vi.fn(async () => undefined);
-      expect(await controller.drainQueue(send)).toBe(0);
-      controller.setQueueItems([{ id: "s", text: "x", kind: "steered" }]);
-      expect(await controller.drainQueue(send)).toBe(0);
-      expect(send).not.toHaveBeenCalled();
-    });
-
     it("canSteerQueueItem is false for a steered item and false for an absent id", () => {
       const controller = makeController();
       controller.setQueueItems([
