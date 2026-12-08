@@ -15,7 +15,9 @@ import {
   hasMessages,
   internalRow,
   isChildRow,
+  nextSelection,
   recentPage,
+  searchRanges,
   sessionStatus,
   sessionTitle,
 } from "./session-list-tree.ts";
@@ -272,5 +274,68 @@ describe("recentPage", () => {
   it("does not duplicate a row that is already visible", () => {
     const roots = [node("a"), node("b")];
     expect(recentPage(roots, 2, "a").map((n) => n.session.key)).toEqual(["a", "b"]);
+  });
+});
+
+describe("searchRanges", () => {
+  it("clamps ranges to text length and drops empty or invalid ones", () => {
+    expect(searchRanges("hello", [[0, 2]])).toEqual([[0, 2]]);
+    expect(searchRanges("hello", [[-3, 2]])).toEqual([[0, 2]]);
+    expect(searchRanges("hello", [[3, 50]])).toEqual([[3, 5]]);
+    expect(searchRanges("hello", [[2, 2]])).toEqual([]);
+    expect(searchRanges("hello", [[3, 1]])).toEqual([]);
+    expect(searchRanges("hello", [["a", 2], [1, "b"], null, "x"])).toEqual([]);
+    expect(searchRanges("hello", "not-an-array")).toEqual([]);
+  });
+
+  it("merges overlapping and touching ranges, sorted by start", () => {
+    expect(
+      searchRanges("hello world", [
+        [6, 11],
+        [0, 5],
+      ]),
+    ).toEqual([
+      [0, 5],
+      [6, 11],
+    ]);
+    expect(
+      searchRanges("hello world", [
+        [0, 3],
+        [2, 5],
+      ]),
+    ).toEqual([[0, 5]]);
+    expect(
+      searchRanges("hello world", [
+        [0, 3],
+        [3, 5],
+      ]),
+    ).toEqual([[0, 5]]);
+  });
+});
+
+describe("nextSelection", () => {
+  const order = ["a", "b", "c", "d"];
+
+  it("toggles a single key without range or additive", () => {
+    expect(nextSelection(order, [], "a", "b", false, false)).toEqual(["b"]);
+    expect(nextSelection(order, ["b"], "a", "b", false, false)).toEqual([]);
+  });
+
+  it("replaces the selection with a contiguous range when not additive", () => {
+    expect(nextSelection(order, ["d"], "a", "c", true, false).toSorted()).toEqual(["a", "b", "c"]);
+  });
+
+  it("adds a contiguous range onto the existing selection when additive", () => {
+    expect(nextSelection(order, ["d"], "a", "c", true, true).toSorted()).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+  });
+
+  it("falls back to a plain toggle when anchor or key is not in order", () => {
+    expect(nextSelection(order, [], "missing", "b", true, false)).toEqual(["b"]);
+    expect(nextSelection(order, [], "a", "missing", true, false)).toEqual(["missing"]);
   });
 });

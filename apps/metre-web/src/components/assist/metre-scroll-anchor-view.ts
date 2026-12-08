@@ -41,6 +41,7 @@ export class MetreScrollAnchorView extends LitElement {
       position: relative;
       min-height: 0;
       height: 100%;
+      font-family: var(--metre-sans);
     }
     .scroll {
       flex: 1;
@@ -52,14 +53,37 @@ export class MetreScrollAnchorView extends LitElement {
       bottom: 12px;
       left: 50%;
       transform: translateX(-50%);
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
       color: var(--metre-accent);
       border-radius: 999px;
       padding: 4px 14px;
+      font: inherit;
       font-size: 13px;
       cursor: pointer;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+      box-shadow: 0 4px 14px rgba(27, 26, 24, 0.1);
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease;
+    }
+    .back-to-bottom::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      flex: none;
+      border-radius: 999px;
+      background: var(--metre-accent);
+    }
+    .back-to-bottom:hover {
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+    }
+    .back-to-bottom:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
   `;
 
