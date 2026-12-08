@@ -92,6 +92,28 @@ function label(w: WorktreeInfo): string {
   return [f, b].filter(Boolean).join(" · ");
 }
 
+/**
+ * 「目录 · 分支」拆成三段，窄的时候目录先让（metre-worktree.css 里目录先缩），
+ * 分支名尽量完整；textContent 仍是 label() 的原文。只有一段时照旧放纯文本。
+ */
+function fillText(doc: Document, textEl: HTMLElement, w: WorktreeInfo, text: string): void {
+  if (text !== w.folder + " · " + w.branch) {
+    textEl.textContent = text;
+    return;
+  }
+  const part = (cls: string, value: string): HTMLElement => {
+    const span = doc.createElement("span");
+    span.className = cls;
+    span.textContent = value;
+    return span;
+  };
+  textEl.replaceChildren(
+    part("pk-ml-wt__dir", w.folder),
+    part("pk-ml-wt__sep", " · "),
+    part("pk-ml-wt__branch", w.branch),
+  );
+}
+
 function paint(
   doc: Document,
   root: ParentNode | null | undefined,
@@ -120,8 +142,9 @@ function paint(
       (tag.firstChild as HTMLElement).className = "pk-ml-wt__text";
       link.append(tag);
     }
-    if (tag.firstChild && tag.firstChild.textContent !== text) {
-      tag.firstChild.textContent = text;
+    const textEl = tag.firstChild as HTMLElement | null;
+    if (textEl && textEl.textContent !== text) {
+      fillText(doc, textEl, w, text);
     }
     const tip = "工作树 " + (w.path || w.folder) + (w.branch ? "，分支 " + w.branch : "");
     tag.dataset.pinkieTooltip = tip;
