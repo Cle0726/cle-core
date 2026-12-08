@@ -66,7 +66,22 @@ const FIXTURES = {
   "metre.board.externalVoices": { voices: [] },
   "thread.pending.list": { items: [] },
   "thread.background.list": { jobs: [] },
-  "agents.bridge.catalog": { providers: [] },
+  "agents.bridge.catalog": {
+    items: [
+      {
+        provider: "claude",
+        status: "ready",
+        available: true,
+        models: ["model-alpha", "model-beta"],
+        capabilities: {
+          supportsEffort: false,
+          supportsInterject: false,
+          supportsModelSelection: true,
+          supportsApproval: false,
+        },
+      },
+    ],
+  },
   "agents.bridge.listSessions": { sessions: [] },
 };
 
@@ -283,7 +298,7 @@ try {
       await startBtn.click();
 
       const compare = page.locator("metre-compare");
-      const keepA = compare.getByRole("button", { name: "留下方案一这一边" });
+      const keepA = compare.getByRole("button", { name: "留下model-alpha这一边" });
       await Promise.all([
         compare
           .getByText(REPLY_A_PREFIX)

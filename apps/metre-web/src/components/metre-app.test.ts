@@ -57,6 +57,7 @@ import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
 import type { CompareModel } from "../state/compare-state.js";
+import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import { loadScenarioFixture } from "../testing/scenario-loader.js";
 import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
@@ -996,12 +997,44 @@ describe("MetreApp W10 live compare entry/abort/reset buttons", () => {
     resolution: null,
   };
 
+  const twoModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [
+          { id: "model-alpha", label: "Model Alpha" },
+          { id: "model-beta", label: "Model Beta" },
+        ],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
+  const oneModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [{ id: "model-alpha", label: "Model Alpha" }],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
   it("enables compare-start-btn once a draft is typed and dispatches metre-compare-start with the draft", async () => {
     const app = document.createElement("metre-app") as MetreApp;
     app.model = {
       sessions: [],
       connection: "connected",
       selectedKey: "agent:metre:main",
+      engineMenuState: twoModelEngineMenuState,
     };
     document.body.appendChild(app);
     await app.updateComplete;
@@ -1035,17 +1068,49 @@ describe("MetreApp W10 live compare entry/abort/reset buttons", () => {
     expect(event.detail).toMatchObject({
       sessionKey: "agent:metre:main",
       prompt: "比较两种写法",
-      sideA: { label: "方案一" },
-      sideB: { label: "方案二" },
     });
     // Mirrors CompareLiveController.startCompare's guard: both models set and distinct.
     const { sideA, sideB } = event.detail as { sideA: { model: unknown }; sideB: { model: unknown } };
-    expect(typeof sideA.model).toBe("string");
-    expect(typeof sideB.model).toBe("string");
-    expect((sideA.model as string).length).toBeGreaterThan(0);
-    expect((sideB.model as string).length).toBeGreaterThan(0);
-    expect(sideA.model).not.toBe(sideB.model);
+    expect(sideA.model).toBe("model-alpha");
+    expect(sideB.model).toBe("model-beta");
     expect((composer as unknown as { value: string }).value).toBe("");
+  });
+
+  it("keeps compare-start-btn disabled with tooltip when fewer than two distinct models are available", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "agent:metre:main",
+      engineMenuState: oneModelEngineMenuState,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const startBtn = () =>
+      app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-start-btn"]');
+    expect(startBtn()).not.toBeNull();
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+    composer.dispatchEvent(
+      new CustomEvent("metre-composer-input", {
+        detail: { value: "比较两种写法" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+
+    expect(startBtn()!.disabled).toBe(true);
+    expect(startBtn()!.title).toContain("两个可用模型");
+
+    const onStart = vi.fn();
+    document.body.addEventListener("metre-compare-start", onStart);
+    startBtn()!.click();
+    await app.updateComplete;
+    document.body.removeEventListener("metre-compare-start", onStart);
+
+    expect(onStart).not.toHaveBeenCalled();
   });
 
   it("renders compare-abort-btn while compareActive and dispatches metre-compare-abort", async () => {
