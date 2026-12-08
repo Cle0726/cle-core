@@ -223,3 +223,130 @@ describe("cleanup (isolate: false)", () => {
     expect(nativeBtn()).not.toBeNull();
   });
 });
+
+describe("busy follow-up (laolao-deep-think.js isBusyFollowUp)", () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-laolao-mode");
+  });
+
+  const wrapInPane = (state: Record<string, unknown>) => {
+    const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+      state?: Record<string, unknown>;
+    };
+    pane.state = state;
+    pane.append(...document.body.childNodes);
+    document.body.append(pane);
+  };
+
+  it.each(["chatRunId", "chatSending", "chatStream"])(
+    "lets a send click and Enter steer the running task while %s is set",
+    async (field) => {
+      wrapInPane({ [field]: field === "chatSending" ? true : "run-1" });
+      boot = startDeepThink(makeTarget());
+      boot!.api.setTier("boost");
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+      sendBtn().dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(false);
+      expect(sends).toBe(1);
+      const input = document.querySelector("textarea")!;
+      input.value = "再补一句";
+      const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      const seen = vi.fn();
+      document.body.addEventListener("keydown", seen);
+      input.dispatchEvent(enter);
+      document.body.removeEventListener("keydown", seen);
+      expect(enter.defaultPrevented).toBe(false);
+      expect(seen).toHaveBeenCalledTimes(1);
+      await flush();
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("still arms in metre mode even while the pane is running", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    wrapInPane({ chatRunId: "run-1" });
+    boot = startDeepThink(makeTarget());
+    boot!.api.setTier("base");
+    sendBtn().click();
+    expect(sends).toBe(0);
+    await flush();
+    expect(calls[0]?.method).toBe("pinkie.deepThink.arm");
+    expect(sends).toBe(1);
+  });
+});
+
+describe("startup home delegation (__laolaoStartupHome.delegateNativeSend)", () => {
+  type Prepare = (replay: () => unknown, isCurrent?: () => boolean) => Promise<unknown>;
+  let prepare: Prepare | null = null;
+
+  afterEach(() => {
+    prepare = null;
+    // isolate: false — never leave a startup-home stub on the shared window.
+    Reflect.deleteProperty(window, "__laolaoStartupHome");
+  });
+
+  const homeTarget = (accept: boolean) => {
+    const delegateNativeSend = vi.fn((_button: HTMLButtonElement, fn: Prepare) => {
+      prepare = fn;
+      return accept;
+    });
+    return {
+      target: makeTarget({ __laolaoStartupHome: { delegateNativeSend } }),
+      delegateNativeSend,
+    };
+  };
+
+  it("hands the send to the startup home and arms inside its replay lease", async () => {
+    const { target, delegateNativeSend } = homeTarget(true);
+    boot = startDeepThink(target);
+    boot!.api.setTier("full");
+    sendBtn().click();
+    expect(delegateNativeSend).toHaveBeenCalledWith(sendBtn(), expect.any(Function));
+    await flush();
+    expect(sends).toBe(0);
+    expect(calls).toEqual([]);
+    const result = await prepare!(() => {
+      sendBtn().click();
+      return true;
+    });
+    expect(result).toEqual({ status: "native" });
+    expect(calls[0]).toEqual({
+      method: "pinkie.deepThink.arm",
+      params: { sessionKey: SESSION, tier: "full" },
+    });
+    expect(sends).toBe(1);
+    expect("__laolaoStartupHome" in window).toBe(false);
+  });
+
+  it("disarms and reports cancelled when the lease is gone before the replay", async () => {
+    const { target } = homeTarget(true);
+    boot = startDeepThink(target);
+    boot!.api.setTier("boost");
+    sendBtn().click();
+    const replay = vi.fn(() => true);
+    expect(await prepare!(replay, () => false)).toEqual({ status: "cancelled" });
+    expect(replay).not.toHaveBeenCalled();
+    expect(calls.map((call) => call.method)).toEqual([
+      "pinkie.deepThink.arm",
+      "pinkie.deepThink.disarm",
+      "chat.abort",
+    ]);
+    expect(sends).toBe(0);
+  });
+
+  it("falls back to arming locally when the startup home declines", async () => {
+    const { target, delegateNativeSend } = homeTarget(false);
+    boot = startDeepThink(target);
+    boot!.api.setTier("base");
+    sendBtn().click();
+    expect(delegateNativeSend).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(calls[0]?.method).toBe("pinkie.deepThink.arm");
+    expect(sends).toBe(1);
+  });
+});

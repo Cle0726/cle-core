@@ -46,6 +46,11 @@ const NOT_SEND = [
 // Legacy globals this boot only reads (never adds): the sidebar injection's RPC + toast.
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 const LEGACY_TOAST = "__laolaoToast";
+// ...and the startup home's send lease, which owns the replay of a first message.
+const LEGACY_HOME = "__laolaoStartupHome";
+const PANE = "openclaw-chat-pane";
+const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted", "metre"]);
+const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
 const POLL_MS = 700;
 const SPARK =
   `<svg class="${B}__spark" aria-hidden="true" viewBox="0 0 24 24">` +
@@ -55,6 +60,15 @@ const SPARK =
 
 type Rpc = (method: string, params: unknown, timeoutMs: number) => Promise<unknown>;
 type Poll = (fn: () => void, ms: number) => { stop?: () => void } | undefined;
+type SendResult =
+  | { status: "native" | "cancelled" }
+  | { status: "blocked"; reason: string; notified: true };
+type PaneState = { chatRunId?: unknown; chatSending?: unknown; chatStream?: unknown };
+// The startup home's lease: true when it took the send and will call `prepare(replay, isCurrent)`.
+type Delegate = (
+  button: HTMLButtonElement,
+  prepare: (replay: () => unknown, isCurrent?: () => boolean) => Promise<SendResult>,
+) => unknown;
 
 export interface DeepThinkApi {
   readonly tiers: readonly DeepThinkTier[];
@@ -315,18 +329,70 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
 
   // Send hook: only while the native button is up, so the legacy one never double-arms.
   const hooked = () => !bypass && btn?.isConnected === true && getTier() !== "";
-  const afterArm = async (resend: () => void) => {
-    const result = await controller.arm(sessionKey(), getTier());
+  // Same result shape as the injection's afterArm: the startup home awaits it
+  // and keeps the draft when the status is "blocked" or "cancelled".
+  const afterArm = async (
+    resend: () => unknown,
+    isCurrent: () => boolean = () => true,
+  ): Promise<SendResult> => {
+    const sk = sessionKey();
+    const result = await controller.arm(sk, getTier());
     if (result.status === "failed") {
       toast(`极致思考没有挂上：${result.reason}`);
-      return;
+      return { status: "blocked", reason: result.reason, notified: true };
+    }
+    if (!isCurrent()) {
+      await controller.disarm(sk);
+      return { status: "cancelled" };
     }
     bypass = true;
+    let resumed: unknown;
     try {
-      resend();
+      resumed = resend();
     } finally {
       bypass = false;
     }
+    if (resumed === false) {
+      await controller.disarm(sk);
+      return { status: "cancelled" };
+    }
+    return { status: "native" };
+  };
+  // Mirrors the injection's currentMode(): the mode switcher's <html> attribute, then the session key.
+  const modeOf = (key: string): string | undefined => {
+    const mode = MODE_SESSION.exec(key)?.[1];
+    return mode === "main" ? "chat" : mode;
+  };
+  const currentMode = (): string => {
+    const attr = doc.documentElement.getAttribute("data-laolao-mode") ?? "";
+    if (MODES.has(attr)) {
+      return attr;
+    }
+    const routed = new URLSearchParams(target.location?.search ?? "").get("session") ?? "";
+    const active =
+      doc.querySelector<HTMLElement>("[data-session-key].sidebar-recent-session--active")?.dataset
+        .sessionKey ?? "";
+    return modeOf(routed) ?? modeOf(active) ?? "chat";
+  };
+  // A supplement belongs to the running task: let native queue steering take it
+  // instead of arming a new task and replaying the gesture.
+  const isBusyFollowUp = (event: Event): boolean => {
+    if (currentMode() === "metre") {
+      return false;
+    }
+    const pane =
+      event
+        .composedPath()
+        .find((node): node is Element => node instanceof Element && node.matches(PANE)) ??
+      (event.target instanceof Element ? event.target.closest(PANE) : null);
+    const state = (pane as { state?: PaneState } | null)?.state;
+    return Boolean(state?.chatRunId || state?.chatSending || state?.chatStream);
+  };
+  const delegate = (button: HTMLButtonElement): boolean => {
+    const home = target[LEGACY_HOME] as { delegateNativeSend?: unknown } | undefined;
+    return typeof home?.delegateNativeSend === "function"
+      ? Boolean((home.delegateNativeSend as Delegate)(button, afterArm))
+      : false;
   };
   const sendButton = (node: EventTarget | null): HTMLButtonElement | null => {
     const button =
@@ -337,7 +403,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     return /send|发送/i.test(button.getAttribute("aria-label") ?? "") ? button : null;
   };
   const onClick = (event: Event) => {
-    if (!hooked()) {
+    if (!hooked() || isBusyFollowUp(event)) {
       return;
     }
     const button = sendButton(event.target);
@@ -346,7 +412,9 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     }
     event.preventDefault();
     event.stopImmediatePropagation();
-    void afterArm(() => button.click());
+    if (!delegate(button)) {
+      void afterArm(() => button.click());
+    }
   };
   const onKeydown = (event: Event) => {
     const key = event as KeyboardEvent;
@@ -354,7 +422,13 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       closeMenu();
       return;
     }
-    if (!hooked() || key.key !== "Enter" || key.shiftKey || key.isComposing) {
+    if (
+      !hooked() ||
+      isBusyFollowUp(key) ||
+      key.key !== "Enter" ||
+      key.shiftKey ||
+      key.isComposing
+    ) {
       return;
     }
     const input =
