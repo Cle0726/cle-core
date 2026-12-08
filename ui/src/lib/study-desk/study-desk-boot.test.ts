@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const created: Array<Record<string, unknown>> = [];
-const controller = { reconcile: vi.fn(), destroy: vi.fn() };
+const controller = { reconcile: vi.fn(), destroy: vi.fn(), registerStageMode: vi.fn() };
 
 vi.mock("./study-desk.ts", () => ({
   createStudyDeskController: (options: Record<string, unknown>) => {
@@ -18,13 +18,19 @@ import { syncNightMode } from "../night-mode-boot.ts";
 import { installStudyDesk } from "./study-desk-boot.ts";
 
 function makeTarget(extra: Record<string, unknown> = {}) {
-  return { document, addEventListener: () => {}, ...extra } as never;
+  return {
+    document,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    ...extra,
+  } as never;
 }
 
 afterEach(() => {
   created.length = 0;
   controller.reconcile.mockClear();
   controller.destroy.mockClear();
+  controller.registerStageMode.mockClear();
 });
 
 describe("installStudyDesk", () => {
@@ -50,6 +56,13 @@ describe("installStudyDesk", () => {
     installStudyDesk(makeTarget());
     const bare = created[1]?.gwRequest as (m: string) => Promise<unknown>;
     await expect(bare("m")).rejects.toThrow("网关未连接");
+  });
+
+  it("mounts the N15 lesson stage mode and disposes it with the desk", () => {
+    const boot = installStudyDesk(makeTarget());
+    expect(controller.registerStageMode).toHaveBeenCalledWith("learn", expect.anything());
+    boot?.dispose();
+    expect(controller.destroy).toHaveBeenCalledTimes(1);
   });
 
   it("publishes no window globals", () => {

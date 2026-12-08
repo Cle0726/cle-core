@@ -21,6 +21,7 @@ import {
   computeVocabMemoryLevel,
   createHandbookController,
   createLessonController,
+  installLessonView,
   createRewardController,
   createVocabSelectionSpec,
   editDistance,
@@ -404,5 +405,80 @@ describe("K6-23b study-desk-views", () => {
     expect(css.length).toBeGreaterThan(20_000);
     expect(css).not.toContain("light-dark(");
     expect(css).not.toContain("!important");
+  });
+});
+
+describe("N15 lesson wiring", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  const makeDesk = () => {
+    const stageModes = new Map<
+      string,
+      { title: string; mount: (h: HTMLElement, c: never) => unknown }
+    >();
+    const desk = {
+      registerStageMode: (id: string, spec: never) => void stageModes.set(id, spec),
+      back: vi.fn(),
+      backView: vi.fn(),
+      backName: vi.fn(),
+      refresh: vi.fn(),
+      switchStageMode: vi.fn(),
+      askBiqi: vi.fn(),
+      claimHeavy: vi.fn(),
+    };
+    return { desk: desk as never, stageModes };
+  };
+  const ctxFor = (state: Record<string, unknown>) =>
+    ({
+      request: async () => {
+        throw new Error("unknown method");
+      },
+      sessionKey: () => "agent:learning:test",
+      go: vi.fn(),
+      pane: { state },
+      icon: () => document.createElement("i"),
+    }) as never;
+
+  it("registers the learn stage mode and caches one controller per pane", () => {
+    const { desk, stageModes } = makeDesk();
+    const wire = installLessonView(desk);
+    expect(stageModes.get("learn")?.title).toBe("讲");
+    const state = {};
+    expect(wire.forContext(ctxFor(state))).toBe(wire.forContext(ctxFor(state)));
+    expect(wire.forContext(ctxFor({}))).not.toBe(wire.forContext(ctxFor(state)));
+    const before = Object.keys(window).filter((k) => k.startsWith("__"));
+    wire.dispose();
+    expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual(before);
+  });
+
+  it("mounts a mock lesson through the learn stage mode and cleans up", async () => {
+    const { desk, stageModes } = makeDesk();
+    const wire = installLessonView(desk);
+    const host = document.createElement("div");
+    host.id = "pinkie-study-desk";
+    document.body.append(host);
+    const stage = document.createElement("div");
+    host.append(stage);
+    const handle = stageModes.get("learn")?.mount(stage, ctxFor({})) as {
+      unmount?: () => void;
+    };
+    await tick(20);
+    expect(typeof handle.unmount).toBe("function");
+    handle.unmount?.();
+    wire.dispose();
+  });
+
+  it("stops reacting to host events after dispose", () => {
+    const { desk } = makeDesk();
+    const wire = installLessonView(desk);
+    const c = wire.forContext(ctxFor({}));
+    const sync = vi.spyOn(c, "sync");
+    window.dispatchEvent(new Event("pinkie:learning-state"));
+    expect(sync).toHaveBeenCalledTimes(1);
+    wire.dispose();
+    window.dispatchEvent(new Event("pinkie:learning-state"));
+    expect(sync).toHaveBeenCalledTimes(1);
   });
 });

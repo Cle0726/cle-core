@@ -1,0 +1,132 @@
+/**
+ * N15 study-desk lesson wiring: attaches the pure `createLessonController`
+ * (lesson.ts) to the native Study Desk host.
+ *
+ * Replaces the tail of legacy `laolao-study-desk-lesson.js`:
+ * - registers the "learn" stage mode,
+ * - keeps one lesson controller per pane,
+ * - re-syncs / places / disposes them from host events.
+ *
+ * Publishes NO `window.*` global and has no module-load side effects; the
+ * caller owns the returned `dispose`.
+ */
+import type { StudyDeskController } from "../study-desk/study-desk.ts";
+import type { StudyDeskViewContext } from "../study-desk/types.ts";
+import {
+  createLessonController,
+  type LessonController,
+  type LessonDeskAdapter,
+  type LessonDeskChatAdapter,
+} from "./lesson.js";
+
+const SYNC_EVENTS = [
+  "pinkie:desk-changed",
+  "pinkie:study-desk-view",
+  "pinkie:study-desk-mounted",
+  "pinkie:learning-state",
+  "pinkie:desk-chat-ready",
+  "pinkie:session-selected",
+] as const;
+const PLACE_EVENT = "pinkie:desk-lesson-host";
+const DISPOSE_EVENT = "pinkie:study-desk-unmount";
+
+export interface LessonWireOptions {
+  /** Shared chat adapter (desk-chat `active/messageColumn/lessonHost`). */
+  chat?: () => LessonDeskChatAdapter | undefined;
+  renderMath?: LessonDeskAdapter["renderMath"];
+  window?: Window;
+}
+
+export interface LessonWire {
+  /** Lesson controller bound to the given view context (one per pane state). */
+  forContext: (ctx: StudyDeskViewContext) => LessonController;
+  dispose: () => void;
+}
+
+export function installLessonView(
+  desk: StudyDeskController,
+  options: LessonWireOptions = {},
+): LessonWire {
+  const win = options.window ?? window;
+  const instances = new Map<object, LessonController>();
+
+  const adapterFor = (ctx: StudyDeskViewContext): LessonDeskAdapter => {
+    const state = ctx.pane?.state ?? {};
+    const paneKey = state as Record<string, unknown>;
+    return {
+      icon: (name, opts) => (ctx.icon ? ctx.icon(name, opts) : document.createElement("i")),
+      sticker: ctx.sticker,
+      local: () => paneKey,
+      sessionKey: () => (typeof ctx.sessionKey === "function" ? ctx.sessionKey() : ctx.sessionKey),
+      request: ((method, params, timeout) =>
+        ctx.request(method, params, timeout)) as LessonDeskAdapter["request"],
+      go: ctx.go,
+      back: desk.back,
+      backView: desk.backView,
+      backName: desk.backName,
+      refresh: desk.refresh,
+      switchStageMode: desk.switchStageMode,
+      askBiqi: desk.askBiqi,
+      startSet: (opts) =>
+        void ctx.startSet?.({ chapter: opts.chapter ?? "", item: opts.item ?? 0, size: opts.size }),
+      claimHeavy: desk.claimHeavy,
+      motion: ctx.motion,
+      get chat() {
+        return options.chat?.();
+      },
+      renderMath: options.renderMath,
+    };
+  };
+
+  const forContext = (ctx: StudyDeskViewContext): LessonController => {
+    const key = (ctx.pane?.state ?? ctx) as object;
+    let instance = instances.get(key);
+    if (!instance) {
+      instance = createLessonController(adapterFor(ctx));
+      instances.set(key, instance);
+    }
+    return instance;
+  };
+
+  desk.registerStageMode("learn", {
+    title: "讲",
+    mount(host, ctx) {
+      const lesson = forContext(ctx);
+      lesson.mount(host);
+      return { unmount: () => lesson.unmount(), pause: () => lesson.pause() };
+    },
+  });
+
+  const each = (run: (c: LessonController) => void): void => {
+    for (const c of instances.values()) {
+      run(c);
+    }
+  };
+  const onSync = (): void => each((c) => c.sync());
+  const onPlace = (): void => each((c) => c.place());
+  const onDispose = (): void => each((c) => c.dispose());
+  const onVisibility = (): void => each((c) => (document.hidden ? c.pause() : c.sync()));
+
+  for (const name of SYNC_EVENTS) {
+    win.addEventListener(name, onSync);
+  }
+  win.addEventListener(PLACE_EVENT, onPlace);
+  win.addEventListener(DISPOSE_EVENT, onDispose);
+  win.addEventListener("pagehide", onDispose);
+  document.addEventListener("visibilitychange", onVisibility);
+
+  return {
+    forContext,
+    dispose() {
+      for (const name of SYNC_EVENTS) {
+        win.removeEventListener(name, onSync);
+      }
+      win.removeEventListener(PLACE_EVENT, onPlace);
+      win.removeEventListener(DISPOSE_EVENT, onDispose);
+      win.removeEventListener("pagehide", onDispose);
+      document.removeEventListener("visibilitychange", onVisibility);
+      each((c) => c.dispose());
+      instances.clear();
+    },
+  };
+}
