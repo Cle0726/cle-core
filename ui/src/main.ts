@@ -18,6 +18,7 @@ import { installRest } from "./lib/rest-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
+import { installAskUserBridge } from "./pages/chat/ask-user-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
@@ -94,6 +95,9 @@ installComposerTray();
 // K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
 // Inert when the legacy injection already owns Pinkie.metreAllow.
 installMetreAllow();
+// K6: window.__laolaoAskUser compat bridge (parseRecord for laolao-native.js; show/close/
+// current forward to chat-pane's native card). Inert when the legacy injection owns it.
+installAskUserBridge();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
