@@ -256,10 +256,13 @@ describe("ComposerLiveWiring streaming queue, steer, cancel, and auto-dequeue", 
     expect(h.onRestoreDraft).toHaveBeenCalledWith("第三条");
     expect(h.wiring.getState().queuedItems.map((item) => item.text)).toStrictEqual(["第二条"]);
 
-    // Steer b immediately while still streaming -> sends chat.send right away and removes on ack.
+    // Steer b while still streaming -> interrupts the turn (chat.abort) then sends b once.
     dispatch(h.target, QUEUE_STEER_EVENT, { id: b.queueItemId });
-    await vi.waitFor(() => expect(h.request).toHaveBeenCalledOnce());
-    expect(h.request).toHaveBeenCalledWith(
+    await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(2));
+    expect(h.request.mock.calls.map(([method]) => method)).toStrictEqual(["chat.abort", "chat.send"]);
+    expect(h.request).toHaveBeenNthCalledWith(1, "chat.abort", { sessionKey: "s1" });
+    expect(h.request).toHaveBeenNthCalledWith(
+      2,
       "chat.send",
       expect.objectContaining({ sessionKey: "s1", message: "第二条" }),
     );
@@ -271,11 +274,105 @@ describe("ComposerLiveWiring streaming queue, steer, cancel, and auto-dequeue", 
     expect(h.wiring.getState().queuedItems).toHaveLength(0);
   });
 
+  it("插话 while running: abort then send exactly once, never shows 确认追加中", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    const item = await h.wiring.submit({ sessionKey: "s1", text: "马上改方向" });
+    let releaseAbort!: () => void;
+    h.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseAbort = () => resolve({ ok: true, aborted: true });
+        }),
+    );
+
+    const first = h.wiring.steerQueuedItem(item.queueItemId!);
+    // A second click while the interrupt is in flight is ignored (no double send).
+    expect(await h.wiring.steerQueuedItem(item.queueItemId!)).toBe(false);
+    const pending = h.wiring.getState().queuedItems[0];
+    expect(pending?.kind).toBeUndefined();
+    expect(pending?.sendState).toBe("unconfirmed");
+
+    releaseAbort();
+    expect(await first).toBe(true);
+    expect(h.request.mock.calls.map(([method]) => method)).toStrictEqual(["chat.abort", "chat.send"]);
+    expect(h.request).toHaveBeenNthCalledWith(1, "chat.abort", { sessionKey: "s1" });
+    expect(h.request).toHaveBeenNthCalledWith(
+      2,
+      "chat.send",
+      expect.objectContaining({ sessionKey: "s1", message: "马上改方向", idempotencyKey: item.idempotencyKey }),
+    );
+    expect(h.wiring.getState().queuedItems).toHaveLength(0);
+  });
+
+  it("插话 holds turn-end auto-dequeue so the steered item goes out before older queued items", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    const older = await h.wiring.submit({ sessionKey: "s1", text: "结束后再发" });
+    const steer = await h.wiring.submit({ sessionKey: "s1", text: "现在就发" });
+    let releaseAbort!: () => void;
+    h.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseAbort = () => resolve({ ok: true, aborted: true });
+        }),
+    );
+
+    const steering = h.wiring.steerQueuedItem(steer.queueItemId!);
+    // The aborted turn ends while chat.abort is still in flight: must not drain "结束后再发".
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+    releaseAbort();
+    expect(await steering).toBe(true);
+
+    const sends = h.request.mock.calls.filter(([method]) => method === "chat.send");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.[1]).toMatchObject({ message: "现在就发" });
+    expect(h.wiring.getState().queuedItems.map((entry) => entry.id)).toStrictEqual([older.queueItemId]);
+
+    // The new turn (the steered message) runs and ends -> the older item drains normally.
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
+    await vi.waitFor(() =>
+      expect(h.request).toHaveBeenLastCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: "结束后再发" }),
+      ),
+    );
+  });
+
+  it("插话 does not send when chat.abort fails; the item stays queued as failed", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
+    const item = await h.wiring.submit({ sessionKey: "s1", text: "打断失败测试" });
+    h.request.mockRejectedValueOnce(new Error("request timed out at /Users/dev/secret.ts"));
+
+    expect(await h.wiring.steerQueuedItem(item.queueItemId!)).toBe(false);
+    expect(h.request).toHaveBeenCalledOnce();
+    expect(h.request).toHaveBeenCalledWith("chat.abort", { sessionKey: "s1" });
+    expect(h.wiring.getState().queuedItems[0]?.sendState).toBe("failed");
+    expect(h.wiring.getRuntimeError()?.message).not.toContain("/Users/dev");
+  });
+
+  it("插话 on an idle session sends directly without chat.abort", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: true, connected: true });
+    const item = await h.wiring.submit({ sessionKey: "s1", text: "空闲时插话" });
+    // Turn ended while locked, so nothing drained and the item is still queued.
+    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: true, connected: true });
+    expect(h.request).not.toHaveBeenCalled();
+
+    expect(await h.wiring.steerQueuedItem(item.queueItemId!)).toBe(true);
+    expect(h.request.mock.calls.map(([method]) => method)).toStrictEqual(["chat.send"]);
+  });
+
   it("retains failed queued item with sendState='failed' and surfaces Chinese error on steer failure", async () => {
     const h = createWiringHarness();
     h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: false, connected: true });
     const item = await h.wiring.submit({ sessionKey: "s1", text: "插话失败测试" });
-    h.request.mockRejectedValueOnce(new Error("request timed out at /Users/dev/secret.ts"));
+    // chat.abort succeeds (default mock); the follow-up chat.send fails.
+    h.request
+      .mockResolvedValueOnce({ ok: true, aborted: true })
+      .mockRejectedValueOnce(new Error("request timed out at /Users/dev/secret.ts"));
 
     dispatch(h.target, QUEUE_STEER_EVENT, { id: item.queueItemId });
     await vi.waitFor(() => expect(h.wiring.getRuntimeError()).not.toBeNull());
