@@ -34,6 +34,15 @@ html[data-laolao-mode="metre"] .laolao-startup-home__recap {
   font-family: var(--metre-sans);
   border-radius: 6px;
 }
+/* 夜间卡片边框对暗底（#1c1c1a / #151514）≥ 3:1；非 Metre 规则在前，Metre 的 --metre-muted 规则在后且更具体，Metre 下总是它赢。 */
+html[data-pinkie-night] .laolao-startup-home__recap,
+html[data-theme-mode="dark"] .laolao-startup-home__recap {
+  border-color: color-mix(in srgb, var(--muted-strong, #918d84) 70%, transparent);
+}
+html[data-laolao-mode="metre"][data-pinkie-night] .laolao-startup-home__recap,
+html[data-laolao-mode="metre"][data-theme-mode="dark"] .laolao-startup-home__recap {
+  border-color: var(--metre-muted, #918d84);
+}
 html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap {
   order: -1;
   position: relative;
@@ -206,6 +215,19 @@ html[data-laolao-mode="metre"] .laolao-startup-home__recap-close:hover {
   border-color: var(--metre-cobalt);
   color: var(--metre-cobalt);
   background: var(--metre-hover, transparent);
+}
+/* Metre 多行回顾条同一时刻只露一颗键：收起态只出「展开」，展开态只出「收起」。 */
+html[data-laolao-mode="metre"]
+  .chat-main
+  > .laolao-startup-home__recap:not([data-expanded="1"]):has(.laolao-startup-home__recap-more)
+  .laolao-startup-home__recap-close {
+  display: none;
+}
+html[data-laolao-mode="metre"]
+  .chat-main
+  > .laolao-startup-home__recap[data-expanded="1"]
+  .laolao-startup-home__recap-more {
+  display: none;
 }
 @keyframes laolao-recap-metre-in {
   from {

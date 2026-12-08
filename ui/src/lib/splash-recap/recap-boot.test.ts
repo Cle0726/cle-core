@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RECAP_PREFS_KEY, installRecap } from "./recap-boot.ts";
@@ -301,5 +302,31 @@ describe("installRecap", () => {
     expect(recapCss).toContain('html[data-laolao-mode="metre"]');
     expect(recapCss).not.toContain("!important");
     expect(recapCss).not.toContain(":host-context");
+  });
+});
+
+describe("recap.css Metre regressions", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const recapCss = readFileSync(resolve(here, "../../styles/recap.css"), "utf8");
+  const flat = recapCss.replace(/\s+/g, " ");
+
+  it("has zero !important and zero :host-context(", () => {
+    expect(recapCss.match(/!important/g)).toBeNull();
+    expect(recapCss.match(/:host-context\(/g)).toBeNull();
+  });
+
+  it("shows a single Metre button: close hidden while collapsed with more, more hidden while expanded", () => {
+    expect(flat).toContain(
+      'html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap:not([data-expanded="1"]):has(.laolao-startup-home__recap-more) .laolao-startup-home__recap-close { display: none; }',
+    );
+    expect(flat).toContain(
+      'html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap[data-expanded="1"] .laolao-startup-home__recap-more { display: none; }',
+    );
+  });
+
+  it("uses --metre-muted for the Metre recap border under both dark-mode selectors", () => {
+    expect(flat).toContain(
+      'html[data-laolao-mode="metre"][data-pinkie-night] .laolao-startup-home__recap, html[data-laolao-mode="metre"][data-theme-mode="dark"] .laolao-startup-home__recap { border-color: var(--metre-muted',
+    );
   });
 });
