@@ -33,6 +33,11 @@ await captureShots({
       null,
       { timeout: 30_000 },
     );
+    await page
+      .locator(".agent-chat__composer-shell")
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 })
+      .catch(() => console.warn("k6-learning-explore: composer not visible, using fallback box"));
     const report = await page.evaluate(() => {
       const api = window.Pinkie.learning.explore;
       const host = {
@@ -48,12 +53,23 @@ await captureShots({
         uid: () => "shot",
         call: async () => ({}),
       };
+      // In the product these visuals render inside the learning card (.pinkie-learning-inline),
+      // which owns the --il-* tokens the SVG strokes / fills and the opaque surface read
+      // (day + night via its own [data-theme-mode] rule). The legacy injection relied on the
+      // same card, so the panel *is* that card here. It sits in the chat column above the
+      // composer, like a message would, instead of covering the composer and the icon rail.
       const panel = document.createElement("div");
       panel.id = "k6-learning-explore-shot";
+      panel.className = "pinkie-learning-inline";
+      const shell = document.querySelector(".agent-chat__composer-shell")?.getBoundingClientRect();
+      const box =
+        shell && shell.width > 0 && shell.top > 200
+          ? `left:${Math.round(shell.left)}px;width:${Math.round(shell.width)}px;top:16px;` +
+            `bottom:${Math.round(innerHeight - shell.top + 12)}px;`
+          : "inset:16px 16px 16px auto;width:min(760px,calc(100vw - 32px));";
       panel.style.cssText =
-        "position:fixed;inset:16px 16px 16px auto;z-index:9999;width:min(760px,calc(100vw - 32px));" +
-        "overflow:auto;display:grid;gap:14px;padding:14px;border-radius:14px;" +
-        "background:var(--bg, #fff);box-shadow:0 8px 32px rgba(0,0,0,.18)";
+        `position:fixed;${box}z-index:9999;margin:0;overflow:auto;display:grid;gap:14px;` +
+        "align-content:start;padding:14px;box-shadow:0 8px 32px rgba(0,0,0,.18)";
       document.body.append(panel);
       const mount = (visual) => {
         const element = document.createElement("section");
@@ -160,12 +176,19 @@ await captureShots({
         state: { step: 2, seeds: { x: 100, y: 300 } },
       });
       const figure = panel.querySelector(".pil-figure");
+      const line = panel.querySelector(".pil-axis, .pil-curve, .pil-grid");
+      const composer = document.querySelector(".agent-chat__composer-shell");
       return {
         labs: panel.querySelectorAll(".pil-x").length,
         svgs: panel.querySelectorAll("svg.pil-svg").length,
         kmap: Boolean(panel.querySelector("table.pil-kmap")),
         legacy: Object.hasOwn(window, "__pinkieLearningExplore"),
         figureRadius: figure ? getComputedStyle(figure).borderTopLeftRadius : null,
+        stroke: line ? getComputedStyle(line).stroke : null,
+        surface: getComputedStyle(panel).backgroundColor,
+        overlap: composer
+          ? Math.round(panel.getBoundingClientRect().bottom - composer.getBoundingClientRect().top)
+          : null,
       };
     });
     console.log(`k6-learning-explore: ${JSON.stringify(report)}`);
@@ -179,6 +202,16 @@ await captureShots({
     }
     if (report.figureRadius !== "12px") {
       throw new Error(`learning-explore.css not applied (${report.figureRadius})`);
+    }
+    // run 47986976992: --il-* missing → strokes "none", see-through panel, composer covered.
+    if (!report.stroke || report.stroke === "none") {
+      throw new Error(`figure strokes not drawn, --il-* tokens missing (${report.stroke})`);
+    }
+    if (/rgba\(.*,\s*0(?:\.\d+)?\)$|transparent/.test(report.surface)) {
+      throw new Error(`learning card surface is not opaque (${report.surface})`);
+    }
+    if (report.overlap !== null && report.overlap > 0) {
+      throw new Error(`explore panel overlaps the composer by ${report.overlap}px`);
     }
     if (blocked.size === 0) {
       console.warn("k6-learning-explore: legacy explore injection was never requested");
