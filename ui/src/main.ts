@@ -12,6 +12,7 @@ import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
+import { installHandoffBootstrap } from "./lib/splash-recap/handoff-bootstrap-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
@@ -47,6 +48,9 @@ installPinkieTuning();
 installPageWarmup();
 // K6-17: shared motion primitives on window.PinkieMotion (inert when a legacy injection owns it).
 installPinkieMotion();
+// K6: splash title letter-split and mode-handoff restore (replaces laolao-handoff-bootstrap.js);
+// inert when the inline legacy script already marked data-handoff-bootstrapped="1".
+installHandoffBootstrap();
 // K6: crew strip bridge window.PinkieCrew (inert when a legacy injection owns it).
 installPinkieCrew();
 // K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
