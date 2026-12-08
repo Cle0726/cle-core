@@ -14,6 +14,7 @@ import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
 import { installMetrePr } from "./lib/metre-pr/metre-pr-boot.ts";
+import { installMetrePrefs } from "./lib/metre-prefs/metre-prefs-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
@@ -121,6 +122,9 @@ installComposerBang();
 // K6-18: 帮碧琪变好 settings card + first-launch question; decides at DOMContentLoaded and stays
 // inert when the legacy laolao-feedback.js injection is loaded.
 installFeedback();
+// K6: Metre 对话/技能 settings cards, send-key Enter intercept and pending auto-scroll. Raises
+// window.__pinkieMetrePrefsNative first; the legacy laolao-metre-prefs.js returns when it sees it.
+installMetrePrefs();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
