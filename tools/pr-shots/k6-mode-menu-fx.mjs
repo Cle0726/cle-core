@@ -55,11 +55,27 @@ await captureShots({
       .waitFor({ timeout: 30_000 });
     const trigger = page.locator(".laolao-mode-switcher").first();
     await trigger.waitFor({ state: "attached", timeout: 30_000 });
-    if (!(await trigger.isVisible())) {
-      // Narrow layout: the sidebar is a drawer, open it from the topbar first.
-      await page.locator(".topbar-nav-toggle").first().click();
-    }
     await trigger.waitFor({ state: "visible", timeout: 30_000 });
+    // kreview3 13:13Z (820 light): at 820 the sidebar is an off-canvas drawer. The
+    // switcher still has a size there, so isVisible() is true while it sits outside
+    // the viewport and the click times out. Check the viewport instead and open the
+    // drawer from the topbar first (same as kx12 #709@940b5eb5).
+    const inView = () =>
+      trigger.evaluate((node) => {
+        const r = node.getBoundingClientRect();
+        return r.width > 0 && r.left >= 0 && r.right <= innerWidth;
+      });
+    if (!(await inView())) {
+      await page.locator(".topbar-nav-toggle").first().click();
+      await page.waitForFunction(
+        () => {
+          const r = document.querySelector(".laolao-mode-switcher")?.getBoundingClientRect();
+          return Boolean(r && r.width > 0 && r.left >= 0 && r.right <= innerWidth);
+        },
+        null,
+        { timeout: 10_000 },
+      );
+    }
     await trigger.click();
     const portrait = page
       .locator(".laolao-mode-menu--fx .laolao-mode-menu__option .laolao-mode-button__portrait")
