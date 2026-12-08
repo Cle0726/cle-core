@@ -46,8 +46,12 @@ async function createServerWithHooks(params?: {
     for (const ws of clients) {
       ws.terminate();
     }
-    await new Promise<void>((resolve) => wss.close(() => resolve()));
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      wss.close(() => resolve());
+    });
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
   };
   const port = (server.address() as AddressInfo).port;
   return { url: `ws://127.0.0.1:${port}`, connectionCount: () => connections };
@@ -143,7 +147,9 @@ describe("createRealtimeTranscriptionWebSocketSession lifecycle", () => {
     session.sendAudio(Buffer.from("late"));
     expect(session.isConnected()).toBe(false);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(frames).toEqual([]);
   });
 
@@ -189,7 +195,9 @@ describe("createRealtimeTranscriptionWebSocketSession lifecycle", () => {
     await session.connect();
     expect(() => session.close()).not.toThrow();
     expect(onError).toHaveBeenCalledTimes(1);
-    expect((onError.mock.calls[0]?.[0] as Error).message).toBe("close hook failed");
+    const closeError = onError.mock.calls[0]?.[0];
+    expect(closeError).toBeInstanceOf(Error);
+    expect(closeError).toMatchObject({ message: "close hook failed" });
   });
 
   it("reconnects after the server drops an established connection", async () => {
@@ -238,7 +246,9 @@ describe("createRealtimeTranscriptionWebSocketSession lifecycle", () => {
 
     await session.connect();
     session.close();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 150);
+    });
 
     expect(server.connectionCount()).toBe(1);
   });
