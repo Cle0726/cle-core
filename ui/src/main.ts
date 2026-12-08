@@ -6,6 +6,7 @@ import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
@@ -87,6 +88,9 @@ installMetreLibrary();
 // K6: composer 「工具箱」 tray (laolao-composer-tray.js); no window global,
 // inert while the legacy injection owns window.__pinkieComposerTray.
 installComposerTray();
+// K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
+// Inert when the legacy injection already owns Pinkie.metreAllow.
+installMetreAllow();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
