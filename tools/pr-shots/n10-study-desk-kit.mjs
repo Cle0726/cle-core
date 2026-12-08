@@ -74,7 +74,9 @@ async function checkKit({ page, theme }) {
   await page.locator("#pinkie-study-desk").waitFor({ timeout: 30_000 });
 
   const state = await page.evaluate(() => ({
-    tags: document.querySelectorAll('script[src*="laolao-study-desk"]').length,
+    tags: document.querySelectorAll(
+      'script[src*="/laolao-study-desk.js"], script[src*="/laolao-study-desk-split.js"]',
+    ).length,
     desk: Object.hasOwn(window, "__pinkieStudyDesk"),
     split: Object.hasOwn(window, "__pinkieDeskSplit"),
     kit: Object.hasOwn(window, "__pinkieDeskKit"),
