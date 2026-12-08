@@ -2,20 +2,22 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installNightMode } from "./lib/night-mode-boot.ts";
-import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
-import { installPageWarmup } from "./lib/page-warmup-boot.ts";
-import { installPinkieMotion } from "./lib/motion-boot.ts";
-import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
+import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
+import { installPinkieMotion } from "./lib/motion-boot.ts";
+import { installNightMode } from "./lib/night-mode-boot.ts";
+import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
+import { installStudyDesk } from "./lib/study-desk/study-desk-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
-import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
+import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
@@ -75,6 +77,12 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
+// N10: native Study Desk host (replaces laolao-study-desk.js); inert when a legacy
+// script[src*="/laolao-study-desk.js"] entry is present. Passes syncNightMode so the day/night toggle re-applies the night attribute.
+installStudyDesk();
+// K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
+// inert with the legacy injection.
+installMetreLibrary();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
