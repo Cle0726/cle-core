@@ -46,6 +46,7 @@ import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
+import type { CheckpointButtonView } from "../checkpoint-native.ts";
 import { findDeepThinkTier } from "../deep-think-helpers.ts";
 import {
   entryIdOf,
@@ -69,6 +70,7 @@ import {
   resolveCollapsedToolDetail,
   shouldToggleSelectableDisclosure,
 } from "./chat-tool-cards.ts";
+import { checkpointHitFor, renderCheckpointButton } from "./checkpoint-view.ts";
 import { renderNativeAssistantActions } from "./message-actions-view.ts";
 
 function renderChatIcon(name: string) {
@@ -691,6 +693,8 @@ export function renderStreamGroup(parts: StreamGroupPart[], opts: StreamGroupOpt
 
 export type RenderMessageGroupOptions = {
   messageActions?: MessageActionsRuntime;
+  /** K6 checkpoint: per-turn 「回到这一轮之前」 targets (null = stand down). */
+  checkpoint?: CheckpointButtonView | null;
   messageActionModels?: ModelCatalogEntry[];
   precedingUserEntryId?: string;
   onOpenSidebar?: (content: SidebarContent) => void;
@@ -929,6 +933,14 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
     Boolean(opts.messageActions) &&
     !group.isStreaming &&
     Boolean(assistantOwnEntryId);
+  // K6 checkpoint: the turn's last assistant entry carries the button.
+  const checkpointHit =
+    normalizedRole === "assistant" && !group.isStreaming
+      ? checkpointHitFor(
+          opts.checkpoint,
+          group.messages.map((item) => entryIdOf(item.message)),
+        )
+      : null;
   const assistantActionMarkdown =
     wholeTurnMarkdown ??
     footerActionDetails?.markdown ??
@@ -979,6 +991,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
           ${showNativeAssistantActions ||
           wholeTurnMarkdown ||
           footerActionDetails ||
+          checkpointHit ||
           (opts.onDelete && normalizedRole !== "user")
             ? html`
                 <div class="chat-group-footer-actions">
@@ -1013,6 +1026,9 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
                       : footerActionDetails
                         ? renderCopyAsMarkdownButton(footerActionDetails.markdown)
                         : nothing}
+                  ${checkpointHit && opts.checkpoint
+                    ? renderCheckpointButton(opts.checkpoint, checkpointHit)
+                    : nothing}
                 </div>
               `
             : nothing}

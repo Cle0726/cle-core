@@ -74,6 +74,8 @@ import {
   type ChatPageHost,
 } from "./chat-state.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
+import { isCheckpointRunActive } from "./checkpoint-helpers.ts";
+import { createNativeCheckpoint, type NativeCheckpoint } from "./checkpoint-native.ts";
 import { renderChatControls } from "./components/chat-controls.ts";
 import {
   createSessionWorkspaceProps,
@@ -184,6 +186,7 @@ class ChatPane extends LitElement {
   private messageActionsVersion = 0;
   private messageActionsHistory: unknown[] | null = null;
   private messageActionsKey = "";
+  private checkpointNative: NativeCheckpoint | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
@@ -613,6 +616,36 @@ class ChatPane extends LitElement {
       }
       this.messageActionsHistory = null;
       this.messageActionsKey = "";
+    });
+    // K6 checkpoint: 「回到这一轮之前」 (was super-pinkie laolao-checkpoint.js).
+    const checkpointNative = createNativeCheckpoint({
+      request: (method, params) =>
+        pageState.client
+          ? pageState.client.request(method, params)
+          : Promise.reject(new Error("网关未连接")),
+      sessionKey: () => pageState.sessionKey,
+      history: () => pageState.chatMessages,
+      running: () => isCheckpointRunActive(pageState),
+      reload: async () => {
+        await loadChatHistory(pageState);
+      },
+      fillDraft: (text) => {
+        pageState.handleChatDraftChange(text);
+        this.requestUpdate();
+        requestAnimationFrame(() =>
+          this.querySelector<HTMLTextAreaElement>(
+            ".agent-chat__composer-combobox textarea",
+          )?.focus(),
+        );
+      },
+      changed: () => this.requestUpdate(),
+    });
+    this.checkpointNative = checkpointNative;
+    chatState.addCleanup(() => {
+      checkpointNative.dispose();
+      if (this.checkpointNative === checkpointNative) {
+        this.checkpointNative = null;
+      }
     });
     const runStatusRuntime = createRunStatusRuntime({
       request: (method, params) => {
@@ -1289,6 +1322,9 @@ class ChatPane extends LitElement {
       this.messageActionsKey = state.sessionKey;
       void this.messageActionsRuntime.refresh();
     }
+    if (state.connected) {
+      this.checkpointNative?.sync();
+    }
     const currentAgentId = resolveChatAgentId(state);
     const agentDefaultModel = this.context.agents.state.agentsList?.agents.find(
       (agent) => agent.id === currentAgentId,
@@ -1339,6 +1375,9 @@ class ChatPane extends LitElement {
       messages: state.chatMessages,
       messageActions: this.messageActionsRuntime ?? undefined,
       messageActionsVersion: this.messageActionsVersion,
+      checkpoint: this.checkpointNative?.view() ?? null,
+      checkpointVersion: this.checkpointNative?.version() ?? 0,
+      checkpointDialog: this.checkpointNative?.dialog() ?? null,
       messageActionModels: state.chatModelCatalog,
       sideResult: state.chatSideResult,
       toolMessages: state.chatToolMessages,
