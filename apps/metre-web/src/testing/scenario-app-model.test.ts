@@ -182,6 +182,17 @@ describe("buildScenarioAppSnapshot: mw-split-board", () => {
     expect(snapshot.workbench?.navToggleHittable).toBe(true);
     expect(snapshot.workbench?.tabsZh.length).toBeGreaterThan(0);
   });
+
+  it("carries the composer engine/model pick and a usage reading for the full shell", () => {
+    const snapshot = buildFor("mw-split-board");
+    expect(snapshot.fullShell?.composerEngine).toEqual({
+      engineId: "metre",
+      engineLabel: "Metre",
+      modelId: "gemini-3.6-flash",
+      modelLabel: "gemini-3.6-flash",
+    });
+    expect(snapshot.fullShell?.composerUsageRatio).toBe(0.13);
+  });
 });
 
 describe("buildScenarioAppSnapshot: mw-approval-queue", () => {
