@@ -8,6 +8,7 @@ import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
+import { installMetreOutputs } from "./lib/metre-outputs/metre-outputs-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
@@ -94,6 +95,9 @@ installComposerTray();
 // K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
 // Inert when the legacy injection already owns Pinkie.metreAllow.
 installMetreAllow();
+// K6: Metre workbench page 「本会话文件」 + 「文件 N」 status item (window.Pinkie.metreOutputs).
+// Inert when the legacy injection already owns Pinkie.metreOutputs.
+installMetreOutputs();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
