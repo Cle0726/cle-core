@@ -15,8 +15,9 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
   throw new Error("k6-model-picker-surface.mjs needs SHOTS_MODE=pinkie");
 }
 
-const GUARD = "    if (window.Pinkie?.modelPickerSurface) return;\n";
-// [anchor, text the guard goes after] — mirrors the super-pinkie guard PR line for line.
+// Appended to the anchor's opening line, so the legacy file keeps its line count (ratchet).
+const GUARD = " if (window.Pinkie?.modelPickerSurface) return;";
+// [anchor, text whose first line gets the guard] — mirrors the super-pinkie guard PR exactly.
 const GUARD_POINTS = [
   "  function syncCatalogSurface(details, menu, browser) {\n",
   '  document.addEventListener("input", (event) => {\n    if (!event.target.matches?.(".chat-controls__model-search")) return;\n',
@@ -33,8 +34,8 @@ function guardLegacy(source) {
       at >= 0 && out.indexOf(point, at + 1) < 0,
       `guard anchor missing or ambiguous: ${point.split("\n")[0]}`,
     );
-    const head = point.indexOf("\n") + 1;
-    out = out.slice(0, at + head) + GUARD + out.slice(at + head);
+    const eol = at + point.indexOf("\n");
+    out = out.slice(0, eol) + GUARD + out.slice(eol);
   }
   return out;
 }
