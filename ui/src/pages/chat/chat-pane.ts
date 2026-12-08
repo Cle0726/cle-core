@@ -102,6 +102,14 @@ import {
   createMetreFilesController,
   type MetreFilesControllerApi,
 } from "./metre-files-controller.ts";
+import {
+  createMetreOutputsController,
+  type MetreOutputsControllerApi,
+} from "./metre-outputs-controller.ts";
+import {
+  createMetrePreviewController,
+  type MetrePreviewControllerApi,
+} from "./metre-preview-controller.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
@@ -194,6 +202,9 @@ class ChatPane extends LitElement {
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
   private metreFilesController: MetreFilesControllerApi | null = null;
+  private metreOutputsController: MetreOutputsControllerApi | null = null;
+  private metrePreviewController: MetrePreviewControllerApi | null = null;
+  private metreOutputsHistory: unknown[] | null = null;
   private processCardController: ProcessCardController | null = null;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
@@ -964,6 +975,23 @@ class ChatPane extends LitElement {
         this.metreFilesController = null;
       }
     });
+    // N11b metre-outputs / metre-preview: thin hosts over the pure modules.
+    const metreOutputs = createMetreOutputsController();
+    this.metreOutputsController = metreOutputs;
+    const metrePreview = createMetrePreviewController();
+    this.metrePreviewController = metrePreview;
+    metrePreview.start();
+    chatState.addCleanup(() => {
+      metrePreview.dispose();
+      metreOutputs.dispose();
+      if (this.metrePreviewController === metrePreview) {
+        this.metrePreviewController = null;
+      }
+      if (this.metreOutputsController === metreOutputs) {
+        this.metreOutputsController = null;
+      }
+      this.metreOutputsHistory = null;
+    });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
     void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
     void runStatusRuntime.selectSession(pageState.sessionKey);
@@ -1313,6 +1341,12 @@ class ChatPane extends LitElement {
       this.messageActionsHistory = state.chatMessages;
       this.messageActionsKey = state.sessionKey;
       void this.messageActionsRuntime.refresh();
+    }
+    if (this.metreOutputsController && this.metreOutputsHistory !== state.chatMessages) {
+      this.metreOutputsHistory = state.chatMessages;
+      this.metreOutputsController.setHistory(
+        state.chatMessages as Parameters<MetreOutputsControllerApi["setHistory"]>[0],
+      );
     }
     const currentAgentId = resolveChatAgentId(state);
     const agentDefaultModel = this.context.agents.state.agentsList?.agents.find(
