@@ -90,8 +90,14 @@ describe("chat/checkpoint.css", () => {
 
   it("paints an opaque day card so the grey mask cannot dim the right-hand notes", () => {
     // The shared skin's card is translucent; over the mask the notes were 4.4-5.2:1.
-    // (0,3,1) beats the skin's `html[data-theme-mode="dark"] .laolao-modal` (0,2,1).
-    const day = declarationsFor("html:not([data-pinkie-night]) .laolao-modal.pinkie-ckpt-modal");
+    // (0,4,1) beats the skin's `html[data-theme-mode="dark"] .laolao-modal` (0,2,1).
+    // Metre carries no data-pinkie-night, so the day card must exclude it explicitly.
+    const daySelector =
+      'html:not([data-pinkie-night]):not([data-laolao-mode="metre"]) .laolao-modal.pinkie-ckpt-modal';
+    expect(rules).not.toMatch(
+      /html:not\(\[data-pinkie-night\]\)\s+\.laolao-modal\.pinkie-ckpt-modal\s*\{/,
+    );
+    const day = declarationsFor(daySelector);
     expect(day).toContain("background: linear-gradient(145deg, #fffcfd, #fdf0f6)");
     expect(day).toContain("color: #603249");
     expect(day).not.toMatch(/rgba|transparent|hsla/);
