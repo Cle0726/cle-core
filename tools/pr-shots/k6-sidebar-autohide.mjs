@@ -58,9 +58,19 @@ await captureShots({
     await toggle.click();
     await page.locator('html[data-pinkie-sidebar-auto="1"]').waitFor({ state: "attached" });
     // Bring it back as the floating card from the left-edge handle.
+    // Until super-pinkie#892 lands, the Pinkie index.html loads the entry as
+    // `index-*.js?v=…` while lazy chunks import it without the query, so main.ts
+    // runs twice and two handles appear. That is fixed in super-pinkie, not here
+    // (kx2 review 12-08); flag the run as pending #892 instead of failing it.
     const edge = page.locator(".pinkie-sidebar-edge");
-    await edge.waitFor({ timeout: 30_000 });
-    await edge.click();
+    await edge.first().waitFor({ timeout: 30_000 });
+    const handles = await edge.count();
+    if (handles > 1) {
+      console.log(
+        `::warning title=待 super-pinkie#892::${handles} .pinkie-sidebar-edge handles (entry module evaluated twice); expected 1 once #892 lands`,
+      );
+    }
+    await edge.first().click();
     await page.locator('html[data-pinkie-sidebar-peek="1"]').waitFor({ state: "attached" });
     await page.waitForTimeout(500);
   },
