@@ -66,6 +66,15 @@ describe("boot registry", () => {
     expect(css).not.toContain("metre-library.css");
   });
 
+  it("the production boot glob excludes digit-prefixed test files", () => {
+    const src = readFileSync(path.resolve(here, "registry.ts"), "utf8");
+    const call = src.match(/import\.meta\.glob<BootModule>\(\s*(\[.*?\])\s*[,)]/su);
+    expect(call?.[1]).toBeDefined();
+    const patterns = JSON.parse(call![1]) as string[];
+    expect(patterns).toContain("./[0-9]*.ts");
+    expect(patterns).toContain("!./*.test.ts");
+  });
+
   it("boot stylesheets sort stably by filename", () => {
     const css = readdirSync(path.resolve(here, "../styles/boot")).filter((f) => f.endsWith(".css"));
     expect(css.toSorted()).toEqual(["010-crew.css", "020-metre-library.css"]);

@@ -27,8 +27,11 @@ export function runBootModules(modules: Record<string, BootModule>): string[] {
   return ran;
 }
 
-// Digit-prefixed files only: registry.ts and tests are not boot modules.
-const bootModules = import.meta.glob<BootModule>("./[0-9]*.ts", { eager: true });
+// Digit-prefixed files only: registry.ts is not a boot module, and digit-prefixed
+// tests (e.g. 010-night-mode.test.ts) must never be bundled into the entry.
+const bootModules = import.meta.glob<BootModule>(["./[0-9]*.ts", "!./*.test.ts"], {
+  eager: true,
+});
 // Boot stylesheets load after styles.css, in filename order (cascade order preserved).
 import.meta.glob("../styles/boot/*.css", { eager: true });
 
