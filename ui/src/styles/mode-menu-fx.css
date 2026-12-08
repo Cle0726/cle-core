@@ -12,7 +12,7 @@
    :where(html:not([data-laolao-mode="metre"])) scope instead.
    No !important: all motion already sits in prefers-reduced-motion: no-preference, so the reduce
    block has nothing to fight; the portrait image beats laolao-theme.css
-   `.laolao-mode-menu__option:hover img` by specificity; the leaving image is matched as
+   `.laolao-mode-switcher:hover img` / `.laolao-mode-menu__option:hover img` by specificity; the leaving image is matched as
    `.laolao-mode-button__portrait > img.laolao-mode-button__portrait-leaving`, which still yields to
    workbench.css header sizing exactly as the injection's did. */
 
@@ -90,9 +90,11 @@
   -webkit-user-drag: none;
 }
 
-/* laolao-theme.css lifts `.laolao-mode-menu__option:hover img` (0,2,1); stay flat by specificity. */
+/* laolao-theme.css (and skin-theme.css) lift `.laolao-mode-switcher:hover img` and
+   `.laolao-mode-menu__option:hover img`, both (0,2,1) and tied with the rule above; stay flat in
+   both places by specificity (0,3,1). */
 :where(html:not([data-laolao-mode="metre"]))
-  .laolao-mode-menu__option
+  :is(.laolao-mode-menu__option, .laolao-mode-switcher)
   .laolao-mode-button__portrait
   > img:not(.laolao-mode-button__portrait-leaving) {
   transform: none;
