@@ -19,10 +19,13 @@
  * reading bridge alive, which `laolao-metre-engine.js` still calls to
  * beautify model slugs in the chip and the menu. No new global name.
  *
- * Inert when the legacy injection is loaded: the decision waits for
- * DOMContentLoaded, by which time every deferred injection has already run
- * (and claimed `Pinkie.metreEngineUpstream`), so the row is never drawn twice.
- * No observers, no timers.
+ * Inert when the legacy injection is loaded: the decision waits until every
+ * deferred script has run -- DOMContentLoaded or window load, whichever comes
+ * first, and right away only when `readyState` is "complete". The entry module
+ * is itself deferred, so it runs while the document is already "interactive"
+ * but before the legacy defer injections later in the head; by the time we
+ * decide, the legacy one has claimed `Pinkie.metreEngineUpstream` and the row
+ * is never drawn twice. No observers, no timers.
  *
  * Source: ui/injections/laolao-metre-engine-upstream.js
  */
@@ -159,21 +162,57 @@ export function startMetreEngineUpstream(
 }
 
 /**
- * Production entry: decides at DOMContentLoaded (or right away when the
- * document has already parsed), so a legacy injection always wins.
+ * Runs `run` once every deferred script has run. Only "complete" is safe to act
+ * on immediately: "interactive" is exactly when the deferred entry module runs,
+ * ahead of the legacy defer injections. Otherwise the first of DOMContentLoaded
+ * / window load wins, exactly once. Returns a canceller.
+ */
+function whenDeferredScriptsRan(doc: Document, run: () => void): () => void {
+  if (doc.readyState === "complete") {
+    run();
+    return () => {};
+  }
+  const win = doc.defaultView;
+  let settled = false;
+  const detach = () => {
+    doc.removeEventListener("DOMContentLoaded", onReady);
+    win?.removeEventListener("load", onReady);
+  };
+  const onReady = () => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    detach();
+    run();
+  };
+  doc.addEventListener("DOMContentLoaded", onReady, { once: true });
+  win?.addEventListener("load", onReady, { once: true });
+  return () => {
+    settled = true;
+    detach();
+  };
+}
+
+/**
+ * Production entry: decides once every deferred script has run (see
+ * `whenDeferredScriptsRan`), so a legacy injection always wins. Returns a
+ * stopper that cancels a pending start or disposes a started boot.
  */
 export function installMetreEngineUpstream(
   target: MetreEngineUpstreamTarget = globalThis as unknown as MetreEngineUpstreamTarget,
-): void {
+): () => void {
   const doc = target.document;
   if (!doc) {
-    return;
+    return () => {};
   }
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startMetreEngineUpstream(target), {
-      once: true,
-    });
-    return;
-  }
-  startMetreEngineUpstream(target);
+  let boot: MetreEngineUpstreamBoot | null = null;
+  const cancel = whenDeferredScriptsRan(doc, () => {
+    boot = startMetreEngineUpstream(target);
+  });
+  return () => {
+    cancel();
+    boot?.dispose();
+    boot = null;
+  };
 }
