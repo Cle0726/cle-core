@@ -108,12 +108,25 @@ await captureShots({
     await page.locator(".chat-group.assistant .chat-text").first().waitFor({ timeout: 30_000 });
     await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
-    const bridge = await page.evaluate(() => ({
-      accessor: typeof Object.getOwnPropertyDescriptor(window.Pinkie ?? {}, "toolImages")?.get,
-      legacy: Object.hasOwn(window, "__pinkieToolImages"),
-    }));
+    const bridge = await page.evaluate(
+      (name) => ({
+        accessor: typeof Object.getOwnPropertyDescriptor(window.Pinkie ?? {}, "toolImages")?.get,
+        legacy: typeof Object.getOwnPropertyDescriptor(window, name)?.get,
+        same: window[name] === window.Pinkie?.toolImages,
+        traces: typeof window[name]?.traces,
+      }),
+      "__pinkieToolImages",
+    );
     assert.equal(bridge.accessor, "function", "native accessor must own Pinkie.toolImages");
-    assert.equal(bridge.legacy, false, "legacy laolao-tool-images.js must not be loaded");
+    // laolao-tool-images.js is stubbed, so the native boot publishes the injection's
+    // name too (accessor, not the injection's plain assignment) for cle-stage.
+    assert.equal(bridge.legacy, "function", "native accessor must own __pinkieToolImages");
+    assert.equal(
+      bridge.same,
+      true,
+      "__pinkieToolImages must be the same bridge as Pinkie.toolImages",
+    );
+    assert.equal(bridge.traces, "object", "__pinkieToolImages.traces must be readable");
     await gateway.waitForRequest("pinkie.toolTrace.list");
     // Paint again now that the process rows exist (the boot also polls every 1.5s).
     await page.evaluate(() => window.Pinkie.toolImages.refresh());
