@@ -37,11 +37,10 @@ const scenario = {
 };
 
 async function stubLegacyInjection({ page }) {
-  for (const glob of ["**/laolao-metre-board-data.js*", "**/laolao-metre-board.js*"]) {
-    await page.route(glob, (route) =>
-      route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
-    );
-  }
+  // Only this task's legacy data injection; laolao-metre-board.js (the panel) stays live.
+  await page.route("**/laolao-metre-board-data.js*", (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+  );
 }
 
 await captureShots({
