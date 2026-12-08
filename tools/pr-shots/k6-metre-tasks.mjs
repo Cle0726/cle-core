@@ -96,6 +96,11 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     "pinkie.work.status": workStatus,
     "pinkie.work.detail": { found: true, output: "上限保持 30 秒，抖动只加在下限上。" },
+    // The workbench's switchSession reads these when it opens. The mock gateway
+    // answers unknown methods with {}, which leaves state.root undefined and the
+    // tree without entries; give it an unbound, empty workspace instead.
+    "pinkie.fs.status": { root: "/mock/workspace", agentId: "metre", bound: false },
+    "pinkie.fs.list": { entries: [] },
     "sessions.list": {
       count: 1,
       defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
@@ -124,6 +129,14 @@ await captureShots({
   scenario,
   widths: [1440, 820],
   async setup({ page }) {
+    // Page errors go into the failure message below, so a red run says why.
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(String(error?.message ?? error)));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        pageErrors.push(msg.text());
+      }
+    });
     await page.route(BLOCKED, (route) =>
       route.fulfill({
         status: 200,
@@ -178,8 +191,34 @@ await captureShots({
         break;
       }
       if (attempt >= 6) {
+        const snapshot = await page.evaluate(() => {
+          const wb = window["__pinkieWorkbench"]?.state;
+          const tasks = window.Pinkie?.metreTasks?.state;
+          return {
+            mode: document.documentElement.getAttribute("data-laolao-mode"),
+            entries: document.querySelectorAll(".pk-mtask__entry").length,
+            pages: document.querySelectorAll(".pk-mtask").length,
+            workbench: wb
+              ? {
+                  key: wb.key,
+                  root: wb.root,
+                  active: wb.active,
+                  visible: wb.visible,
+                  tabs: (wb.tabs || []).map((t) => t.path),
+                }
+              : null,
+            tasks: tasks
+              ? {
+                  busy: tasks.busy,
+                  error: tasks.error,
+                  dataKey: tasks.data?.sessionKey ?? null,
+                }
+              : null,
+          };
+        });
         throw new Error(
-          `后台任务 page did not stay open with ${EXPECTED_ROWS} rows after 6 clicks (saw ${await rowCount()})`,
+          `后台任务 page did not stay open with ${EXPECTED_ROWS} rows after 6 clicks (saw ${await rowCount()}); ` +
+            `state ${JSON.stringify(snapshot)}; page errors ${JSON.stringify(pageErrors.slice(-8))}`,
         );
       }
     }
