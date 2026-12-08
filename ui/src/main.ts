@@ -11,6 +11,7 @@ import { installLaserPointer } from "./lib/laser-pointer/laser-pointer-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
 import { installMetreBrand } from "./lib/metre-brand/metre-brand-boot.ts";
+import { installMetreCite } from "./lib/metre-cite/metre-cite-boot.ts";
 import { installMetreCmdout } from "./lib/metre-cmdout/metre-cmdout-boot.ts";
 import { installMetreEngineUpstream } from "./lib/metre-engine-upstream/metre-engine-upstream-boot.ts";
 import { installMetreFav } from "./lib/metre-fav/metre-fav-boot.ts";
@@ -200,6 +201,9 @@ installMetreFav();
 // for the injections that still read it); decides at DOMContentLoaded and stays inert while the
 // legacy laolao-message-actions.js owns it.
 installMessageActionsBridge();
+// K6: Metre citation badges / sources row / hover card (window.Pinkie.metreCite);
+// inert when the legacy laolao-metre-cite.js injection already owns it.
+installMetreCite();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
