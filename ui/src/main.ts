@@ -80,8 +80,8 @@ installSessionListBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
-// K6: cron + connectors settings panels and composer deep-research toggle
-// (window.__pinkieCapabilities); inert when legacy laolao-capabilities.js owns it.
+// K6: cron + connectors settings panels (window.__pinkieCapabilities; composer
+// deep-research toggle is wired by #479); inert when legacy laolao-capabilities.js owns it.
 installCapabilities();
 
 if (isProd && "serviceWorker" in navigator) {
