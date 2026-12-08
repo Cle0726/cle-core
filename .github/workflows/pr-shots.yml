@@ -105,7 +105,13 @@ jobs:
             changed="$(git diff --name-only "$base" "$TARGET_SHA")"
             if [ -n "$changed" ] && ! echo "$changed" | grep -vE '^(ui/|tools/pr-shots/|\.github/workflows/(pr-shots|main-core-pack)\.yml$)' | grep -q .; then
               # newest successful main pack run at or before the merge-base
+              ui_only='^(ui/|tools/pr-shots/|\.github/workflows/(pr-shots|main-core-pack)\.yml$)'
               for sha in $(git rev-list --first-parent -n 30 "$base"); do
+                # An older pack is only valid if main changed nothing outside the UI
+                # between it and the merge-base (the control-ui rebuild covers the rest).
+                if [ "$sha" != "$base" ] && git diff --name-only "$sha" "$base" | grep -vE "$ui_only" | grep -q .; then
+                  break
+                fi
                 if gh run list -R "$GITHUB_REPOSITORY" --workflow main-core-pack.yml --commit "$sha" --status success --json databaseId -q '.[0].databaseId' 2>/dev/null | grep -q .; then
                   run_id="$(gh run list -R "$GITHUB_REPOSITORY" --workflow main-core-pack.yml --commit "$sha" --status success --json databaseId -q '.[0].databaseId')"
                   mkdir -p "$RUNNER_TEMP/main-pack"
