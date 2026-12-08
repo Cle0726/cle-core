@@ -59,10 +59,14 @@ describe("placeAskCard", () => {
 
 describe("findAskCardAnchor", () => {
   it("prefers the composer of the card's own pane", () => {
-    document.body.innerHTML =
+    // A detached document has no custom-element registry, so <openclaw-chat-pane>
+    // stays inert even when the real ChatPane is registered in the same worker
+    // (vitest isolate: false).
+    const doc = document.implementation.createHTMLDocument("anchor");
+    doc.body.innerHTML =
       '<div class="agent-chat__input" id="other"></div>' +
       '<openclaw-chat-pane><div class="agent-chat__input" id="own"></div><i id="card"></i></openclaw-chat-pane>';
-    expect(findAskCardAnchor(document.getElementById("card")!)?.id).toBe("own");
+    expect(findAskCardAnchor(doc.getElementById("card")!)?.id).toBe("own");
   });
 });
 
@@ -79,7 +83,10 @@ describe("laolao-ask-card placement", () => {
 
   it("places a shown card over the composer and polls only while it is shown", async () => {
     vi.useFakeTimers();
-    const pane = document.createElement("openclaw-chat-pane");
+    // Plain div, not <openclaw-chat-pane>: the real ChatPane may already be
+    // registered in this worker and would upgrade it. The anchor falls back to
+    // ownerDocument; own-pane preference is covered by findAskCardAnchor above.
+    const pane = document.createElement("div");
     const composer = document.createElement("div");
     composer.className = "agent-chat__input";
     composer.getBoundingClientRect = () => rect(300, 700, 600, 80);
