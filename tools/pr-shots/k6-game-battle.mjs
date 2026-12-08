@@ -135,5 +135,7 @@ await captureShots({
   route: "chat",
   scenario,
   prepare,
+  // learning mode hides #laolao-session-manager; the study desk is the landmark.
+  ready: "#pinkie-study-desk",
   setup,
 });
