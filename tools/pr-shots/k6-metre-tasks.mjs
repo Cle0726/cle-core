@@ -3,7 +3,17 @@
 //
 // Pinkie mode only: the page lives in the skin's workbench (window.__pinkieWorkbench),
 // which bare mode does not have yet.
+//
+// Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
+//   laolao-metre-tasks.js
+//   laolao-metre-tasks.css
+// both answered with an empty 200, so the shot shows only what the native code
+// draws (with the legacy script present the native boot stands down and the
+// page would be the old injection's). captureShots runs `setup` after the first
+// navigation, so the route is installed there and the page reloaded.
 import { captureShots } from "./lib.mjs";
+
+const BLOCKED = /\/laolao-metre-tasks\.(?:js|css)(?:\?|$)/;
 
 const now = Date.now();
 const sessionKey = "agent:metre:dashboard:current";
@@ -111,6 +121,13 @@ await captureShots({
   scenario,
   widths: [1440],
   async setup({ page }) {
+    await page.route(BLOCKED, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
+        body: "",
+      }),
+    );
     // captureShots seeds project mode; this init script runs after it, so the
     // reload boots straight into Metre (the only mode the tab button shows in).
     await page.addInitScript(() => {
@@ -135,8 +152,24 @@ await captureShots({
     await reopen.click();
     const entry = page.locator(".pk-mtask__entry");
     await entry.waitFor({ timeout: 30_000 });
-    await entry.click();
-    await page.locator(".pk-mtask__row").nth(3).waitFor({ timeout: 30_000 });
+    // Opening the workbench starts its async switchSession; when that settles it
+    // can close every tab (closeAllTabs) or redraw the welcome screen, wiping a
+    // page opened a moment earlier. Click again until the page stays up.
+    const fourth = page.locator(".pk-mtask__row").nth(3);
+    for (let attempt = 1; ; attempt++) {
+      await entry.click();
+      const shown = await fourth
+        .waitFor({ timeout: 5_000 })
+        .then(() => page.waitForTimeout(500))
+        .then(() => fourth.isVisible())
+        .catch(() => false);
+      if (shown) {
+        break;
+      }
+      if (attempt >= 6) {
+        throw new Error("后台任务 page did not stay open after 6 clicks");
+      }
+    }
     // The running count on the tab button comes from the same status.
     await page.locator(".pk-mtask__entry .pk-mtask__count").waitFor({ timeout: 30_000 });
     await page.locator('.pk-mtask__row[data-kind="job"] .pk-mtask__more').click();
