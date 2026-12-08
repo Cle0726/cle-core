@@ -9,10 +9,10 @@
 // host, as the practice page does (mountSet), and asserts the native accessor owns the name.
 //
 // Coordinator 12-08 01:58 (run 48014110731 showed only the empty project-mode chat home): the
-// page now boots in learning mode (session agent:learning:main) so the App's own
-// #pinkie-study-desk host is mounted, with the legacy laolao-study-desk* injection blanked as in
-// n15-study-desk-drill.mjs. lib.mjs forces laolao:active-mode=project in its init script; until
-// kx6's readySelector option lands, the init script below rewrites that one write to learning.
+// page now boots in learning mode (session agent:learning:main) so the live learning desk mounts
+// #pinkie-study-desk (still the laolao-study-desk.js injection: the native host is not on main
+// yet), and the band is laid into that desk. lib.mjs forces laolao:active-mode=project in its
+// init script; until kx6's readySelector option lands, the init script below rewrites that write.
 // setup waits for the same boot signals lib.mjs:122 waits for BEFORE mounting, then waits for the
 // band to be really visible (getClientRects, topmost at its centre) and scrolls it into view.
 import assert from "node:assert/strict";
@@ -24,7 +24,6 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const BRIDGE = "__pinkieGameStage";
 const BLOCKED = /\/laolao-game-stage\.(?:js|css)(?:[?#]|$)/;
-const LEGACY_DESK = /\/laolao-study-desk[^/]*\.(?:js|css)(?:[?#]|$)/;
 const SESSION_KEY = "agent:learning:main";
 const scenario = {
   assistantName: "Pinkie",
@@ -53,28 +52,6 @@ async function stubLegacyInjection({ page }) {
       body: "",
     });
   });
-  // The legacy learning desk would own #pinkie-study-desk; retire it so the App's host mounts.
-  await page.route(LEGACY_DESK, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
-      body: "",
-    }),
-  );
-  await page.route(
-    (url) => !/\.(js|css|map|png|svg|ico|woff2?)$/.test(url.pathname),
-    async (route) => {
-      if (route.request().resourceType() !== "document") {
-        return route.fallback();
-      }
-      const response = await route.fetch();
-      const html = (await response.text()).replace(
-        /<script\b[^>]*\bsrc=["'][^"']*\/laolao-study-desk[^"']*["'][^>]*>\s*<\/script>/gi,
-        "",
-      );
-      return route.fulfill({ response, body: html });
-    },
-  );
   // Runs before lib.mjs's init script: keep its mode writes on learning, not project.
   await page.addInitScript(() => {
     const MODE_KEYS = new Set(["laolao:active-mode", "laolao.workspaceMode.v1"]);
@@ -101,7 +78,7 @@ await captureShots({
     await page.waitForFunction((name) => Boolean(window[name]?.create), BRIDGE, {
       timeout: 30_000,
     });
-    // Learning mode: the App's own host must be there (no desk of our own).
+    // Learning mode: the live learning desk mounts #pinkie-study-desk (no desk of our own).
     await page.locator("#pinkie-study-desk").waitFor({ state: "attached", timeout: 30_000 });
     // Boot first (same signals lib.mjs waits for after setup), so nothing re-renders over the band.
     await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
@@ -115,7 +92,7 @@ await captureShots({
       ({ name }) => {
         const slot = Object.getOwnPropertyDescriptor(window, name);
         const S = window[name];
-        // The App's own learning desk (installStudyDesk, learning mode). Its rail/content stay
+        // The live learning desk (mounted in learning mode). Its rail/content stay
         // as they are; the practice set is laid over them, as the practice page shows it.
         const desk = document.getElementById("pinkie-study-desk");
         const host = document.createElement("section");
@@ -207,7 +184,11 @@ await captureShots({
     assert.notEqual(report.bandPosition, "static", JSON.stringify(report));
     assert.ok(blocked.size > 0, "legacy laolao-game-stage.* must be requested and blocked");
     assert.equal(report.mode, "learning", JSON.stringify(report));
-    assert.equal(report.desks, 1, "exactly one #pinkie-study-desk (the App's own host)");
+    assert.equal(
+      report.desks,
+      1,
+      "exactly one #pinkie-study-desk (the live desk, none of our own)",
+    );
     assert.equal(report.deskTheme, theme === "dark" ? "night" : "day", JSON.stringify(report));
     // Coordinator 12-08 01:58: the band must be really on screen, not only in the DOM.
     const topmost = () =>
