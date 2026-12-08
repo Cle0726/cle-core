@@ -1,5 +1,5 @@
 // Routes live-shell writes through the gateway bridge without storing credentials.
-import { AgentsBridgeClient, type BridgeConnectionState, type ExternalProviderName } from "../transport/bridge-client.js";
+import { AgentsBridgeClient, type BridgeConnectionState, type ExternalProviderName, type RuntimePolicyLike } from "../transport/bridge-client.js";
 import type { EngineMenuState } from "../components/engine-menu/engine-menu-state.js";
 
 interface Rpc {
@@ -14,12 +14,12 @@ function provider(id: string | null | undefined): ExternalProviderName | null {
 export function describeDispatchError(error: unknown): { message: string; code?: number } {
   const detail = error instanceof Error ? error.message.toLowerCase() : "";
   if (/quota|rate.limit|429/.test(detail)) {
-    return { code: 429, message: "\u5916\u90e8\u5f15\u64ce\u989d\u5ea6\u4e0d\u8db3\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5" };
+    return { code: 429, message: "外部引擎额度不足，请稍后重试" };
   }
   if (/auth|login|unauthorized|401|403/.test(detail)) {
-    return { code: 401, message: "\u8bf7\u5148\u767b\u5f55\u5916\u90e8\u5f15\u64ce" };
+    return { code: 401, message: "请先登录外部引擎" };
   }
-  return { message: "\u5916\u90e8\u5f15\u64ce\u64cd\u4f5c\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u672c\u673a\u7f51\u5173" };
+  return { message: "外部引擎操作失败，请检查本机网关" };
 }
 
 /** Intercepts only shell actions; other requests retain their original gateway contract. */
@@ -28,6 +28,7 @@ export function createExternalEngineDispatch(options: {
   getConnectionState(): BridgeConnectionState;
   getMenu(): EngineMenuState | null;
   onError(error: unknown): void;
+  getPolicy?(): RuntimePolicyLike | undefined;
 }): Rpc {
   const bridge = new AgentsBridgeClient({ rpc: options.rpc, getConnectionState: options.getConnectionState });
   const queues = new Map<string, Promise<unknown>>();
@@ -42,10 +43,11 @@ export function createExternalEngineDispatch(options: {
           session = null;
         }
         const model = menu?.selectedModelId ?? null;
+        const policy = options.getPolicy?.();
         if (!session || session.status !== "open") {
-          await bridge.start({ threadId, provider: selected, model });
+          await bridge.start({ threadId, provider: selected, model, ...(policy ? { policy } : {}) });
         }
-        return bridge.sendTurn({ threadId, turnId: String(params.idempotencyKey), input: params.message, model });
+        return bridge.sendTurn({ threadId, turnId: String(params.idempotencyKey), input: params.message, model, ...(policy ? { policy } : {}) });
       }
     }
     if (method === "chat.abort" && typeof params.sessionKey === "string") {
@@ -63,7 +65,7 @@ export function createExternalEngineDispatch(options: {
         if (method === "thread.pending.cancel" || approved) {
           return bridge.respondApproval({ threadId: session.threadId, requestId: params.requestId, decision: approved ? "allow" : "deny" });
         }
-        throw new Error("\u5f53\u524d\u5916\u90e8\u5f15\u64ce\u7684\u6b64\u7c7b\u8bf7\u6c42\u6682\u4e0d\u652f\u6301\u56de\u590d");
+        throw new Error("当前外部引擎的此类请求暂不支持回复");
       }
     }
     return options.rpc.request(method, params);
