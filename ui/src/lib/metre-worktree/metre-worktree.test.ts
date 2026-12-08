@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createMetreWorktree, MIN_GAP, REQUEST_TIMEOUT, TTL } from "./metre-worktree.ts";
+import {
+  createMetreWorktree,
+  LEGACY_BRIDGE_KEY,
+  MIN_GAP,
+  publishMetreWorktreeBridge,
+  REQUEST_TIMEOUT,
+  TTL,
+} from "./metre-worktree.ts";
 import type { MetreWorktreeDeps, WorktreeListReply } from "./metre-worktree.ts";
 
 function makeDeps(overrides: Partial<MetreWorktreeDeps> = {}): MetreWorktreeDeps {
@@ -610,5 +617,75 @@ describe("tag text parts", () => {
     expect(gwRequest).toHaveBeenCalledTimes(2);
     expect(row.querySelector(".pk-ml-wt__branch")?.textContent).toBe("b");
     expect(row.querySelectorAll(".pk-ml-wt__dir").length).toBe(1);
+  });
+});
+
+describe("publishMetreWorktreeBridge", () => {
+  function fakeApi() {
+    return {
+      mark: vi.fn(),
+      index: vi.fn(() => new Map()),
+      label: vi.fn(() => "x"),
+    };
+  }
+
+  it("publishes a frozen {mark, index, label} that delegates, and unpublishes it", () => {
+    const target: Record<string, unknown> = {};
+    const api = fakeApi();
+    const unpublish = publishMetreWorktreeBridge(target, api);
+    expect(unpublish).toBeTypeOf("function");
+    const bridge = target[LEGACY_BRIDGE_KEY] as {
+      mark: (g: ParentNode | null) => void;
+      index: (r: null) => unknown;
+      label: (w: { folder: string; branch: string }) => string;
+    };
+    expect(Object.isFrozen(bridge)).toBe(true);
+    expect(Object.keys(bridge).toSorted()).toEqual(["index", "label", "mark"]);
+    const root = document.createElement("div");
+    bridge.mark(root);
+    bridge.index(null);
+    expect(bridge.label({ folder: "f", branch: "b" })).toBe("x");
+    expect(api.mark).toHaveBeenCalledWith(root);
+    expect(api.index).toHaveBeenCalledWith(null);
+    expect(api.label).toHaveBeenCalledWith({ folder: "f", branch: "b" });
+    unpublish?.();
+    expect(Object.hasOwn(target, LEGACY_BRIDGE_KEY)).toBe(false);
+  });
+
+  it("leaves a legacy owner alone (even an explicit undefined slot)", () => {
+    const legacy = { mark: vi.fn() };
+    const target: Record<string, unknown> = { [LEGACY_BRIDGE_KEY]: legacy };
+    expect(publishMetreWorktreeBridge(target, fakeApi())).toBeNull();
+    expect(target[LEGACY_BRIDGE_KEY]).toBe(legacy);
+    const empty: Record<string, unknown> = { [LEGACY_BRIDGE_KEY]: undefined };
+    expect(publishMetreWorktreeBridge(empty, fakeApi())).toBeNull();
+    expect(Object.hasOwn(empty, LEGACY_BRIDGE_KEY)).toBe(true);
+  });
+
+  it("unpublish only removes its own bridge", () => {
+    const target: Record<string, unknown> = {};
+    const unpublish = publishMetreWorktreeBridge(target, fakeApi());
+    const replacement = { mark: vi.fn() };
+    target[LEGACY_BRIDGE_KEY] = replacement;
+    unpublish?.();
+    expect(target[LEGACY_BRIDGE_KEY]).toBe(replacement);
+  });
+
+  it("a legacy-style caller gets its own repainted rows tagged natively", async () => {
+    const gwRequest = vi.fn().mockResolvedValue({
+      worktrees: [
+        { name: "pinkie-web", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+      ],
+    });
+    const target: Record<string, unknown> = {};
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    const unpublish = publishMetreWorktreeBridge(target, api);
+    // Stand-in for #laolao-session-manager: rows the native sidebar never rendered.
+    const legacyHost = makeRoot();
+    const row = makeRow("owner-1", legacyHost);
+    (target[LEGACY_BRIDGE_KEY] as { mark: (g: ParentNode) => void }).mark(legacyHost);
+    await flushAsync();
+    expect(row.querySelector(".pk-ml-wt__text")?.textContent).toContain("login-blue");
+    unpublish?.();
   });
 });

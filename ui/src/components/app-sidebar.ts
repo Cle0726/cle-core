@@ -31,7 +31,10 @@ import { BRAND_NAME } from "../lib/brand.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
-import { createMetreWorktree } from "../lib/metre-worktree/metre-worktree.ts";
+import {
+  createMetreWorktree,
+  publishMetreWorktreeBridge,
+} from "../lib/metre-worktree/metre-worktree.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
   buildTree,
@@ -228,6 +231,7 @@ class AppSidebar extends LitElement {
         : Promise.reject(new Error("gateway not connected"));
     },
   });
+  private unpublishMetreWorktree: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
     ReturnType<typeof globalThis.setTimeout>
@@ -260,6 +264,8 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
     this.metreWorktree.detach();
+    this.unpublishMetreWorktree?.();
+    this.unpublishMetreWorktree = null;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -296,6 +302,12 @@ class AppSidebar extends LitElement {
     });
     this.sessionBoard.attach();
     this.metreWorktree.attach();
+    // The legacy Metre list (still in the Pinkie skin) repaints its own rows and
+    // calls window.PinkieMetreWorktree.mark; answer it natively when no legacy owns it.
+    this.unpublishMetreWorktree ??= publishMetreWorktreeBridge(
+      window as unknown as Record<string, unknown>,
+      this.metreWorktree,
+    );
     this.sessionBoard.handleConnection(context.gateway.snapshot.connected);
     this.stopSessionBoardEvents = context.gateway.subscribeEvents((event) => {
       this.sessionBoard.handleGatewayEvent(event);
