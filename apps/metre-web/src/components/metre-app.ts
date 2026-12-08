@@ -613,6 +613,22 @@ export class MetreApp extends LitElement {
       padding: 10px 14px;
       box-sizing: border-box;
     }
+    /* Thread stage: fill .stack-stage so <metre-timeline>'s height: 100% (and
+       its centred empty state) resolves against the stage, not a 21px block.
+       Bars above/below the timeline keep their natural height. */
+    .live-stage--thread {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .live-stage--thread > * {
+      flex: none;
+    }
+    .live-stage--thread > metre-timeline {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
     .workbench-slot {
       height: 100%;
       min-height: 0;
@@ -1011,7 +1027,9 @@ export class MetreApp extends LitElement {
             </button>
           </div>
         </metre-sidebar-panel>
-        <div slot="stage">${this.renderLiveStage(selectedKey, guard)}</div>
+        <div slot="stage" class=${selectedKey ? "live-stage live-stage--thread" : "live-stage"}>
+          ${this.renderLiveStage(selectedKey, guard)}
+        </div>
         <div slot="composer" class="composer-dock">
           <metre-composer-bar
             .value=${this.composerDraft}
