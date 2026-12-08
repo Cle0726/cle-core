@@ -71,7 +71,7 @@ describe("side-by-side constants", () => {
 
   it("lists left/right sides and the three live phases", () => {
     expect(SIDE_BY_SIDE_SIDES).toEqual(["left", "right"]);
-    expect([...SIDE_BY_SIDE_LIVE_PHASES].sort()).toEqual(["choosing", "running", "starting"]);
+    expect([...SIDE_BY_SIDE_LIVE_PHASES].toSorted()).toEqual(["choosing", "running", "starting"]);
   });
 
   it("treats stop, voice, dictation and queue buttons as other send buttons", () => {
