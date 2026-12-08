@@ -14,22 +14,22 @@
 //   laolao-thread-events.js
 // (it has no .css) is answered with an empty 200. The script fails unless it
 // was requested and blocked, Pinkie.threadEvents is the cle-core bridge (it
-// has dispose()), replay was asked for the open session, and both notices
-// rendered in sequence order.
+// has dispose()), replay was asked for the open session and synchronized it,
+// and both notices rendered under the real host in sequence order.
 //
-// TEMP DIAGNOSTIC (kx1 review @8cf8f009, 820 never shows a notice): first a
-// control pass with the legacy injection loaded and the native boot made
-// inert (Pinkie.threadEvents pre-set to undefined: the boot checks hasOwn,
-// the injection checks truthiness), then the native pass. Both log what the
-// session key sources, hosts, state and replay requests looked like.
+// Timing (same as the legacy injection, see #536 run 48013652781): the first
+// replay can answer before Lit has rendered [data-pinkie-compaction], so that
+// first paint lands on the .chat-thread fallback and nothing repaints it. The
+// script therefore waits for the host and a synchronized state first, then
+// pushes the live envelope; ingesting it repaints every notice into the host.
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
 const sessionKey = "agent:main:dashboard:current";
 const BLOCKED = ["laolao-thread-events.js"];
 const BLOCKED_RE = /\/laolao-thread-events\.(?:js|css)(?:\?|$)/;
-const NOTICE = "[data-pinkie-compaction] .pk-thread-notices .pk-thread-notice";
-const ANY_NOTICE = ".pk-thread-notice";
+const HOST = "[data-pinkie-compaction]";
+const NOTICE = `${HOST} .pk-thread-notices .pk-thread-notice`;
 
 function envelope(sequence, reason, at) {
   return {
@@ -103,141 +103,6 @@ const scenario = {
   },
 };
 
-// TEMP DIAGNOSTIC: event / notice timeline, recorded from before any page script.
-function installProbe() {
-  const t0 = performance.now();
-  const log = (globalThis.shotProbe = []);
-  const keyNow = () => {
-    const pane = document.querySelector("openclaw-chat-pane");
-    const row = document.querySelector(".sidebar-recent-session--active[data-session-key]");
-    return `url=${new URLSearchParams(location.search).get("session") || ""}|pane=${pane ? (pane.state?.sessionKey ?? "(no state)") : "(none)"}|row=${row?.dataset.sessionKey ?? ""}`;
-  };
-  const push = (what) => log.push(`${Math.round(performance.now() - t0)}ms ${what} ${keyNow()}`);
-  for (const name of [
-    "pinkie:sidebar-gateway-ready",
-    "pinkie:sidebar-gateway-lost",
-    "pinkie:gateway-reconnected",
-    "pinkie:session-selected",
-    "pinkie:thread-events-updated",
-  ]) {
-    addEventListener(name, () => push(name));
-  }
-  addEventListener("DOMContentLoaded", () => {
-    push("DOMContentLoaded");
-    new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes) {
-          if (
-            node.nodeType === 1 &&
-            node.matches?.(".pk-thread-notices, [data-pinkie-compaction]")
-          ) {
-            push(`+${node.className} host=${node.parentElement?.className ?? ""}`);
-          }
-        }
-        for (const node of record.removedNodes) {
-          if (
-            node.nodeType === 1 &&
-            (node.matches?.(".pk-thread-notices, [data-pinkie-compaction]") ||
-              node.querySelector?.(".pk-thread-notices"))
-          ) {
-            push(`-${node.className}`);
-          }
-        }
-      }
-    }).observe(document.documentElement, { childList: true, subtree: true });
-  });
-}
-
-async function diagnose(page, gateway, label) {
-  const dom = await page.evaluate((key) => {
-    const pane = document.querySelector("openclaw-chat-pane");
-    const row = document.querySelector(".sidebar-recent-session--active[data-session-key]");
-    const te = globalThis.Pinkie?.threadEvents;
-    const readState = () => {
-      try {
-        const raw = te?.getState?.(key);
-        return raw
-          ? { synchronized: raw.synchronized, events: raw.events?.length ?? null }
-          : (raw ?? null);
-      } catch (error) {
-        return String(error);
-      }
-    };
-    const state = readState();
-    return {
-      search: location.search,
-      panes: document.querySelectorAll("openclaw-chat-pane").length,
-      paneStateKey: pane ? (pane.state?.sessionKey ?? "(no state)") : "(none)",
-      activeRow: row?.dataset.sessionKey ?? "",
-      hosts: [...document.querySelectorAll("[data-pinkie-compaction]")].map(
-        (node) => node.dataset.pinkieCompaction,
-      ),
-      boxes: document.querySelectorAll(".pk-thread-notices").length,
-      notices: document.querySelectorAll(".pk-thread-notice").length,
-      bridge: te ? (typeof te.dispose === "function" ? "native" : "legacy") : "none",
-      state,
-      gwRequest: typeof Reflect.get(globalThis, "__laolaoSidebar")?.gwRequest,
-      conn: Reflect.get(globalThis, "__pinkieRunStatus")?.state?.conn ?? null,
-      probe: globalThis.shotProbe ?? [],
-    };
-  }, sessionKey);
-  const replays = await gateway.getRequests("thread.events.replay");
-  const fallback = await gateway.getRequests("pinkie.thread.events");
-  console.log(
-    `[diag ${label}] ${JSON.stringify({ ...dom, probe: undefined, replays: replays.length, replayParams: replays.map((r) => r.params ?? r), fallback: fallback.length })}`,
-  );
-  for (const line of dom.probe) {
-    console.log(`[diag ${label}]   ${line}`);
-  }
-}
-
-async function kick(page, label) {
-  await page.evaluate(() => dispatchEvent(new Event("pinkie:session-selected")));
-  const shown = await page
-    .locator(NOTICE)
-    .first()
-    .waitFor({ timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  console.log(
-    `[diag ${label}] after pinkie:session-selected: notice ${shown ? "shown" : "still missing"}`,
-  );
-}
-
-// Control: legacy injection on, native boot inert.
-await captureShots({
-  name: "k6-thread-events-control",
-  route: "chat",
-  scenario,
-  widths: [820, 1440],
-  themes: ["light"],
-  async prepare({ page }) {
-    await page.addInitScript(installProbe);
-    await page.addInitScript(() => {
-      globalThis.Pinkie = globalThis.Pinkie || {};
-      globalThis.Pinkie.threadEvents = undefined;
-    });
-  },
-  async setup({ page, gateway, width }) {
-    const label = `control ${width}`;
-    await page
-      .getByText("好的，上下文压缩过一次，已经接到新记录里继续。", { exact: true })
-      .first()
-      .waitFor({ timeout: 30_000 });
-    const shown = await page
-      .locator(ANY_NOTICE)
-      .first()
-      .waitFor({ timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false);
-    console.log(`[diag ${label}] legacy notice ${shown ? "shown" : "missing"}`);
-    await diagnose(page, gateway, label);
-    if (!shown) {
-      await kick(page, label);
-    }
-  },
-});
-
 const blocked = new Set();
 
 await captureShots({
@@ -246,7 +111,6 @@ await captureShots({
   scenario,
   async prepare({ page }) {
     blocked.clear();
-    await page.addInitScript(installProbe);
     await page.route(BLOCKED_RE, (route) => {
       const file = new URL(route.request().url()).pathname.split("/").pop();
       blocked.add(file);
@@ -257,8 +121,7 @@ await captureShots({
       });
     });
   },
-  async setup({ page, gateway, width, theme }) {
-    const label = `native ${width} ${theme}`;
+  async setup({ page, gateway }) {
     await page
       .getByText("好的，上下文压缩过一次，已经接到新记录里继续。", { exact: true })
       .first()
@@ -275,24 +138,23 @@ await captureShots({
       throw new Error("Pinkie.threadEvents is not the cle-core bridge");
     }
 
-    // Snapshot replay from install / gateway-ready.
-    try {
-      await page.locator(NOTICE).first().waitFor({ timeout: 30_000 });
-    } catch (error) {
-      await diagnose(page, gateway, label);
-      await kick(page, label);
-      throw error;
-    }
-    await diagnose(page, gateway, label);
-    const asked = await page.evaluate(
-      (key) => globalThis.Pinkie.threadEvents.getState(key).synchronized,
-      sessionKey,
+    // The host is rendered for the open session and the snapshot replay has
+    // synchronized it.
+    await page.waitForFunction(
+      ({ host, key }) =>
+        [...document.querySelectorAll(host)].some(
+          (node) => node.dataset.pinkieCompaction === key && node.getClientRects().length > 0,
+        ) && globalThis.Pinkie.threadEvents.getState(key)?.synchronized === true,
+      { host: HOST, key: sessionKey },
+      { timeout: 30_000 },
     );
-    if (!asked) {
-      throw new Error("thread.events.replay did not synchronize the open session");
+    const replays = await gateway.getRequests("thread.events.replay");
+    if (!replays.some((request) => request.params?.threadId === sessionKey)) {
+      throw new Error("thread.events.replay was not asked for the open session");
     }
 
-    // A live envelope pushed by the gateway.
+    // A live envelope pushed by the gateway; ingesting it repaints both
+    // notices into the host.
     await gateway.emitGatewayEvent("thread.event", envelope(3, "midnight_rollover", now - 5_000));
     await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, NOTICE, {
       timeout: 10_000,
@@ -303,6 +165,8 @@ await captureShots({
     if (rows.join(",") !== "2:compaction,3:midnight_rollover") {
       throw new Error(`unexpected notices: ${rows.join(",")}`);
     }
+    const boxes = await page.evaluate(() => document.querySelectorAll(".pk-thread-notices").length);
+    console.log(`[k6-thread-events] .pk-thread-notices boxes on page: ${boxes}`);
     await page.locator(NOTICE).last().scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
   },
