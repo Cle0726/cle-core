@@ -11,11 +11,12 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 }
 
 // Legacy skin stylesheets that the old injector loaded; the native skin must not depend on them.
+// Option B: laolao-night.css stays unblocked until the remaining legacy !important light-background
+// sheets (side-layout / sidebar / usage-stats) retire; the night cutover lands separately.
 const LEGACY_STYLESHEETS = [
   "laolao-theme.css",
   "laolao-ui-subtraction.css",
   "laolao-redesign.css",
-  "laolao-night.css",
   "laolao-platform-surface.css",
 ];
 
@@ -135,6 +136,22 @@ await captureShots({
           visible: style.display !== "none" && style.visibility !== "hidden",
         };
       }
+      const surface = (selector) => {
+        const el = document.querySelector(selector);
+        if (!el) {
+          return null;
+        }
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          background: style.backgroundColor,
+          visible:
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            rect.width > 0 &&
+            rect.height > 0,
+        };
+      };
       return {
         fontFamily: bodyStyle.fontFamily,
         bodyBackground: bodyStyle.backgroundColor,
@@ -142,6 +159,8 @@ await captureShots({
         hasNightAttr: root.hasAttribute("data-pinkie-night"),
         themeMode: root.getAttribute("data-theme-mode"),
         inputBox,
+        sidebar: surface("aside, .sidebar, .app-sidebar"),
+        rail: surface(".chat-workspace-rail"),
       };
     });
 
@@ -172,6 +191,22 @@ await captureShots({
         r < 80 && g < 80 && b < 80,
         `[${SHOT_NAME}] dark background is not dark: rgb(${r}, ${g}, ${b})`,
       );
+
+      // Regression guard: legacy light-background sheets must not wash out dark surfaces.
+      const sidebarBg = skin.sidebar?.visible ? parseRgb(skin.sidebar.background) : null;
+      if (sidebarBg && sidebarBg.a >= 0.5) {
+        assert.ok(
+          sidebarBg.r < 85 && sidebarBg.g < 85 && sidebarBg.b < 85,
+          `[${SHOT_NAME}] dark sidebar background is washed out: ${skin.sidebar.background}`,
+        );
+      }
+      const railBg = skin.rail?.visible ? parseRgb(skin.rail.background) : null;
+      if (railBg && railBg.a >= 0.5) {
+        assert.ok(
+          !(railBg.r > 200 && railBg.g > 200 && railBg.b > 200),
+          `[${SHOT_NAME}] dark .chat-workspace-rail background is bright white: ${skin.rail.background}`,
+        );
+      }
     } else {
       assert.ok(
         r > 200 && g > 200 && b > 200,
