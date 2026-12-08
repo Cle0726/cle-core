@@ -595,9 +595,10 @@ class ChatPane extends LitElement {
     this.state = pageState;
     chatState.attach(pageState);
     // K6 queue-steer (laolao-queue-steer.js): busy follow-ups default to
-    // "立即追加" via the native steer action. Stands down while the legacy
-    // injection is installed. The 1s tick only prunes delivered steers (a
-    // receipt can land while the run stays active and nothing re-renders).
+    // "立即追加": interrupt the current run (stop path) and send next.
+    // Stands down while the legacy injection is installed. The 1s tick only
+    // prunes delivered steers (a receipt can land while the run stays active
+    // and nothing re-renders).
     const queueSteer = createNativeQueueSteer(this);
     this.queueSteer = queueSteer;
     const queueSteerTimer = setInterval(() => queueSteer.tick(), 1000);
@@ -1478,8 +1479,13 @@ class ChatPane extends LitElement {
         state.requestUpdate?.();
       },
       onSend: () => {
-        this.queueSteer?.beforeSend(state.chatMessage);
-        void state.handleSendChat();
+        // K6 queue-steer: busy + "立即追加" interrupts the run and sends next.
+        const queueSteer = this.queueSteer;
+        if (queueSteer) {
+          void queueSteer.interceptSend(() => state.handleSendChat());
+        } else {
+          void state.handleSendChat();
+        }
       },
       onCompact: () => void state.handleSendChat("/compact"),
       onOpenSessionCheckpoints: () => {

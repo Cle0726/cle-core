@@ -5,18 +5,26 @@
  * queue-row "Steer" clicks, polled the DOM every second and patched the
  * composer by hand. Natively the chat pane calls in directly instead:
  *
- * - `beforeSend(text)` from the composer's `onSend` (Enter and the send button
- *   both end there) — while a run is busy and the follow-up mode is "立即追加",
- *   the native queue item that send creates is steered into the run;
- * - `steer(id)` from the queue row's Steer button;
+ * - `interceptSend(send)` wraps the composer's `onSend` (Enter and the send
+ *   button both end there). While a run is busy and the follow-up mode is
+ *   "立即追加", the send interrupts the current run right away (the native stop
+ *   path, `chat.abort`; output and tool results already on the timeline stay)
+ *   and the message goes out as the next run — no waiting for the current
+ *   step to finish (user ruling 12-07 20:44). "结束后发" keeps queue semantics;
+ * - `steer(id)` from the queue row's "立即追加这条消息" button: the same
+ *   interrupt-then-send for that queued item;
  * - `view()` per render — the composer draws the "立即追加 / 结束后发" toggle,
  *   the send button's queue state and the row labels from it;
  * - `tick()` on a timer — prunes delivered steers only, never sends.
  *
- * All delivery logic (dedupe, ambiguous-receipt handling, the missing-card
- * race) stays in `QueueSteerController`; nothing here calls chat.send. While
- * the legacy injection is still on the page (`window.__laolaoQueueSteer`) this
- * module stands down completely so nothing is decorated or steered twice. It
+ * Interrupt-then-send reuses the native queue: the normal send enqueues the
+ * message, it is moved to the queue front, the run is aborted, and once the
+ * run is terminal that one item is sent by id (`retryQueuedChatMessage`). If
+ * the terminal-event queue flush reaches it first, it is not sent again. If
+ * the run does not settle in time, the item simply stays queued (sent after
+ * the run) and a toast says so. Interrupts run one at a time; nothing here
+ * calls chat.send itself. While the legacy injection is still on the page
+ * (`window.__laolaoQueueSteer`) this module stands down completely. It
  * installs no globals and no DOM observers.
  */
 
@@ -74,27 +82,64 @@ export function notifyQueueSteer(message: string, scope: object = globalThis): v
   }
 }
 
+/** How long an interrupt waits for the aborted run to settle before giving up. */
+export const INTERRUPT_SETTLE_TIMEOUT_MS = 10_000;
+const INTERRUPT_POLL_MS = 50;
+/** Toast when the run did not stop in time and the message falls back to the queue. */
+export const INTERRUPT_TIMEOUT_NOTICE = "当前这一轮没能马上停下，这条消息改为本轮结束后发送。";
+
+/** The queue-item fields interrupt-then-send reads. */
+interface InterruptQueueItem {
+  id: string;
+  localCommandName?: string;
+  pendingRunId?: string;
+  sendState?: string;
+}
+
+/** The slice of chat pane state interrupt-then-send reads and drives. */
+interface InterruptPaneState {
+  chatRunId?: string | null;
+  chatSending?: boolean;
+  chatStream?: unknown;
+  chatQueue?: InterruptQueueItem[];
+  handleAbortChat?: (options?: { preserveDraft?: boolean }) => Promise<void>;
+  retryQueuedChatMessage?: (id: string) => Promise<void>;
+  requestUpdate?: () => void;
+}
+
 /** What the composer needs to draw the follow-up toggle and row labels. */
 export interface QueueSteerView {
   mode: FollowUpMode;
   onToggle: () => void;
+  /** Queue items being interrupted-then-sent: not drawn as "结束后发送" rows. */
+  hiddenQueueIds: readonly string[];
 }
 
 export interface NativeQueueSteer {
   /** Null when the native layer stands down (legacy present / session not offered). */
   view(): QueueSteerView | null;
-  /** Call right before the native send with the text being sent. */
-  beforeSend(text: string): void;
-  /** Queue-row Steer button. Returns false when the caller should use the native action. */
+  /**
+   * Wraps the composer send. Busy + "立即追加": runs `send` (which queues the
+   * message natively), then interrupts the run and sends that message next.
+   * Otherwise it just runs `send`.
+   */
+  interceptSend(send: () => unknown): Promise<void>;
+  /** Queue-row button. Returns false when the caller should use the native action. */
   steer(id: string): boolean;
   /** Periodic receipt check (prune only). */
   tick(): void;
   readonly controller: QueueSteerController;
 }
 
+function isInFlight(item: InterruptQueueItem): boolean {
+  return (
+    Boolean(item.pendingRunId) || item.sendState === "sending" || item.sendState === "waiting-model"
+  );
+}
+
 export function createNativeQueueSteer(
   pane: HTMLElement,
-  options: { scope?: object; controller?: QueueSteerController } = {},
+  options: { scope?: object; controller?: QueueSteerController; settleTimeoutMs?: number } = {},
 ): NativeQueueSteer {
   const scope = options.scope ?? globalThis;
   const target = pane as QueueSteerPane;
@@ -105,7 +150,87 @@ export function createNativeQueueSteer(
       onQueueRecovery: lazyQueueRecoveryBridge(scope),
       renderDomControls: false,
     });
+  const settleTimeoutMs = options.settleTimeoutMs ?? INTERRUPT_SETTLE_TIMEOUT_MS;
   const active = () => !isLegacyQueueSteerInstalled(scope) && controller.isIncludedModePane(target);
+
+  const paneState = () => (target as unknown as { state?: InterruptPaneState }).state ?? null;
+  const queue = () => paneState()?.chatQueue ?? [];
+  const findItem = (id: string) => queue().find((entry) => entry.id === id);
+  const busy = () => {
+    const state = paneState();
+    return Boolean(state?.chatRunId || state?.chatSending || state?.chatStream);
+  };
+  const repaint = () => {
+    paneState()?.requestUpdate?.();
+    target.requestUpdate?.();
+  };
+
+  /** Items currently being interrupted-then-sent (hidden from the queue rows). */
+  const hidden = new Set<string>();
+  /** Items already taken by an interrupt: a second click never aborts again. */
+  const claimed = new Set<string>();
+  let chain: Promise<void> = Promise.resolve();
+  const serialize = (task: () => Promise<void>): Promise<void> => {
+    const run = chain.then(task, task);
+    chain = run.catch(() => undefined);
+    return run;
+  };
+
+  /** The aborted run is over, or the terminal flush already took the item. */
+  const settled = (id: string) => {
+    const item = findItem(id);
+    return !busy() || !item || isInFlight(item);
+  };
+  const waitSettled = (id: string) =>
+    new Promise<boolean>((resolve) => {
+      let waited = 0;
+      const check = () => {
+        if (settled(id)) {
+          resolve(true);
+        } else if (waited >= settleTimeoutMs) {
+          resolve(false);
+        } else {
+          waited += INTERRUPT_POLL_MS;
+          setTimeout(check, INTERRUPT_POLL_MS);
+        }
+      };
+      check();
+    });
+
+  const moveToFront = (id: string) => {
+    const state = paneState();
+    const list = state?.chatQueue;
+    const index = list ? list.findIndex((entry) => entry.id === id) : -1;
+    if (state && list && index > 0) {
+      state.chatQueue = [list[index], ...list.filter((_, i) => i !== index)];
+    }
+  };
+
+  const interruptThenSend = async (id: string): Promise<void> => {
+    const state = paneState();
+    const item = findItem(id);
+    if (!state || !item || isInFlight(item) || !busy()) {
+      return;
+    }
+    claimed.add(id);
+    moveToFront(id);
+    hidden.add(id);
+    repaint();
+    try {
+      await state.handleAbortChat?.({ preserveDraft: true });
+      if (!(await waitSettled(id))) {
+        notifyQueueSteer(INTERRUPT_TIMEOUT_NOTICE, scope);
+        return;
+      }
+      const next = findItem(id);
+      if (next && !isInFlight(next) && !busy()) {
+        await state.retryQueuedChatMessage?.(id);
+      }
+    } finally {
+      hidden.delete(id);
+      repaint();
+    }
+  };
 
   return {
     controller,
@@ -119,19 +244,34 @@ export function createNativeQueueSteer(
           controller.toggleFollowUpMode(target);
           target.requestUpdate?.();
         },
+        hiddenQueueIds: [...hidden],
       };
     },
-    beforeSend(text) {
-      if (!active() || controller.resolveFollowUpMode(target) === "queue") {
+    async interceptSend(send) {
+      if (!active() || !busy() || controller.resolveFollowUpMode(target) === "queue") {
+        await send();
         return;
       }
-      controller.scheduleDefaultSteer(target, text);
+      const before = new Set(queue().map((entry) => entry.id));
+      await send();
+      const added = queue().find((entry) => !before.has(entry.id) && !entry.localCommandName);
+      if (added) {
+        await serialize(() => interruptThenSend(added.id));
+      }
     },
     steer(id) {
       if (!active()) {
         return false;
       }
-      void controller.steerQueued(target, id, { automatic: false });
+      if (claimed.has(id)) {
+        return true;
+      }
+      const item = findItem(id);
+      if (!item || item.localCommandName || !busy()) {
+        return false;
+      }
+      claimed.add(id);
+      void serialize(() => interruptThenSend(id));
       return true;
     },
     tick() {

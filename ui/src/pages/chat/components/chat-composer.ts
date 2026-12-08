@@ -922,6 +922,8 @@ type ChatQueueProps = {
   onQueueRemove: (id: string) => void;
   /** K6 queue-steer: legacy row status label (`data-pinkie-queue-label`). */
   rowLabels?: boolean;
+  /** K6 queue-steer: items being interrupted-then-sent (not drawn as queued). */
+  hiddenIds?: readonly string[];
 };
 
 function sendStateLabel(item: ChatQueueItem): string | null {
@@ -940,7 +942,9 @@ function sendStateLabel(item: ChatQueueItem): string | null {
 }
 
 export function renderChatQueue(props: ChatQueueProps) {
-  const visibleQueue = props.queue.filter((item) => item.sendState !== "sending");
+  const visibleQueue = props.queue.filter(
+    (item) => item.sendState !== "sending" && !props.hiddenIds?.includes(item.id),
+  );
   if (!visibleQueue.length) {
     return nothing;
   }
@@ -2238,6 +2242,7 @@ export function renderChatComposer(props: ChatComposerProps) {
       onQueueSteer: canCompose ? props.onQueueSteer : undefined,
       onQueueRemove: props.onQueueRemove,
       rowLabels: Boolean(props.followUp),
+      hiddenIds: props.followUp?.hiddenQueueIds,
     })}
     ${renderSideResult(props.sideResult, props.onDismissSideResult)}
     ${props.showNewMessages
