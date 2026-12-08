@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDeskKit, createStudyDeskController } from "./index.ts";
+import type { StudyDeskControllerOptions } from "./study-desk.ts";
+import type { StudyDeskRequestFn } from "./types.ts";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -8,9 +10,16 @@ afterEach(() => {
   delete document.documentElement.dataset.themeMode;
 });
 
-function setup(withKit = true) {
+function setup(
+  withKit = true,
+  extra: Partial<StudyDeskControllerOptions> = {},
+  card: Record<string, unknown> | null = null,
+) {
   document.documentElement.dataset.laolaoMode = "learning";
-  const gwRequest = vi.fn(async (method: string) => {
+  const gwRequest = vi.fn<StudyDeskRequestFn>((async (method: string) => {
+    if (method === "pinkie.learning.ref.resolve") {
+      return { cards: [{ ok: true, title: "T", ...card }] };
+    }
     if (method === "pinkie.learning.desk.today") {
       return {};
     }
@@ -18,12 +27,13 @@ function setup(withKit = true) {
       return { clips: [] };
     }
     return {};
-  });
+  }) as StudyDeskRequestFn);
   const kit = createDeskKit();
   const desk = createStudyDeskController({
     gwRequest,
     getSessionKey: () => "agent:learning:main",
     deskKit: withKit ? () => kit : undefined,
+    ...extra,
   });
   desk.reconcile();
   return { desk, gwRequest };
@@ -49,6 +59,43 @@ describe("study-desk handbook wiring", () => {
     const { desk } = setup(false);
     desk.go("month");
     expect(document.getElementById("pinkie-study-desk")?.textContent).toContain("手账正在连接");
+    desk.destroy();
+  });
+
+  const labels = () =>
+    Array.from(document.querySelectorAll(".pk-entry-actions button")).map((b) => b.textContent);
+  const cases: Array<[string, Record<string, unknown>, string, keyof StudyDeskControllerOptions]> =
+    [
+      ["point", { kind: "point" }, "学这一点", "onOpenLessonPoint"],
+      ["wrong", { kind: "wrong" }, "独立重做", "onRetryWrongAttempt"],
+      ["lesson", { kind: "lesson", point: { k: "a", i: 1 } }, "回到课程", "onOpenLessonPoint"],
+      ["page", { kind: "page", bookId: "b", location: 2 }, "打开这一页", "onOpenLibraryPage"],
+      ["mat", { kind: "mat" }, "查找这份讲义", "onOpenMaterials"],
+      ["origin", { kind: "x", origin: { messageId: "m" } }, "回到出处", "onRevealOrigin"],
+    ];
+  for (const [name, card, label, dep] of cases) {
+    it(`entry (${name}): hides "${label}" without ${dep}, shows it with`, async () => {
+      let s = setup(true, {}, card);
+      s.desk.go("entry", { ref: "kp:a.1" });
+      await vi.waitFor(() => expect(labels()).toContain("问碧琪"));
+      expect(labels()).not.toContain(label);
+      s.desk.destroy();
+      document.body.innerHTML = "";
+      s = setup(true, { [dep]: vi.fn() }, card);
+      s.desk.go("entry", { ref: "kp:a.1" });
+      await vi.waitFor(() => expect(labels()).toContain(label));
+      s.desk.destroy();
+    });
+  }
+
+  it("entry view title is 手账条目", () => {
+    const { desk } = setup();
+    desk.go("entry", { ref: "kp:a.1" });
+    const titles = Array.from(
+      document.querySelectorAll("#pinkie-study-desk [class$='-title']"),
+    ).map((n) => n.textContent);
+    expect(titles).toContain("手账条目");
+    expect(titles).not.toContain("词条");
     desk.destroy();
   });
 });

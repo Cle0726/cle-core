@@ -1510,7 +1510,9 @@ export function createStudyDeskController(
     handbook ??= createHandbookController({
       kit,
       startDrill: options.onStartDrill,
-      revealOrigin: (origin) => options.onRevealOrigin?.(origin),
+      revealOrigin: options.onRevealOrigin
+        ? (origin) => options.onRevealOrigin?.(origin)
+        : undefined,
       openLessonPoint: options.onOpenLessonPoint,
       openMaterials: options.onOpenMaterials,
       retryWrongAttempt: options.onRetryWrongAttempt,
@@ -1549,7 +1551,7 @@ export function createStudyDeskController(
   };
   registerHandbookView("month", "本月");
   registerHandbookView("clippings", "剪报本");
-  registerHandbookView("entry", "词条");
+  registerHandbookView("entry", "手账条目");
 
   registerView("today", {
     title: "今日",
