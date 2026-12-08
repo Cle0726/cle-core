@@ -9,6 +9,7 @@ import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
+import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
@@ -106,6 +107,8 @@ installMetreShip();
 // K6: Metre 底部像素画带 (window.Pinkie.metreBackdrop); decides at DOMContentLoaded and stays
 // inert when the legacy laolao-metre-backdrop.js injection is loaded.
 installMetreBackdrop();
+// K6: native Metre timeline minimap rail (window.Pinkie.metreMinimap); inert when legacy injection owns it.
+installMetreMinimap();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
