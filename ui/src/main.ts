@@ -41,6 +41,7 @@ import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installBiqiNotices } from "./pages/chat/biqi-notices-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
+import { installDesktopApps } from "./pages/chat/desktop-apps-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
@@ -205,6 +206,8 @@ installModeSwitcher();
 // K6: monthly recap card on startup home & settings (replaces laolao-recap.js);
 // zero new window.__* globals, DOM-idempotent with the legacy injection.
 installRecap();
+// K6: native desktop apps surface; inert with the legacy injection.
+installDesktopApps();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
