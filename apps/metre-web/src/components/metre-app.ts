@@ -117,6 +117,8 @@ import "./shell/index.js";
 import type { HomeStageModel, RecapBarModel } from "./shell/index.js";
 import type { ContextCapacity, LatencySummary, UsageTotals } from "./telemetry/index.js";
 import "./thread/metre-timeline.js";
+import "./compare/metre-compare.js";
+import type { CompareModel } from "../state/compare-state.js";
 import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
@@ -283,6 +285,12 @@ export interface MetreAppModel {
   /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
    * empty string (renders an empty diff panel) when absent. */
   readonly diffText?: string;
+  /** Optional live side-by-side answer comparison model for `<metre-compare>`. */
+  readonly compareModel?: CompareModel | null;
+  /** True while an active comparison locks normal message sends and attachments. */
+  readonly compareSendLocked?: boolean;
+  /** True while a side-by-side comparison run is actively streaming. */
+  readonly compareActive?: boolean;
   /** Optional live workbench tabs for `<metre-workbench-pane>`. */
   readonly workbenchTabs?: readonly WorkbenchTab[];
   /** Active tab id inside `<metre-workbench-pane>`. */
@@ -699,6 +707,10 @@ export class MetreApp extends LitElement {
       padding: 10px 14px 0;
       box-sizing: border-box;
     }
+    .live-compare-dock {
+      padding: 10px 14px 0;
+      box-sizing: border-box;
+    }
     .stage {
       display: flex;
       flex-direction: column;
@@ -783,6 +795,27 @@ export class MetreApp extends LitElement {
     .scenario-diff metre-diff-panel {
       flex: 1 1 auto;
       min-height: 0;
+    }
+    .compare-trigger-btn,
+    .compare-close-btn {
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+    .compare-trigger-btn:disabled {
+      color: var(--metre-muted);
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+    .live-compare-actions {
+      display: flex;
+      justify-content: flex-end;
+      padding: 6px 0 0;
     }
     .scenario-compare {
       flex: 1 1 auto;
@@ -1048,6 +1081,7 @@ export class MetreApp extends LitElement {
   private renderLive(): TemplateResult {
     const roots = buildSessionTree(this.model.sessions);
     const guard = writeGuard(this.connectionModel.status);
+    const compareModels = this.resolveCompareModels();
     const selectedKey = this.model.selectedKey;
     const runningCount = this.model.sessions.filter((session) => session.hasActiveRun === true).length;
 
@@ -1104,7 +1138,7 @@ export class MetreApp extends LitElement {
           <metre-composer-bar
             .value=${this.composerDraft}
             ?streaming=${Boolean(this.model.streaming)}
-            ?disabled=${guard.disabled}
+            ?disabled=${guard.disabled || Boolean(this.model.compareSendLocked)}
             usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
             connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
@@ -1124,6 +1158,33 @@ export class MetreApp extends LitElement {
                   @engine-model-select=${(event: CustomEvent<{ state: EngineMenuState }>) =>
                     this.handleEngineMenuUpdate(event.detail.state)}
                 ></metre-engine-menu>`
+              : nothing}
+            ${selectedKey && !this.model.compareModel && !this.model.compareActive
+              ? html`<button
+                  type="button"
+                  slot="leading"
+                  class="compare-trigger-btn"
+                  data-testid="compare-start-btn"
+                  ?disabled=${guard.disabled ||
+                  this.composerDraft.trim().length === 0 ||
+                  compareModels === null}
+                  title=${compareModels === null
+                    ? "需要至少两个可用模型才能并排对比"
+                    : "用两个模型并排对比回答"}
+                  @click=${() => this.handleCompareStart(selectedKey)}
+                >并排答</button>`
+              : nothing}
+            ${this.model.compareActive
+              ? html`<button
+                  type="button"
+                  slot="leading"
+                  class="compare-trigger-btn"
+                  data-testid="compare-abort-btn"
+                  @click=${() =>
+                    this.dispatchEvent(
+                      new CustomEvent("metre-compare-abort", { bubbles: true, composed: true, detail: {} }),
+                    )}
+                >停止对比</button>`
               : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
             <metre-draft-stash
@@ -1347,7 +1408,26 @@ export class MetreApp extends LitElement {
         .backgroundJobs=${this.model.backgroundJobs ?? []}
         .sessionKey=${selectedKey}
       ></metre-timeline>
+      ${this.model.compareModel
+        ? html`<div class="live-compare-dock">
+            <metre-compare .model=${this.model.compareModel}></metre-compare>
+            ${!this.model.compareActive
+              ? html`<div class="live-compare-actions">
+                  <button
+                    type="button"
+                    class="compare-close-btn"
+                    data-testid="compare-reset-btn"
+                    @click=${() =>
+                      this.dispatchEvent(new CustomEvent("metre-compare-reset", { bubbles: true, composed: true }))}
+                  >关闭对比</button>
+                </div>`
+              : nothing}
+          </div>`
+        : nothing}
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
+      ${!guard.disabled && this.model.compareSendLocked
+        ? html`<p class="write-guard" role="status">并排对比进行中，暂不可发送普通消息或附件</p>`
+        : nothing}
     `;
   }
 
@@ -1445,6 +1525,51 @@ export class MetreApp extends LitElement {
    * the topbar's own three-button toggle rule in `handleTopbarPaneSelect`. */
   private toggleAllSessionsBoard(): void {
     this.activePaneMode = this.activePaneMode === "sessions" ? null : "sessions";
+  }
+
+  private resolveCompareModels(): readonly [
+    { model: string; label: string },
+    { model: string; label: string },
+  ] | null {
+    const menu = this.localEngineMenuDraft ?? this.model.engineMenuState;
+    let first: { model: string; label: string } | null = null;
+    for (const engine of menu?.engines ?? []) {
+      if (!engine.available) {
+        continue;
+      }
+      for (const option of engine.models) {
+        if (!option.id) {
+          continue;
+        }
+        const entry = { model: option.id, label: option.label };
+        if (first === null) {
+          first = entry;
+        } else if (entry.model !== first.model) {
+          return [first, entry];
+        }
+      }
+    }
+    return null;
+  }
+
+  private handleCompareStart(sessionKey: string): void {
+    const prompt = this.composerDraft.trim();
+    if (!prompt) {
+      return;
+    }
+    const pair = this.resolveCompareModels();
+    if (!pair) {
+      return;
+    }
+    const [sideA, sideB] = pair;
+    this.composerDraft = "";
+    this.dispatchEvent(
+      new CustomEvent("metre-compare-start", {
+        bubbles: true,
+        composed: true,
+        detail: { sessionKey, prompt, sideA, sideB },
+      }),
+    );
   }
 
   private handleComposerSubmit(event: CustomEvent<ComposerSubmitEventDetail>): void {
