@@ -1,0 +1,121 @@
+// K6: Metre sidebar session rows show their worktree as "folder · branch"
+// (ported from laolao-metre-worktree.js, now wired into app-sidebar.ts).
+import { captureShots } from "./lib.mjs";
+
+// Short titles on the two worktree rows: the tag only takes room the title leaves over
+// (and hides below 6ch), so long titles in a narrow sidebar would hide it by design.
+const now = Date.now();
+const sessionKey = "agent:project:dashboard:current";
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "把登录页改成蓝色主题。" }],
+      timestamp: now - 4000,
+    },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: "好的，我在单独的工作树里改。" }],
+      stopReason: "stop",
+      timestamp: now - 2000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "sessions.list": {
+      count: 3,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [
+        {
+          key: sessionKey,
+          agentId: "project",
+          kind: "direct",
+          label: "登录页",
+          displayName: "登录页",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          updatedAt: now,
+        },
+        {
+          key: "agent:project:dashboard:refactor",
+          agentId: "project",
+          kind: "direct",
+          label: "重连",
+          displayName: "重连",
+          updatedAt: now - 60_000,
+        },
+        {
+          key: "agent:project:dashboard:notes",
+          agentId: "project",
+          kind: "direct",
+          label: "日常笔记",
+          displayName: "日常笔记",
+          updatedAt: now - 120_000,
+        },
+      ],
+    },
+    "worktrees.list": {
+      worktrees: [
+        {
+          name: "openclaw",
+          path: "/mock/worktrees/openclaw",
+          branch: "login-blue",
+          ownerKind: "session",
+          ownerId: sessionKey,
+        },
+        {
+          name: "cle-core",
+          path: "/mock/worktrees/cle-core",
+          branch: "refactor/gateway-reconnect-backoff-and-jitter",
+          ownerKind: "session",
+          ownerId: "agent:project:dashboard:refactor",
+        },
+      ],
+    },
+  },
+};
+
+await captureShots({
+  name: "k6-metre-worktree",
+  route: "chat",
+  scenario,
+  async setup({ page }) {
+    // captureShots seeds project mode; this init script runs after it, so the
+    // reload boots straight into Metre (the only mode the worktree tag shows in).
+    await page.addInitScript(() => {
+      localStorage.setItem("laolao:active-mode", "metre");
+      localStorage.setItem("laolao.workspaceMode.v1", "metre");
+      // The parsed <html> replaces the pre-parse one, so set the mode once parsing is done
+      // ("interactive" fires before module scripts run). Pinkie mode's own boot keeps it.
+      const markMetre = () => document.documentElement?.setAttribute("data-laolao-mode", "metre");
+      markMetre();
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState === "interactive") {
+          markMetre();
+        }
+      });
+    });
+    await page.reload();
+    await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
+    await page
+      .locator(".session-row-host .pk-ml-wt__text")
+      .filter({ hasText: "login-blue" })
+      .first()
+      .waitFor({ state: "attached", timeout: 30_000 });
+  },
+});

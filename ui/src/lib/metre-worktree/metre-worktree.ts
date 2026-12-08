@@ -32,18 +32,23 @@ export interface MetreWorktreeDeps {
   gwRequest?: (method: string, params?: unknown) => Promise<unknown>;
   isMetre: () => boolean;
   createEvent?: (type: string, detail?: unknown) => Event;
+  /** worktrees.list 的超时（原注入 `gw('worktrees.list', {}, 10_000)`）；超时与出错一样当没有。 */
+  timeoutMs?: number;
 }
 
 export interface MetreWorktreeApi {
   mark(groups: ParentNode | null | undefined): void;
   index(reply: WorktreeListReply | null | undefined): WorktreeIndex;
   label(w: WorktreeInfo): string;
+  /** 会话有变化：下一次 mark 最多隔 MIN_GAP 重取（和 laolao:sessions-changed 同一条路）。 */
+  invalidate(): void;
   attach(): void;
   detach(): void;
 }
 
 export const TTL = 30_000;
 export const MIN_GAP = 5_000;
+export const REQUEST_TIMEOUT = 10_000;
 
 const SESSIONS_CHANGED_EVENT = "laolao:sessions-changed";
 
@@ -148,8 +153,22 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     if (fetchedAt && Date.now() - fetchedAt < (stale ? MIN_GAP : TTL)) {
       return null;
     }
-    pending = Promise.resolve()
-      .then(() => gw("worktrees.list", {}))
+    const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT;
+    const win = deps.win;
+    const canTime =
+      typeof win?.setTimeout === "function" && typeof win?.clearTimeout === "function";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const request = Promise.resolve().then(() => gw("worktrees.list", {}));
+    // 没有计时能力的 win（测试桩）就不设超时，行为退回原样，不去读全局。
+    const raced = canTime
+      ? Promise.race([
+          request,
+          new Promise<never>((_, reject) => {
+            timer = win.setTimeout(() => reject(new Error("worktrees.list timeout")), timeoutMs);
+          }),
+        ]).finally(() => win.clearTimeout(timer))
+      : request;
+    pending = raced
       .then(
         (reply) => index(reply as WorktreeListReply),
         () => new Map<string, WorktreeInfo>(),
@@ -164,6 +183,10 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     return pending;
   }
 
+  function invalidate(): void {
+    stale = true;
+  }
+
   function mark(groups: ParentNode | null | undefined): void {
     if (!deps.isMetre()) {
       return;
@@ -176,9 +199,7 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     if (listener) {
       return;
     }
-    listener = () => {
-      stale = true;
-    };
+    listener = invalidate;
     try {
       deps.win.addEventListener(SESSIONS_CHANGED_EVENT, listener);
     } catch {
@@ -202,6 +223,7 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     mark,
     index,
     label,
+    invalidate,
     attach,
     detach,
   };
