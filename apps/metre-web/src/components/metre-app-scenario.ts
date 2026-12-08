@@ -192,7 +192,7 @@ function renderFullShellScenario(
       <metre-topbar
         slot="topbar"
         .sessionLabel=${workbench.mainDialogTitleZh}
-        sidebar-expanded
+        ?sidebar-expanded=${splitMode !== "overlay"}
       ></metre-topbar>
       <metre-sidebar-panel
         slot="sidebar"
