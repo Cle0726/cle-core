@@ -1,5 +1,6 @@
 // PR #572（N18 权限档位）截图脚本：metre-web 实壳里内置引擎 / 外部引擎各拍日、夜，
-// 视口 1280×800 与 1440×820 各一遍。程序化断言两种引擎下都没有 .pk-perm-note 说明文字，
+// 视口 1440 宽（1440×820）与 820 宽（820×1180）各一遍，日/夜各一张，每种引擎共四张。
+// 程序化断言两种引擎下都没有 .pk-perm-note 说明文字，
 // 外部引擎下仍保留档位芯片，并按 maxRuntimeMode 断言封顶芯片显示的档位（含 Antigravity 固定封顶）。
 // 直接起 apps/metre-web 的 Vite dev server，挂真实 <metre-app>（零网关 mock 层，只注入
 // execApprovalsGateway 假端口）。截图只写到 --out（默认系统临时目录），不进仓库。
@@ -73,8 +74,8 @@ const cases = [
   },
 ];
 const viewports = [
-  { width: 1280, height: 800 },
   { width: 1440, height: 820 },
+  { width: 820, height: 1180 },
 ];
 
 const server = await createServer({
