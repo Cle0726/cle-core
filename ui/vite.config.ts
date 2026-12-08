@@ -278,6 +278,12 @@ export default function controlUiViteConfig(): UserConfig {
       outDir,
       emptyOutDir: true,
       sourcemap: true,
+      // Vite 8's default CSS minifier (Lightning CSS 1.32) folds a `backdrop-filter` /
+      // `-webkit-backdrop-filter` pair down to whichever comes last. With the prefixed one
+      // last, only `-webkit-backdrop-filter` survives, Chromium/WebView2 drop it, and the
+      // frost renders as `none`. Build targets do not change that (checked against
+      // Safari 16 / Chrome 107 / Chrome 111), so minify CSS with esbuild, which keeps both.
+      cssMinify: "esbuild",
       rollupOptions: {
         output: {
           manualChunks: controlUiManualChunk,
