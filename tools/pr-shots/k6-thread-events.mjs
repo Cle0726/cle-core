@@ -138,16 +138,28 @@ await captureShots({
       throw new Error("Pinkie.threadEvents is not the cle-core bridge");
     }
 
-    // The host is rendered for the open session and the snapshot replay has
+    // The host for the open session is in the DOM (an empty, unstyled div in
+    // chat-thread.ts, so no visibility check) and the snapshot replay has
     // synchronized it.
-    await page.waitForFunction(
-      ({ host, key }) =>
-        [...document.querySelectorAll(host)].some(
-          (node) => node.dataset.pinkieCompaction === key && node.getClientRects().length > 0,
-        ) && globalThis.Pinkie.threadEvents.getState(key)?.synchronized === true,
-      { host: HOST, key: sessionKey },
-      { timeout: 30_000 },
-    );
+    const readiness = ({ host, key }) => ({
+      hostKeys: [...document.querySelectorAll(host)].map((node) => node.dataset.pinkieCompaction),
+      synchronized: globalThis.Pinkie.threadEvents.getState(key)?.synchronized ?? null,
+    });
+    await page
+      .waitForFunction(
+        ({ host, key }) =>
+          [...document.querySelectorAll(host)].some(
+            (node) => node.dataset.pinkieCompaction === key,
+          ) && globalThis.Pinkie.threadEvents.getState(key)?.synchronized === true,
+        { host: HOST, key: sessionKey },
+        { timeout: 30_000 },
+      )
+      .catch(async () => {
+        const state = await page.evaluate(readiness, { host: HOST, key: sessionKey });
+        throw new Error(
+          `host / synchronized not ready for ${sessionKey}: ${JSON.stringify(state)}`,
+        );
+      });
     const replays = await gateway.getRequests("thread.events.replay");
     if (!replays.some((request) => request.params?.threadId === sessionKey)) {
       throw new Error("thread.events.replay was not asked for the open session");
