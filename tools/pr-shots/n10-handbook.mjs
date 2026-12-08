@@ -28,11 +28,19 @@ const scenario = {
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
     "pinkie.learning.desk.today": {
+      date: "2026-12-08",
       focus: { title: "今日练习" },
       almanac: { protagonist: { tape: "mint" } },
       streak: { current: 3 },
     },
-    "pinkie.learning.desk.month": { days: [], month: "2026-12" },
+    "pinkie.learning.desk.month": {
+      month: "2026-12",
+      today: "2026-12-08",
+      prev: "2026-11",
+      next: "2027-01",
+      studiedDays: 0,
+      days: [],
+    },
     "pinkie.learning.desk.clippings.saved": {
       clips: [
         {

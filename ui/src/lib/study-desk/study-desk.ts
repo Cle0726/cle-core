@@ -4,6 +4,7 @@ import {
   type HandbookController,
   type HandbookControllerDeps,
   type HandbookKitAdapter,
+  type HandbookTodayData,
 } from "../study-desk-views/handbook.ts";
 /**
  * Native Study Desk shell controller (migrated from `laolao-study-desk.js`).
@@ -736,15 +737,34 @@ export function createStudyDeskController(
             | { title?: string; subtitle?: string; payload?: Record<string, unknown> }
             | undefined) ?? {};
         const title = focus.title || "今日练习";
-        const heading = el("h2", "greet", `${String(data.date ?? "")} · ${title}`);
+        const left = el("div", "h-left");
+        const right = el("div", "h-right");
+        // Page header: the date sits in .desk-date-row, where the handbook adds 本月 → / 剪报本.
+        const rawDate = String(data.date ?? "");
+        const date = new Date(`${rawDate}T12:00:00+08:00`);
+        const dateLabel = Number.isFinite(date.getTime())
+          ? `${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日 · 星期${"日一二三四五六"[date.getUTCDay()]}`
+          : rawDate;
+        const dateRow = el("div", "desk-date-row");
+        dateRow.append(el("div", "date", dateLabel));
+        const heading = el("h2", "greet", `${rawDate} · ${title}`);
         const startBtn = button(
           "开始练习",
           () => void startSetForPane(pane, focus.payload),
           "task",
         );
-        host.append(heading, el("p", "", focus.subtitle || "先从一小组开始。"), startBtn);
+        left.append(dateRow, heading, el("p", "", focus.subtitle || "先从一小组开始。"), startBtn);
+        host.append(left, right);
         if (pane.state.demo) {
           host.append(el("small", "demo-label", "示意数据"));
+        }
+        const hb = getHandbook();
+        if (hb && host.isConnected) {
+          try {
+            hb.mountToday(host, data as HandbookTodayData, handbookContext(pane));
+          } catch (error) {
+            console.warn("[study-desk] handbook", error);
+          }
         }
       })
       .catch((error: unknown) => {
