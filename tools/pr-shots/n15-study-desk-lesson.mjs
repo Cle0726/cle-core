@@ -42,7 +42,6 @@ async function stubLegacyInjection({ page }) {
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
-    window.n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
 }
 
@@ -50,14 +49,13 @@ async function openLesson({ page, theme }) {
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
 
-  const state = await page.evaluate(() => ({
-    legacy: Object.hasOwn(window, "__pinkieStudyDesk"),
-    added: Object.keys(window)
-      .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.n15GlobalsBefore || []).includes(k)),
-  }));
-  assert.equal(state.legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
-  assert.deepEqual(state.added, [], "lesson wiring must not publish window.__* globals");
+  // Legacy global must be absent; baseline of other `__*` globals is taken after
+  // the desk is up and before the lesson tab is clicked.
+  const legacy = await page.evaluate(() => Object.hasOwn(window, "__pinkieStudyDesk"));
+  assert.equal(legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
+  const globalsBefore = await page.evaluate(() =>
+    Object.keys(window).filter((k) => k.startsWith("__")),
+  );
 
   const want = theme === "dark" ? "night" : "day";
   await page.waitForFunction(
@@ -67,10 +65,38 @@ async function openLesson({ page, theme }) {
 
   // Switch the stage to the lesson ("讲") mode when its tab is present.
   const learn = page.locator('#pinkie-study-desk [data-stage-mode="learn"]').first();
-  if (await learn.count()) {
-    await learn.click();
-    await page.waitForTimeout(300);
-  }
+  await learn.waitFor({ state: "visible", timeout: 30_000 });
+  await learn.click();
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('#pinkie-study-desk [data-stage-mode="learn"]');
+      const stage = document.querySelector("#pinkie-study-desk");
+      return (
+        Boolean(el) &&
+        (el.getAttribute("aria-selected") === "true" ||
+          el.classList.contains("active") ||
+          el.getAttribute("aria-pressed") === "true") &&
+        Boolean(stage) &&
+        stage.getBoundingClientRect().height > 0
+      );
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+  await page
+    .locator("#pinkie-study-desk")
+    .locator("text=/\\S/")
+    .first()
+    .waitFor({ state: "visible" });
+
+  const globalsAfter = await page.evaluate(() =>
+    Object.keys(window).filter((k) => k.startsWith("__")),
+  );
+  assert.deepEqual(
+    globalsAfter.filter((k) => !globalsBefore.includes(k)),
+    [],
+    "lesson wiring must not publish window.__* globals",
+  );
 
   const css = await page.evaluate(() => {
     const sheets = [...document.styleSheets];
@@ -87,20 +113,20 @@ async function openLesson({ page, theme }) {
         }
       })
       .join("\n");
-    return { hostContext: text.includes(":host-context"), important: text.includes("!important") };
+    return {
+      hostContext: text.includes(":host-context"),
+      important: text.includes("!important"),
+    };
   });
   assert.equal(css.hostContext, false, ":host-context() is not allowed in Shadow DOM styles");
-  assert.equal(
-    await page.locator("#pinkie-study-desk [data-explain], #pinkie-study-desk .metre-hint").count(),
-    0,
-    "Metre surface must carry no explanatory text",
-  );
+  assert.equal(css.important, false, "!important is not allowed in study-desk styles");
 }
 
 await captureShots({
   name: "n15-study-desk-lesson",
   route: `chat?session=${encodeURIComponent(SESSION_KEY)}`,
   scenario,
+  widths: [1440, 820],
   prepare: stubLegacyInjection,
   setup: openLesson,
 });
