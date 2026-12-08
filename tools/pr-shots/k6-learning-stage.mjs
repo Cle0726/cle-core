@@ -165,15 +165,15 @@ await captureShots({
           const active = document.querySelector(
             ".sidebar-recent-session--active[data-session-key]",
           );
-          const inline = window.Pinkie?.learning?.inline || window.__pinkieLearningInline;
+          const inline =
+            window.Pinkie?.learning?.inline || Reflect.get(window, "__pinkieLearningInline");
           const pageKey = active?.getAttribute("data-session-key") || "";
           return {
             mode: document.documentElement.getAttribute("data-laolao-mode"),
             activeSession: pageKey,
-            stages: [...document.querySelectorAll(".laolao-learning-stage")].map((el) => ({
-              hidden: el.hidden,
-              ...where(el),
-            })),
+            stages: [...document.querySelectorAll(".laolao-learning-stage")].map((el) =>
+              Object.assign(where(el), { hidden: el.hidden }),
+            ),
             composer: Boolean(
               document.querySelector(".agent-chat__composer-shell, .agent-chat__input"),
             ),
