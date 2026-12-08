@@ -12,7 +12,7 @@ function harness(overrides: Partial<LiveSendQueuePorts> = {}) {
   const busy = new Set<string>();
   const sent: LiveSendEntry[] = [];
   const pending: Deferred[] = [];
-  const promoted: { sessionKey: string; text: string }[] = [];
+  const aborts: (Deferred & { readonly sessionKey: string })[] = [];
   let connected = true;
   let nextId = 0;
   const onChange = vi.fn();
@@ -22,9 +22,10 @@ function harness(overrides: Partial<LiveSendQueuePorts> = {}) {
         sent.push(entry);
         pending.push({ resolve, reject });
       }),
-    promoteToSteer: async (entry) => {
-      promoted.push({ ...entry });
-    },
+    abortRun: (sessionKey) =>
+      new Promise<void>((resolve, reject) => {
+        aborts.push({ sessionKey, resolve, reject });
+      }),
     isSessionBusy: (key) => busy.has(key),
     canDispatch: () => connected,
     refreshSessions: async () => {},
@@ -38,7 +39,7 @@ function harness(overrides: Partial<LiveSendQueuePorts> = {}) {
     busy,
     sent,
     pending,
-    promoted,
+    aborted: () => aborts.map((entry) => entry.sessionKey),
     onChange,
     setConnected(value: boolean) {
       connected = value;
@@ -51,6 +52,15 @@ function harness(overrides: Partial<LiveSendQueuePorts> = {}) {
     },
     async fail(index: number, error: unknown) {
       pending[index]!.reject(error);
+      await flush();
+    },
+    /** Resolve chat.abort #index (the interrupt of a 立即追加) and let the queue react. */
+    async settleAbort(index: number) {
+      aborts[index]!.resolve();
+      await flush();
+    },
+    async failAbort(index: number, error: unknown) {
+      aborts[index]!.reject(error);
       await flush();
     },
   };
@@ -286,21 +296,32 @@ describe("LiveSendQueue", () => {
     expect(h.queue.view("s2").items.map((item) => item.text)).toEqual(["x"]);
   });
 
-  it("steer sends into the running turn and asks the gateway to promote it", async () => {
+  // User ruling 12-07 20:44 (same as #468 in ui/): 立即追加 interrupts the running turn and sends the
+  // message as the next turn -- abort first, then one chat.send, never merged into the current turn.
+  it("steer on a running session aborts the turn first and sends the item once the run is over", async () => {
     const h = harness();
     h.busy.add("s1");
     h.queue.submit("s1", "a");
     h.queue.submit("s1", "b");
     const [, b] = h.queue.view("s1").items;
     expect(h.queue.steer("s1", b!.id)).toBe(true);
-    expect(h.texts()).toEqual(["b"]);
+    expect(h.aborted()).toEqual(["s1"]);
+    expect(h.texts()).toEqual([]);
     expect(h.queue.view("s1").items.map((item) => [item.text, item.kind])).toEqual([
-      ["a", undefined],
       ["b", "steered"],
+      ["a", undefined],
     ]);
+    await h.settleAbort(0);
+    // The abort landed but the run has not settled yet: nothing goes out early.
+    expect(h.texts()).toEqual([]);
+    h.busy.delete("s1");
+    h.queue.pump();
+    h.queue.pump();
+    expect(h.texts()).toEqual(["b"]);
+    expect(h.queue.view("s1").paused).toBe(false);
     await h.settle(0);
-    expect(h.promoted).toEqual([{ sessionKey: "s1", text: "b" }]);
-    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["a"]);
+    expect(h.texts()).toEqual(["b", "a"]);
+    expect(h.aborted()).toEqual(["s1"]);
   });
 
   it("steer on an idle session sends the item as the next turn, ahead of the rest", () => {
@@ -313,38 +334,48 @@ describe("LiveSendQueue", () => {
     const [, b] = h.queue.view("s1").items;
     expect(h.queue.steer("s1", b!.id)).toBe(true);
     expect(h.texts()).toEqual(["b"]);
-    expect(h.promoted).toEqual([]);
+    expect(h.aborted()).toEqual([]);
     expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["a"]);
   });
 
-  it("a failed steer leaves the item queued and marked failed", async () => {
+  it("a failed abort keeps the item at the head, unmarked, and it goes out when the turn ends", async () => {
     const h = harness();
     h.busy.add("s1");
     h.queue.submit("s1", "a");
-    const [a] = h.queue.view("s1").items;
-    h.queue.steer("s1", a!.id);
-    await h.fail(0, new Error("boom"));
+    h.queue.submit("s1", "b");
+    const [, b] = h.queue.view("s1").items;
+    h.queue.steer("s1", b!.id);
+    await h.failAbort(0, new Error("boom"));
     expect(h.queue.view("s1").items.map((item) => [item.text, item.kind, item.sendState])).toEqual([
-      ["a", undefined, "failed"],
+      ["b", undefined, undefined],
+      ["a", undefined, undefined],
     ]);
-    expect(h.queue.view("s1").paused).toBe(true);
-    expect(h.promoted).toEqual([]);
+    expect(h.queue.view("s1").paused).toBe(false);
+    expect(h.texts()).toEqual([]);
+    h.busy.delete("s1");
+    h.queue.pump();
+    expect(h.texts()).toEqual(["b"]);
   });
 
-  it("a steer lost to a disconnect stays queued, unmarked, and the queue keeps running", async () => {
+  it("an abort lost to a disconnect keeps the item queued and sends it after reconnect", async () => {
     const h = harness();
     h.busy.add("s1");
     h.queue.submit("s1", "a");
     const [a] = h.queue.view("s1").items;
     h.queue.steer("s1", a!.id);
-    await h.fail(0, new GatewayConnectionError("disconnected"));
+    h.setConnected(false);
+    await h.failAbort(0, new GatewayConnectionError("disconnected"));
     expect(h.queue.view("s1").items.map((item) => [item.text, item.kind, item.sendState])).toEqual([
       ["a", undefined, undefined],
     ]);
     expect(h.queue.view("s1").paused).toBe(false);
+    h.busy.delete("s1");
+    h.setConnected(true);
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a"]);
   });
 
-  it("a steer in flight holds the head back even if the turn ends meanwhile", async () => {
+  it("an abort in flight holds the head back even if the turn ends meanwhile", async () => {
     const h = harness();
     h.busy.add("s1");
     h.queue.submit("s1", "a");
@@ -353,10 +384,22 @@ describe("LiveSendQueue", () => {
     h.queue.steer("s1", b!.id);
     h.busy.delete("s1");
     h.queue.pump();
+    expect(h.texts()).toEqual([]);
+    await h.settleAbort(0);
     expect(h.texts()).toEqual(["b"]);
     await h.settle(0);
-    expect(h.promoted).toEqual([{ sessionKey: "s1", text: "b" }]);
     expect(h.texts()).toEqual(["b", "a"]);
+  });
+
+  it("one 立即追加 per turn: a second steer while the abort is pending is refused", () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    const [a, b] = h.queue.view("s1").items;
+    expect(h.queue.steer("s1", b!.id)).toBe(true);
+    expect(h.queue.steer("s1", a!.id)).toBe(false);
+    expect(h.aborted()).toEqual(["s1"]);
   });
 
   it("refuses to steer while another message of the session is in flight", () => {
@@ -367,6 +410,7 @@ describe("LiveSendQueue", () => {
     const [b] = h.queue.view("s1").items;
     expect(h.queue.steer("s1", b!.id)).toBe(false);
     expect(h.texts()).toEqual(["a"]);
+    expect(h.aborted()).toEqual([]);
   });
 
   it("never dispatches while canDispatch() is false (e.g. Metre lock)", () => {

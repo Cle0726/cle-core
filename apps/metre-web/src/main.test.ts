@@ -1204,7 +1204,7 @@ describe("bindLiveShellActions + LiveSendQueue (K8-3 2.8 run-time queue)", () =>
           message: entry.text,
           idempotencyKey: entry.idempotencyKey,
         }),
-      promoteToSteer: (entry) => requestMock("queued-message.promote-to-steer", { ...entry }),
+      abortRun: (sessionKey) => requestMock("chat.abort", { sessionKey }),
       isSessionBusy: (key) => busy.has(key),
       canDispatch: () => connection.connected,
       refreshSessions: async () => {},
@@ -1235,6 +1235,7 @@ describe("bindLiveShellActions + LiveSendQueue (K8-3 2.8 run-time queue)", () =>
       connection,
       queue,
       echoes,
+      requestMock,
       directRpc,
       onOptimisticUserMessage,
     };
@@ -1278,6 +1279,32 @@ describe("bindLiveShellActions + LiveSendQueue (K8-3 2.8 run-time queue)", () =>
     await vi.waitFor(() =>
       expect(h.sends.map((params) => params.message)).toEqual(["第一条", "第一条", "第二条"]),
     );
+    expect(h.queue.view("session-1").paused).toBe(false);
+  });
+
+  // User ruling 12-07 20:44: 立即追加 while running = abort the turn, then send, exactly once.
+  it("立即追加 on a running session aborts the turn first, then sends the item exactly once", async () => {
+    const h = createQueueHarness();
+    h.busy.add("session-1");
+    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第一条" });
+    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "插队" });
+    const [, item] = h.queue.view("session-1").items;
+    expect(h.queue.steer("session-1", item!.id)).toBe(true);
+    await vi.waitFor(() =>
+      expect(h.requestMock).toHaveBeenCalledWith("chat.abort", { sessionKey: "session-1" }),
+    );
+    expect(h.sends).toHaveLength(0);
+    expect(h.directRpc).not.toHaveBeenCalled();
+    h.busy.delete("session-1");
+    await vi.waitFor(() => {
+      h.queue.pump();
+      expect(h.sends.map((params) => params.message)).toEqual(["插队"]);
+    });
+    h.queue.pump();
+    expect(h.sends.map((params) => params.message)).toEqual(["插队"]);
+    const methods = h.requestMock.mock.calls.map(([method]) => method);
+    expect(methods.filter((method) => method === "chat.abort")).toHaveLength(1);
+    expect(methods.indexOf("chat.abort")).toBeLessThan(methods.indexOf("chat.send"));
     expect(h.queue.view("session-1").paused).toBe(false);
   });
 

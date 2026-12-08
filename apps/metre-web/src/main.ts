@@ -1133,11 +1133,8 @@ export async function bootstrap(): Promise<void> {
         message: entry.text,
         idempotencyKey: entry.idempotencyKey,
       }),
-    promoteToSteer: (entry) =>
-      gateway.request("queued-message.promote-to-steer", {
-        sessionKey: entry.sessionKey,
-        text: entry.text,
-      }),
+    // 立即追加: the stop button's path (chat.abort, same rpc as handleAbortTurn), minus the pause.
+    abortRun: (sessionKey) => actionRpc.request("chat.abort", { sessionKey }),
     isSessionBusy: (key) => isSelectedSessionStreaming(key, sessions, liveFacade.getBoardState()),
     canDispatch: () => !disposed && gateway.getState() === "connected" && !lockStatus?.locked,
     refreshSessions: () => refreshSessions(),
