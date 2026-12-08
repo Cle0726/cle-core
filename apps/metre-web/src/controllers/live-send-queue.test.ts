@@ -1,0 +1,313 @@
+import { describe, expect, it, vi } from "vitest";
+import { LiveSendQueue, type LiveSendEntry, type LiveSendQueuePorts } from "./live-send-queue.ts";
+
+interface Deferred {
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+}
+
+/** Test harness: every chat.send is held open until the test settles it. */
+function harness(overrides: Partial<LiveSendQueuePorts> = {}) {
+  const busy = new Set<string>();
+  const sent: LiveSendEntry[] = [];
+  const pending: Deferred[] = [];
+  const promoted: { sessionKey: string; text: string }[] = [];
+  let connected = true;
+  let nextId = 0;
+  const onChange = vi.fn();
+  const queue = new LiveSendQueue({
+    send: (entry) =>
+      new Promise<void>((resolve, reject) => {
+        sent.push(entry);
+        pending.push({ resolve, reject });
+      }),
+    promoteToSteer: async (entry) => {
+      promoted.push({ ...entry });
+    },
+    isSessionBusy: (key) => busy.has(key),
+    canDispatch: () => connected,
+    refreshSessions: async () => {},
+    createId: () => `m${++nextId}`,
+    onChange,
+    isDisconnectedError: (error) => error instanceof Error && error.message === "gateway not connected",
+    ...overrides,
+  });
+  return {
+    queue,
+    busy,
+    sent,
+    pending,
+    promoted,
+    onChange,
+    setConnected(value: boolean) {
+      connected = value;
+    },
+    texts: () => sent.map((entry) => entry.text),
+    /** Resolve send #index and let the post-send refresh settle. */
+    async settle(index: number) {
+      pending[index]!.resolve();
+      await flush();
+    },
+    async fail(index: number, error: unknown) {
+      pending[index]!.reject(error);
+      await flush();
+    },
+  };
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+describe("LiveSendQueue", () => {
+  it("sends straight away when the session is idle and nothing is queued", () => {
+    const h = harness();
+    expect(h.queue.submit("s1", "hi")).toBe("sent");
+    expect(h.sent).toEqual([{ sessionKey: "s1", text: "hi", idempotencyKey: "m1" }]);
+    expect(h.queue.view("s1").items).toEqual([]);
+  });
+
+  it("queues while the session is running and sends one message per finished turn", async () => {
+    const h = harness();
+    h.busy.add("s1");
+    expect(h.queue.submit("s1", "a")).toBe("queued");
+    expect(h.queue.submit("s1", "b")).toBe("queued");
+    expect(h.sent).toHaveLength(0);
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["a", "b"]);
+
+    h.busy.delete("s1");
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a"]);
+
+    // The gateway admitted "a" and the refresh shows it running: "b" must wait.
+    h.busy.add("s1");
+    await h.settle(0);
+    expect(h.texts()).toEqual(["a"]);
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["b"]);
+
+    h.busy.delete("s1");
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a", "b"]);
+  });
+
+  it("keeps a single message in flight per session however often pump() fires", () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    h.busy.delete("s1");
+    // e.g. two back-to-back "connected" transitions while reconnecting
+    h.queue.pump();
+    h.queue.pump();
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a"]);
+  });
+
+  it("does not count the session as free until the post-send refresh has finished", async () => {
+    let finishRefresh: () => void = () => {};
+    const h = harness({
+      refreshSessions: () =>
+        new Promise<void>((resolve) => {
+          finishRefresh = resolve;
+        }),
+    });
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    h.busy.delete("s1");
+    h.queue.pump();
+    await h.settle(0);
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a"]);
+    finishRefresh();
+    await flush();
+    expect(h.texts()).toEqual(["a", "b"]);
+  });
+
+  it("a message submitted while another is in flight is sent exactly once, after it", async () => {
+    const h = harness();
+    h.queue.submit("s1", "a");
+    expect(h.queue.submit("s1", "b")).toBe("queued");
+    await h.settle(0);
+    expect(h.texts()).toEqual(["a", "b"]);
+    await h.settle(1);
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a", "b"]);
+    expect(h.queue.size()).toBe(0);
+  });
+
+  it("keeps sessions apart: a failure in one never drops or resends another's messages", async () => {
+    const h = harness();
+    h.busy.add("A").add("B");
+    h.queue.submit("A", "a1");
+    h.queue.submit("B", "b1");
+    h.queue.submit("B", "b2");
+    h.busy.delete("A");
+    h.busy.delete("B");
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a1", "b1"]);
+
+    await h.fail(0, new Error("boom"));
+    await h.settle(1);
+    expect(h.texts()).toEqual(["a1", "b1", "b2"]);
+
+    const a = h.queue.view("A");
+    expect(a.paused).toBe(true);
+    expect(a.items.map((item) => [item.text, item.sendState])).toEqual([["a1", "failed"]]);
+    expect(h.queue.view("B").items).toEqual([]);
+
+    h.queue.pump();
+    expect(h.texts()).toHaveLength(3);
+  });
+
+  it("resume() clears the failure and retries the failed head with the same idempotency key", async () => {
+    const h = harness();
+    h.queue.submit("s1", "a");
+    await h.fail(0, new Error("boom"));
+    h.queue.resume("s1");
+    expect(h.sent.map((entry) => entry.idempotencyKey)).toEqual(["m1", "m1"]);
+    expect(h.queue.view("s1").paused).toBe(false);
+  });
+
+  it("parks messages while disconnected and sends them in order after reconnect", async () => {
+    const h = harness();
+    h.setConnected(false);
+    expect(h.queue.submit("s1", "a")).toBe("queued");
+    expect(h.queue.submit("s1", "b")).toBe("queued");
+    h.queue.pump();
+    expect(h.sent).toHaveLength(0);
+
+    h.setConnected(true);
+    h.queue.pump();
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a"]);
+    await h.settle(0);
+    expect(h.texts()).toEqual(["a", "b"]);
+  });
+
+  it("a not-connected rejection puts the message back at the head without failing it", async () => {
+    const h = harness();
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    await h.fail(0, new Error("gateway not connected"));
+    const view = h.queue.view("s1");
+    expect(view.paused).toBe(false);
+    expect(view.items.map((item) => [item.text, item.sendState])).toEqual([
+      ["a", undefined],
+      ["b", undefined],
+    ]);
+    h.queue.pump();
+    expect(h.texts()).toEqual(["a", "a"]);
+  });
+
+  it("pause() after stop holds the queue until resume()", () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.pause("s1");
+    h.busy.delete("s1");
+    h.queue.pump();
+    expect(h.sent).toHaveLength(0);
+    expect(h.queue.view("s1").paused).toBe(true);
+    h.queue.resume("s1");
+    expect(h.texts()).toEqual(["a"]);
+  });
+
+  it("pause() on an empty queue is a no-op so the next submit still sends", () => {
+    const h = harness();
+    h.queue.pause("s1");
+    expect(h.queue.submit("s1", "a")).toBe("sent");
+  });
+
+  it("reorders, removes and edits within one session only", () => {
+    const h = harness();
+    h.busy.add("s1").add("s2");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s2", "x");
+    h.queue.submit("s1", "b");
+    h.queue.submit("s1", "c");
+    const ids = h.queue.view("s1").items.map((item) => item.id);
+
+    expect(h.queue.reorder("s1", ids[2]!, "up")).toBe(true);
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["a", "c", "b"]);
+    expect(h.queue.reorder("s1", ids[0]!, "up")).toBe(false);
+
+    expect(h.queue.remove("s1", ids[0]!)).toBe(true);
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["c", "b"]);
+
+    expect(h.queue.edit("s1", ids[1]!)).toBe("b");
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["c"]);
+    expect(h.queue.edit("s1", "nope")).toBeNull();
+
+    expect(h.queue.view("s2").items.map((item) => item.text)).toEqual(["x"]);
+  });
+
+  it("steer sends into the running turn and asks the gateway to promote it", async () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    const [, b] = h.queue.view("s1").items;
+    expect(h.queue.steer("s1", b!.id)).toBe(true);
+    expect(h.texts()).toEqual(["b"]);
+    expect(h.queue.view("s1").items.map((item) => [item.text, item.kind])).toEqual([
+      ["a", undefined],
+      ["b", "steered"],
+    ]);
+    await h.settle(0);
+    expect(h.promoted).toEqual([{ sessionKey: "s1", text: "b" }]);
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["a"]);
+  });
+
+  it("steer on an idle session sends the item as the next turn, ahead of the rest", () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    h.queue.pause("s1");
+    h.busy.delete("s1");
+    const [, b] = h.queue.view("s1").items;
+    expect(h.queue.steer("s1", b!.id)).toBe(true);
+    expect(h.texts()).toEqual(["b"]);
+    expect(h.promoted).toEqual([]);
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["a"]);
+  });
+
+  it("a failed steer leaves the item queued and marked failed", async () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    const [a] = h.queue.view("s1").items;
+    h.queue.steer("s1", a!.id);
+    await h.fail(0, new Error("boom"));
+    expect(h.queue.view("s1").items.map((item) => [item.text, item.kind, item.sendState])).toEqual([
+      ["a", undefined, "failed"],
+    ]);
+    expect(h.promoted).toEqual([]);
+  });
+
+  it("never dispatches while canDispatch() is false (e.g. Metre lock)", () => {
+    const h = harness();
+    h.setConnected(false);
+    h.queue.submit("s1", "a");
+    const [a] = h.queue.view("s1").items;
+    expect(h.queue.steer("s1", a!.id)).toBe(false);
+    h.queue.resume("s1");
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it("apply() routes toolbar actions and returns the edited text", () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    const [a, b] = h.queue.view("s1").items;
+    expect(h.queue.apply("s1", "down", a!.id)).toBeNull();
+    expect(h.queue.view("s1").items.map((item) => item.text)).toEqual(["b", "a"]);
+    expect(h.queue.apply("s1", "edit", b!.id)).toBe("b");
+    expect(h.queue.apply("s1", "remove", a!.id)).toBeNull();
+    expect(h.queue.size()).toBe(0);
+  });
+});

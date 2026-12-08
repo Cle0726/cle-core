@@ -148,6 +148,9 @@ import type {
 import "./composer/metre-tempo-chip.js";
 import "./composer/metre-draft-stash.js";
 import type { DraftStashChangeDetail } from "./composer/metre-draft-stash.js";
+import "./composer/metre-composer-queue.js";
+import type { QueueActionDetail, QueueActionKind } from "./composer/metre-composer-queue.js";
+import type { ComposerQueueItem } from "../state/composer-queue-store.js";
 import "./telemetry/metre-telemetry-bar.js";
 import "./ensemble/metre-ensemble-board.js";
 import type {
@@ -339,6 +342,15 @@ export interface MetreAppModel {
   readonly onExpandAllSessionsUsage?: ((sessionKey: string) => void) | null;
   /** Optional active background jobs for the selected session (`thread.background.list`). */
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
+  /** K8-3 2.8: the selected session's messages waiting for the running turn to finish (shown
+   * above the composer). `null`/absent hides the bar; the host passes `null` while locked. */
+  readonly composerQueue?: {
+    readonly items: readonly ComposerQueueItem[];
+    readonly paused: boolean;
+  } | null;
+  /** Applies a queue-bar action for the selected session. For `edit` it returns the item's text,
+   * which goes back into the composer draft. */
+  readonly onComposerQueueAction?: (action: QueueActionKind, id: string | null) => string | null;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -1058,10 +1070,20 @@ export class MetreApp extends LitElement {
         </metre-sidebar-panel>
         <div slot="stage">${this.renderLiveStage(selectedKey, guard)}</div>
         <div slot="composer" class="composer-dock">
+          ${this.model.composerQueue && this.model.composerQueue.items.length > 0
+            ? html`<metre-composer-queue
+                .items=${this.model.composerQueue.items}
+                ?paused=${this.model.composerQueue.paused}
+                ?disabled=${guard.disabled}
+                @metre-queue-action=${(event: CustomEvent<QueueActionDetail>) =>
+                  this.handleComposerQueueAction(event)}
+              ></metre-composer-queue>`
+            : nothing}
           <metre-composer-bar
             .value=${this.composerDraft}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled}
+            .queuedCount=${this.model.composerQueue?.items.length ?? 0}
             usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
             connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
@@ -1393,6 +1415,23 @@ export class MetreApp extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  /** Queue bar action: the host owns the queue; `edit` hands the item's text back. The restored
+   * text goes in front of whatever is already typed, so nothing in the composer is lost. */
+  private handleComposerQueueAction(event: CustomEvent<QueueActionDetail>): void {
+    event.stopPropagation();
+    const { action, id } = event.detail;
+    let restored: string | null = null;
+    try {
+      restored = this.model.onComposerQueueAction?.(action, id) ?? null;
+    } catch {
+      // A host failure must never crash the shell.
+    }
+    if (action === "edit" && restored !== null) {
+      const current = this.composerDraft.trim();
+      this.handleDraftStashChange(current ? `${restored}\n${this.composerDraft}` : restored);
+    }
   }
 
   /** Draft-stash stash/restore: replace the draft, then put the caret back in the composer. */
