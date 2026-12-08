@@ -8,14 +8,16 @@ import { captureShots } from "./lib.mjs";
 
 // Legacy injection blocked in pinkie mode (coordinator rule for K6 migrations):
 // this PR migrates laolao-side-by-side.js + laolao-side-by-side.css, so both are
-// answered with an empty 200 and the page reloaded, making every pixel below come
-// from the native ui/src side-by-side code. Blocked files:
+// answered with an empty 200 before navigation (captureShots `prepare`), making
+// every pixel below come from the native ui/src side-by-side code. Blocked files:
 //   - laolao-side-by-side.js
 //   - laolao-side-by-side.css
 const LEGACY_SBS = /\/laolao-side-by-side\.(js|css)(?:\?|$)/;
+const legacyBlocks = new WeakMap();
 
-async function blockLegacySideBySide(page) {
+async function stubLegacySideBySide({ page, pinkie }) {
   const blocked = [];
+  legacyBlocks.set(page, { blocked, pinkie });
   await page.route(LEGACY_SBS, (route) => {
     const url = route.request().url();
     blocked.push(url);
@@ -25,10 +27,16 @@ async function blockLegacySideBySide(page) {
       body: "",
     });
   });
-  // setup() runs after the first navigation, so reload to apply the route.
-  await page.reload();
-  console.log("[sbs] blocked legacy injection", blocked);
-  if (process.env.SHOTS_MODE === "pinkie" && !blocked.some((u) => /\.js(?:\?|$)/.test(u))) {
+}
+
+async function verifyLegacyBlocked(page) {
+  const state = legacyBlocks.get(page);
+  if (!state) {
+    throw new Error("stubLegacySideBySide did not run before navigation");
+  }
+  const { blocked, pinkie } = state;
+  console.log("[sbs] blocked legacy injection", { pinkie, blocked });
+  if (pinkie && !blocked.some((u) => /\.js(?:\?|$)/.test(u))) {
     throw new Error("pinkie mode: laolao-side-by-side.js was never requested, block not verified");
   }
   // Native side-by-side-controller installs one bridge object at both
@@ -102,8 +110,9 @@ await captureShots({
   name: "sn-k6-8d-side-by-side-armed",
   route: "chat",
   scenario: baseScenario,
+  prepare: stubLegacySideBySide,
   async setup({ page, gateway }) {
-    await blockLegacySideBySide(page);
+    await verifyLegacyBlocked(page);
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
     // The composer tray can collapse this toggle ~1s after mount (tray.ts
     // polls every 1000ms); a real click would then flake on CI timing the
@@ -181,8 +190,9 @@ await captureShots({
       },
     },
   },
+  prepare: stubLegacySideBySide,
   async setup({ page, gateway }) {
-    await blockLegacySideBySide(page);
+    await verifyLegacyBlocked(page);
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
     // The composer tray can collapse this toggle ~1s after mount (tray.ts
     // polls every 1000ms); a real click would then flake on CI timing the
