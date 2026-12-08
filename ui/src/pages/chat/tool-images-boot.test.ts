@@ -4,6 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startToolImages, type ToolImagesBoot, type ToolImagesTarget } from "./tool-images-boot.ts";
 
+// The injection's bridge name, published natively for cle-stage.
+const LEGACY = "__pinkieToolImages";
+
 type Call = { method: string; params: Record<string, unknown> };
 
 let boot: ToolImagesBoot | null = null;
@@ -82,15 +85,30 @@ describe("tool-images boot", () => {
     expect(timers).toEqual([]);
   });
 
-  it("publishes Pinkie.toolImages without adding a window global and ignores late writes", () => {
+  it("publishes the same bridge on Pinkie.toolImages and __pinkieToolImages and ignores late writes", () => {
     const target = makeTarget();
     boot = startToolImages(target);
     const pinkie = target.Pinkie as Record<string, unknown>;
+    const loose = target as unknown as Record<string, unknown>;
     expect(pinkie.toolImages).toBe(boot!.bridge);
+    expect(loose[LEGACY]).toBe(boot!.bridge);
     pinkie.toolImages = { refresh() {} };
+    loose[LEGACY] = { refresh() {} };
     expect(pinkie.toolImages).toBe(boot!.bridge);
-    expect(Object.hasOwn(target, "__pinkieToolImages")).toBe(false);
+    expect(loose[LEGACY]).toBe(boot!.bridge);
     expect(startToolImages(target)).toBeNull();
+  });
+
+  it("serves the active session's traces through __pinkieToolImages (cle-stage reads it)", async () => {
+    reply = { calls: { c1: { name: "看了", images: [img("a.png")] } } };
+    const target = makeTarget();
+    boot = startToolImages(target);
+    await boot!.bridge.refresh();
+    const legacy = (target as unknown as Record<string, unknown>)[LEGACY] as {
+      traces: Record<string, { images?: unknown[] }>;
+    };
+    expect(legacy.traces.c1?.images).toHaveLength(1);
+    expect(legacy.traces).toBe(boot!.bridge.traces);
   });
 
   it("reads the active session's trace and paints at most four thumbnails, +N and the first name", async () => {
