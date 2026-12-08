@@ -11,6 +11,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { AskUserCardView } from "../ask-user-controller.ts";
+import { findAskCardAnchor, placeAskCard, readAskCardViewport } from "../ask-user-position.ts";
 
 export type AskUserCardHandlers = {
   onPick: (labels: string[], other?: string) => void;
@@ -23,8 +24,53 @@ export class AskUserCard extends LitElement {
   @state() private picked = new Set<string>();
   @state() private other = "";
 
+  private positionTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly reposition = (): void => {
+    const card = this.querySelector<HTMLElement>(".laolao-ask");
+    if (!card) {
+      return;
+    }
+    const anchor = findAskCardAnchor(this);
+    placeAskCard(card, anchor?.getBoundingClientRect() ?? null, readAskCardViewport());
+  };
+
   override createRenderRoot() {
     return this;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // Same triggers as the legacy injection: viewport changes, any scroll, and a
+    // slow poll for composer layout changes no event reports.
+    window.addEventListener("resize", this.reposition, { passive: true });
+    window.visualViewport?.addEventListener("resize", this.reposition, { passive: true });
+    window.visualViewport?.addEventListener("scroll", this.reposition, { passive: true });
+    document.addEventListener("scroll", this.reposition, { capture: true, passive: true });
+  }
+
+  override disconnectedCallback(): void {
+    window.removeEventListener("resize", this.reposition);
+    window.visualViewport?.removeEventListener("resize", this.reposition);
+    window.visualViewport?.removeEventListener("scroll", this.reposition);
+    document.removeEventListener("scroll", this.reposition, { capture: true });
+    this.stopPositionTimer();
+    super.disconnectedCallback();
+  }
+
+  override updated(): void {
+    if (!this.view) {
+      this.stopPositionTimer();
+      return;
+    }
+    this.reposition();
+    this.positionTimer ??= setInterval(this.reposition, 400);
+  }
+
+  private stopPositionTimer(): void {
+    if (this.positionTimer !== null) {
+      clearInterval(this.positionTimer);
+      this.positionTimer = null;
+    }
   }
 
   private renderCard(): TemplateResult | typeof nothing {
