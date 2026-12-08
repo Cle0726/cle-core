@@ -73,6 +73,22 @@ const EXPECTED_METRICS = [
 ];
 
 async function openBoard({ page, theme }) {
+  // Wait for at least one root, then fail with diagnostics if the desk is not unique.
+  await page.waitForSelector("#pinkie-study-desk", { timeout: 30_000 });
+  const roots = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll("#pinkie-study-desk")];
+    return {
+      count: nodes.length,
+      parents: nodes.map((n) => `${n.parentElement?.tagName}#${n.parentElement?.id || ""}`),
+      htmlLen: nodes.map((n) => n.outerHTML.length),
+      scripts: [...document.querySelectorAll("script[src],link[href]")]
+        .map((n) => n.getAttribute("src") || n.getAttribute("href") || "")
+        .filter((u) => /laolao-(study|learning)|study-desk/.test(u))
+        .slice(0, 20),
+      legacyGlobals: Object.keys(window).filter((k) => /pinkieStudyDesk|StudyDesk/.test(k)),
+    };
+  });
+  assert.equal(roots.count, 1, `single native desk root; diagnostics=${JSON.stringify(roots)}`);
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
   // Baseline of window.__* globals is taken once the native shell exists and before
