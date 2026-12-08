@@ -60,6 +60,9 @@ const workStatus = {
     ],
   },
 };
+// rows() draws one .pk-mtask__row per background command, reasoning job and tier child.
+const EXPECTED_ROWS =
+  workStatus.background.length + workStatus.reasoning.jobs.length + workStatus.tier.children.length;
 
 const scenario = {
   assistantName: "Pinkie",
@@ -119,7 +122,7 @@ await captureShots({
   name: "k6-metre-tasks",
   route: "chat",
   scenario,
-  widths: [1440],
+  widths: [1440, 820],
   async setup({ page }) {
     await page.route(BLOCKED, (route) =>
       route.fulfill({
@@ -155,19 +158,29 @@ await captureShots({
     // Opening the workbench starts its async switchSession; when that settles it
     // can close every tab (closeAllTabs) or redraw the welcome screen, wiping a
     // page opened a moment earlier. Click again until the page stays up.
-    const fourth = page.locator(".pk-mtask__row").nth(3);
+    // Wait for every mocked row (EXPECTED_ROWS), not a fixed index.
+    const rowCount = () =>
+      page
+        .locator(".pk-mtask__row")
+        .evaluateAll((list) => list.filter((n) => n.getClientRects().length > 0).length);
     for (let attempt = 1; ; attempt++) {
       await entry.click();
-      const shown = await fourth
-        .waitFor({ timeout: 5_000 })
+      const shown = await page
+        .waitForFunction(
+          (n) => document.querySelectorAll(".pk-mtask__row").length >= n,
+          EXPECTED_ROWS,
+          { timeout: 5_000 },
+        )
         .then(() => page.waitForTimeout(500))
-        .then(() => fourth.isVisible())
+        .then(async () => (await rowCount()) >= EXPECTED_ROWS)
         .catch(() => false);
       if (shown) {
         break;
       }
       if (attempt >= 6) {
-        throw new Error("后台任务 page did not stay open after 6 clicks");
+        throw new Error(
+          `后台任务 page did not stay open with ${EXPECTED_ROWS} rows after 6 clicks (saw ${await rowCount()})`,
+        );
       }
     }
     // The running count on the tab button comes from the same status.
