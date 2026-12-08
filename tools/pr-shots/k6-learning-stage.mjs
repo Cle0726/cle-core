@@ -145,7 +145,54 @@ await captureShots({
     } catch {
       console.warn("k6-learning-stage: native poll did not draw the stage, rendering it directly");
       await page.evaluate((remote) => window.Pinkie.learning.stage.render(remote), activity);
-      await stage.waitFor({ state: "visible", timeout: 10_000 });
+      // run 48018039699: neither the poll nor render() drew it, with no hint why. renderStage
+      // stands down when an inline card owns the activity (hasActivity), when there is no
+      // composer anchor, or when something removes the node again; dump all of that on failure.
+      await stage.waitFor({ state: "visible", timeout: 10_000 }).catch(async (error) => {
+        const diag = await page.evaluate((id) => {
+          const visible = (el) => {
+            const box = el.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== "hidden";
+          };
+          const where = (el) => {
+            const group = el.closest(".chat-group");
+            return {
+              visible: visible(el),
+              group: group ? group.className : null,
+              groupDisplay: group ? getComputedStyle(group).display : null,
+            };
+          };
+          const active = document.querySelector(
+            ".sidebar-recent-session--active[data-session-key]",
+          );
+          const inline = window.Pinkie?.learning?.inline || window.__pinkieLearningInline;
+          const pageKey = active?.getAttribute("data-session-key") || "";
+          return {
+            mode: document.documentElement.getAttribute("data-laolao-mode"),
+            activeSession: pageKey,
+            stages: [...document.querySelectorAll(".laolao-learning-stage")].map((el) => ({
+              hidden: el.hidden,
+              ...where(el),
+            })),
+            composer: Boolean(
+              document.querySelector(".agent-chat__composer-shell, .agent-chat__input"),
+            ),
+            inlineSource: window.Pinkie?.learning?.inline ? "native" : inline ? "legacy" : null,
+            inlineOwnsMain: inline?.hasActivity?.("agent:learning:main", id) ?? null,
+            inlineOwnsPage: pageKey ? (inline?.hasActivity?.(pageKey, id) ?? null) : null,
+            inlineStats: inline?.stats?.() ?? null,
+            inlineCards: [...document.querySelectorAll(".pinkie-learning-inline")].map(where),
+            current: (() => {
+              const c = window.Pinkie?.learning?.stage?.current;
+              const remote = typeof c === "function" ? c() : c;
+              return remote?.current?.id ?? remote?.id ?? null;
+            })(),
+          };
+        }, activity.current.id);
+        throw new Error(`learning stage never became visible: ${JSON.stringify(diag)}`, {
+          cause: error,
+        });
+      });
     }
     await page.evaluate(() => {
       document.querySelector(".laolao-learning-stage")?.scrollIntoView({ block: "end" });
