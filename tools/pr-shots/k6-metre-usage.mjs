@@ -25,6 +25,18 @@ const BLOCKED = ["laolao-metre-usage.js", "laolao-metre-usage.css"];
 const BLOCKED_RE = /\/laolao-metre-usage\.(?:js|css)(?:\?|$)/;
 const KEY = "aside.sidebar .laolao-session-controls .pk-metre-nav--usage";
 
+// Runs in the page: is the first match fully inside the window?
+function keyOnScreen(selector) {
+  const el = document.querySelector(selector);
+  if (!el) {
+    return false;
+  }
+  const r = el.getBoundingClientRect();
+  return (
+    r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+  );
+}
+
 const scenario = {
   assistantName: "Pinkie",
   sessionKey,
@@ -136,15 +148,21 @@ function shoot(name, openPage) {
         throw new Error("Pinkie.metreUsage is not the cle-core bridge");
       }
 
-      // Narrow layouts start with the sidebar folded away.
+      // Narrow layouts start with the sidebar folded away. At 820 the closed
+      // drawer keeps the key laid out but translated off-screen, so Playwright
+      // still calls it visible (run 47987102649: "element is outside of the
+      // viewport"). Test its box against the window, as #540 does for the gear.
       const key = page.locator(KEY);
       await key.first().waitFor({ state: "attached", timeout: 30_000 });
-      if (!(await key.first().isVisible())) {
-        const expand = page.locator('button[aria-label="展开侧边栏"]');
-        if (await expand.count()) {
-          await expand.first().click();
+      if (!(await page.evaluate(keyOnScreen, KEY))) {
+        const toggle = page.locator(".topbar-nav-toggle").first();
+        const expand = page.locator('button[aria-label="展开侧边栏"]').first();
+        if (await toggle.isVisible()) {
+          await toggle.click();
+        } else if (await expand.isVisible()) {
+          await expand.click();
         }
-        await key.first().waitFor({ state: "visible", timeout: 10_000 });
+        await page.waitForFunction(keyOnScreen, KEY, { timeout: 30_000 });
       }
       const count = await key.count();
       if (count !== 1) {
