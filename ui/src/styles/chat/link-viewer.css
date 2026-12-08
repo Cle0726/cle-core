@@ -52,7 +52,8 @@
   border: 1px solid var(--border-strong, rgba(205, 70, 127, 0.38));
   border-radius: 999px;
   background: var(--accent-subtle, #ffe6f0);
-  color: var(--accent, #e94f91);
+  /* Darkened accent: the pill text stays >= 4.5:1 on accent-subtle for any theme accent. */
+  color: color-mix(in srgb, var(--accent, #e94f91) 70%, #000);
   cursor: pointer;
   transition:
     background 120ms ease,
@@ -208,6 +209,44 @@
 
 .laolao-link-viewer__fallback-copy:hover {
   background: var(--accent-hover, #d83f7f);
+}
+
+/* Night: the dialog's surfaces are fixed light colours, so at night the header,
+   body and fallback box switch to dark surfaces with light text; the pink header
+   rule and pill outlines stay. */
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-link-viewer__header {
+  background: rgba(36, 20, 30, 0.94);
+  border-bottom-color: rgba(255, 143, 190, 0.42);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-link-viewer__url {
+  color: #f2d6e4;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  :is(.laolao-link-viewer__external, .laolao-link-viewer__close) {
+  border-color: rgba(255, 143, 190, 0.6);
+  background: rgba(255, 143, 190, 0.16);
+  color: #ffc4dd;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  :is(.laolao-link-viewer__external, .laolao-link-viewer__close):hover {
+  background: #ff8fbe;
+  color: #2b0f1f;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-link-viewer__body {
+  background: rgba(28, 18, 24, 0.96);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-link-viewer__fallback-url {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f2d6e4;
 }
 
 /* Rail launcher (#laolao-browser-workspace-entry): hidden outside Pinkie mode. */
