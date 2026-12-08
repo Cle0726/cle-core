@@ -15,6 +15,11 @@ const code = readdirSync(codeDir)
   .map((name) => readFileSync(path.join(codeDir, name), "utf8"))
   .join("\n");
 
+// Modifiers the injection never styled either: hooks for code, not looks.
+// pk-eng-card--setup: paintSetup finds the banner's setup card by it;
+// pk-eng-chip--tree: marks the 新工作树 chip (styled by pk-eng-chip--plan).
+const HOOK_ONLY = new Set(["pk-eng-card--setup", "pk-eng-chip--tree"]);
+
 function declarationsFor(selector: string): string {
   const out: string[] = [];
   for (const match of rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
@@ -36,7 +41,9 @@ describe("metre-engine.css", () => {
   it("styles every modifier class the native engine code draws", () => {
     const modifiers = [...new Set(code.match(/pk-eng-[a-z0-9_]+--[a-z0-9-]+/g) ?? [])];
     expect(modifiers.length).toBeGreaterThan(0);
-    const unstyled = modifiers.filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9_-])`).test(rules));
+    const unstyled = modifiers.filter(
+      (cls) => !HOOK_ONLY.has(cls) && !new RegExp(`\\.${cls}(?![a-z0-9_-])`).test(rules),
+    );
     expect(unstyled).toEqual([]);
   });
 
