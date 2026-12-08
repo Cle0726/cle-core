@@ -1221,6 +1221,20 @@ export function createSideBySideController(
     refreshActiveComparisonOnWake();
   };
 
+  // The legacy injection is a `<script defer>` that may run after this module
+  // rendered once; it claims `window.Pinkie.sideBySide` synchronously, and every
+  // deferred script has run by DOMContentLoaded. Re-notify then so the pane
+  // re-renders and yields (see resolveNativeSideBySideSnapshot).
+  let legacyAtStart = false;
+  const handleDocumentReady = (): void => {
+    if (disposed) {
+      return;
+    }
+    if (isLegacyActive() !== legacyAtStart) {
+      notify();
+    }
+  };
+
   const controller: SideBySideController = {
     start: () => {
       if (started || disposed) {
@@ -1228,6 +1242,10 @@ export function createSideBySideController(
       }
       started = true;
       doc?.addEventListener("visibilitychange", handleVisibilityChange);
+      if (doc?.readyState === "loading") {
+        legacyAtStart = isLegacyActive();
+        doc.addEventListener("DOMContentLoaded", handleDocumentReady, { once: true });
+      }
       win?.addEventListener("pinkie:app-foreground", handleAppForeground);
       acquireSideBySideBridge(bridgeEntry);
     },
@@ -1237,6 +1255,7 @@ export function createSideBySideController(
       }
       disposed = true;
       doc?.removeEventListener("visibilitychange", handleVisibilityChange);
+      doc?.removeEventListener("DOMContentLoaded", handleDocumentReady);
       win?.removeEventListener("pinkie:app-foreground", handleAppForeground);
       listeners.clear();
       releaseSideBySideBridge(bridgeEntry);
