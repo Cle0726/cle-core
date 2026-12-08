@@ -281,3 +281,11 @@ html .chat-thread-inner>.chat-group.user:first-child::before,
 html .chat-thread-inner>.chat-group.user:first-child::after {
   display: none;
 }
+
+/* cle-core#702 协调者 09:25：助手消息平铺后，页脚模型标签要与正文左缘对齐。msg-meta__summary 里时间戳排在
+ * 模型标签前面，平时 opacity 0（悬停才显示）却仍占一整段宽度（「2026年12月8日 9:33」约 97px），把标签推到正文右边。
+ * 只调助手页脚的顺序：标签在前、时间戳排到后面，悬停照样淡入。 */
+html .chat-group.assistant .chat-group-footer .msg-meta__summary > .chat-group-timestamp {
+  order: 1;
+  margin-left: 6px;
+}

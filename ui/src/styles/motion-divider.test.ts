@@ -75,4 +75,11 @@ describe("K6 motion-system / divider native ports", () => {
     expect(css).toContain("border-right: 3px solid var(--pv-accent)");
     expect(css).toMatch(/\.chat-group\.user:first-child::before[\s\S]*display: none/);
   });
+
+  it("divider puts the assistant footer model chip before the hover-only timestamp (#702)", () => {
+    const css = stripComments(read("divider.css"));
+    expect(css).toMatch(
+      /html \.chat-group\.assistant \.chat-group-footer \.msg-meta__summary > \.chat-group-timestamp \{\s*order: 1;/,
+    );
+  });
 });
