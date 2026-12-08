@@ -17,6 +17,7 @@ import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
 import { installMetrePr } from "./lib/metre-pr/metre-pr-boot.ts";
 import { installMetrePrefs } from "./lib/metre-prefs/metre-prefs-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
+import { installMetreThumbs } from "./lib/metre-thumbs/metre-thumbs-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
@@ -109,6 +110,9 @@ installSelectionToolbar(installSelectionActions());
 // K6-15: native image lightbox (window.__laolaoImageViewer bridge); inert when the
 // legacy injection already owns it.
 installImageViewer();
+// K6-26: Metre composer thumbnails open in that lightbox (window.Pinkie.metreThumbs); decides at
+// DOMContentLoaded and stays inert when the legacy laolao-metre-thumbs.js injection is loaded.
+installMetreThumbs();
 // K6-15: show Pinkie's first-person "我" as "碧琪" in the chat window (text nodes only).
 // Inert when the legacy injection owns window.__pinkieFirstPerson.
 installFirstPerson();
