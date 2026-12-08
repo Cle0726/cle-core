@@ -15,6 +15,10 @@ import {
   LASER_RAIL_ENTRY_ID,
   LASER_SETTINGS_ID,
   LASER_TOOLBAR_ID,
+  SETTINGS_EDGE,
+  SETTINGS_GAP,
+  SETTINGS_MAX_HEIGHT,
+  SETTINGS_WIDTH,
   createLaserPointer,
   type LaserPointer,
 } from "./laser-pointer.ts";
@@ -535,10 +539,89 @@ describe("settings panel", () => {
       [...panel.querySelectorAll(".laser-swatch")].map((s) => s.getAttribute("aria-pressed")),
     ).toEqual(["true", "false", "false", "false"]);
     expect(panel.querySelector(".laser-foot")?.textContent).toBe("右键图标随时调整 · 设置自动保存");
+    // Above the launcher: 600px tall (CSS max; jsdom has no layout), 10px gap.
     expect(panel.style.left).toBe("88px");
-    expect(panel.style.bottom).toBe("78px");
+    expect(panel.style.top).toBe(`${700 - SETTINGS_GAP - SETTINGS_MAX_HEIGHT}px`);
+    expect(panel.style.bottom).toBe("");
     btn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+  });
+
+  it("stays on screen: opens below a rail entry near the top, clamps a tall panel, and survives a hidden anchor", () => {
+    const p = make();
+    const inView = (panel: HTMLElement, height: number) => {
+      const top = Number.parseFloat(panel.style.top);
+      const left = Number.parseFloat(panel.style.left);
+      expect(top).toBeGreaterThanOrEqual(SETTINGS_EDGE);
+      expect(top + height).toBeLessThanOrEqual(window.innerHeight - SETTINGS_EDGE);
+      expect(left).toBeGreaterThanOrEqual(SETTINGS_EDGE);
+      expect(left + SETTINGS_WIDTH).toBeLessThanOrEqual(window.innerWidth - SETTINGS_EDGE);
+    };
+    // The right rail entry sits near the top right: no room above, so below.
+    const rail = document.createElement("button");
+    rail.id = LASER_RAIL_ENTRY_ID;
+    const railRect = { left: window.innerWidth - 44, top: 60, bottom: 96, width: 36, height: 36 };
+    rail.getBoundingClientRect = () => railRect as DOMRect;
+    document.body.append(rail);
+    p.openSettings(rail);
+    let panel = document.getElementById(LASER_SETTINGS_ID)!;
+    expect(panel.style.top).toBe(`${96 + SETTINGS_GAP}px`);
+    inView(panel, Math.min(SETTINGS_MAX_HEIGHT, window.innerHeight - 2 * SETTINGS_EDGE));
+    p.openSettings();
+
+    // A short window: the 600px panel is clamped to the top edge, not pushed off.
+    const tall = vi.spyOn(window, "innerHeight", "get").mockReturnValue(500);
+    p.openSettings(rail);
+    panel = document.getElementById(LASER_SETTINGS_ID)!;
+    expect(panel.style.top).toBe(`${SETTINGS_EDGE}px`);
+    inView(panel, 500 - 2 * SETTINGS_EDGE);
+    p.openSettings();
+    tall.mockRestore();
+
+    // A hidden anchor (zero rect) falls back to the bottom-left corner.
+    rail.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, bottom: 0, right: 0, width: 0, height: 0 }) as DOMRect;
+    p.openSettings(rail);
+    panel = document.getElementById(LASER_SETTINGS_ID)!;
+    expect(panel.style.left).toBe(`${SETTINGS_EDGE}px`);
+    inView(panel, Math.min(SETTINGS_MAX_HEIGHT, window.innerHeight - 2 * SETTINGS_EDGE));
+    p.openSettings();
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+  });
+
+  it("a real right-click on the launcher's svg toggles the panel closed, not closed-then-reopened", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      footer();
+      const p = make();
+      p.mountLauncher();
+      const btn = document.getElementById(LASER_ENTRY_ID)!;
+      const svg = btn.querySelector("svg")!;
+      const rightClick = (el: Element) => {
+        el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 2 }));
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      };
+      rightClick(svg);
+      expect(document.getElementById(LASER_SETTINGS_ID)).not.toBeNull();
+      vi.advanceTimersByTime(0);
+      // pointerdown on the <path> inside must not dismiss before contextmenu toggles.
+      rightClick(svg.querySelector("path") ?? svg);
+      expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+
+      // Same for the rail entry, which also opens the panel.
+      const rail = document.createElement("button");
+      rail.id = LASER_RAIL_ENTRY_ID;
+      rail.innerHTML = '<svg viewBox="0 0 24 24"><path d="M0 0h1"/></svg>';
+      document.body.append(rail);
+      p.openSettings(rail);
+      vi.advanceTimersByTime(0);
+      rail.querySelector("path")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      expect(document.getElementById(LASER_SETTINGS_ID)).not.toBeNull();
+      document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("applies and saves slider and colour changes live", () => {

@@ -56,8 +56,10 @@ async function openNavDrawer(page) {
 }
 
 /**
- * Closes the drawer again. The overlay canvas now covers the page, so the
- * toggle is clicked from the page rather than through the pointer.
+ * Closes the drawer again. The overlay canvas never blocks clicks
+ * (`pointer-events: none`), but the open toolbox listens to `pointerdown` on
+ * window, so a real click would leave a ripple / stroke in the shot; the
+ * toggle is clicked from the page instead.
  */
 async function closeNavDrawer(page) {
   await page.evaluate((open) => {
@@ -259,6 +261,35 @@ await captureShots({
       .locator("#laolao-splash")
       .waitFor({ state: "hidden", timeout: 30_000 })
       .catch(() => {});
+    // mac-review #567: opened from the right rail entry (near the top, or
+    // hidden with a zero rect at 820) the panel must stay on screen too.
+    const rail = await page.evaluate(() => {
+      const entry = document.getElementById("pinkie-laser-rail-entry");
+      if (!entry) {
+        return null;
+      }
+      const menu = () =>
+        entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      menu();
+      const rect = document.getElementById("pinkie-laser-settings")?.getBoundingClientRect();
+      menu();
+      return {
+        anchorTop: Math.round(entry.getBoundingClientRect().top),
+        top: rect ? Math.round(rect.top) : null,
+        bottom: rect ? Math.round(rect.bottom) : null,
+        inViewport: rect
+          ? rect.left >= 0 &&
+            rect.top >= 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight
+          : false,
+        closed: !document.getElementById("pinkie-laser-settings"),
+      };
+    });
+    console.log(`k6-laser-pointer settings ${width}-${theme}: rail ${JSON.stringify(rail)}`);
+    if (!rail?.inViewport || !rail.closed) {
+      throw new Error(`settings panel from the rail entry is off screen ${JSON.stringify(rail)}`);
+    }
     const path = await pressLaserEntry(page, "presentation-settings");
     console.log(`k6-laser-pointer settings ${width}-${theme}: opened via ${path}`);
     const panel = page.locator("#pinkie-laser-settings");
