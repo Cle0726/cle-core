@@ -115,6 +115,7 @@ export class MetreApprovalModal extends LitElement {
     }
     dialog.approval-dialog::backdrop {
       background: rgba(27, 26, 24, 0.42);
+      -webkit-backdrop-filter: blur(6px);
       backdrop-filter: blur(6px);
     }
     .approval-card {

@@ -91,6 +91,7 @@ export class MetreExportDialog extends LitElement {
     }
     dialog.export-dialog::backdrop {
       background: rgba(27, 26, 24, 0.36);
+      -webkit-backdrop-filter: blur(6px);
       backdrop-filter: blur(6px);
     }
     @media (prefers-reduced-motion: no-preference) {
