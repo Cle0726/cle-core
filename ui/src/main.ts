@@ -36,6 +36,7 @@ import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
+import { installFeedback } from "./pages/config/feedback-boot.ts";
 import { installPowerSettings } from "./pages/config/power-settings-boot.ts";
 import { installSelectionToolbar } from "./pages/chat/selection-actions-toolbar.ts";
 import { installUpdateDialog } from "./pages/config/update-dialog-boot.ts";
@@ -117,6 +118,9 @@ installBiqiNotices();
 // K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
 installComposerBang();
+// K6-18: 帮碧琪变好 settings card + first-launch question; decides at DOMContentLoaded and stays
+// inert when the legacy laolao-feedback.js injection is loaded.
+installFeedback();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
