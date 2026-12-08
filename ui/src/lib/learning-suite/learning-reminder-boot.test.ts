@@ -213,7 +213,9 @@ describe("installLearningReminder", () => {
     const header = addHeader();
     await vi.waitFor(() => expect(line()?.parentElement).toBe(header));
 
+    // The injection's own reconcile order: class on the header, then its line.
     target[LEGACY_KEY] = { refresh: () => {} };
+    header.classList.add("pinkie-learning-reminder-host");
     const legacy = document.createElement("div");
     legacy.id = "pinkie-learning-reminder";
     legacy.dataset.legacy = "1";
@@ -222,6 +224,9 @@ describe("installLearningReminder", () => {
       expect(document.querySelectorAll("#pinkie-learning-reminder")).toHaveLength(1),
     );
     expect(line()?.dataset.legacy).toBe("1");
+    // Yielding drops only the native line: the legacy line still needs the
+    // host class and its owner will not add it again.
+    expect(header.classList.contains("pinkie-learning-reminder-host")).toBe(true);
   });
 
   it("drops its observer on pagehide, re-arms on pageshow and cleans up on dispose", async () => {
