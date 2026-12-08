@@ -1173,3 +1173,47 @@ describe("bootstrap (live mode)", () => {
     }
   });
 });
+
+describe("bindLiveShellActions offlineQueue (k83c)", () => {
+  function setup(error: Error | null) {
+    const target = new FakeShellTarget();
+    const request = vi.fn(async () => {
+      if (error) {
+        throw error;
+      }
+      return {};
+    });
+    const enqueue = vi.fn();
+    const handle = bindLiveShellActions(target, {
+      rpc: { request },
+      getSelectedKey: () => "session-1",
+      setSelectedKey: () => {},
+      refreshSessions: async () => {},
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+      offlineQueue: { enqueue },
+    });
+    return { target, request, enqueue, handle };
+  }
+
+  it("parks a send rejected with 'gateway not connected' in the offline queue", async () => {
+    const { target, request, enqueue } = setup(new Error("gateway not connected"));
+    dispatchDetail(target, "metre-send-message", { key: "session-1", text: "later" });
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith({
+      id: expect.any(String),
+      sessionKey: "session-1",
+      text: "later",
+    });
+  });
+
+  it("does not queue other failures (old silent fallback preserved)", async () => {
+    const { target, request, enqueue } = setup(new Error("request timeout: chat.send"));
+    dispatchDetail(target, "metre-send-message", { key: "session-1", text: "x" });
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+});

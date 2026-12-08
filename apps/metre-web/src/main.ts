@@ -1,4 +1,7 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
+import { ComposerController } from "./controllers/composer-controller.js";
+import { FocusManager } from "./a11y/focus-manager.js";
+import type { ComposerQueueItem } from "./state/composer-queue-store.js";
 import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
@@ -607,6 +610,16 @@ export interface LiveShellActionPorts {
     readonly text: string;
     readonly idempotencyKey: string;
   }) => void;
+  /** Optional offline queue (K8-3 k83c): when `chat.send` is rejected because the gateway is not
+   * connected, the message is parked here instead of being silently dropped; the host drains it
+   * in order on reconnect (see `drainOfflineQueue` in `bootstrap()`). Omitted => old behavior. */
+  readonly offlineQueue?: {
+    enqueue(item: {
+      readonly id: string;
+      readonly sessionKey: string;
+      readonly text: string;
+    }): void;
+  };
 }
 
 export interface LiveShellActionHandle {
@@ -698,6 +711,11 @@ function normalizeSessionKey(key: string | null | undefined): string | null {
   return key && key.length > 0 ? key : null;
 }
 
+/** True for the gateway client's own "not connected" rejection (see `GatewayClient.request`). */
+export function isGatewayNotConnectedError(error: unknown): boolean {
+  return error instanceof Error && error.message === "gateway not connected";
+}
+
 /**
  * Binds the five real-connect-mode shell actions `<metre-app>` bubbles
  * (`metre-send-message`, `metre-abort-turn`, `metre-new-session`,
@@ -743,8 +761,16 @@ export function bindLiveShellActions(
         idempotencyKey,
       })
       .then(() => ports.refreshSessions())
-      .catch(() => {
-        // Safe fallback: no error-surfacing UI slot for a failed send yet.
+      .catch((error: unknown) => {
+        // Disconnected send: park it for in-order redelivery on reconnect. Any other failure keeps
+        // the old safe fallback (no error-surfacing UI slot for a failed send yet).
+        if (ports.offlineQueue && isGatewayNotConnectedError(error)) {
+          try {
+            ports.offlineQueue.enqueue({ id: idempotencyKey, sessionKey, text });
+          } catch {
+            // Safe fallback: a queue failure must never crash the shell.
+          }
+        }
       });
   };
 
@@ -1121,12 +1147,42 @@ export async function bootstrap(): Promise<void> {
     });
   };
 
+  // K8-3 k83c: messages rejected while disconnected are parked in ComposerController's queue and
+  // redelivered in order over `chat.send` once the gateway reconnects (drainQueue stops on the
+  // first failure and marks that item "failed").
+  const offlineComposer = new ComposerController({
+    focusManager: new FocusManager(),
+    engines: [],
+  });
+  let offlineItems: readonly ComposerQueueItem[] = [];
+  const enqueueOffline = (item: { id: string; sessionKey: string; text: string }) => {
+    offlineItems = [...offlineItems, { id: item.id, sessionKey: item.sessionKey, text: item.text }];
+    offlineComposer.setQueueItems(offlineItems);
+  };
+  const drainOfflineQueue = async (): Promise<void> => {
+    if (offlineItems.length === 0) {
+      return;
+    }
+    for (const key of new Set(offlineItems.map((item) => item.sessionKey))) {
+      offlineComposer.setActiveSessionKey(key ?? null);
+      await offlineComposer.drainQueue((item) =>
+        gateway.request("chat.send", {
+          sessionKey: item.sessionKey,
+          message: item.text ?? item.message ?? "",
+          idempotencyKey: item.id,
+        }),
+      );
+    }
+    offlineItems = offlineComposer.snapshot().queueItems;
+  };
+
   gateway.onState((state) => {
     paint();
     if (state === "connected") {
       void refreshLockStatus();
       void refreshApprovals();
       void refreshSessions().then(() => runReconnectCatchup());
+      void drainOfflineQueue().catch(() => {});
       void diffWorkbenchWire.refreshActiveDiff();
     }
   });
@@ -1223,6 +1279,7 @@ export async function bootstrap(): Promise<void> {
     onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) => {
       app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey);
     },
+    offlineQueue: { enqueue: enqueueOffline },
   });
 
   const disposeLiveShell = () => {
