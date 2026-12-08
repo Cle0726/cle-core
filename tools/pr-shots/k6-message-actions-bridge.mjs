@@ -94,12 +94,59 @@ async function probeBridge(page) {
   }, LEGACY_SRC.source);
 }
 
+// The row is opacity 0 until `.chat-group:hover` (message-actions.css), and
+// Playwright's "visible" state ignores opacity, so a green run could shoot an
+// invisible row (run 48062906016: native shots showed only delete / expand).
+// Hover after the splash is gone, then require the computed opacity to reach 1;
+// if a re-render dropped the hover (headless Chromium does not re-hit-test
+// without a mouse move), move away and back once, then fail with what is under
+// the pointer.
 async function showActionRow(page) {
-  await page.locator(".chat-group.assistant").last().hover();
-  await page
-    .locator(".pinkie-msg-row--assistant")
-    .last()
-    .waitFor({ state: "visible", timeout: 30_000 });
+  await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+  const group = page.locator(".chat-group.assistant").last();
+  const row = page.locator(".pinkie-msg-row--assistant").last();
+  const shown = async () => {
+    await group.hover();
+    await row.waitFor({ state: "visible", timeout: 30_000 });
+    return page
+      .waitForFunction(
+        () => {
+          const rows = document.querySelectorAll(".pinkie-msg-row--assistant");
+          const last = rows[rows.length - 1];
+          return Boolean(last) && getComputedStyle(last).opacity === "1";
+        },
+        undefined,
+        { timeout: 5_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+  };
+  if (await shown()) {
+    return;
+  }
+  console.log("[action-row] hover lost after first hover; moving the pointer away and back");
+  await page.mouse.move(0, 0);
+  if (await shown()) {
+    return;
+  }
+  const box = await group.boundingBox();
+  const state = await page.evaluate(
+    ({ x, y }) => {
+      const rows = document.querySelectorAll(".pinkie-msg-row--assistant");
+      const last = rows[rows.length - 1];
+      const groups = document.querySelectorAll(".chat-group.assistant");
+      const hit = document.elementFromPoint(x, y);
+      return {
+        rowOpacity: last ? getComputedStyle(last).opacity : null,
+        groupHovered: groups[groups.length - 1]?.matches(":hover") ?? null,
+        hit: hit ? `${hit.tagName.toLowerCase()}.${[...hit.classList].join(".")}` : null,
+      };
+    },
+    { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 },
+  );
+  throw new Error(`assistant action row stayed transparent after hover: ${JSON.stringify(state)}`);
 }
 
 // 1. Legacy injection blocked: the native bridge is the one on the page.
