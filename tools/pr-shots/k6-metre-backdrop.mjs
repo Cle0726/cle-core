@@ -2,12 +2,17 @@
 // K6: Metre 底部像素画带 migrated from laolao-metre-backdrop.js into cle-core
 // (ui/src/lib/metre-backdrop/metre-backdrop-boot.ts attaching the already-migrated controller;
 // styles in ui/src/styles/metre-backdrop.css). The installed Pinkie bundle still ships the legacy
-// injection, so before navigation these files are answered with 200 and an empty body
+// injection, so before navigation this file is answered with 200 and an empty body
 // (see stubLegacyInjection):
 //   - laolao-metre-backdrop.js
-//   - laolao-metre-backdrop.css
+// laolao-metre-backdrop.css is NOT blocked (same rule as #557 / #579, coordinator 12-07 20:57):
+// the native copy has no !important, and three of its "get out of the way" declarations lose to
+// laolao-metre-skin.css's !important backgrounds (body, .laolao-startup-home, .shell-nav). Those
+// stay on the injection side until the skin is migrated; without them body stays opaque and the
+// z-index:-1 canvas is painted underneath it (kx5 review 12-08 05:11: blank band, green job).
 // No other injection is blocked. Every shot asserts the legacy owner global is absent and the
-// native accessor owns window.Pinkie.metreBackdrop, so the band can only be cle-core's.
+// native accessor owns window.Pinkie.metreBackdrop, so the band can only be cle-core's; it also
+// asserts the band is visible and actually painted.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -34,10 +39,6 @@ const scenario = {
 async function stubLegacyInjection({ page }) {
   await page.route("**/laolao-metre-backdrop.js*", (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
-  );
-  // Blank the legacy stylesheet too, so the shots show cle-core's own copy.
-  await page.route("**/laolao-metre-backdrop.css*", (route) =>
-    route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
 }
 
@@ -83,5 +84,35 @@ await captureShots({
     assert.equal(await page.evaluate(() => window.Pinkie.metreBackdrop.mounted), true);
     // position:fixed only if cle-core's stylesheet shipped the migrated rules.
     assert.equal(await band.evaluate((el) => getComputedStyle(el).position), "fixed");
+    // Visible: it has a real on-screen box ...
+    const box = await band.boundingBox();
+    assert.ok(box && box.width > 0 && box.height > 0, `band has no box: ${JSON.stringify(box)}`);
+    // ... it actually painted something ...
+    const opaque = await band.evaluate((el) => {
+      const canvas = /** @type {HTMLCanvasElement} */ (el);
+      const data = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
+      if (!data) {
+        return 0;
+      }
+      let count = 0;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > 0) {
+          count++;
+        }
+      }
+      return count;
+    });
+    assert.ok(opaque > 0, "band canvas has no opaque pixels");
+    // ... and nothing in front of the z-index:-1 canvas paints a solid background over it.
+    const covers = await page.evaluate(() =>
+      [document.body, document.querySelector(".shell"), document.querySelector("main.content")]
+        .filter(Boolean)
+        .map((el) => [
+          el.tagName.toLowerCase() + "." + el.className,
+          getComputedStyle(el).backgroundColor,
+        ])
+        .filter(([, color]) => color !== "rgba(0, 0, 0, 0)" && color !== "transparent"),
+    );
+    assert.deepEqual(covers, [], `opaque layers cover the band: ${JSON.stringify(covers)}`);
   },
 });
