@@ -30,6 +30,37 @@ export function toggleLiveOverlay(
   return current === target ? null : target;
 }
 
+/** Viewport position of the notification dropdown: just under the bell,
+ * right edge flush with the bell's right edge. */
+export interface NotificationDropdownAnchor {
+  readonly top: number;
+  readonly right: number;
+}
+
+/** Gap between the bell's bottom edge and the dropdown. */
+export const NOTIFICATION_DROPDOWN_GAP = 6;
+
+/** Used when the bell cannot be measured (e.g. not rendered yet). */
+export const NOTIFICATION_DROPDOWN_FALLBACK: NotificationDropdownAnchor = Object.freeze({
+  top: 52,
+  right: 12,
+});
+
+/** Anchors the dropdown to the bell's bounding box in a viewport of
+ * `viewportWidth`; `null` (unmeasurable bell) yields the fallback. */
+export function notificationDropdownAnchor(
+  bell: { readonly bottom: number; readonly right: number } | null,
+  viewportWidth: number,
+): NotificationDropdownAnchor {
+  if (!bell || !Number.isFinite(bell.bottom) || !Number.isFinite(bell.right)) {
+    return NOTIFICATION_DROPDOWN_FALLBACK;
+  }
+  return {
+    top: Math.max(0, Math.round(bell.bottom + NOTIFICATION_DROPDOWN_GAP)),
+    right: Math.max(0, Math.round(viewportWidth - bell.right)),
+  };
+}
+
 /** Closes either any open live overlay (when `target` is omitted) or only the
  * matching overlay (leaving a different open overlay undisturbed). */
 export function closeLiveOverlay(

@@ -42,7 +42,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   bindLiveShellActions,
-  bindNotificationAndOnboardingActions,
+  bindNotificationActions,
   type LiveShellEventTarget,
   extractBootstrapToken,
   isApprovalRelatedThreadEvent,
@@ -67,10 +67,6 @@ import {
   type MetreNotification,
   type NotificationState,
 } from "./components/notifications/notification-store.js";
-import {
-  createMemoryOnboardingPreferenceStore,
-  shouldShowOnboardingCard,
-} from "./components/onboarding/onboarding-prefs.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import { createMemoryStorage } from "./state/workspace-prefs-bridge.js";
@@ -782,22 +778,16 @@ describe("bindLiveShellActions", () => {
   });
 });
 
-describe("bindNotificationAndOnboardingActions (K8-3 W12 notification-center/onboarding-card wiring)", () => {
+describe("bindNotificationActions (K8-3 W12 notification-center wiring)", () => {
   function createHarness() {
     const target = new FakeShellTarget();
     let notificationState: NotificationState = EMPTY_NOTIFICATION_STATE;
-    const onboardingStore = createMemoryOnboardingPreferenceStore();
-    let selectedKey: string | null = "session-1";
-    const requestMock = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({}));
     const repaint = vi.fn();
-    const handle = bindNotificationAndOnboardingActions(target, {
+    const handle = bindNotificationActions(target, {
       getNotificationState: () => notificationState,
       setNotificationState: (next) => {
         notificationState = next;
       },
-      onboardingStore,
-      getSelectedKey: () => selectedKey,
-      rpc: { request: requestMock },
       repaint,
     });
     return {
@@ -806,11 +796,6 @@ describe("bindNotificationAndOnboardingActions (K8-3 W12 notification-center/onb
       seedNotification: (notification: MetreNotification) => {
         notificationState = { items: [notification] };
       },
-      onboardingStore,
-      setSelectedKey: (key: string | null) => {
-        selectedKey = key;
-      },
-      requestMock,
       repaint,
       handle,
     };
@@ -868,32 +853,8 @@ describe("bindNotificationAndOnboardingActions (K8-3 W12 notification-center/onb
     expect(repaint).toHaveBeenCalledTimes(1);
   });
 
-  it("dismisses the onboarding card into its preference store and repaints", () => {
-    const { target, onboardingStore, repaint } = createHarness();
-    expect(shouldShowOnboardingCard(onboardingStore)).toBe(true);
-    dispatchDetail(target, "metre-onboarding-dismissed", undefined);
-    expect(shouldShowOnboardingCard(onboardingStore)).toBe(false);
-    expect(repaint).toHaveBeenCalledTimes(1);
-  });
-
-  it("sends a picked prompt as sessions.send against the currently selected session", async () => {
-    const { target, requestMock } = createHarness();
-    dispatchDetail(target, "metre-onboarding-prompt-picked", { chipId: "c1", prompt: "你好" });
-    await vi.waitFor(() => expect(requestMock).toHaveBeenCalled());
-    expect(requestMock).toHaveBeenCalledWith("sessions.send", { key: "session-1", text: "你好" });
-  });
-
-  it("drops a picked prompt when no session is selected, rather than fabricating one", async () => {
-    const { target, requestMock, setSelectedKey } = createHarness();
-    setSelectedKey(null);
-    dispatchDetail(target, "metre-onboarding-prompt-picked", { chipId: "c1", prompt: "你好" });
-    await Promise.resolve();
-    expect(requestMock).not.toHaveBeenCalled();
-  });
-
   it("stops responding to every bound event once disposed", () => {
-    const { target, getNotificationState, seedNotification, onboardingStore, repaint, handle } =
-      createHarness();
+    const { target, getNotificationState, seedNotification, repaint, handle } = createHarness();
     seedNotification(SAMPLE_NOTIFICATION);
     handle.dispose();
     repaint.mockClear();
@@ -901,9 +862,7 @@ describe("bindNotificationAndOnboardingActions (K8-3 W12 notification-center/onb
     dispatchDetail(target, "metre-notification-mark-all-read", undefined);
     dispatchDetail(target, "metre-notification-clear", { id: "n1" });
     dispatchDetail(target, "metre-notification-clear-all", undefined);
-    dispatchDetail(target, "metre-onboarding-dismissed", undefined);
     expect(getNotificationState().items[0]!.read).toBe(false);
-    expect(shouldShowOnboardingCard(onboardingStore)).toBe(true);
     expect(repaint).not.toHaveBeenCalled();
   });
 });

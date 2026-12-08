@@ -71,12 +71,6 @@ import {
   detectTaskCompletions,
 } from "./components/notifications/notification-triggers.js";
 import type { MetreBoardMarkView } from "./controllers/board-controller.js";
-import {
-  createMemoryOnboardingPreferenceStore,
-  shouldShowOnboardingCard,
-  dismissOnboardingCard,
-  type OnboardingPreferenceStore,
-} from "./components/onboarding/onboarding-prefs.js";
 import { parseGalleryQuery, type GalleryQuerySuccess } from "./testing/gallery/gallery-fixtures.js";
 import type { MetreGalleryPage } from "./testing/gallery/gallery-page.js";
 
@@ -855,27 +849,23 @@ export function bindLiveShellActions(
   };
 }
 
-export interface NotificationAndOnboardingPorts {
+export interface NotificationActionPorts {
   /** Current notification queue; read fresh on every event so this stays a
    * thin forwarder with no state copy of its own, same no-state-ownership
    * rule `<metre-notification-center>` itself follows. */
   readonly getNotificationState: () => NotificationState;
   readonly setNotificationState: (next: NotificationState) => void;
-  readonly onboardingStore: OnboardingPreferenceStore;
-  readonly getSelectedKey: () => string | null;
-  readonly rpc: LiveShellRpc;
   readonly repaint: () => void;
 }
 
 /**
- * Binds `<metre-notification-center>`'s four state-transition intents and
- * the first-entry `<metre-onboarding-card>`'s two intents, decoupled from
- * `bootstrap()`'s own closure via `ports` so this is directly unit-testable
+ * Binds `<metre-notification-center>`'s four state-transition intents,
+ * decoupled from `bootstrap()`'s own closure via `ports` so this is directly unit-testable
  * (see main.test.ts), same rationale as `bindLiveShellActions` above.
  */
-export function bindNotificationAndOnboardingActions(
+export function bindNotificationActions(
   target: LiveShellEventTarget,
-  ports: NotificationAndOnboardingPorts,
+  ports: NotificationActionPorts,
 ): LiveShellActionHandle {
   const handleMarkRead = (event: Event): void => {
     const detail = (event as CustomEvent<{ id: string } | undefined>).detail;
@@ -901,27 +891,11 @@ export function bindNotificationAndOnboardingActions(
     ports.setNotificationState(clearAllNotifications(ports.getNotificationState()));
     ports.repaint();
   };
-  const handleOnboardingDismissed = (): void => {
-    dismissOnboardingCard(ports.onboardingStore);
-    ports.repaint();
-  };
-  const handlePromptPicked = (event: Event): void => {
-    const detail = (event as CustomEvent<{ chipId: string; prompt: string }>).detail;
-    const selectedKey = ports.getSelectedKey();
-    if (!detail || typeof detail.prompt !== "string" || !selectedKey) {
-      return;
-    }
-    void ports.rpc.request("sessions.send", { key: selectedKey, text: detail.prompt }).catch(() => {
-      // Safe fallback: same silent-degrade contract as bindLiveShellActions's own handlers.
-    });
-  };
 
   target.addEventListener("metre-notification-mark-read", handleMarkRead);
   target.addEventListener("metre-notification-mark-all-read", handleMarkAllRead);
   target.addEventListener("metre-notification-clear", handleClear);
   target.addEventListener("metre-notification-clear-all", handleClearAll);
-  target.addEventListener("metre-onboarding-dismissed", handleOnboardingDismissed);
-  target.addEventListener("metre-onboarding-prompt-picked", handlePromptPicked);
 
   return {
     dispose(): void {
@@ -929,8 +903,6 @@ export function bindNotificationAndOnboardingActions(
       target.removeEventListener("metre-notification-mark-all-read", handleMarkAllRead);
       target.removeEventListener("metre-notification-clear", handleClear);
       target.removeEventListener("metre-notification-clear-all", handleClearAll);
-      target.removeEventListener("metre-onboarding-dismissed", handleOnboardingDismissed);
-      target.removeEventListener("metre-onboarding-prompt-picked", handlePromptPicked);
     },
   };
 }
@@ -1036,7 +1008,6 @@ export async function bootstrap(): Promise<void> {
   let approvalThreadId: string | null = null;
   let approvalQueue: ApprovalQueue | null = null;
   let notificationState: NotificationState = EMPTY_NOTIFICATION_STATE;
-  const onboardingStore = createMemoryOnboardingPreferenceStore();
   let lastConnectionState: GatewayConnectionState = gateway.getState();
   /** Last-seen `MetreBoardVoiceView.mark` per threadId, fed into
    * `detectTaskCompletions` to find a run -> done transition (the only real
@@ -1160,7 +1131,6 @@ export async function bootstrap(): Promise<void> {
       // redaction, so the lock-screen guard (ACCEPTANCE K8-4 §3.2 L242) is
       // enforced here, once, before the model ever reaches the component.
       notifications: redactNotifications(notificationState.items, { locked }),
-      onboardingVisible: !locked && shouldShowOnboardingCard(onboardingStore),
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
     };
   };
@@ -1265,7 +1235,7 @@ export async function bootstrap(): Promise<void> {
     // of the user's own externalOnly/onlyPending board filter choice.
     const voices = boardState.snapshot?.voices ?? [];
     for (const signal of detectTaskCompletions(voices, lastVoiceMarkByThreadId)) {
-      pushNotification("task_complete", signal.threadId, "任务完成", signal.title);
+      pushNotification("task_complete", signal.threadId, signal.title || "任务完成", signal.title);
     }
   });
   const unsubProviders = liveFacade.onProviderStateChange(() => paint());
@@ -1288,7 +1258,7 @@ export async function bootstrap(): Promise<void> {
       pushNotification(
         "approval_prompt",
         envelope.threadId,
-        "待你审批",
+        envelope.reason || "待你审批",
         envelope.reason ?? "有新的待审批请求",
       );
     }
@@ -1333,18 +1303,14 @@ export async function bootstrap(): Promise<void> {
       });
   });
 
-  // <metre-notification-center>'s four state-transition intents and the
-  // first-entry onboarding card's two intents, decoupled from this closure
-  // via bindNotificationAndOnboardingActions so they are directly
+  // <metre-notification-center>'s four state-transition intents, decoupled
+  // from this closure via bindNotificationActions so they are directly
   // unit-testable (see main.test.ts), same rationale as bindLiveShellActions.
-  const notificationActionsHandle = bindNotificationAndOnboardingActions(app, {
+  const notificationActionsHandle = bindNotificationActions(app, {
     getNotificationState: () => notificationState,
     setNotificationState: (next) => {
       notificationState = next;
     },
-    onboardingStore,
-    getSelectedKey: () => selectedKey,
-    rpc: gateway,
     repaint: () => paint(),
   });
 

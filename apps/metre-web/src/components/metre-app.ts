@@ -139,9 +139,6 @@ import type { SessionMetaModel, SessionMetaRenameDetail } from "./session-meta/m
 import "./notifications/metre-notification-center.js";
 import type { MetreNotification } from "./notifications/notification-store.js";
 import { unreadNotificationCount } from "./notifications/notification-store.js";
-import "./onboarding/metre-onboarding-card.js";
-import type { PromptChip, PromptPickedEventDetail } from "./onboarding/index.js";
-import { DEFAULT_CAPABILITY_NOTES } from "./onboarding/index.js";
 import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
@@ -195,6 +192,9 @@ import {
   canRenderLiveApprovalModal,
   canRenderLiveLockGate,
   closeLiveOverlay,
+  NOTIFICATION_DROPDOWN_FALLBACK,
+  type NotificationDropdownAnchor,
+  notificationDropdownAnchor,
   toggleLiveOverlay,
 } from "./metre-app/live-overlays.js";
 import {
@@ -309,11 +309,6 @@ export interface MetreAppModel {
    * documents. Absent/empty hides the unread badge and shows the center's
    * own empty state. */
   readonly notifications?: readonly MetreNotification[] | null;
-  /** Whether the first-entry onboarding card should render in the empty-state
-   * stage; the host computes this from `shouldShowOnboardingCard` against its
-   * own in-memory preference store. Defaults to false so a host that hasn't
-   * wired the store yet never surfaces an uncontrollable card. */
-  readonly onboardingVisible?: boolean;
   /** Optional active background jobs for the selected session (`thread.background.list`). */
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
 }
@@ -324,12 +319,6 @@ const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
   catStatus: "idle",
   guideText: "选择左侧的会话开始阅读，或等待新会话出现。",
 };
-
-/** No canonical starter-prompt copy is specified yet (not in
- * K8-3-FRONTEND-DESIGN.md) -- an empty chip list is a real, documented input
- * to `<metre-onboarding-card>` that hides the chip row entirely rather than
- * fabricating prompt text. */
-const ONBOARDING_CHIPS: readonly PromptChip[] = [];
 
 export interface MetreThreadBridgePorts {
   readonly rpc: ThreadRpc;
@@ -489,6 +478,8 @@ export class MetreApp extends LitElement {
   /** Active mutually-exclusive live-mode overlay (`palette` / `shortcuts-help` /
    * `settings` / `export`), or null when all overlays are closed. */
   @state() private activeOverlay: ActiveLiveOverlay = null;
+  /** Where the notification dropdown hangs; measured from the bell on open. */
+  @state() private notificationAnchor: NotificationDropdownAnchor = NOTIFICATION_DROPDOWN_FALLBACK;
   /** Responsive layout mode driven by `(max-width: 919px)` matchMedia. */
   @state() private splitMode: SplitMode = "dock";
   /** Tracks which `model.runtimeError` reference the user dismissed locally
@@ -589,6 +580,19 @@ export class MetreApp extends LitElement {
       z-index: 160;
       padding: 16px;
       box-sizing: border-box;
+    }
+    /* Notification center hangs from the topbar bell (not a centred modal):
+       a transparent full-screen layer catches the outside click. */
+    .notification-dropdown-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 160;
+    }
+    .notification-dropdown {
+      position: absolute;
+      width: min(360px, calc(100vw - 24px));
+      max-height: min(480px, calc(100vh - 72px));
+      overflow-y: auto;
     }
     .live-error-banner {
       padding: 10px 14px 0;
@@ -948,7 +952,8 @@ export class MetreApp extends LitElement {
           @metre-topbar-shortcuts-help=${() => {
             this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
           }}
-          @metre-topbar-notifications=${() => {
+          @metre-topbar-notifications=${(event: Event) => {
+            this.notificationAnchor = this.measureNotificationAnchor(event);
             this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "notifications");
           }}
           .unreadCount=${unreadNotificationCount({ items: this.model.notifications ?? [] })}
@@ -1042,7 +1047,7 @@ export class MetreApp extends LitElement {
       ${this.activeOverlay === "notifications"
         ? html`<div
             slot="overlay"
-            class="overlay-backdrop"
+            class="notification-dropdown-layer"
             @click=${(event: MouseEvent) => {
               if (event.target === event.currentTarget) {
                 this.activeOverlay = closeLiveOverlay(this.activeOverlay, "notifications");
@@ -1050,6 +1055,8 @@ export class MetreApp extends LitElement {
             }}
           >
             <metre-notification-center
+              class="notification-dropdown"
+              style=${`top:${this.notificationAnchor.top}px;right:${this.notificationAnchor.right}px`}
               .items=${this.model.notifications ?? []}
               @notification-mark-read=${(event: CustomEvent<{ id: string }>) =>
                 this.emitNotificationAction("metre-notification-mark-read", event.detail)}
@@ -1191,28 +1198,6 @@ export class MetreApp extends LitElement {
             ></metre-recap-bar>`
           : nothing}
         <metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>
-        ${this.model.onboardingVisible
-          ? html`<metre-onboarding-card
-              .chips=${ONBOARDING_CHIPS}
-              .capabilityNotes=${DEFAULT_CAPABILITY_NOTES}
-              visible
-              @prompt-picked=${(event: CustomEvent<PromptPickedEventDetail>) =>
-                this.dispatchEvent(
-                  new CustomEvent<PromptPickedEventDetail>("metre-onboarding-prompt-picked", {
-                    detail: event.detail,
-                    bubbles: true,
-                    composed: true,
-                  }),
-                )}
-              @onboarding-dismissed=${() =>
-                this.dispatchEvent(
-                  new CustomEvent<void>("metre-onboarding-dismissed", {
-                    bubbles: true,
-                    composed: true,
-                  }),
-                )}
-            ></metre-onboarding-card>`
-          : nothing}
       `;
     }
     const sessionMeta = this.currentSessionMeta();
@@ -1315,6 +1300,13 @@ export class MetreApp extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  /** Measures the topbar bell that fired `metre-topbar-notifications`. */
+  private measureNotificationAnchor(event: Event): NotificationDropdownAnchor {
+    const topbar = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const bell = topbar?.shadowRoot?.querySelector<HTMLElement>(".notifications-button") ?? null;
+    return notificationDropdownAnchor(bell ? bell.getBoundingClientRect() : null, window.innerWidth);
   }
 
   /** Forwards one of `<metre-notification-center>`'s four state-transition
