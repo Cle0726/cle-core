@@ -56,6 +56,10 @@ export class MetreSessionMeta extends LitElement {
       display: block;
       font-family: var(--metre-sans);
       color: var(--metre-text);
+      background: var(--metre-sidebar);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 8px 10px;
     }
     .row {
       display: flex;
@@ -106,12 +110,12 @@ export class MetreSessionMeta extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      border: 1px solid var(--metre-line-strong);
+      border: 1px solid var(--metre-line);
       border-radius: 999px;
       padding: 2px 8px;
       font-size: 11px;
       color: var(--metre-muted);
-      background: var(--metre-surface);
+      background: var(--metre-card);
     }
     .summary {
       margin: 8px 0 0;
