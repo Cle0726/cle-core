@@ -184,6 +184,36 @@ await captureShots({
           // The desk's chat view is pointer-events:none; the camp takes input.
           pointerEvents: "auto",
         });
+        // Coordinator 12-08 06:22 (#626@85ca9c09 1440 dark): the fixed 6% inset started at x≈86
+        // and covered the session sidebar. The legacy desk lays views inside itself
+        // (laolao-study-desk.css `.view{inset:14px 14px 14px 100px}`), never over the sidebar, so
+        // the camp goes over the main area only, as #613 / #615 do: the chat column (widest visible
+        // textarea), and never left of the visible sidebar's right edge.
+        const sidebarRight = Math.max(
+          0,
+          ...[...document.querySelectorAll("#laolao-session-manager, app-sidebar, .sidebar, aside")]
+            .filter((el) => el.getClientRects().length > 0)
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.width > 0 && r.left < 40 && r.width < innerWidth / 2)
+            .map((r) => r.right),
+        );
+        const composer = [...document.querySelectorAll("textarea")]
+          .map((el) => el.getBoundingClientRect())
+          .filter((r) => r.width > 200 && r.height > 0)
+          .toSorted((a, b) => b.width - a.width)[0];
+        const left = Math.round(Math.max(composer?.left ?? 0, sidebarRight + 16));
+        const right = composer ? Math.round(composer.right) : innerWidth - 24;
+        Object.assign(host.style, {
+          inset: "auto",
+          top: "56px",
+          left: `${left}px`,
+          width: `${Math.max(320, right - left)}px`,
+          maxHeight:
+            composer && composer.top - 72 >= 360
+              ? `${Math.round(composer.top - 72)}px`
+              : "calc(100vh - 80px)",
+        });
+        window.shotSidebarRight = sidebarRight;
         desk.append(host);
         let fellBack = false;
         void view.mount(host, {
@@ -259,5 +289,19 @@ await captureShots({
       return r.width > 0 && r.height > 0 && Boolean(hit && top.contains(hit));
     });
     assert.equal(topmost, true, "camp HUD header must be visible and topmost at its centre");
+    // Coordinator 12-08 06:22: the camp stays in the main area, right of the session sidebar.
+    const geometry = await page.evaluate(() => {
+      const r = document.querySelector("[data-k6-shot-host]").getBoundingClientRect();
+      return {
+        hostLeft: Math.round(r.left),
+        hostRight: Math.round(r.right),
+        sidebarRight: Math.round(window.shotSidebarRight),
+        viewport: innerWidth,
+      };
+    });
+    assert.ok(
+      geometry.hostLeft >= geometry.sidebarRight && geometry.hostRight <= geometry.viewport,
+      `camp must not cover the session sidebar: ${JSON.stringify(geometry)}`,
+    );
   },
 });
