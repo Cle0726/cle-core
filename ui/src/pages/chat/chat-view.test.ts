@@ -209,6 +209,7 @@ vi.mock("./chat-thread.ts", async (importOriginal) => {
 });
 
 vi.mock("./components/chat-message.ts", () => ({
+  editingMessageSignature: () => "[]",
   getAssistantAttachmentAvailabilityRenderVersion: () => assistantAttachmentRenderVersionMock.value,
   renderMessageGroup: renderMessageGroupMock,
   renderStreamGroup: (parts: Array<{ kind: string; text?: string }>) => {
@@ -2240,6 +2241,81 @@ describe("chat composer IME composition", () => {
     expect(arrowEvent.defaultPrevented).toBe(false);
     expect(onSend).not.toHaveBeenCalled();
     expect(onHistoryKeydown).not.toHaveBeenCalled();
+  });
+
+  describe("history arrow keys re-render the recalled draft", () => {
+    function historyResult(preventDefault: boolean) {
+      return {
+        handled: true,
+        preventDefault,
+        restoreCaret: null,
+        decision: "handled:history-up" as const,
+        historyNavigationActiveBefore: false,
+        historyNavigationActiveAfter: true,
+        selectionStart: 0,
+        selectionEnd: 0,
+        valueLength: 0,
+      };
+    }
+
+    function setup(options: { recalled: string; preventDefault: boolean }) {
+      let hostDraft = "draft";
+      const onRequestUpdate = vi.fn();
+      const onHistoryKeydown = vi.fn(() => {
+        hostDraft = options.recalled;
+        return historyResult(options.preventDefault);
+      });
+      const container = renderChatView({
+        draft: "draft",
+        getDraft: () => hostDraft,
+        onDraftChange: (next: string) => {
+          hostDraft = next;
+        },
+        onHistoryKeydown,
+        onRequestUpdate,
+      });
+      const textarea = requireElement(
+        container,
+        ".agent-chat__composer-combobox > textarea",
+        "composer textarea",
+      ) as HTMLTextAreaElement;
+      textarea.value = "draft";
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowUp",
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(event);
+      return { event, onHistoryKeydown, onRequestUpdate };
+    }
+
+    it("requests an update when history swaps the host draft", () => {
+      const { event, onHistoryKeydown, onRequestUpdate } = setup({
+        recalled: "上一句问题",
+        preventDefault: true,
+      });
+
+      expect(onHistoryKeydown).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+      expect(onRequestUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips the update when the host draft already matches the textarea", () => {
+      const { event, onRequestUpdate } = setup({ recalled: "draft", preventDefault: true });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(onRequestUpdate).not.toHaveBeenCalled();
+    });
+
+    it("leaves the render alone when history lets the browser move the caret", () => {
+      const { event, onRequestUpdate } = setup({
+        recalled: "上一句问题",
+        preventDefault: false,
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(onRequestUpdate).not.toHaveBeenCalled();
+    });
   });
 
   it("does not force textarea resize during IME composition", () => {

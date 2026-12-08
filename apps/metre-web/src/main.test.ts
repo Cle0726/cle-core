@@ -1,7 +1,9 @@
+/* @vitest-environment jsdom */
 // K8-3 core wiring test for main.ts's own new logic.
 //
 // bootstrap() itself touches fetch/WebSocket/document and is exercised by
-// the e2e harness, not here. This file covers the pure, easy-to-get-
+// the e2e harness; here it only gets a live-mode startup smoke regression
+// (paint TDZ, see the last describe). This file covers the pure, easy-to-get-
 // silently-wrong logic main.ts adds:
 // - `resolveScenarioThemeOverride`, which decides how a §5.3 scenario query
 //   string is merged with the user's persisted theme/contrast/motion
@@ -42,6 +44,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   bindLiveShellActions,
+  bootstrap,
   type LiveShellEventTarget,
   extractBootstrapToken,
   isApprovalRelatedThreadEvent,
@@ -53,12 +56,14 @@ import {
   projectProvidersToEngineMenu,
   resolveBootstrapConfigPath,
   resolveScenarioThemeOverride,
+  resolveSecondaryPaneThreadIds,
   resolveSettingsThemeAttributes,
   resolveStoredThemeMode,
   resolveVisibleApprovalQueue,
   resolveWebSocketUrl,
 } from "./main.js";
 import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
+import type { MetreApp } from "./components/metre-app.js";
 import { DEFAULT_METRE_SETTINGS } from "./components/settings/settings-store.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
@@ -838,8 +843,8 @@ describe("Phase 2b live-shell projections", () => {
 
   it("projects provider menu entries with brand-free Chinese labels and preserves valid selection", () => {
     const entries: readonly ProviderMenuEntry[] = [
-      { provider: "claude", badge: "available", hintZh: "可用", canLaunchNow: true },
-      { provider: "codex", badge: "not-installed", hintZh: "未安装", canLaunchNow: false },
+      { provider: "claude", badge: "available", hintZh: "可用", canLaunchNow: true, models: [], capabilities: null },
+      { provider: "codex", badge: "not-installed", hintZh: "未安装", canLaunchNow: false, models: [], capabilities: null },
     ];
     const initial = projectProvidersToEngineMenu(entries);
     expect(initial.selectedEngineId).toBe("built-in");
@@ -866,6 +871,55 @@ describe("Phase 2b live-shell projections", () => {
     });
     expect(fallback.selectedEngineId).toBe("built-in");
     expect(fallback.selectedModelId).toBeNull();
+  });
+
+  it("carries a provider's real models and capabilities onto its EngineDescriptor, gated by supportsModelSelection", () => {
+    const entries: readonly ProviderMenuEntry[] = [
+      {
+        provider: "claude",
+        badge: "available",
+        hintZh: "可用",
+        canLaunchNow: true,
+        models: ["claude-opus-5-5", "claude-sonnet-5-5"],
+        capabilities: {
+          supportsEffort: false,
+          supportsInterject: true,
+          supportsModelSelection: true,
+          supportsApproval: true,
+        },
+      },
+      {
+        provider: "antigravity",
+        badge: "available",
+        hintZh: "可用",
+        canLaunchNow: true,
+        models: [],
+        capabilities: {
+          supportsEffort: false,
+          supportsInterject: false,
+          supportsModelSelection: false,
+          supportsApproval: true,
+        },
+      },
+    ];
+    const menu = projectProvidersToEngineMenu(entries);
+    const claude = menu.engines.find((e) => e.id === "claude");
+    expect(claude?.models).toEqual([
+      { id: "claude-opus-5-5", label: "claude-opus-5-5" },
+      { id: "claude-sonnet-5-5", label: "claude-sonnet-5-5" },
+    ]);
+    expect(claude?.capabilities).toEqual({
+      supportsEffort: false,
+      supportsInterject: true,
+      supportsModelSelection: true,
+      supportsApproval: true,
+    });
+
+    // antigravity has no selectable models at all -- its EngineDescriptor must
+    // render an empty model list even though capabilities is non-null.
+    const antigravity = menu.engines.find((e) => e.id === "antigravity");
+    expect(antigravity?.models).toEqual([]);
+    expect(antigravity?.capabilities?.supportsModelSelection).toBe(false);
   });
 
   it("maps theme and accessibility settings onto ResolvedThemeAttributes", () => {
@@ -1006,5 +1060,116 @@ describe("Phase 2b live-shell projections", () => {
     expect(isApprovalRelatedThreadEvent({ kind: "assistant_delta" })).toBe(false);
     expect(isApprovalRelatedThreadEvent({ kind: "tool_call" })).toBe(false);
     expect(isApprovalRelatedThreadEvent({ kind: "session_replaced" })).toBe(false);
+  });
+
+  it("extracts secondary-pane voice thread IDs only when board is unlocked", () => {
+    const unlockedBoard: BoardControllerState = {
+      status: "ready",
+      snapshot: {
+        generatedAt: 100,
+        voices: [
+          {
+            threadId: "agent:metre:voice-1",
+            parentThreadId: null,
+            title: "声部1",
+            model: null,
+            external: false,
+            provider: null,
+            mark: "run",
+            status: "running",
+            doing: true,
+            startedAt: 1,
+            endedAt: null,
+            requestAt: null,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+          },
+          {
+            threadId: "agent:metre:voice-2",
+            parentThreadId: "agent:metre:voice-1",
+            title: "声部2",
+            model: null,
+            external: false,
+            provider: null,
+            mark: "wait",
+            status: "waiting",
+            doing: false,
+            startedAt: 2,
+            endedAt: null,
+            requestAt: 3,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+          },
+        ],
+        plan: [],
+        pending: [],
+        changes: [],
+        measures: [],
+        errors: [],
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
+        rawCount: 2,
+        lastSequence: 2,
+      },
+      pendingCount: 1,
+      lastFetchedAt: 100,
+      onlyPending: false,
+      externalOnly: false,
+      errorMessageZh: null,
+    };
+
+    expect(resolveSecondaryPaneThreadIds(unlockedBoard, false)).toEqual([
+      "agent:metre:voice-1",
+      "agent:metre:voice-2",
+    ]);
+    expect(resolveSecondaryPaneThreadIds(unlockedBoard, true)).toEqual([]);
+    expect(resolveSecondaryPaneThreadIds({ ...unlockedBoard, status: "locked" }, false)).toEqual([]);
+  });
+});
+
+// Regression: live-mode bootstrap() used to hit a paint TDZ `ReferenceError`
+// when `bindDiffWorkbenchLive`'s onChange / `setActiveThread(selectedKey)`
+// ran before `paint` was declared.
+describe("bootstrap (live mode)", () => {
+  class FakeWebSocket {
+    readyState = 0;
+    readonly sent: string[] = [];
+    readonly listenerTypes: string[] = [];
+    send(data: string): void {
+      this.sent.push(data);
+    }
+    close(): void {
+      this.readyState = 3;
+    }
+    addEventListener(type: string): void {
+      this.listenerTypes.push(type);
+    }
+  }
+
+  it("starts without a paint TDZ ReferenceError and paints app.model", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ metreWebEnabled: true, basePath: "/metre" }),
+        }),
+      ),
+    );
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    history.replaceState(null, "", "/metre/?session=agent:metre:main");
+    const app = document.createElement("metre-app") as MetreApp;
+    document.body.append(app);
+    try {
+      await expect(bootstrap()).resolves.toBeUndefined();
+      expect(app.model).toBeTruthy();
+      expect(app.model.connection).toBeDefined();
+    } finally {
+      window.dispatchEvent(new Event("beforeunload"));
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(window, "Pinkie");
+      history.replaceState(null, "", "/");
+      document.body.innerHTML = "";
+    }
   });
 });

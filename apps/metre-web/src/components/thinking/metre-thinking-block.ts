@@ -87,6 +87,11 @@ export class MetreThinkingBlock extends LitElement {
     .indicator.static {
       animation: none;
     }
+    @media (prefers-reduced-motion: reduce) {
+      .indicator {
+        animation: none;
+      }
+    }
     @keyframes metre-thinking-pulse {
       0%,
       100% {

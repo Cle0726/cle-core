@@ -36,6 +36,8 @@ export type BoardVoiceView = {
   /** 声部失败的一句原因（只来自事件，声部行直接显示，不再进基建错误列表）。 */
   failReason: string | null;
   usage: BoardUsageSummary;
+  /** now - lastActiveAt 超过 90 秒：没动静判定，由投影算好，前端不用重复算阈值。 */
+  stale: boolean;
 };
 
 export type BoardPlanStepView = {
@@ -143,7 +145,14 @@ export type MetreBoardSnapshot = {
   usage: BoardUsageSummary;
   rawCount: number;
   lastSequence: number;
+  /** 处于 run 状态但没动静的声部个数（见 BoardVoiceView.stale）。 */
+  staleVoiceCount: number;
+  /** staleVoiceCount > 0：整板「没动静」判定，供总览一眼判断。 */
+  stale: boolean;
 };
+
+/** 「没动静」判定阈值：声部超过这么久没有任何事件触及就算没动静。 */
+export const STALE_VOICE_THRESHOLD_MS = 90_000;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -352,6 +361,13 @@ function deepBoolean(record: UnknownRecord, keys: readonly string[], maxDepth = 
 
 function higherMark(current: VoiceMark, incoming: VoiceMark): VoiceMark {
   return MARK_RANK[incoming] > MARK_RANK[current] ? incoming : current;
+}
+
+/** lastActiveAt 只会往大走：取 event.at 与声部自己时间段字段（如 endedAt）里的最大值。 */
+function touchLastActive(voice: VoiceAccumulator, candidate: number | null): void {
+  if (candidate !== null && (voice.lastActiveAt === null || candidate > voice.lastActiveAt)) {
+    voice.lastActiveAt = candidate;
+  }
 }
 
 function emptyUsage(): UsageAccumulator {
@@ -927,6 +943,8 @@ function emptySnapshot(now: number): MetreBoardSnapshot {
     usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
     rawCount: 0,
     lastSequence: 0,
+    staleVoiceCount: 0,
+    stale: false,
   };
 }
 
@@ -1226,9 +1244,7 @@ export function projectMetreBoardFromEvents(
       continue;
     }
     const voice = voiceFor(event.threadId);
-    if (voice.lastActiveAt === null || event.at > voice.lastActiveAt) {
-      voice.lastActiveAt = event.at;
-    }
+    touchLastActive(voice, finiteNumber(event.at));
 
     const parent = deepString(payload, ["parentThreadId", "parent_thread_id", "parentId"], 1);
     if (parent !== null) {
@@ -1300,6 +1316,7 @@ export function projectMetreBoardFromEvents(
       ) {
         voice.mark = higherMark(voice.mark, "done");
         voice.endedAt = lifecycleEndedAtOf(event, payload);
+        touchLastActive(voice, voice.endedAt);
       } else if (lifecycleHasSignal(payload, ["waiting", "interrupted", "queued"])) {
         voice.mark = higherMark(voice.mark, "wait");
       } else if (lifecycleHasSignal(payload, ["start", "started", "running", "inprogress"])) {
@@ -1316,6 +1333,7 @@ export function projectMetreBoardFromEvents(
     if (isEndKind(kind)) {
       voice.mark = higherMark(voice.mark, "done");
       voice.endedAt = lifecycleEndedAtOf(event, payload);
+      touchLastActive(voice, voice.endedAt);
     }
     if (usageKind(kind)) {
       addUsage(voice.usage, usageFromPayload(payload));
@@ -1380,7 +1398,12 @@ export function projectMetreBoardFromEvents(
     doingText: entry.mark === "run" && entry.endedAt === null ? entry.doingText : null,
     failReason: entry.mark === "fail" ? entry.failReason : null,
     usage: usageSummary(entry.usage),
+    stale:
+      entry.mark === "run" &&
+      entry.lastActiveAt !== null &&
+      now - entry.lastActiveAt > STALE_VOICE_THRESHOLD_MS,
   }));
+  const staleVoiceCount = voiceViews.filter((voice) => voice.stale).length;
   const pendingViews = projectPending(events, input?.pendingRecords);
   // 标记取最高优先级，所以已结束（endedAt 非空）的声部即使记号仍是 run 也不算在奏。
   const settled = (v: BoardVoiceView) => v.endedAt !== null && v.mark === "run";
@@ -1419,5 +1442,7 @@ export function projectMetreBoardFromEvents(
     usage: usageSummary(usage),
     rawCount: events.length,
     lastSequence: events.length > 0 ? (finiteNumber(events[events.length - 1].sequence) ?? 0) : 0,
+    staleVoiceCount,
+    stale: staleVoiceCount > 0,
   };
 }

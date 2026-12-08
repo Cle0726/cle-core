@@ -12,6 +12,15 @@
 
 import type { ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { isThreadEventEnvelope } from "../transport/rpc-types.js";
+import {
+  mergeAssistantDeltaEnvelopes,
+  projectBackgroundWork,
+  projectThreadLifecycle,
+  projectThreadLineage,
+  type BackgroundWorkProjectionItem,
+  type SubagentLineageItem,
+  type ThreadLifecycleProjection,
+} from "./thread-projections.js";
 
 export interface SessionReplacedCopy {
   readonly label: string;
@@ -63,6 +72,8 @@ export interface EventTurnItem {
   readonly threadId: string;
   readonly kind: string;
   readonly envelope: ThreadEventEnvelope;
+  /** Fold key for subagent.* events (explicit child key, else payload id); NOT a navigation target. */
+  readonly foldKey?: string;
 }
 
 export type ThreadTurnItem = SessionReplacedBannerItem | ContinuationWakeHintItem | EventTurnItem;
@@ -107,7 +118,25 @@ function toContinuationWakeHint(envelope: ThreadEventEnvelope): ContinuationWake
   };
 }
 
+const SUBAGENT_KINDS: ReadonlySet<string> = new Set([
+  "subagent.updated",
+  "subagent.started",
+  "subagent.completed",
+  "subagent.failed",
+  "subagent_spawn",
+  "subagent_report",
+]);
+
+function readChildThreadId(envelope: ThreadEventEnvelope): string | null {
+  return (
+    readStringField(envelope.payload, "childThreadId") ??
+    readStringField(envelope.payload, "childSessionKey") ??
+    readStringField(envelope.payload, "id")
+  );
+}
+
 function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
+  const foldKey = SUBAGENT_KINDS.has(envelope.kind) ? readChildThreadId(envelope) : null;
   return {
     type: "event",
     id: `ev-${envelope.sequence}`,
@@ -115,7 +144,45 @@ function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
     threadId: envelope.threadId,
     kind: envelope.kind,
     envelope,
+    ...(foldKey ? { foldKey } : {}),
   };
+}
+
+function mergeSubagentItem(prev: EventTurnItem, next: EventTurnItem): EventTurnItem {
+  const a = prev.envelope.payload;
+  const b = next.envelope.payload;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
+    return next;
+  }
+  return {
+    ...next,
+    envelope: {
+      ...next.envelope,
+      payload: { ...(a as Record<string, unknown>), ...(b as Record<string, unknown>) },
+    },
+  };
+}
+
+/**
+ * Folds repeated subagent.* events for the same child into a single timeline
+ * card: keeps the first occurrence's position, shows the latest envelope.
+ */
+function foldSubagentItems(items: readonly ThreadTurnItem[]): readonly ThreadTurnItem[] {
+  const firstIndex = new Map<string, number>();
+  const out: ThreadTurnItem[] = [];
+  for (const item of items) {
+    if (item.type === "event" && item.foldKey) {
+      const at = firstIndex.get(item.foldKey);
+      if (at !== undefined) {
+        const prev = out[at];
+        out[at] = prev && prev.type === "event" ? mergeSubagentItem(prev, item) : item;
+        continue;
+      }
+      firstIndex.set(item.foldKey, out.length);
+    }
+    out.push(item);
+  }
+  return out;
 }
 
 function toTurnItem(envelope: ThreadEventEnvelope): ThreadTurnItem {
@@ -150,7 +217,34 @@ export function projectTurnItems(events: readonly unknown[]): readonly ThreadTur
     bySequence.set(envelope.sequence, envelope);
   }
   const sorted = [...bySequence.values()].toSorted((a, b) => a.sequence - b.sequence);
-  return sorted.map(toTurnItem);
+  const merged = mergeAssistantDeltaEnvelopes(sorted);
+  return foldSubagentItems(merged.map(toTurnItem));
+}
+
+export interface ThreadSnapshotProjection {
+  readonly items: readonly ThreadTurnItem[];
+  readonly lifecycle: ThreadLifecycleProjection;
+  readonly background: readonly BackgroundWorkProjectionItem[];
+  readonly lineage: readonly SubagentLineageItem[];
+  readonly lastSequence: number;
+}
+
+/**
+ * Projects a thread's envelope window into all derived views in one pure pass:
+ * merged timeline items, 8-state run lifecycle, background jobs, and subagent lineage.
+ */
+export function projectThreadSnapshot(events: readonly unknown[]): ThreadSnapshotProjection {
+  const items = projectTurnItems(events);
+  const lifecycle = projectThreadLifecycle(events);
+  const background = projectBackgroundWork(events);
+  const lineage = projectThreadLineage(events);
+  return {
+    items,
+    lifecycle,
+    background,
+    lineage,
+    lastSequence: lifecycle.lastSequence,
+  };
 }
 
 export interface ScrollAnchorInput {
@@ -189,3 +283,16 @@ export {
   type OptimisticUserMessage,
   type ThreadHistoryStateOptions,
 } from "./thread-history.js";
+
+export {
+  mergeActiveBackgroundJobs,
+  mergeAssistantDeltaEnvelopes,
+  projectBackgroundWork,
+  projectThreadLifecycle,
+  projectThreadLineage,
+  type BackgroundWorkProjectionItem,
+  type BackgroundWorkStatus,
+  type RunLifecycleState,
+  type SubagentLineageItem,
+  type ThreadLifecycleProjection,
+} from "./thread-projections.js";

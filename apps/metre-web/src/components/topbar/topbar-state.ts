@@ -28,6 +28,22 @@ export function topbarPaneLabel(mode: TopbarPaneMode): string {
   return TOPBAR_PANE_LABELS[mode];
 }
 
+/**
+ * Pure toggle for the topbar's own pane-select affordance (总谱/差异/工作台):
+ * selecting the pane that is already active closes the workbench slot (the
+ * same "click the same nav item again to collapse it" affordance
+ * `pane-controller.ts`'s wider six-surface `togglePane` uses); selecting any
+ * other pane switches straight to it without passing through a closed
+ * intermediate state. Kept pure/DOM-free so it is directly unit-testable,
+ * same rationale as `resolveWorkspaceShortcut`/`deriveConnectionModel`.
+ */
+export function nextTopbarPaneMode(
+  current: TopbarPaneMode | null,
+  selected: TopbarPaneMode,
+): TopbarPaneMode | null {
+  return current === selected ? null : selected;
+}
+
 function isTopbarPaneMode(mode: PaneMode | null): mode is TopbarPaneMode {
   return mode === "score" || mode === "diff" || mode === "workbench";
 }

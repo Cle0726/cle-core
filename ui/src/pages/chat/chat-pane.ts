@@ -16,6 +16,7 @@ import {
 import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
+import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { resolveSessionKey, scopedAgentParamsForSession } from "../../lib/sessions/index.ts";
@@ -40,8 +41,8 @@ import {
 } from "./chat-history.ts";
 import { guardChatPaneRender } from "./chat-pane-render-guard.ts";
 import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
-import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import "./components/ask-user-card.ts";
+import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
 import {
   flushChatQueueForEvent,
@@ -92,7 +93,12 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
+import {
+  createMessageActionsRuntime,
+  type MessageActionsRuntime,
+} from "./message-actions-runtime.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
@@ -176,7 +182,12 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private liveVoice: LiveVoiceController | null = null;
   private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
+  private messageActionsRuntime: MessageActionsRuntime | null = null;
+  private messageActionsVersion = 0;
+  private messageActionsHistory: unknown[] | null = null;
+  private messageActionsKey = "";
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
@@ -584,6 +595,40 @@ class ChatPane extends LitElement {
     };
     this.state = pageState;
     chatState.attach(pageState);
+    // K6 live-voice (laolao-live-voice.js): read the reply of a dictated turn
+    // aloud. Pane-scoped listeners, render-driven (see updated()); stands down
+    // while the legacy injection's script is on the page.
+    const liveVoice = createNativeLiveVoice(this);
+    this.liveVoice = liveVoice;
+    chatState.addCleanup(() => {
+      liveVoice.dispose();
+      if (this.liveVoice === liveVoice) {
+        this.liveVoice = null;
+      }
+    });
+    const messageActions = createMessageActionsRuntime({
+      request: (method, params) =>
+        pageState.client
+          ? pageState.client.request(method, params)
+          : Promise.reject(new Error("网关未连接")),
+      sessionKey: () => pageState.sessionKey,
+      busy: () => isChatPaneBusy(pageState),
+      reload: async () => {
+        await loadChatHistory(pageState);
+      },
+      changed: () => {
+        this.messageActionsVersion += 1;
+        this.requestUpdate();
+      },
+    });
+    this.messageActionsRuntime = messageActions;
+    chatState.addCleanup(() => {
+      if (this.messageActionsRuntime === messageActions) {
+        this.messageActionsRuntime = null;
+      }
+      this.messageActionsHistory = null;
+      this.messageActionsKey = "";
+    });
     const runStatusRuntime = createRunStatusRuntime({
       request: (method, params) => {
         const client = this.state?.client;
@@ -945,6 +990,8 @@ class ChatPane extends LitElement {
   }
 
   override updated() {
+    // K6 live-voice: render-driven reply tracking (free unless a dictated turn is pending).
+    this.liveVoice?.notifyRendered(this);
     const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
     const engine =
       document.documentElement.getAttribute("data-pk-engine") === "on"
@@ -1255,6 +1302,16 @@ class ChatPane extends LitElement {
     if (!state) {
       return html`<main class="app-shell app-shell--booting" aria-busy="true"></main>`;
     }
+    if (
+      state.connected &&
+      this.messageActionsRuntime &&
+      (this.messageActionsHistory !== state.chatMessages ||
+        this.messageActionsKey !== state.sessionKey)
+    ) {
+      this.messageActionsHistory = state.chatMessages;
+      this.messageActionsKey = state.sessionKey;
+      void this.messageActionsRuntime.refresh();
+    }
     const currentAgentId = resolveChatAgentId(state);
     const agentDefaultModel = this.context.agents.state.agentsList?.agents.find(
       (agent) => agent.id === currentAgentId,
@@ -1303,6 +1360,9 @@ class ChatPane extends LitElement {
       compactionStatus: state.compactionStatus,
       fallbackStatus: state.fallbackStatus,
       messages: state.chatMessages,
+      messageActions: this.messageActionsRuntime ?? undefined,
+      messageActionsVersion: this.messageActionsVersion,
+      messageActionModels: state.chatModelCatalog,
       sideResult: state.chatSideResult,
       toolMessages: state.chatToolMessages,
       streamSegments: state.chatStreamSegments,
@@ -1453,7 +1513,7 @@ class ChatPane extends LitElement {
         chatSending: state.chatSending,
         chatStream: state.chatStream,
       }),
-      onEditMessage: (detail) => void handleEditChatMessage(state, detail),
+      onEditMessage: (detail) => handleEditChatMessage(state, detail),
       onNewSession: () => void this.createSession(),
       onClearHistory: () => void clearChatHistory(state),
       agentsList: state.agentsList,
