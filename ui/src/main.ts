@@ -20,6 +20,7 @@ import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
+import { installSessionTools } from "./pages/chat/session-tools-boot.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -79,6 +80,9 @@ installSessionListBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
+// K6: temp sessions, export, outline, long paste, @ mentions, style / web chips, sources
+// (window.PinkieSessionTools); laolao-session-tools.js steps aside once this owns the name.
+installSessionTools();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
