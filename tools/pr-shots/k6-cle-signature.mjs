@@ -13,11 +13,30 @@
 // non-configurable bridge (same object as Pinkie.cleSignature) with exactly the six
 // legacy keys, that a late legacy-style assignment is ignored, and that outline(svg)
 // returns four non-empty paths that render with a real bounding box.
+//
+// The overlay only exists for the shot, so it sits in empty backdrop: below the
+// messages, above the composer / Pinkie buddy, left of the mode rail. Each run also
+// asserts it stays inside the viewport and covers no composer, buddy or bubble.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-cle-signature\.js(?:\?|$)/;
 const KEYS = ["centerline", "outline", "skew", "strokes", "view", "width"];
 const OVERLAY_ID = "k6-cle-signature-shot";
+const OVERLAY_BOX = {
+  1440: { top: "260px", right: "110px", width: "280px", height: "134px" },
+  820: { top: "260px", right: "88px", width: "240px", height: "116px" },
+};
+// What the overlay must never cover (visible elements only).
+const COMPOSER = ".chat-composer, .cle-composer, .agent-chat__input";
+const AVOID = [
+  ".pinkie-buddy",
+  ".pinkie-buddy__figure",
+  ".pinkie-buddy__img",
+  "img[src*='laolao-pinkie']",
+  ".chat-bubble",
+].join(", ");
+const TOP_MIN = 64;
+const RAIL = 72;
 
 const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
@@ -85,7 +104,11 @@ await captureShots({
       return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
     });
   },
-  async setup({ page, theme }) {
+  async setup({ page, theme, width }) {
+    const box = OVERLAY_BOX[width];
+    if (!box) {
+      fail("no overlay box for viewport width", { width });
+    }
     await page
       .getByText("好的，这就是 C.le. 的签名。", { exact: true })
       .waitFor({ timeout: 30_000 });
@@ -93,7 +116,7 @@ await captureShots({
       fail("laolao-cle-signature.js was never requested", { blocked });
     }
     const state = await page.evaluate(
-      ({ keys, overlayId, shotTheme }) => {
+      ({ keys, overlayId, shotTheme, overlayBox, composerSel, avoidSel }) => {
         const api = window.CleSignature;
         const desc = Object.getOwnPropertyDescriptor(window, "CleSignature");
         const actualKeys = api ? Object.keys(api).toSorted() : [];
@@ -113,10 +136,7 @@ await captureShots({
         svg.setAttribute("aria-hidden", "true");
         Object.assign(svg.style, {
           position: "fixed",
-          right: "24px",
-          bottom: "120px",
-          width: "300px",
-          height: "144px",
+          ...overlayBox,
           zIndex: "2147483647",
           pointerEvents: "none",
           color: shotTheme === "dark" ? "#f4f1ea" : "#1d1b18",
@@ -131,6 +151,40 @@ await captureShots({
           const b = p.getBBox();
           return { w: b.width, h: b.height };
         });
+
+        // Layout: inside the viewport, clear of composer, buddy and bubbles.
+        const rect = (el) => {
+          const r = el.getBoundingClientRect();
+          return { l: r.left, t: r.top, r: r.right, b: r.bottom };
+        };
+        const visible = (el) => {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          return (
+            r.width > 0 &&
+            r.height > 0 &&
+            cs.display !== "none" &&
+            cs.visibility !== "hidden" &&
+            Number(cs.opacity) > 0
+          );
+        };
+        const hits = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+        const sig = rect(svg);
+        const composers = [...document.querySelectorAll(composerSel)].filter(visible);
+        const avoid = [...document.querySelectorAll(avoidSel)].filter(visible);
+        const overlaps = [...composers, ...avoid]
+          .filter((el) => hits(sig, rect(el)))
+          .map((el) =>
+            Object.assign(rect(el), { cls: String(el.className?.baseVal ?? el.className) }),
+          );
+        const layout = {
+          sig,
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+          composers: composers.length,
+          overlaps,
+        };
+
         return {
           present: Boolean(api),
           configurable: desc?.configurable,
@@ -143,9 +197,17 @@ await captureShots({
           count: paths.length,
           allPaths: paths.every((d) => typeof d === "string" && /^M.+Z$/.test(d)),
           boxes,
+          layout,
         };
       },
-      { keys: KEYS, overlayId: OVERLAY_ID, shotTheme: theme },
+      {
+        keys: KEYS,
+        overlayId: OVERLAY_ID,
+        shotTheme: theme,
+        overlayBox: box,
+        composerSel: COMPOSER,
+        avoidSel: AVOID,
+      },
     );
     if (
       !state.present ||
@@ -160,6 +222,17 @@ await captureShots({
       !state.boxes.every((b) => b.w > 0 && b.h > 0)
     ) {
       fail("CleSignature is not the native bridge or did not render", state);
+    }
+    const { sig, vw, vh, composers, overlaps } = state.layout;
+    if (
+      sig.l < 0 ||
+      sig.t < TOP_MIN ||
+      sig.r > vw - RAIL ||
+      sig.b > vh ||
+      composers < 1 ||
+      overlaps.length > 0
+    ) {
+      fail(`signature overlay is off-canvas or covers the UI (${width}/${theme})`, state.layout);
     }
   },
 });
