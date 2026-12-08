@@ -40,6 +40,8 @@ import { installRest } from "./lib/rest-boot.ts";
 import { installRich } from "./lib/rich-math/rich-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installBiqiNotices } from "./pages/chat/biqi-notices-boot.ts";
+import { installStudyDesk } from "./lib/study-desk/study-desk-boot.ts";
+import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
@@ -245,6 +247,10 @@ installMetrePins();
 // K6: Chinese UI phrase localization & failure-card projection (window.Pinkie.phrases);
 // inert when legacy laolao-phrases.js already owns it.
 installPhrases();
+// N10: native Study Desk host (replaces laolao-study-desk.js). Inert while the DOM still carries
+// the legacy laolao-study-desk.js script tag. Passes syncNightMode so the day/night toggle
+// re-applies the night attribute.
+installStudyDesk();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
