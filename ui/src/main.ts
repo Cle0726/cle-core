@@ -3,6 +3,7 @@ import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installComposerDock } from "./lib/composer-extensions/composer-dock-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
@@ -73,6 +74,9 @@ installFirstPerson();
 // K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
 installComposerBang();
+// K6: shared composer slot for the run-status bar and deep-think work widget
+// (window.__pinkieComposerDock, existing name); inert when the legacy injection owns it.
+installComposerDock();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
