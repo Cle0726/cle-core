@@ -54,12 +54,14 @@ describe("chat/checkpoint.css", () => {
 
   it("gives the box a zero-specificity fallback and a night palette", () => {
     expect(declarationsFor(":where(.pinkie-ckpt-modal)")).toContain("var(--bg-elevated");
-    expect(declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal")).toContain(
-      "background: #2a2027",
-    );
-    expect(declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal")).toContain(
-      "color-scheme: dark",
-    );
+    // .laolao-modal + our class + the night attribute (0,3,1): outranks the shared
+    // skin's later `html[data-theme-mode="dark"] .laolao-modal` (0,2,1), which
+    // otherwise kept a light gradient card under Pinkie night.
+    const night = declarationsFor("html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal");
+    expect(night).toContain("background: #2a2027");
+    expect(night).toContain("color-scheme: dark");
+    expect(night).toContain("color: #f3e9ef");
+    expect(declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal")).toBe("");
     expect(
       declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__path"),
     ).toContain("background");
@@ -83,7 +85,23 @@ describe("chat/checkpoint.css", () => {
     expect(rules).not.toMatch(/data-theme-mode="dark"\][^{]*\.pinkie-ckpt/);
     const box = declarationsFor(".laolao-modal.pinkie-ckpt-modal");
     expect(box).toContain("color-scheme: light");
-    expect(declarationsFor(".pinkie-ckpt-note")).toContain("color: #9c2f52");
+    expect(declarationsFor(".pinkie-ckpt-note")).toContain("color: #8a2747");
+  });
+
+  it("keeps 「回到这一轮之前」 white text >= 4.5:1, hover included, outside Metre", () => {
+    // The shared skin's #dc4e8b gradient (and lighter hover) left white at ~4.05:1.
+    const selector =
+      'html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--danger, html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--danger:hover';
+    const btn = declarationsFor(selector);
+    expect(btn).toContain("background: linear-gradient(135deg, #b34264, #9c2f52)");
+    expect(btn).toContain("color: #fff");
+  });
+
+  it("tints the overwrite checkboxes for day and night instead of the UA grey", () => {
+    expect(declarationsFor(".pinkie-ckpt-file__pick input")).toContain("accent-color: #b34264");
+    expect(declarationsFor("html[data-pinkie-night] .pinkie-ckpt-file__pick input")).toContain(
+      "accent-color: #ff9bb8",
+    );
   });
 
   it("beats the shared skin's 360px width and centres the box in the dialog", () => {

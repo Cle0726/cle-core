@@ -108,7 +108,17 @@
 
 :where(.pinkie-ckpt-modal) :where(.laolao-modal__btn--danger) {
   border-color: transparent;
-  background: var(--danger, #b34264);
+  background: #b34264;
+  color: #fff;
+}
+
+/* 「回到这一轮之前」: the shared skin's #dc4e8b -> #c9477e gradient (and its
+   lighter hover) puts white text at ~4.05:1. White on #b34264 is 5.4:1 and on
+   #9c2f52 7.1:1, day and night. Metre keeps its own button skin. */
+html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--danger,
+html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--danger:hover {
+  border-color: transparent;
+  background: linear-gradient(135deg, #b34264, #9c2f52);
   color: #fff;
 }
 
@@ -170,9 +180,9 @@
 .pinkie-ckpt-modal .pinkie-ckpt-file__note {
   flex: 0 0 auto;
   margin-left: auto;
-  /* Follows the box's own text colour, not the page's day/night: the shared skin
-     can keep a light card under Pinkie night, where a fixed light note fell to
-     1.2:1. 92% stays >= 4.5:1 on the measured card (#c8b6c1-#cfc2c9) and dark box. */
+  /* Follows the box's own text colour, not the page's day/night, so it reads on
+     whichever card is painted (light skin card by day, #2a2027 at night).
+     92% stays >= 4.5:1 on the measured light card (#c8b6c1-#cfc2c9) and dark box. */
   color: color-mix(in srgb, currentColor 92%, transparent);
 }
 
@@ -192,6 +202,14 @@ html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
   cursor: pointer;
 }
 
+.pinkie-ckpt-file__pick input {
+  accent-color: #b34264;
+}
+
+html[data-pinkie-night] .pinkie-ckpt-file__pick input {
+  accent-color: #ff9bb8;
+}
+
 .pinkie-ckpt-file__pick input:focus-visible {
   outline: 2px solid var(--accent, #d9508d);
   outline-offset: 1px;
@@ -201,8 +219,9 @@ html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
   margin: -4px 0 14px;
   font-size: 12px;
   line-height: 1.5;
-  /* #9c2f52 on the light card (#f5daea) 5.5:1; #b34264 was 4.2:1 */
-  color: #9c2f52;
+  /* The skin's translucent card measures darker than #f5daea in the shots:
+     #9c2f52 came out 4.31:1 there, #8a2747 is ~5.2:1. */
+  color: #8a2747;
 }
 
 html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-note {
@@ -219,7 +238,12 @@ html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-note {
   outline-offset: 2px;
 }
 
-html[data-pinkie-night] .pinkie-ckpt-modal {
+/* Night card: `.laolao-modal` + our class + the night attribute (0,3,1) so it
+   outranks the shared skin's `html[data-theme-mode="dark"] .laolao-modal`
+   (0,2,1, loaded later), which otherwise kept a translucent light gradient
+   under Pinkie night and hid the night hint (#ff9bb8 at 1.12:1). The
+   `background` shorthand also clears the skin's gradient image. */
+html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal {
   color-scheme: dark;
   background: #2a2027;
   color: #f3e9ef;
@@ -227,7 +251,7 @@ html[data-pinkie-night] .pinkie-ckpt-modal {
   box-shadow: 0 24px 62px rgba(0, 0, 0, 0.5);
 }
 
-html[data-pinkie-night] .pinkie-ckpt-modal::before {
+html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal::before {
   display: none;
 }
 

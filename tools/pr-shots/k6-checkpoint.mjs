@@ -61,7 +61,7 @@ await captureShots({
       },
     },
   },
-  async setup({ page }) {
+  async setup({ page, theme }) {
     const blocked = new Set();
     await page.route(BLOCKED, (route) => {
       blocked.add(new URL(route.request().url()).pathname);
@@ -120,6 +120,11 @@ await captureShots({
           return input ? getComputedStyle(input).colorScheme : null;
         })(),
         legacy: Boolean(window.Pinkie && window.Pinkie.checkpoint),
+        night: document.documentElement.hasAttribute("data-pinkie-night"),
+        hintColor: (() => {
+          const hint = box?.querySelector(".pinkie-ckpt-note");
+          return hint ? getComputedStyle(hint).color : null;
+        })(),
       };
     });
     console.log(`k6-checkpoint: ${JSON.stringify(report)}`);
@@ -131,6 +136,12 @@ await captureShots({
     }
     if (report.centerOffset === null || Math.abs(report.centerOffset) > 4) {
       throw new Error(`confirm box is off centre by ${report.centerOffset}px`);
+    }
+    // Pinkie night must paint our dark card: the shared skin's later
+    // `html[data-theme-mode="dark"] .laolao-modal` used to keep a light gradient
+    // here, leaving the night hint (#ff9bb8) at 1.12:1.
+    if (theme === "dark" && report.night && report.background !== "rgb(42, 32, 39)") {
+      throw new Error(`night confirm box is ${report.background}, not #2a2027`);
     }
     if (report.legacy) {
       throw new Error("legacy laolao-checkpoint.js is still installed");
