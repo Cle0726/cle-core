@@ -72,6 +72,8 @@ export interface EventTurnItem {
   readonly threadId: string;
   readonly kind: string;
   readonly envelope: ThreadEventEnvelope;
+  /** Set for subagent.* events that name a child thread; used to fold updates into one card. */
+  readonly childThreadId?: string;
 }
 
 export type ThreadTurnItem = SessionReplacedBannerItem | ContinuationWakeHintItem | EventTurnItem;
@@ -116,7 +118,25 @@ function toContinuationWakeHint(envelope: ThreadEventEnvelope): ContinuationWake
   };
 }
 
+const SUBAGENT_KINDS: ReadonlySet<string> = new Set([
+  "subagent.updated",
+  "subagent.started",
+  "subagent.completed",
+  "subagent.failed",
+  "subagent_spawn",
+  "subagent_report",
+]);
+
+function readChildThreadId(envelope: ThreadEventEnvelope): string | null {
+  return (
+    readStringField(envelope.payload, "childThreadId") ??
+    readStringField(envelope.payload, "childSessionKey") ??
+    readStringField(envelope.payload, "id")
+  );
+}
+
 function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
+  const childThreadId = SUBAGENT_KINDS.has(envelope.kind) ? readChildThreadId(envelope) : null;
   return {
     type: "event",
     id: `ev-${envelope.sequence}`,
@@ -124,7 +144,45 @@ function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
     threadId: envelope.threadId,
     kind: envelope.kind,
     envelope,
+    ...(childThreadId ? { childThreadId } : {}),
   };
+}
+
+function mergeSubagentItem(prev: EventTurnItem, next: EventTurnItem): EventTurnItem {
+  const a = prev.envelope.payload;
+  const b = next.envelope.payload;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
+    return next;
+  }
+  return {
+    ...next,
+    envelope: {
+      ...next.envelope,
+      payload: { ...(a as Record<string, unknown>), ...(b as Record<string, unknown>) },
+    },
+  };
+}
+
+/**
+ * Folds repeated subagent.* events for the same child into a single timeline
+ * card: keeps the first occurrence's position, shows the latest envelope.
+ */
+function foldSubagentItems(items: readonly ThreadTurnItem[]): readonly ThreadTurnItem[] {
+  const firstIndex = new Map<string, number>();
+  const out: ThreadTurnItem[] = [];
+  for (const item of items) {
+    if (item.type === "event" && item.childThreadId) {
+      const at = firstIndex.get(item.childThreadId);
+      if (at !== undefined) {
+        const prev = out[at];
+        out[at] = prev && prev.type === "event" ? mergeSubagentItem(prev, item) : item;
+        continue;
+      }
+      firstIndex.set(item.childThreadId, out.length);
+    }
+    out.push(item);
+  }
+  return out;
 }
 
 function toTurnItem(envelope: ThreadEventEnvelope): ThreadTurnItem {
@@ -160,7 +218,7 @@ export function projectTurnItems(events: readonly unknown[]): readonly ThreadTur
   }
   const sorted = [...bySequence.values()].toSorted((a, b) => a.sequence - b.sequence);
   const merged = mergeAssistantDeltaEnvelopes(sorted);
-  return merged.map(toTurnItem);
+  return foldSubagentItems(merged.map(toTurnItem));
 }
 
 export interface ThreadSnapshotProjection {
