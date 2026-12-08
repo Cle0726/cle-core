@@ -15,6 +15,7 @@ import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
+import { installDesktopApps } from "./pages/chat/desktop-apps-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
@@ -79,6 +80,8 @@ installSessionListBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
+// K6: native desktop apps surface; inert with the legacy injection.
+installDesktopApps();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
