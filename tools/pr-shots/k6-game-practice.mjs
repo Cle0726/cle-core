@@ -30,8 +30,8 @@ const overview = {
     { id: "vocab", name: "词汇" },
   ],
   points: [
-    point("tense", "时态", "grammar", 24, 12, 0.58),
-    point("clause", "定语从句", "grammar", 18, 6, 0.83),
+    point("tense", "时态", "grammar", 24, 12, 58),
+    point("clause", "定语从句", "grammar", 18, 6, 83),
     point("collocation", "固定搭配", "vocab", 30, 0, null),
   ],
   kinds: [
@@ -169,6 +169,9 @@ await captureShots({
         rows: root.querySelectorAll(".pkp-prow").length,
         empty: root.querySelectorAll(".pkp-empty").length,
         homeDisplay: home ? getComputedStyle(home).display : "",
+        // Coordinator 12-08 01:58: point.acc is a 0-100 percentage; a 0-1 value shows as 0.58%.
+        fractionPercents: root.textContent.match(/\b0\.\d+\s*%/g) ?? [],
+        percents: root.textContent.match(/\b\d+(?:\.\d+)?\s*%/g) ?? [],
       };
     });
     console.log(`k6-game-practice(${theme}): ${JSON.stringify({ ...mounted, ...report })}`);
@@ -185,5 +188,6 @@ await captureShots({
     // The migrated stylesheet is live: the page is laid out by study-game-practice.css.
     assert.equal(report.homeDisplay, "flex", JSON.stringify(report));
     assert.ok(blocked.size > 0, "legacy laolao-game-practice.* must be requested and blocked");
+    assert.deepEqual(report.fractionPercents, [], JSON.stringify(report));
   },
 });
