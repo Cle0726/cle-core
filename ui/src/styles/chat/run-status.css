@@ -18,11 +18,16 @@
     sans-serif;
   opacity: 1;
   transform: none;
-  pointer-events: auto;
+  pointer-events: none;
+}
+/* Beat legacy laolao-run-status.css `.pk-run.is-shown > *` (0,2,0) so the full-width wrapper stays click-through. */
+.agent-chat__composer-shell .pinkie-run-native > .pinkie-run-native__details {
+  pointer-events: none;
 }
 .pinkie-run-native .pk-run__body {
   box-sizing: border-box;
   display: flex;
+  pointer-events: auto;
   align-items: center;
   gap: 8px;
   height: 34px;
@@ -125,6 +130,7 @@
     height: 34px;
     border-radius: 50%;
     cursor: pointer;
+    pointer-events: auto;
     background: linear-gradient(135deg, rgba(255, 253, 254, 0.9), rgba(255, 247, 251, 0.8));
     border: 1px solid rgba(255, 255, 255, 0.7);
     box-shadow:

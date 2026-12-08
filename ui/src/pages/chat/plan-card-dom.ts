@@ -1,0 +1,240 @@
+/**
+ * K6 plan card: native DOM layer for the 「工作计划」 card, replacing the
+ * build/update/paint half of super-pinkie's `ui/injections/laolao-plan.js`.
+ *
+ * Data comes from the K6-15 `plan-controller.ts` (`pinkie.plan.get`); the
+ * header projection and the repaint signature come from `plan-helpers.ts`.
+ * This module only builds and updates the card, 1:1 with the injection: the
+ * same classes, copy, ARIA and status marks, auto-fold once every step is
+ * done (unless the user folded/unfolded it), row reuse by item id with
+ * `is-new` on rows added after the first paint, and placement inside the
+ * plan's assistant group, before `.pinkie-process`.
+ *
+ * The host pane calls `paint()` after each render, which re-attaches the card
+ * when a render replaced its group; there is no observer, timer, CSS or
+ * window global here. Styling stays in the `.pk-plan` rules shipped by
+ * `laolao-rich.css`.
+ */
+import { planCardView, planSignature, type PlanData, type PlanStatus } from "./plan-helpers.ts";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+/** The injection only falls back to the latest group for a plan this fresh. */
+const RECENT_PLAN_MS = 300_000;
+const SAY: Record<PlanStatus, string> = {
+  completed: "已完成",
+  in_progress: "进行中",
+  pending: "未开始",
+};
+
+export interface PlanCardDom {
+  /** Paints `plan` into `host` (the chat thread); a plan with no items removes the card. */
+  paint(host: ParentNode, plan: PlanData | null | undefined, now?: number): void;
+  /** Drops the card and its fold state (session switch, legacy injection present). */
+  reset(): void;
+  /** The card element while one exists (tests, diagnostics). */
+  card(): HTMLElement | null;
+}
+
+function svgMark(doc: Document, status: PlanStatus): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const circle = (r: string, className?: string) => {
+    const node = doc.createElementNS(SVG_NS, "circle");
+    node.setAttribute("cx", "8");
+    node.setAttribute("cy", "8");
+    node.setAttribute("r", r);
+    if (className) {
+      node.setAttribute("class", className);
+    }
+    svg.append(node);
+  };
+  if (status === "completed") {
+    circle("7");
+    const path = doc.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M4.9 8.3 7 10.3l4.2-4.5");
+    svg.append(path);
+  } else if (status === "in_progress") {
+    circle("6.2");
+    circle("6.2", "pk-plan__arc");
+  } else {
+    circle("6.2");
+  }
+  return svg;
+}
+
+function normalize(status: string | undefined): PlanStatus {
+  return status === "completed" || status === "in_progress" ? status : "pending";
+}
+
+export function createPlanCardDom(doc: Document = document): PlanCardDom {
+  let card: HTMLElement | null = null;
+  let sig = "";
+  let folded = false;
+  let userFolded = false;
+  let painted = false;
+
+  const el = (tag: string, className?: string, text?: string): HTMLElement => {
+    const node = doc.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined) {
+      node.textContent = text;
+    }
+    return node;
+  };
+
+  const build = (): HTMLElement => {
+    const section = el("section", "pk-plan");
+    section.setAttribute("aria-label", "工作计划");
+    const head = el("button", "pk-plan__head") as HTMLButtonElement;
+    head.type = "button";
+    head.append(
+      el("span", "pk-plan__label", "计划"),
+      el("span", "pk-plan__title"),
+      el("span", "pk-plan__count"),
+      el("span", "pk-plan__chev"),
+    );
+    head.addEventListener("click", () => {
+      folded = !folded;
+      userFolded = true;
+      section.classList.toggle("is-folded", folded);
+      head.setAttribute("aria-expanded", String(!folded));
+    });
+    const bar = el("div", "pk-plan__bar");
+    bar.setAttribute("aria-hidden", "true");
+    const body = el("div", "pk-plan__body");
+    body.append(el("ol", "pk-plan__list"), el("p", "pk-plan__note"));
+    section.append(head, bar, body);
+    return section;
+  };
+
+  const update = (section: HTMLElement, plan: PlanData): void => {
+    const view = planCardView(plan, { folded, userFolded, painted });
+    if (!view) {
+      return;
+    }
+    const items = plan.items ?? [];
+    section.dataset.state = view.state;
+    section.querySelector(".pk-plan__title")!.textContent = view.title;
+    section.querySelector(".pk-plan__count")!.textContent = view.count;
+    folded = view.folded;
+    section.classList.toggle("is-folded", folded);
+    section.querySelector(".pk-plan__head")!.setAttribute("aria-expanded", String(!folded));
+
+    const bar = section.querySelector(".pk-plan__bar")!;
+    while (bar.children.length > view.total) {
+      bar.lastElementChild!.remove();
+    }
+    while (bar.children.length < view.total) {
+      bar.append(el("i"));
+    }
+    view.statuses.forEach((status, index) => {
+      (bar.children[index] as HTMLElement).dataset.status = status;
+    });
+
+    const list = section.querySelector(".pk-plan__list")!;
+    const rows = new Map(
+      [...list.children].map((li) => [(li as HTMLElement).dataset.id ?? "", li as HTMLElement]),
+    );
+    let prev: HTMLElement | null = null;
+    for (const item of items) {
+      const id = String(item.id ?? "");
+      const status = normalize(item.status);
+      const text = String(item.text ?? "");
+      let li = rows.get(id);
+      if (!li) {
+        li = el("li", "pk-plan__item");
+        li.dataset.id = id;
+        li.append(el("span", "pk-plan__mark"), el("span", "pk-plan__text"));
+        if (painted) {
+          li.classList.add("is-new");
+        }
+      }
+      rows.delete(id);
+      if (li.dataset.status !== status || li.dataset.text !== text) {
+        li.setAttribute("aria-label", `${SAY[status]}：${text}`);
+        li.dataset.text = text;
+      }
+      if (li.dataset.status !== status) {
+        li.dataset.status = status;
+        li.querySelector(".pk-plan__mark")!.replaceChildren(svgMark(doc, status));
+      }
+      const textNode = li.querySelector(".pk-plan__text")!;
+      if (textNode.textContent !== text) {
+        textNode.textContent = text;
+      }
+      if (prev ? prev.nextSibling !== li : list.firstChild !== li) {
+        if (prev) {
+          prev.after(li);
+        } else {
+          list.prepend(li);
+        }
+      }
+      prev = li;
+    }
+    for (const li of rows.values()) {
+      li.remove();
+    }
+    const note = section.querySelector<HTMLElement>(".pk-plan__note")!;
+    note.textContent = view.note;
+    note.hidden = view.noteHidden;
+    painted = true;
+  };
+
+  const removeCard = () => {
+    card?.remove();
+    card = null;
+  };
+
+  return {
+    paint(host, plan, now = Date.now()) {
+      if (!plan || !plan.items?.length) {
+        removeCard();
+        return;
+      }
+      const toolCallId = plan.toolCallId;
+      const match = toolCallId
+        ? [...host.querySelectorAll<HTMLElement>("[data-message-id]")].find((node) =>
+            (node.dataset.messageId ?? "").includes(toolCallId),
+          )
+        : undefined;
+      const target =
+        match?.closest(".chat-group.assistant") ??
+        (now - Number(plan.updatedAt) < RECENT_PLAN_MS
+          ? [...host.querySelectorAll(".chat-group.assistant")].pop()
+          : undefined);
+      if (!target) {
+        return;
+      }
+      const messages = target.querySelector(":scope > .chat-group-messages");
+      const nextSig = planSignature(plan);
+      if (card?.isConnected && sig === nextSig && card.parentElement === messages) {
+        return;
+      }
+      card ??= build();
+      update(card, plan);
+      if (!messages) {
+        return;
+      }
+      if (card.parentElement !== messages) {
+        const process = messages.querySelector(":scope > .pinkie-process");
+        if (process) {
+          process.before(card);
+        } else {
+          messages.prepend(card);
+        }
+      }
+      sig = nextSig;
+    },
+    reset() {
+      removeCard();
+      sig = "";
+      folded = false;
+      userFolded = false;
+      painted = false;
+    },
+    card: () => card,
+  };
+}
