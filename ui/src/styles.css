@@ -30,6 +30,7 @@
 @import "./styles/composer-extensions.css";
 @import "./styles/metre-allow.css";
 @import "./styles/metre-library.css";
+@import "./styles/metre-lock.css";
 @import "@create-markdown/preview/themes/system.css";
 
 .cm-preview {
