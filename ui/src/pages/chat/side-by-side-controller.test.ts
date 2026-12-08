@@ -622,6 +622,30 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     expect(pinkieGlobal()?.["other"]).toBe("keep");
   });
 
+  it("leaves Pinkie.sideBySide for a legacy laolao-side-by-side.js tag in the page, then yields once it claims the slot", () => {
+    const tag = document.createElement("script");
+    tag.src = "/laolao-side-by-side.js?v=1";
+    document.head.append(tag);
+    try {
+      const { controller } = makeHarness();
+      const pinkie = pinkieGlobal();
+      expect(pinkie?.["sideBySideNative"]).toBeDefined();
+      // The legacy first-owner rule is `if (ns.sideBySide) return;`: the slot must stay empty.
+      expect(pinkie && Object.hasOwn(pinkie, "sideBySide")).toBe(false);
+      expect(controller.isLegacyActive()).toBe(false);
+
+      const legacy = Object.freeze({ supported: () => true, active: () => false });
+      pinkie!.sideBySide = legacy;
+      expect(controller.isLegacyActive()).toBe(true);
+      expect(resolveNativeSideBySideSnapshot(controller, SESSION_KEY)).toBeNull();
+
+      controller.dispose();
+      expect(pinkieGlobal()?.["sideBySide"]).toBe(legacy);
+    } finally {
+      tag.remove();
+    }
+  });
+
   it("deletes window.Pinkie when created by this module and routes bridge calls & subscriptions to the active pane", async () => {
     expect(pinkieGlobal()).toBeUndefined();
 
