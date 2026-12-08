@@ -7,7 +7,7 @@ import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 let menu: HTMLElement | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-function toast(text: string) {
+export function toast(text: string) {
   let node = document.querySelector<HTMLElement>(".pinkie-msg-toast");
   if (!node) {
     node = document.createElement("div");
@@ -192,13 +192,11 @@ export function renderNativeAssistantActions(options: {
               }
               openMenu(
                 event.currentTarget as HTMLElement,
-                models
-                  .slice(0, 40)
-                  .map((model) => ({
-                    label: model.name || model.id,
-                    detail: model.provider,
-                    run: () => regenerate(`${model.provider}/${model.id}`),
-                  })),
+                models.slice(0, 40).map((model) => ({
+                  label: model.name || model.id,
+                  detail: model.provider,
+                  run: () => regenerate(`${model.provider}/${model.id}`),
+                })),
                 "用哪个模型重新回答（只这一次）",
               );
             },
