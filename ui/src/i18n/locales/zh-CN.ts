@@ -433,6 +433,8 @@ export const zh_CN: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "权限预设",
+      permissionPresetCustom: "当前配置：自定义（在高级设置中修改）",
     },
   },
   execApproval: {

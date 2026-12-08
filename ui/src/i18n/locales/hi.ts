@@ -435,6 +435,8 @@ export const hi: TranslationMap = {
     security: {
       browserEnabled: "ब्राउज़र सक्षम",
       toolProfile: "टूल प्रोफ़ाइल",
+      permissionPresets: "Permission presets",
+      permissionPresetCustom: "Current config: custom (change it in Advanced settings)",
     },
   },
   execApproval: {

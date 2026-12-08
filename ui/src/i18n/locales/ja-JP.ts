@@ -441,6 +441,8 @@ export const ja_JP: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "Permission presets",
+      permissionPresetCustom: "Current config: custom (change it in Advanced settings)",
     },
   },
   execApproval: {
