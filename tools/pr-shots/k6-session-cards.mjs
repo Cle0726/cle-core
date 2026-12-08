@@ -211,7 +211,27 @@ await captureShots({
     if (bridge.cards) {
       throw new Error("blocked legacy cards still rendered");
     }
-    await page.locator(".pinkie-sidebar-entry--search").first().click();
+    // run 48050916645: at 820 the sidebar is an off-canvas drawer, so the search entry is
+    // outside the viewport. Open the drawer with the top bar toggle first, as a user would.
+    const search = page.locator(".pinkie-sidebar-entry--search").first();
+    const inView = () =>
+      search.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.left >= 0 && r.right <= innerWidth;
+      });
+    if (!(await inView())) {
+      await page.locator(".topbar-nav-toggle").first().click();
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector(".pinkie-sidebar-entry--search");
+          const r = el?.getBoundingClientRect();
+          return Boolean(r && r.width > 0 && r.left >= 0 && r.right <= innerWidth);
+        },
+        null,
+        { timeout: 10_000 },
+      );
+    }
+    await search.click();
     await page.locator(".pinkie-session-search-input").fill("CI");
     await page.locator(".pinkie-session-search-result").first().click();
     const hit = page.locator(".pinkie-search-hit");
