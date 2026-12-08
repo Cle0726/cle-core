@@ -98,7 +98,8 @@ function makeDeps(overrides: Partial<MetreSuggestDeps> = {}): MetreSuggestDeps {
 }
 
 function createPane(doc: Document): { pane: HTMLElement; textarea: HTMLTextAreaElement } {
-  const pane = doc.createElement("openclaw-chat-pane") as HTMLElement & Record<string, unknown>;
+  const pane = doc.createElement("openclaw-chat-pane") as unknown as HTMLElement &
+    Record<string, unknown>;
   const combobox = doc.createElement("div");
   combobox.className = "agent-chat__composer-combobox";
   const textarea = doc.createElement("textarea");
