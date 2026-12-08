@@ -10,12 +10,40 @@
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-metre-queue\.(?:js|css)(?:[?#]|$)/;
-const sessionKey = "agent:main:main";
+// run 48008772299: on agent:main:main the mode switcher settled on chat and overwrote the
+// init script's data-laolao-mode="metre". Pinkie mode derives Metre from agent:metre:* keys,
+// and metre-lock sends a locked Metre back to chat, so use a Metre key and mock the guard
+// unlocked, same as k6-metre-library.
+const sessionKey = "agent:metre:main";
+const now = Date.now();
 
 await captureShots({
   name: "k6-metre-queue",
   route: "chat",
-  scenario: { assistantName: "Pinkie", sessionKey, historyMessages: [] },
+  scenario: {
+    assistantName: "Pinkie",
+    sessionKey,
+    historyMessages: [],
+    methodResponses: {
+      "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
+      "sessions.list": {
+        count: 1,
+        defaults: { model: null, modelProvider: null, contextTokens: null },
+        path: "",
+        ts: now,
+        sessions: [
+          {
+            key: sessionKey,
+            agentId: "metre",
+            kind: "direct",
+            label: "周报",
+            displayName: "周报",
+            updatedAt: now,
+          },
+        ],
+      },
+    },
+  },
   widths: [1440, 820],
   async setup({ page, gateway }) {
     const blocked = new Set();
@@ -64,7 +92,7 @@ await captureShots({
       .first()
       .waitFor({ state: "attached", timeout: 15_000 });
     // super-pinkie's laolao-queue-steer.js (still loaded in pinkie mode, not part of this PR)
-    // defaults busy sends on agent:main:* to 立即追加 and steers every send-button click. Its
+    // defaults busy sends to 立即追加 (Metre keys too) and steers every send-button click. Its
     // 结束后发 toggle is only drawn by a 1 s setInterval once the run is busy, so wait for it,
     // switch it to queue and wait until it reads queue. Without that injection (or once it is
     // deleted) there is no toggle and the native busy path queues on its own.
