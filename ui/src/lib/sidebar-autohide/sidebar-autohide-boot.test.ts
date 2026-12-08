@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TimerHandle } from "../dom-watch/index.ts";
 import {
   LEGACY_SIDEBAR_AUTOHIDE_FLAG,
+  SIDEBAR_AUTOHIDE_BOOT_KEY,
   SIDEBAR_AUTOHIDE_POLL_MS,
   installSidebarAutohide,
 } from "./sidebar-autohide-boot.ts";
@@ -104,6 +105,57 @@ describe("installSidebarAutohide", () => {
     const again = installSidebarAutohide({ win: stubWindow(), poll: timer.poll });
     expect(again).not.toBe(first);
     running.push(again!);
+  });
+});
+
+// The Pinkie index.html loads the entry as assets/index-*.js?v=… while lazy
+// page chunks import ./index-*.js bare, so main.ts (and this boot) can run
+// twice in one page. vi.resetModules() + a fresh import is that second copy.
+describe("installSidebarAutohide when the entry module is evaluated twice", () => {
+  async function secondCopy(): Promise<typeof import("./sidebar-autohide-boot.ts")> {
+    vi.resetModules();
+    const copy = await import("./sidebar-autohide-boot.ts");
+    expect(copy.installSidebarAutohide).not.toBe(installSidebarAutohide);
+    return copy;
+  }
+
+  it("a second module copy reuses the running boot instead of adding a handle", async () => {
+    document.body.innerHTML = SIDEBAR;
+    const timer = fakePoll();
+    const win = stubWindow();
+    const first = installSidebarAutohide({ win, poll: timer.poll });
+    running.push(first!);
+    const copy = await secondCopy();
+    const second = copy.installSidebarAutohide({ win, poll: timer.poll });
+    running.push(second!);
+    expect(second).toBe(first);
+    expect(timer.calls).toHaveLength(1);
+    expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
+  });
+
+  it("stop() frees the shared slot so a later copy can start again", async () => {
+    document.body.innerHTML = SIDEBAR;
+    const timer = fakePoll();
+    const win = stubWindow();
+    const first = installSidebarAutohide({ win, poll: timer.poll });
+    expect(Reflect.get(win, SIDEBAR_AUTOHIDE_BOOT_KEY)).toBe(first);
+    first!.stop();
+    expect(Reflect.get(win, SIDEBAR_AUTOHIDE_BOOT_KEY)).toBeUndefined();
+    const copy = await secondCopy();
+    const again = copy.installSidebarAutohide({ win, poll: timer.poll });
+    expect(again).not.toBeNull();
+    expect(again).not.toBe(first);
+    running.push(again!);
+    expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
+  });
+
+  it("the legacy stand-down leaves no shared slot and writes no string global", () => {
+    document.body.innerHTML = SIDEBAR;
+    const win = stubWindow({ [LEGACY_SIDEBAR_AUTOHIDE_FLAG]: true });
+    const keys = Object.keys(win).toSorted();
+    expect(installSidebarAutohide({ win, poll: fakePoll().poll })).toBeNull();
+    expect(Reflect.get(win, SIDEBAR_AUTOHIDE_BOOT_KEY)).toBeUndefined();
+    expect(Object.keys(win).toSorted()).toEqual(keys);
   });
 });
 
