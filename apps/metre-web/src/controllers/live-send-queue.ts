@@ -11,8 +11,11 @@
 //   - 一个会话同一时刻最多一条在途（`inFlight`）：发出前同步置位，`chat.send` 落地并且其后的一次
 //     `sessions.list` 刷新回来之后才清掉，所以抖动重连连续触发 `pump()` 也只会发一条。
 //   - 只有 `canDispatch()`（已连接且未锁屏）、会话不在跑（`isSessionBusy`）、未暂停时才发队首。
-//   - 断连导致的失败：原样放回队首，等重连后的 `pump()` 再发（不标失败、不暂停）。
+//   - 断连导致的失败（发前未连，或请求在途时 socket 断开；由 `isDisconnectedError` 判，live 里按
+//     `GatewayConnectionError` 的 code）：原样放回队首，等重连后的 `pump()` 用同一个
+//     idempotencyKey 再发（不标失败、不暂停）。
 //   - 其他失败：放回队首、标 `sendState: "failed"` 并暂停该会话；`resume()` 清标记后续发。
+//     steer 失败同样处理（条目留在原位）。steer 发送期间也算该会话的那一条在途。
 //   - 用户点「停止」：暂停该会话，避免中断后队列立刻接着发；`resume()` 继续。
 //   - 队列是所有会话共用的一份状态，任何操作都只改目标会话自己的数组，不会互相覆盖。
 //
@@ -172,10 +175,12 @@ export class LiveSendQueue {
     if (!queue || !item || !canSteerQueueItem(item) || !this.ports.canDispatch()) {
       return false;
     }
+    // One request in flight per session, steer included: otherwise a steer racing the end of the
+    // turn could go out alongside the head that pump() sends next.
+    if (queue.inFlight) {
+      return false;
+    }
     if (!this.ports.isSessionBusy(sessionKey)) {
-      if (queue.inFlight) {
-        return false;
-      }
       queue.items = removeFromQueue(queue.items, id);
       queue.paused = false;
       void this.dispatch(sessionKey, { ...item, sendState: undefined });
@@ -337,6 +342,7 @@ export class LiveSendQueue {
     const queue = this.queueFor(sessionKey);
     const text = String(item.text ?? item.message ?? "");
     const entry: LiveSendEntry = { sessionKey, text, idempotencyKey: item.id };
+    queue.inFlight = true;
     try {
       this.ports.onDispatched?.(entry);
     } catch {
@@ -345,11 +351,19 @@ export class LiveSendQueue {
     try {
       await this.ports.send(entry);
     } catch (error) {
+      queue.inFlight = false;
+      // Same rules as dispatch(): a lost connection leaves it queued as-is; anything else marks it
+      // failed and pauses the session until resume().
+      const failed = !this.isDisconnected(error);
       queue.items = patchQueueItem(queue.items, item.id, {
         kind: undefined,
-        sendState: this.isDisconnected(error) ? undefined : "failed",
+        sendState: failed ? "failed" : undefined,
       });
+      if (failed) {
+        queue.paused = true;
+      }
       this.changed();
+      this.pump();
       return;
     }
     // Accepted: it now lives in the gateway's followup queue. Promotion is best-effort; when it is
@@ -362,5 +376,8 @@ export class LiveSendQueue {
     } catch {
       // Same fallback as above.
     }
+    queue.inFlight = false;
+    this.changed();
+    this.pump();
   }
 }

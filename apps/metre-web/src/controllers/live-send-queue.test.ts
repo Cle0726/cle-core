@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GatewayConnectionError, isGatewayConnectionError } from "../transport/gateway-client.ts";
 import { LiveSendQueue, type LiveSendEntry, type LiveSendQueuePorts } from "./live-send-queue.ts";
 
 interface Deferred {
@@ -29,7 +30,7 @@ function harness(overrides: Partial<LiveSendQueuePorts> = {}) {
     refreshSessions: async () => {},
     createId: () => `m${++nextId}`,
     onChange,
-    isDisconnectedError: (error) => error instanceof Error && error.message === "gateway not connected",
+    isDisconnectedError: isGatewayConnectionError,
     ...overrides,
   });
   return {
@@ -191,7 +192,7 @@ describe("LiveSendQueue", () => {
     const h = harness();
     h.queue.submit("s1", "a");
     h.queue.submit("s1", "b");
-    await h.fail(0, new Error("gateway not connected"));
+    await h.fail(0, new GatewayConnectionError("not-connected"));
     const view = h.queue.view("s1");
     expect(view.paused).toBe(false);
     expect(view.items.map((item) => [item.text, item.sendState])).toEqual([
@@ -200,6 +201,47 @@ describe("LiveSendQueue", () => {
     ]);
     h.queue.pump();
     expect(h.texts()).toEqual(["a", "a"]);
+  });
+
+  // Regression (mac-review B1 on #667): the socket closing while chat.send is in flight rejects
+  // with "gateway disconnected", which used to be treated as a real failure (marked failed, queue
+  // paused, no resend after reconnect).
+  it("an in-flight disconnect puts the message back at the head and resends it after reconnect", async () => {
+    const h = harness();
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    expect(h.texts()).toEqual(["a"]);
+
+    h.setConnected(false);
+    await h.fail(0, new GatewayConnectionError("disconnected"));
+    const view = h.queue.view("s1");
+    expect(view.paused).toBe(false);
+    expect(view.items.map((item) => [item.text, item.sendState])).toEqual([
+      ["a", undefined],
+      ["b", undefined],
+    ]);
+    h.queue.pump();
+    expect(h.sent).toHaveLength(1);
+
+    // Reconnected: the head goes out again under the same idempotency key, then the rest.
+    h.setConnected(true);
+    h.queue.pump();
+    expect(h.sent.map((entry) => [entry.text, entry.idempotencyKey])).toEqual([
+      ["a", "m1"],
+      ["a", "m1"],
+    ]);
+    await h.settle(1);
+    expect(h.texts()).toEqual(["a", "a", "b"]);
+    expect(h.queue.view("s1").paused).toBe(false);
+  });
+
+  it("only a GatewayConnectionError counts as a disconnect, not an Error with the same text", async () => {
+    const h = harness();
+    h.queue.submit("s1", "a");
+    await h.fail(0, new Error("gateway disconnected"));
+    const view = h.queue.view("s1");
+    expect(view.paused).toBe(true);
+    expect(view.items.map((item) => item.sendState)).toEqual(["failed"]);
   });
 
   it("pause() after stop holds the queue until resume()", () => {
@@ -285,7 +327,46 @@ describe("LiveSendQueue", () => {
     expect(h.queue.view("s1").items.map((item) => [item.text, item.kind, item.sendState])).toEqual([
       ["a", undefined, "failed"],
     ]);
+    expect(h.queue.view("s1").paused).toBe(true);
     expect(h.promoted).toEqual([]);
+  });
+
+  it("a steer lost to a disconnect stays queued, unmarked, and the queue keeps running", async () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    const [a] = h.queue.view("s1").items;
+    h.queue.steer("s1", a!.id);
+    await h.fail(0, new GatewayConnectionError("disconnected"));
+    expect(h.queue.view("s1").items.map((item) => [item.text, item.kind, item.sendState])).toEqual([
+      ["a", undefined, undefined],
+    ]);
+    expect(h.queue.view("s1").paused).toBe(false);
+  });
+
+  it("a steer in flight holds the head back even if the turn ends meanwhile", async () => {
+    const h = harness();
+    h.busy.add("s1");
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    const [, b] = h.queue.view("s1").items;
+    h.queue.steer("s1", b!.id);
+    h.busy.delete("s1");
+    h.queue.pump();
+    expect(h.texts()).toEqual(["b"]);
+    await h.settle(0);
+    expect(h.promoted).toEqual([{ sessionKey: "s1", text: "b" }]);
+    expect(h.texts()).toEqual(["b", "a"]);
+  });
+
+  it("refuses to steer while another message of the session is in flight", () => {
+    const h = harness();
+    h.queue.submit("s1", "a");
+    h.queue.submit("s1", "b");
+    h.busy.add("s1");
+    const [b] = h.queue.view("s1").items;
+    expect(h.queue.steer("s1", b!.id)).toBe(false);
+    expect(h.texts()).toEqual(["a"]);
   });
 
   it("never dispatches while canDispatch() is false (e.g. Metre lock)", () => {

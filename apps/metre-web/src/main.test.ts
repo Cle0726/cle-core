@@ -48,6 +48,7 @@ import {
   type LiveShellEventTarget,
   extractBootstrapToken,
   isApprovalRelatedThreadEvent,
+  isGatewayConnectionLostError,
   isSelectedSessionStreaming,
   isStoredThemeModeSet,
   mapScenarioConnectionState,
@@ -70,6 +71,7 @@ import { LiveSendQueue } from "./controllers/live-send-queue.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import { createMemoryStorage } from "./state/workspace-prefs-bridge.js";
 import { createThemeController } from "./styles/theme-controller.js";
+import { GatewayConnectionError } from "./transport/gateway-client.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 
 describe("resolveBootstrapConfigPath", () => {
@@ -1181,17 +1183,20 @@ describe("bindLiveShellActions + LiveSendQueue (K8-3 2.8 run-time queue)", () =>
     const busy = new Set<string>();
     const sends: Record<string, unknown>[] = [];
     const settle: (() => void)[] = [];
+    const reject: ((error: unknown) => void)[] = [];
     const requestMock = vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === "chat.send") {
         sends.push(params ?? {});
-        await new Promise<void>((resolve) => {
+        await new Promise<void>((resolve, fail) => {
           settle.push(resolve);
+          reject.push(fail);
         });
       }
       return {};
     });
     const echoes: string[] = [];
     let nextId = 0;
+    const connection = { connected: true };
     const queue = new LiveSendQueue({
       send: (entry) =>
         requestMock("chat.send", {
@@ -1201,10 +1206,12 @@ describe("bindLiveShellActions + LiveSendQueue (K8-3 2.8 run-time queue)", () =>
         }),
       promoteToSteer: (entry) => requestMock("queued-message.promote-to-steer", { ...entry }),
       isSessionBusy: (key) => busy.has(key),
-      canDispatch: () => true,
+      canDispatch: () => connection.connected,
       refreshSessions: async () => {},
       createId: () => `q${++nextId}`,
       onDispatched: (entry) => echoes.push(entry.text),
+      // The same predicate bootstrap() wires into the live queue.
+      isDisconnectedError: isGatewayConnectionLostError,
     });
     const directRpc = vi.fn(async () => ({}));
     const onOptimisticUserMessage = vi.fn();
@@ -1219,8 +1226,60 @@ describe("bindLiveShellActions + LiveSendQueue (K8-3 2.8 run-time queue)", () =>
       onOptimisticUserMessage,
       sendQueue: queue,
     });
-    return { target, busy, sends, settle, queue, echoes, directRpc, onOptimisticUserMessage };
+    return {
+      target,
+      busy,
+      sends,
+      settle,
+      reject,
+      connection,
+      queue,
+      echoes,
+      directRpc,
+      onOptimisticUserMessage,
+    };
   }
+
+  it("isGatewayConnectionLostError accepts both connection-loss codes and nothing else", () => {
+    expect(isGatewayConnectionLostError(new GatewayConnectionError("not-connected"))).toBe(true);
+    expect(isGatewayConnectionLostError(new GatewayConnectionError("disconnected"))).toBe(true);
+    expect(isGatewayConnectionLostError(new Error("gateway disconnected"))).toBe(false);
+    expect(isGatewayConnectionLostError(new Error("request timeout: chat.send"))).toBe(false);
+    expect(isGatewayConnectionLostError("gateway disconnected")).toBe(false);
+  });
+
+  // Regression (mac-review B1 on #667): an in-flight chat.send rejected by the socket closing must
+  // go back to the head and be resent on reconnect, not be marked failed with the queue paused.
+  it("an in-flight disconnect re-queues the send and resends it after reconnect", async () => {
+    const h = createQueueHarness();
+    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第一条" });
+    h.busy.add("session-1");
+    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第二条" });
+    h.busy.delete("session-1");
+    expect(h.sends.map((params) => params.message)).toEqual(["第一条"]);
+
+    h.connection.connected = false;
+    h.reject[0]!(new GatewayConnectionError("disconnected"));
+    await vi.waitFor(() => expect(h.queue.view("session-1").items).toHaveLength(2));
+    const view = h.queue.view("session-1");
+    expect(view.paused).toBe(false);
+    expect(view.items.map((item) => [item.text, item.sendState])).toEqual([
+      ["第一条", undefined],
+      ["第二条", undefined],
+    ]);
+
+    h.connection.connected = true;
+    h.queue.pump();
+    expect(h.sends.map((params) => [params.message, params.idempotencyKey])).toEqual([
+      ["第一条", "q1"],
+      ["第一条", "q1"],
+    ]);
+    h.settle[1]!();
+    await vi.waitFor(() =>
+      expect(h.sends.map((params) => params.message)).toEqual(["第一条", "第一条", "第二条"]),
+    );
+    expect(h.queue.view("session-1").paused).toBe(false);
+  });
 
   it("holds sends made while the session is running and releases one per finished turn", async () => {
     const h = createQueueHarness();
