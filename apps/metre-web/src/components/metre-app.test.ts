@@ -28,6 +28,7 @@ import {
   canRenderLiveLockGate,
   closeLiveOverlay,
   deriveConnectionModel,
+  HOME_STAGE_DEFAULT_MODEL,
   MetreApp,
   MetreThreadBridge,
   nextSidebarToggle,
@@ -324,6 +325,12 @@ describe("deriveConnectionModel", () => {
 // by design (see metre-app.ts file header), so -- same rationale as
 // MetreThreadBridge/resolveWorkspaceShortcut/deriveConnectionModel above --
 // these are exercised directly without mounting any Lit component.
+
+describe("HOME_STAGE_DEFAULT_MODEL", () => {
+  it("keeps the empty stage free of explanatory copy (only the status pills)", () => {
+    expect(HOME_STAGE_DEFAULT_MODEL).toEqual({ catStatus: "idle", guideText: "" });
+  });
+});
 
 describe("resolveScenarioFromQuery", () => {
   it("returns null for an empty query string", () => {
