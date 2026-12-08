@@ -8,9 +8,14 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const SESSION_KEY = "agent:main:cap-shot";
 const now = Date.now();
-const ASSISTANT_REPLY = "定时任务与连接器面板已就绪，可在设置中查看和管理。";
+const ASSISTANT_REPLY =
+  "已核对早间天气提醒和 GitHub 连接器配置，稍后可以在设置里直接调整运行频率。";
 const CRON_JOB_NAME = "早上的天气";
-const CONNECTOR_NAME = "github";
+// connector-panel.ts renders the recipe title ("GitHub") for server.name === "github".
+const CONNECTOR_ID = "github";
+const CONNECTOR_DISPLAY = "GitHub";
+
+let legacyBlocked = 0;
 
 const scenario = {
   sessionKey: SESSION_KEY,
@@ -74,7 +79,8 @@ const scenario = {
     "pinkie.connectors.list": {
       servers: [
         {
-          name: CONNECTOR_NAME,
+          name: CONNECTOR_ID,
+          url: "https://api.github.com/mcp",
           status: "connected",
           enabled: true,
           tools: ["search_issues", "get_pull_request", "list_repositories"],
@@ -90,17 +96,30 @@ const scenario = {
   },
 };
 
+const PANEL_ARGS = [CRON_JOB_NAME, CONNECTOR_ID, CONNECTOR_DISPLAY];
+
+function readPanel([cronName, connectorId, connectorDisplay]) {
+  const root = document.querySelector("#laolao-user-settings [data-pinkie-capabilities]");
+  const hasJob = Array.from(root?.querySelectorAll(".pk-job") ?? []).some((el) =>
+    (el.textContent || "").includes(cronName),
+  );
+  const conn = root?.querySelector(`.pk-conn[data-name="${connectorId}"]`);
+  const hasConn = (conn?.textContent || "").includes(connectorDisplay);
+  return { hasJob, hasConn };
+}
+
 await captureShots({
   name: "k6-capabilities",
   route: "chat",
   scenario,
   widths: [1440, 820],
+  async prepare({ page }) {
+    await page.route(/\/laolao-capabilities\.js(?:\?|$)/, (route) => {
+      legacyBlocked += 1;
+      return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
+    });
+  },
   async setup({ page }) {
-    await page.route(/\/laolao-capabilities\.js(?:\?|$)/, (route) =>
-      route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
-    );
-    await page.reload();
-
     await page.locator("#laolao-session-manager").waitFor({ state: "attached", timeout: 30_000 });
     await page
       .locator("#laolao-splash")
@@ -111,6 +130,8 @@ await captureShots({
       null,
       { timeout: 15_000 },
     );
+
+    assert.ok(legacyBlocked >= 1, "legacy laolao-capabilities.js must be intercepted");
 
     const settingsLink = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
     if (await settingsLink.isVisible().catch(() => false)) {
@@ -128,13 +149,15 @@ await captureShots({
     await capabilities.waitFor({ state: "visible", timeout: 15_000 });
 
     await page.waitForFunction(
-      ([cronName, connectorName]) => {
-        const text =
-          document.querySelector("#laolao-user-settings [data-pinkie-capabilities]")?.textContent ||
-          "";
-        return text.includes(cronName) && text.includes(connectorName);
+      ([cronName, connectorId, connectorDisplay]) => {
+        const root = document.querySelector("#laolao-user-settings [data-pinkie-capabilities]");
+        const hasJob = Array.from(root?.querySelectorAll(".pk-job") ?? []).some((el) =>
+          (el.textContent || "").includes(cronName),
+        );
+        const conn = root?.querySelector(`.pk-conn[data-name="${connectorId}"]`);
+        return hasJob && (conn?.textContent || "").includes(connectorDisplay);
       },
-      [CRON_JOB_NAME, CONNECTOR_NAME],
+      PANEL_ARGS,
       { timeout: 15_000 },
     );
 
@@ -144,13 +167,24 @@ await captureShots({
       target?.scrollIntoView({ block: "start" });
     });
 
-    const text = (await capabilities.textContent()) || "";
-    assert.ok(text.includes(CRON_JOB_NAME), "capabilities panel should list the mocked cron job");
-    assert.ok(text.includes(CONNECTOR_NAME), "capabilities panel should list the mocked connector");
-
-    const hasResearchBtn = await page.evaluate(
-      () => document.querySelector(".laolao-research-btn") !== null,
+    const { hasJob, hasConn } = await page.evaluate(readPanel, PANEL_ARGS);
+    assert.ok(hasJob, `capabilities panel should list the mocked cron job "${CRON_JOB_NAME}"`);
+    assert.ok(
+      hasConn,
+      `capabilities panel should render connector "${CONNECTOR_ID}" as "${CONNECTOR_DISPLAY}"`,
     );
-    assert.equal(hasResearchBtn, false, "no research button should be mounted by this PR");
+
+    // #479 mounts .laolao-research-btn on the chat composer; it must not leak into this panel.
+    const panelHasResearchBtn = await page.evaluate(
+      () =>
+        document.querySelector(
+          "#laolao-user-settings [data-pinkie-capabilities] .laolao-research-btn",
+        ) !== null,
+    );
+    assert.equal(
+      panelHasResearchBtn,
+      false,
+      "capabilities panel must not contain a research button",
+    );
   },
 });
