@@ -236,6 +236,9 @@ export class MetreSidebarPanel extends LitElement {
       font-size: 12.5px;
       padding: 5px 26px 5px 8px;
     }
+    .filter-input::placeholder {
+      color: var(--metre-muted);
+    }
     .filter-input:focus {
       outline: none;
       border-color: var(--metre-accent);
