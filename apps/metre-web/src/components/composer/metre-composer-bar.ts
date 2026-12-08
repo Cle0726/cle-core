@@ -210,7 +210,7 @@ export class MetreComposerBar extends LitElement {
     .stagefx-cat {
       position: absolute;
       right: 14%;
-      bottom: 0;
+      bottom: 6px;
       width: 28px;
       height: 26px;
     }
