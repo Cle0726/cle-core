@@ -15,8 +15,9 @@
 // 200). laolao-metre-skin.css has no native counterpart yet and is NOT blocked.
 // Every shot asserts:
 //  - window.__pinkieMetreShowsText is the native accessor (the injection
-//    assigns a plain function) and __pinkieMetreSkin / __pinkieMetreWords are
-//    absent (the native boot does not republish them);
+//    assigns a plain function), __pinkieMetreSkin is a native accessor too
+//    (held so a late legacy injection stays inert) and __pinkieMetreWords is
+//    absent;
 //  - every decorative Pinkie stylesheet in <head> is link.disabled in Metre,
 //    which is the controller's own work.
 //
@@ -81,7 +82,10 @@ async function assertNativeSkin(page) {
     );
     return {
       bridge: slot ? (typeof slot.get === "function" ? "native" : "legacy") : "missing",
-      skin: Object.hasOwn(window, "__pinkieMetreSkin"),
+      skin: (() => {
+        const d = Object.getOwnPropertyDescriptor(window, "__pinkieMetreSkin");
+        return d ? (typeof d.get === "function" ? "native" : "legacy") : "missing";
+      })(),
       words: Object.hasOwn(window, "__pinkieMetreWords"),
       mode: document.documentElement.getAttribute("data-laolao-mode"),
       decor: links.length,
@@ -89,7 +93,7 @@ async function assertNativeSkin(page) {
     };
   }, DECOR_SOURCE);
   assert.equal(state.bridge, "native", "__pinkieMetreShowsText must be the native accessor");
-  assert.equal(state.skin, false, "__pinkieMetreSkin must not be republished");
+  assert.equal(state.skin, "native", "__pinkieMetreSkin must be the native accessor");
   assert.equal(state.words, false, "__pinkieMetreWords must not be republished");
   assert.equal(state.mode, "metre");
   assert.ok(state.decor > 0, "expected at least one decorative stylesheet");

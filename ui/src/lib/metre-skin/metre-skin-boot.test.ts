@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installMetreSkin, METRE_SHOWS_TEXT_GLOBAL } from "./metre-skin-boot.ts";
 import { showsOwnText, type MetreSkinController } from "./metre-skin.ts";
 
@@ -68,8 +68,12 @@ describe("installMetreSkin", () => {
     const before = new Set(Object.getOwnPropertyNames(window));
     boot();
     const added = Object.getOwnPropertyNames(window).filter((name) => !before.has(name));
-    expect(added).toEqual([METRE_SHOWS_TEXT_GLOBAL]);
-    expect(Object.hasOwn(window, "__pinkieMetreSkin")).toBe(false);
+    expect(added.toSorted()).toEqual([LEGACY_SKIN_GLOBAL, METRE_SHOWS_TEXT_GLOBAL].toSorted());
+    // The legacy guard name is held (accessor, no-op setter) so a late injection stays inert.
+    const skin = Object.getOwnPropertyDescriptor(window, LEGACY_SKIN_GLOBAL);
+    expect(typeof skin?.get).toBe("function");
+    slots[LEGACY_SKIN_GLOBAL] = { on: true };
+    expect(slots[LEGACY_SKIN_GLOBAL]).toEqual({ native: true });
     expect(Object.hasOwn(window, "__pinkieMetreWords")).toBe(false);
   });
 
@@ -104,6 +108,42 @@ describe("installMetreSkin", () => {
     slots[LEGACY_WORDS_GLOBAL] = { word: (text: string) => text };
     expect(boot()).toBeNull();
     expect(Object.hasOwn(window, METRE_SHOWS_TEXT_GLOBAL)).toBe(false);
+  });
+
+  it("observes through Pinkie.domWatch when it is published", () => {
+    const watched: Node[] = [];
+    const createObserver = vi.fn(() => ({
+      watch: (node: Node) => {
+        watched.push(node);
+      },
+      disconnect: vi.fn(),
+    }));
+    const watch = vi.fn(() => ({ disconnect: vi.fn() }));
+    slots.Pinkie = { domWatch: { createObserver, watch } };
+    try {
+      const settings = document.createElement("div");
+      settings.id = "laolao-user-settings";
+      document.body.append(settings);
+      root.setAttribute("data-laolao-mode", "metre");
+      boot();
+      expect(watch).toHaveBeenCalledTimes(1);
+      expect(watched).toContain(settings);
+    } finally {
+      delete slots.Pinkie;
+    }
+  });
+
+  it("falls back to the native dom-watch module before Pinkie.domWatch is published", async () => {
+    root.setAttribute("data-laolao-mode", "metre");
+    boot();
+    const settings = document.createElement("div");
+    settings.id = "laolao-user-settings";
+    const text = document.createElement("p");
+    text.textContent = "碧琪工作台";
+    settings.append(text);
+    document.body.append(settings);
+    // domWatch.watch flushes on the next animation frame.
+    await vi.waitFor(() => expect(text.textContent).toBe("工作台"));
   });
 
   it("is inert on a repeated boot", () => {
