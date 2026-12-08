@@ -8,6 +8,7 @@ import {
   installPickerCatalogGlobal,
   modelBrand,
   modelGroup,
+  PICKER_CATALOG_GLOBAL_KEY,
   recentModels,
   rememberModel,
   unnamedModel,
@@ -133,7 +134,8 @@ describe("catalog api", () => {
     const target: Record<string, unknown> = {};
     expect(installPickerCatalogGlobal(target, () => null)).toBe(true);
     expect(installPickerCatalogGlobal(target, () => null)).toBe(false);
-    const api = target.__laolaoModelPickerCatalog as Record<string, unknown>;
+    expect(PICKER_CATALOG_GLOBAL_KEY).toBe("__laolaoModelPickerCatalog");
+    const api = target[PICKER_CATALOG_GLOBAL_KEY] as Record<string, unknown>;
     expect(Object.isFrozen(api)).toBe(true);
     expect(Object.keys(api).toSorted()).toEqual(["brand", "group", "load", "present"]);
   });
