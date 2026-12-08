@@ -68,14 +68,26 @@ async function prepare({ page }) {
     localStorage.setItem("laolao.workspaceMode.v1", "metre");
     sessionStorage.setItem("laolao:mode-handoff", JSON.stringify({ mode: "metre", progress: 82 }));
 
+    // addInitScript runs before HTML parsing, so documentElement can still be null here.
+    // Only write when the value differs, otherwise the attribute observer below re-fires forever.
     const applyMode = () => {
-      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      const root = document.documentElement;
+      if (root && root.getAttribute("data-laolao-mode") !== "metre") {
+        root.setAttribute("data-laolao-mode", "metre");
+      }
     };
     applyMode();
     document.addEventListener("readystatechange", () => {
       if (document.readyState === "interactive") {
         applyMode();
       }
+    });
+    // lib.mjs registers its own init script after prepare() and resets the active mode to
+    // "project"; restore Metre once parsing is done so later readers see the handoff target.
+    document.addEventListener("DOMContentLoaded", () => {
+      localStorage.setItem("laolao:active-mode", "metre");
+      localStorage.setItem("laolao.workspaceMode.v1", "metre");
+      applyMode();
     });
 
     const readSplash = () => {
@@ -94,29 +106,39 @@ async function prepare({ page }) {
     };
 
     const snapshotKey = Symbol.for("k6.handoffSnapshot");
+    const lastSnapshotKey = Symbol.for("k6.handoffLastSnapshot");
     window[snapshotKey] = null;
+    window[lastSnapshotKey] = null;
     window[Symbol.for("k6.handoffRead")] = readSplash;
 
     // Lock the first full handoff snapshot so laolao-splash.js advancing the bar to 100%
-    // cannot overwrite it.
+    // cannot overwrite it. Keep the latest bootstrapped read as a fallback in case the
+    // percentage moves within the same frame before the observer microtask runs.
     const capture = () => {
+      applyMode();
       if (window[snapshotKey]) {
         return;
       }
       const snap = readSplash();
-      if (snap?.bootstrapped === "1" && snap.title === "Metre" && snap.percentage === "82%") {
+      if (snap?.bootstrapped !== "1") {
+        return;
+      }
+      window[lastSnapshotKey] = snap;
+      if (snap.title === "Metre" && snap.percentage === "82%") {
         window[snapshotKey] = snap;
         observer.disconnect();
       }
     };
 
+    // Observe document itself: it is a valid Node before documentElement exists.
     const observer = new MutationObserver(capture);
-    observer.observe(document.documentElement, {
+    observer.observe(document, {
       childList: true,
       subtree: true,
       attributes: true,
       characterData: true,
     });
+    document.addEventListener("readystatechange", capture);
     capture();
   });
 }
@@ -138,6 +160,10 @@ async function setup({ page }) {
     const stored = window[Symbol.for("k6.handoffSnapshot")];
     if (stored) {
       return stored;
+    }
+    const last = window[Symbol.for("k6.handoffLastSnapshot")];
+    if (last) {
+      return last;
     }
     const read = window[Symbol.for("k6.handoffRead")];
     return typeof read === "function" ? read() : null;
