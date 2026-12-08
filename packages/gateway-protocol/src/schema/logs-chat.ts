@@ -113,6 +113,19 @@ export const ChatAbortParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Promotes one queued followup message into a steer for the active run of its session. */
+export const QueuedMessagePromoteToSteerParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    agentId: Type.Optional(NonEmptyString),
+    /** Provider/client message id of the queued followup (preferred identity). */
+    messageId: Type.Optional(NonEmptyString),
+    /** Exact queued prompt text; used when messageId is unavailable. */
+    text: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 /** Inserts an operator-visible synthetic message into an existing chat transcript. */
 export const ChatInjectParamsSchema = Type.Object(
   {
