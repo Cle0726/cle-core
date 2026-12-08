@@ -2,8 +2,8 @@
 // bottom of the Metre engine menu's model submenu, now appended by the native
 // ui/src/lib/metre-engine-upstream/metre-engine-upstream-boot.ts listener.
 //  - k6-metre-engine-upstream-switch: Claude Code can switch -> 「改用本机网关」.
-//  - k6-metre-engine-upstream-off: Antigravity can't -> dimmed row + 「用不了：…」.
-// Day / night, 1440. Run with:
+//  - k6-metre-engine-upstream-off: Antigravity can't -> dimmed row, label only.
+// Day / night, 1440 / 820. Run with:
 //   node --import tsx tools/pr-shots/k6-metre-engine-upstream.mjs --out shots
 //
 // Blocked in Pinkie mode: laolao-metre-engine-upstream.js (the injection this
@@ -201,10 +201,8 @@ for (const [name, engineName, engineId, check] of [
     async (item) => {
       assert.equal(await item.getAttribute("aria-disabled"), "true");
       assert.match(await item.getAttribute("class"), /pk-eng-menu__item--dim/);
-      assert.equal(
-        await item.locator(".pk-eng-menu__note").textContent(),
-        "用不了：只能用 Google 账号或 Gemini 的 API 密钥，没有换上游的口子",
-      );
+      assert.equal(await item.locator(".pk-eng-menu__name").textContent(), "改用本机网关");
+      assert.equal(await item.locator(".pk-eng-menu__note").count(), 0);
     },
   ],
 ]) {
@@ -212,7 +210,6 @@ for (const [name, engineName, engineId, check] of [
     name,
     route: "chat",
     scenario,
-    widths: [1440],
     async prepare({ page, pinkie }) {
       if (pinkie) {
         await block(page);
