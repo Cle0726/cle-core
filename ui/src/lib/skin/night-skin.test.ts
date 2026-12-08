@@ -95,8 +95,10 @@ describe("night-skin.css", () => {
     }
   });
 
-  it("is imported by ui/src/styles.css", () => {
+  // Option B: the night skin import is deferred to a separate cutover (see
+  // ui/src/styles/skin-imports.test.ts), so styles.css must not pull it in yet.
+  it("is not imported by ui/src/styles.css yet (deferred night cutover)", () => {
     const stylesCss = readFileSync(resolveUiPath("src/styles.css"), "utf8");
-    expect(stylesCss).toContain("night-skin.css");
+    expect(stylesCss).not.toContain("night-skin.css");
   });
 });
