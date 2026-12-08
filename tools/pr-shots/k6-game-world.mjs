@@ -9,6 +9,14 @@
 // get registered through window.__pinkieStudyDesk.registerView, and the script mounts the
 // `gamemap` view the native boot registered into a study-desk host in flat mode (headless CI
 // has no reliable WebGL). Map data comes from the mocked pinkie.learning.game.world.
+//
+// Coordinator 12-08 01:58 (the first run showed only the empty project-mode chat home): the page
+// now boots in learning mode (session agent:learning:main), so the live learning desk (still the
+// laolao-study-desk.js injection) mounts #pinkie-study-desk, and the map is laid into that desk
+// instead of a desk of our own. lib.mjs forces laolao:active-mode=project in its init script;
+// until kx6's readySelector option lands, the init script below rewrites that write. setup waits
+// for the boot signals lib.mjs:122 waits for BEFORE mounting, then for the map to be really
+// visible (getClientRects, topmost at its centre) and scrolls it into view.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -46,7 +54,7 @@ const world = {
 };
 const scenario = {
   assistantName: "Pinkie",
-  sessionKey: "main",
+  sessionKey: "agent:learning:main",
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -71,6 +79,21 @@ async function stubLegacyInjection({ page }) {
       contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
       body: "",
     });
+  });
+  // Runs before lib.mjs's init script: keep its mode writes on learning, not project.
+  await page.addInitScript(() => {
+    const MODE_KEYS = new Set(["laolao:active-mode", "laolao.workspaceMode.v1"]);
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      return setItem.call(this, key, MODE_KEYS.has(key) ? "learning" : value);
+    };
+    const setMode = () => {
+      if (document.documentElement) {
+        document.documentElement.dataset.laolaoMode = "learning";
+      }
+    };
+    setMode();
+    document.addEventListener("readystatechange", setMode);
   });
   // Record views registered through the (legacy) study desk's public registerView.
   await page.addInitScript(() => {
@@ -113,44 +136,51 @@ await captureShots({
     await page.waitForFunction(() => Boolean(window.shotDeskViews?.gamemap), undefined, {
       timeout: 30_000,
     });
+    // Learning mode: the live learning desk mounts #pinkie-study-desk (no desk of our own).
+    await page.locator("#pinkie-study-desk").waitFor({ state: "attached", timeout: 30_000 });
+    // Boot first (same signals lib.mjs waits for after setup), so nothing re-renders over the map.
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    await page.waitForFunction(
+      (want) => document.getElementById("pinkie-study-desk")?.dataset.theme === want,
+      theme === "dark" ? "night" : "day",
+      { timeout: 30_000 },
+    );
     const mounted = await page.evaluate(
-      async ({ name, night }) => {
+      async ({ name }) => {
         const slot = Object.getOwnPropertyDescriptor(window, name);
         const view = window.shotDeskViews.gamemap;
-        let desk = document.getElementById("pinkie-study-desk");
-        const deskExisted = Boolean(desk);
-        if (!desk) {
-          desk = document.createElement("div");
-          desk.id = "pinkie-study-desk";
-          desk.className = "pk-ink";
-          document.body.append(desk);
-        }
-        if (night) {
-          desk.dataset.theme = "night";
-        }
-        Object.assign(desk.style, {
-          position: "fixed",
-          inset: "56px 6% auto",
-          zIndex: "50",
-          display: "block",
-        });
+        // The live learning desk: its rail/content stay; the map page is laid over them.
+        const desk = document.getElementById("pinkie-study-desk");
         const host = document.createElement("section");
         host.className = "view";
-        desk.replaceChildren(host);
+        host.dataset.k6ShotHost = "";
+        Object.assign(host.style, {
+          position: "fixed",
+          inset: "56px 6% auto",
+          maxHeight: "calc(100vh - 80px)",
+          overflow: "auto",
+          zIndex: "2147483000",
+          display: "block",
+          // The desk's chat view is pointer-events:none; the map takes input.
+          pointerEvents: "auto",
+        });
+        desk.append(host);
         await view.mount(host, { local: () => ({ mapMode: "flat" }) });
         return {
           accessor: typeof slot?.get === "function",
           keys: Object.keys(window[name]).toSorted(),
           title: view.title,
           wide: view.wide,
-          deskExisted,
+          mode: document.documentElement.dataset.laolaoMode ?? "",
+          desks: document.querySelectorAll("#pinkie-study-desk").length,
         };
       },
-      { name: BRIDGE, night: theme === "dark" },
+      { name: BRIDGE },
     );
-    await page.locator("#pinkie-study-desk .pkw-pin").first().waitFor({ timeout: 30_000 });
+    await page.locator("[data-k6-shot-host] .pkw-pin").first().waitFor({ timeout: 30_000 });
     const report = await page.evaluate(() => {
-      const root = document.getElementById("pinkie-study-desk");
+      const root = document.querySelector("[data-k6-shot-host]");
       const pin = root.querySelector(".pkw-pin");
       const stage = root.querySelector(".pkw-stage");
       return {
@@ -177,5 +207,37 @@ await captureShots({
     assert.equal(report.pinPosition, "absolute", JSON.stringify(report));
     assert.ok(report.stageHeight >= 360, JSON.stringify(report));
     assert.ok(blocked.size > 0, "legacy laolao-game-world.* must be requested and blocked");
+    assert.equal(mounted.mode, "learning", JSON.stringify(mounted));
+    assert.equal(
+      mounted.desks,
+      1,
+      "exactly one #pinkie-study-desk (the live desk, none of our own)",
+    );
+    // Coordinator 12-08 01:58: the map must be really on screen, not only in the DOM.
+    await page.waitForFunction(
+      () => {
+        const stage = document.querySelector("[data-k6-shot-host] .pkw-stage");
+        return Boolean(stage && stage.getClientRects().length > 0);
+      },
+      undefined,
+      { timeout: 30_000 },
+    );
+    await page.locator("[data-k6-shot-host] .pkw-stage").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    const topmost = await page.evaluate(() => {
+      const stage = document.querySelector("[data-k6-shot-host] .pkw-stage");
+      if (!stage || stage.getClientRects().length === 0) {
+        return false;
+      }
+      const r = stage.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.width > 0 && r.height > 0 && Boolean(hit && stage.contains(hit));
+    });
+    assert.equal(topmost, true, "world map stage must be visible and topmost at its centre");
+    assert.equal(
+      await page.locator("[data-k6-shot-host] .pkw-pin").first().isVisible(),
+      true,
+      "map pins must be visible",
+    );
   },
 });
