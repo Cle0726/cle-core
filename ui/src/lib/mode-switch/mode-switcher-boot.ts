@@ -76,6 +76,10 @@ const AVATAR_SELECTOR = [
   ".agent-chat__welcome img[alt='碧琪']",
   ".agent-chat__welcome img[alt='助手']",
 ].join(", ");
+// super-pinkie still ships laolao-mode-switcher.js (regions.json "mode-switcher"). It has no
+// guard: it mounts its own trigger and menu, so with this boot also running one click opens two
+// menus. While its script tag is on the page it owns the switcher and this boot steps aside.
+const LEGACY_SCRIPT_SELECTOR = 'script[src*="/laolao-mode-switcher.js"]';
 
 export function installModeSwitcher(
   options: InstallModeSwitcherOptions = {},
@@ -90,6 +94,11 @@ export function installModeSwitcher(
     win["Pinkie"] = hub;
   }
   if (hub["modeSwitcher"]) {
+    return null;
+  }
+  const hasLegacyScript = (): boolean => Boolean(doc.querySelector(LEGACY_SCRIPT_SELECTOR));
+  // Parsing is done, so every injected script tag is already in the DOM.
+  if (doc.readyState !== "loading" && hasLegacyScript()) {
     return null;
   }
 
@@ -538,7 +547,10 @@ export function installModeSwitcher(
   hub["modeSwitcher"] = publicApi;
 
   if (doc.readyState === "loading") {
-    listen(doc, "DOMContentLoaded", render, { once: true });
+    // Decided at DOMContentLoaded, once the injected script tags have been parsed.
+    listen(doc, "DOMContentLoaded", () => (hasLegacyScript() ? dispose() : render()), {
+      once: true,
+    });
   } else {
     render();
   }
