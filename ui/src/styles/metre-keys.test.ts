@@ -101,6 +101,23 @@ function splitSelectorList(prelude: string): string[] {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
+// (ids, classes / attributes / pseudo-classes, types) for a selector with no :is() / :not().
+function specificity(selector: string): [number, number, number] {
+  const bare = selector.replace(/\[[^\]]*\]/g, "[]");
+  const ids = bare.match(/#[\w-]+/g)?.length ?? 0;
+  const classes = bare.match(/\.[\w-]+|\[\]|:[\w-]+/g)?.length ?? 0;
+  const types = bare
+    .replace(/[.#:][\w-]+|\[\]/g, " ")
+    .split(/[\s>+~]+/)
+    .filter((part) => /^[a-z]/i.test(part)).length;
+  return [ids, classes, types];
+}
+
+function outranks(a: readonly number[], b: readonly number[]): boolean {
+  const i = a.findIndex((n, k) => n !== b[k]);
+  return i >= 0 && (a[i] ?? 0) > (b[i] ?? 0);
+}
+
 const metreKeysCss = stripComments(metreKeysRaw);
 const rules = collectStyleRules(metreKeysCss);
 
@@ -159,18 +176,23 @@ describe("metre-keys.css wiring", () => {
   });
 
   it("keeps the drop-player × at the right end of its row instead of on a line of its own", () => {
-    // metre-engine.css places it absolutely inside .pk-eng-menu__item--player; the plain-key
-    // rule below gives it position: relative at higher specificity, so a later rule must put
-    // it back. Pseudo-class / attribute variants don't change position and are skipped.
+    // metre-engine.css places it absolutely inside .pk-eng-menu__item--player. The plain-key rule
+    // gives it position: relative at (0,2,1), and the legacy laolao-metre-keys.css injection (still
+    // on the page, loaded after the bundle) has the same (0,2,1) rule, so the rule that puts it back
+    // must come last here and outrank (0,2,1). Pseudo-class / attribute variants are skipped.
     const bareDrop = /\.pk-eng-menu__drop(?![\w:[-])/;
-    const positioned = rules.filter(
-      (rule) =>
-        rule.conditions.length === 0 &&
-        splitSelectorList(rule.prelude).some((selector) => bareDrop.test(selector)) &&
-        /(?:^|[;\s])position\s*:/.test(rule.body),
+    const positioned = rules.flatMap((rule) =>
+      rule.conditions.length === 0 && /(?:^|[;\s])position\s*:/.test(rule.body)
+        ? splitSelectorList(rule.prelude)
+            .filter((selector) => bareDrop.test(selector))
+            .map((selector) => ({ rule, selector }))
+        : [],
     );
     const last = positioned.at(-1);
-    expect(last?.body).toMatch(/(?:^|[;\s])position\s*:\s*absolute/);
+    expect(last?.rule.body).toMatch(/(?:^|[;\s])position\s*:\s*absolute(?![\w-])/);
+    expect(last?.selector).not.toContain("(");
+    expect(specificity(last?.selector ?? "")).toEqual([0, 3, 1]);
+    expect(outranks(specificity(last?.selector ?? ""), [0, 2, 1])).toBe(true);
   });
 
   it("respects data-pinkie-reduce-motion", () => {
