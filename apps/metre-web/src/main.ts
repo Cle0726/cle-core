@@ -21,7 +21,7 @@ import "./styles/motion.css";
 import "./styles/theme-accessibility.css";
 import "./components/metre-app.js";
 import { MetreApp } from "./components/metre-app.js";
-import { GatewayClient } from "./transport/gateway-client.js";
+import { GatewayClient, isGatewayConnectionError } from "./transport/gateway-client.js";
 import type { SessionRow, SessionsListResult, ThreadEventEnvelope } from "./transport/rpc-types.js";
 import { isSessionRow } from "./transport/rpc-types.js";
 import {
@@ -707,9 +707,17 @@ function normalizeSessionKey(key: string | null | undefined): string | null {
   return key && key.length > 0 ? key : null;
 }
 
-/** True for the gateway client's own "not connected" rejection (see `GatewayClient.request`). */
-export function isGatewayNotConnectedError(error: unknown): boolean {
-  return error instanceof Error && error.message === "gateway not connected";
+/**
+ * True when a request failed because the socket was missing (`"not-connected"`, rejected before
+ * sending) or closed while it was in flight (`"disconnected"`). The run-time queue puts such a
+ * send back at the head and resends it after the reconnect with the same idempotency key, instead
+ * of marking it failed. Matched by `GatewayConnectionError`'s code, not by message text.
+ */
+export function isGatewayConnectionLostError(error: unknown): boolean {
+  return (
+    isGatewayConnectionError(error) &&
+    (error.code === "not-connected" || error.code === "disconnected")
+  );
 }
 
 /**
@@ -1063,7 +1071,7 @@ export async function bootstrap(): Promise<void> {
       app.recordOptimisticUserMessage(entry.sessionKey, entry.text, entry.idempotencyKey);
     },
     onChange: () => paint(),
-    isDisconnectedError: isGatewayNotConnectedError,
+    isDisconnectedError: isGatewayConnectionLostError,
   });
 
   const paint = () => {
