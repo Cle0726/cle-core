@@ -54,20 +54,57 @@ const scenario = {
   },
 };
 
+// phrases-boot.ts skips native boot when the legacy desk script tag is present
+// after DOMContentLoaded, so the served document must not reference it at all.
+const LEGACY_PHRASES_SCRIPT_TAG =
+  /<script\b[^>]*\bsrc=["'][^"']*\/laolao-phrases\.js[^"']*["'][^>]*>\s*<\/script>/gi;
+
+let interceptedJs = 0;
+let strippedScriptTag = false;
+
+// Runs before the initial navigation, so no reload is needed.
+async function prepare({ page }) {
+  await page.route(/\/laolao-phrases\.js(?:\?|$)/, async (route) => {
+    interceptedJs += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/javascript",
+      body: "",
+    });
+  });
+  // Registered last, so Playwright consults it first; non-documents fall back.
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() !== "document") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const html = await response.text();
+    const body = html.replace(LEGACY_PHRASES_SCRIPT_TAG, () => {
+      strippedScriptTag = true;
+      return "";
+    });
+    await route.fulfill({ response, body });
+  });
+}
+
 await captureShots({
   name: "k6-phrases",
   route: "chat",
   scenario,
   widths: [1440, 820],
+  prepare,
   async setup({ page }) {
-    await page.route(/\/laolao-phrases\.js(?:\?|$)/, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/javascript",
-        body: "",
-      }),
+    assert.equal(
+      strippedScriptTag,
+      true,
+      `laolao-phrases.js script tag should be stripped from the document (intercepted JS requests: ${interceptedJs})`,
     );
-    await page.reload();
+    const noLegacyTag = await page.evaluate(
+      () => document.querySelector('script[src*="/laolao-phrases.js"]') === null,
+    );
+    assert.equal(noLegacyTag, true, "document should not contain a laolao-phrases.js script tag");
+    await page.waitForFunction(() => Boolean(window.Pinkie?.phrases), null, { timeout: 15_000 });
 
     await page.getByText(assistantText).first().waitFor({ state: "visible", timeout: 30_000 });
     await page

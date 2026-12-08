@@ -56,6 +56,8 @@ const LEDGER_PRUNE_THRESHOLD = 4000;
 const CHAT_PROJECTION_DELAY_MS = 350;
 const MODE_CHANGE_EVENT = "laolao:modechange";
 const WATCH_MARKER = "data-pinkie-localized-watch";
+// The legacy super-pinkie injection; when it is on the page it owns phrases.
+const LEGACY_PHRASES_SCRIPT = 'script[src*="/laolao-phrases.js"]';
 const WATCHED_ATTRIBUTES: readonly string[] = ["title", "aria-label", "alt", "placeholder"];
 
 const PINKIE_WORDING = /碧琪|Pinkie/i;
@@ -128,6 +130,10 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     win.Pinkie = ns;
   }
   if (ns.phrases !== undefined) {
+    return null;
+  }
+  const hasLegacyScript = (): boolean => Boolean(doc.querySelector(LEGACY_PHRASES_SCRIPT));
+  if (doc.readyState === "complete" && hasLegacyScript()) {
     return null;
   }
 
@@ -317,6 +323,8 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
   };
 
   let disposed = false;
+  let activated = false;
+  let ownsTitleWatch = false;
   let chatProjectionTimer = 0;
   let pendingChatScope: ChatScope | null = null;
   let watchedRoot: Element | null = null;
@@ -381,8 +389,11 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
 
   const watchBrandTitle = (domWatch: DomWatch | null): void => {
     projection.syncBrandTitle();
+    if (!doc.head || doc.head.dataset.pinkieBrandTitleWatch === "1") {
+      return;
+    }
     const target = doc.querySelector("title") ?? doc.head;
-    if (!domWatch || !target) {
+    if (!domWatch) {
       return;
     }
     const observer = domWatch.createObserver(() => {
@@ -393,6 +404,8 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     if (!observer || typeof observer.watch !== "function") {
       return;
     }
+    doc.head.dataset.pinkieBrandTitleWatch = "1";
+    ownsTitleWatch = true;
     observer.watch(target, { childList: true, characterData: true, subtree: true });
     observers.push(observer);
   };
@@ -486,13 +499,29 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     localizeAddedSubtree,
     syncFailureCards: () => projection.syncFailureCards(),
   });
-  ns.phrases = publicApi;
-
-  win.addEventListener(MODE_CHANGE_EVENT, onModeChange);
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", start, { once: true });
-  } else {
+  // No side effects until the document is ready: the legacy injection may
+  // still be on its way in, and if it shows up it keeps ownership.
+  const activate = (): void => {
+    if (disposed || activated || ns.phrases !== undefined || hasLegacyScript()) {
+      return;
+    }
+    activated = true;
+    ns.phrases = publicApi;
+    win.addEventListener(MODE_CHANGE_EVENT, onModeChange);
     start();
+  };
+
+  const onReady = (): void => {
+    doc.removeEventListener("DOMContentLoaded", onReady);
+    win.removeEventListener("load", onReady);
+    activate();
+  };
+
+  if (doc.readyState === "complete") {
+    activate();
+  } else {
+    doc.addEventListener("DOMContentLoaded", onReady, { once: true });
+    win.addEventListener("load", onReady, { once: true });
   }
 
   const dispose = (): void => {
@@ -500,7 +529,8 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
       return;
     }
     disposed = true;
-    doc.removeEventListener("DOMContentLoaded", start);
+    doc.removeEventListener("DOMContentLoaded", onReady);
+    win.removeEventListener("load", onReady);
     win.removeEventListener(MODE_CHANGE_EVENT, onModeChange);
     if (chatProjectionTimer) {
       win.clearTimeout(chatProjectionTimer);
@@ -512,6 +542,12 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     }
     watchedRoot?.removeAttribute(WATCH_MARKER);
     watchedRoot = null;
+    if (ownsTitleWatch) {
+      ownsTitleWatch = false;
+      if (doc.head) {
+        delete doc.head.dataset.pinkieBrandTitleWatch;
+      }
+    }
     translatedNodes.clear();
     translatedAttributes.clear();
     if (ns.phrases === publicApi) {
