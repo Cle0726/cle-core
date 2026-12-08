@@ -102,12 +102,10 @@ describe("N11b metre-preview boot", () => {
     const keysBefore = Object.keys(t.Pinkie ?? {});
     const bridges = readBrowserBridges(t);
     expect(bridges.macAppBrowser?.postMessage).toBe(postMessage);
-    expect(bridges.windowsApi?.browser_workspace).toBe(browser_workspace);
+    bridges.windowsApi?.browser_workspace?.({ action: "open", url: "http://x/" });
+    expect(browser_workspace).toHaveBeenCalledWith({ action: "open", url: "http://x/" });
     expect(Object.keys(t.Pinkie ?? {})).toEqual(keysBefore);
-    expect(readBrowserBridges({} as MetrePreviewTarget)).toEqual({
-      macAppBrowser: undefined,
-      windowsApi: undefined,
-    });
+    expect(readBrowserBridges({} as MetrePreviewTarget).macAppBrowser).toBeUndefined();
   });
 
   it("opens the preview in the Windows in-app browser via pywebview.api", () => {
@@ -125,6 +123,26 @@ describe("N11b metre-preview boot", () => {
       action: "open",
       url: "http://127.0.0.1:8123/",
     });
+  });
+
+  it("resolves pywebview.api at click time when it is attached after start", () => {
+    buildPane();
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    document.documentElement.dataset.pinkiePlatform = "windows";
+    const t = target();
+    expect(t.pywebview).toBeUndefined();
+    const boot = startMetrePreview(t, { domWatch: { watch: vi.fn() } });
+    boots.push(boot);
+    boot?.preview.paint();
+    const browser_workspace = vi.fn();
+    const open_external = vi.fn();
+    t.pywebview = { api: { browser_workspace, open_external } };
+    document.querySelector<HTMLAnchorElement>(".pk-mprev-chip")?.click();
+    expect(browser_workspace).toHaveBeenCalledWith({
+      action: "open",
+      url: "http://127.0.0.1:8123/",
+    });
+    expect(open_external).not.toHaveBeenCalled();
   });
 
   it("opens the preview in the Mac in-app browser via webkit.messageHandlers", () => {

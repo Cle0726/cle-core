@@ -3,7 +3,7 @@
 // finished turn whose tool result served a local dev server and wrote a file;
 // the native preview chip row paints under the answer. 1440/820 x light/dark.
 // The answer message carries no explicit id, so its DOM id is msg:<role>:<ts>:<idx>,
-// the form lib/metre-preview matches. Legacy laolao-metre-outputs / laolao-metre-preview assets are intercepted
+// the form lib/metre-preview matches. Legacy laolao-metre-preview assets are intercepted
 // (.js/.css answered 200 empty) so only the native path renders.
 import { captureShots } from "./lib.mjs";
 
@@ -56,7 +56,7 @@ await captureShots({
   route: "chat",
   scenario,
   async prepare({ page }) {
-    await page.route(/\/laolao-metre-(outputs|preview)\.(js|css)(\?.*)?$/, (route) =>
+    await page.route(/\/laolao-metre-preview\.(js|css)(\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
