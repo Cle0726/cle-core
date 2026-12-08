@@ -949,7 +949,9 @@ export async function bootstrap(): Promise<void> {
     target: app,
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
-    onChange: () => paint(),
+    // setActiveThread() below emits synchronously, before paint is declared;
+    // requestRepaint is null until then (same as the composer wiring above).
+    onChange: () => requestRepaint?.(),
   });
   diffWorkbenchWire.setActiveThread(selectedKey);
 
