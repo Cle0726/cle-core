@@ -16,6 +16,7 @@ import { installMetreHome } from "./lib/metre-home/metre-home-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
+import { installMetreNotify } from "./lib/metre-notify/metre-notify-boot.ts";
 import { installMetrePr } from "./lib/metre-pr/metre-pr-boot.ts";
 import { installMetrePrefs } from "./lib/metre-prefs/metre-prefs-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
@@ -172,6 +173,9 @@ installWhiteboard();
 // K6-25: publish the native per-session terminal logic on window.Pinkie.workbench.term
 // (read synchronously by laolao-workbench.js). Inert when laolao-workbench-term.js owns it.
 installWorkbenchTerm();
+// K6: Metre background-session completion notifier (window.Pinkie.metreNotify);
+// inert when the legacy laolao-metre-notify.js injection already owns it.
+installMetreNotify();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
