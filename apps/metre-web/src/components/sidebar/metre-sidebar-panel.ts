@@ -103,6 +103,8 @@ const FILTER_OPTIONS: readonly { readonly value: SessionFilter; readonly label: 
   { value: "unread", label: "未读" },
   { value: "error", label: "出错" },
 ];
+/** Matches `.context-menu { min-width }`: the … button right-aligns the menu to itself. */
+const MENU_MIN_WIDTH = 120;
 /**
  * Splits an already-ordered list of nodes into a "today" bucket and an
  * "earlier" bucket by local calendar day, without reordering within either
@@ -157,7 +159,13 @@ export class MetreSidebarPanel extends LitElement {
   @state() private deleteArmedKey: string | null = null;
   /** Right-click context menu: the targeted row's key plus the viewport
    * position to anchor it at. Null when no menu is open. */
-  @state() private contextMenu: { readonly key: string; readonly x: number; readonly y: number } | null = null;
+  @state() private contextMenu: {
+    readonly key: string;
+    readonly x: number;
+    readonly y: number;
+    /** Opened from the row's … button (Escape returns focus there). */
+    readonly fromButton?: boolean;
+  } | null = null;
 
   /** Guards against a programmatic blur (triggered by Enter/Escape) double-committing a rename. */
   private renameCommitted = false;
@@ -302,23 +310,43 @@ export class MetreSidebarPanel extends LitElement {
     .filter-clear:hover {
       color: var(--metre-text);
     }
+    /* 状态筛选：和输入框的 Baton / Virtuoso 同一套分段样式（metre-composer-bar 的 .mode-seg）。 */
     .status-filter-row {
       display: flex;
+      gap: 2px;
     }
-    .filter-select {
-      width: 100%;
-      box-sizing: border-box;
-      border: 1px solid var(--metre-line);
-      border-radius: 6px;
-      background: var(--metre-surface);
-      color: var(--metre-text);
+    .filter-seg {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: 56px;
+      border: none;
+      background: transparent;
+      color: var(--metre-sidebar-muted);
       font: inherit;
       font-size: 12px;
-      padding: 4px 6px;
+      padding: 4px 0;
+      border-radius: 7px;
+      white-space: nowrap;
+      cursor: pointer;
     }
-    .filter-select:focus {
-      outline: none;
-      border-color: var(--metre-accent);
+    .filter-seg:hover {
+      background: var(--metre-sidebar-hover);
+      color: var(--metre-text);
+    }
+    .filter-seg[aria-pressed="true"] {
+      background: var(--metre-text);
+      color: var(--metre-surface);
+      font-weight: 500;
+    }
+    .filter-seg:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 1px;
+    }
+    @media (prefers-contrast: more) {
+      .filter-seg[aria-pressed="true"] {
+        outline: 1px solid var(--metre-text);
+        outline-offset: 1px;
+      }
     }
 
     /* ---------- vertical nav list ---------- */
@@ -457,13 +485,6 @@ export class MetreSidebarPanel extends LitElement {
       color: var(--metre-sidebar-muted);
       font-size: 11px;
       white-space: nowrap;
-      transition: opacity 100ms ease;
-    }
-    .row:hover .time,
-    .row:focus-within .time {
-      opacity: 0;
-      width: 0;
-      overflow: hidden;
     }
     .badges {
       flex: 0 0 auto;
@@ -497,8 +518,8 @@ export class MetreSidebarPanel extends LitElement {
       color: var(--metre-sidebar-muted);
       border: 1px solid var(--metre-line-strong);
     }
-    /* 四个文字按钮常驻会把 280px 侧栏里的标题挤没：平时收起，悬停或键盘焦点进行时才出现；
-       右键菜单始终提供同样的操作。 */
+    /* 行内只有一个「…」键：悬停、键盘焦点或菜单打开时出现，点开和右键是同一个菜单，
+       时间不再让位。重命名时这里放「取消」。 */
     .row-actions {
       flex: 0 0 auto;
       display: none;
@@ -507,6 +528,35 @@ export class MetreSidebarPanel extends LitElement {
     .row:hover .row-actions,
     .row:focus-within .row-actions {
       display: inline-flex;
+    }
+    .row.menu-open {
+      background: var(--metre-sidebar-hover);
+    }
+    .row.menu-open .row-actions {
+      display: inline-flex;
+    }
+    .more-btn {
+      align-self: center;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border: 0;
+      background: transparent;
+      color: var(--metre-sidebar-muted);
+      font: inherit;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0;
+      border-radius: 4px;
+      margin-right: 2px;
+      cursor: pointer;
+    }
+    .more-btn:hover,
+    .more-btn[aria-expanded="true"] {
+      background: color-mix(in srgb, var(--metre-text) 10%, transparent);
+      color: var(--metre-text);
     }
     .action-btn {
       border: 0;
@@ -521,18 +571,6 @@ export class MetreSidebarPanel extends LitElement {
     .action-btn:hover {
       background: var(--metre-sidebar-active);
       color: var(--metre-text);
-    }
-    .action-btn:disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
-    .action-btn:disabled:hover {
-      background: transparent;
-      color: var(--metre-sidebar-muted);
-    }
-    .action-btn-danger:hover {
-      color: var(--metre-danger);
-      background: transparent;
     }
     .row-error {
       margin: 0 10px 6px;
@@ -645,11 +683,22 @@ export class MetreSidebarPanel extends LitElement {
       border-radius: 5px;
       cursor: pointer;
     }
-    .context-menu-item:hover {
-      background: var(--metre-sidebar-active);
+    /* 菜单底色是 --metre-surface，夜间 --metre-sidebar-active 和它几乎同色：用文字色叠 10%。 */
+    .context-menu-item:hover,
+    .context-menu-item:focus-visible {
+      outline: none;
+      background: color-mix(in srgb, var(--metre-text) 10%, transparent);
     }
-    .context-menu-item.danger:hover {
+    .context-menu-item.danger:hover,
+    .context-menu-item.danger.armed {
       color: var(--metre-danger);
+    }
+    .context-menu-item:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .context-menu-item:disabled:hover {
+      background: transparent;
     }
   `;
 
@@ -718,20 +767,19 @@ export class MetreSidebarPanel extends LitElement {
                 </button>`
               : nothing}
           </div>
-          <div class="status-filter-row">
-            <select
-              class="filter-select"
-              aria-label="状态筛选"
-              .value=${this.filter}
-              @change=${this.handleFilterChange}
-            >
-              ${FILTER_OPTIONS.map(
-                (option) =>
-                  html`<option value=${option.value} ?selected=${option.value === this.filter}>
-                    ${option.label}
-                  </option>`,
-              )}
-            </select>
+          <div class="status-filter-row" role="group" aria-label="状态筛选">
+            ${FILTER_OPTIONS.map(
+              (option) =>
+                html`<button
+                  type="button"
+                  class="filter-seg"
+                  data-filter=${option.value}
+                  aria-pressed=${option.value === this.filter ? "true" : "false"}
+                  @click=${() => this.selectFilter(option.value)}
+                >
+                  ${option.label}
+                </button>`,
+            )}
           </div>
         </div>
 
@@ -813,6 +861,8 @@ export class MetreSidebarPanel extends LitElement {
     const pinned = meta?.pinned === true;
     const archived = meta?.archived === true;
     const label = this.labelByKey.get(menu.key) ?? menu.key;
+    const pending = this.pendingSessionKeys.has(menu.key);
+    const armed = this.deleteArmedKey === menu.key;
     return html`
       <div
         class="context-menu"
@@ -820,17 +870,23 @@ export class MetreSidebarPanel extends LitElement {
         aria-label="会话操作菜单"
         style="left: ${menu.x}px; top: ${menu.y}px;"
       >
-        <button type="button" class="context-menu-item" role="menuitem" @click=${() => this.fromContextMenu(() => this.emitTogglePin(menu.key))}>
+        <button type="button" class="context-menu-item" role="menuitem" ?disabled=${pending} @click=${() => this.fromContextMenu(() => this.emitTogglePin(menu.key))}>
           ${pinned ? "取消置顶" : "置顶"}
         </button>
-        <button type="button" class="context-menu-item" role="menuitem" @click=${() => this.fromContextMenu(() => this.emitToggleArchive(menu.key))}>
+        <button type="button" class="context-menu-item" role="menuitem" ?disabled=${pending} @click=${() => this.fromContextMenu(() => this.emitToggleArchive(menu.key))}>
           ${archived ? "取消归档" : "归档"}
         </button>
-        <button type="button" class="context-menu-item" role="menuitem" @click=${() => this.fromContextMenu(() => this.startRename(menu.key, label))}>
+        <button type="button" class="context-menu-item" role="menuitem" ?disabled=${pending} @click=${() => this.fromContextMenu(() => this.startRename(menu.key, label))}>
           重命名
         </button>
-        <button type="button" class="context-menu-item danger" role="menuitem" @click=${() => this.fromContextMenu(() => this.handleDeleteClick(menu.key))}>
-          删除
+        <button
+          type="button"
+          class=${armed ? "context-menu-item danger armed" : "context-menu-item danger"}
+          role="menuitem"
+          ?disabled=${pending}
+          @click=${() => this.handleMenuDelete(menu.key)}
+        >
+          ${armed ? "确认删除" : "删除"}
         </button>
       </div>
     `;
@@ -866,17 +922,13 @@ export class MetreSidebarPanel extends LitElement {
   private renderRow(node: SessionTreeNode, rovingKey: string | null, nowMs: number): TemplateResult {
     const key = node.session.key;
     const label = node.session.label || key;
-    const meta = this.metaByKey.get(key);
-    const pinned = meta?.pinned === true;
-    const archived = meta?.archived === true;
-    const pending = this.pendingSessionKeys.has(key);
     const errorText = this.lastErrorByKey.get(key) ?? null;
     const renaming = this.renamingKey === key;
     const timeLabel = formatSidebarTimestamp(node.session.updatedAt, nowMs);
 
     return html`
       <li role="none">
-        <div class="row" aria-selected=${this.selectedKey === key}>
+        <div class=${this.contextMenu?.key === key ? "row menu-open" : "row"} aria-selected=${this.selectedKey === key}>
           ${renaming
             ? html`
                 <input
@@ -915,39 +967,14 @@ export class MetreSidebarPanel extends LitElement {
                 <span class="row-actions">
                   <button
                     type="button"
-                    class="action-btn"
-                    ?disabled=${pending}
-                    aria-label=${pinned ? "取消置顶" : "置顶"}
-                    @click=${() => this.emitTogglePin(key)}
+                    class="more-btn"
+                    data-key=${key}
+                    aria-label="会话操作"
+                    aria-haspopup="menu"
+                    aria-expanded=${this.contextMenu?.key === key ? "true" : "false"}
+                    @click=${(event: MouseEvent) => this.toggleMenuFromButton(event, key)}
                   >
-                    ${pinned ? "取消置顶" : "置顶"}
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    ?disabled=${pending}
-                    aria-label=${archived ? "取消归档" : "归档"}
-                    @click=${() => this.emitToggleArchive(key)}
-                  >
-                    ${archived ? "取消归档" : "归档"}
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    ?disabled=${pending}
-                    aria-label="重命名"
-                    @click=${() => this.startRename(key, label)}
-                  >
-                    重命名
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn action-btn-danger"
-                    ?disabled=${pending}
-                    aria-label=${this.deleteArmedKey === key ? "确认删除" : "删除"}
-                    @click=${() => this.handleDeleteClick(key)}
-                  >
-                    ${this.deleteArmedKey === key ? "确认删除" : "删除"}
+                    ⋯
                   </button>
                 </span>
               `}
@@ -996,8 +1023,10 @@ export class MetreSidebarPanel extends LitElement {
     (event.target as HTMLInputElement).blur();
   };
 
-  private readonly handleFilterChange = (event: Event): void => {
-    const value = (event.target as HTMLSelectElement).value as SessionFilter;
+  private selectFilter(value: SessionFilter): void {
+    if (value === this.filter) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent<SidebarFilterChangeEventDetail>(SIDEBAR_FILTER_CHANGE_EVENT, {
         detail: { filter: value },
@@ -1005,7 +1034,7 @@ export class MetreSidebarPanel extends LitElement {
         composed: true,
       }),
     );
-  };
+  }
 
   private readonly toggleArchivedGroup = (): void => {
     this.archivedExpanded = !this.archivedExpanded;
@@ -1163,10 +1192,67 @@ export class MetreSidebarPanel extends LitElement {
     event.preventDefault();
     this.deleteArmedKey = null;
     this.contextMenu = { key, x: event.clientX, y: event.clientY };
+    this.fitContextMenu();
+  }
+
+  /** The row's … button toggles the same menu, right-aligned under the button. */
+  private toggleMenuFromButton(event: MouseEvent, key: string): void {
+    if (this.contextMenu?.key === key) {
+      this.closeContextMenu();
+      return;
+    }
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    this.deleteArmedKey = null;
+    this.contextMenu = {
+      key,
+      x: Math.max(4, Math.round(rect.right - MENU_MIN_WIDTH)),
+      y: Math.round(rect.bottom + 2),
+      fromButton: true,
+    };
+    this.fitContextMenu(rect.right);
+    this.updateComplete.then(() => {
+      this.renderRoot.querySelector<HTMLButtonElement>(".context-menu-item:not(:disabled)")?.focus();
+    });
+  }
+
+  /**
+   * Once the menu has rendered, shifts it so its right edge is no further right
+   * than `alignRight` (the … button) and the whole menu stays inside the viewport.
+   */
+  private fitContextMenu(alignRight = Number.POSITIVE_INFINITY): void {
+    const opened = this.contextMenu;
+    void this.updateComplete.then(() => {
+      const menu = this.contextMenu;
+      const element = this.renderRoot.querySelector<HTMLElement>(".context-menu");
+      if (!menu || menu !== opened || !element) {
+        return;
+      }
+      const rect = element.getBoundingClientRect();
+      const dx = Math.max(0, rect.right - Math.min(alignRight, window.innerWidth - 4));
+      const dy = Math.max(0, rect.bottom - (window.innerHeight - 4));
+      if (dx === 0 && dy === 0) {
+        return;
+      }
+      this.contextMenu = {
+        ...menu,
+        x: Math.max(4, Math.round(menu.x - dx)),
+        y: Math.max(4, Math.round(menu.y - dy)),
+      };
+    });
   }
 
   private closeContextMenu(): void {
     this.contextMenu = null;
+  }
+
+  /** Delete confirms inside the menu: the first click arms it and keeps the menu open. */
+  private handleMenuDelete(key: string): void {
+    if (this.deleteArmedKey !== key) {
+      this.deleteArmedKey = key;
+      return;
+    }
+    this.closeContextMenu();
+    this.handleDeleteClick(key);
   }
 
   /** Runs a context-menu action's own emit/start call, then closes the menu. */
@@ -1186,8 +1272,15 @@ export class MetreSidebarPanel extends LitElement {
   };
 
   private readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
-    if (this.contextMenu && event.key === "Escape") {
-      this.closeContextMenu();
+    const menu = this.contextMenu;
+    if (!menu || event.key !== "Escape") {
+      return;
+    }
+    this.closeContextMenu();
+    if (menu.fromButton) {
+      this.updateComplete.then(() => {
+        this.renderRoot.querySelector<HTMLButtonElement>(`.more-btn[data-key="${menu.key}"]`)?.focus();
+      });
     }
   };
 

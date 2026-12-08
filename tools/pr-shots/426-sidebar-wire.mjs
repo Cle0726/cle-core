@@ -155,6 +155,26 @@ async function checkRows(page) {
     assert.equal(row.clipped, false, `${row.key} title is clipped`);
     assert.equal(row.actionsShown, false, `${row.key} actions shown without hover`);
   }
+  // Status filter is a segmented control (Metre .mode-seg style), not a native <select>.
+  const filter = await page.evaluate(() => {
+    const root = window.pkSidebarPanel.shadowRoot;
+    return {
+      select: root.querySelectorAll("select").length,
+      segments: Array.from(root.querySelectorAll(".status-filter-row .filter-seg")).map((seg) => ({
+        text: seg.textContent.trim(),
+        pressed: seg.getAttribute("aria-pressed") === "true",
+      })),
+    };
+  });
+  assert.equal(filter.select, 0, "status filter must not be a native select");
+  assert.deepEqual(
+    filter.segments.map((seg) => seg.text),
+    ["全部", "在跑", "等你", "未读", "出错"],
+  );
+  assert.deepEqual(
+    filter.segments.filter((seg) => seg.pressed).map((seg) => seg.text),
+    ["全部"],
+  );
 }
 
 let browser;
@@ -187,13 +207,29 @@ try {
           animations: "disabled",
         });
 
-        // Right-click the last session row through the real contextmenu path,
-        // near its bottom edge, so the menu opens below the list instead of over
-        // the titles. The right-clicked row keeps focus, so its own inline actions
-        // stay visible next to the menu; no other row is affected.
+        // Hover the last session row: it shows a single … button and keeps its
+        // time. Clicking … opens the same menu as right-click, right-aligned under
+        // the button, so it sits below the list instead of over the titles.
         const rowMain = page.locator('metre-sidebar-panel .row-main[data-key="agent:e:main"]');
-        const box = await rowMain.boundingBox();
-        await rowMain.click({ button: "right", position: { x: 24, y: box.height - 3 } });
+        await rowMain.hover();
+        const hovered = await page.evaluate(() => {
+          const button = window.pkSidebarPanel.shadowRoot.querySelector(
+            '.row-main[data-key="agent:e:main"]',
+          );
+          const row = button.parentElement;
+          const time = button.querySelector(".time");
+          const timeBox = time?.getBoundingClientRect();
+          return {
+            buttons: Array.from(row.querySelectorAll(".row-actions button")).map((b) =>
+              b.textContent.trim(),
+            ),
+            timeVisible:
+              Boolean(time) && getComputedStyle(time).opacity !== "0" && timeBox.width > 0,
+          };
+        });
+        assert.deepEqual(hovered.buttons, ["⋯"], "hovered row shows exactly one … button");
+        assert.equal(hovered.timeVisible, true, "hovered row keeps its time");
+        await page.locator('metre-sidebar-panel .more-btn[data-key="agent:e:main"]').click();
         const menu = page.locator("metre-sidebar-panel .context-menu");
         await menu.waitFor();
         await menu.locator(".context-menu-item").first().hover();
@@ -206,6 +242,15 @@ try {
         );
         // The menu must not cover any other row's title.
         const menuBox = await menu.boundingBox();
+        // Opened from …, the menu's right edge lines up with the button and stays in the window.
+        const moreBox = await page
+          .locator('metre-sidebar-panel .more-btn[data-key="agent:e:main"]')
+          .boundingBox();
+        assert.ok(
+          menuBox.x + menuBox.width <= moreBox.x + moreBox.width + 1,
+          `menu right ${menuBox.x + menuBox.width} past … right ${moreBox.x + moreBox.width}`,
+        );
+        assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= width, "menu leaves the window");
         for (const name of await page.locator("metre-sidebar-panel .row-main .name").all()) {
           const nameBox = await name.boundingBox();
           const overlaps =
