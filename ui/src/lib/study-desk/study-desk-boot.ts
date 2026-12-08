@@ -11,6 +11,7 @@
  * - Inert when the legacy injection already owns `window.__pinkieStudyDesk`.
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { installLessonView } from "../study-desk-views/lesson-wire.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -61,11 +62,20 @@ export function installStudyDesk(
     ...overrides,
   });
 
+  // N15: lesson stage mode + course bar wiring on the native desk (no window.* global).
+  const lesson = installLessonView(controller, { window: target as unknown as Window });
+
   const reconcile = (): void => controller.reconcile();
   if (doc.readyState === "loading") {
     doc.addEventListener("DOMContentLoaded", reconcile, { once: true });
   } else {
     reconcile();
   }
-  return { controller, dispose: () => controller.destroy() };
+  return {
+    controller,
+    dispose: () => {
+      lesson.dispose();
+      controller.destroy();
+    },
+  };
 }
