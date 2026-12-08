@@ -112,4 +112,17 @@ describe("queue row labels", () => {
     expect(row?.hasAttribute("data-pinkie-queue-label")).toBe(false);
     expect(row?.hasAttribute("data-pinkie-queue-id")).toBe(false);
   });
+
+  it("does not draw items being interrupted-then-sent", () => {
+    const host = mount(
+      renderChatQueue({ queue, onQueueRemove: () => {}, rowLabels: true, hiddenIds: ["a"] }),
+    );
+    const rows = Array.from(host.querySelectorAll<HTMLElement>(".chat-queue__item"));
+    expect(rows.map((row) => row.dataset.chatQueueItem)).toEqual(["b"]);
+
+    const none = mount(
+      renderChatQueue({ queue, onQueueRemove: () => {}, rowLabels: true, hiddenIds: ["a", "b"] }),
+    );
+    expect(none.querySelector(".chat-queue")).toBeNull();
+  });
 });

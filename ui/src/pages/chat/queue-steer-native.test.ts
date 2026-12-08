@@ -3,10 +3,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createNativeQueueSteer,
+  INTERRUPT_TIMEOUT_NOTICE,
   isLegacyQueueSteerInstalled,
   lazyQueueRecoveryBridge,
   notifyQueueSteer,
 } from "./queue-steer-native.ts";
+
+type QueueItem = { id: string; text: string; sendAttempts: number; sendState?: string };
 
 function makePane(state: Record<string, unknown>) {
   const pane = document.createElement("div") as HTMLElement & {
@@ -16,6 +19,43 @@ function makePane(state: Record<string, unknown>) {
   pane.state = { sessionKey: "agent:main:main", chatQueue: [], ...state };
   pane.requestUpdate = vi.fn();
   return pane;
+}
+
+/**
+ * A busy pane whose abort / send-by-id / composer send are recorded in order.
+ * `settleAfterMs` is when the aborted run turns terminal (null: never).
+ */
+function makeRunningPane(options: { queue?: QueueItem[]; settleAfterMs?: number | null } = {}) {
+  const calls: string[] = [];
+  const pane = makePane({ chatRunId: "run-1", chatQueue: options.queue ?? [] });
+  const state = pane.state as Record<string, unknown> & { chatQueue: QueueItem[] };
+  const settleAfterMs = options.settleAfterMs === undefined ? 100 : options.settleAfterMs;
+  const abort = vi.fn(async (_opts?: { preserveDraft?: boolean }) => {
+    calls.push("abort");
+    if (settleAfterMs != null) {
+      setTimeout(() => {
+        calls.push("terminal");
+        state.chatRunId = null;
+      }, settleAfterMs);
+    }
+  });
+  const retry = vi.fn(async (id: string) => {
+    calls.push(`send:${id}`);
+    state.chatQueue = state.chatQueue.filter((item) => item.id !== id);
+    state.chatRunId = `run-${id}`;
+  });
+  state.handleAbortChat = abort;
+  state.retryQueuedChatMessage = retry;
+  /** Stands in for handleSendChat while busy: queues the message (or nothing for an empty draft). */
+  const composerSend = (id: string | null, text = id ?? "") =>
+    vi.fn(async () => {
+      if (!id) {
+        return;
+      }
+      calls.push(`queue:${id}`);
+      state.chatQueue = [...state.chatQueue, { id, text, sendAttempts: 0 }];
+    });
+  return { pane, state, calls, abort, retry, composerSend };
 }
 
 afterEach(() => {
@@ -33,55 +73,153 @@ describe("queue-steer native wiring", () => {
     const pane = makePane({ chatRunId: "run-1" });
     const native = createNativeQueueSteer(pane, { scope: { __laolaoToast: notify } });
     expect(native.view()?.mode).toBe("steer");
+    expect(native.view()?.hiddenQueueIds).toEqual([]);
     native.view()?.onToggle();
     expect(native.view()?.mode).toBe("queue");
     expect(pane.requestUpdate).toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith("已切换为本轮结束后发送。");
   });
 
-  it("stands down for non-included sessions and while the legacy injection runs", () => {
+  it("stands down for non-included sessions and while the legacy injection runs", async () => {
     const metre = createNativeQueueSteer(makePane({ sessionKey: "agent:metre:main" }), {
       scope: {},
     });
     expect(metre.view()).toBeNull();
     expect(metre.steer("q1")).toBe(false);
 
-    const legacyScope = { __laolaoQueueSteer: {} };
-    const legacy = createNativeQueueSteer(makePane({ chatRunId: "run-1" }), {
-      scope: legacyScope,
-    });
+    const running = makeRunningPane();
+    const legacy = createNativeQueueSteer(running.pane, { scope: { __laolaoQueueSteer: {} } });
     expect(legacy.view()).toBeNull();
     expect(legacy.steer("q1")).toBe(false);
+    const send = running.composerSend("a");
+    await legacy.interceptSend(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(running.abort).not.toHaveBeenCalled();
   });
 
-  it("steers the busy send's queue item in steer mode, not in queue mode", async () => {
+  it("立即追加 while running: interrupts the run, then sends that message next, once", async () => {
     vi.useFakeTimers();
-    const steer = vi.fn(async () => ({ status: "ok" }));
-    const pane = makePane({ chatRunId: "run-1", steerQueuedChatMessage: steer });
-    const native = createNativeQueueSteer(pane, { scope: {} });
+    const run = makeRunningPane({ queue: [{ id: "old", text: "older", sendAttempts: 0 }] });
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
 
-    native.beforeSend("follow up");
-    pane.state.chatQueue = [{ id: "a", text: "follow up", sendAttempts: 0 }];
+    const done = native.interceptSend(run.composerSend("a", "follow up"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(steer).toHaveBeenCalledWith("a");
+    // Interrupting: the message is first in line and not drawn as a "结束后发送" row.
+    expect(run.abort).toHaveBeenCalledWith({ preserveDraft: true });
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["a", "old"]);
+    expect(native.view()?.hiddenQueueIds).toEqual(["a"]);
+    expect(run.retry).not.toHaveBeenCalled();
 
-    native.view()?.onToggle();
-    native.beforeSend("later");
-    pane.state.chatQueue = [{ id: "b", text: "later", sendAttempts: 0 }];
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(steer).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(200);
+    await done;
+    expect(run.calls).toEqual(["queue:a", "abort", "terminal", "send:a"]);
+    expect(run.retry).toHaveBeenCalledTimes(1);
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["old"]);
+    expect(native.view()?.hiddenQueueIds).toEqual([]);
   });
 
-  it("routes the row Steer button through the controller", async () => {
-    const steer = vi.fn(async () => ({ status: "accepted" }));
-    const pane = makePane({
-      chatRunId: "run-1",
-      chatQueue: [{ id: "q1", text: "x", sendAttempts: 0 }],
-      steerQueuedChatMessage: steer,
+  it("does not send twice when the terminal-event queue flush already took the message", async () => {
+    vi.useFakeTimers();
+    const run = makeRunningPane({ settleAfterMs: null });
+    run.abort.mockImplementation(async () => {
+      run.calls.push("abort");
+      setTimeout(() => {
+        // flushChatQueue on the aborted terminal event sends the queue front.
+        run.state.chatQueue = run.state.chatQueue.map((item) =>
+          item.id === "a" ? { ...item, sendState: "sending" } : item,
+        );
+        run.state.chatRunId = null;
+        run.state.chatSending = true;
+      }, 50);
     });
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
+    const done = native.interceptSend(run.composerSend("a"));
+    await vi.advanceTimersByTimeAsync(200);
+    await done;
+    expect(run.abort).toHaveBeenCalledTimes(1);
+    expect(run.retry).not.toHaveBeenCalled();
+  });
+
+  it("rapid double send interrupts and sends only once", async () => {
+    vi.useFakeTimers();
+    const run = makeRunningPane();
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
+    // The first send clears the draft, so the second press submits nothing new.
+    const first = native.interceptSend(run.composerSend("a"));
+    const second = native.interceptSend(run.composerSend(null));
+    await vi.advanceTimersByTimeAsync(200);
+    await Promise.all([first, second]);
+    expect(run.abort).toHaveBeenCalledTimes(1);
+    expect(run.retry).toHaveBeenCalledTimes(1);
+    expect(run.retry).toHaveBeenCalledWith("a");
+  });
+
+  it("结束后发 keeps queue semantics: no abort", async () => {
+    vi.useFakeTimers();
+    const run = makeRunningPane();
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
+    native.view()?.onToggle();
+    expect(native.view()?.mode).toBe("queue");
+    const send = run.composerSend("later");
+    await native.interceptSend(send);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(run.abort).not.toHaveBeenCalled();
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["later"]);
+  });
+
+  it("an idle send just sends", async () => {
+    const pane = makePane({});
+    const abort = vi.fn(async () => {});
+    pane.state.handleAbortChat = abort;
     const native = createNativeQueueSteer(pane, { scope: {} });
+    const send = vi.fn(async () => {});
+    await native.interceptSend(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(abort).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the queue with a toast when the run does not stop in time", async () => {
+    vi.useFakeTimers();
+    const toast = vi.fn();
+    const run = makeRunningPane({ settleAfterMs: null });
+    const native = createNativeQueueSteer(run.pane, {
+      scope: { __laolaoToast: toast },
+      settleTimeoutMs: 300,
+    });
+    const done = native.interceptSend(run.composerSend("a"));
+    await vi.advanceTimersByTimeAsync(500);
+    await done;
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(INTERRUPT_TIMEOUT_NOTICE);
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["a"]);
+    expect(native.view()?.hiddenQueueIds).toEqual([]);
+  });
+
+  it("the queue row button interrupts and sends that item, once", async () => {
+    vi.useFakeTimers();
+    const run = makeRunningPane({
+      queue: [
+        { id: "q0", text: "first", sendAttempts: 0 },
+        { id: "q1", text: "x", sendAttempts: 0 },
+      ],
+    });
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
     expect(native.steer("q1")).toBe(true);
-    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith("q1"));
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["q1", "q0"]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(run.calls).toEqual(["abort", "terminal", "send:q1"]);
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["q0"]);
+
+    // Idle (or unknown item): the native action handles it.
+    const idle = createNativeQueueSteer(makePane({ chatQueue: [{ id: "z", text: "z" }] }), {
+      scope: {},
+    });
+    expect(idle.steer("z")).toBe(false);
+    expect(native.steer("missing")).toBe(false);
   });
 
   it("resolves the recovery bridge at call time", async () => {
