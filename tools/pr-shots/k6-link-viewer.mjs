@@ -79,7 +79,7 @@ await captureShots({
   route: "chat",
   scenario,
   prepare,
-  setup: async ({ page }) => {
+  setup: async ({ page, theme }) => {
     const link = page.locator(".chat-bubble a", { hasText: "季度报告" });
     await link.waitFor({ timeout: 30_000 });
     await page.waitForFunction(() => document.documentElement.hasAttribute("data-laolao-mode"));
@@ -119,5 +119,46 @@ await captureShots({
       .waitFor({ timeout: 10_000 });
     await viewer.locator(".laolao-link-viewer__loading").waitFor({ state: "hidden" });
     assert.equal(await viewer.locator(".laolao-link-viewer__fallback").isVisible(), false);
+
+    // Header legibility in both themes (kx5 review): URL and pill text >= 4.5:1, the ✕ >= 3:1,
+    // and the pink header rule survives at night.
+    const header = await viewer.evaluate((root) => {
+      const parse = (c) => {
+        const n = (c.match(/[\d.]+/g) || []).map(Number);
+        const k = c.startsWith("color(") ? 255 : 1;
+        return [n[0] * k, n[1] * k, n[2] * k, n[3] ?? 1];
+      };
+      const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
+      const lum = (rgb) => {
+        const [r, g, b] = rgb.map((v) => {
+          const x = v / 255;
+          return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => {
+        const [hi, lo] = [lum(a), lum(b)].toSorted((x, y) => y - x);
+        return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+      };
+      const style = (sel) => getComputedStyle(root.querySelector(sel));
+      const head = style(".laolao-link-viewer__header");
+      const base = parse(head.backgroundColor).slice(0, 3);
+      const pill = (sel) => {
+        const s = style(sel);
+        return ratio(parse(s.color).slice(0, 3), over(parse(s.backgroundColor), base));
+      };
+      const rule = parse(head.borderBottomColor);
+      return {
+        url: ratio(parse(style(".laolao-link-viewer__url").color).slice(0, 3), base),
+        external: pill(".laolao-link-viewer__external"),
+        close: pill(".laolao-link-viewer__close"),
+        rulePink: rule[3] > 0 && rule[0] - rule[1] > 40,
+      };
+    });
+    console.log(`k6-link-viewer(${theme}) header contrast: ${JSON.stringify(header)}`);
+    assert.ok(header.url >= 4.5, JSON.stringify(header));
+    assert.ok(header.external >= 4.5, JSON.stringify(header));
+    assert.ok(header.close >= 3, JSON.stringify(header));
+    assert.equal(header.rulePink, true, JSON.stringify(header));
   },
 });
