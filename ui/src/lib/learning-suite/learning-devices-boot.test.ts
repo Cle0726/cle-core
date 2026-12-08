@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { createDeviceState, normalizeDevice } from "./devices-engine.ts";
 import type { DeviceHost, DeviceView, MemoryCell, VisualRecord } from "./devices-view.ts";
 import { installLearningDevices } from "./learning-devices-boot.ts";
 
 const LEGACY_KEY = "__pinkieLearningDevices";
-const read = (rel: string) => readFileSync(path.resolve(process.cwd(), rel), "utf8");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const read = (rel: string) => readFileSync(path.resolve(repoRoot, rel), "utf8");
 
 function makeTarget(extra: Record<string, unknown> = {}) {
   const observers: { observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] =
@@ -194,9 +196,39 @@ describe("learning-devices wiring", () => {
     expect(code).not.toMatch(/!important/);
     expect(code).not.toMatch(/light-dark\(/);
     expect(code).not.toMatch(/:host-context/);
-    expect(code).not.toMatch(/data-pinkie-night/);
-    expect(code).toMatch(/\[data-theme-mode="dark"\]/);
+    // Pinkie night is [data-pinkie-night] (night-mode-boot.ts), not always data-theme-mode="dark".
+    const flat = code.replace(/\s+/g, " ");
+    const night = 'html:is([data-pinkie-night], [data-theme-mode="dark"])';
+    expect(flat).toContain(`${night} :is(.pld-root, .pld-guide, .pld-memory) {`);
+    expect(flat).toContain(`${night} .pld-lightbox {`);
+    expect(code).not.toContain('[data-theme-mode="dark"], [data-theme-mode="dark"]');
     expect((code.match(/\{/g) ?? []).length).toBe((code.match(/\}/g) ?? []).length);
+  });
+
+  it("outranks the host .pinkie-il-button rules by specificity alone", () => {
+    const rule = (selector: string) => {
+      const at = code.indexOf(selector);
+      expect(at, selector).toBeGreaterThanOrEqual(0);
+      return code.slice(at, code.indexOf("}", at));
+    };
+    expect(rule(".pinkie-il-button.pld-bit {")).toContain("min-height: 32px;");
+    const pressed = rule('.pinkie-il-button.pld-bit[aria-pressed="true"]:hover {');
+    expect(pressed).toContain("background: var(--pld-active);");
+    expect(pressed).toContain("color: var(--pld-paper);");
+    expect(pressed).toContain("border-color: var(--pld-active);");
+    const image = rule(".pinkie-il-button.pld-image-button:hover {");
+    for (const decl of [
+      "border: 1px solid var(--pld-line);",
+      "border-radius: 12px;",
+      "padding: 0;",
+      "background: var(--pld-paper);",
+      "cursor: zoom-in;",
+    ]) {
+      expect(image).toContain(decl);
+    }
+    expect(rule(".pld-cell.pld-pointed-cell {")).toContain("border-color: var(--pld-active);");
+    expect(rule(".pld-cell.pld-selected-cell {")).toContain("background: var(--pld-accent);");
+    expect(rule(".pinkie-il-button.pld-pointer {")).toContain("white-space: normal;");
   });
 
   it("is installed from main.ts", () => {

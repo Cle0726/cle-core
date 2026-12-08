@@ -18,8 +18,7 @@
   line-height: 1.65;
   min-width: 0;
 }
-html:is([data-theme-mode="dark"], [data-theme-mode="dark"])
-  :is(.pld-root, .pld-guide, .pld-memory) {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pld-root, .pld-guide, .pld-memory) {
   --pld-paper: rgba(33, 28, 43, 0.9);
   --pld-surface: rgba(65, 48, 76, 0.5);
   --pld-ink: #e5d9ec;
@@ -150,6 +149,16 @@ html:is([data-theme-mode="dark"], [data-theme-mode="dark"])
   min-height: 32px;
 }
 .pld-bit[aria-pressed="true"] {
+  background: var(--pld-active);
+  color: var(--pld-paper);
+  border-color: var(--pld-active);
+}
+/* Host buttons carry .pinkie-il-button; outrank its base, :hover, pressed and coarse-pointer rules. */
+.pinkie-il-button.pld-bit {
+  min-height: 32px;
+}
+.pinkie-il-button.pld-bit[aria-pressed="true"],
+.pinkie-il-button.pld-bit[aria-pressed="true"]:hover {
   background: var(--pld-active);
   color: var(--pld-paper);
   border-color: var(--pld-active);
@@ -321,6 +330,14 @@ html:is([data-theme-mode="dark"], [data-theme-mode="dark"])
   background: var(--pld-paper);
   cursor: zoom-in;
 }
+.pinkie-il-button.pld-image-button,
+.pinkie-il-button.pld-image-button:hover {
+  border: 1px solid var(--pld-line);
+  border-radius: 12px;
+  padding: 0;
+  background: var(--pld-paper);
+  cursor: zoom-in;
+}
 .pld-image-button img {
   display: block;
   width: 100%;
@@ -373,7 +390,7 @@ html:is([data-theme-mode="dark"], [data-theme-mode="dark"])
 .pld-lightbox .pld-hint {
   color: inherit;
 }
-html:is([data-theme-mode="dark"], [data-theme-mode="dark"]) .pld-lightbox {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pld-lightbox {
   background: #211b2a;
   color: #ecdeef;
 }
@@ -423,10 +440,12 @@ html:is([data-theme-mode="dark"], [data-theme-mode="dark"]) .pld-lightbox {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.pld-pointed-cell {
+.pld-pointed-cell,
+.pld-cell.pld-pointed-cell {
   border-color: var(--pld-active);
 }
-.pld-selected-cell {
+.pld-selected-cell,
+.pld-cell.pld-selected-cell {
   background: var(--pld-accent);
   color: var(--pld-paper);
 }
@@ -441,7 +460,8 @@ html:is([data-theme-mode="dark"], [data-theme-mode="dark"]) .pld-lightbox {
   flex-wrap: wrap;
   margin-top: 12px;
 }
-.pld-pointer {
+.pld-pointer,
+.pinkie-il-button.pld-pointer {
   font:
     12px ui-monospace,
     monospace;

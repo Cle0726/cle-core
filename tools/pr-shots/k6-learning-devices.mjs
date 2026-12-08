@@ -9,6 +9,9 @@
 // so the labs below are drawn by the native renderer and styled only by the new stylesheet.
 // The injection mounts nothing by itself (learning cards call it), so the script mounts a
 // zener lab, a 74LS161 counter after two CP pulses and a pointer-memory trace in a panel.
+// Like the real host (inline-view.ts), host.button adds .pinkie-il-button, so the shot checks
+// that learning-devices.css still wins over the host button rules (bit key height, pressed
+// colours, image button box) and that Pinkie night (only [data-pinkie-night]) applies.
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-learning-devices(?:-engine)?\.(?:js|css)(?:[?#]|$)/;
@@ -53,9 +56,7 @@ await captureShots({
           const b = document.createElement("button");
           b.type = "button";
           b.textContent = text;
-          if (cls) {
-            b.className = cls;
-          }
+          b.className = ["pinkie-il-button", cls].filter(Boolean).join(" ");
           b.addEventListener("click", () => void onClick());
           return b;
         },
@@ -275,7 +276,56 @@ await captureShots({
           );
         }
       }
+      // Host button cascade: measured after the coverage pass so the probes do not count.
+      const bit = panel.querySelector('.pinkie-il-button.pld-bit[aria-pressed="true"]');
+      const imageButton = host.button("", () => {}, "pld-image-button");
+      panel.append(imageButton);
+      const activeProbe = document.createElement("span");
+      activeProbe.style.background = "var(--pld-active)";
+      bit?.closest(".pld-root")?.append(activeProbe);
+      const bitStyle = bit ? getComputedStyle(bit) : null;
+      const imageStyle = getComputedStyle(imageButton);
+      const cascade = {
+        bitHostClass: bit?.classList.contains("pinkie-il-button") ?? false,
+        bitMinHeight: bitStyle?.minHeight ?? null,
+        bitBackground: bitStyle?.backgroundColor ?? null,
+        activeBackground: getComputedStyle(activeProbe).backgroundColor,
+        imagePadding: imageStyle.padding,
+        imageRadius: imageStyle.borderTopLeftRadius,
+        imageCursor: imageStyle.cursor,
+      };
+      activeProbe.remove();
+      imageButton.remove();
+      // Pinkie night: only [data-pinkie-night], no data-theme-mode="dark".
+      const root = document.documentElement;
+      const savedMode = root.getAttribute("data-theme-mode");
+      const savedNight = root.getAttribute("data-pinkie-night");
+      root.removeAttribute("data-theme-mode");
+      root.setAttribute("data-pinkie-night", "");
+      const lightbox = document.createElement("div");
+      lightbox.className = "pld-lightbox";
+      panel.append(lightbox);
+      const labRoot = panel.querySelector(".pld-root");
+      const night = {
+        paper: labRoot
+          ? getComputedStyle(labRoot).getPropertyValue("--pld-paper").replace(/\s+/g, "")
+          : null,
+        lightbox: getComputedStyle(lightbox).backgroundColor,
+      };
+      lightbox.remove();
+      if (savedMode === null) {
+        root.removeAttribute("data-theme-mode");
+      } else {
+        root.setAttribute("data-theme-mode", savedMode);
+      }
+      if (savedNight === null) {
+        root.removeAttribute("data-pinkie-night");
+      } else {
+        root.setAttribute("data-pinkie-night", savedNight);
+      }
       return {
+        cascade,
+        night,
         box: [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom].map(Math.round),
         covered: covered.slice(0, 8),
         // pointer-events:none overlays (the sprite) are invisible to elementFromPoint.
@@ -319,6 +369,27 @@ await captureShots({
     if (report.figureRadius !== "12px") {
       throw new Error(`learning-devices.css not applied (${report.figureRadius})`);
     }
+    // kreview @22dc1210 / mac-review @0309e8d2: without priority flags the device rules must outrank
+    // the host .pinkie-il-button rules by specificity.
+    const c = report.cascade;
+    if (
+      !c.bitHostClass ||
+      c.bitMinHeight !== "32px" ||
+      c.bitBackground !== c.activeBackground ||
+      c.imagePadding !== "0px" ||
+      c.imageRadius !== "12px" ||
+      c.imageCursor !== "zoom-in"
+    ) {
+      throw new Error(`host button rules override learning-devices.css ${JSON.stringify(c)}`);
+    }
+    if (
+      report.night.paper !== "rgba(33,28,43,0.9)" ||
+      report.night.lightbox !== "rgb(33, 27, 42)"
+    ) {
+      throw new Error(
+        `Pinkie night ([data-pinkie-night] only) not applied ${JSON.stringify(report.night)}`,
+      );
+    }
     // run 47986919500: top bar pills, search ring, icon rail and the Pinkie sprite covered labels.
     if (report.overlayHits.length > 0) {
       throw new Error(`device panel still crosses overlays ${JSON.stringify(report.overlayHits)}`);
@@ -340,10 +411,9 @@ await captureShots({
       throw new Error(`device panel surface is not opaque (${report.surface})`);
     }
     if (blocked.size === 0) {
-      console.warn("k6-learning-devices: legacy device injections were never requested");
-    } else {
-      console.log(`k6-learning-devices: blocked ${[...blocked].join(", ")}`);
+      throw new Error("k6-learning-devices: legacy device injections were never requested");
     }
+    console.log(`k6-learning-devices: blocked ${[...blocked].join(", ")}`);
     await page.waitForTimeout(300);
   },
 });
