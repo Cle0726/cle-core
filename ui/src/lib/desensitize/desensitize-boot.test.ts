@@ -225,6 +225,22 @@ describe("unrestricted mode", () => {
     expect(document.getElementById(POP_ID)).not.toBeNull();
   });
 
+  it("opens the rewrite the legacy script saved in localStorage, even when sessionStorage exists", () => {
+    setMode("unrestricted");
+    mountComposer();
+    const h = makeHarness();
+    const local = makeStorage();
+    local.setItem("laolao:ds-tgt", "改写后的示例");
+    h.root.localStorage = local;
+
+    requireHandle(install(h.root));
+    requireButton().click();
+
+    const pop = document.getElementById(POP_ID);
+    expect(pop?.querySelector<HTMLElement>("#ds-result")?.style.display).toBe("flex");
+    expect(pop?.querySelector<HTMLTextAreaElement>("#ds-tgt")?.value).toBe("改写后的示例");
+  });
+
   it("does not duplicate the button or CSS across repeated polls", () => {
     setMode("unrestricted");
     mountComposer();

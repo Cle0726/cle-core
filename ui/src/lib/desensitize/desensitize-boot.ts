@@ -46,7 +46,9 @@ type GwRequestFn = (method: string, payload: unknown, timeoutMs: number) => Prom
 
 function resolveBackingStorage(root: DesensitizeBootRoot): DraftStorage | undefined {
   try {
-    return root.sessionStorage ?? root.localStorage;
+    // Same store as the legacy `laolao-desensitize.js`: drafts it saved under
+    // laolao:ds-src / laolao:ds-tgt must still open in the popover.
+    return root.localStorage ?? root.sessionStorage;
   } catch {
     // Accessing storage can throw (sandboxed iframes, privacy modes).
     return undefined;
