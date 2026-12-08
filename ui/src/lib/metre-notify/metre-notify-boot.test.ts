@@ -355,6 +355,49 @@ describe("installMetreNotify", () => {
       }
     }
   });
+
+  it("dispose cancels a pending end timer and leaves the title unprefixed", async () => {
+    vi.useFakeTimers();
+    try {
+      const handle = boot();
+      expect(handle).not.toBeNull();
+
+      const gwRequest = createGwRequest();
+      w["__laolaoSidebar"] = { gwRequest };
+      document.title = "Pinkie";
+
+      emitGateway({
+        type: "event",
+        event: "agent",
+        payload: {
+          runId: "run-bg-timer",
+          sessionKey: BG_KEY,
+          stream: "lifecycle",
+          data: { phase: "start" },
+        },
+      });
+      emitGateway({
+        type: "event",
+        event: "agent",
+        payload: {
+          runId: "run-bg-timer",
+          sessionKey: BG_KEY,
+          stream: "lifecycle",
+          data: { phase: "end" },
+        },
+      });
+
+      disposeHandle(handle!);
+
+      vi.advanceTimersByTime(3_000);
+      await Promise.resolve();
+
+      expect(gwRequest).not.toHaveBeenCalled();
+      expect(document.title.startsWith("✓ ")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("metre-notify.css", () => {
