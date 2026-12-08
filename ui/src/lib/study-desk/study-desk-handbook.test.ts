@@ -30,7 +30,7 @@ function setup(
   }) as unknown as StudyDeskRequestFn);
   const kit = createDeskKit();
   const desk = createStudyDeskController({
-    gwRequest,
+    gwRequest: gwRequest as unknown as StudyDeskRequestFn,
     getSessionKey: () => "agent:learning:main",
     deskKit: withKit ? () => kit : undefined,
     ...extra,
