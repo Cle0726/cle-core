@@ -90,34 +90,56 @@ await captureShots({
       "preserve",
       "restore",
     ]);
-    // Wait for the native controller itself to have every row registered, and
-    // for Pinkie's startup to settle, before expecting any parking.
-    await page.waitForFunction(
-      ({ name, min }) => (window[name].inspect()[0]?.observed ?? 0) >= min,
-      { name: BRIDGE, min: TURNS },
-      { timeout: 30_000 },
-    );
-    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
-    // Put the reader at the bottom of the thread (the IntersectionObserver root),
-    // so rows more than 1200px above it are parked by the native viewport.
+    // Every .chat-thread-inner on the page (a hidden or split pane may render
+    // one too), so a timeout says which thread the controllers are watching.
     const geometry = () =>
       page.evaluate((name) => {
-        const thread = document.querySelector(".chat-thread");
+        const inners = [...document.querySelectorAll(".chat-thread-inner")].map((inner) => {
+          const thread = inner.closest(".chat-thread");
+          return {
+            groups: [...inner.children].filter((el) => el.classList.contains("chat-group")).length,
+            visible: inner.getClientRects().length > 0,
+            pane: inner.closest("openclaw-chat-pane")?.getAttribute("pane-id") ?? null,
+            thread: thread && {
+              clientHeight: thread.clientHeight,
+              scrollHeight: thread.scrollHeight,
+              scrollTop: thread.scrollTop,
+              overflowY: getComputedStyle(thread).overflowY,
+            },
+          };
+        });
         return {
           inspect: window[name].inspect(),
+          inners,
+          panes: document.querySelectorAll("openclaw-chat-pane").length,
           parked: document.querySelectorAll(".chat-group[data-pinkie-offscreen]").length,
-          thread: thread && {
-            clientHeight: thread.clientHeight,
-            scrollHeight: thread.scrollHeight,
-            scrollTop: thread.scrollTop,
-            overflowY: getComputedStyle(thread).overflowY,
-          },
           scroller: document.scrollingElement?.scrollHeight,
         };
       }, BRIDGE);
+    // Wait for a native controller to have every row of the thread registered,
+    // and for Pinkie's startup to settle, before expecting any parking.
+    try {
+      await page.waitForFunction(
+        ({ name, min }) => window[name].inspect().some((c) => c.observed >= min),
+        { name: BRIDGE, min: TURNS },
+        { timeout: 30_000 },
+      );
+    } catch (error) {
+      throw new Error(`rows not registered: ${JSON.stringify(await geometry())}`, {
+        cause: error,
+      });
+    }
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    // Put the reader at the bottom of the thread that holds the turns (the
+    // IntersectionObserver root), so rows more than 1200px above it are parked.
     await page.evaluate(() => {
-      const thread = document.querySelector(".chat-thread");
-      thread.scrollTop = thread.scrollHeight;
+      const inner = [...document.querySelectorAll(".chat-thread-inner")].toSorted(
+        (a, b) => b.children.length - a.children.length,
+      )[0];
+      const thread = inner?.closest(".chat-thread");
+      if (thread) {
+        thread.scrollTop = thread.scrollHeight;
+      }
     });
     try {
       await page.waitForFunction(
@@ -129,7 +151,10 @@ await captureShots({
       throw new Error(`no row parked: ${JSON.stringify(await geometry())}`, { cause: error });
     }
     const inspect = (await geometry()).inspect;
-    assert.ok(inspect.length >= 1 && inspect[0].observed >= TURNS, JSON.stringify(inspect));
+    assert.ok(
+      inspect.some((c) => c.observed >= TURNS),
+      JSON.stringify(inspect),
+    );
     // The latest turn stays fully rendered and visible.
     await rows.last().scrollIntoViewIfNeeded();
     assert.equal(await rows.last().getAttribute("data-pinkie-offscreen"), null);
