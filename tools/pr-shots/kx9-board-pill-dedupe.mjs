@@ -16,9 +16,9 @@ const session = (key, label, extra) => ({
   updatedAt: now - 3000,
   ...extra,
 });
-const scenario = {
+const buildScenario = (current, others, extraResponses = {}) => ({
   assistantName: "Pinkie",
-  sessionKey,
+  sessionKey: current,
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -31,30 +31,44 @@ const scenario = {
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
     "sessions.usage": { cost: 0.42 },
+    ...extraResponses,
     "sessions.list": {
       count: 3,
       defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
       path: "",
       ts: now,
       sessions: [
-        session(sessionKey, "整理周报", {
+        session(current, "整理周报", {
           hasActiveRun: true,
           status: "running",
           startedAt: now - 7 * 60_000,
         }),
-        session("agent:project:pill:build", "修构建脚本", {
+        session(others.running, "修构建脚本", {
           hasActiveRun: true,
           status: "running",
           startedAt: now - 25 * 60_000,
         }),
-        session("agent:main:pill:done", "刚做完的会话", {
+        session(others.done, "刚做完的会话", {
           status: "done",
           endedAt: now - 60_000,
         }),
       ],
     },
   },
-};
+});
+const scenario = buildScenario(sessionKey, {
+  running: "agent:project:pill:build",
+  done: "agent:main:pill:done",
+});
+// Metre is derived from agent:metre:* keys (an agent:main session pulls the page
+// back out of Metre), and metre-lock would send a locked Metre back to chat —
+// same setup as k6-metre-allow.mjs.
+const metreSessionKey = "agent:metre:pill:current";
+const metreScenario = buildScenario(
+  metreSessionKey,
+  { running: "agent:metre:pill:build", done: "agent:metre:pill:done" },
+  { "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true } },
+);
 
 async function expectOnePill(page) {
   const pills = page.locator("aside.sidebar .pk-sb-pill:visible");
@@ -88,7 +102,7 @@ await captureShots({
 await captureShots({
   name: "kx9-board-pill-dedupe-metre",
   route: "chat",
-  scenario,
+  scenario: metreScenario,
   widths: [1440],
   themes: ["light"],
   async setup({ page }) {
@@ -105,7 +119,9 @@ await captureShots({
         }
       });
     });
-    await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
+    await page.goto(
+      new URL(`chat?session=${encodeURIComponent(metreSessionKey)}`, page.url()).href,
+    );
     await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
     await expectOnePill(page);
   },
