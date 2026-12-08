@@ -122,9 +122,20 @@ async function openStage({ page }) {
   await stage.locator("button.confirm", { hasText: "开始练习" }).click();
 
   const top = stage.locator(":scope > header.s-top");
-  await top.locator(".s-number").waitFor({ state: "visible", timeout: 15_000 });
+  // The number is only painted in the two-page spread: legacy panes.css hides it in
+  // the single-page layout (`#pinkie-study-desk.pk-ink .s-number{display:none}`,
+  // re-shown under `:not([data-pages="1"])`), and cle-core copies that rule verbatim.
+  // So wait for the element, then assert it is hidden exactly when the desk is single-page.
+  const number = top.locator(".s-number");
+  await number.waitFor({ state: "attached", timeout: 15_000 });
   assert.equal((await top.locator(".crumb").textContent())?.trim(), `舞台 · ${SET.title}`);
-  assert.equal((await top.locator(".s-number").textContent())?.trim(), "第 1 题");
+  assert.equal((await number.textContent())?.trim(), "第 1 题");
+  const singlePage = await desk.evaluate((node) => node.dataset.pages === "1");
+  assert.equal(
+    await number.isVisible(),
+    !singlePage,
+    `question number visibility must follow the page count (data-pages=${singlePage ? "1" : "n"})`,
+  );
   assert.equal(await top.locator(".segs i").count(), SET.questions.length);
   assert.match((await top.locator(".clock").textContent()) ?? "", /^\d{2}:\d{2}$/);
   assert.deepEqual(
