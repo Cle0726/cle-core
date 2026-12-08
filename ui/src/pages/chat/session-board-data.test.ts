@@ -146,7 +146,9 @@ function setup(sessions: SessionRow[] = []) {
 
 const settle = async () => {
   for (let i = 0; i < 5; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
   }
 };
 

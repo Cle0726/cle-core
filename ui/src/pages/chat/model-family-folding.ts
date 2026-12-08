@@ -251,7 +251,7 @@ export function nativeTierFor(tier: string, values: readonly string[], defaultLe
       ? defaultLevel
       : native.includes("medium")
         ? "medium"
-        : native.filter((value) => value !== "off")[0] || native[0];
+        : native.find((value) => value !== "off") || native[0];
   }
   const target = EFFORT_MATERIAL_RANK.get(tier) ?? EFFORT_MATERIAL_RANK.get("high") ?? 4;
   const rank = (value: string): number => EFFORT_MATERIAL_RANK.get(value) ?? 0;
@@ -307,9 +307,8 @@ export function routedFamilyId(family: ModelFamily, level: string): string {
   const ranked = family.endpointLevels.filter((value) => value !== "adaptive");
   const target = EFFORT_MATERIAL_RANK.get(level) ?? 4;
   const rank = (value: string): number => EFFORT_MATERIAL_RANK.get(value) ?? 0;
-  return ranked.toSorted((a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target))[0]
-    ? family.byLevel[ranked[0]]
-    : family.canonical;
+  const sorted = ranked.toSorted((a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target));
+  return sorted[0] ? family.byLevel[sorted[0]] : family.canonical;
 }
 
 export function dynamicFamily(
