@@ -1,4 +1,7 @@
 /* @vitest-environment jsdom */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { html, render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./metre-lock-gate.ts";
@@ -76,6 +79,17 @@ describe("metre-lock-gate", () => {
     expect(backdrop).toBeTruthy();
     expect(input.disabled).toBe(false);
     expect(el.shadowRoot!.textContent).toContain("输入开发者密码解锁 Metre");
+  });
+
+  it("shows only the title, the password field and the status line -- no explanatory paragraph", async () => {
+    const { el } = await mountGate(status());
+
+    const dialog = el.shadowRoot!.querySelector(".lock-gate__dialog")!;
+    const paragraphs = [...dialog.querySelectorAll("p")].map((p) => p.className);
+    expect(paragraphs).toEqual(["lock-gate__title", "lock-gate__error"]);
+    expect(dialog.querySelector(".lock-gate__desc")).toBeNull();
+    expect(dialog.textContent).not.toContain("正式版");
+    expect(dialog.textContent).not.toContain("记住解锁状态");
   });
 
   it("disables the input and shows a message when not configured", async () => {
@@ -263,5 +277,53 @@ describe("metre-lock-gate", () => {
     backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await el.updateComplete;
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("metre-lock-gate card edge contrast", () => {
+  const tokensCss = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "styles", "tokens.css"),
+    "utf8",
+  );
+
+  function block(selector: string): string {
+    const start = tokensCss.indexOf(`${selector} {`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    return tokensCss.slice(start, tokensCss.indexOf("}", start));
+  }
+
+  function token(css: string, name: string): string {
+    const match = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(css);
+    expect(match, name).not.toBeNull();
+    return match![1];
+  }
+
+  function luminance(hex: string): number {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function contrast(a: string, b: string): number {
+    const [la, lb] = [luminance(a), luminance(b)];
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+
+  it("draws the dialog edge with --metre-line-strong", () => {
+    const gate = customElements.get("metre-lock-gate") as unknown as { styles: { cssText: string } };
+    const dialogRule = /\.lock-gate__dialog\s*\{([^}]*)\}/.exec(gate.styles.cssText)?.[1] ?? "";
+    expect(dialogRule).toMatch(/border:\s*1px solid var\(--metre-line-strong\)/);
+  });
+
+  it.each([
+    ["day", ":root"],
+    ["night", ':root[data-theme="dark"]'],
+  ])("%s: card edge vs page background is at least 3:1, the old --metre-line was not", (_, selector) => {
+    const css = block(selector);
+    const bg = token(css, "--metre-bg");
+    expect(contrast(token(css, "--metre-line-strong"), bg)).toBeGreaterThanOrEqual(3);
+    expect(contrast(token(css, "--metre-line"), bg)).toBeLessThan(3);
   });
 });
