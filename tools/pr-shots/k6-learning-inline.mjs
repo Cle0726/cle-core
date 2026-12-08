@@ -231,10 +231,22 @@ await captureShots({
         window.Pinkie.learning.inline.mount({ v: 1, sessionKey: session, kind, id, title }, slot);
       }
     });
-    await page
-      .locator("#k6-learning-inline-shot svg")
-      .first()
-      .waitFor({ state: "attached", timeout: 15_000 });
+    // run 48044813553: cards load only once they intersect (IntersectionObserver, clipped by
+    // the panel's overflow). After the top trims the plot card sat below the panel fold and
+    // never drew its svg. Keep the panel scrolled to its end while the cards load; the scroll
+    // is set again before measuring.
+    await page.waitForFunction(
+      () => {
+        const panel = document.getElementById("k6-learning-inline-shot");
+        if (!panel) {
+          return false;
+        }
+        panel.scrollTop = panel.scrollHeight;
+        return Boolean(panel.querySelector(".pinkie-il-plot svg"));
+      },
+      null,
+      { polling: 200, timeout: 15_000 },
+    );
     const report = await page.evaluate(() => {
       const panel = document.getElementById("k6-learning-inline-shot");
       const card = panel.querySelector(".pinkie-learning-inline");
@@ -270,12 +282,38 @@ await captureShots({
         }
       }
       const svg = panel.querySelector(".pinkie-il-plot svg");
+      // Pinkie night: only [data-pinkie-night], data-theme-mode removed for the probe.
+      const root = document.documentElement;
+      const savedMode = root.getAttribute("data-theme-mode");
+      const savedNight = root.getAttribute("data-pinkie-night");
+      root.removeAttribute("data-theme-mode");
+      root.setAttribute("data-pinkie-night", "");
+      const errorProbe = document.createElement("p");
+      errorProbe.className = "pinkie-il-error";
+      errorProbe.textContent = "probe";
+      card?.append(errorProbe);
+      const night = {
+        surface: card ? getComputedStyle(card).getPropertyValue("--il-surface").trim() : null,
+        error: card ? getComputedStyle(errorProbe).color : null,
+      };
+      errorProbe.remove();
+      if (savedMode === null) {
+        root.removeAttribute("data-theme-mode");
+      } else {
+        root.setAttribute("data-theme-mode", savedMode);
+      }
+      if (savedNight === null) {
+        root.removeAttribute("data-pinkie-night");
+      } else {
+        root.setAttribute("data-pinkie-night", savedNight);
+      }
       const composer = document.querySelector(".agent-chat__composer-shell");
       const panelBox = panel.getBoundingClientRect();
       const firstShown = [...panel.children].find(
         (slot) => slot.getBoundingClientRect().bottom > panelBox.top + 14,
       );
       return {
+        night,
         box: [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom].map(Math.round),
         trims: JSON.parse(panel.dataset.trims || "[]"),
         firstCut: firstShown
@@ -312,6 +350,12 @@ await captureShots({
     }
     if (!report.surface) {
       throw new Error("learning-inline.css not applied (--il-surface missing)");
+    }
+    // kreview @a34a0050 / mac-review @42487429: Pinkie night with only [data-pinkie-night].
+    if (report.night.surface !== "#211b2b" || report.night.error !== "rgb(243, 168, 195)") {
+      throw new Error(
+        `Pinkie night ([data-pinkie-night] only) not applied ${JSON.stringify(report.night)}`,
+      );
     }
     // run 47986704493: panel covered the composer, rail showed through, formula unsimplified.
     if (report.formula !== "f(x) = x² − x − 2") {
