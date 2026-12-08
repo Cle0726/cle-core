@@ -6,6 +6,36 @@
 // have finished and the user is choosing which answer to keep.
 import { captureShots } from "./lib.mjs";
 
+// Legacy injection blocked in pinkie mode (coordinator rule for K6 migrations):
+// this PR migrates laolao-side-by-side.js + laolao-side-by-side.css, so both are
+// answered with an empty 200 and the page reloaded, making every pixel below come
+// from the native ui/src side-by-side code. Blocked files:
+//   - laolao-side-by-side.js
+//   - laolao-side-by-side.css
+const LEGACY_SBS = /\/laolao-side-by-side\.(js|css)(?:\?|$)/;
+
+async function blockLegacySideBySide(page) {
+  const blocked = [];
+  await page.route(LEGACY_SBS, (route) => {
+    const url = route.request().url();
+    blocked.push(url);
+    return route.fulfill({
+      status: 200,
+      contentType: url.includes(".css") ? "text/css" : "application/javascript",
+      body: "",
+    });
+  });
+  // setup() runs after the first navigation, so reload to apply the route.
+  await page.reload();
+  console.log("[sbs] blocked legacy injection", blocked);
+  const legacyPresent = await page.evaluate(() =>
+    Boolean(window.Pinkie && Object.hasOwn(window.Pinkie, "sideBySide")),
+  );
+  if (legacyPresent) {
+    throw new Error("legacy laolao-side-by-side.js still claimed window.Pinkie.sideBySide");
+  }
+}
+
 // CI diagnostics for #441: print the options actually rendered, whether the
 // picker row is still attached, and which catalog RPCs the page issued.
 async function dumpSbsOptions(page, gateway, tag) {
@@ -62,6 +92,7 @@ await captureShots({
   route: "chat",
   scenario: baseScenario,
   async setup({ page, gateway }) {
+    await blockLegacySideBySide(page);
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
     // The composer tray can collapse this toggle ~1s after mount (tray.ts
     // polls every 1000ms); a real click would then flake on CI timing the
@@ -140,6 +171,7 @@ await captureShots({
     },
   },
   async setup({ page, gateway }) {
+    await blockLegacySideBySide(page);
     await page.locator(".agent-chat__composer-combobox > textarea").waitFor();
     // The composer tray can collapse this toggle ~1s after mount (tray.ts
     // polls every 1000ms); a real click would then flake on CI timing the
