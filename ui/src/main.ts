@@ -31,6 +31,7 @@ import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
+import { installQuiet } from "./lib/quiet-boot.ts";
 import { installRest } from "./lib/rest-boot.ts";
 import { installRich } from "./lib/rich-math/rich-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
@@ -86,6 +87,9 @@ installDesensitize();
 installTokenFormat();
 // K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
 installPinkieTuning();
+// K6-17: native quiet scheduler on window.__pinkieQuiet (Metre suspend/resume); must precede installRest.
+// Inert when a legacy injection owns it.
+installQuiet();
 // K6-18: 打盹和自动减负 on window.__pinkieRest (inert when a legacy injection owns it).
 installRest();
 // K6: 进阶调节 dialog & rail entry behind window.__pinkiePowerNative (inert when legacy owns window.__pinkiePower).
