@@ -5,14 +5,15 @@
  *
  * The behaviour itself lives in `createMetreFav` (`./metre-fav.ts`); this boot
  * only wires it to the page globals — `document`, `localStorage` and the shared
- * `Pinkie.domWatch` observer — and publishes the `window.Pinkie.fav` contract
- * that `laolao-model-picker.js` still calls (`pickerFavs` / `decoratePicker`).
+ * `Pinkie.domWatch` observer — and publishes the `window.Pinkie.metre.fav`
+ * contract that `laolao-model-picker.js` still calls (`pickerFavs` /
+ * `decoratePicker`).
  *
  * Inert when the legacy injection is loaded: the decision waits for
  * DOMContentLoaded (or runs at once if the document is already past
  * `loading`), by which time every deferred injection has already run, so an
- * existing `Pinkie.fav` means the legacy copy owns it. Zero new observers or
- * timers (menus are discovered through `Pinkie.domWatch.watch`), no new
+ * existing `Pinkie.metre.fav` means the legacy copy owns it. Zero new observers
+ * or timers (menus are discovered through `Pinkie.domWatch.watch`), no new
  * `window.__*`.
  *
  * Source: ui/injections/laolao-metre-fav.js
@@ -33,7 +34,7 @@ export interface MetreFavTarget {
   [key: string]: unknown;
 }
 
-/** Shape of the legacy `window.Pinkie.fav` contract. */
+/** Shape of the legacy `window.Pinkie.metre.fav` contract. */
 export interface MetreFavBridge {
   KEY: string;
   read: MetreFavApi["read"];
@@ -49,19 +50,36 @@ export interface MetreFavBoot {
   dispose(): void;
 }
 
-function resolvePinkie(target: MetreFavTarget): Record<string, unknown> | null {
-  const existing = target.Pinkie;
-  if (existing !== null && existing !== undefined && typeof existing !== "object") {
+interface MetreHost {
+  pinkie: Record<string, unknown>;
+  metre: Record<string, unknown>;
+}
+
+function resolveMetreHost(target: MetreFavTarget): MetreHost | null {
+  const existingPinkie = target.Pinkie;
+  if (
+    existingPinkie !== null &&
+    existingPinkie !== undefined &&
+    typeof existingPinkie !== "object"
+  ) {
     return null;
   }
-  const pinkie = (existing as Record<string, unknown> | null | undefined) ?? {};
-  if (Object.hasOwn(pinkie, "fav")) {
+  const pinkie = (existingPinkie as Record<string, unknown> | null | undefined) ?? {};
+  const existingMetre = pinkie.metre;
+  if (existingMetre !== null && existingMetre !== undefined && typeof existingMetre !== "object") {
     return null;
   }
-  if (pinkie !== existing) {
+  const metre = (existingMetre as Record<string, unknown> | null | undefined) ?? {};
+  if (Object.hasOwn(metre, "fav")) {
+    return null;
+  }
+  if (pinkie !== existingPinkie) {
     target.Pinkie = pinkie;
   }
-  return pinkie;
+  if (metre !== existingMetre) {
+    pinkie.metre = metre;
+  }
+  return { pinkie, metre };
 }
 
 function resolveStorage(target: MetreFavTarget): MetreFavStorage | undefined {
@@ -75,13 +93,14 @@ function resolveStorage(target: MetreFavTarget): MetreFavStorage | undefined {
 
 /**
  * Installs immediately. Returns null when something else (the legacy
- * injection) already owns `Pinkie.fav`.
+ * injection) already owns `Pinkie.metre.fav`.
  */
 export function startMetreFav(target: MetreFavTarget): MetreFavBoot | null {
-  const pinkie = resolvePinkie(target);
-  if (!pinkie) {
+  const host = resolveMetreHost(target);
+  if (!host) {
     return null;
   }
+  const { pinkie, metre } = host;
   const watchHost = pinkie.domWatch as { watch?: unknown } | null | undefined;
   const domWatch =
     typeof watchHost?.watch === "function" ? (watchHost as MetreFavDomWatch) : undefined;
@@ -103,7 +122,7 @@ export function startMetreFav(target: MetreFavTarget): MetreFavBoot | null {
     pickerFavs: api.pickerFavs,
     decoratePicker: api.decoratePicker,
   };
-  pinkie.fav = bridge;
+  metre.fav = bridge;
 
   api.attach();
 
@@ -112,8 +131,8 @@ export function startMetreFav(target: MetreFavTarget): MetreFavBoot | null {
     bridge,
     dispose() {
       api.detach();
-      if (pinkie.fav === bridge) {
-        delete pinkie.fav;
+      if (metre.fav === bridge) {
+        delete metre.fav;
       }
     },
   };
