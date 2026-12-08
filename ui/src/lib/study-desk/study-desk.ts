@@ -1,3 +1,4 @@
+import { createStudyDeskBoardViewSpec } from "./board.ts";
 /**
  * Native Study Desk shell controller (migrated from `laolao-study-desk.js`).
  *
@@ -1493,6 +1494,7 @@ export function createStudyDeskController(
     title: "舞台",
     mount: (host) => mountStageView(focusedPane(), host),
   });
+  registerView("board", createStudyDeskBoardViewSpec({ document: doc, window: win }));
   registerView("library", {
     title: "书架",
     mount: (host) => {
