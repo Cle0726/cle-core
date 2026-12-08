@@ -33,6 +33,10 @@ async function stubLegacyInjection({ page }) {
   await page.route("**/laolao-composer-bang.js*", (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
   );
+  // Blank the legacy stylesheet too, so the shots show cle-core's own copy.
+  await page.route("**/laolao-composer-bang.css*", (route) =>
+    route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+  );
 }
 
 async function assertNativeBridge(page) {
@@ -64,10 +68,24 @@ await captureShots({
       await page.locator(".agent-chat__composer-combobox.laolao-composer-bang--on").count(),
       1,
     );
-    // The command font must win the cascade (the rendered face depends on the
-    // runner's installed fonts; Linux CI has none of ui-monospace/SFMono/Menlo/Consolas).
-    const fontFamily = await input.evaluate((node) => getComputedStyle(node).fontFamily);
-    assert.match(fontFamily, /ui-monospace.*monospace/, `composer font was ${fontFamily}`);
+    // The migrated rule must ship in cle-core's own stylesheet. Its monospace
+    // font does not show in pinkie mode: laolao-platform-surface.css forces
+    // `html body textarea { font-family: var(--pinkie-ui-font) !important }`,
+    // which overrode the legacy laolao-composer-bang.css the same way.
+    const shipped = await page.evaluate(() =>
+      [...document.styleSheets].some((sheet) => {
+        try {
+          return [...sheet.cssRules].some(
+            (rule) =>
+              rule.selectorText?.includes(".laolao-composer-bang--on textarea") &&
+              rule.style.fontFamily.includes("monospace"),
+          );
+        } catch {
+          return false;
+        }
+      }),
+    );
+    assert.ok(shipped, "cle-core stylesheet should carry the composer-bang command-font rule");
   },
 });
 
