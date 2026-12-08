@@ -49,7 +49,9 @@ function setReadyState(state: DocumentReadyState | null): void {
   Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
 }
 function pressCmdJ(): void {
-  document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyJ", metaKey: true, bubbles: true }));
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { code: "KeyJ", metaKey: true, bubbles: true }),
+  );
 }
 
 function makeTarget(extra: Record<string, unknown> = {}) {
