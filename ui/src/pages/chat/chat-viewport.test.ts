@@ -1,0 +1,419 @@
+/* @vitest-environment jsdom */
+
+// K6 chat viewport: native replacement for super-pinkie laolao-perf.js.
+// jsdom has no layout, so each test builds a fake one: rows stack by height,
+// the thread clamps scrollTop like a browser, and frames run when flushed.
+import { afterEach, describe, expect, it } from "vitest";
+import { OFFSCREEN_BUFFER_PX } from "../../lib/perf-keys.ts";
+import { installChatViewport } from "./chat-viewport-boot.ts";
+import {
+  createChatViewport,
+  OFFSCREEN_ATTR,
+  type ChatViewport,
+  type ChatViewportOptions,
+  type ChatViewportScrollState,
+} from "./chat-viewport.ts";
+
+const CLIENT_HEIGHT = 300;
+const BRIDGE = "__pinkieChatViewport";
+
+type Pane = HTMLElement & { state?: ChatViewportScrollState; updateComplete?: Promise<boolean> };
+
+class FakeIO {
+  static last: FakeIO | null = null;
+  observed = new Set<Element>();
+  disconnected = false;
+  readonly root = null;
+  readonly rootMargin: string;
+  readonly thresholds = [];
+  constructor(
+    readonly callback: IntersectionObserverCallback,
+    init?: IntersectionObserverInit,
+  ) {
+    this.rootMargin = init?.rootMargin ?? "";
+    FakeIO.last = this;
+  }
+  observe(el: Element) {
+    this.observed.add(el);
+  }
+  unobserve(el: Element) {
+    this.observed.delete(el);
+  }
+  disconnect() {
+    this.disconnected = true;
+    this.observed.clear();
+  }
+  takeRecords() {
+    return [];
+  }
+  fire(el: Element, isIntersecting: boolean) {
+    this.callback(
+      [{ target: el, isIntersecting } as unknown as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+}
+
+class FakeRO {
+  static last: FakeRO | null = null;
+  disconnected = false;
+  constructor(readonly callback: ResizeObserverCallback) {
+    FakeRO.last = this;
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {
+    this.disconnected = true;
+  }
+  fire() {
+    this.callback([], this as unknown as ResizeObserver);
+  }
+}
+
+const rect = (top: number, height: number, width: number): DOMRect =>
+  ({
+    top,
+    bottom: top + height,
+    left: 0,
+    right: width,
+    width,
+    height,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  }) as DOMRect;
+
+function harness(state: ChatViewportScrollState = { chatUserNearBottom: false }) {
+  const frames = new Map<number, () => void>();
+  let nextFrame = 1;
+  let width = 800;
+  let top = 0;
+  const pane = document.createElement("openclaw-chat-pane") as Pane;
+  pane.state = state;
+  pane.updateComplete = Promise.resolve(true);
+  const thread = document.createElement("div");
+  thread.className = "chat-thread";
+  const inner = document.createElement("div");
+  inner.className = "chat-thread-inner";
+  thread.append(inner);
+  pane.append(thread);
+  document.body.append(pane);
+
+  const rows = () => Array.from(inner.querySelectorAll<HTMLElement>(":scope > .chat-group"));
+  const heightOf = (el: HTMLElement) => Number(el.dataset.h);
+  const total = () => rows().reduce((sum, el) => sum + heightOf(el), 0);
+  Object.defineProperty(thread, "clientHeight", { get: () => CLIENT_HEIGHT });
+  Object.defineProperty(thread, "scrollHeight", {
+    get: () => Math.max(total(), CLIENT_HEIGHT),
+  });
+  Object.defineProperty(thread, "scrollTop", {
+    get: () => top,
+    set: (value: number) => {
+      top = Math.max(0, Math.min(value, Math.max(total(), CLIENT_HEIGHT) - CLIENT_HEIGHT));
+    },
+  });
+  thread.getBoundingClientRect = () => rect(0, CLIENT_HEIGHT, width);
+
+  const row = (key: string, height = 100, extra?: (el: HTMLElement) => void): HTMLElement => {
+    const el = document.createElement("div");
+    el.className = "chat-group";
+    el.dataset.messageId = key;
+    el.dataset.h = String(height);
+    el.getBoundingClientRect = () => {
+      let offset = 0;
+      for (const other of rows()) {
+        if (other === el) {
+          break;
+        }
+        offset += heightOf(other);
+      }
+      return rect(offset - top, heightOf(el), width);
+    };
+    extra?.(el);
+    return el;
+  };
+
+  const options: ChatViewportOptions = {
+    document,
+    view: new EventTarget() as unknown as Window,
+    frame: (callback) => {
+      const id = nextFrame++;
+      frames.set(id, callback);
+      return id;
+    },
+    cancelFrame: (id) => frames.delete(id),
+    IntersectionObserver: FakeIO as unknown as ChatViewportOptions["IntersectionObserver"],
+    ResizeObserver: FakeRO as unknown as ChatViewportOptions["ResizeObserver"],
+  };
+
+  const flush = async () => {
+    for (let round = 0; round < 10; round += 1) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      if (!frames.size) {
+        return;
+      }
+      const due = [...frames.values()];
+      frames.clear();
+      for (const callback of due) {
+        callback();
+      }
+    }
+  };
+
+  return {
+    pane,
+    thread,
+    inner,
+    state,
+    row,
+    flush,
+    frames,
+    addRows: (keys: string[], height = 100) => {
+      inner.append(...keys.map((key) => row(key, height)));
+    },
+    setWidth: (value: number) => {
+      width = value;
+    },
+    options,
+  };
+}
+
+let viewport: ChatViewport | null = null;
+
+afterEach(() => {
+  viewport?.dispose();
+  viewport = null;
+  FakeIO.last = null;
+  FakeRO.last = null;
+  document.body.innerHTML = "";
+});
+
+function start(h: ReturnType<typeof harness>): ChatViewport {
+  viewport = createChatViewport(h.options);
+  viewport.install();
+  return viewport;
+}
+
+describe("createChatViewport scroll anchors", () => {
+  it("keeps the reader on the same row when history is prepended", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]);
+    h.thread.scrollTop = 400;
+    const vp = start(h);
+    const value = vp.preserve(h.pane, () => {
+      h.inner.prepend(h.row("y"), h.row("z"));
+      return "kept";
+    });
+    expect(value).toBe("kept");
+    expect(h.thread.style.getPropertyValue("overflow-anchor")).toBe("none");
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(600);
+    // The clamp/restore is reported as programmatic, then released next frame.
+    expect(h.state.chatLastScrollTop).toBe(600);
+    expect(h.state.chatProgrammaticScrollTarget).toBe(600 + CLIENT_HEIGHT);
+    expect(h.state.chatIsProgrammaticScroll).toBe(false);
+    expect(h.thread.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
+  it("finds the anchor again by message key when Lit replaced the node", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c", "d", "e", "f", "g"]);
+    h.thread.scrollTop = 200;
+    const vp = start(h);
+    vp.preserve(h.pane, () => {
+      const old = h.inner.querySelector<HTMLElement>('[data-message-id="c"]');
+      old?.replaceWith(h.row("c"));
+      h.inner.prepend(h.row("z", 50));
+    });
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(250);
+  });
+
+  it("does not guess a position when every visible row was removed", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c", "d", "e", "f", "g", "h"]);
+    h.thread.scrollTop = 300;
+    const vp = start(h);
+    vp.preserve(h.pane, () => {
+      for (const key of ["d", "e", "f"]) {
+        h.inner.querySelector(`[data-message-id="${key}"]`)?.remove();
+      }
+      h.inner.prepend(h.row("z"));
+    });
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(300);
+  });
+
+  it("follows to the bottom when the reader is at the bottom", async () => {
+    const h = harness({ chatUserNearBottom: true });
+    h.addRows(["a", "b", "c", "d", "e"]);
+    h.thread.scrollTop = 200;
+    const vp = start(h);
+    vp.preserve(h.pane, () => h.inner.append(h.row("f", 250)));
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(450);
+  });
+
+  it("does not follow when the native follow lock is set", async () => {
+    const h = harness({ chatUserNearBottom: true, chatFollowLocked: true });
+    h.addRows(["a", "b", "c", "d", "e"]);
+    h.thread.scrollTop = 200;
+    const vp = start(h);
+    vp.preserve(h.pane, () => h.inner.append(h.row("f", 250)));
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(200);
+  });
+
+  it("follow() pins the next restore to the bottom even after reading up", async () => {
+    const h = harness({ chatUserNearBottom: true });
+    h.addRows(["a", "b", "c", "d", "e"]);
+    h.thread.scrollTop = 0;
+    const vp = start(h);
+    vp.follow(h.pane);
+    const snapshot = vp.capture(h.pane);
+    expect(snapshot?.atBottom).toBe(true);
+    h.inner.append(h.row("f"));
+    vp.restore(snapshot);
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(300);
+  });
+
+  it("reader intent cancels a pending restore; other keys do not", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c", "d", "e", "f"]);
+    h.thread.scrollTop = 200;
+    const vp = start(h);
+    vp.preserve(h.pane, () => h.inner.prepend(h.row("z")));
+    h.thread.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    expect(h.thread.style.getPropertyValue("overflow-anchor")).toBe("none");
+    h.thread.dispatchEvent(new WheelEvent("wheel"));
+    expect(h.thread.style.getPropertyValue("overflow-anchor")).toBe("");
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(200);
+  });
+
+  it("returns the callback's value and still restores when it throws", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c", "d", "e", "f"]);
+    h.thread.scrollTop = 200;
+    const vp = start(h);
+    expect(() =>
+      vp.preserve(h.pane, () => {
+        h.inner.prepend(h.row("z"));
+        throw new Error("boom");
+      }),
+    ).toThrow("boom");
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(300);
+  });
+});
+
+describe("createChatViewport offscreen parking", () => {
+  it("parks rows outside the buffer with their measured height and wakes them back", () => {
+    const h = harness();
+    h.addRows(["a", "b", "c"], 120);
+    start(h);
+    const io = FakeIO.last!;
+    expect(io.rootMargin).toBe(`${OFFSCREEN_BUFFER_PX}px 0px`);
+    const a = h.inner.firstElementChild as HTMLElement;
+    io.fire(a, false);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+    expect(a.style.getPropertyValue("contain-intrinsic-block-size")).toBe("120px");
+    io.fire(a, true);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    expect(a.style.getPropertyValue("contain-intrinsic-block-size")).toBe("");
+  });
+
+  it("never parks a streaming or live-process row", () => {
+    const h = harness();
+    const streaming = h.row("s", 100, (el) => {
+      el.innerHTML = '<div class="chat-bubble streaming"></div>';
+    });
+    const live = h.row("p", 100, (el) => {
+      el.innerHTML = '<div class="pinkie-process" data-live="1"></div>';
+    });
+    h.inner.append(streaming, live);
+    start(h);
+    FakeIO.last!.fire(streaming, false);
+    FakeIO.last!.fire(live, false);
+    expect(streaming.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    expect(live.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+  });
+
+  it("sync() after a render observes new rows and forgets removed ones", async () => {
+    const h = harness();
+    h.addRows(["a", "b"]);
+    const vp = start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const a = h.inner.firstElementChild as HTMLElement;
+    io.fire(a, false);
+    a.remove();
+    const c = h.row("c");
+    h.inner.append(c);
+    vp.sync(h.pane);
+    await h.flush();
+    expect(io.observed.has(c)).toBe(true);
+    expect(io.observed.has(a)).toBe(false);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+  });
+
+  it("a width change wakes every row so heights are remeasured", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c"]);
+    start(h);
+    await h.flush();
+    const rows = [...h.inner.children] as HTMLElement[];
+    for (const el of rows) {
+      FakeIO.last!.fire(el, false);
+    }
+    expect(rows.every((el) => el.hasAttribute(OFFSCREEN_ATTR))).toBe(true);
+    h.setWidth(640);
+    FakeRO.last!.fire();
+    expect(rows.some((el) => el.hasAttribute(OFFSCREEN_ATTR))).toBe(false);
+  });
+
+  it("release() on disconnect tears the controller down and unparks rows", async () => {
+    const h = harness();
+    h.addRows(["a", "b"]);
+    const vp = start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const a = h.inner.firstElementChild as HTMLElement;
+    io.fire(a, false);
+    expect(vp.inspect()).toEqual([{ native: false, observed: 2, mountedRows: 2 }]);
+    vp.release(h.pane);
+    expect(io.disconnected).toBe(true);
+    expect(FakeRO.last!.disconnected).toBe(true);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    expect(vp.inspect()).toEqual([]);
+  });
+});
+
+describe("installChatViewport", () => {
+  it("publishes the existing __pinkieChatViewport contract and tolerates a late legacy write", () => {
+    const h = harness();
+    h.addRows(["a"]);
+    const target: Record<string, unknown> = {};
+    viewport = installChatViewport(target, h.options);
+    const bridge = target[BRIDGE] as Record<string, unknown>;
+    expect(Object.keys(bridge).toSorted()).toEqual(
+      ["capture", "dispose", "follow", "inspect", "install", "preserve", "restore"].toSorted(),
+    );
+    expect((bridge.inspect as () => unknown[])()).toHaveLength(1);
+    expect(() => {
+      target[BRIDGE] = { install() {} };
+    }).not.toThrow();
+    expect(target[BRIDGE]).toBe(bridge);
+    expect("__laolaoPerf" in target).toBe(false);
+  });
+
+  it("stays inert when a legacy injection already owns the name", () => {
+    const legacy = { install() {} };
+    const target: Record<string, unknown> = { [BRIDGE]: legacy };
+    expect(installChatViewport(target, harness().options)).toBeNull();
+    expect(target[BRIDGE]).toBe(legacy);
+  });
+});

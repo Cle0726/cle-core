@@ -1,0 +1,769 @@
+/**
+ * K6 chat viewport: native replacement for super-pinkie
+ * `ui/injections/laolao-perf.js` (v4).
+ *
+ * cle-core renders every chat row (there is no `.chat-thread-inner--virtual`
+ * virtualizer), so the injection's non-virtual path is the one in use and is
+ * migrated 1:1 here:
+ *   - scroll anchors: up to three visible `.chat-group` rows, keyed by
+ *     {@link normalizeMessageKey} (perf-keys.ts), restored after a Lit commit
+ *     so prepends, collapses and "show more" do not move the reader;
+ *   - follow: a reader at the bottom (and not follow-locked) stays at the bottom;
+ *   - programmatic scroll baseline: the clamp/restore is reported to the native
+ *     scroll handler (chatLastScrollTop / chatProgrammaticScrollTarget) so it is
+ *     not read as the reader scrolling up;
+ *   - reader intent (wheel, touch, pointer, scroll keys) cancels a pending restore;
+ *   - offscreen parking: rows beyond the 1200px buffer get
+ *     `data-pinkie-offscreen` + a measured `contain-intrinsic-block-size`, which
+ *     the `content-visibility: hidden` rule in styles/chat/layout.css skips;
+ *     streaming / live-process rows are never parked;
+ *   - width changes drop every cached height and remeasure.
+ *
+ * Differences from the injection, by design: no MutationObserver and no 1s
+ * polling. The chat pane calls {@link ChatViewport.sync} after each render and
+ * {@link ChatViewport.release} on disconnect. The `<style>` tag the injection
+ * appended lives in the stylesheet instead. `window.__laolaoPerf` had no
+ * readers and is not set.
+ */
+import { normalizeMessageKey, OFFSCREEN_BUFFER_PX } from "../../lib/perf-keys.ts";
+
+export const OFFSCREEN_ATTR = "data-pinkie-offscreen";
+const READER_KEYS = /^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/;
+
+/** The scroll fields of the chat pane's state that the viewport reads/writes. */
+export type ChatViewportScrollState = {
+  sessionKey?: string;
+  currentSessionId?: string;
+  chatUserNearBottom?: boolean;
+  chatFollowLocked?: boolean;
+  chatLastScrollTop?: number;
+  chatLastScrollHeight?: number;
+  chatProgrammaticScrollTarget?: number;
+  chatIsProgrammaticScroll?: boolean;
+};
+
+type ViewportPane = Element & {
+  state?: ChatViewportScrollState;
+  updateComplete?: unknown;
+};
+
+type Anchor = { node: HTMLElement; key: string; offset: number };
+
+type Controller = {
+  inner: HTMLElement;
+  thread: HTMLElement;
+  pane: ViewportPane;
+  intent: number;
+  restoreEpoch: number;
+  restoreFrame: number;
+  syncFrame: number;
+  programmaticEpoch: number;
+  programmaticFrame: number;
+  observed: Set<HTMLElement>;
+  rows: HTMLElement[];
+  width: number;
+  lastTop: number;
+  lastSnapshot: Snapshot | null;
+  pendingSnapshot: Snapshot | null;
+  oldOverflowAnchor: string | null;
+  readerLocked: boolean;
+  followRequested: boolean;
+  listeners: Array<[string, (event: Event) => void, boolean]>;
+  io: IntersectionObserver | null;
+  ro: ResizeObserver | null;
+};
+
+type Snapshot = {
+  controller: Controller;
+  state: ChatViewportScrollState | undefined;
+  session: string;
+  intent: number;
+  anchors: Anchor[];
+  atBottom: boolean;
+  top: number;
+  height: number;
+};
+
+/** Opaque position snapshot returned by `capture` and accepted by `restore`. */
+export type ChatViewportSnapshot = Snapshot;
+
+/** The `window.__pinkieChatViewport` contract the injections already call. */
+export type ChatViewportApi = {
+  install: () => void;
+  dispose: () => void;
+  follow: (pane: unknown) => void;
+  capture: (pane: unknown) => ChatViewportSnapshot | null;
+  restore: (snapshot: ChatViewportSnapshot | null | undefined) => void;
+  preserve: <T>(pane: unknown, fn: () => T) => T;
+  inspect: () => Array<{ native: boolean; observed: number; mountedRows: number }>;
+};
+
+export type ChatViewport = ChatViewportApi & {
+  /** Called by the chat pane after each render (replaces the injection's observer + polling). */
+  sync: (pane: Element) => void;
+  /** Called by the chat pane on disconnect: tears down the controllers inside it. */
+  release: (pane: Element) => void;
+};
+
+type ObserverConstructor<T> = new (...args: never[]) => T;
+
+export type ChatViewportOptions = {
+  document?: Document;
+  /** Receives the window `resize` listener. Defaults to globalThis. */
+  view?: Pick<Window, "addEventListener" | "removeEventListener">;
+  frame?: (callback: () => void) => number;
+  cancelFrame?: (id: number) => void;
+  /** null disables parking (the injection's `canPark` false). */
+  IntersectionObserver?: ObserverConstructor<IntersectionObserver> | null;
+  ResizeObserver?: ObserverConstructor<ResizeObserver> | null;
+};
+
+function defaultIntersectionObserver(): ObserverConstructor<IntersectionObserver> | null {
+  const supports =
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("content-visibility", "hidden");
+  return supports && typeof IntersectionObserver === "function" ? IntersectionObserver : null;
+}
+
+function groups(inner: Element): HTMLElement[] {
+  return Array.from(inner.children).filter((el): el is HTMLElement =>
+    el.classList.contains("chat-group"),
+  );
+}
+
+function keyFor(el: Element): string {
+  const own = el.getAttribute("data-message-id") || el.getAttribute("data-pinkie-process") || el.id;
+  if (own) {
+    return own;
+  }
+  const message = el.querySelector("[data-message-id], [data-pinkie-message], .chat-bubble[id]");
+  const nested = message
+    ? message.getAttribute("data-message-id") ||
+      message.getAttribute("data-pinkie-message") ||
+      message.id
+    : "";
+  return normalizeMessageKey({ own, nested });
+}
+
+function paneFor(inner: HTMLElement): ViewportPane {
+  return (inner.closest("openclaw-chat-pane") ??
+    inner.closest("openclaw-app") ??
+    inner) as ViewportPane;
+}
+
+export function createChatViewport(options: ChatViewportOptions = {}): ChatViewport {
+  const doc = options.document ?? globalThis.document;
+  const view = options.view ?? (globalThis as unknown as Window);
+  const frame =
+    options.frame ?? ((callback: () => void) => globalThis.requestAnimationFrame(callback));
+  const cancelFrame = options.cancelFrame ?? ((id: number) => globalThis.cancelAnimationFrame(id));
+  const IO =
+    options.IntersectionObserver === undefined
+      ? defaultIntersectionObserver()
+      : options.IntersectionObserver;
+  const RO =
+    options.ResizeObserver === undefined
+      ? typeof ResizeObserver === "function"
+        ? ResizeObserver
+        : null
+      : options.ResizeObserver;
+  const controllers = new Map<HTMLElement, Controller>();
+  let installed = false;
+
+  const stateFor = (c: Controller) => c.pane.state;
+  const sessionFor = (c: Controller): string => {
+    const state = stateFor(c);
+    return state ? `${state.sessionKey || ""}\u0000${state.currentSessionId || ""}` : "";
+  };
+  const valid = (c: Controller): boolean =>
+    installed && c.inner.isConnected && c.thread.isConnected && controllers.get(c.inner) === c;
+
+  function resolve(pane: unknown): Controller | null {
+    if (!pane || typeof (pane as Element).querySelector !== "function") {
+      return null;
+    }
+    const el = pane as HTMLElement;
+    const known = controllers.get(el);
+    if (known) {
+      return known;
+    }
+    const inner = el.matches(".chat-thread-inner")
+      ? el
+      : el.querySelector<HTMLElement>(".chat-thread-inner");
+    if (!inner) {
+      return null;
+    }
+    attach(inner);
+    return controllers.get(inner) ?? null;
+  }
+
+  function captureController(c: Controller | null): Snapshot | null {
+    if (!c || !valid(c)) {
+      return null;
+    }
+    const box = c.thread.getBoundingClientRect();
+    const anchors: Anchor[] = [];
+    const kids = groups(c.inner);
+    let lo = 0;
+    let hi = kids.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (kids[mid].getBoundingClientRect().bottom <= box.top) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (let i = lo; i < kids.length; i += 1) {
+      const rect = kids[i].getBoundingClientRect();
+      if (rect.bottom <= box.top || rect.top >= box.bottom) {
+        continue;
+      }
+      anchors.push({ node: kids[i], key: keyFor(kids[i]), offset: rect.top - box.top });
+      if (anchors.length === 3) {
+        break;
+      }
+    }
+    const state = stateFor(c);
+    let atBottom =
+      c.followRequested || c.thread.scrollHeight - c.thread.clientHeight - c.thread.scrollTop <= 2;
+    // Explicit follow state is stronger than a stale geometric near-bottom guess.
+    if (state) {
+      atBottom = atBottom && state.chatUserNearBottom === true && !state.chatFollowLocked;
+    } else {
+      atBottom = atBottom && !c.readerLocked;
+    }
+    return {
+      controller: c,
+      state,
+      session: sessionFor(c),
+      intent: c.intent,
+      anchors,
+      atBottom,
+      top: c.thread.scrollTop,
+      height: c.thread.scrollHeight,
+    };
+  }
+
+  // Lit can remove the leading page or collapse a completed tool row. The
+  // resulting upward clamp is layout work, not a reader asking to scroll up.
+  // Match the native handler's baseline before its scroll listener sees it.
+  function programmaticPosition(c: Controller, top: number): void {
+    const state = stateFor(c);
+    if (!state) {
+      return;
+    }
+    const target = Math.max(0, Math.min(top, c.thread.scrollHeight - c.thread.clientHeight));
+    state.chatLastScrollTop = target;
+    state.chatLastScrollHeight = c.thread.scrollHeight;
+    state.chatProgrammaticScrollTarget = target + c.thread.clientHeight;
+    state.chatIsProgrammaticScroll = true;
+    c.programmaticEpoch += 1;
+    const token = c.programmaticEpoch;
+    const session = sessionFor(c);
+    const intent = c.intent;
+    if (c.programmaticFrame) {
+      cancelFrame(c.programmaticFrame);
+    }
+    c.programmaticFrame = frame(() => {
+      c.programmaticFrame = 0;
+      if (
+        token !== c.programmaticEpoch ||
+        stateFor(c) !== state ||
+        sessionFor(c) !== session ||
+        c.intent !== intent
+      ) {
+        return;
+      }
+      if (state.chatProgrammaticScrollTarget === target + c.thread.clientHeight) {
+        state.chatIsProgrammaticScroll = false;
+      }
+    });
+  }
+
+  function restoreNow(snapshot: Snapshot | null): boolean {
+    if (!snapshot) {
+      return false;
+    }
+    const c = snapshot.controller;
+    if (
+      !valid(c) ||
+      stateFor(c) !== snapshot.state ||
+      c.intent !== snapshot.intent ||
+      sessionFor(c) !== snapshot.session
+    ) {
+      return false;
+    }
+    let next: number | null = null;
+    if (snapshot.atBottom) {
+      const state = stateFor(c);
+      if (state && (state.chatUserNearBottom !== true || state.chatFollowLocked)) {
+        return false;
+      }
+      next = c.thread.scrollHeight - c.thread.clientHeight;
+    } else {
+      const kids = groups(c.inner);
+      let anchor: Anchor | null = null;
+      let node: HTMLElement | null = null;
+      for (const candidate of snapshot.anchors) {
+        anchor = candidate;
+        node =
+          candidate.node.parentElement === c.inner &&
+          (!candidate.key || keyFor(candidate.node) === candidate.key)
+            ? candidate.node
+            : null;
+        if (!node && candidate.key) {
+          node = kids.find((el) => keyFor(el) === candidate.key) ?? null;
+        }
+        if (node) {
+          break;
+        }
+      }
+      // Do not guess by total height if all visible messages were removed; that
+      // can jump to a different turn. A surviving neighbouring anchor is exact.
+      if (node && anchor) {
+        next =
+          c.thread.scrollTop +
+          node.getBoundingClientRect().top -
+          c.thread.getBoundingClientRect().top -
+          anchor.offset;
+      }
+    }
+    if (next === null) {
+      return false;
+    }
+    programmaticPosition(c, next);
+    c.thread.scrollTop = Math.max(0, next);
+    c.lastTop = c.thread.scrollTop;
+    if (snapshot.atBottom) {
+      c.followRequested = false;
+    }
+    return true;
+  }
+
+  function finishRestore(c: Controller): void {
+    c.pendingSnapshot = null;
+    c.thread.style.setProperty("overflow-anchor", c.oldOverflowAnchor || "");
+    c.lastSnapshot = captureController(c);
+  }
+
+  function queueRestore(snapshot: Snapshot | null, result?: unknown): void {
+    if (!snapshot) {
+      return;
+    }
+    const c = snapshot.controller;
+    c.restoreEpoch += 1;
+    const epoch = c.restoreEpoch;
+    if (c.restoreFrame) {
+      cancelFrame(c.restoreFrame);
+      c.restoreFrame = 0;
+    }
+    c.pendingSnapshot = snapshot;
+    if (c.oldOverflowAnchor === null) {
+      c.oldOverflowAnchor = c.thread.style.getPropertyValue("overflow-anchor");
+    }
+    c.thread.style.setProperty("overflow-anchor", "none");
+    // Lit commits asynchronously. Wait for both the caller's optional work and
+    // updateComplete, then restore before the next paint. Return values stay intact.
+    Promise.resolve(result)
+      .then(() => c.pane.updateComplete)
+      .then(
+        () => {
+          if (!valid(c) || epoch !== c.restoreEpoch) {
+            return;
+          }
+          c.restoreFrame = frame(() => {
+            c.restoreFrame = 0;
+            if (epoch !== c.restoreEpoch) {
+              return;
+            }
+            restoreNow(snapshot);
+            finishRestore(c);
+            schedule(c);
+          });
+        },
+        () => {
+          if (valid(c) && epoch === c.restoreEpoch) {
+            finishRestore(c);
+          }
+        },
+      );
+  }
+
+  function follow(pane: unknown): void {
+    const c = resolve(pane);
+    if (!c) {
+      return;
+    }
+    c.intent += 1;
+    c.restoreEpoch += 1;
+    if (c.restoreFrame) {
+      cancelFrame(c.restoreFrame);
+      c.restoreFrame = 0;
+    }
+    c.readerLocked = false;
+    c.followRequested = true;
+    if (c.pendingSnapshot) {
+      finishRestore(c);
+    }
+  }
+
+  function preserve<T>(pane: unknown, fn: () => T): T {
+    const c = resolve(pane);
+    const pending = c?.pendingSnapshot;
+    const snapshot =
+      c && pending && pending.intent === c.intent && pending.session === sessionFor(c)
+        ? pending
+        : captureController(c);
+    let result: T;
+    try {
+      result = fn();
+    } catch (error) {
+      queueRestore(snapshot);
+      throw error;
+    }
+    queueRestore(snapshot, result);
+    return result;
+  }
+
+  function wake(el: HTMLElement): void {
+    if (!el.hasAttribute(OFFSCREEN_ATTR)) {
+      return;
+    }
+    el.removeAttribute(OFFSCREEN_ATTR);
+    el.style.removeProperty("contain-intrinsic-block-size");
+  }
+
+  function park(el: HTMLElement): void {
+    if (
+      el.hasAttribute(OFFSCREEN_ATTR) ||
+      el.querySelector('.streaming, .pinkie-process[data-live="1"]')
+    ) {
+      return;
+    }
+    const height = el.getBoundingClientRect().height;
+    if (!height) {
+      return;
+    }
+    const css = (el.ownerDocument.defaultView ?? globalThis).getComputedStyle(el);
+    const content =
+      height -
+      (Number.parseFloat(css.paddingTop) || 0) -
+      (Number.parseFloat(css.paddingBottom) || 0) -
+      (Number.parseFloat(css.borderTopWidth) || 0) -
+      (Number.parseFloat(css.borderBottomWidth) || 0);
+    el.style.setProperty("contain-intrinsic-block-size", `${Math.max(0, content)}px`);
+    el.setAttribute(OFFSCREEN_ATTR, "");
+  }
+
+  function wakeNearby(c: Controller): void {
+    const box = c.thread.getBoundingClientRect();
+    const kids = c.rows;
+    // Binary search avoids walking the whole history on each scroll event.
+    let lo = 0;
+    let hi = kids.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (kids[mid].getBoundingClientRect().bottom < box.top - OFFSCREEN_BUFFER_PX) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (let i = lo; i < kids.length; i += 1) {
+      if (kids[i].getBoundingClientRect().top > box.bottom + OFFSCREEN_BUFFER_PX) {
+        break;
+      }
+      wake(kids[i]);
+    }
+  }
+
+  function syncRows(c: Controller): void {
+    c.syncFrame = 0;
+    if (!valid(c)) {
+      return;
+    }
+    const kids = groups(c.inner);
+    const current = new Set(kids);
+    c.rows = kids;
+    for (const el of c.observed) {
+      if (current.has(el)) {
+        continue;
+      }
+      c.io?.unobserve(el);
+      wake(el);
+      c.observed.delete(el);
+    }
+    for (const el of kids) {
+      if (c.observed.has(el)) {
+        continue;
+      }
+      c.observed.add(el);
+      c.io?.observe(el);
+    }
+    wakeNearby(c);
+    if (!c.pendingSnapshot) {
+      c.lastSnapshot = captureController(c);
+    }
+  }
+
+  function schedule(c: Controller): void {
+    if (!c.syncFrame && valid(c)) {
+      c.syncFrame = frame(() => syncRows(c));
+    }
+  }
+
+  function resize(c: Controller): void {
+    if (!valid(c)) {
+      return;
+    }
+    const width = Math.round(c.thread.getBoundingClientRect().width);
+    if (!width || width === c.width) {
+      return;
+    }
+    c.width = width;
+    const snapshot = c.pendingSnapshot || c.lastSnapshot || captureController(c);
+    // Sidebar/split changes resize the container without a window resize event.
+    // Drop all cached heights at once and remeasure under the new wrapping width.
+    for (const el of c.observed) {
+      wake(el);
+      if (c.io) {
+        c.io.unobserve(el);
+        c.io.observe(el);
+      }
+    }
+    queueRestore(snapshot);
+    schedule(c);
+  }
+
+  function attach(inner: HTMLElement): void {
+    if (!installed || controllers.has(inner)) {
+      return;
+    }
+    const thread = inner.closest<HTMLElement>(".chat-thread");
+    if (!thread) {
+      return;
+    }
+    const c: Controller = {
+      inner,
+      thread,
+      pane: paneFor(inner),
+      intent: 0,
+      restoreEpoch: 0,
+      restoreFrame: 0,
+      syncFrame: 0,
+      programmaticEpoch: 0,
+      programmaticFrame: 0,
+      observed: new Set(),
+      rows: groups(inner),
+      width: Math.round(thread.getBoundingClientRect().width),
+      lastTop: thread.scrollTop,
+      lastSnapshot: null,
+      pendingSnapshot: null,
+      oldOverflowAnchor: null,
+      readerLocked: false,
+      followRequested: false,
+      listeners: [],
+      io: null,
+      ro: null,
+    };
+    controllers.set(inner, c);
+    const listen = (type: string, fn: (event: Event) => void, capture = false): void => {
+      thread.addEventListener(type, fn, { passive: true, capture });
+      c.listeners.push([type, fn, capture]);
+    };
+    const readerIntent = (event: Event): void => {
+      if (event.type === "keydown" && !READER_KEYS.test((event as KeyboardEvent).key)) {
+        return;
+      }
+      c.intent += 1;
+      c.programmaticEpoch += 1;
+      const state = stateFor(c);
+      if (state) {
+        state.chatIsProgrammaticScroll = false;
+      }
+      c.readerLocked = true;
+      c.followRequested = false;
+      if (c.pendingSnapshot) {
+        c.restoreEpoch += 1;
+        finishRestore(c);
+      }
+    };
+    listen("wheel", readerIntent);
+    listen("touchstart", readerIntent);
+    listen("pointerdown", readerIntent);
+    listen("keydown", readerIntent);
+    listen(
+      "scroll",
+      () => {
+        if (!valid(c)) {
+          return;
+        }
+        const snapshot = c.pendingSnapshot;
+        const state = stateFor(c);
+        const pending =
+          snapshot &&
+          snapshot.state === state &&
+          snapshot.session === sessionFor(c) &&
+          snapshot.intent === c.intent;
+        const nativeTarget =
+          state?.chatIsProgrammaticScroll &&
+          Math.abs(
+            thread.scrollTop -
+              Math.max(0, (state.chatProgrammaticScrollTarget ?? 0) - thread.clientHeight),
+          ) <= 2;
+        if (pending || nativeTarget) {
+          programmaticPosition(c, thread.scrollTop);
+          c.lastTop = thread.scrollTop;
+        }
+      },
+      true,
+    );
+    listen("scroll", () => {
+      if (!valid(c)) {
+        return;
+      }
+      if (thread.scrollTop < c.lastTop && !c.pendingSnapshot) {
+        c.readerLocked = true;
+      }
+      c.lastTop = thread.scrollTop;
+      wakeNearby(c);
+      if (!c.pendingSnapshot) {
+        c.lastSnapshot = captureController(c);
+      }
+    });
+    if (IO) {
+      const callback: IntersectionObserverCallback = (entries) => {
+        if (!valid(c)) {
+          return;
+        }
+        const snapshot = captureController(c);
+        for (const entry of entries) {
+          const target = entry.target as HTMLElement;
+          if (target.parentElement !== inner) {
+            continue;
+          }
+          if (entry.isIntersecting) {
+            wake(target);
+          } else {
+            park(target);
+          }
+        }
+        restoreNow(snapshot);
+        if (!c.pendingSnapshot) {
+          c.lastSnapshot = captureController(c);
+        }
+      };
+      const init: IntersectionObserverInit = {
+        root: thread,
+        rootMargin: `${OFFSCREEN_BUFFER_PX}px 0px`,
+      };
+      c.io = new (IO as unknown as typeof IntersectionObserver)(callback, init);
+    }
+    if (RO) {
+      c.ro = new (RO as unknown as typeof ResizeObserver)(() => resize(c));
+      c.ro.observe(thread);
+      c.ro.observe(inner);
+    }
+    c.lastSnapshot = captureController(c);
+    schedule(c);
+  }
+
+  function teardown(c: Controller): void {
+    c.restoreEpoch += 1;
+    if (c.syncFrame) {
+      cancelFrame(c.syncFrame);
+    }
+    if (c.restoreFrame) {
+      cancelFrame(c.restoreFrame);
+    }
+    if (c.programmaticFrame) {
+      cancelFrame(c.programmaticFrame);
+    }
+    c.io?.disconnect();
+    c.ro?.disconnect();
+    for (const [type, fn, capture] of c.listeners) {
+      c.thread.removeEventListener(type, fn, capture);
+    }
+    c.listeners = [];
+    for (const el of c.observed) {
+      wake(el);
+    }
+    c.observed.clear();
+    c.rows = [];
+    c.lastSnapshot = null;
+    c.pendingSnapshot = null;
+    if (c.oldOverflowAnchor !== null) {
+      c.thread.style.setProperty("overflow-anchor", c.oldOverflowAnchor);
+    }
+    controllers.delete(c.inner);
+  }
+
+  // Deleting the current entry while iterating a Map is safe (teardown does).
+  function prune(): void {
+    for (const c of controllers.values()) {
+      if (!c.inner.isConnected || !c.thread.isConnected) {
+        teardown(c);
+      }
+    }
+  }
+
+  const onWindowResize = (): void => {
+    for (const c of controllers.values()) {
+      resize(c);
+    }
+  };
+
+  function install(): void {
+    if (installed) {
+      prune();
+      return;
+    }
+    installed = true;
+    view.addEventListener("resize", onWindowResize, { passive: true });
+    for (const inner of doc?.querySelectorAll<HTMLElement>(".chat-thread-inner") ?? []) {
+      attach(inner);
+    }
+  }
+
+  function dispose(): void {
+    installed = false;
+    view.removeEventListener("resize", onWindowResize);
+    for (const c of controllers.values()) {
+      teardown(c);
+    }
+  }
+
+  return {
+    install,
+    dispose,
+    follow,
+    capture: (pane) => captureController(resolve(pane)),
+    restore: (snapshot) => queueRestore(snapshot ?? null),
+    preserve,
+    inspect: () =>
+      Array.from(controllers.values(), (c) => ({
+        native: false,
+        observed: c.observed.size,
+        mountedRows: groups(c.inner).length,
+      })),
+    sync: (pane) => {
+      if (!installed) {
+        return;
+      }
+      prune();
+      const c = resolve(pane);
+      if (c) {
+        schedule(c);
+      }
+    },
+    release: (pane) => {
+      for (const c of controllers.values()) {
+        if (!c.inner.isConnected || pane.contains(c.inner)) {
+          teardown(c);
+        }
+      }
+    },
+  };
+}
