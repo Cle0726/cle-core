@@ -1,5 +1,5 @@
 // Checkpoint rollback planning: turn item rollback keys + pure rollback plan.
-// Pure logic only; the gateway handler delegates persistence to the existing restore store.
+// Pure logic only. No gateway handler wires this up yet; persistence is left to a future caller.
 import type { SessionCompactionCheckpoint } from "../config/sessions.js";
 
 const ROLLBACK_KEY_PREFIX = "rb1";
@@ -59,8 +59,11 @@ export function parseTurnItemRollbackKey(raw: unknown): TurnItemRollbackKey | nu
 }
 
 /**
- * Items created at or before the rollback target stay; later items are dropped.
+ * Items created at or before the rollback target's createdAt stay (items sharing the
+ * target's timestamp are kept); strictly later items are dropped.
  * The target is the item named by the rollback key, which must belong to the checkpoint.
+ * Callers MUST pass only the items within that checkpoint's range; items outside it
+ * are not filtered here and would be classified purely by timestamp.
  */
 export function planCheckpointRollback(params: {
   checkpoints: readonly SessionCompactionCheckpoint[];
@@ -82,13 +85,10 @@ export function planCheckpointRollback(params: {
     return { ok: false, reason: "key-mismatch" };
   }
   const sorted = [...params.items].toSorted((a, b) => a.createdAt - b.createdAt);
-  const targetIndex = sorted.findIndex(
-    (item) => item.turnId === target.turnId && item.itemId === target.itemId,
-  );
   return {
     ok: true,
     checkpointId: checkpoint.checkpointId,
-    keep: sorted.slice(0, targetIndex + 1),
-    drop: sorted.slice(targetIndex + 1),
+    keep: sorted.filter((item) => item.createdAt <= target.createdAt),
+    drop: sorted.filter((item) => item.createdAt > target.createdAt),
   };
 }

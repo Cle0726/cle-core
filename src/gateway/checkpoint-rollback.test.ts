@@ -61,6 +61,25 @@ describe("planCheckpointRollback", () => {
     }
   });
 
+  test("keeps items sharing the target's createdAt", () => {
+    const tied: RollbackTurnItem[] = [
+      { turnId: "t1", itemId: "i1", createdAt: 10 },
+      { turnId: "t1", itemId: "i2", createdAt: 20 },
+      { turnId: "t1", itemId: "i3", createdAt: 20 },
+      { turnId: "t2", itemId: "i4", createdAt: 30 },
+    ];
+    const plan = planCheckpointRollback({
+      checkpoints: [checkpoint("cp1")],
+      rollbackKey: key("t1", "i2"),
+      items: tied,
+    });
+    expect(plan.ok).toBe(true);
+    if (plan.ok) {
+      expect(plan.keep.map((i) => i.itemId)).toEqual(["i1", "i2", "i3"]);
+      expect(plan.drop.map((i) => i.itemId)).toEqual(["i4"]);
+    }
+  });
+
   test("reports invalid key, missing checkpoint and unknown item", () => {
     const base = { checkpoints: [checkpoint("cp1")], items };
     expect(planCheckpointRollback({ ...base, rollbackKey: "nope" })).toEqual({
