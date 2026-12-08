@@ -124,7 +124,11 @@ import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import "./components/side-by-side-panel.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
-import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
+import {
+  resolveNativeSideBySideSnapshot,
+  startSideBySideController,
+  type SideBySideController,
+} from "./side-by-side-controller.ts";
 import { sideBySideModelOptionsFromCatalog, sideBySideWords } from "./side-by-side-helpers.ts";
 
 type ChatPageContext = ApplicationContext;
@@ -1328,7 +1332,10 @@ class ChatPane extends LitElement {
     const canOpenRealtimeTalkSettings = hasOperatorAdminAccess(
       this.context.gateway.snapshot.hello?.auth ?? null,
     );
-    const sideBySideSnapshot = this.sideBySideController?.getSnapshot(state.sessionKey) ?? null;
+    const sideBySideSnapshot = resolveNativeSideBySideSnapshot(
+      this.sideBySideController,
+      state.sessionKey,
+    );
     const sideBySideModelNames = new Map(
       sideBySideModelOptionsFromCatalog(state.chatModelCatalog).map((option) => [
         option.value,
