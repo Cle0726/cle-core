@@ -117,15 +117,40 @@ async function openChatCard({ page, theme }) {
   const card = await page.evaluate(() => {
     const el = document.getElementById("pinkie-desk-chat");
     const rect = el.getBoundingClientRect();
+    // The deskchat pane host is the section.view the conversation mounts into.
+    const host = el.closest(".pk-chat-page");
+    const hostRect = host?.getBoundingClientRect();
+    // The card fills the pane's content box; the pane's padding (deskchat adds padding-top) is not
+    // part of it, so compare against the content box rather than the border box.
+    const hostStyle = host ? getComputedStyle(host) : null;
+    const px = (v) => Number.parseFloat(v || "0") || 0;
+    const hostWidth = hostRect
+      ? hostRect.width -
+        px(hostStyle.borderLeftWidth) -
+        px(hostStyle.borderRightWidth) -
+        px(hostStyle.paddingLeft) -
+        px(hostStyle.paddingRight)
+      : 0;
+    const hostHeight = hostRect
+      ? hostRect.height -
+        px(hostStyle.borderTopWidth) -
+        px(hostStyle.borderBottomWidth) -
+        px(hostStyle.paddingTop) -
+        px(hostStyle.paddingBottom)
+      : 0;
     return {
       count: document.querySelectorAll("#pinkie-desk-chat").length,
       side: el.classList.contains("is-side"),
-      page: Boolean(el.closest("#pinkie-study-desk .pk-chat-page")),
+      page: Boolean(host?.closest("#pinkie-study-desk")),
       deskMode: document.documentElement.dataset.pinkieStudyDesk,
       active: document.documentElement.hasAttribute("data-pinkie-desk-chat-active"),
       focused: Boolean(document.activeElement?.closest("#pinkie-desk-chat")),
       width: rect.width,
       height: rect.height,
+      hostWidth,
+      hostHeight,
+      // The pane must be laid out on screen, not scrolled away or clipped off the right edge.
+      onScreen: rect.left >= 0 && rect.right <= window.innerWidth + 0.5,
       background: getComputedStyle(el).backgroundColor,
       composer: Boolean(el.querySelector("form.pk-chat-compose textarea")),
     };
@@ -138,9 +163,17 @@ async function openChatCard({ page, theme }) {
   assert.equal(card.active, true, "html[data-pinkie-desk-chat-active] while the card is open");
   assert.equal(card.composer, true, "chat card has its composer");
   assert.equal(card.focused, true, "opening the card focuses its composer");
+  // The card is a real, laid-out pane: it covers the deskchat pane and that pane has a box.
+  // Absolute sizes shrink with the viewport (at 820 the desk splits in two, so each page is
+  // only ~194px wide), so assert the card covers its pane rather than a magic pixel floor.
+  assert.equal(card.onScreen, true, "deskchat card is fully inside the viewport");
   assert.ok(
-    card.width > 200 && card.height > 200,
-    `chat card has a real box (${card.width}x${card.height})`,
+    card.hostWidth > 120 && card.hostHeight > 200,
+    `deskchat pane has a real box (${card.hostWidth}x${card.hostHeight})`,
+  );
+  assert.ok(
+    card.width >= card.hostWidth * 0.95 && card.height >= card.hostHeight * 0.95,
+    `chat card covers its pane (card ${card.width}x${card.height} vs pane ${card.hostWidth}x${card.hostHeight})`,
   );
   // laolao-desk-chat.css is blanked: the card's surface must come from cle-core CSS.
   assert.notEqual(card.background, "rgba(0, 0, 0, 0)", "native CSS paints the chat card");
