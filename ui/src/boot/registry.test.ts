@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -37,7 +37,7 @@ describe("boot registry", () => {
     const files = readdirSync(here)
       .filter((f) => /^\d+-.+\.ts$/.test(f) && !f.endsWith(".test.ts"))
       .toSorted();
-    expect(files.length).toBeGreaterThanOrEqual(18);
+    expect(files.length).toBeGreaterThanOrEqual(68);
     const prefixes = files.map((f) => f.split("-")[0]);
     expect(new Set(prefixes).size).toBe(prefixes.length);
     expect(new Set(prefixes.map((p) => p.length)).size).toBe(1);
@@ -53,23 +53,73 @@ describe("boot registry", () => {
       .toSorted();
     expect(files).toEqual([
       "010-night-mode.ts",
-      "020-engines-sync.ts",
-      "030-dom-watch.ts",
-      "040-format.ts",
-      "050-tuning.ts",
-      "060-page-warmup.ts",
-      "070-motion.ts",
-      "080-crew.ts",
-      "090-compaction-glyph.ts",
-      "100-model-name-util.ts",
-      "110-icons.ts",
-      "120-platform-surface.ts",
-      "130-selection-actions.ts",
-      "140-image-viewer.ts",
-      "150-first-person.ts",
-      "160-composer-bang.ts",
-      "170-session-list.ts",
-      "180-metre-library.ts",
+      "020-motion-preference.ts",
+      "030-pinkie-engines.ts",
+      "040-dom-watch.ts",
+      "050-metre-brand.ts",
+      "060-desensitize.ts",
+      "070-token-format.ts",
+      "080-tuning-config.ts",
+      "090-quiet.ts",
+      "100-rest.ts",
+      "110-power-settings.ts",
+      "120-page-warmup.ts",
+      "130-motion.ts",
+      "140-splash-fx.ts",
+      "150-crew.ts",
+      "160-compaction-glyph.ts",
+      "170-cle-signature.ts",
+      "180-metre-keymap.ts",
+      "190-metre-stagefx.ts",
+      "200-metre-transition.ts",
+      "210-model-name-util.ts",
+      "220-metre-cmdout.ts",
+      "230-metre-engine-upstream.ts",
+      "240-pinkie-icons.ts",
+      "250-platform-surface.ts",
+      "260-selection-actions-toolbar.ts",
+      "270-selection-actions.ts",
+      "280-game-form-stage.ts",
+      "290-image-viewer.ts",
+      "300-metre-thumbs.ts",
+      "310-game-exam.ts",
+      "320-tool-images.ts",
+      "330-first-person.ts",
+      "340-game-demo.ts",
+      "350-biqi-notices.ts",
+      "360-metre-home.ts",
+      "370-composer-bang.ts",
+      "380-feedback.ts",
+      "390-metre-prefs.ts",
+      "400-metre-preview.ts",
+      "410-laser-pointer.ts",
+      "420-session-list.ts",
+      "430-metre-fav.ts",
+      "440-message-actions-bridge.ts",
+      "450-metre-cite.ts",
+      "460-game-shop.ts",
+      "470-metre-library.ts",
+      "480-composer-tray.ts",
+      "490-metre-allow.ts",
+      "500-metre-ship.ts",
+      "510-metre-backdrop.ts",
+      "520-metre-minimap.ts",
+      "530-update-dialog.ts",
+      "540-metre-pr.ts",
+      "550-whiteboard.ts",
+      "560-workbench-term.ts",
+      "570-metre-notify.ts",
+      "580-capabilities.ts",
+      "590-rich.ts",
+      "600-mode-switcher.ts",
+      "610-recap.ts",
+      "620-desktop-apps.ts",
+      "630-sidebar-autohide.ts",
+      "640-metre-pins.ts",
+      "650-phrases.ts",
+      "660-study-desk.ts",
+      "670-game-hud.ts",
+      "680-game-loadout.ts",
     ]);
   });
 
@@ -77,9 +127,8 @@ describe("boot registry", () => {
     const main = readFileSync(path.resolve(here, "../main.ts"), "utf8");
     expect(main).not.toMatch(/\binstall(?!BootModules)[A-Z]\w*\(/u);
     const css = readFileSync(path.resolve(here, "../styles.css"), "utf8");
-    expect(css).not.toContain("styles/boot/");
-    expect(css).not.toContain("crew.css");
-    expect(css).not.toContain("metre-library.css");
+    expect(css).not.toMatch(/@import\s+["'][^"']*styles\/boot\//u);
+    expect(css).toContain("New stylesheets go in ./styles/boot/");
   });
 
   it("the production boot glob excludes digit-prefixed test files", () => {
@@ -91,8 +140,13 @@ describe("boot registry", () => {
     expect(patterns).toContain("!./*.test.ts");
   });
 
-  it("boot stylesheets sort stably by filename", () => {
-    const css = readdirSync(path.resolve(here, "../styles/boot")).filter((f) => f.endsWith(".css"));
-    expect(css.toSorted()).toEqual(["010-crew.css", "020-metre-library.css"]);
+  it("boot stylesheets, when present, are NNN-name.css with unique prefixes", () => {
+    const dir = path.resolve(here, "../styles/boot");
+    const css = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".css")) : [];
+    for (const f of css) {
+      expect(f).toMatch(/^\d{3}-[a-z0-9-]+\.css$/u);
+    }
+    const prefixes = css.map((f) => f.split("-")[0]);
+    expect(new Set(prefixes).size).toBe(prefixes.length);
   });
 });

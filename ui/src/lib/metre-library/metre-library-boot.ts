@@ -10,7 +10,7 @@
  * The gateway request (`window.__laolaoSidebar.gwRequest`) and the workbench
  * (`window.__pinkieWorkbench`) are owned by other injections and are looked up
  * on every use, so load order does not matter. The styles live in
- * `ui/src/styles/boot/020-metre-library.css` (auto-imported by `boot/registry.ts`).
+ * `ui/src/styles/metre-library.css` (imported from `ui/src/styles.css`).
  *
  * Inert when a legacy injection already owns `Pinkie.metreLibrary` (and the
  * legacy injection, in turn, returns early once this one has published).

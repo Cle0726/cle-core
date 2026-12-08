@@ -32,11 +32,11 @@ export function runBootModules(modules: Record<string, BootModule>): string[] {
 const bootModules = import.meta.glob<BootModule>(["./[0-9]*.ts", "!./*.test.ts"], {
   eager: true,
 });
-// Boot stylesheets land at the END of the cascade: after all of styles.css and the
-// app-host.ts chain (not at their former @import spot in styles.css), in filename
-// order among themselves. That is safe only while boot CSS keeps to its own
-// namespaced selectors and custom properties (.pinkie-crew*, .pk-mlib-*,
-// --pk-mlib-*), so its position cannot change which rule wins for anything else.
+// Boot stylesheets are for NEW wiring only and land at the END of the cascade
+// (after all of styles.css and the app-host.ts chain), in filename order among
+// themselves. Sheets that already sat in styles.css before N21 stay there so
+// the cascade is unchanged; a new boot sheet must keep to its own namespaced
+// selectors and custom properties so its position cannot change other rules.
 import.meta.glob("../styles/boot/*.css", { eager: true });
 
 export function installBootModules(): string[] {
