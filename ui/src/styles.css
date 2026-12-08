@@ -30,6 +30,11 @@
 @import "./styles/composer-extensions.css";
 @import "./styles/metre-allow.css";
 @import "./styles/metre-library.css";
+@import "./styles/skin-theme.css";
+@import "./styles/skin-ui-subtraction.css";
+@import "./styles/skin-redesign.css";
+@import "./styles/night-skin.css";
+@import "./styles/ui-font.css";
 @import "@create-markdown/preview/themes/system.css";
 
 .cm-preview {
