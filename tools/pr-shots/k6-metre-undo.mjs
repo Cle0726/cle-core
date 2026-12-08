@@ -66,7 +66,9 @@ const methodResponses = {
   },
   "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
   "pinkie.session.lineage": { children: {}, states: {}, away: {} },
-  "pinkie.session.title.metadata": { rows: {} },
+  "pinkie.session.title.metadata": {
+    rows: { [CURRENT_KEY]: { hasMessages: true }, [TARGET_KEY]: { hasMessages: true } },
+  },
   "sessions.patch": { ok: true },
   "sessions.list": { sessions: [currentSession, targetSession] },
 };
@@ -99,7 +101,7 @@ async function setup({ page }) {
     .waitFor({ state: "hidden", timeout: 15_000 })
     .catch(() => {});
 
-  const targetRow = page.locator(`[data-session-key="${TARGET_KEY}"]`).first();
+  const targetRow = page.locator(`.session-row-host[data-session-key="${TARGET_KEY}"]`).first();
   await targetRow.waitFor({ state: "attached", timeout: 15_000 });
 
   const archiveButton = targetRow
