@@ -235,13 +235,13 @@ describe("speechVersion", () => {
     ];
     const raw = `${filler}\n${bulletLines.join("\n")}`;
     expect(speechVersion(raw)).toBe(
-      "这段有点长，碑琽只念重点：第一个要点内容足够长不被过滤掉；第二个要点内容足够长不被过滤掉；第三个要点内容足够长不被过滤掉",
+      "这段有点长，碧琪只念重点：第一个要点内容足够长不被过滤掉；第二个要点内容足够长不被过滤掉；第三个要点内容足够长不被过滤掉",
     );
   });
 
   it("falls back to the conclusion marker when there is no bullet list", () => {
     const raw = `${"前言".repeat(150)}总结：这是结论内容。`;
-    expect(speechVersion(raw)).toBe("这段有点长，碑琽只念重点：这是结论内容。");
+    expect(speechVersion(raw)).toBe("这段有点长，碧琪只念重点：这是结论内容。");
   });
 });
 

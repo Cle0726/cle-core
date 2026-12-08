@@ -7,12 +7,17 @@
 // this codebase's existing convention for Lit views (metre-timeline.ts,
 // metre-turn-item.ts) in an environment without jsdom.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { FocusManager } from "../../a11y/focus-manager.js";
 import { EngineMenuController } from "./engine-menu-controller.js";
 import { describeEngineRow, type EngineMenuRow } from "./engine-menu-row.js";
 import { selectEngine, selectModel, type EngineMenuState } from "./engine-menu-state.js";
+
+// Same 10x10 chevron as the old composer chip's .pk-eng-chip__caret.
+const CARET = svg`<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
+// Small metronome mark in front of the model name (baseline model chip).
+const ENGINE_LOGO = svg`<svg class="logo" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 14h5.6L9.4 2.5H6.6z"/><path d="M8 11.5l3.2-6.2"/></svg>`;
 
 const TRIGGER_ANCHOR_KEY = "engine-menu-trigger";
 
@@ -52,22 +57,59 @@ export class MetreEngineMenu extends LitElement {
   static override styles = css`
     :host {
       position: relative;
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      min-width: 0;
     }
+    /* Borderless text chips with a trailing caret, like the old composer's
+       .pk-eng-chip: 「Metre ⌄」 then 「logo + model ⌄」. */
     .trigger {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      border: 1px solid var(--metre-line);
-      background: var(--metre-card);
-      color: var(--metre-text);
-      border-radius: 999px;
-      padding: 4px 12px;
+      gap: 4px;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--metre-muted);
+      border-radius: 7px;
+      padding: 5px 7px;
+      font: inherit;
       font-size: 13px;
       cursor: pointer;
+      transition: background var(--motion-fast, 120ms) ease;
     }
+    .trigger:hover,
     .trigger[aria-expanded="true"] {
-      border-color: var(--metre-accent);
+      background: var(--metre-sidebar-hover);
+      color: var(--metre-text);
+    }
+    .trigger-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .model-chip {
+      max-width: 180px;
+    }
+    .caret,
+    .logo {
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .caret {
+      width: 10px;
+      height: 10px;
+      stroke-width: 1.4;
+    }
+    .logo {
+      width: 14px;
+      height: 14px;
+      stroke-width: 1.3;
       color: var(--metre-accent);
     }
     .menu {
@@ -160,6 +202,7 @@ export class MetreEngineMenu extends LitElement {
 
   override render(): TemplateResult {
     const selected = this.menuState.engines.find((engine) => engine.id === this.menuState.selectedEngineId);
+    const model = selected?.models.find((candidate) => candidate.id === this.menuState.selectedModelId);
     return html`
       <button
         type="button"
@@ -169,8 +212,22 @@ export class MetreEngineMenu extends LitElement {
         aria-expanded=${this.menuOpen}
         @click=${() => this.toggleMenu()}
       >
-        ${selected ? selected.label : "选择引擎"}
+        <span class="trigger-name">${selected ? selected.label : "选择引擎"}</span>${CARET}
       </button>
+      ${model
+        ? html`<button
+            type="button"
+            class="trigger model-chip"
+            data-testid="model-chip"
+            aria-haspopup="menu"
+            aria-expanded=${this.menuOpen}
+            aria-label="模型：${model.label}"
+            title=${model.label}
+            @click=${() => this.toggleMenu()}
+          >
+            ${ENGINE_LOGO}<span class="trigger-name">${model.label}</span>${CARET}
+          </button>`
+        : nothing}
       ${this.menuOpen ? this.renderMenu() : nothing}
     `;
   }
