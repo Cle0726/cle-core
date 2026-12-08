@@ -863,6 +863,7 @@ export class MetreSidebarPanel extends LitElement {
     const label = this.labelByKey.get(menu.key) ?? menu.key;
     const pending = this.pendingSessionKeys.has(menu.key);
     const armed = this.deleteArmedKey === menu.key;
+    // Archive first, then delete: write scope may delete archived sessions only.
     return html`
       <div
         class="context-menu"
@@ -879,15 +880,17 @@ export class MetreSidebarPanel extends LitElement {
         <button type="button" class="context-menu-item" role="menuitem" ?disabled=${pending} @click=${() => this.fromContextMenu(() => this.startRename(menu.key, label))}>
           重命名
         </button>
-        <button
-          type="button"
-          class=${armed ? "context-menu-item danger armed" : "context-menu-item danger"}
-          role="menuitem"
-          ?disabled=${pending}
-          @click=${() => this.handleMenuDelete(menu.key)}
-        >
-          ${armed ? "确认删除" : "删除"}
-        </button>
+        ${archived
+          ? html`<button
+              type="button"
+              class=${armed ? "context-menu-item danger armed" : "context-menu-item danger"}
+              role="menuitem"
+              ?disabled=${pending}
+              @click=${() => this.handleMenuDelete(menu.key)}
+            >
+              ${armed ? "确认删除" : "删除"}
+            </button>`
+          : html``}
       </div>
     `;
   }

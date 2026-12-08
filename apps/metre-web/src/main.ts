@@ -919,6 +919,9 @@ export async function bootstrap(): Promise<void> {
     url: resolveWebSocketUrl(config.basePath, location),
     ...(tokenInfo.token ? { token: tokenInfo.token } : {}),
     platform: typeof navigator !== "undefined" && navigator.platform ? navigator.platform : "web",
+    // Sidebar pin/archive/rename (sessions.patch) and archivedOnly sessions.delete
+    // are write-level; the client default is operator.read only.
+    scopes: ["operator.read", "operator.write"],
   });
 
   let sessions: readonly SessionRow[] = [];
@@ -998,7 +1001,9 @@ export async function bootstrap(): Promise<void> {
     togglePin: (key) => runSidebarAction(key, () => sidebarBridge.togglePin(key)),
     toggleArchive: (key) => runSidebarAction(key, () => sidebarBridge.toggleArchive(key)),
     renameSession: (key, label) => runSidebarAction(key, () => sidebarBridge.renameSession(key, label)),
-    deleteSession: (key) => runSidebarAction(key, () => sidebarBridge.deleteSession(key)),
+    // Write scope may delete only archived sessions, and only with archivedOnly.
+    deleteSession: (key) =>
+      runSidebarAction(key, () => sidebarBridge.deleteSession(key, { archivedOnly: true })),
   };
   const unsubSidebar = sidebarBridge.subscribe(() => paint());
 
@@ -1103,11 +1108,27 @@ export async function bootstrap(): Promise<void> {
 
   refreshSessions = async () => {
     try {
-      const payload = (await gateway.request("sessions.list", {})) as SessionsListResult;
+      // sessions.list returns active rows only; archived rows need archived: true.
+      // Without the second read an archived row vanishes and can never be deleted.
+      const [payload, archivedPayload] = await Promise.all([
+        gateway.request("sessions.list", {}) as Promise<SessionsListResult>,
+        (gateway.request("sessions.list", { archived: true }) as Promise<SessionsListResult>).catch(
+          () => null,
+        ),
+      ]);
       if (disposed) {
         return;
       }
-      sessions = (payload.sessions ?? []).filter(isSessionRow);
+      const activeRows = (payload.sessions ?? []).filter(isSessionRow);
+      const activeKeys = new Set(activeRows.map((row) => row.key));
+      const archivedRows: SessionRow[] = [];
+      for (const row of (archivedPayload?.sessions ?? []).filter(isSessionRow)) {
+        if (!activeKeys.has(row.key)) {
+          // the bridge reads the archived flag off the row
+          archivedRows.push(Object.assign({}, row, { archived: true }));
+        }
+      }
+      sessions = [...activeRows, ...archivedRows];
       sidebarBridge.syncSessions(sessions as readonly SidebarSessionRow[]);
       paint();
     } catch {

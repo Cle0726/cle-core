@@ -238,7 +238,8 @@ try {
             .locator(".context-menu-item")
             .allTextContents()
             .then((items) => items.map((item) => item.trim())),
-          ["置顶", "归档", "重命名", "删除"],
+          // agent:e is active: 删除 appears only on archived rows (archive first, then delete).
+          ["置顶", "归档", "重命名"],
         );
         // The menu must not cover any other row's title.
         const menuBox = await menu.boundingBox();

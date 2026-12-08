@@ -115,6 +115,12 @@ async function actionButton(el: MetreSidebarPanel, key: string, label: string): 
   );
 }
 
+/** Expands the 已归档 group (collapsed by default) so archived rows render. */
+async function expandArchived(el: MetreSidebarPanel): Promise<void> {
+  el.shadowRoot!.querySelector<HTMLButtonElement>(".group-header")!.click();
+  await el.updateComplete;
+}
+
 function dispatchKeydown(target: HTMLElement, key: string): void {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true }));
 }
@@ -408,57 +414,84 @@ describe("metre-sidebar-panel rename", () => {
   });
 });
 
-describe("metre-sidebar-panel delete (two-step confirm)", () => {
+describe("metre-sidebar-panel delete (archived rows only, two-step confirm)", () => {
+  it("does not offer 删除 on an active row", async () => {
+    const { el } = await mountSidebarPanel();
+
+    expect(await actionButton(el, ROW_B.key, "删除")).toBeNull();
+  });
+
+  it("offers 删除 next to 取消归档 on an archived row", async () => {
+    const { el } = await mountSidebarPanel();
+    await expandArchived(el);
+
+    expect(await actionButton(el, ROW_C.key, "删除")).not.toBeNull();
+    const items = Array.from(el.shadowRoot!.querySelectorAll(".context-menu-item")).map(
+      (node) => node.textContent?.trim(),
+    );
+    expect(items).toEqual(["置顶", "取消归档", "重命名", "删除"]);
+  });
+
   it("first click arms the confirm state without dispatching an event", async () => {
     const { el } = await mountSidebarPanel();
+    await expandArchived(el);
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_DELETE_EVENT, handler);
 
-    (await actionButton(el, ROW_B.key, "删除"))!.click();
+    (await actionButton(el, ROW_C.key, "删除"))!.click();
     await el.updateComplete;
 
     expect(handler).not.toHaveBeenCalled();
-    expect((await actionButton(el, ROW_B.key, "确认删除"))).not.toBeNull();
+    expect((await actionButton(el, ROW_C.key, "确认删除"))).not.toBeNull();
   });
 
   it("second click on the armed button dispatches metre-sidebar-delete with the key", async () => {
     const { el } = await mountSidebarPanel();
+    await expandArchived(el);
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_DELETE_EVENT, handler);
 
-    (await actionButton(el, ROW_B.key, "删除"))!.click();
+    (await actionButton(el, ROW_C.key, "删除"))!.click();
     await el.updateComplete;
-    (await actionButton(el, ROW_B.key, "确认删除"))!.click();
+    (await actionButton(el, ROW_C.key, "确认删除"))!.click();
     await el.updateComplete;
 
     expect(handler).toHaveBeenCalledTimes(1);
     const event = handler.mock.calls[0]![0] as CustomEvent<SidebarSessionEventDetail>;
-    expect(event.detail.key).toBe(ROW_B.key);
-    expect((await actionButton(el, ROW_B.key, "删除"))).not.toBeNull();
+    expect(event.detail.key).toBe(ROW_C.key);
+    expect((await actionButton(el, ROW_C.key, "删除"))).not.toBeNull();
   });
 
   it("starting a rename on another row disarms a pending delete confirmation", async () => {
     const { el } = await mountSidebarPanel();
+    await expandArchived(el);
 
-    (await actionButton(el, ROW_B.key, "删除"))!.click();
+    (await actionButton(el, ROW_C.key, "删除"))!.click();
     await el.updateComplete;
-    expect((await actionButton(el, ROW_B.key, "确认删除"))).not.toBeNull();
+    expect((await actionButton(el, ROW_C.key, "确认删除"))).not.toBeNull();
 
     (await actionButton(el, ROW_D.key, "重命名"))!.click();
     await el.updateComplete;
 
-    expect((await actionButton(el, ROW_B.key, "删除"))).not.toBeNull();
+    expect((await actionButton(el, ROW_C.key, "删除"))).not.toBeNull();
   });
 });
 
 describe("metre-sidebar-panel pending/disabled state", () => {
-  it("disables pin/archive/rename/delete actions for a key in pendingSessionKeys", async () => {
+  it("disables pin/archive/rename actions for a key in pendingSessionKeys", async () => {
     const { el } = await mountSidebarPanel({ pendingSessionKeys: new Set([ROW_B.key]) });
 
-    for (const label of ["置顶", "归档", "重命名", "删除"]) {
+    for (const label of ["置顶", "归档", "重命名"]) {
       expect((await actionButton(el, ROW_B.key, label))!.disabled).toBe(true);
     }
     expect((await actionButton(el, ROW_D.key, "置顶"))!.disabled).toBe(false);
+  });
+
+  it("disables delete on an archived row whose key is pending", async () => {
+    const { el } = await mountSidebarPanel({ pendingSessionKeys: new Set([ROW_C.key]) });
+    await expandArchived(el);
+
+    expect((await actionButton(el, ROW_C.key, "删除"))!.disabled).toBe(true);
   });
 });
 
@@ -488,7 +521,7 @@ describe("metre-sidebar-panel right-click context menu", () => {
     const items = Array.from(el.shadowRoot!.querySelectorAll(".context-menu-item")).map(
       (node) => node.textContent?.trim(),
     );
-    expect(items).toEqual(["取消置顶", "归档", "重命名", "删除"]);
+    expect(items).toEqual(["取消置顶", "归档", "重命名"]);
   });
 
   it("clicking the pin item dispatches metre-sidebar-toggle-pin and closes the menu", async () => {
@@ -575,7 +608,7 @@ describe("metre-sidebar-panel … button", () => {
     const items = Array.from(el.shadowRoot!.querySelectorAll(".context-menu-item")).map((node) =>
       node.textContent?.trim(),
     );
-    expect(items).toEqual(["置顶", "归档", "重命名", "删除"]);
+    expect(items).toEqual(["置顶", "归档", "重命名"]);
     expect(more.getAttribute("aria-expanded")).toBe("true");
     expect(more.closest(".row")!.classList.contains("menu-open")).toBe(true);
 
@@ -601,15 +634,16 @@ describe("metre-sidebar-panel … button", () => {
 
   it("delete confirms inside the menu: the first click arms it and keeps the menu open", async () => {
     const { el } = await mountSidebarPanel();
+    await expandArchived(el);
     const handler = vi.fn();
     el.addEventListener(SIDEBAR_DELETE_EVENT, handler);
 
-    (await actionButton(el, ROW_B.key, "删除"))!.click();
+    (await actionButton(el, ROW_C.key, "删除"))!.click();
     await el.updateComplete;
     expect(handler).not.toHaveBeenCalled();
     expect(el.shadowRoot!.querySelector(".context-menu")).not.toBeNull();
 
-    (await actionButton(el, ROW_B.key, "确认删除"))!.click();
+    (await actionButton(el, ROW_C.key, "确认删除"))!.click();
     await el.updateComplete;
     expect(handler).toHaveBeenCalledTimes(1);
     expect(el.shadowRoot!.querySelector(".context-menu")).toBeNull();
