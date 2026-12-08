@@ -269,14 +269,37 @@ describe("installMetreOutputs", () => {
     expect(bench.extraStatus.has(OUTPUTS_PAGE)).toBe(true);
   });
 
-  it("waits for DOMContentLoaded only while the document is still loading", () => {
-    const add = vi.spyOn(document, "addEventListener");
-    install(makeTarget());
-    expect(add).not.toHaveBeenCalledWith("DOMContentLoaded", expect.anything(), expect.anything());
-    handle?.dispose();
-
-    Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
+  it("attaches on DOMContentLoaded when a module script runs in the interactive state", () => {
+    mountPane();
+    Object.defineProperty(document, "readyState", { value: "interactive", configurable: true });
     try {
+      const target = makeTarget();
+      install(target);
+      const { bench } = makeBench();
+      target[WORKBENCH_KEY] = bench;
+      expect(bench.extraStatus.has(OUTPUTS_PAGE)).toBe(false);
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      expect(bench.extraStatus.has(OUTPUTS_PAGE)).toBe(true);
+      expect(statusOf(bench)?.textContent).toBe("文件 2");
+      expect(bench.renderStatus).toHaveBeenCalled();
+    } finally {
+      delete (document as unknown as { readyState?: unknown }).readyState;
+    }
+  });
+
+  it("waits for DOMContentLoaded unless the document is already complete", () => {
+    const add = vi.spyOn(document, "addEventListener");
+    Object.defineProperty(document, "readyState", { value: "complete", configurable: true });
+    try {
+      install(makeTarget());
+      expect(add).not.toHaveBeenCalledWith(
+        "DOMContentLoaded",
+        expect.anything(),
+        expect.anything(),
+      );
+      handle?.dispose();
+
+      Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
       const target = makeTarget();
       install(target);
       expect(add).toHaveBeenCalledWith("DOMContentLoaded", expect.any(Function), { once: true });

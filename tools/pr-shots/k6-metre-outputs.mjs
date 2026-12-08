@@ -161,8 +161,8 @@ await captureShots({
       throw new Error("Pinkie.metreOutputs was not published by the cle-core module");
     }
 
-    // Prefer the real entry (the 「文件 N」 status item); fall back to the
-    // published API when the status bar is folded away at this width.
+    // Open through the real entry only: the 「文件 N」 status item must be visible
+    // at every width/theme (no API fallback).
     await page.waitForFunction(
       (key) => typeof globalThis[key]?.openPage === "function",
       WORKBENCH_KEY,
@@ -171,14 +171,22 @@ await captureShots({
       },
     );
     const status = page.locator(".pk-mout__status:visible");
-    if (await status.count()) {
-      await status.first().click();
-    } else {
-      const opened = await page.evaluate(() => globalThis.Pinkie.metreOutputs.open());
-      if (!opened) {
-        throw new Error("Pinkie.metreOutputs.open() did not open the outputs page");
+    const expectStatus = async (text) => {
+      await status.filter({ hasText: text }).first().waitFor({ state: "visible", timeout: 30_000 });
+      const count = await status.count();
+      if (count !== 1) {
+        throw new Error(`expected exactly 1 visible .pk-mout__status, got ${count}`);
       }
-    }
+      const label = (await status.textContent())?.trim();
+      if (label !== text) {
+        throw new Error(
+          `.pk-mout__status should read ${JSON.stringify(text)}, got ${JSON.stringify(label)}`,
+        );
+      }
+    };
+    // Before the page opens only the chat's 3 files count (the library is fetched on open).
+    await expectStatus("文件 3");
+    await status.click();
     await page.locator(".pk-mout .pk-mout__list").waitFor({ state: "visible", timeout: 30_000 });
     // 3 chat files (login.tsx deduped) + the library-only PNG.
     await page.waitForFunction(() => document.querySelectorAll(".pk-mout__row").length === 4, {
@@ -189,6 +197,8 @@ await captureShots({
     if (meta !== "4 个文件") {
       throw new Error(`outputs meta should read exactly "4 个文件", got ${JSON.stringify(meta)}`);
     }
+    // load() repaints the status bar: the entry now counts the library-only PNG too.
+    await expectStatus("文件 4");
     // The page must sit at the top of the preview pane: the workbench's .pk-wb-preview carries
     // align-content: center, which vertically centres a block-level .is-page unless cleared.
     const offset = await page.evaluate(() => {
