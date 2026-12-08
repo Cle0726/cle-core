@@ -1,7 +1,7 @@
 // Verifies task registry summary counters.
 import { describe, expect, it } from "vitest";
-import type { TaskRecord } from "./";
 import { createEmptyTaskRegistrySummary, summarizeTaskRecords } from "./task-registry.summary.js";
+import type { TaskRecord } from "./task-registry.types.js";
 
 function rec(status: string, runtime = "subagent"): TaskRecord {
   return { status, runtime } as unknown as TaskRecord;
