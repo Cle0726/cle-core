@@ -8,7 +8,9 @@
 // session's row; after the 450 ms delay the card shows to the right of the
 // sidebar. At 820 the sidebar can be collapsed, where the row is off screen
 // and the card does not pop by design, so the card is only required when the
-// row is visible.
+// row is visible. When it is, setup ends only once the card has stayed open
+// for HOLD_MS (see holdCard): an earlier green run asserted the card and then
+// shot an empty sidebar because the card had closed before the picture.
 //
 // Legacy injection blocked (17:32 rule): every request for
 //   laolao-metre-peek.js
@@ -100,6 +102,72 @@ const scenario = {
   },
 };
 
+// The card closes on any capture-phase scroll, resize, blur or mode change,
+// and on a list redraw when the new row is not yet :hover under a resting
+// pointer (same as the legacy injection). captureShots takes the picture right
+// after setup, so setup must end with the card up and staying up: hover, wait
+// for the card, require it to survive HOLD_MS, else note what closed it, nudge
+// the pointer off and back, and retry. Never return without a card.
+const HOLD_MS = 1200;
+const TRIES = 5;
+const PREVIEW = "抖动已经加在上限之前";
+
+async function holdCard(page, row) {
+  await page.evaluate(() => {
+    if (globalThis.k6PeekCloses) {
+      return;
+    }
+    const log = [];
+    globalThis.k6PeekCloses = log;
+    const name = (t) =>
+      t === document || t === document.documentElement
+        ? "document"
+        : t?.id
+          ? `#${t.id}`
+          : String(t?.className || t?.tagName || "?").slice(0, 60);
+    document.addEventListener("scroll", (e) => log.push(`scroll ${name(e.target)}`), true);
+    window.addEventListener("resize", () => log.push("resize"));
+    window.addEventListener("blur", () => log.push("blur"));
+    window.addEventListener("laolao:modechange", () => log.push("modechange"));
+    new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.removedNodes) {
+          if (n.nodeType === 1 && n.matches?.(".session-row-host, :has(.session-row-host)")) {
+            log.push("sidebar rows redrawn");
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
+  const card = page.locator("#pk-mpeek");
+  const link = row.locator(".sidebar-recent-session__link").first();
+  const notes = [];
+  for (let attempt = 1; attempt <= TRIES; attempt += 1) {
+    await link.waitFor({ state: "visible", timeout: 10_000 });
+    await link.scrollIntoViewIfNeeded();
+    // Leave the row first so the hover is a fresh pointerover even when the
+    // pointer already rests there.
+    await page.mouse.move(2, (page.viewportSize()?.height ?? 800) - 2);
+    await link.hover();
+    await card.waitFor({ state: "visible", timeout: 10_000 });
+    await card.locator(".pk-mpeek__text").filter({ hasText: PREVIEW }).waitFor();
+    await page.evaluate(() => globalThis.k6PeekCloses.splice(0));
+    await page.waitForTimeout(HOLD_MS);
+    if ((await card.count()) === 1 && (await card.isVisible())) {
+      if (notes.length) {
+        console.log(
+          `k6-metre-peek: card held on try ${attempt}; earlier closes: ${notes.join(" | ")}`,
+        );
+      }
+      return;
+    }
+    const why = await page.evaluate(() => [...new Set(globalThis.k6PeekCloses)].join(", "));
+    notes.push(`try ${attempt}: ${why || "no scroll/resize/blur/redraw seen"}`);
+  }
+  throw new Error(`peek card did not stay open ${HOLD_MS} ms: ${notes.join(" | ")}`);
+}
+
 await captureShots({
   name: "k6-metre-peek",
   route: "chat",
@@ -154,18 +222,12 @@ await captureShots({
     // waits for it after setup: until it leaves it intercepts the hover.
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     if (await row.isVisible()) {
-      const link = row.locator(".sidebar-recent-session__link").first();
-      await link.waitFor({ state: "visible", timeout: 10_000 });
-      await link.scrollIntoViewIfNeeded();
-      await link.hover();
-      const card = page.locator("#pk-mpeek");
-      await card.waitFor({ timeout: 10_000 });
-      await card.locator(".pk-mpeek__text").filter({ hasText: "抖动已经加在上限之前" }).waitFor();
+      await holdCard(page, row);
     } else {
       console.log(
         `k6-metre-peek: sidebar row off screen at ${page.viewportSize()?.width}, no card by design`,
       );
+      await page.waitForTimeout(300);
     }
-    await page.waitForTimeout(300);
   },
 });
