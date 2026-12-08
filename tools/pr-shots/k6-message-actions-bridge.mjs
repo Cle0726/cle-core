@@ -94,6 +94,28 @@ async function probeBridge(page) {
   }, LEGACY_SRC.source);
 }
 
+// Opacity 1 is not enough: run 48076700331 passed it with empty buttons, because
+// the icons were `html` templates inside <svg> (HTML-namespace <path>, never
+// painted). Require every button to hold an SVG shape with a non-empty box.
+async function assertIconsPainted(page) {
+  const bad = await page.evaluate(() => {
+    const rows = document.querySelectorAll(".pinkie-msg-row--assistant");
+    const last = rows[rows.length - 1];
+    return [...(last?.querySelectorAll(".pinkie-msg-btn") ?? [])]
+      .filter((button) => {
+        const shapes = [...button.querySelectorAll("svg > *")];
+        return (
+          !shapes.length ||
+          !shapes.every((shape) => shape instanceof SVGGraphicsElement && shape.getBBox().width > 0)
+        );
+      })
+      .map((button) => button.getAttribute("aria-label"));
+  });
+  if (bad.length) {
+    throw new Error(`assistant action icons not painted: ${bad.join(", ")}`);
+  }
+}
+
 // The row is opacity 0 until `.chat-group:hover` (message-actions.css), and
 // Playwright's "visible" state ignores opacity, so a green run could shoot an
 // invisible row (run 48062906016: native shots showed only delete / expand).
@@ -124,12 +146,12 @@ async function showActionRow(page) {
       );
   };
   if (await shown()) {
-    return;
+    return assertIconsPainted(page);
   }
   console.log("[action-row] hover lost after first hover; moving the pointer away and back");
   await page.mouse.move(0, 0);
   if (await shown()) {
-    return;
+    return assertIconsPainted(page);
   }
   const box = await group.boundingBox();
   const state = await page.evaluate(
