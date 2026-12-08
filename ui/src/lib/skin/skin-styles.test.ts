@@ -212,10 +212,10 @@ describe("migrated skin stylesheets", () => {
     expect(combined).toContain("data-pinkie-night");
   });
 
-  it("is imported by ui/src/styles.css in cascade order", () => {
+  it("is not imported by ui/src/styles.css (C7 baseline untouched)", () => {
     const stylesCss = readStylesCss();
-    expect(stylesCss).toContain("skin-theme.css");
-    expect(stylesCss).toContain("skin-ui-subtraction.css");
-    expect(stylesCss).toContain("skin-redesign.css");
+    expect(stylesCss).not.toContain("skin-theme.css");
+    expect(stylesCss).not.toContain("skin-ui-subtraction.css");
+    expect(stylesCss).not.toContain("skin-redesign.css");
   });
 });
