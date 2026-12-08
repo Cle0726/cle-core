@@ -190,6 +190,17 @@ describe("study-desk handbook wiring", () => {
     expect(read("tools/pr-shots/n10-handbook.mjs")).not.toContain("process.cwd()");
   });
 
+  it("styles.css imports both study-desk-core.css and study-desk-views.css", () => {
+    const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+    const styles = readFileSync(path.join(repo, "ui/src/styles.css"), "utf8");
+    // .pk-clip / .pk-clips live in study-desk-views.css: without its import the
+    // clippings render as unstyled text.
+    const core = styles.indexOf('@import "./styles/study-desk-core.css";');
+    const views = styles.indexOf('@import "./styles/study-desk-views.css";');
+    expect(core).toBeGreaterThan(-1);
+    expect(views).toBeGreaterThan(core);
+  });
+
   it("entry view title is 手账条目", () => {
     const { desk } = setup();
     desk.go("entry", { ref: "kp:a.1" });

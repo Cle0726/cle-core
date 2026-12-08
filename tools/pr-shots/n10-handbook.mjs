@@ -122,6 +122,27 @@ async function exerciseHandbook({ page }) {
   await desk.getByRole("button", { name: "回今日" }).first().click();
   await desk.getByRole("button", { name: "剪报本" }).first().click();
   await desk.getByText("一篇收藏的报道").waitFor({ timeout: 30_000 });
+  // .pk-clip is styled by study-desk-views.css; check the computed style so a missing
+  // import in styles.css fails here instead of shipping clippings as bare text.
+  const clip = await desk
+    .locator(".pk-clip")
+    .first()
+    .evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return {
+        position: cs.position,
+        paddingLeft: Number.parseFloat(cs.paddingLeft),
+        radius: cs.borderTopLeftRadius,
+        boxShadow: cs.boxShadow,
+        clipPath: cs.clipPath,
+      };
+    });
+  const unstyled = `.pk-clip unstyled (study-desk-views.css not applied): ${JSON.stringify(clip)}`;
+  assert.equal(clip.position, "relative", unstyled);
+  assert.equal(clip.radius, "2px", unstyled);
+  assert.ok(clip.paddingLeft >= 12, unstyled);
+  assert.notEqual(clip.boxShadow, "none", unstyled);
+  assert.match(clip.clipPath, /^polygon\(/, unstyled);
   assert.equal(await desk.getByText("手账正在连接").count(), 0);
   // entry has no product entry point yet (nothing calls go("entry", { ref })): not faked here.
   assert.equal(await desk.getByText("词条", { exact: true }).count(), 0, "entry title is 手账条目");
