@@ -8,6 +8,7 @@ import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installMetreSuggest } from "./lib/metre-suggest/metre-suggest-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
@@ -71,6 +72,9 @@ installFirstPerson();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
+// K6: Metre「下一句建议」chips above the composer (window.Pinkie.metreSuggest).
+// Inert when the legacy laolao-metre-suggest.js injection already owns it.
+installMetreSuggest();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
