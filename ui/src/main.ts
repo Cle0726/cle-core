@@ -25,6 +25,7 @@ import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installSplashFx } from "./lib/splash-recap/splash-fx-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
+import { installBiqiNotices } from "./pages/chat/biqi-notices-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
@@ -103,6 +104,9 @@ installImageViewer();
 installFirstPerson();
 // K6: ?game-demo FX showcase (replaces laolao-game-demo.js); inert without the parameter.
 installGameDemo();
+// K6: Pinkie-voiced error/warning notices with a "原文" toggle (shared domWatch observer).
+// Inert when the legacy laolao-biqi-notices.js injection already owns window.__pinkieBiqiNotices.
+installBiqiNotices();
 // K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
 installComposerBang();
