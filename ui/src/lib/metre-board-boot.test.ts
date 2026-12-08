@@ -88,6 +88,42 @@ describe("metre-board-boot", () => {
     boot?.dispose();
   });
 
+  it("does not announce a fetch that resolves after yielding to legacy on DOMContentLoaded", async () => {
+    const key = ["_", "_pinkieMetreBoardData"].join("");
+    const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    let resolveSnapshot: (value: unknown) => void = () => {};
+    const request = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveSnapshot = resolve;
+        }),
+    );
+    const seen: string[] = [];
+    const onState = (event: Event) =>
+      seen.push((event as CustomEvent<{ status: string }>).detail.status);
+    window.addEventListener(METRE_BOARD_STATE_EVENT, onState);
+    const boot = startMetreBoardBoot(target(), { request });
+    try {
+      expect(boot).not.toBeNull();
+      const inFlight = boot?.refresh();
+      expect(request).toHaveBeenCalledTimes(1);
+      // deferred legacy script publishes its global, then DOMContentLoaded decides to yield
+      (window as unknown as Record<string, unknown>)[key] = {};
+      readyState.mockReturnValue("interactive");
+      window.dispatchEvent(new Event("DOMContentLoaded"));
+      resolveSnapshot(SNAPSHOT);
+      await inFlight;
+      await vi.advanceTimersByTimeAsync(500);
+      expect(seen).toEqual([]);
+      expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
+    } finally {
+      window.removeEventListener(METRE_BOARD_STATE_EVENT, onState);
+      delete (window as unknown as Record<string, unknown>)[key];
+      readyState.mockRestore();
+      boot?.dispose();
+    }
+  });
+
   it("never sends timeoutMs in RPC params and enforces the timeout client-side", async () => {
     const request = vi.fn((_m: string, _p?: unknown) => new Promise<unknown>(() => {}));
     const boot = startMetreBoardBoot(target(), { request });

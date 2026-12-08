@@ -56,17 +56,20 @@ await captureShots({
       window.dispatchEvent(new Event("pinkie:metre-board-open"));
     });
     await page.locator('html[data-metre-board-status="ready"]').waitFor({ timeout: 30_000 });
-    // Ready only means the data boot ran. Open the score (总谱) panel and wait for its body
-    // and cards to render before shooting; never capture the empty Main chat page.
-    const pill = page.locator(".pk-sb-pill");
-    if (await pill.isVisible().catch(() => false)) {
-      await pill.click();
-    }
-    await page.evaluate(() => window.dispatchEvent(new Event("pinkie:metre-board-open")));
-    const cardSelector =
-      "metre-ensemble-board .board-card, .pk-sb-panel .board-card, .board-card[data-section]";
-    const panel = page.locator("metre-ensemble-board, .pk-sb-panel, .pk-sb-metre").first();
-    await panel.waitFor({ state: "visible", timeout: 30_000 });
+    // Ready only means the data boot ran; it has no surface of its own. Open the real score
+    // (总谱) panel from laolao-metre-board.js and wait for it and its slot cards to be visible,
+    // so the shot never shows the empty Main chat page.
+    const boardGlobal = ["_", "_pinkieMetreBoard"].join("");
+    await page.waitForFunction((key) => typeof window[key]?.open === "function", boardGlobal, {
+      timeout: 30_000,
+    });
+    await page.evaluate((key) => {
+      if (!window[key].isOpen) {
+        window[key].open();
+      }
+    }, boardGlobal);
+    const cardSelector = ".pk-metre-board .pk-metre-board__card[data-metre-slot]";
+    await page.locator(".pk-metre-board").first().waitFor({ state: "visible", timeout: 30_000 });
     await page.locator(cardSelector).first().waitFor({ state: "visible", timeout: 30_000 });
     const cardCount = await page.locator(cardSelector).count();
     assert.ok(
