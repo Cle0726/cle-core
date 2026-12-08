@@ -10,6 +10,8 @@
 // decision logic of its own so every branch here is unit-testable without a
 // DOM environment.
 
+import type { GatewayConnectionState } from "../transport/gateway-client.js";
+
 export type ConnectionStatus = "online" | "reconnecting" | "offline";
 
 export interface ConnectionModel {
@@ -119,4 +121,54 @@ export function writeGuard(status: ConnectionStatus): WriteGuardResult {
     return { disabled: false, reason: null };
   }
   return { disabled: true, reason: STATUS_REASON[status] };
+}
+
+/**
+ * Pure state-machine step for the offline banner's ConnectionModel, driven
+ * off the gateway's own GatewayConnectionState. Deliberately suppresses any
+ * transition until the first successful "connected" has been observed, so
+ * a brand-new session's initial connect (disconnected -> connecting ->
+ * connected) never flashes a misleading "offline" banner -- only a drop
+ * *after* a working connection was established is a real recovery scenario
+ * (K8-3-FRONTEND-DESIGN.md §5.3 scenario 11 `mw-offline-recover`). The
+ * exact retry attempt count / next-retry time live inside GatewayClient and
+ * are not (yet) exposed across this boundary, so a reconnecting banner
+ * shows no countdown rather than fabricating one.
+ */
+export function deriveConnectionModel(
+  current: ConnectionModel,
+  gatewayState: GatewayConnectionState,
+  hasEverConnected: boolean,
+): { readonly model: ConnectionModel; readonly hasEverConnected: boolean } {
+  if (gatewayState === "connected") {
+    return {
+      model: current.status === "online" ? current : goOnline(),
+      hasEverConnected: true,
+    };
+  }
+  if (!hasEverConnected) {
+    return { model: current, hasEverConnected: false };
+  }
+  if (gatewayState === "disconnected") {
+    return { model: goOffline(current), hasEverConnected: true };
+  }
+  // "connecting" or "reconnecting": a retry attempt is underway.
+  return {
+    model: current.status === "online" ? startReconnecting(1, null) : current,
+    hasEverConnected: true,
+  };
+}
+
+/** Chinese display label for the sidebar footer's raw gateway connection state. */
+export function connectionLabel(value: GatewayConnectionState): string {
+  switch (value) {
+    case "connected":
+      return "已连接";
+    case "connecting":
+      return "正在连接…";
+    case "reconnecting":
+      return "断线：正在重连…";
+    case "disconnected":
+      return "未连接";
+  }
 }

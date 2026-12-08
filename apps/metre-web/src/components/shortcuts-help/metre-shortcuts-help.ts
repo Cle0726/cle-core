@@ -41,7 +41,8 @@ export class MetreShortcutsHelp extends LitElement {
     .backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.45);
+      background: rgba(27, 26, 24, 0.36);
+      backdrop-filter: blur(6px);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -53,9 +54,10 @@ export class MetreShortcutsHelp extends LitElement {
       width: min(560px, 90vw);
       max-height: 80vh;
       overflow: auto;
-      background: var(--metre-surface);
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 8px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.18);
       padding: 20px 24px;
       font-family: var(--metre-sans);
       color: var(--metre-text);
@@ -65,21 +67,25 @@ export class MetreShortcutsHelp extends LitElement {
       align-items: center;
       justify-content: space-between;
       margin-bottom: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--metre-line);
     }
     h2 {
       margin: 0;
       font-size: 1.1em;
+      font-weight: 600;
     }
     .close-button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-sidebar);
       color: inherit;
-      border-radius: 4px;
-      padding: 4px 10px;
+      border-radius: 999px;
+      padding: 4px 12px;
       cursor: pointer;
-      transition: border-color 160ms ease;
+      transition: background var(--motion-fast, 120ms) ease, border-color var(--motion-fast, 120ms) ease;
     }
     .close-button:hover {
+      background: var(--metre-sidebar-hover);
       border-color: var(--metre-accent);
     }
     .group {
@@ -103,11 +109,15 @@ export class MetreShortcutsHelp extends LitElement {
       align-items: baseline;
       justify-content: space-between;
       gap: 12px;
-      padding: 4px 0;
+      padding: 6px 8px;
+      border-radius: 8px;
       border-bottom: 1px solid var(--metre-line);
     }
     .entry:last-child {
       border-bottom: none;
+    }
+    .entry:hover {
+      background: var(--metre-sidebar-hover);
     }
     .description {
       flex: 1;
@@ -121,11 +131,11 @@ export class MetreShortcutsHelp extends LitElement {
     kbd {
       font-family: var(--metre-mono);
       font-size: 0.85em;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 4px;
+      border: 1px solid var(--metre-line);
+      border-radius: 6px;
       padding: 1px 6px;
       background: var(--metre-sidebar);
-      color: inherit;
+      color: var(--metre-text);
     }
   `;
 
