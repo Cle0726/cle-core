@@ -76,8 +76,8 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
-// N10: native Study Desk host (replaces laolao-study-desk.js); inert when the legacy injection owns
-// window.__pinkieStudyDesk. Passes syncNightMode so the day/night toggle re-applies the night attribute.
+// N10: native Study Desk host (replaces laolao-study-desk.js); inert when a legacy
+// script[src*="/laolao-study-desk.js"] entry is present. Passes syncNightMode so the day/night toggle re-applies the night attribute.
 installStudyDesk();
 
 if (isProd && "serviceWorker" in navigator) {
