@@ -28,7 +28,7 @@
 
 export interface MetreSkinDeps {
   doc: Document;
-  win: Window;
+  win: Window & Pick<typeof globalThis, "MutationObserver" | "ResizeObserver" | "CustomEvent">;
   now: () => number;
   setTimeout: typeof setTimeout;
   clearTimeout: typeof clearTimeout;

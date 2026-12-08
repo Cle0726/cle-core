@@ -377,7 +377,7 @@ function makeTimers(): Timers {
   const setTimeout = vi.fn((fn: () => void, ms: number) => {
     id += 1;
     pending.set(id, { fn, ms });
-    return id as unknown as ReturnType<typeof setTimeout>;
+    return id as unknown as ReturnType<typeof globalThis.setTimeout>;
   });
   const clearTimeout = vi.fn((handle: ReturnType<typeof setTimeout> | null) => {
     if (handle != null) {

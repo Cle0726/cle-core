@@ -8,7 +8,7 @@ import {
   type MetreBrandMutationRecord,
   type MetreBrandObserveOptions,
   type MetreBrandWindow,
-} from "./metre-brand";
+} from "./metre-brand.ts";
 
 function createDeps() {
   const realDoc = document.implementation.createHTMLDocument("metre-brand-test");
@@ -56,8 +56,8 @@ function createDeps() {
       return hiddenState;
     },
     readyState: "complete",
-    createElement: (tag) => realDoc.createElement(tag),
-    querySelector: (sel) => realDoc.querySelector(sel),
+    createElement: <K extends keyof HTMLElementTagNameMap>(tag: K) => realDoc.createElement(tag),
+    querySelector: <E extends Element = Element>(sel: string) => realDoc.querySelector<E>(sel),
     addEventListener: docAddEventListener,
     removeEventListener: docRemoveEventListener,
   };
