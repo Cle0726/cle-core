@@ -13,6 +13,7 @@
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { installLessonView } from "../study-desk-views/lesson-wire.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -63,6 +64,9 @@ export function installStudyDesk(
     ...overrides,
   });
 
+  // N15: lesson stage mode + course bar wiring on the native desk (no window.* global).
+  const lesson = installLessonView(controller, { window: target as unknown as Window });
+
   let disposed = false;
   const onReady = (): void => {
     if (disposed) {
@@ -72,6 +76,7 @@ export function installStudyDesk(
     // yield to it instead of running two desks.
     if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
       disposed = true;
+      lesson.dispose();
       controller.destroy();
       return;
     }
@@ -85,6 +90,7 @@ export function installStudyDesk(
   return {
     controller,
     dispose: () => {
+      lesson.dispose();
       disposed = true;
       doc.removeEventListener("DOMContentLoaded", onReady);
       controller.destroy();

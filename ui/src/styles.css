@@ -27,6 +27,8 @@
 @import "./styles/workspace-focus.css";
 @import "./styles/chat-usage.css";
 @import "./styles/crew.css";
+@import "./styles/composer-extensions.css";
+@import "./styles/metre-allow.css";
 @import "./styles/metre-library.css";
 @import "./styles/study-desk-core.css";
 @import "@create-markdown/preview/themes/system.css";
