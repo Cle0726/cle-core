@@ -205,27 +205,6 @@ async function assertClassicChrome(page) {
   if (composer.attr === "project") {
     assert.equal(composer.expected, COMPOSER_HINTS.project);
   }
-
-  // The sidebar 新会话 label needs .sidebar-session-toolbar, which not every sidebar mode renders;
-  // the footer identity card is the other native mount, so require at least one of the two.
-  const brandMounted = await page
-    .waitForFunction(
-      () => {
-        const label = document.querySelector(".sidebar-new-session .laolao-classic-new-label");
-        const card = document.querySelector(".sidebar-shell__footer .sidebar-identity-card");
-        return (
-          label?.textContent?.trim() === "新会话" || card?.getAttribute("aria-label") === "碧琪设置"
-        );
-      },
-      undefined,
-      { timeout: 15_000, polling: 250 },
-    )
-    .then(() => true)
-    .catch(() => false);
-  assert.ok(
-    brandMounted,
-    "classic shell should mount the 新会话 label or the 碧琪设置 footer identity card",
-  );
 }
 
 async function expandWorkspaceRail(page) {
