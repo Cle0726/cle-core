@@ -90,7 +90,6 @@ export function renderCheckpointDialog(
   }
   const { plan, busy } = dialog;
   const title = `回到第 ${plan.turn} 轮之前`;
-  const body = `第 ${plan.turn} 轮和之后的对话会撤掉；这几轮里改过的文件会还原。`;
   const cancel = () => {
     if (!busy) {
       dialog.cancel();
@@ -121,7 +120,6 @@ export function renderCheckpointDialog(
   return html`<openclaw-modal-dialog
     class="pinkie-ckpt-mask"
     label=${title}
-    description=${body}
     @modal-cancel=${cancel}
     @pointerdown=${(event: PointerEvent) => {
       if (event.target === event.currentTarget) {
@@ -131,7 +129,6 @@ export function renderCheckpointDialog(
   >
     <div class="laolao-modal pinkie-ckpt-modal">
       <h3 class="laolao-modal__title">${title}</h3>
-      <p class="laolao-modal__body">${body}</p>
       ${groups.length ? html`<div class="pinkie-ckpt-groups">${groups}</div>` : nothing}
       ${plan.auditIncomplete.length
         ? html`<p class="pinkie-ckpt-note">

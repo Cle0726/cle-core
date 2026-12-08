@@ -103,12 +103,34 @@ await captureShots({
           (node) => node.textContent,
         ),
         background: box ? getComputedStyle(box).backgroundColor : null,
+        body: box?.querySelector(".laolao-modal__body")?.textContent ?? null,
+        centerOffset: box
+          ? Math.round(
+              box.getBoundingClientRect().left +
+                box.getBoundingClientRect().width / 2 -
+                window.innerWidth / 2,
+            )
+          : null,
+        noteColor: (() => {
+          const note = box?.querySelector(".pinkie-ckpt-file__note");
+          return note ? getComputedStyle(note).color : null;
+        })(),
+        checkboxScheme: (() => {
+          const input = box?.querySelector('input[type="checkbox"]');
+          return input ? getComputedStyle(input).colorScheme : null;
+        })(),
         legacy: Boolean(window.Pinkie && window.Pinkie.checkpoint),
       };
     });
     console.log(`k6-checkpoint: ${JSON.stringify(report)}`);
     if (report.title !== "回到第 2 轮之前") {
       throw new Error(`confirm title is ${report.title}`);
+    }
+    if (report.body !== null) {
+      throw new Error(`explanation paragraph is back: ${report.body}`);
+    }
+    if (report.centerOffset === null || Math.abs(report.centerOffset) > 4) {
+      throw new Error(`confirm box is off centre by ${report.centerOffset}px`);
     }
     if (report.legacy) {
       throw new Error("legacy laolao-checkpoint.js is still installed");

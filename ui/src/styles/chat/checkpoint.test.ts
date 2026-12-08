@@ -57,10 +57,32 @@ describe("chat/checkpoint.css", () => {
     expect(declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal")).toContain(
       "background: #2a2027",
     );
+    expect(declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal")).toContain(
+      "color-scheme: dark",
+    );
     expect(
-      declarationsFor(
-        'html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-ckpt-modal .pinkie-ckpt-file__note',
-      ),
+      declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__note"),
     ).toContain("#c4afbb");
+    expect(
+      declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__path"),
+    ).toContain("background");
+    expect(
+      declarationsFor("html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-note"),
+    ).toContain("#ff9bb8");
+  });
+
+  it("keeps the day palette inside the light card in dark theme mode (no light-on-light)", () => {
+    // The shared .laolao-modal skin stays a light card under [data-theme-mode="dark"];
+    // only Pinkie night darkens the box, so light text may only hang off that.
+    expect(rules).not.toMatch(/data-theme-mode="dark"\][^{]*\.pinkie-ckpt/);
+    const box = declarationsFor(".laolao-modal.pinkie-ckpt-modal");
+    expect(box).toContain("color-scheme: light");
+    expect(declarationsFor(".pinkie-ckpt-note")).toContain("color: #9c2f52");
+  });
+
+  it("beats the shared skin's 360px width and centres the box in the dialog", () => {
+    const box = declarationsFor(".laolao-modal.pinkie-ckpt-modal");
+    expect(box).toContain("width: min(520px, calc(100vw - 48px))");
+    expect(box).toContain("margin-inline: auto");
   });
 });

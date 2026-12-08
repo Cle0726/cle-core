@@ -112,8 +112,14 @@
   color: #fff;
 }
 
-.pinkie-ckpt-modal {
+/* Two classes so the shared `.laolao-modal` skin (width 360px, loaded later)
+   does not narrow the box; centred inside the modal dialog. Outside Pinkie
+   night the box stays on the shared skin's light card (also in dark theme
+   mode), so its insides keep the day palette and light form controls. */
+.laolao-modal.pinkie-ckpt-modal {
   width: min(520px, calc(100vw - 48px));
+  margin-inline: auto;
+  color-scheme: light;
 }
 
 .pinkie-ckpt-groups {
@@ -167,11 +173,11 @@
   color: #765064;
 }
 
-html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-ckpt-modal .pinkie-ckpt-file__path {
+html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__path {
   background: rgba(255, 235, 245, 0.08);
 }
 
-html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-ckpt-modal .pinkie-ckpt-file__note {
+html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
   color: #c4afbb;
 }
 
@@ -196,7 +202,12 @@ html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
   margin: -4px 0 14px;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--danger, #b34264);
+  /* #9c2f52 on the light card (#f5daea) 5.5:1; #b34264 was 4.2:1 */
+  color: #9c2f52;
+}
+
+html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-note {
+  color: #ff9bb8;
 }
 
 .pinkie-ckpt-modal .laolao-modal__btn:disabled {
@@ -210,6 +221,7 @@ html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
 }
 
 html[data-pinkie-night] .pinkie-ckpt-modal {
+  color-scheme: dark;
   background: #2a2027;
   color: #f3e9ef;
   border-color: rgba(255, 235, 245, 0.12);
