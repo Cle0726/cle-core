@@ -29,12 +29,16 @@ const scenario = {
   sessionKey: keyA,
   models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
   historyMessages: [
-    { role: "user", content: [{ type: "text", text: "会话 A" }], timestamp: now - 60_000 },
+    {
+      role: "user",
+      content: [{ type: "text", text: "帮我看看今天还有什么没做完。" }],
+      timestamp: now - 60_000,
+    },
     {
       role: "assistant",
       model: "gpt-5.5",
       provider: "openai",
-      content: [{ type: "text", text: "这是会话 A 的回复。" }],
+      content: [{ type: "text", text: "好的，我先把今天的待办列出来。" }],
       stopReason: "stop",
       timestamp: now - 50_000,
     },
@@ -73,7 +77,7 @@ await captureShots({
     });
     await page.goto(new URL(`chat?session=${encodeURIComponent(keyA)}`, page.url()).href);
     await page
-      .getByText("这是会话 A 的回复。", { exact: true })
+      .getByText("好的，我先把今天的待办列出来。", { exact: true })
       .first()
       .waitFor({ timeout: 30_000 });
     if (!blocked) {
