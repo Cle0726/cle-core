@@ -1,7 +1,7 @@
 // K6: Metre engine-drawer「Ship」bar (提交… / 开 PR…)
 // (ported from laolao-metre-ship.js, now installed from main.ts via metre-ship-boot.ts).
 //
-// Pinkie mode only: the bar lives in the skin's engine drawer (.pk-eng-drawer,
+// Shot at 1440 and 820, day / night. Pinkie mode only: the bar lives in the skin's engine drawer (.pk-eng-drawer,
 // drawn by laolao-metre-engine.js), which bare mode does not have. The real
 // engine stage needs a long chain of pinkie.engines.* calls to open, so — like
 // 54-run-status.mjs — the script places the drawer with the injection's own
@@ -99,7 +99,7 @@ await captureShots({
   name: "k6-metre-ship",
   route: "chat",
   scenario,
-  widths: [1440],
+  widths: [1440, 820],
   async setup({ page }) {
     const blocked = new Set();
     await page.route(BLOCKED_RE, (route) => {
