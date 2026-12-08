@@ -150,6 +150,7 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       phase: "started",
       phaseLabelZh: "子会话开始",
       summary: null,
+      stopThreadId: "agent:metre:sub-42",
     });
 
     expect(
@@ -165,6 +166,7 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       phase: "completed",
       phaseLabelZh: "子会话回报",
       summary: "全部 12 条用例通过",
+      stopThreadId: "agent:metre:sub-42",
     });
   });
 
