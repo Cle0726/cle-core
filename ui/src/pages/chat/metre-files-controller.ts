@@ -52,9 +52,35 @@ export type MetreFilesControllerApi = {
   handleGatewayEvent: (eventName: string, payload: MetreFilesGatewayPayload | null) => void;
   handleRunView: (liveActive: boolean | undefined) => void;
   handleSessionSelected: () => void;
+  /** `laolao:modechange`: release everything once the UI is no longer in Metre. */
+  handleModeChange: () => void;
   releaseAll: () => void;
   dispose: () => void;
 };
+
+const LEGACY_METRE_FILES_SCRIPT = 'script[src*="/laolao-metre-files.js"]';
+
+/**
+ * Read-only check: is the legacy `laolao-metre-files.js` injection present?
+ * Looks at the script entry in the DOM and at a `metreFiles` global/namespace
+ * entry, never writes either. Call after DOMContentLoaded.
+ */
+export function isLegacyMetreFilesPresent(
+  doc: Pick<Document, "querySelector"> | undefined,
+  win: object | undefined,
+): boolean {
+  if (doc?.querySelector(LEGACY_METRE_FILES_SCRIPT)) {
+    return true;
+  }
+  if (!win) {
+    return false;
+  }
+  if (Reflect.get(win, "metreFiles") != null) {
+    return true;
+  }
+  const ns = Reflect.get(win, "Pinkie");
+  return typeof ns === "object" && ns !== null && Reflect.get(ns, "metreFiles") != null;
+}
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -144,6 +170,11 @@ export function createMetreFilesController(
   return {
     handleGatewayEvent,
     handleRunView,
+    handleModeChange: () => {
+      if (!disposed && !options.isMetre()) {
+        releaseAll();
+      }
+    },
     handleSessionSelected: () => {
       if (!disposed) {
         releaseAll();
