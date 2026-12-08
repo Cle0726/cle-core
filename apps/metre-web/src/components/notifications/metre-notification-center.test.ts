@@ -43,12 +43,15 @@ describe("metre-notification-center", () => {
     expect(el.shadowRoot!.querySelector(".empty")?.textContent).toBe("暂无通知");
   });
 
-  it("renders one list item per notification with its kind label and summary", async () => {
+  it("renders one list item per notification with only its source label, title and count", async () => {
     const { el } = await mountCenter([SAMPLE]);
     const item = el.shadowRoot!.querySelector("li")!;
     expect(item.getAttribute("data-read")).toBe("false");
     expect(item.querySelector(".kind")!.textContent).toBe(describeNotificationKind("approval_prompt"));
-    expect(item.querySelector(".summary")!.textContent).toBe(SAMPLE.summary);
+    expect(item.querySelector(".title")!.textContent!.trim()).toBe(SAMPLE.title);
+    // No explanatory sentence under the title (Metre has no explainer copy).
+    expect(item.querySelector(".summary")).toBeNull();
+    expect(item.textContent).not.toContain(SAMPLE.summary);
   });
 
   it("shows the merge count only when greater than one", async () => {
