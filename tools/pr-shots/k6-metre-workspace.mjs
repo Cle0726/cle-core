@@ -126,19 +126,30 @@ await captureShots({
       await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     }
 
+    // At narrow widths the sidebar is an off-canvas drawer (translateX(-100%)):
+    // the filter button still reports `isVisible()` but sits left of the
+    // viewport, so check its box and open the drawer via the topbar hamburger
+    // (`app-topbar.ts` `.topbar-nav-toggle`, aria-label 展开侧边栏).
     if (width < 900) {
-      if (!(await filter.isVisible())) {
-        const toggle = page
-          .locator(
-            'button[aria-label*="侧边栏"]:visible, button[aria-label*="侧栏"]:visible, .nav-toggle:visible, .pk-sb-toggle:visible, header button:has(svg):visible',
-          )
-          .first();
-        if ((await toggle.count()) > 0) {
-          await toggle.click();
-          await filter.waitFor({ state: "visible", timeout: 15_000 });
-        }
-      }
       await filter.waitFor({ state: "attached", timeout: 30_000 });
+      const box = await filter.boundingBox();
+      if (!box || box.x < 0 || box.x + box.width > width) {
+        const toggle = page.locator(".topbar .topbar-nav-toggle:visible").first();
+        await toggle.waitFor({ state: "visible", timeout: 15_000 });
+        await toggle.click();
+        await page.waitForFunction(
+          () => {
+            const el = document.querySelector(".pk-metre-nav--filter");
+            if (!el) {
+              return false;
+            }
+            const rect = el.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= window.innerWidth && rect.width > 0;
+          },
+          undefined,
+          { timeout: 15_000 },
+        );
+      }
     }
 
     await filter.waitFor({ state: "visible", timeout: 30_000 });
