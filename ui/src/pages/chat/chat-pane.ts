@@ -16,6 +16,7 @@ import {
 import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
+import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { resolveSessionKey, scopedAgentParamsForSession } from "../../lib/sessions/index.ts";
@@ -40,8 +41,8 @@ import {
 } from "./chat-history.ts";
 import { guardChatPaneRender } from "./chat-pane-render-guard.ts";
 import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
-import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import "./components/ask-user-card.ts";
+import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
 import {
   flushChatQueueForEvent,
@@ -85,6 +86,7 @@ import {
   type DetailFullMessageResult,
   type SidebarFullMessageRequest,
 } from "./components/chat-sidebar.ts";
+import { toast } from "./components/message-actions-view.ts";
 import {
   startContextCompactionController,
   type ContextCompactionController,
@@ -92,6 +94,7 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
   createMessageActionsRuntime,
@@ -104,6 +107,7 @@ import {
   type MetreFilesWorkbench,
   whenDeferredScriptsRan,
 } from "./metre-files-controller.ts";
+import { createPlanCardDom, type PlanCardDom } from "./plan-card-dom.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
@@ -113,6 +117,8 @@ import {
   createPublicProgressController,
   type PublicProgressController,
 } from "./public-progress-controller.ts";
+import { createNativeQueueSteer, type NativeQueueSteer } from "./queue-steer-native.ts";
+import { ResearchToggleController } from "./research-toggle-controller.ts";
 import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
@@ -186,6 +192,9 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private queueSteer: NativeQueueSteer | null = null;
+  private followUpModeAttrOwned = false;
+  private liveVoice: LiveVoiceController | null = null;
   private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
   private messageActionsRuntime: MessageActionsRuntime | null = null;
   private messageActionsVersion = 0;
@@ -199,9 +208,22 @@ class ChatPane extends LitElement {
   private processCardController: ProcessCardController | null = null;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
+  private planCardDom: PlanCardDom | null = null;
+  /** Session key the plan was last fetched for (first fetch happens on render). */
+  private planFetchedKey = "";
   private askUserController: AskUserControllerApi | null = null;
   private askUserCard: AskUserCardView | null = null;
   private lastPushedRunActive = false;
+  private readonly researchController = new ResearchToggleController({
+    request: () => {
+      const client = this.state?.connected ? this.state.client : null;
+      return client
+        ? <T>(method: string, params: unknown) => client.request<T>(method, params)
+        : null;
+    },
+    toast,
+    requestUpdate: () => this.requestUpdate(),
+  });
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
 
   private markSessionRead(row: GatewaySessionRow | undefined) {
@@ -269,7 +291,11 @@ class ChatPane extends LitElement {
       if (this.processCardController && !this.processCardController.isLegacyActive()) {
         this.processCardController.handleSessionSelected(nextSessionKey);
       }
+      this.planCardDom?.reset();
       this.planController?.handleSessionChange(nextSessionKey);
+      if (state.connected) {
+        this.planFetchedKey = nextSessionKey;
+      }
       void this.planController?.refresh();
     }
     void state.loadAssistantIdentity();
@@ -599,6 +625,33 @@ class ChatPane extends LitElement {
     };
     this.state = pageState;
     chatState.attach(pageState);
+    // K6 queue-steer (laolao-queue-steer.js): busy follow-ups default to
+    // "立即追加": interrupt the current run (stop path) and send next.
+    // Stands down while the legacy injection is installed. The 1s tick only
+    // prunes delivered steers (a receipt can land while the run stays active
+    // and nothing re-renders).
+    const queueSteer = createNativeQueueSteer(this);
+    this.queueSteer = queueSteer;
+    const queueSteerTimer = setInterval(() => queueSteer.tick(), 1000);
+    chatState.addCleanup(() => {
+      clearInterval(queueSteerTimer);
+      // Stops an in-flight interrupt's settle polling: no send after cleanup.
+      queueSteer.dispose();
+      if (this.queueSteer === queueSteer) {
+        this.queueSteer = null;
+      }
+    });
+    // K6 live-voice (laolao-live-voice.js): read the reply of a dictated turn
+    // aloud. Pane-scoped listeners, render-driven (see updated()); stands down
+    // while the legacy injection's script is on the page.
+    const liveVoice = createNativeLiveVoice(this);
+    this.liveVoice = liveVoice;
+    chatState.addCleanup(() => {
+      liveVoice.dispose();
+      if (this.liveVoice === liveVoice) {
+        this.liveVoice = null;
+      }
+    });
     const messageActions = createMessageActionsRuntime({
       request: (method, params) =>
         pageState.client
@@ -787,9 +840,11 @@ class ChatPane extends LitElement {
       }
     });
     publicProgressController.prepare();
-    // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
-    // still renders the card until the visual cutover, so this is a no-op
-    // while its bridge is present. No DOM observer, no window.__* globals.
+    // K6-15 plan: native pinkie.plan.get orchestration, painted by the K6
+    // plan-card-dom layer (syncPlanCard, run after every render). Both stay
+    // inert while the legacy laolao-plan.js bridge is present. No DOM
+    // observer, no window.__* globals.
+    const planCardDom = createPlanCardDom();
     const planController = createPlanController({
       getSessionKey: () => this.state?.sessionKey ?? "",
       isConnected: () => this.state?.connected === true,
@@ -801,12 +856,19 @@ class ChatPane extends LitElement {
         }
         return client.request(method, params);
       },
+      onChange: () => this.syncPlanCard(),
     });
     this.planController = planController;
+    this.planCardDom = planCardDom;
     chatState.addCleanup(() => {
       planController.dispose();
+      planCardDom.reset();
       if (this.planController === planController) {
         this.planController = null;
+      }
+      if (this.planCardDom === planCardDom) {
+        this.planCardDom = null;
+        this.planFetchedKey = "";
       }
     });
     // K6-15 ask-user card: native controller; answers go through the real
@@ -1026,6 +1088,8 @@ class ChatPane extends LitElement {
   }
 
   override updated() {
+    // K6 live-voice: render-driven reply tracking (free unless a dictated turn is pending).
+    this.liveVoice?.notifyRendered(this);
     const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
     const engine =
       document.documentElement.getAttribute("data-pk-engine") === "on"
@@ -1048,6 +1112,17 @@ class ChatPane extends LitElement {
     // The header <select> options arrive after the sessions list loads; a
     // .value template binding committed before the options exist leaves the
     // browser on the first option, so re-sync after every render.
+    // K6 queue-steer: legacy `openclaw-chat-pane[data-pinkie-followup-mode]`.
+    const followUpMode = this.queueSteer?.view()?.mode;
+    if (followUpMode) {
+      if (this.dataset.pinkieFollowupMode !== followUpMode) {
+        this.dataset.pinkieFollowupMode = followUpMode;
+      }
+      this.followUpModeAttrOwned = true;
+    } else if (this.followUpModeAttrOwned) {
+      delete this.dataset.pinkieFollowupMode;
+      this.followUpModeAttrOwned = false;
+    }
     const select = this.querySelector<HTMLSelectElement>(".chat-pane__session-select");
     if (select && this.state && select.value !== this.state.sessionKey) {
       select.value = this.state.sessionKey;
@@ -1061,7 +1136,40 @@ class ChatPane extends LitElement {
     if (runActive !== this.lastPushedRunActive) {
       this.lastPushedRunActive = runActive;
       this.resumeController?.onRunStateChange(runActive);
+      // The sent message consumed the research mark; let the gateway say so.
+      if (!runActive && state) {
+        this.researchController.onRunEnded(state.sessionKey);
+      }
     }
+    if (state?.connected) {
+      this.researchController.syncIfSessionChanged(state.sessionKey);
+    }
+    this.syncPlanCard();
+  }
+
+  /**
+   * K6 plan card: fetches once per session after connect, then (re)paints the
+   * card. Runs after every render, so a group the render replaced gets the
+   * card back without a DOM observer. Inert while laolao-plan.js is loaded.
+   */
+  private syncPlanCard() {
+    const controller = this.planController;
+    const dom = this.planCardDom;
+    const state = this.state;
+    if (!controller || !dom || !state) {
+      return;
+    }
+    if (controller.isLegacyActive()) {
+      dom.reset();
+      return;
+    }
+    const key = state.sessionKey ?? "";
+    if (key && state.connected && this.planFetchedKey !== key) {
+      this.planFetchedKey = key;
+      controller.handleSessionChange(key);
+      void controller.refresh();
+    }
+    dom.paint(this.querySelector(".chat-thread-inner") ?? this, controller.getPlan());
   }
 
   override disconnectedCallback() {
@@ -1336,6 +1444,7 @@ class ChatPane extends LitElement {
     if (!state) {
       return html`<main class="app-shell app-shell--booting" aria-busy="true"></main>`;
     }
+    const queueSteerView = this.queueSteer?.view() ?? null;
     if (
       state.connected &&
       this.messageActionsRuntime &&
@@ -1485,6 +1594,13 @@ class ChatPane extends LitElement {
         },
         onOpenSplitView: this.onOpenSplitView,
       }),
+      research:
+        state.connected && state.client && state.sessionKey
+          ? {
+              ...this.researchController.view(state.sessionKey),
+              onToggle: () => this.researchController.toggle(state.sessionKey),
+            }
+          : undefined,
       sessionWorkspace: createSessionWorkspaceProps(state),
       onOpenWorkspaceFile: (target) => openSessionWorkspaceFile(state, target),
       onRevealWorkspaceFile: (path) => revealSessionWorkspaceFile(state, path),
@@ -1506,7 +1622,15 @@ class ChatPane extends LitElement {
         state.chatAttachments = next;
         state.requestUpdate?.();
       },
-      onSend: () => void state.handleSendChat(),
+      onSend: () => {
+        // K6 queue-steer: busy + "立即追加" interrupts the run and sends next.
+        const queueSteer = this.queueSteer;
+        if (queueSteer) {
+          void queueSteer.interceptSend(() => state.handleSendChat());
+        } else {
+          void state.handleSendChat();
+        }
+      },
       onCompact: () => void state.handleSendChat("/compact"),
       onOpenSessionCheckpoints: () => {
         const search = new URLSearchParams({ session: state.sessionKey });
@@ -1527,7 +1651,12 @@ class ChatPane extends LitElement {
       onAbort: () => void state.handleAbortChat({ preserveDraft: true }),
       onQueueRemove: state.removeQueuedMessage,
       onQueueRetry: (id) => void state.retryQueuedChatMessage(id),
-      onQueueSteer: (id) => void state.steerQueuedChatMessage(id),
+      onQueueSteer: (id) => {
+        if (!this.queueSteer?.steer(id)) {
+          void state.steerQueuedChatMessage(id);
+        }
+      },
+      followUp: queueSteerView,
       onGoalCommand: (command) => void state.handleSendChat(command),
       onDismissSideResult: () => {
         state.chatSideResult = null;
