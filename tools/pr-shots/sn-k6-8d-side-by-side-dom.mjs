@@ -28,9 +28,20 @@ async function blockLegacySideBySide(page) {
   // setup() runs after the first navigation, so reload to apply the route.
   await page.reload();
   console.log("[sbs] blocked legacy injection", blocked);
-  const legacyPresent = await page.evaluate(() =>
-    Boolean(window.Pinkie && Object.hasOwn(window.Pinkie, "sideBySide")),
-  );
+  if (process.env.SHOTS_MODE === "pinkie" && !blocked.some((u) => /\.js(?:\?|$)/.test(u))) {
+    throw new Error("pinkie mode: laolao-side-by-side.js was never requested, block not verified");
+  }
+  // Native side-by-side-controller installs one bridge object at both
+  // Pinkie.sideBySideNative and (as a compat alias) Pinkie.sideBySide. Only a
+  // sideBySide value that differs from the native bridge means the legacy
+  // injection claimed the slot.
+  const legacyPresent = await page.evaluate(() => {
+    const p = window.Pinkie;
+    if (!p || !Object.hasOwn(p, "sideBySide") || p.sideBySide == null) {
+      return false;
+    }
+    return p.sideBySide !== p.sideBySideNative;
+  });
   if (legacyPresent) {
     throw new Error("legacy laolao-side-by-side.js still claimed window.Pinkie.sideBySide");
   }
