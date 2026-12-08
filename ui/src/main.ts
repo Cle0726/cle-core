@@ -52,6 +52,7 @@ import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
 import { installGameFormStage } from "./pages/chat/game-form-stage-boot.ts";
 import { installGameHud } from "./pages/chat/game-hud-boot.ts";
+import { installGameLoadout } from "./pages/chat/game-loadout-boot.ts";
 import { installGameShop } from "./pages/chat/game-shop-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installMessageActionsBridge } from "./pages/chat/message-actions-bridge.ts";
@@ -268,6 +269,9 @@ installStudyDesk();
 // K6: study-game client, camp (desk view today) and HUD as window.__pinkieGame
 // (replaces laolao-game-hud.js).
 installGameHud();
+// K6: study-game loadout (equipped styles, emblems, demos) as window.__pinkieLoadout, replacing
+// laolao-game-loadout.js; reads the live desk / game / FX names. Inert when the name is taken.
+installGameLoadout();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);

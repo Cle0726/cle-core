@@ -767,11 +767,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "无生产引用,仅 1 个测试引用",
   ],
   [
-    "lib/study-game-modes/loadout.ts",
-    "laolao-game-loadout.js",
-    "仅被孤儿簇引用: lib/study-game-modes/index.ts",
-  ],
-  [
     "lib/study-game-modes/practice.ts",
     "laolao-game-practice.js",
     "仅被孤儿簇引用: lib/study-game-modes/index.ts",
