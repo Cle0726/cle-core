@@ -1,4 +1,3 @@
-import { ACTS, STATES, draw, type CatFrame } from "./metre-cat-frames/index.ts";
 /**
  * K6 metre-cat boot: native replacement for the pixel-cat half of super-pinkie
  * `ui/injections/laolao-metre-cat.js` (the cat that sits on the composer's top edge).
@@ -12,13 +11,17 @@ import { ACTS, STATES, draw, type CatFrame } from "./metre-cat-frames/index.ts";
  * Not in this unit: the memory chip and its popover (they need the legacy
  * sidebar's gateway RPC); the legacy injection keeps them if it is loaded.
  *
- * Inert when the legacy injection is loaded: the decision waits for
- * DOMContentLoaded, by which time every deferred injection has run, and backs
- * off if `window.__pinkieMetreCat` or a `.pk-metre-perch` already exists.
+ * Inert when the legacy injection is loaded: the decision waits until
+ * DOMContentLoaded has really fired (module/defer scripts run while readyState
+ * is already "interactive", so that alone is not enough), by which time every
+ * deferred injection has run, and backs off if `window.__pinkieMetreCat` or a
+ * foreign `.pk-metre-perch` exists. `mountPerch` re-checks for a foreign perch
+ * right before appending, so no ordering can mount two cats.
  * Publishes nothing on `window`.
  *
  * Source: ui/injections/laolao-metre-cat.js
  */
+import { ACTS, STATES, draw, type CatFrame } from "./metre-cat-frames/index.ts";
 import { frameIndex, stateFor, SLEEP_AFTER_MS, type RunViewDetail } from "./metre-cat/index.ts";
 
 const SCALE = 2;
@@ -29,7 +32,8 @@ const LIVELY_MS = 60_000;
 const ACT_GAP: [number, number] = [2000, 3000];
 const ACT_GAP_UNWATCHED: [number, number] = [20_000, 20_000];
 const HOST = ".agent-chat__composer-combobox";
-const LEGACY = ["_", "_pinkieMetreCat"].join("");
+// Read-only check for the legacy injection's placeholder; this file never publishes it.
+const LEGACY = "__pinkieMetreCat";
 
 interface ActSpec {
   name: string;
@@ -118,11 +122,17 @@ export function startMetreCat(
   const blinkGap = (t: number) => (lively(t) ? 6000 + random() * 4000 : 20_000 + random() * 10_000);
 
   function mountPerch(): boolean {
-    if (!isMetre()) {
+    if (stopped || !isMetre()) {
       return false;
     }
     const host = doc.querySelector(HOST);
     if (!host) {
+      return false;
+    }
+    const foreign = [...doc.querySelectorAll(".pk-metre-perch")].some((el) => el !== perch);
+    if (foreign) {
+      // Another cat (legacy injection) owns the composer: stand down for good.
+      stop();
       return false;
     }
     if (perch?.isConnected && perch.parentElement === host) {
@@ -139,7 +149,7 @@ export function startMetreCat(
       canvas.setAttribute("aria-hidden", "true");
       perch.append(canvas);
     }
-    perch.style.transition = "none";
+    perch.style.transition = reduced() ? "" : "none";
     perch.style.transform = perchX ? `translateX(${perchX}px)` : "";
     host.append(perch);
     lastDrawn = "";
@@ -264,19 +274,29 @@ export function startMetreCat(
     paint(true);
   }
 
+  let stopped = false;
+  function stop(): void {
+    stopped = true;
+    halt();
+    for (const off of offs.splice(0)) {
+      off();
+    }
+    perch?.remove();
+  }
+
   function halt(): void {
     target.clearTimeout(timer || undefined);
     timer = 0;
   }
   function kick(): void {
-    if (!timer && !doc.hidden) {
+    if (!timer && !doc.hidden && !stopped) {
       timer = target.setTimeout(loop, 0);
     }
   }
 
   function loop(): void {
     timer = 0;
-    if (doc.hidden || !mountPerch()) {
+    if (stopped || doc.hidden || !mountPerch()) {
       return;
     }
     const t = now();
@@ -415,27 +435,43 @@ export function startMetreCat(
       return state;
     },
     paint: () => paint(true),
-    dispose() {
-      halt();
-      for (const off of offs) {
-        off();
-      }
-      perch?.remove();
-    },
+    dispose: stop,
   };
 }
 
-/** Decides at DOMContentLoaded (after deferred legacy injections), so the two never both paint. */
+/**
+ * Decides after DOMContentLoaded (after deferred legacy injections). Module and defer
+ * scripts run while readyState is already "interactive", so only "complete" starts at once;
+ * otherwise wait for DOMContentLoaded (with a load fallback), starting exactly once.
+ */
 export function installMetreCat(
   target: MetreCatTarget = globalThis as unknown as MetreCatTarget,
-): void {
+): () => void {
   const doc = target.document;
   if (!doc) {
-    return;
+    return () => {};
   }
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startMetreCat(target), { once: true });
-  } else {
-    startMetreCat(target);
+  let boot: { dispose(): void } | null = null;
+  if (doc.readyState === "complete") {
+    boot = startMetreCat(target);
+    return () => boot?.dispose();
   }
+  let started = false;
+  const go = () => {
+    if (started) {
+      return;
+    }
+    started = true;
+    doc.removeEventListener("DOMContentLoaded", go);
+    target.removeEventListener("load", go);
+    boot = startMetreCat(target);
+  };
+  doc.addEventListener("DOMContentLoaded", go);
+  target.addEventListener("load", go);
+  return () => {
+    started = true;
+    doc.removeEventListener("DOMContentLoaded", go);
+    target.removeEventListener("load", go);
+    boot?.dispose();
+  };
 }
