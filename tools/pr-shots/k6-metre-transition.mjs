@@ -72,7 +72,9 @@ await captureShots({
       }
       await run.covered;
       // Past the last beat (1200ms) and HOLD (1250ms): the full count-in is on screen.
-      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1100);
+      });
     });
     const overlay = page.locator("section.pk-metre-transition");
     assert.equal(await overlay.count(), 1);
