@@ -8,9 +8,12 @@
  * - Passes `syncNightMode` as `onApplyNightTheme` so the day/night toggle
  *   (study-desk.ts `toggleTheme`) re-applies `html[data-pinkie-night]` through
  *   the single native writer (see #805 7504139955).
+ * - Wires the split (chat-card) toggle: rail button + ⌘J via `createDeskSplitController`,
+ *   destroyed together with the controller; still no `window.__*`.
  * - Inert when the legacy injection already owns `window.__pinkieStudyDesk`.
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -30,6 +33,7 @@ export type StudyDeskBootTarget = Record<string, unknown> & {
 
 export interface StudyDeskBoot {
   controller: StudyDeskController;
+  split: DeskSplitController;
   dispose: () => void;
 }
 
@@ -61,11 +65,24 @@ export function installStudyDesk(
     ...overrides,
   });
 
+  const split = createDeskSplitController({
+    desk: () => controller,
+    document: doc,
+    window: target as unknown as Window,
+  });
+
   const reconcile = (): void => controller.reconcile();
   if (doc.readyState === "loading") {
     doc.addEventListener("DOMContentLoaded", reconcile, { once: true });
   } else {
     reconcile();
   }
-  return { controller, dispose: () => controller.destroy() };
+  return {
+    controller,
+    split,
+    dispose: () => {
+      split.destroy();
+      controller.destroy();
+    },
+  };
 }
