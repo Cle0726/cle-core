@@ -73,6 +73,7 @@ import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
 import { SessionBoardController } from "../pages/chat/session-board-controller.ts";
 import { pluginTabKey, pluginTabSearch } from "../pages/plugin/route.ts";
 import { icons, type IconName } from "./icons.ts";
+import { MEMORY_NOT_READY, type MemoryDrawer } from "./memory-drawer.ts";
 
 type SidebarRecentSession = {
   key: string;
@@ -226,7 +227,36 @@ class AppSidebar extends LitElement {
     this.startSubscriptions();
   }
 
+  private memoryDrawer: MemoryDrawer | null = null;
+
+  /** K6 laolao-memory: the drawer is appended to <body> (like the injection)
+   *  so its fixed layer is never clipped by the sidebar's own stacking box. */
+  private openMemoryDrawer() {
+    if (this.memoryDrawer) {
+      return;
+    }
+    const drawer = document.createElement("openclaw-memory-drawer");
+    drawer.mode = document.documentElement.getAttribute("data-laolao-mode") || "chat";
+    drawer.sessionKey =
+      this.sessionKey ||
+      new URLSearchParams(globalThis.location?.search ?? "").get("session") ||
+      "";
+    drawer.request = (method, params) => {
+      const client = this.gatewayClient;
+      return client ? client.request(method, params) : Promise.reject(new Error(MEMORY_NOT_READY));
+    };
+    drawer.onClose = () => this.closeMemoryDrawer();
+    this.memoryDrawer = drawer;
+    document.body.append(drawer);
+  }
+
+  private closeMemoryDrawer() {
+    this.memoryDrawer?.remove();
+    this.memoryDrawer = null;
+  }
+
   override disconnectedCallback() {
+    this.closeMemoryDrawer();
     this.closeCustomizeMenu();
     this.closeSessionMenu();
     this.closeSessionGroupMenu();
@@ -1819,6 +1849,13 @@ class AppSidebar extends LitElement {
               <span class="sidebar-mode-switch">
                 <openclaw-theme-mode-toggle .mode=${this.themeMode}></openclaw-theme-mode-toggle>
               </span>
+              <button
+                class="laolao-memory-entry"
+                type="button"
+                title="当前模式的独立长期记忆"
+                aria-label="打开当前模式的独立长期记忆"
+                @click=${() => this.openMemoryDrawer()}
+              ></button>
             </div>
           </div>
         </div>
