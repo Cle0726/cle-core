@@ -2,8 +2,10 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
+import { installCleSignature } from "./lib/cle-signature/cle-signature-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
+import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
@@ -14,9 +16,8 @@ import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
 import { installMetrePr } from "./lib/metre-pr/metre-pr-boot.ts";
 import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
-import { installMotionPreference } from "./lib/motion-preference-boot.ts";
-import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
+import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
@@ -34,10 +35,10 @@ import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
-import { installPowerSettings } from "./pages/config/power-settings-boot.ts";
 import { installSelectionToolbar } from "./pages/chat/selection-actions-toolbar.ts";
-import { installUpdateDialog } from "./pages/config/update-dialog-boot.ts";
 import { installWhiteboard } from "./pages/chat/whiteboard-boot.ts";
+import { installPowerSettings } from "./pages/config/power-settings-boot.ts";
+import { installUpdateDialog } from "./pages/config/update-dialog-boot.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -80,6 +81,9 @@ installSplashFx();
 installPinkieCrew();
 // K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
 installCompactionGlyph();
+// K6: 「C.le.」 signature geometry on window.CleSignature / window.Pinkie.cleSignature.
+// Inert when the legacy laolao-cle-signature.js injection already owns window.CleSignature.
+installCleSignature();
 // K6: Metre keymap (? opens the shortcut overview, Windows / Linux Ctrl+B toggles the sidebar)
 // and window.Pinkie.metreKeymap.groups for the overview; inert with the legacy injection.
 installMetreKeymap();
