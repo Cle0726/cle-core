@@ -156,6 +156,7 @@ describe("promoteStandalonePlainTextToolCallMessage", () => {
       resolveToolName: (raw, allowed) => (allowed.has("Read") && raw === "read" ? "Read" : null),
       message: { content: CALL },
     });
-    expect((result?.content as Array<{ name: string }>)[0]?.name).toBe("Read");
+    const content = result?.content as Array<{ name: string }> | undefined;
+    expect(content?.[0]?.name).toBe("Read");
   });
 });

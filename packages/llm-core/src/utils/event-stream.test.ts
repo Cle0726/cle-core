@@ -63,7 +63,9 @@ describe("EventStream", () => {
     s.end();
     const settled = await Promise.race([
       s.result().then(() => "resolved"),
-      new Promise((r) => setTimeout(() => r("pending"), 10)),
+      new Promise((r) => {
+        setTimeout(() => r("pending"), 10);
+      }),
     ]);
     expect(settled).toBe("pending");
   });

@@ -45,7 +45,7 @@ describe("installModuleRegistry", () => {
     const scope = globalThis as unknown as Record<symbol, Record<string, unknown> | undefined>;
     const first = scope[REGISTRY_KEY];
     expect(first).toBeDefined();
-    expect(Object.keys(first ?? {}).sort()).toEqual([
+    expect(Object.keys(first ?? {}).toSorted()).toEqual([
       "@deepseek-ai/cordis",
       "@deepseek-ai/dsh-tools",
       "@deepseek-ai/schemastery",
