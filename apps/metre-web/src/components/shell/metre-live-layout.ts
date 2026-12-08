@@ -173,10 +173,12 @@ export class MetreLiveLayout extends LitElement {
 
     /* 820×1180 一类端屏：侧栏/工作台退化为浮层，顶部永远让出 --topbar-h，
        绝不盖住 #834 汉堡键。断点字面量同上须与 920 保持一致。
-       两个浮层各贴一边、各自限宽并铺不透明底：侧栏贴左、工作台贴右，
-       同开时工作台最多只占侧栏剩下的宽度，两者永不叠在一起，中间对话列
-       仍露在两浮层之间（此前两者都 left/right: 0 铺满整宽且透明，同开时
-       工作台压在侧栏上、对话列整列被盖没）。 */
+       两个浮层各贴一边、各自限宽并铺不透明底：侧栏贴左、工作台贴右
+       （此前两者都 left/right: 0 铺满整宽且透明，同开时工作台压在侧栏上、
+       对话列整列被盖没）。
+       同开时工作台优先、侧栏让位收起：窄屏放不下「侧栏 + 对话 + 工作台」
+       三列（820 宽时对话只剩约 220px，一行几个字）。侧栏只是视觉上收起，
+       sidebar-open 属性不动，工作台一关侧栏自动回来。 */
     @media (max-width: 919px) {
       .shell[data-split-mode="overlay"] .stack-sidebar,
       .shell[data-split-mode="overlay"] .stack-workbench {
@@ -200,28 +202,29 @@ export class MetreLiveLayout extends LitElement {
         border-left: 1px solid var(--metre-line);
         background: var(--metre-bg);
       }
-      :host([sidebar-open]) .shell[data-split-mode="overlay"] .stack-workbench {
-        max-width: calc(100% - min(var(--metre-sidebar-width, 240px), 85vw));
+      :host([sidebar-open][workbench-open]) .shell[data-split-mode="overlay"] .stack-sidebar {
+        display: none;
       }
     }
 
-    /* 平板宽（600px~919px）：浮层只盖住中间列两侧，舞台与输入栏按已打开的浮层
-       宽度让出内边距，对话内容在两浮层之间的可见带里重排，而不是仍按整行宽度
-       排版、两端被浮层裁掉（输入栏占位文字、模型名、送出键都藏在浮层底下）。
+    /* 平板宽（600px~919px）：浮层只盖住中间列一侧，舞台与输入栏按已打开的浮层
+       宽度让出内边距，对话内容在可见带里重排，而不是仍按整行宽度排版、一端被
+       浮层裁掉（输入栏占位文字、模型名、送出键都藏在浮层底下）。
+       工作台宽度再封顶到 100% - 360px，对话列永远 >= 360px（600px 时工作台
+       让到 240px）；侧栏被工作台顶掉时（见上）也不再让左内边距。
        顶栏不让：它在浮层之上（浮层 top 让出 --topbar-h），汉堡键保持原位。
        600px 以下浮层可达 85vw，属手机抽屉语义，照旧整块覆盖、不重排。 */
     @media (min-width: 600px) and (max-width: 919px) {
-      :host([sidebar-open]) .shell[data-split-mode="overlay"] .stack-stage,
-      :host([sidebar-open]) .shell[data-split-mode="overlay"] .row-composer {
+      .shell[data-split-mode="overlay"] .stack-workbench {
+        width: min(360px, calc(100% - 360px));
+      }
+      :host([sidebar-open]:not([workbench-open])) .shell[data-split-mode="overlay"] .stack-stage,
+      :host([sidebar-open]:not([workbench-open])) .shell[data-split-mode="overlay"] .row-composer {
         padding-left: min(var(--metre-sidebar-width, 240px), 85vw);
       }
       :host([workbench-open]) .shell[data-split-mode="overlay"] .stack-stage,
       :host([workbench-open]) .shell[data-split-mode="overlay"] .row-composer {
-        padding-right: min(360px, 85vw);
-      }
-      :host([sidebar-open][workbench-open]) .shell[data-split-mode="overlay"] .stack-stage,
-      :host([sidebar-open][workbench-open]) .shell[data-split-mode="overlay"] .row-composer {
-        padding-right: min(360px, 85vw, calc(100% - min(var(--metre-sidebar-width, 240px), 85vw)));
+        padding-right: min(360px, calc(100% - 360px));
       }
     }
   `;

@@ -342,12 +342,14 @@ describe("metre-live-layout narrow overlay drawers never stack on each other", (
     expect(someBody(bench, /border-left\s*:\s*1px solid var\(--metre-line\)\s*;/)).toBe(true);
   });
 
-  it("caps the workbench to the room the open sidebar leaves, so the two never overlap", () => {
-    const bodies = overlayRuleBodies(`:host([sidebar-open]) ${workbench}`);
+  it("hides the sidebar drawer while the workbench drawer is open, so the chat keeps its width", () => {
+    const bodies = overlayRuleBodies(`:host([sidebar-open][workbench-open]) ${sidebar}`);
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatch(
-      /max-width\s*:\s*calc\(100%\s*-\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\)\s*;/,
-    );
+    expect(bodies[0]).toMatch(/display\s*:\s*none\s*;/);
+  });
+
+  it("no longer squeezes three columns by capping the workbench to the sidebar's leftover room", () => {
+    expect(overlayRuleBodies(`:host([sidebar-open]) ${workbench}`)).toHaveLength(0);
   });
 
   it("reflects sidebar-open onto the host so the cap selector can match", async () => {
@@ -395,9 +397,8 @@ function mediaRules(inner: string): CssRule[] {
 const TABLET_REFLOW_HEADER = /@media\s*\(min-width:\s*600px\)\s*and\s*\(max-width:\s*919px\)/;
 const NARROW_OVERLAY_HEADER = /@media\s*\(max-width:\s*919px\)/;
 const SIDEBAR_INSET = /padding-left\s*:\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\s*;/;
-const WORKBENCH_INSET = /padding-right\s*:\s*min\(360px,\s*85vw\)\s*;/;
-const CAPPED_WORKBENCH_INSET =
-  /padding-right\s*:\s*min\(360px,\s*85vw,\s*calc\(100%\s*-\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\)\)\s*;/;
+const CHAT_FLOOR_WIDTH = /min\(360px,\s*calc\(100%\s*-\s*360px\)\)\s*;/;
+const WORKBENCH_INSET = /padding-right\s*:\s*min\(360px,\s*calc\(100%\s*-\s*360px\)\)\s*;/;
 
 function tabletRuleFor(hostPrefix: string, target: string): CssRule | undefined {
   const selector = `${hostPrefix} .shell[data-split-mode="overlay"] ${target}`;
@@ -409,9 +410,9 @@ function tabletRuleFor(hostPrefix: string, target: string): CssRule | undefined 
 describe("metre-live-layout tablet overlay reflows the chat column between open drawers", () => {
   const targets = [".stack-stage", ".row-composer"] as const;
 
-  it("insets the stage and composer by the open sidebar drawer's width", () => {
+  it("insets the stage and composer by the open sidebar drawer's width (sidebar alone)", () => {
     for (const target of targets) {
-      const rule = tabletRuleFor(":host([sidebar-open])", target);
+      const rule = tabletRuleFor(":host([sidebar-open]:not([workbench-open]))", target);
       expect(rule, `no sidebar-open inset for ${target}`).toBeDefined();
       expect(rule?.body).toMatch(SIDEBAR_INSET);
     }
@@ -425,11 +426,21 @@ describe("metre-live-layout tablet overlay reflows the chat column between open 
     }
   });
 
-  it("caps the right inset to the capped workbench width when both drawers are open", () => {
-    for (const target of targets) {
-      const rule = tabletRuleFor(":host([sidebar-open][workbench-open])", target);
-      expect(rule, `no both-open inset for ${target}`).toBeDefined();
-      expect(rule?.body).toMatch(CAPPED_WORKBENCH_INSET);
+  it("caps the workbench drawer so the chat column always keeps at least 360px", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER));
+    const bench = rules.find((rule) =>
+      rule.selectors.includes('.shell[data-split-mode="overlay"] .stack-workbench'),
+    );
+    expect(bench, "no tablet workbench width cap").toBeDefined();
+    expect(bench?.body).toMatch(new RegExp(`(^|[;\\s])width\\s*:\\s*${CHAT_FLOOR_WIDTH.source}`));
+  });
+
+  it("drops the left inset once the open workbench pushes the sidebar away", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER));
+    for (const rule of rules) {
+      if (rule.selectors.some((s) => s.includes("[workbench-open]") && !s.includes(":not([workbench-open])"))) {
+        expect(rule.body).not.toMatch(/padding-left\s*:/);
+      }
     }
   });
 
