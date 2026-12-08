@@ -59,6 +59,9 @@ export interface SessionRow {
   readonly activeRunIds?: readonly string[];
   readonly model?: string;
   readonly modelProvider?: string;
+  readonly pinned?: boolean;
+  readonly archived?: boolean;
+  readonly unread?: boolean;
 }
 
 export interface SessionsListResult {
