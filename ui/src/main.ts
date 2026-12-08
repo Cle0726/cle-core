@@ -30,6 +30,7 @@ import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
+import { installPowerSettings } from "./pages/config/power-settings-boot.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -60,6 +61,8 @@ installTokenFormat();
 installPinkieTuning();
 // K6-18: 打盹和自动减负 on window.__pinkieRest (inert when a legacy injection owns it).
 installRest();
+// K6: 进阶调节 dialog & rail entry behind window.__pinkiePowerNative (inert when legacy owns window.__pinkiePower).
+installPowerSettings();
 // K6-17: low-priority prefetch hints for static same-origin routes.
 installPageWarmup();
 // K6-17: shared motion primitives on window.PinkieMotion (inert when a legacy injection owns it).
