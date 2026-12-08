@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installMaterialPreview } from "./material-preview-boot.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 type Installed = NonNullable<ReturnType<typeof installMaterialPreview>>;
 
@@ -212,11 +215,8 @@ describe("installMaterialPreview", () => {
 });
 
 describe("material preview stylesheet", () => {
-  const materialCss = readFileSync(
-    resolve(process.cwd(), "src/styles/chat/material-preview.css"),
-    "utf8",
-  );
-  const rootCss = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+  const materialCss = readFileSync(resolve(here, "../../styles/chat/material-preview.css"), "utf8");
+  const rootCss = readFileSync(resolve(here, "../../styles.css"), "utf8");
 
   it("is imported from styles.css", () => {
     expect(rootCss).toMatch(
