@@ -8,6 +8,12 @@
 //                              out as the next run right away; the output that
 //                              was already streamed stays on the timeline and
 //                              no queue row is left behind (user ruling 12-07 20:44).
+//                              Taken while the new run is live, so the page
+//                              wears Pinkie's own running look (laolao-cle-stage
+//                              html[data-cle-live] fades sidebar / rail / top bar).
+//   k6-queue-steer-interrupt-settled: the same sequence after the new run has
+//                              answered and ended: full contrast, stopped
+//                              output + follow-up + new answer on the timeline.
 //
 // Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
 //   laolao-queue-steer.js   (and .css, should one ever ship)
@@ -153,87 +159,176 @@ await captureShots({
 
 const PARTIAL = "先列一下这周完成的事：\n\n1. 接入了新的发送方式\n2. 修了截图脚本";
 const FOLLOW_UP = "先停一下，改成按项目分组";
+const REGROUPED = "好的，按项目分组：\n\n- 发送方式：接入了新的发送方式\n- 截图：修了截图脚本";
 
+/**
+ * Streams a partial reply, then sends FOLLOW_UP with the default "立即追加"
+ * while the run is busy, and checks the interrupt-then-send order. Returns the
+ * blocked legacy paths and the runId of the follow-up's run (already started).
+ *
+ * While any run is live, Pinkie's laolao-cle-stage.css (html[data-cle-live])
+ * deliberately fades the sidebar, workspace rail, top bar, wallpaper and the
+ * earlier chat groups ("运行期间：其他焦点退后，悬停即恢复"). That is the page's
+ * own running look, not something queue-steer draws: the -interrupt shot is
+ * taken in that state, the -interrupt-settled shot after the new run ends.
+ */
+async function interruptThenSend(page, gateway) {
+  const blocked = await blockLegacy(page);
+  const { input, runId } = await startRun(page, gateway, "帮我整理这周的周报");
+  // Output already on the timeline before the interrupt.
+  await gateway.emitGatewayEvent("chat", {
+    deltaText: PARTIAL,
+    message: {
+      content: [{ text: PARTIAL, type: "text" }],
+      role: "assistant",
+      timestamp: Date.now(),
+    },
+    runId,
+    sessionKey,
+    state: "delta",
+  });
+  await page.locator(".chat-thread").getByText("修了截图脚本").first().waitFor({
+    timeout: 30_000,
+  });
+  await page
+    .locator('.agent-chat__input .laolao-followup-mode-btn[data-pinkie-followup-mode="steer"]')
+    .waitFor({ state: "visible", timeout: 30_000 });
+
+  // Default "立即追加": send while the run is busy.
+  await input.fill(FOLLOW_UP);
+  await page.locator(".agent-chat__input .chat-send-btn:not(.chat-send-btn--stop)").first().click();
+
+  // The mock answers chat.abort with an "aborted" chat event; the follow-up
+  // must then go out as a second chat.send, right away.
+  await gateway.waitForRequest("chat.abort");
+  await page.waitForFunction(
+    () =>
+      (window.openclawControlUiE2eGateway?.requests ?? []).filter((r) => r.method === "chat.send")
+        .length >= 2,
+    undefined,
+    { timeout: 10_000 },
+  );
+  const order = await page.evaluate(() =>
+    (window.openclawControlUiE2eGateway?.requests ?? [])
+      .filter((r) => r.method === "chat.send" || r.method === "chat.abort")
+      .map((r) => (r.method === "chat.send" ? `send:${r.params?.message ?? ""}` : "abort")),
+  );
+  const second = await gateway.waitForRequest("chat.send");
+  const nextRunId = second.params.idempotencyKey;
+  await markRunning(gateway, nextRunId);
+  await gateway.emitGatewayEvent("agent", {
+    runId: nextRunId,
+    sessionKey,
+    stream: "lifecycle",
+    data: { phase: "start" },
+  });
+  await page.locator(".chat-thread").getByText(FOLLOW_UP).first().waitFor({ timeout: 30_000 });
+
+  const abortAt = order.indexOf("abort");
+  const sendAt = order.findIndex((entry) => entry === `send:${FOLLOW_UP}`);
+  if (abortAt < 0 || sendAt < 0 || abortAt > sendAt) {
+    throw new Error(`expected abort then send of the follow-up, got ${order.join(" → ")}`);
+  }
+  const sends = order.filter((entry) => entry === `send:${FOLLOW_UP}`).length;
+  if (sends !== 1) {
+    throw new Error(`follow-up sent ${sends} times, expected once`);
+  }
+  return { blocked, nextRunId, order };
+}
+
+/** Timeline facts both interrupt shots check, measured on the page. */
+async function timelineReport(page) {
+  return await page.evaluate(() => {
+    const thread = document.querySelector(".chat-thread")?.textContent ?? "";
+    return {
+      cleLive: document.documentElement.hasAttribute("data-cle-live"),
+      partialKept: thread.includes("修了截图脚本"),
+      queueRows: document.querySelectorAll(".chat-queue__item").length,
+      regrouped: thread.includes("按项目分组："),
+    };
+  });
+}
+
+function checkTimeline(report) {
+  if (!report.partialKept) {
+    throw new Error("streamed output was lost on interrupt");
+  }
+  if (report.queueRows !== 0) {
+    throw new Error(`${report.queueRows} queue row(s) left after interrupt-then-send`);
+  }
+}
+
+// The new run is live: the page wears Pinkie's running look (see above).
 await captureShots({
   name: "k6-queue-steer-interrupt",
   route: "chat",
   scenario,
   widths: [1440, 820],
   async setup({ page, gateway }) {
-    const blocked = await blockLegacy(page);
-    const { input, runId } = await startRun(page, gateway, "帮我整理这周的周报");
-    // Output already on the timeline before the interrupt.
-    await gateway.emitGatewayEvent("chat", {
-      deltaText: PARTIAL,
-      message: {
-        content: [{ text: PARTIAL, type: "text" }],
-        role: "assistant",
-        timestamp: Date.now(),
-      },
-      runId,
-      sessionKey,
-      state: "delta",
-    });
-    await page.locator(".chat-thread").getByText("修了截图脚本").first().waitFor({
-      timeout: 30_000,
-    });
-    await page
-      .locator('.agent-chat__input .laolao-followup-mode-btn[data-pinkie-followup-mode="steer"]')
-      .waitFor({ state: "visible", timeout: 30_000 });
+    const { blocked, order } = await interruptThenSend(page, gateway);
+    await page.waitForTimeout(300);
+    const report = await timelineReport(page);
+    console.log(`k6-queue-steer-interrupt: ${JSON.stringify({ order, ...report })}`);
+    checkTimeline(report);
+    reportBlocked("k6-queue-steer-interrupt", blocked);
+  },
+});
 
-    // Default "立即追加": send while the run is busy.
-    await input.fill(FOLLOW_UP);
-    await page
-      .locator(".agent-chat__input .chat-send-btn:not(.chat-send-btn--stop)")
-      .first()
-      .click();
-
-    // The mock answers chat.abort with an "aborted" chat event; the follow-up
-    // must then go out as a second chat.send, right away.
-    await gateway.waitForRequest("chat.abort");
-    await page.waitForFunction(
-      () =>
-        (window.openclawControlUiE2eGateway?.requests ?? []).filter((r) => r.method === "chat.send")
-          .length >= 2,
-      undefined,
-      { timeout: 10_000 },
-    );
-    const order = await page.evaluate(() =>
-      (window.openclawControlUiE2eGateway?.requests ?? [])
-        .filter((r) => r.method === "chat.send" || r.method === "chat.abort")
-        .map((r) => (r.method === "chat.send" ? `send:${r.params?.message ?? ""}` : "abort")),
-    );
-    const second = await gateway.waitForRequest("chat.send");
-    await markRunning(gateway, second.params.idempotencyKey);
+// Same sequence, then the follow-up's run answers and ends: once Pinkie's
+// running look lifts the whole page is at full contrast, with the stopped
+// turn's output, the follow-up and the new answer all on the timeline.
+await captureShots({
+  name: "k6-queue-steer-interrupt-settled",
+  route: "chat",
+  scenario,
+  widths: [1440, 820],
+  async setup({ page, gateway }) {
+    const { blocked, nextRunId, order } = await interruptThenSend(page, gateway);
+    // A real Gateway has persisted both turns by now (the aborted one with the
+    // output it had streamed); the UI reloads chat.history when the run ends.
+    const at = Date.now();
+    const entry = (role, text, offset) => ({
+      content: [{ text, type: "text" }],
+      role,
+      timestamp: at - 4000 + offset,
+    });
+    await gateway.setHistoryMessages([
+      entry("user", "帮我整理这周的周报", 0),
+      entry("assistant", PARTIAL, 1000),
+      entry("user", FOLLOW_UP, 2000),
+      entry("assistant", REGROUPED, 3000),
+    ]);
+    await gateway.emitChatFinal({ runId: nextRunId, sessionKey, text: REGROUPED });
     await gateway.emitGatewayEvent("agent", {
-      runId: second.params.idempotencyKey,
+      runId: nextRunId,
       sessionKey,
       stream: "lifecycle",
-      data: { phase: "start" },
+      data: { phase: "end" },
     });
-    await page.locator(".chat-thread").getByText(FOLLOW_UP).first().waitFor({ timeout: 30_000 });
-    await page.waitForTimeout(300);
-
-    const report = await page.evaluate(() => ({
-      partialKept: document.querySelector(".chat-thread")?.textContent?.includes("修了截图脚本"),
-      queueRows: document.querySelectorAll(".chat-queue__item").length,
-    }));
-    console.log(`k6-queue-steer-interrupt: ${JSON.stringify({ order, ...report })}`);
-    const abortAt = order.indexOf("abort");
-    const sendAt = order.findIndex((entry) => entry === `send:${FOLLOW_UP}`);
-    if (abortAt < 0 || sendAt < 0 || abortAt > sendAt) {
-      throw new Error(`expected abort then send of the follow-up, got ${order.join(" → ")}`);
+    await gateway.patchSession(sessionKey, {
+      activeRunIds: [],
+      hasActiveRun: false,
+      status: "done",
+    });
+    await page.locator(".chat-thread").getByText("按项目分组：").first().waitFor({
+      timeout: 30_000,
+    });
+    // laolao-cle-stage holds the running look through its finish card (up to
+    // ~6.9s) before it lifts; wait for that, then for the .7s fade.
+    await page.waitForFunction(
+      () => !document.documentElement.hasAttribute("data-cle-live"),
+      undefined,
+      {
+        timeout: 20_000,
+      },
+    );
+    await page.waitForTimeout(900);
+    const report = await timelineReport(page);
+    console.log(`k6-queue-steer-interrupt-settled: ${JSON.stringify({ order, ...report })}`);
+    checkTimeline(report);
+    if (report.cleLive || !report.regrouped) {
+      throw new Error(`run did not settle: ${JSON.stringify(report)}`);
     }
-    const sends = order.filter((entry) => entry === `send:${FOLLOW_UP}`).length;
-    if (sends !== 1) {
-      throw new Error(`follow-up sent ${sends} times, expected once`);
-    }
-    if (!report.partialKept) {
-      throw new Error("streamed output was lost on interrupt");
-    }
-    if (report.queueRows !== 0) {
-      throw new Error(`${report.queueRows} queue row(s) left after interrupt-then-send`);
-    }
-    reportBlocked("k6-queue-steer-interrupt", blocked);
+    reportBlocked("k6-queue-steer-interrupt-settled", blocked);
   },
 });
