@@ -28,6 +28,7 @@ const currentSession = {
   agentId: "metre",
   kind: "direct",
   updatedAt: now,
+  lastMessagePreview: "已整理本季度预算差异表",
 };
 
 const targetSession = {
@@ -39,6 +40,7 @@ const targetSession = {
   agentId: "metre",
   kind: "direct",
   updatedAt: now - 120_000,
+  lastMessagePreview: "已整理旧版会议纪要与行动项",
 };
 
 const historyMessages = [
