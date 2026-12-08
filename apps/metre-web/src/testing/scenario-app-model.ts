@@ -28,7 +28,7 @@ export type AppConnectionState = "online" | "offline" | "reconnecting";
 /** One entry in the always-present chat timeline every scenario snapshot carries. */
 export interface AppTurnItem {
   readonly id: string;
-  readonly kind: "message" | "thinking" | "tool-call" | "command-output" | "session-divider";
+  readonly kind: "message" | "user-message" | "thinking" | "tool-call" | "command-output" | "session-divider";
   readonly atMs: number;
   readonly summaryZh: string;
 }
@@ -357,7 +357,7 @@ function buildTimelineTurnItems(content: TimelineStreamContent): readonly AppTur
   const items: AppTurnItem[] = [
     ...content.messages.map((message) => ({
       id: message.id,
-      kind: "message" as const,
+      kind: message.role === "user" ? ("user-message" as const) : ("message" as const),
       atMs: message.atMs,
       summaryZh: message.text,
     })),
@@ -619,7 +619,7 @@ function buildFullShell(fixture: ScenarioFixture): FullShellModel {
   const turnItems: AppTurnItem[] = [
     {
       id: "split-turn-1",
-      kind: "message",
+      kind: "user-message",
       atMs: FROZEN_TIME_MS,
       summaryZh: "这周的总谱标注有没有遗漏？",
     },

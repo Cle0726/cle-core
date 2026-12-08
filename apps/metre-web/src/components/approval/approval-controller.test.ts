@@ -1,6 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApprovalController, type ApprovalRequestPort } from "./approval-controller.ts";
 import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
+import type {
+  ExecApprovalsFile,
+  ExecApprovalsGateway,
+  ExecApprovalsSnapshot,
+} from "../permissions/perm-policy.ts";
+
+function makeAllowlistGateway(initialFile: ExecApprovalsFile, initialHash = "h0") {
+  let file = initialFile;
+  let hash = initialHash;
+  const gateway: ExecApprovalsGateway = {
+    get: vi.fn(async (): Promise<ExecApprovalsSnapshot> => ({ file, hash })),
+    set: vi.fn(async ({ file: nextFile, baseHash }) => {
+      if (baseHash !== hash) {
+        throw new Error("base hash changed since last load");
+      }
+      file = nextFile;
+      hash = hash + "+1";
+      return { file, hash };
+    }),
+  };
+  return { gateway, getFile: () => file };
+}
 
 function record(overrides: Partial<PendingRequestRecord> = {}): PendingRequestRecord {
   return {
@@ -132,5 +154,79 @@ describe("ApprovalController.cancel", () => {
     const result = await controller.cancel("req-1", undefined);
 
     expect(result).toEqual({ ok: false, error: "timeout" });
+  });
+});
+
+describe("ApprovalController.resolveAlways", () => {
+  it("reports canAllowAlways false and fails cleanly when no allowlist gateway was wired", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main");
+
+    expect(controller.canAllowAlways).toBe(false);
+    const result = await controller.resolveAlways("req-1", "git", { decision: "approve" });
+
+    expect(result).toEqual({ ok: false, error: "当前环境不支持始终允许" });
+    expect(requestSpy).not.toHaveBeenCalled();
+  });
+
+  it("writes the pattern to the allowlist THEN resolves the pending request", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway, getFile } = makeAllowlistGateway({ version: 1 });
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    expect(controller.canAllowAlways).toBe(true);
+    const result = await controller.resolveAlways("req-1", "git", { decision: "approve" });
+
+    expect(result).toEqual({ ok: true });
+    expect(getFile().agents?.metre?.allowlist).toEqual([{ pattern: "git" }]);
+    expect(requestSpy).toHaveBeenCalledWith("thread.pending.resolve", {
+      threadId: "agent:main:main",
+      requestId: "req-1",
+      resolution: { decision: "approve" },
+      descendant: false,
+    });
+  });
+
+  it("never resolves the pending request when the allowlist write fails", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const gateway: ExecApprovalsGateway = {
+      get: vi.fn(async () => ({ file: { version: 1 }, hash: "h0" })),
+      set: vi.fn(async () => {
+        throw new Error("写入允许清单失败");
+      }),
+    };
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    const result = await controller.resolveAlways("req-1", "git", { decision: "approve" });
+
+    expect(result.ok).toBe(false);
+    expect(requestSpy).not.toHaveBeenCalled();
+  });
+
+  it("skips the write and still resolves when the pattern is already listed", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway } = makeAllowlistGateway({
+      version: 1,
+      agents: { metre: { allowlist: [{ pattern: "git" }] } },
+    });
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    const result = await controller.resolveAlways("req-1", "git", { decision: "approve" });
+
+    expect(result).toEqual({ ok: true });
+    expect(gateway.set).not.toHaveBeenCalled();
+    expect(requestSpy).toHaveBeenCalledWith("thread.pending.resolve", expect.objectContaining({ requestId: "req-1" }));
+  });
+
+  it("rejects a blank pattern without touching the allowlist or resolving", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway } = makeAllowlistGateway({ version: 1 });
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    const result = await controller.resolveAlways("req-1", "   ", { decision: "approve" });
+
+    expect(result).toEqual({ ok: false, error: "无法识别要放行的命令" });
+    expect(gateway.set).not.toHaveBeenCalled();
+    expect(requestSpy).not.toHaveBeenCalled();
   });
 });
