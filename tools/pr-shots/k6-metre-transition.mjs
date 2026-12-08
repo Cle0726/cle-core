@@ -56,11 +56,15 @@ await captureShots({
     assert.ok(bridge.native, "native bridge should own window.PinkieMetreTransition");
     assert.deepEqual(bridge.keys, ["leave", "play"]);
 
-    assert.equal(
-      await page.evaluate(() => window.PinkieMetreTransition.play()),
-      null,
-      "under reduced motion the cover should decline",
-    );
+    // Don't rely on the context default alone: CI pages have reported
+    // prefers-reduced-motion as unset here. Turn on both signals the module
+    // reads (the media query and Pinkie's own switch) before asserting.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const declined = await page.evaluate(() => {
+      document.documentElement.setAttribute("data-pinkie-reduce-motion", "");
+      return window.PinkieMetreTransition.play() === null;
+    });
+    assert.ok(declined, "under reduced motion the cover should decline");
     assert.equal(await page.locator(".pk-metre-transition").count(), 0);
 
     await page.emulateMedia({ reducedMotion: "no-preference" });
