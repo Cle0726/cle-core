@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { captureShots } from "./lib.mjs";
+
+if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
+  console.log("[k6-mode-transition-fx] Skipping: requires SHOTS_MODE=pinkie");
+  process.exit(0);
+}
+
+const now = Date.now();
+const SESSION_KEY = "agent:main:mtfx-shot";
+const ASSISTANT_REPLY = "原生模式转场引擎已经就绪，切换模式时会丝滑展开动画并自动清理浮层。";
+const EXPECTED_MODES = ["chat", "project", "thinking", "learning", "unrestricted"];
+
+const scenario = {
+  sessionKey: SESSION_KEY,
+  assistantName: "Pinkie",
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "切到项目模式看看新的转场动画效果。" }],
+      timestamp: now - 60_000,
+    },
+    {
+      role: "assistant",
+      content: [{ type: "text", text: ASSISTANT_REPLY }],
+      model: "gpt-5.5",
+      provider: "openai",
+      timestamp: now - 30_000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "sessions.list": {
+      sessions: [
+        {
+          key: SESSION_KEY,
+          agentId: "main",
+          kind: "direct",
+          label: "模式转场引擎",
+          displayName: "模式转场引擎",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          updatedAt: now,
+        },
+      ],
+    },
+  },
+};
+
+await captureShots({
+  name: "k6-mode-transition-fx",
+  route: "chat",
+  scenario,
+  widths: [1440, 820],
+  async setup({ page }) {
+    // Block only this PR's legacy assets so the native engine must carry the behaviour.
+    await page.route(/\/laolao-mode-transition-fx\.js(?:\?|$)/, (route) =>
+      route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+    );
+    await page.route(/\/laolao-mode-transition-fx\.css(?:\?|$)/, (route) =>
+      route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+    );
+    await page.reload();
+
+    await page.getByText(ASSISTANT_REPLY).first().waitFor({ state: "visible", timeout: 30_000 });
+    await page
+      .locator("#laolao-splash")
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+
+    const api = await page.evaluate(async () => {
+      const fx = window.PinkieModeTransitionFx;
+      if (!fx) {
+        return null;
+      }
+      let urls = [];
+      if (typeof fx.assetUrls === "function") {
+        const raw = await fx.assetUrls("project");
+        if (typeof raw === "string") {
+          urls = [raw];
+        } else if (Array.isArray(raw)) {
+          urls = raw.filter((value) => typeof value === "string");
+        } else if (raw && typeof raw === "object") {
+          urls = Object.values(raw).filter((value) => typeof value === "string");
+        }
+      }
+      return {
+        frozen: Object.isFrozen(fx),
+        hasSupported: "supported" in fx,
+        warmType: typeof fx.warm,
+        playType: typeof fx.play,
+        assetUrlsType: typeof fx.assetUrls,
+        modes: Array.isArray(fx.modes) ? [...fx.modes] : null,
+        urls,
+        baseUrl: location.href,
+      };
+    });
+
+    assert.ok(api, "window.PinkieModeTransitionFx should exist");
+    assert.equal(api.frozen, true, "PinkieModeTransitionFx should be frozen");
+    assert.equal(api.hasSupported, true, "PinkieModeTransitionFx should expose supported");
+    assert.equal(api.warmType, "function", "PinkieModeTransitionFx.warm should be a function");
+    assert.equal(api.playType, "function", "PinkieModeTransitionFx.play should be a function");
+    assert.equal(
+      api.assetUrlsType,
+      "function",
+      "PinkieModeTransitionFx.assetUrls should be a function",
+    );
+    assert.ok(Array.isArray(api.modes), "PinkieModeTransitionFx.modes should be an array");
+    assert.equal(api.modes.length, 5, "PinkieModeTransitionFx.modes should list 5 modes");
+    for (const mode of EXPECTED_MODES) {
+      assert.ok(api.modes.includes(mode), `PinkieModeTransitionFx.modes should include ${mode}`);
+    }
+    assert.ok(api.urls.length > 0, 'assetUrls("project") should return at least one URL');
+    for (const url of api.urls) {
+      assert.doesNotThrow(
+        () => new URL(url, api.baseUrl),
+        `assetUrls("project") returned an invalid URL: ${url}`,
+      );
+    }
+
+    // Probe the native stylesheet with a hidden element that is removed immediately.
+    const probe = await page.evaluate(() => {
+      const element = document.createElement("div");
+      element.className = "laolao-mode-transition__stage";
+      element.setAttribute("aria-hidden", "true");
+      element.style.visibility = "hidden";
+      document.body.append(element);
+      try {
+        return { position: getComputedStyle(element).position };
+      } finally {
+        element.remove();
+      }
+    });
+    assert.equal(
+      probe.position,
+      "absolute",
+      "native mode-transition-fx.css should style .laolao-mode-transition__stage",
+    );
+  },
+});
