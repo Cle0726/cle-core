@@ -100,6 +100,7 @@ export class MetreLiveLayout extends LitElement {
     }
     .row-topbar {
       flex: none;
+      height: var(--topbar-h, 48px);
       position: relative;
       z-index: var(--metre-z-bar, 20);
     }
@@ -181,6 +182,12 @@ export class MetreLiveLayout extends LitElement {
         right: 0;
         bottom: 0;
         z-index: var(--metre-z-narrow-overlay, 60);
+      }
+      .shell[data-split-mode="overlay"] .stack-sidebar {
+        background: var(--metre-sidebar);
+      }
+      .shell[data-split-mode="overlay"] .stack-workbench {
+        background: var(--metre-bg);
       }
     }
   `;
