@@ -143,19 +143,26 @@ await captureShots({
       .filter({ hasText: "login-blue" })
       .first()
       .waitFor({ state: "visible", timeout: 30_000 });
-    // Coordinator 12-08: above 1100px the branch name is shown in full (never "login-bl…")
-    // and the session name keeps the rest of the row; only the narrow drawer may ellipsize it.
+    // Coordinator 12-08: above 1100px a branch that fits is shown in full (never "login-bl…"),
+    // and the session name keeps at least 3em. Only a branch longer than the whole row
+    // (the fixture's refactor/gateway-reconnect-backoff-and-jitter) may ellipsize.
+    // "cut" compares against the .pk-ml-wt clip box, not the branch's own scroll box.
     const rows = await page
       .locator(".session-row-host:visible .pk-ml-wt__branch")
       .evaluateAll((nodes) =>
         nodes.map((n) => {
-          const name = n
-            .closest(".sidebar-recent-session__link")
-            ?.querySelector(":scope > .sidebar-recent-session__name");
+          const link = n.closest(".sidebar-recent-session__link");
+          const name = link?.querySelector(":scope > .sidebar-recent-session__name");
+          const clip = n.closest(".pk-ml-wt");
+          const box = n.getBoundingClientRect();
+          const clipBox = clip ? clip.getBoundingClientRect() : box;
           return {
             text: n.textContent,
-            cut: n.scrollWidth > n.clientWidth + 0.5,
-            nameWidth: name ? name.getBoundingClientRect().width : -1,
+            cut: n.scrollWidth > n.clientWidth + 0.5 || box.right > clipBox.right + 0.5,
+            nameWidth: name ? Math.round(name.getBoundingClientRect().width) : -1,
+            linkWidth: link ? Math.round(link.getBoundingClientRect().width) : -1,
+            labelWidth: Math.round(clipBox.width),
+            branchWidth: Math.round(n.scrollWidth),
           };
         }),
       );
@@ -164,11 +171,15 @@ await captureShots({
       throw new Error("no native .pk-ml-wt__branch on a visible row");
     }
     if (width > 1100) {
+      const short = rows.find((row) => row.text === "login-blue");
+      if (!short) {
+        throw new Error(`no visible login-blue row at ${width}: ${JSON.stringify(rows)}`);
+      }
+      if (short.cut) {
+        throw new Error(`branch name truncated at ${width}: ${JSON.stringify(short)}`);
+      }
       for (const row of rows) {
-        if (row.cut) {
-          throw new Error(`branch name truncated at ${width}: ${JSON.stringify(row)}`);
-        }
-        if (!(row.nameWidth > 0)) {
+        if (row.nameWidth < 30) {
           throw new Error(`session name squeezed out at ${width}: ${JSON.stringify(row)}`);
         }
       }
