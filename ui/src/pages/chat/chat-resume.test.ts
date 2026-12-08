@@ -212,7 +212,9 @@ describe("chat-resume foreground recovery", () => {
     expect(reload).toHaveBeenCalledTimes(1);
 
     deferred.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
 
     h.advance(5000);
     h.fireOnline();

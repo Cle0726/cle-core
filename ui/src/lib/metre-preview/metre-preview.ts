@@ -191,7 +191,7 @@ export function createMetrePreview(deps: MetrePreviewDeps): MetrePreview {
     if (rest.length <= 20) {
       return url.host + rest;
     }
-    const first = url.pathname.split("/").filter(Boolean)[0] || "";
+    const first = url.pathname.split("/").find(Boolean) || "";
     return url.host + (first && first.length <= 16 ? `/${first}/…` : "/…");
   }
 
