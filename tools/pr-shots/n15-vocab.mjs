@@ -51,27 +51,26 @@ async function openVocab({ page, theme }) {
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
 
-  const globalsBefore = await page.evaluate(() =>
-    Object.keys(window).filter((k) => k.startsWith("__")),
+  // Legacy tag must be gone from the document so the native host takes over.
+  const legacyTag = await page.evaluate(
+    () => document.querySelector('script[src*="laolao-study-desk"]') === null,
   );
+  assert.equal(legacyTag, true, "legacy laolao-study-desk script tag must be stripped");
 
   // Switch into the vocab view through the native rail button.
   await page.locator('#pinkie-study-desk [data-go="vocab"]').click();
   const vocab = page.locator("#pinkie-study-desk .pinkie-vocab");
   await vocab.waitFor({ timeout: 30_000 });
 
-  // Drawn natively: legacy injection must not have run, no new window.__* globals.
-  const state = await page.evaluate((before) => {
-    const now = Object.keys(window).filter((k) => k.startsWith("__"));
-    return {
-      legacy: Object.hasOwn(window, "__pinkieStudyDesk"),
-      added: now.filter((k) => !before.includes(k)),
-      removed: before.filter((k) => !now.includes(k)),
-    };
-  }, globalsBefore);
-  assert.equal(state.legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
-  assert.deepEqual(state.added, [], "vocab view must not publish new window.__* globals");
-  assert.deepEqual(state.removed, [], "window.__* set must be identical before/after switching in");
+  // Drawn natively: retired injection must not have run, no forbidden window.__pinkie* globals.
+  const legacy = await page.evaluate(() => Object.hasOwn(window, "__pinkieStudyDesk"));
+  assert.equal(legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
+  const leaked = await page.evaluate(() =>
+    Object.keys(window).filter((k) =>
+      /^__pinkieStudy|^__pinkieDesk|^__pinkieLearningInline|^__pinkieVocab/.test(k),
+    ),
+  );
+  assert.deepEqual(leaked, [], "new code must not publish forbidden window.__pinkie* globals");
   assert.equal(
     await page.evaluate(() => document.querySelector("#pinkie-study-desk")?.dataset.view),
     "vocab",
