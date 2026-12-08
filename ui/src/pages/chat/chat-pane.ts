@@ -264,7 +264,7 @@ class ChatPane extends LitElement {
       this.planController?.handleSessionChange(nextSessionKey);
       void this.planController?.refresh();
     }
-    void state.loadAssistantIdentity();
+    void this.loadAssistantIdentity(state);
     void refreshChatAvatar(state);
     void refreshChatMetadata(state).finally(() => state.requestUpdate?.());
     const subscriptionSync = syncSelectedSessionMessageSubscription(state);
@@ -507,6 +507,13 @@ class ChatPane extends LitElement {
     return this;
   }
 
+  // The identity load writes the configured assistant name; re-apply the
+  // public-progress alias right after it lands.
+  private async loadAssistantIdentity(state: { loadAssistantIdentity: () => Promise<void> }) {
+    await state.loadAssistantIdentity();
+    this.publicProgressController?.prepare();
+  }
+
   override connectedCallback() {
     super.connectedCallback();
     this.addEventListener("pointerdown", this.handlePaneFocus);
@@ -744,10 +751,12 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
-    // K6-15 progress: one-time v3 settings migration + default assistant-name
-    // alias. The legacy laolao-progress.js still owns the pane marker class
-    // until the visual cutover; like the other controllers this is a no-op
-    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    // K6-15 progress (laolao-progress.js): one-time v3 settings migration,
+    // default assistant-name alias and the pane marker class that scopes the
+    // public-progress styles in skin-theme.css. prepare() runs on mount, on
+    // every connected gateway snapshot, after each identity load and on mode
+    // change -- the points that write the assistant name. No DOM observer.
+    this.classList.add("pinkie-public-progress");
     const publicProgressController = createPublicProgressController({
       getSessionKey: () => this.state?.sessionKey ?? "",
       getAssistantName: () => this.state?.assistantName ?? "",
@@ -779,6 +788,11 @@ class ChatPane extends LitElement {
       }
     });
     publicProgressController.prepare();
+    const preparePublicProgress = () => this.publicProgressController?.prepare();
+    window.addEventListener("laolao:modechange", preparePublicProgress);
+    chatState.addCleanup(() => {
+      window.removeEventListener("laolao:modechange", preparePublicProgress);
+    });
     // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
     // still renders the card until the visual cutover, so this is a no-op
     // while its bridge is present. No DOM observer, no window.__* globals.
@@ -1187,7 +1201,7 @@ class ChatPane extends LitElement {
         void finishStartup();
       });
       void refreshChatModelAuthStatus(state).finally(() => state.requestUpdate?.());
-      void state.loadAssistantIdentity();
+      void this.loadAssistantIdentity(state);
     }
     state.requestUpdate?.();
   }
