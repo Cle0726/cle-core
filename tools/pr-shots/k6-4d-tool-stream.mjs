@@ -22,6 +22,16 @@ import { captureShots } from "./lib.mjs";
 const now = Date.now();
 const PINKIE = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
 
+// Coordinator rule (12-07 17:32) for every K6 injection migration: in pinkie
+// mode, stub out the legacy injections this PR replaces (200 + empty body), so
+// the shots show only what the new native code paints. K6-4d replaces these
+// three files; all other skin injections (laolao-cle-stage.js etc.) load as usual.
+const BLOCKED_INJECTIONS = [
+  ["laolao-tool-stream.js", "application/javascript"],
+  ["laolao-tool-stream.css", "text/css"],
+  ["laolao-tool-kind.js", "application/javascript"],
+];
+
 // Finished pinkie-process cards render as closed <details>; their tool rows
 // only lay out once the card is open. In pinkie mode the skin
 // (laolao-cle-stage.js shapeRows) additionally folds each run of consecutive
@@ -166,6 +176,16 @@ await captureShots({
   name: "k6-4d-tool-stream",
   route: "chat",
   scenario,
+  async prepare({ page, pinkie }) {
+    if (!pinkie) {
+      return;
+    }
+    for (const [file, contentType] of BLOCKED_INJECTIONS) {
+      // Injections load as `/<file>?v=<hash>`; match the path with or without the query.
+      const pattern = new RegExp(`/${file.replaceAll(".", "\\.")}(?:\\?.*)?$`);
+      await page.route(pattern, (route) => route.fulfill({ status: 200, contentType, body: "" }));
+    }
+  },
   async setup({ page, gateway }) {
     await page
       .getByText("已经查完了：有 3 条相关改动，说明文件也确认过了。", { exact: true })
