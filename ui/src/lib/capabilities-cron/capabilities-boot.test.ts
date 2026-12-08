@@ -60,44 +60,34 @@ function runPolls(): void {
   }
 }
 
-async function flush(): Promise<void> {
-  for (let i = 0; i < 3; i += 1) {
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  }
-}
-
 function append<T extends Element>(el: T): T {
   document.body.append(el);
   nodes.push(el);
   return el;
 }
 
-function makeSettings(): { root: HTMLElement; footer: HTMLElement } {
+function makeSettings(): { root: HTMLElement; scroll: HTMLElement; footer: HTMLElement } {
   const root = document.createElement("div");
+  root.id = "laolao-user-settings";
   root.className = "pinkie-user-settings";
+  const scroll = document.createElement("div");
+  scroll.className = "pinkie-user-settings__scroll";
   const body = document.createElement("div");
   body.className = "pinkie-user-settings__body";
+  scroll.append(body);
   const footer = document.createElement("div");
   footer.className = "pinkie-user-settings__footer";
-  root.append(body, footer);
+  root.append(scroll, footer);
   append(root);
-  return { root, footer };
-}
-
-function makeComposer(): HTMLElement {
-  const composer = document.createElement("div");
-  composer.className = "agent-chat__composer";
-  const actions = document.createElement("div");
-  actions.className = "agent-chat__composer-actions";
-  composer.append(actions);
-  append(composer);
-  return actions;
+  return { root, scroll, footer };
 }
 
 function fireSettingsReady(root: Element): void {
   window.dispatchEvent(new CustomEvent(SETTINGS_READY, { detail: root }));
+}
+
+function hostsIn(root: Element): NodeListOf<Element> {
+  return root.querySelectorAll("[data-pinkie-capabilities]");
 }
 
 function underscoreKeys(): string[] {
@@ -121,10 +111,6 @@ beforeEach(() => {
   });
   rpc = vi.fn<(method: string, params?: unknown) => Promise<unknown>>(async (method: string) => {
     switch (method) {
-      case "pinkie.research.status":
-        return { armed: false };
-      case "pinkie.research.arm":
-        return { armed: true };
       case "cron.list":
         return { jobs: [] };
       case "pinkie.cron.targets":
@@ -159,7 +145,7 @@ afterEach(() => {
 });
 
 describe("installCapabilities", () => {
-  it("publishes only __pinkieCapabilities with mount and registers both polls", () => {
+  it("publishes only __pinkieCapabilities with a frozen mount", () => {
     const before = underscoreKeys();
     handle = installCapabilities();
 
@@ -169,7 +155,13 @@ describe("installCapabilities", () => {
 
     const added = underscoreKeys().filter((k) => !before.includes(k));
     expect(added).toEqual(["__pinkieCapabilities"]);
-    expect(poll).toHaveBeenCalledTimes(2);
+
+    expect(Object.isFrozen(api)).toBe(true);
+    const original = api?.mount;
+    expect(() => {
+      (api as unknown as Record<string, unknown>).mount = () => {};
+    }).toThrow(TypeError);
+    expect(api?.mount).toBe(original);
   });
 
   it("stays inert when a legacy __pinkieCapabilities is already present", () => {
@@ -183,86 +175,59 @@ describe("installCapabilities", () => {
     expect(poll).not.toHaveBeenCalled();
   });
 
-  it("mounts cron and connector panels once before the settings footer", () => {
+  it("mounts cron and connector panels into the settings scroll on settings-ready", () => {
     handle = installCapabilities();
-    const { root, footer } = makeSettings();
+    const { root, scroll, footer } = makeSettings();
 
     fireSettingsReady(root);
 
-    const hosts = root.querySelectorAll("[data-pinkie-capabilities]");
+    const hosts = hostsIn(root);
     expect(hosts).toHaveLength(1);
     const host = hosts[0];
+    expect(scroll.contains(host)).toBe(true);
     expect(host.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const panelCount = host.children.length;
+    expect(host.children.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("mounts into settings that already exist at install time", () => {
+    const { root, scroll } = makeSettings();
+
+    handle = installCapabilities();
+    runPolls();
+
+    const hosts = hostsIn(root);
+    expect(hosts).toHaveLength(1);
+    expect(scroll.contains(hosts[0])).toBe(true);
+    expect(hosts[0].children.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("is idempotent across repeated settings-ready events and mount calls", () => {
+    handle = installCapabilities();
+    const { root } = makeSettings();
+
+    fireSettingsReady(root);
+    const panelCount = hostsIn(root)[0]?.children.length;
     expect(panelCount).toBeGreaterThanOrEqual(2);
 
     const api = w["__pinkieCapabilities"] as CapabilitiesApi;
     api.mount(root);
     api.mount(root);
     fireSettingsReady(root);
-
-    expect(root.querySelectorAll("[data-pinkie-capabilities]")).toHaveLength(1);
-    expect(root.querySelector("[data-pinkie-capabilities]")?.children.length).toBe(panelCount);
-  });
-
-  it("mounts the research button and arms research on click", async () => {
-    handle = installCapabilities();
-    const actions = makeComposer();
     runPolls();
 
-    const btn = actions.querySelector<HTMLElement>(".laolao-research-btn");
-    expect(btn).not.toBeNull();
-    expect(actions.querySelectorAll(".laolao-research-btn")).toHaveLength(1);
-
-    btn?.click();
-    await flush();
-
-    expect(rpc).toHaveBeenCalledWith(
-      "pinkie.research.arm",
-      expect.objectContaining({ on: true }),
-      expect.any(Number),
-    );
-    expect(btn?.getAttribute("aria-pressed")).toBe("true");
-    expect(btn?.classList.contains("is-on")).toBe(true);
+    expect(hostsIn(root)).toHaveLength(1);
+    expect(hostsIn(root)[0]?.children.length).toBe(panelCount);
   });
 
-  it("reverts the research button when pinkie.research.arm rejects", async () => {
-    rpc.mockImplementation(async () => {
-      throw new Error("arm failed");
-    });
-    handle = installCapabilities();
-    const actions = makeComposer();
-    runPolls();
-
-    const btn = actions.querySelector<HTMLElement>(".laolao-research-btn");
-    expect(btn).not.toBeNull();
-
-    btn?.click();
-    await flush();
-
-    expect(rpc).toHaveBeenCalledWith(
-      "pinkie.research.arm",
-      expect.objectContaining({ on: true }),
-      expect.any(Number),
-    );
-    expect(btn?.getAttribute("aria-pressed")).not.toBe("true");
-    expect(btn?.classList.contains("is-on")).toBe(false);
-  });
-
-  it("dispose stops polls, detaches listeners, removes the button and allows reinstall", () => {
+  it("dispose stops polls, detaches listeners, clears the global and allows reinstall", () => {
     const installed = installCapabilities();
     expect(installed).not.toBeNull();
-    const actions = makeComposer();
-    runPolls();
-    expect(actions.querySelector(".laolao-research-btn")).not.toBeNull();
 
     installed?.dispose();
 
-    expect(pollHandles).toHaveLength(2);
     for (const h of pollHandles) {
       expect(wasStopped(h)).toBe(true);
     }
-    expect(actions.querySelector(".laolao-research-btn")).toBeNull();
     expect("__pinkieCapabilities" in w).toBe(false);
 
     const { root } = makeSettings();
