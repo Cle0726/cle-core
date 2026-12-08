@@ -77,7 +77,7 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
-// K6: native Metre favourite models bridge (window.Pinkie.fav); inert when legacy injection owns it.
+// K6: native Metre favourite models bridge (window.Pinkie.metre.fav); inert when legacy injection owns it.
 installMetreFav();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.

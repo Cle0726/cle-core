@@ -103,7 +103,9 @@ await captureShots({
 
     await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
     await page.getByText(ASSISTANT_REPLY).first().waitFor({ state: "visible", timeout: 30_000 });
-    await page.waitForFunction(() => typeof window.Pinkie?.fav?.decoratePicker === "function");
+    await page.waitForFunction(
+      () => typeof window.Pinkie?.metre?.fav?.decoratePicker === "function",
+    );
 
     const pickerSummary = page
       .locator(
