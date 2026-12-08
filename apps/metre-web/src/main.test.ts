@@ -639,6 +639,49 @@ describe("bindLiveShellActions", () => {
     handle.dispose();
   });
 
+  it("W11: metre-classic-switch navigates to /?mode=metre&session=<key> and keeps the session key", () => {
+    const target = new FakeShellTarget();
+    const navigate = vi.fn();
+    const handle = bindLiveShellActions(target, {
+      rpc: { request: vi.fn(async () => ({})) },
+      getSelectedKey: () => "agent:metre:a b",
+      setSelectedKey: vi.fn(),
+      refreshSessions: vi.fn(),
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+      navigate,
+    });
+    dispatchDetail(target, "metre-classic-switch", { mode: "metre" });
+    expect(navigate).toHaveBeenCalledWith("/?mode=metre&session=agent%3Ametre%3Aa+b");
+    dispatchDetail(target, "metre-classic-switch", { mode: "bogus" });
+    expect(navigate).toHaveBeenLastCalledWith("/?mode=metre&session=agent%3Ametre%3Aa+b");
+    handle.dispose();
+    dispatchDetail(target, "metre-classic-switch", { mode: "metre" });
+    expect(navigate).toHaveBeenCalledTimes(2);
+  });
+
+  it("W11: metre-classic-switch omits session when none is selected and is a no-op without navigate", () => {
+    const target = new FakeShellTarget();
+    const navigate = vi.fn();
+    const base = {
+      rpc: { request: vi.fn(async () => ({})) },
+      getSelectedKey: () => null,
+      setSelectedKey: vi.fn(),
+      refreshSessions: vi.fn(),
+      themeTarget: { setAttribute: vi.fn() },
+      themeStorage: createMemoryStorage(),
+      isThemeCurrentlyDark: () => false,
+    };
+    const h1 = bindLiveShellActions(target, { ...base, navigate });
+    dispatchDetail(target, "metre-classic-switch", { mode: "metre" });
+    expect(navigate).toHaveBeenCalledWith("/?mode=metre");
+    h1.dispose();
+    const h2 = bindLiveShellActions(target, base);
+    expect(() => dispatchDetail(target, "metre-classic-switch", { mode: "metre" })).not.toThrow();
+    h2.dispose();
+  });
+
   it("forwards valid metre-export-confirm events to onExportConfirm, ignores malformed payloads, and unsubscribes on dispose", () => {
     const target = new FakeShellTarget();
     const onExportConfirm = vi.fn();

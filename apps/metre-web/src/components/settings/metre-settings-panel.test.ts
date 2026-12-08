@@ -8,6 +8,7 @@ import {
   MetreSettingsResetEvent,
   type MetreSettingsPanel,
 } from "./metre-settings-panel.ts";
+import { ClassicSwitchEvent } from "../../state/classic-switch.ts";
 import { DEFAULT_METRE_SETTINGS, type MetreSettingsState } from "./settings-store.ts";
 
 function settings(overrides: Partial<MetreSettingsState> = {}): MetreSettingsState {
@@ -69,22 +70,11 @@ describe("metre-settings-panel field rendering", () => {
     expect(switchByLabelId(el, "reduced-motion-label").getAttribute("aria-checked")).toBe("false");
   });
 
-  it("reflects the new-Metre-web grayscale switch state", async () => {
-    const { el } = await mountPanel(settings({ newMetreWebEnabled: true }));
-
-    expect(switchByLabelId(el, "new-metre-toggle-label").getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("does not render the revert-to-legacy link while the grayscale switch is off", async () => {
+  it("always renders the revert-to-legacy link and no grayscale switch", async () => {
     const { el } = await mountPanel(settings({ newMetreWebEnabled: false }));
 
-    expect(revertLink(el)).toBeNull();
-  });
-
-  it("renders the revert-to-legacy link only once the grayscale switch is on", async () => {
-    const { el } = await mountPanel(settings({ newMetreWebEnabled: true }));
-
     expect(revertLink(el)).not.toBeNull();
+    expect(el.shadowRoot!.querySelector("#new-metre-toggle-label")).toBeNull();
   });
 });
 
@@ -128,34 +118,20 @@ describe("metre-settings-panel change dispatch", () => {
     expect(event.detail.settings).toStrictEqual(settings({ reducedMotion: true }));
   });
 
-  it("toggling the new-Metre-web switch on dispatches the updated snapshot and reveals the revert link", async () => {
-    const { el } = await mountPanel(settings({ newMetreWebEnabled: false }));
-    const handler = vi.fn();
-    el.addEventListener(MetreSettingsChangeEvent.eventType, handler);
-
-    switchByLabelId(el, "new-metre-toggle-label").click();
-    await el.updateComplete;
-
-    const event = handler.mock.calls[0]![0] as MetreSettingsChangeEvent;
-    expect(event.detail.settings.newMetreWebEnabled).toBe(true);
-    expect(revertLink(el)).not.toBeNull();
-  });
-
-  it("clicking the revert-to-legacy link turns the grayscale switch back off without touching other fields", async () => {
-    const { el } = await mountPanel(
-      settings({ newMetreWebEnabled: true, highContrast: true, sendKey: "modifier-enter" }),
-    );
-    const handler = vi.fn();
-    el.addEventListener(MetreSettingsChangeEvent.eventType, handler);
+  it("clicking the revert link navigates for real: dispatches metre-classic-switch and leaves settings untouched", async () => {
+    const { el } = await mountPanel(settings({ highContrast: true, sendKey: "modifier-enter" }));
+    const change = vi.fn();
+    const classic = vi.fn();
+    el.addEventListener(MetreSettingsChangeEvent.eventType, change);
+    document.body.addEventListener(ClassicSwitchEvent.eventType, classic);
 
     revertLink(el)!.click();
     await el.updateComplete;
 
-    const event = handler.mock.calls[0]![0] as MetreSettingsChangeEvent;
-    expect(event.detail.settings).toStrictEqual(
-      settings({ newMetreWebEnabled: false, highContrast: true, sendKey: "modifier-enter" }),
-    );
-    expect(revertLink(el)).toBeNull();
+    expect(change).not.toHaveBeenCalled();
+    expect(classic).toHaveBeenCalledOnce();
+    expect((classic.mock.calls[0]![0] as ClassicSwitchEvent).detail.mode).toBe("metre");
+    document.body.removeEventListener(ClassicSwitchEvent.eventType, classic);
   });
 });
 
@@ -184,8 +160,6 @@ describe("metre-settings-panel reset to defaults", () => {
     await el.updateComplete;
 
     expect(sendKeyChoice(el, "Enter 发送").getAttribute("aria-checked")).toBe("true");
-    expect(switchByLabelId(el, "new-metre-toggle-label").getAttribute("aria-checked")).toBe("false");
-    expect(revertLink(el)).toBeNull();
   });
 });
 
@@ -219,7 +193,7 @@ describe("metre-settings-panel accessibility contract", () => {
     const { el } = await mountPanel(settings());
 
     const switches = Array.from(el.shadowRoot!.querySelectorAll('button[role="switch"]'));
-    expect(switches).toHaveLength(3);
+    expect(switches).toHaveLength(2);
     for (const node of switches) {
       expect(["true", "false"]).toContain(node.getAttribute("aria-checked"));
       expect(node.hasAttribute("aria-labelledby")).toBe(true);
