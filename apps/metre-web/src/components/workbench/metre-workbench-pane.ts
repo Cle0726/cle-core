@@ -45,29 +45,31 @@ export class MetreWorkbenchPane extends LitElement {
     .tab-bar {
       display: flex;
       align-items: stretch;
-      gap: 2px;
+      gap: 4px;
       flex-shrink: 0;
-      border-bottom: 1px solid var(--metre-line-strong);
+      border-bottom: 1px solid var(--metre-line);
       background: var(--metre-sidebar);
+      padding: 4px 6px;
       overflow-x: auto;
     }
     .tab {
       display: flex;
       align-items: center;
       gap: 6px;
-      border: none;
-      border-right: 1px solid var(--metre-line);
+      border: 1px solid transparent;
+      border-radius: 999px;
       background: transparent;
       color: var(--metre-muted);
-      padding: 6px 6px 6px 12px;
+      padding: 4px 6px 4px 12px;
       cursor: pointer;
       font-size: 0.85em;
       white-space: nowrap;
       max-width: 220px;
     }
     .tab[aria-selected="true"] {
-      color: var(--metre-text);
-      background: var(--metre-surface);
+      color: var(--metre-accent);
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
     }
     .tab:hover {
       color: var(--metre-text);
