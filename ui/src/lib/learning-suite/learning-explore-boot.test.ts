@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExploreView } from "./explore-view.ts";
 import { installLearningExplore } from "./learning-explore-boot.ts";
 
 const LEGACY_KEY = "__pinkieLearningExplore";
-const read = (rel: string) => readFileSync(path.resolve(process.cwd(), rel), "utf8");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const read = (rel: string) => readFileSync(path.resolve(repoRoot, rel), "utf8");
 
 function makeView(visual: Record<string, unknown>): ExploreView {
   const element = document.createElement("div");
@@ -162,8 +164,10 @@ describe("learning-explore wiring", () => {
     expect(code).not.toMatch(/!important/);
     expect(code).not.toMatch(/light-dark\(/);
     expect(code).not.toMatch(/:host-context/);
-    expect(code).not.toMatch(/data-pinkie-night/);
-    expect(code).toMatch(/\[data-theme-mode="dark"\]/);
+    // Pinkie night is [data-pinkie-night] (night-mode-boot.ts), not always data-theme-mode="dark".
+    expect(code.replace(/\s+/g, " ")).toContain(
+      'html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-learning-inline {',
+    );
     expect(code).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*\{\s*animation: none;/);
     expect((code.match(/\{/g) ?? []).length).toBe((code.match(/\}/g) ?? []).length);
   });
