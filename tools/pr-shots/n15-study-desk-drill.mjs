@@ -180,10 +180,10 @@ async function openDrill({ page, theme }) {
         if (r.selectorText && /\.pk-drill-top/.test(r.selectorText)) {
           found = true;
         }
-        if (
-          r.selectorText &&
-          /\.pk-(?:drill|sheet|done|rate|blank|pair|combo)/.test(r.selectorText)
-        ) {
+        // Only drill-specific classes. `.pk-done` is shared with the reward layer, whose
+        // still-installed laolao-desk-reward.css carries its own `!important` rules; those
+        // must not fail this drill-only check.
+        if (r.selectorText && /\.pk-(?:drill|sheet|rate|blank|pair|combo)/.test(r.selectorText)) {
           if (r.cssText.includes(pseudo) || r.cssText.includes(bang)) {
             bad.push(r.selectorText);
           }
