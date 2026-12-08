@@ -38,8 +38,10 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, transparent), transparent 55%),
     color-mix(in srgb, var(--accent) 4%, var(--panel));
-  backdrop-filter: blur(26px) saturate(1.15);
+  /* -webkit- first: the build's minifier folds the pair and keeps only the
+     last declaration, so the unprefixed one must come last to survive. */
   -webkit-backdrop-filter: blur(26px) saturate(1.15);
+  backdrop-filter: blur(26px) saturate(1.15);
 }
 
 /* Right edge: a very faint light fade instead of a drawn line. */
@@ -84,8 +86,8 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* classic-shell.css and skin-ui-subtraction.css brand rules are (0,2,1); the
@@ -146,8 +148,8 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:not([data-pin
   border-radius: 10px;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   transform: none;
   position: relative;
 }
@@ -254,8 +256,8 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:not([data-pin
   border: 0;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   color: var(--sb-muted);
   border-radius: 10px;
   transition:

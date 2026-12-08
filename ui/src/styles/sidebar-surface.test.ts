@@ -191,6 +191,23 @@ describe("sidebar surface parity with the legacy injection", () => {
     expect(ruleBody(".sidebar")).not.toMatch(/background|backdrop-filter/);
   });
 
+  it("puts -webkit-backdrop-filter before backdrop-filter so the build keeps both", () => {
+    // The production CSS minifier folds the prefixed/unprefixed pair and keeps
+    // only the last one; unprefixed-last is the order that survives in Chromium.
+    for (const [selector, body] of rules()) {
+      const decls = body.split(";").map((decl) => decl.trim().split(":")[0]);
+      const prefixed = decls.indexOf("-webkit-backdrop-filter");
+      const plain = decls.indexOf("backdrop-filter");
+      if (prefixed === -1 && plain === -1) {
+        continue;
+      }
+      expect(plain, selector).toBeGreaterThan(-1);
+      if (prefixed !== -1) {
+        expect(prefixed, selector).toBeLessThan(plain);
+      }
+    }
+  });
+
   it("lifts the brand rule above classic-shell.css's brand rule", () => {
     const brand = rules().find(
       ([selector]) =>
