@@ -14,7 +14,25 @@
 // operations (replayEvents/listPending/getExecApprovals/getMetreStatus) are
 // always attempted; the transport itself may still reject them.
 
-import type { PendingRequestRecord, ThreadEventEnvelope, ThreadEventsReplayResult } from "./rpc-types.js";
+import type {
+  BackgroundWorkRecord,
+  PendingRequestRecord,
+  ThreadEventEnvelope,
+  ThreadEventsReplayResult,
+} from "./rpc-types.js";
+import {
+  parseChatHistoryResult,
+  type ChatHistoryMessage,
+  type ChatHistoryOptions,
+  type ChatHistoryResult,
+} from "./chat-history-client.js";
+
+export {
+  parseChatHistoryResult,
+  type ChatHistoryMessage,
+  type ChatHistoryOptions,
+  type ChatHistoryResult,
+};
 
 export type ThreadRpcConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
 
@@ -46,6 +64,11 @@ export interface PendingListResult {
   readonly threadId: string;
   readonly pending: readonly PendingRequestRecord[];
   readonly descendants?: readonly PendingRequestRecord[];
+}
+
+export interface BackgroundListResult {
+  readonly threadId: string;
+  readonly jobs: readonly BackgroundWorkRecord[];
 }
 
 export interface CancelPendingOptions {
@@ -181,6 +204,57 @@ export function parsePendingListResult(raw: unknown): PendingListResult | null {
   return result;
 }
 
+function parseBackgroundWorkRecord(candidate: unknown): BackgroundWorkRecord | null {
+  if (!isPlainRecord(candidate)) {
+    return null;
+  }
+  const jobId = typeof candidate.jobId === "string" ? candidate.jobId.trim() : "";
+  if (!jobId) {
+    return null;
+  }
+  const startedAt =
+    typeof candidate.startedAt === "number" && Number.isFinite(candidate.startedAt)
+      ? candidate.startedAt
+      : 0;
+  let detail: string | undefined;
+  if (typeof candidate.detail === "string" && candidate.detail.trim().length > 0) {
+    detail = candidate.detail.trim();
+  } else if (isPlainRecord(candidate.detail)) {
+    const summary =
+      (typeof candidate.detail.summary === "string" && candidate.detail.summary.trim()) ||
+      (typeof candidate.detail.command === "string" && candidate.detail.command.trim()) ||
+      (typeof candidate.detail.status === "string" && candidate.detail.status.trim()) ||
+      "";
+    if (summary) {
+      detail = summary;
+    }
+  }
+  return {
+    jobId,
+    ...(detail !== undefined ? { detail } : {}),
+    startedAt,
+  };
+}
+
+/** Parses a `thread.background.list` response; returns `null` for any shape it cannot trust. */
+export function parseBackgroundListResult(raw: unknown): BackgroundListResult | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  const { threadId } = raw;
+  if (typeof threadId !== "string" || !threadId || !Array.isArray(raw.jobs)) {
+    return null;
+  }
+  const jobs: BackgroundWorkRecord[] = [];
+  for (const item of raw.jobs) {
+    const parsed = parseBackgroundWorkRecord(item);
+    if (parsed) {
+      jobs.push(parsed);
+    }
+  }
+  return { threadId, jobs };
+}
+
 /** Parses a `thread.pending.cancel` response; returns `null` for any shape it cannot trust. */
 function parseCancelResult(raw: unknown): CancelPendingResult | null {
   if (!isPlainRecord(raw)) {
@@ -263,6 +337,25 @@ export class ThreadRpcClient {
   }
 
   /** Read-only: attempted regardless of connection state; the transport itself may still reject it. */
+  async getChatHistory(sessionKey: string, options?: ChatHistoryOptions): Promise<ChatHistoryResult> {
+    try {
+      const raw = await this.ports.rpc.request("chat.history", {
+        sessionKey,
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+        ...(options?.offset !== undefined ? { offset: options.offset } : {}),
+        ...(options?.maxChars !== undefined ? { maxChars: options.maxChars } : {}),
+      });
+      const result = parseChatHistoryResult(raw, sessionKey);
+      if (!result) {
+        throw new ThreadRpcRequestError("chat.history 返回了无法解析的历史消息结果");
+      }
+      return result;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  /** Read-only: attempted regardless of connection state; the transport itself may still reject it. */
   async replayEvents(threadId: string, afterSequence?: number): Promise<ThreadEventsReplayResult> {
     try {
       const raw = await this.ports.rpc.request("thread.events.replay", {
@@ -286,6 +379,20 @@ export class ThreadRpcClient {
       const result = parsePendingListResult(raw);
       if (!result) {
         throw new ThreadRpcRequestError("thread.pending.list 返回了无法解析的待处理请求列表");
+      }
+      return result;
+    } catch (error) {
+      throw toThreadRpcError(error);
+    }
+  }
+
+  /** Read-only: lists still-running background jobs for `threadId` via `thread.background.list`. */
+  async listBackground(threadId: string): Promise<BackgroundListResult> {
+    try {
+      const raw = await this.ports.rpc.request("thread.background.list", { threadId });
+      const result = parseBackgroundListResult(raw);
+      if (!result) {
+        throw new ThreadRpcRequestError("thread.background.list 返回了无法解析的后台任务列表");
       }
       return result;
     } catch (error) {

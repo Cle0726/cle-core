@@ -714,6 +714,41 @@ describe("gateway server chat", () => {
     });
   });
 
+  test("chat.send appends a user_message thread-event for the sender's own turn (K8-3 K1)", async () => {
+    await withMainSessionStore(async () => {
+      const runId = "idem-chat-send-user-message-1";
+      const sendRes = await rpcReq(ws, "chat.send", {
+        sessionKey: "main",
+        message: "hello from the user",
+        idempotencyKey: runId,
+      });
+      expect(sendRes.ok).toBe(true);
+      expect(sendRes.payload?.status).toBe("started");
+
+      const replayRes = await rpcReq<{
+        threadId?: string;
+        events?: Array<{ kind: string; payload: Record<string, unknown>; commandId?: string }>;
+      }>(ws, "thread.events.replay", { threadId: "agent:main:main" });
+      expect(replayRes.ok).toBe(true);
+      expect(replayRes.payload?.threadId).toBe("agent:main:main");
+      // The suite shares one gateway/thread-events instance across tests, so
+      // other chat.send calls against "main" earlier in this file may already
+      // have appended their own user_message envelopes to this thread -- key
+      // off this run's own commandId rather than the thread's total count.
+      const ownUserMessageEvents = (replayRes.payload?.events ?? []).filter(
+        (event) => event.kind === "user_message" && event.commandId === runId,
+      );
+      expect(ownUserMessageEvents).toHaveLength(1);
+      expect(ownUserMessageEvents[0]?.payload).toMatchObject({
+        text: "hello from the user",
+        role: "user",
+        messageId: `${runId}:user`,
+      });
+
+      await waitForAgentRunOk(runId);
+    });
+  });
+
   test("marks a running webchat session failed when dispatch rejects before a reply", async () => {
     await withMainSessionStore(async (dir) => {
       await writeSessionStore({

@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { matchRootFileOpenFailure, openRootFileSync } from "../infra/boundary-file-read.js";
+import { defaultMetreWebEnabled, loadMetreWebConfig } from "../infra/metre-web-preference.js";
 import { isWithinDir } from "../infra/path-safety.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { DEFAULT_ASSISTANT_IDENTITY, resolveAssistantIdentity } from "./assistant-identity.js";
@@ -48,6 +49,8 @@ export interface MetreWebRequestOptions {
   readonly rateLimiter?: AuthRateLimiter;
   /** Root of the Control UI bundle; the metre bundle lives in a sibling dir. */
   readonly controlUiRoot?: ControlUiRootState;
+  /** Test-only override for the state dir the Metre web preference is read from. */
+  readonly metreWebStateDir?: string;
 }
 
 function contentTypeForExt(ext: string): string {
@@ -137,7 +140,11 @@ async function authorizeMetreRead(
   });
 }
 
-function sendConfig(req: IncomingMessage, res: ServerResponse, opts: MetreWebRequestOptions): void {
+async function sendConfig(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts: MetreWebRequestOptions,
+): Promise<void> {
   const identity = opts.config
     ? resolveAssistantIdentity({ cfg: opts.config, agentId: opts.agentId })
     : DEFAULT_ASSISTANT_IDENTITY;
@@ -148,6 +155,13 @@ function sendConfig(req: IncomingMessage, res: ServerResponse, opts: MetreWebReq
     res.end();
     return;
   }
+  let metreWebEnabled = defaultMetreWebEnabled();
+  try {
+    metreWebEnabled = (await loadMetreWebConfig(opts.metreWebStateDir)).enabled;
+  } catch {
+    // Fail closed: an unreadable preference must never expose the frontend by accident;
+    // metreWebEnabled already holds defaultMetreWebEnabled() from its declaration above.
+  }
   res.statusCode = 200;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache");
@@ -155,7 +169,7 @@ function sendConfig(req: IncomingMessage, res: ServerResponse, opts: MetreWebReq
     JSON.stringify({
       basePath: `${normalizeMetreBasePath(opts.basePath)}/metre`,
       assistantName: identity.name,
-      metreWebEnabled: true,
+      metreWebEnabled,
       serverVersion: resolveRuntimeServiceVersion(process.env),
     }),
   );
@@ -257,7 +271,7 @@ export async function handleMetreWebHttpRequest(
     return true;
   }
   if (route.kind === "config") {
-    sendConfig(req, res, opts);
+    await sendConfig(req, res, opts);
     return true;
   }
 

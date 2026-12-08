@@ -28,6 +28,14 @@ export class MetreAskCard extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      box-sizing: border-box;
+      padding: 12px;
+      border: 1px solid var(--metre-line);
+      border-radius: 12px;
+      background: var(--metre-card);
+      color: var(--metre-text);
+      box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
+      font-family: var(--metre-sans);
     }
     .ask-card__question {
       font-size: 13px;
@@ -35,6 +43,7 @@ export class MetreAskCard extends LitElement {
       white-space: pre-wrap;
       word-break: break-word;
       margin-bottom: 8px;
+      color: var(--metre-text);
     }
     .ask-card__options {
       display: flex;
@@ -44,20 +53,29 @@ export class MetreAskCard extends LitElement {
     }
     button.ask-card__option {
       text-align: left;
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
       color: var(--metre-text);
-      border-radius: 6px;
+      border-radius: 10px;
       padding: 8px 12px;
       font: inherit;
       cursor: pointer;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
     }
     button.ask-card__option:hover:not(:disabled) {
+      background: var(--metre-accent-soft);
       border-color: var(--metre-accent);
       color: var(--metre-accent);
     }
+    button.ask-card__option:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
+    }
     button.ask-card__option:disabled {
-      opacity: 0.5;
+      opacity: 0.55;
       cursor: default;
     }
     .ask-card__freetext {
@@ -68,12 +86,24 @@ export class MetreAskCard extends LitElement {
     .ask-card__freetext-input {
       flex: 1 1 auto;
       box-sizing: border-box;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
-      background: var(--metre-bg);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      background: var(--metre-card);
       color: var(--metre-text);
-      padding: 6px 8px;
+      padding: 6px 10px;
       font: inherit;
+      transition: border-color var(--motion-fast, 160ms) ease;
+    }
+    .ask-card__freetext-input::placeholder {
+      color: var(--metre-muted);
+    }
+    .ask-card__freetext-input:hover:not(:disabled),
+    .ask-card__freetext-input:focus {
+      border-color: var(--metre-accent);
+    }
+    .ask-card__freetext-input:disabled {
+      opacity: 0.55;
+      cursor: default;
     }
     .ask-card__actions {
       display: flex;
@@ -81,21 +111,39 @@ export class MetreAskCard extends LitElement {
       gap: 8px;
     }
     button.ask-card__btn {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
       color: var(--metre-text);
-      border-radius: 6px;
+      border-radius: 999px;
       padding: 6px 14px;
       font: inherit;
       cursor: pointer;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
+    }
+    button.ask-card__btn:hover:not(:disabled) {
+      background: var(--metre-sidebar-hover);
+      border-color: var(--metre-line-strong);
+    }
+    button.ask-card__btn:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     button.ask-card__btn:disabled {
-      opacity: 0.5;
+      opacity: 0.55;
       cursor: default;
     }
     button.ask-card__btn--primary {
       border-color: var(--metre-accent);
-      color: var(--metre-accent);
+      background: var(--metre-accent);
+      color: var(--metre-card);
+    }
+    button.ask-card__btn--primary:hover:not(:disabled) {
+      background: var(--metre-accent);
+      border-color: var(--metre-accent);
+      color: var(--metre-card);
     }
   `;
 
