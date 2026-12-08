@@ -114,6 +114,9 @@ export class MetreLockGate extends LitElement {
       padding: 10px 12px;
       font: inherit;
     }
+    .lock-gate__input::placeholder {
+      color: var(--metre-muted);
+    }
     .lock-gate__input:disabled {
       opacity: 0.6;
     }
