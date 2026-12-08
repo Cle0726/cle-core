@@ -221,9 +221,6 @@ export function createMetreLock(deps: MetreLockDeps): MetreLock {
     title.id = "laolao-metre-lock-title";
     title.textContent = "输入开发者密码解锁 Metre";
 
-    const desc = make("p", "laolao-metre-lock-dialog__desc");
-    desc.textContent = "正式版里 Metre 默认锁定。输入开发者密码后，这台电脑会记住解锁状态。";
-
     const form = make("form", "laolao-metre-lock-dialog__form");
     const input = make("input", "laolao-metre-lock-dialog__input");
     input.type = "password";
@@ -248,7 +245,7 @@ export function createMetreLock(deps: MetreLockDeps): MetreLock {
 
     actions.append(cancelBtn, submitBtn);
     form.append(input, errorEl, actions);
-    dialog.append(title, desc, form);
+    dialog.append(title, form);
 
     let cooldownTimer = 0;
     let lockedUntil = Number(opts.initialStatus?.lockedUntil || 0);
