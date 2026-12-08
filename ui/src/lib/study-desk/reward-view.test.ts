@@ -41,6 +41,7 @@ describe("N16 reward view wiring", () => {
 
   it("mounts the completion screen and unmounts cleanly", async () => {
     const spec = createRewardViewSpec({ target: {}, getStickerSrc: (n) => `/s/${n}.webp` });
+    cleanups.push(() => spec.dispose());
     expect(spec.inert).toBe(false);
     const host = document.createElement("div");
     document.body.append(host);
@@ -61,19 +62,35 @@ describe("N16 reward view wiring", () => {
 
   it("shows the failed state with a retry button", () => {
     const spec = createRewardViewSpec({ target: {} });
+    cleanups.push(() => spec.dispose());
     const host = document.createElement("div");
     document.body.append(host);
     spec.mount(host, makeCtx({ failed: true }));
     expect(host.querySelector<HTMLElement>(".pk-done")?.dataset.state).toBe("failed");
     expect(host.querySelectorAll(".pk-done-actions button").length).toBeGreaterThan(0);
-    spec.dispose();
   });
 
   it("renders the reward screen through the real host from restored pane state", async () => {
-    document.documentElement.dataset.laolaoMode = "learning";
     const key = "agent:learning:main";
+    const pagesKey = `pinkie-desk-pages:${key}`;
+    const root = document.documentElement;
+    const prevMode = root.dataset.laolaoMode;
+    const prevPages = localStorage.getItem(pagesKey);
+    cleanups.push(() => {
+      if (prevMode === undefined) {
+        delete root.dataset.laolaoMode;
+      } else {
+        root.dataset.laolaoMode = prevMode;
+      }
+      if (prevPages === null) {
+        localStorage.removeItem(pagesKey);
+      } else {
+        localStorage.setItem(pagesKey, prevPages);
+      }
+    });
+    root.dataset.laolaoMode = "learning";
     localStorage.setItem(
-      `pinkie-desk-pages:${key}`,
+      pagesKey,
       JSON.stringify({
         panes: [{ view: "reward", rewardSummary: { stars: 5, accuracy: 0.9, ms: 188_000 } }],
       }),
