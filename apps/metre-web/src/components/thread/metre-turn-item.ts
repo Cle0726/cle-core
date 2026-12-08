@@ -788,12 +788,12 @@ export class MetreTurnItem extends LitElement {
                   打开子会话
                 </button>`
               : nothing}
-            ${parsed.childThreadId && (parsed.phase === "started" || parsed.phase === "running")
+            ${parsed.stopThreadId && (parsed.phase === "started" || parsed.phase === "running")
               ? html`<button
                   type="button"
                   class="subagent-stop"
                   data-testid="turn-subagent-stop"
-                  @click=${() => this.emitSubagentStop(parsed.childThreadId!)}
+                  @click=${() => this.emitSubagentStop(parsed.stopThreadId!)}
                 >
                   停止
                 </button>`

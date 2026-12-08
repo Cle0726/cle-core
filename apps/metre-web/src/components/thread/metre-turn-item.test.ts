@@ -634,6 +634,24 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
     }
   });
 
+  it("does not render a stop button when only fallback ids (sessionKey/threadId) are present", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "sub-fb",
+      sequence: 31,
+      threadId: "t1",
+      kind: "subagent.updated",
+      envelope: {
+        sequence: 31,
+        threadId: "t1",
+        kind: "subagent.updated",
+        payload: { sessionKey: "agent:metre:main", threadId: "t1", title: "x", status: "running" },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop"]')).toBeNull();
+  });
+
   it("shows a stop button on running subagent cards and emits metre-subagent-stop", async () => {
     const stopped: string[] = [];
     const onStop = (event: Event) => {

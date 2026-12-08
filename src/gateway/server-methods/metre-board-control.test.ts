@@ -363,6 +363,35 @@ describe("metre.subagent.stop", () => {
     expect(unknown.error.code).toBe("INVALID_REQUEST");
   });
 
+  it("rejects a parent thread id and never calls bridge.stopSession (open external parent session)", async () => {
+    const subsystem = seed();
+    const { bridge, stopSession } = fakeBridge(["root", "ext"]);
+    const abortSession = vi.fn(async () => true);
+    const handlers = createMetreBoardHandlers(subsystem, { bridge, abortSession });
+    const parent = await call(handlers, "metre.subagent.stop", { childThreadId: "root" });
+    expect(parent.ok).toBe(false);
+    expect(parent.error.code).toBe("INVALID_REQUEST");
+    const top = await call(handlers, "metre.subagent.stop", { childThreadId: "outside" });
+    expect(top.ok).toBe(false);
+    expect(stopSession).not.toHaveBeenCalled();
+    expect(abortSession).not.toHaveBeenCalled();
+  });
+
+  it("returns unsupported when an external child has no own session, without stopping the parent", async () => {
+    const subsystem = seed();
+    const { bridge, stopSession } = fakeBridge(["root"]);
+    const abortSession = vi.fn(async () => true);
+    const handlers = createMetreBoardHandlers(subsystem, { bridge, abortSession });
+    const reply = await call(handlers, "metre.subagent.stop", { childThreadId: "idle" });
+    expect(reply.ok).toBe(true);
+    expect(reply.payload).toMatchObject({
+      stopped: false,
+      unsupported: true,
+      childThreadId: "idle",
+    });
+    expect(stopSession).not.toHaveBeenCalled();
+  });
+
   it("requires operator.write scope", () => {
     expect(resolveCoreOperatorGatewayMethodScope("metre.subagent.stop")).toBe("operator.write");
   });

@@ -430,14 +430,43 @@ export function createMetreBoardHandlers(
           return;
         }
         const childThreadId = raw.trim();
-        if (!current.listThreads().some((entry) => entry.threadId === childThreadId)) {
+        const threads = current.listThreads();
+        const target = threads.find((entry) => entry.threadId === childThreadId);
+        if (!target) {
           reject(respond, `unknown thread ${childThreadId}`);
           return;
         }
+        // Only a real child thread may be stopped: it must have a parent that is not itself,
+        // and must not be the parent of any other thread (i.e. a parent/root session).
+        const isParentOfOthers = threads.some((entry) => entry.parentThreadId === childThreadId);
+        if (!target.parentThreadId || target.parentThreadId === childThreadId || isParentOfOthers) {
+          reject(respond, `thread ${childThreadId} is not a child thread; refusing to stop`);
+          return;
+        }
         const bridge = resolveBridge();
+        const parentHasOpenBridgeSession = bridge
+          .listSessions()
+          .some(
+            (session) => session.threadId === target.parentThreadId && session.status !== "closed",
+          );
         const isExternal = bridge
           .listSessions()
           .some((session) => session.threadId === childThreadId && session.status !== "closed");
+        if (
+          !isExternal &&
+          parentHasOpenBridgeSession &&
+          !ACTIVE_LIFECYCLE_STATES.has(current.lifecycle.getState(childThreadId).state)
+        ) {
+          // External engine without an independent child thread: never fall back to the parent.
+          respond(true, {
+            changed: false,
+            stopped: false,
+            unsupported: true,
+            reason: "external engine has no independent child thread",
+            childThreadId,
+          });
+          return;
+        }
         if (
           !isExternal &&
           !ACTIVE_LIFECYCLE_STATES.has(current.lifecycle.getState(childThreadId).state)
