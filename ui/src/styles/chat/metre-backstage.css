@@ -1,0 +1,20 @@
+/* metre-backstage-boot.ts —— 输入框左上沿的只读状态细带（降级版），只在 Metre 下出现。 */
+html:not([data-laolao-mode="metre"]) .pk-metre-backstage { display: none !important; }
+.pk-metre-backstage {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% + 2px);
+  z-index: 2;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg, #fff) 88%, transparent);
+  color: var(--muted, #666);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.pk-metre-backstage[data-tone="fail"] { color: var(--danger, #c0392b); }
+.pk-metre-backstage[data-tone="wait"] { color: var(--warn, #b7791f); }
+.pk-metre-backstage[data-tone="run"],
+.pk-metre-backstage[data-tone="ok"] { color: var(--ok, #2f855a); }
