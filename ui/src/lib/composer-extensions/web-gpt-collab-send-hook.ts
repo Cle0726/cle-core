@@ -3,6 +3,7 @@ export type WebGptBeforeSendResult = "native" | "web-direct" | "blocked" | "canc
 export interface WebGptBeforeSendContext {
   sessionKey: string;
   message: string;
+  hasAttachments?: boolean;
   isCurrent: () => boolean;
 }
 
@@ -11,6 +12,7 @@ export type WebGptBeforeSendHandler = (
 ) => Promise<WebGptBeforeSendResult>;
 
 let activeHandler: WebGptBeforeSendHandler | null = null;
+let pendingBeforeSend: Promise<WebGptBeforeSendResult> | null = null;
 
 export function registerWebGptBeforeSend(handler: WebGptBeforeSendHandler): () => void {
   activeHandler = handler;
@@ -21,11 +23,25 @@ export function registerWebGptBeforeSend(handler: WebGptBeforeSendHandler): () =
   };
 }
 
-export async function runWebGptBeforeSend(
-  ctx: WebGptBeforeSendContext,
-): Promise<WebGptBeforeSendResult> {
+export function pendingWebGptBeforeSend(): Promise<WebGptBeforeSendResult> | null {
+  return pendingBeforeSend;
+}
+
+export function runWebGptBeforeSend(ctx: WebGptBeforeSendContext): Promise<WebGptBeforeSendResult> {
   if (!activeHandler) {
-    return "native";
+    return Promise.resolve("native");
   }
-  return activeHandler(ctx);
+  let raw: Promise<WebGptBeforeSendResult>;
+  try {
+    raw = Promise.resolve(activeHandler(ctx));
+  } catch (err) {
+    raw = Promise.reject(err);
+  }
+  const run = raw.finally(() => {
+    if (pendingBeforeSend === run) {
+      pendingBeforeSend = null;
+    }
+  });
+  pendingBeforeSend = run;
+  return run;
 }

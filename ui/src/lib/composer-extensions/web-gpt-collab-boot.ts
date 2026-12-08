@@ -145,7 +145,8 @@ export function installWebGptCollab(
 
   let disposed = false;
   let activated = false;
-  let bypassOnce = false;
+  let bypassUntil = 0;
+  const BYPASS_TTL_MS = 1500;
   let controller: WebGptCollabController | null = null;
   const cleanups: Unsubscribe[] = [];
 
@@ -205,23 +206,53 @@ export function installWebGptCollab(
     ctl.mount();
 
     cleanups.push(
-      registerWebGptBeforeSend(async ({ message, isCurrent }): Promise<WebGptBeforeSendResult> => {
-        if (bypassOnce) {
-          bypassOnce = false;
-          return "native";
-        }
-        if (!isCollabEnabled(env) || doc.querySelector(".laolao-deep-think-btn.is-selected")) {
-          return "native";
-        }
-        try {
-          return await turn.prepare(message, isCurrent);
-        } catch (err) {
-          env.toast.show(
-            `${err instanceof Error ? err.message : "网页 GPT 协作暂时不可用"}；消息仍在输入框，未调用本地模型`,
-          );
-          return "blocked";
-        }
-      }),
+      // 非 async：同步前缀须在 send.click() 内立即执行，旧 delegateNativeSend 才能接住按钮。
+      registerWebGptBeforeSend(
+        ({ message, hasAttachments, isCurrent }): Promise<WebGptBeforeSendResult> => {
+          if (bypassUntil > 0) {
+            const active = Date.now() <= bypassUntil;
+            bypassUntil = 0;
+            if (active) {
+              return Promise.resolve("native");
+            }
+          }
+          if (!isCollabEnabled(env) || doc.querySelector(".laolao-deep-think-btn.is-selected")) {
+            return Promise.resolve("native");
+          }
+          const work: Promise<WebGptBeforeSendResult> = hasAttachments
+            ? (env.toast.show("网页 GPT 协作不支持附件；消息与附件仍在输入框，未调用本地模型"),
+              Promise.resolve("blocked" as const))
+            : turn.prepare(message, isCurrent).catch((err: unknown) => {
+                env.toast.show(
+                  `${err instanceof Error ? err.message : "网页 GPT 协作暂时不可用"}；消息仍在输入框，未调用本地模型`,
+                );
+                return "blocked" as const;
+              });
+          const startupHome = win["__laolaoStartupHome"] as
+            | {
+                delegateNativeSend?: (
+                  button: HTMLButtonElement,
+                  prepare: () => Promise<{ status: WebGptBeforeSendResult; notified?: boolean }>,
+                ) => boolean;
+              }
+            | undefined;
+          if (typeof startupHome?.delegateNativeSend === "function") {
+            for (const btn of Array.from(
+              doc.querySelectorAll<HTMLButtonElement>(".chat-send-btn"),
+            )) {
+              if (
+                startupHome.delegateNativeSend(btn, async () => {
+                  const status = await work;
+                  return { status, notified: status === "blocked" || status === "cancelled" };
+                })
+              ) {
+                break;
+              }
+            }
+          }
+          return work;
+        },
+      ),
     );
 
     // 旧全局名：laolao-deep-think.js 与 WebKit 宿主仍会读取。
@@ -231,7 +262,7 @@ export function installWebGptCollab(
       [COMPAT_PREPARE]: (preview?: string, isCurrent?: () => boolean) =>
         turn.prepare(preview, isCurrent),
       [COMPAT_ALLOW]: (): void => {
-        bypassOnce = true;
+        bypassUntil = Date.now() + BYPASS_TTL_MS;
       },
     };
     Object.assign(win, compat);
