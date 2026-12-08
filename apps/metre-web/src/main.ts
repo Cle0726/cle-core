@@ -969,9 +969,8 @@ export async function bootstrap(): Promise<void> {
     target: app,
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
-    onChange: () => paint(),
+    onChange: () => requestRepaint?.(),
   });
-  diffWorkbenchWire.setActiveThread(selectedKey);
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
@@ -1069,6 +1068,7 @@ export async function bootstrap(): Promise<void> {
     };
   };
   requestRepaint = paint;
+  diffWorkbenchWire.setActiveThread(selectedKey);
 
   refreshSessions = async () => {
     try {
