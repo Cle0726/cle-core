@@ -9,6 +9,10 @@
 // (seeded with two stashed drafts through an in-memory storage and a fixed
 // clock) via --sections.
 //
+// Blocks the legacy injection this PR replaces -- laolao-metre-stash.js and
+// laolao-metre-stash.css are answered with an empty 200 (--block-injections
+// metre-stash) -- so the shots can only show the migrated cle-core code.
+//
 // Usage: node tools/pr-shots/k6-metre-stash.mjs --out <dir>
 
 import { execFileSync } from "node:child_process";
@@ -57,6 +61,8 @@ execFileSync(
     "wide",
     "--browser",
     "chromium",
+    "--block-injections",
+    "metre-stash",
   ],
   { stdio: "inherit" },
 );
