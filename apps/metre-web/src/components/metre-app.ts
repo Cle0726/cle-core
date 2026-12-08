@@ -100,7 +100,7 @@ import {
 // directly from "./metre-app.js"); the implementation itself now lives in
 // state/connection-state.ts alongside the other pure ConnectionModel logic.
 export { deriveConnectionModel };
-import { buildSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
+import { buildSessionTree, flattenSessionTree, type SessionFilter } from "../state/session-tree-store.js";
 import {
   projectTurnItems,
   ThreadHistoryState,
@@ -124,6 +124,8 @@ import type { ApprovalController } from "./approval/approval-controller.js";
 import "./approval/metre-lock-gate.js";
 import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
+import { resolveLivePermChipsProps } from "./permissions/external-perm-wiring.js";
+import type { RuntimeModeId } from "./permissions/perm-policy.js";
 import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
 import type { PaneMode } from "../controllers/pane-controller.js";
@@ -133,12 +135,16 @@ import "./diff/metre-diff-panel.js";
 import "./panes/metre-all-sessions-board.js";
 import type { AllSessionsUsageStat } from "./panes/metre-all-sessions-board.js";
 import { buildAllSessionsView } from "./panes/all-sessions-store.js";
-import type { SessionFilter } from "../state/session-tree-store.js";
 import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
 import "./sidebar/metre-sidebar-panel.js";
-import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
+import type {
+  SidebarFilterChangeEventDetail,
+  SidebarRenameEventDetail,
+  SidebarSessionEventDetail,
+  SidebarSessionMeta,
+} from "./sidebar/metre-sidebar-panel.js";
 import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
@@ -295,6 +301,10 @@ export interface MetreAppModel {
   readonly engineMenuState?: EngineMenuState | null;
   /** Optional host callback invoked when the user picks an engine or model. */
   readonly onEngineMenuChange?: ((state: EngineMenuState) => void) | null;
+  /** Optional selected runtime permission mode for `<metre-perm-chips>`. */
+  readonly selectedRuntimeMode?: RuntimeModeId | null;
+  /** Optional host callback invoked when the user picks a runtime mode. */
+  readonly onRuntimeModeChange?: ((modeId: RuntimeModeId) => void) | null;
   /** Optional live ensemble board data -- accepts either the raw
    * `MetreBoardSnapshotView` from `#342`/`#349` or a pre-built
    * `EnsembleBoardModel`. Absent/null renders the empty board safely. */
@@ -344,6 +354,32 @@ export interface MetreAppModel {
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
   /** Optional live project-memory editor snapshot backed by `pinkie.metre.memory`. */
   readonly memoryEditor?: MemoryEditorBridgeSnapshot | null;
+  /** Optional sidebar management actions (pin/archive/rename/delete/filter),
+   * backed by `SidebarManagementBridge` (#426, W7-WIRE). Absent/null keeps
+   * every row action and the status filter unmounted -- same
+   * absent-means-not-wired-yet contract as `recap`/`telemetrySummary`. */
+  readonly sidebarActions?: SidebarActionsPort | null;
+}
+
+/**
+ * Minimal port this file needs from `SidebarManagementBridge` to drive the
+ * sidebar's pin/archive/rename/delete/filter actions and reflect their
+ * live state (pending keys, per-row error, current filter) back into the
+ * panel. Structurally compatible with `SidebarManagementSnapshot` plus the
+ * bridge's five mutating methods -- this file never imports the bridge
+ * class itself, only this port shape, so main.ts stays the single place
+ * that constructs the real bridge.
+ */
+export interface SidebarActionsPort {
+  readonly filter: SessionFilter;
+  readonly metaByKey: ReadonlyMap<string, SidebarSessionMeta>;
+  readonly pendingKeys: ReadonlySet<string>;
+  readonly lastErrorByKey: ReadonlyMap<string, string>;
+  setFilter(filter: SessionFilter): void;
+  togglePin(key: string): void;
+  toggleArchive(key: string): void;
+  renameSession(key: string, label: string | null): void;
+  deleteSession(key: string): void;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -487,6 +523,29 @@ export function resolveSplitMode(viewportWidth: number): SplitMode {
 /** Maps a `(max-width: 919px)` matchMedia boolean onto `<metre-live-layout>`'s `SplitMode`. */
 export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
   return matchesNarrow ? "overlay" : "dock";
+}
+
+/** Whether an open workbench pushes the (non-collapsed) sidebar out of view.
+ * Mirrors `<metre-live-layout>`'s overlay rule that hides the sidebar drawer
+ * while the workbench drawer is open, so the narrow chat column keeps its
+ * width; the topbar's hamburger state and the sidebar toggle follow it. */
+export function sidebarYieldsToWorkbench(splitMode: SplitMode, workbenchOpen: boolean): boolean {
+  return splitMode === "overlay" && workbenchOpen;
+}
+
+/** Next `{ sidebarCollapsed, workbench closed? }` for a sidebar toggle. While the
+ * workbench holds the narrow room the sidebar can't be seen (collapsed or
+ * not), so the toggle always means "show the sidebar": expand it and close
+ * the workbench, which is the "back to the conversation" path. */
+export function nextSidebarToggle(
+  sidebarCollapsed: boolean,
+  splitMode: SplitMode,
+  workbenchOpen: boolean,
+): { readonly sidebarCollapsed: boolean; readonly closeWorkbench: boolean } {
+  if (sidebarYieldsToWorkbench(splitMode, workbenchOpen)) {
+    return { sidebarCollapsed: false, closeWorkbench: true };
+  }
+  return { sidebarCollapsed: !sidebarCollapsed, closeWorkbench: false };
 }
 
 @customElement("metre-app")
@@ -737,6 +796,19 @@ export class MetreApp extends LitElement {
       background: var(--metre-surface);
       min-height: 0;
       overflow: hidden;
+    }
+    /* 总谱面板正文与 .workbench-content 同一内边距，不贴面板左边框。 */
+    .scenario-summary-body {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px 14px;
+      box-sizing: border-box;
+    }
+    .scenario-summary-body h3,
+    .scenario-summary-body p {
+      margin: 0;
     }
     .scenario-summary-nav-toggle {
       background: var(--metre-surface);
@@ -1060,7 +1132,8 @@ export class MetreApp extends LitElement {
           .activePaneMode=${this.activePaneMode}
           .locked=${Boolean(this.model.locked || this.model.lockStatus?.locked)}
           .theme=${this.model.theme ?? "light"}
-          ?sidebar-expanded=${!this.sidebarCollapsed}
+          ?sidebar-expanded=${!this.sidebarCollapsed &&
+          !sidebarYieldsToWorkbench(this.splitMode, this.activePaneMode !== null)}
           @metre-topbar-sidebar-toggle=${() => this.toggleSidebar()}
           @metre-topbar-pane-select=${(event: TopbarPaneSelectEvent) => this.handleTopbarPaneSelect(event)}
           @metre-topbar-shortcuts-help=${() => {
@@ -1071,11 +1144,25 @@ export class MetreApp extends LitElement {
           slot="sidebar"
           .roots=${roots}
           .selectedKey=${selectedKey}
+          .filter=${this.model.sidebarActions?.filter ?? "all"}
+          .metaByKey=${this.model.sidebarActions?.metaByKey ?? new Map()}
+          .pendingSessionKeys=${this.model.sidebarActions?.pendingKeys ?? new Set()}
+          .lastErrorByKey=${this.model.sidebarActions?.lastErrorByKey ?? new Map()}
           @metre-sidebar-select=${(event: CustomEvent<SidebarSessionEventDetail>) =>
             this.emitSessionJump(event.detail.key)}
           @metre-sidebar-new=${() =>
             this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }))}
           @metre-sidebar-close=${() => this.setSidebarCollapsed(true)}
+          @metre-sidebar-toggle-pin=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.togglePin(event.detail.key)}
+          @metre-sidebar-toggle-archive=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.toggleArchive(event.detail.key)}
+          @metre-sidebar-rename=${(event: CustomEvent<SidebarRenameEventDetail>) =>
+            this.model.sidebarActions?.renameSession(event.detail.key, event.detail.label)}
+          @metre-sidebar-delete=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.deleteSession(event.detail.key)}
+          @metre-sidebar-filter-change=${(event: CustomEvent<SidebarFilterChangeEventDetail>) =>
+            this.model.sidebarActions?.setFilter(event.detail.filter)}
         >
           <div class="sidebar-footer" slot="footer" role="status">
             <span class="sidebar-footer-status">${connectionLabel(this.model.connection)}</span>
@@ -1123,11 +1210,28 @@ export class MetreApp extends LitElement {
               @metre-draft-stash-change=${(event: CustomEvent<DraftStashChangeDetail>) =>
                 this.handleDraftStashChange(event.detail.value)}
             ></metre-draft-stash>
-            ${this.model.safety ? html`<metre-perm-chips
-              slot="leading"
-              .gateway=${this.model.safety.execApprovalsGateway}
-              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
-            ></metre-perm-chips>` : nothing}
+            ${this.model.safety
+              ? ((safety) => {
+                  const permProps = resolveLivePermChipsProps({
+                    selectedEngineId: this.model.engineMenuState?.selectedEngineId,
+                    shellDisabled:
+                      guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false,
+                    safetyRuntimePolicy: safety.runtimePolicy,
+                    execApprovalsGateway: safety.execApprovalsGateway,
+                    selectedRuntimeMode: this.model.selectedRuntimeMode,
+                  });
+                  return html`<metre-perm-chips
+                    slot="leading"
+                    .gateway=${permProps.gateway}
+                    .runtimePolicy=${permProps.runtimePolicy}
+                    .externalOnly=${permProps.externalOnly}
+                    .runtimeMode=${permProps.runtimeMode}
+                    .disabled=${permProps.disabled}
+                    @metre-runtime-mode-change=${(event: CustomEvent<{ modeId: RuntimeModeId }>) =>
+                      this.model.onRuntimeModeChange?.(event.detail.modeId)}
+                  ></metre-perm-chips>`;
+                })(this.model.safety)
+              : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
@@ -1427,7 +1531,11 @@ export class MetreApp extends LitElement {
   }
 
   private toggleSidebar(): void {
-    this.sidebarCollapsed = !this.sidebarCollapsed;
+    const next = nextSidebarToggle(this.sidebarCollapsed, this.splitMode, this.activePaneMode !== null);
+    this.sidebarCollapsed = next.sidebarCollapsed;
+    if (next.closeWorkbench) {
+      this.activePaneMode = null;
+    }
   }
 
   private setSidebarCollapsed(collapsed: boolean): void {
@@ -1504,7 +1612,7 @@ export class MetreApp extends LitElement {
     });
     switch (effect.kind) {
       case "toggle-sidebar":
-        this.sidebarCollapsed = !this.sidebarCollapsed;
+        this.toggleSidebar();
         return true;
       case "toggle-palette":
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "palette");
