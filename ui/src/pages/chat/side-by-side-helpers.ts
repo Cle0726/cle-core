@@ -179,7 +179,6 @@ export function extractLastAssistantSideBySideText(
 ): string {
   const list = Array.isArray(messages) ? messages : [];
   const last = list
-    // oxlint-disable-next-line unicorn/prefer-array-find -- takes the last match via .at(-1)
     .filter((item) => {
       if (!item || typeof item !== "object") {
         return false;

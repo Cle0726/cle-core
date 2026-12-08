@@ -74,13 +74,11 @@ export function matchHistoryItem(
   }
   // 失败后自动重试的同一次发送：实时记录里会有两条同时间、同 idempotencyKey 的用户消息
   // （第一次尝试那条已被重试分支替掉）。取最后一条——它才在当前分支上。
-  // oxlint-disable-next-line eslint/no-underscore-dangle -- host-injected __openclaw global
   const send = candidates[0]?.__openclaw?.idempotencyKey;
   if (
     candidates.length > 1 &&
     typeof send === "string" &&
     send &&
-    // oxlint-disable-next-line eslint/no-underscore-dangle -- host-injected __openclaw global
     candidates.every((item) => item?.__openclaw?.idempotencyKey === send)
   ) {
     return candidates[candidates.length - 1] ?? null;
@@ -89,7 +87,6 @@ export function matchHistoryItem(
 }
 
 export function entryIdOf(item: unknown): string {
-  // oxlint-disable-next-line eslint/no-underscore-dangle -- host-injected __openclaw global
   const openclaw = (item as MessageActionHistoryItem | null | undefined)?.__openclaw;
   return typeof openclaw?.id === "string" ? openclaw.id : "";
 }
@@ -161,7 +158,7 @@ export function mergePendingRatings(
   serverRatings: Record<string, string> | null | undefined,
   pendingRatings: ReadonlyMap<string, string | null | undefined>,
 ): Record<string, string> {
-  const merged: Record<string, string> = { ...serverRatings };
+  const merged: Record<string, string> = { ...(serverRatings ?? {}) };
   for (const [id, value] of pendingRatings) {
     if (value) {
       merged[id] = value;

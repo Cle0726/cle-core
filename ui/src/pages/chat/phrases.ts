@@ -17,9 +17,7 @@ import { localizeToolDetailZh } from "../../lib/cle-signature/tool-detail-zh.ts"
  */
 export function localizedChromeLabel(value: string, element?: ScopeElement | null): string {
   const locale = i18n.getLocale();
-  if (locale !== "zh-CN" && locale !== "zh-TW") {
-    return value;
-  }
+  if (locale !== "zh-CN" && locale !== "zh-TW") return value;
   return localizedChromeValue(value, element);
 }
 
@@ -274,18 +272,10 @@ const isOverviewHint = (element: ScopeElement | null | undefined) =>
   Boolean(closest(element, ".ov-card__hint"));
 
 function exactPhraseAllowed(phrase: string, element: ScopeElement | null | undefined): boolean {
-  if (STATUS_EXACT_PHRASES.has(phrase)) {
-    return isStatusContext(element);
-  }
-  if (TOOL_EXACT_PHRASES.has(phrase)) {
-    return isToolContext(element);
-  }
-  if (QUEUE_EXACT_PHRASES.has(phrase)) {
-    return isQueueContext(element);
-  }
-  if (/^(?:颜色|顏色)模式：/.test(phrase)) {
-    return matches(element, ".theme-mode-toggle");
-  }
+  if (STATUS_EXACT_PHRASES.has(phrase)) return isStatusContext(element);
+  if (TOOL_EXACT_PHRASES.has(phrase)) return isToolContext(element);
+  if (QUEUE_EXACT_PHRASES.has(phrase)) return isQueueContext(element);
+  if (/^(?:颜色|顏色)模式：/.test(phrase)) return matches(element, ".theme-mode-toggle");
   return true;
 }
 
@@ -315,33 +305,21 @@ export function localizedChromeValue(value: string, element?: ScopeElement | nul
   ) {
     return "刚刚";
   }
-  if (/^(?:just now|now)$/i.test(value) && closest(element, ".sidebar-recent-session")) {
+  if (/^(?:just now|now)$/i.test(value) && closest(element, ".sidebar-recent-session"))
     return "刚刚";
-  }
-  if (/^per page$/i.test(value) && closest(element, ".data-table-pagination__size")) {
-    return "条/页";
-  }
+  if (/^per page$/i.test(value) && closest(element, ".data-table-pagination__size")) return "条/页";
   const mapped = EXACT_PHRASES.get(value);
-  if (mapped && exactPhraseAllowed(value, element)) {
-    return mapped;
-  }
+  if (mapped && exactPhraseAllowed(value, element)) return mapped;
   const duplicateCount = value.match(/^(\d+) consecutive identical messages collapsed$/i);
-  if (duplicateCount) {
-    return `连续 ${duplicateCount[1]} 条相同消息已折叠`;
-  }
+  if (duplicateCount) return `连续 ${duplicateCount[1]} 条相同消息已折叠`;
   const messageContext = value.match(/^Message context for (.+)$/i);
-  if (messageContext) {
-    return `消息信息：${messageContext[1]}`;
-  }
+  if (messageContext) return `消息信息：${messageContext[1]}`;
   const reply =
     closest(element, ".chat-reply-pill__label, .chat-reply-preview__label") &&
     value.match(/^Replying to(?: (.+))?$/i);
-  if (reply) {
+  if (reply)
     return reply[1] === "current message" ? "回复当前消息" : reply[1] ? `回复 ${reply[1]}` : "回复";
-  }
-  if (value === "% ctx" && closest(element, ".msg-meta__ctx")) {
-    return "% 上下文";
-  }
+  if (value === "% ctx" && closest(element, ".msg-meta__ctx")) return "% 上下文";
   const rowSummary = value.match(/^(\d+)\s*-\s*(\d+)\s+of\s+(\d+)\s+rows?$/i);
   if (rowSummary && closest(element, ".data-table-wrapper")) {
     return `显示第 ${rowSummary[1]}–${rowSummary[2]} 条，共 ${rowSummary[3]} 条`;
@@ -359,20 +337,12 @@ export function translateTextNode(value: string, element?: ScopeElement | null):
   const trailing = value.match(/\s*$/)?.[0] ?? "";
   const core = value.slice(leading.length, value.length - trailing.length);
   const localized = localizedChromeValue(core, element);
-  if (localized !== core) {
-    return `${leading}${localized}${trailing}`;
-  }
+  if (localized !== core) return `${leading}${localized}${trailing}`;
 
   if (matches(element, ".data-table-pagination__info")) {
-    if (core === "-") {
-      return `${leading}–${trailing}`;
-    }
-    if (/^of$/i.test(core)) {
-      return `${leading}条，共${trailing}`;
-    }
-    if (/^rows?$/i.test(core)) {
-      return `${leading}条${trailing}`;
-    }
+    if (core === "-") return `${leading}–${trailing}`;
+    if (/^of$/i.test(core)) return `${leading}条，共${trailing}`;
+    if (/^rows?$/i.test(core)) return `${leading}条${trailing}`;
   }
   const historySummary = core.match(/^Showing last\s+(\d+)\s+messages?\s+\((\d+)\s+hidden\)\.?$/i);
   if (historySummary) {
@@ -382,18 +352,12 @@ export function translateTextNode(value: string, element?: ScopeElement | null):
     const usageCount = core.match(
       /^([\d,.]+(?:\s?[KMGT])?)\s+tokens?\s*[·•]\s*([\d,.]+(?:\s?[KMGT])?)\s+msgs?$/i,
     );
-    if (usageCount) {
-      return `${leading}${usageCount[1]} 词元 · ${usageCount[2]} 条消息${trailing}`;
-    }
+    if (usageCount) return `${leading}${usageCount[1]} 词元 · ${usageCount[2]} 条消息${trailing}`;
     const activeCount = core.match(/^(\d+)\s+active$/i);
-    if (activeCount) {
-      return `${leading}${activeCount[1]} 项运行中${trailing}`;
-    }
+    if (activeCount) return `${leading}${activeCount[1]} 项运行中${trailing}`;
   }
   const queuedTitle = isQueueContext(element) && core.match(/^Queued\s*\((\d+)\)$/);
-  if (queuedTitle) {
-    return `${leading}待发送（${queuedTitle[1]}）${trailing}`;
-  }
+  if (queuedTitle) return `${leading}待发送（${queuedTitle[1]}）${trailing}`;
   if (isStatusContext(element) && /^.+\s+is responding[.…]*$/i.test(core)) {
     return `${leading}碧琪正鼓着腮帮子认真回话呢…${trailing}`;
   }
@@ -407,20 +371,12 @@ export function translateTextNode(value: string, element?: ScopeElement | null):
     return `${leading}问问碧琪${trailing}`;
   }
   const activity = isStatusContext(element) && core.match(/^Activity:\s*(\d+)\s*tools?$/i);
-  if (activity) {
-    return `${leading}碧琪请了 ${activity[1]} 位工具小帮手${trailing}`;
-  }
+  if (activity) return `${leading}碧琪请了 ${activity[1]} 位工具小帮手${trailing}`;
   const toolCount = isToolContext(element) && core.match(/^(\d+)\s*(Enabled |Live )?Tools?$/i);
-  if (toolCount) {
-    return `${leading}${toolCount[1]} 位工具小帮手${trailing}`;
-  }
+  if (toolCount) return `${leading}${toolCount[1]} 位工具小帮手${trailing}`;
   if (closest(element, ".context-usage__popover")) {
-    if (core === "Input") {
-      return `${leading}输入${trailing}`;
-    }
-    if (core === "Output") {
-      return `${leading}输出${trailing}`;
-    }
+    if (core === "Input") return `${leading}输入${trailing}`;
+    if (core === "Output") return `${leading}输出${trailing}`;
   }
   if (
     /\bOpenClaw\b|\bOPENCLAW_(?:DISCORD_|STATE_DIR|HANDSHAKE_TIMEOUT_MS)|\bopenclaw (?:mcp |security audit\b)|(?:编辑|Edit)\s*openclaw\.json|\b(?:openclaw-slack-router|party-openclaw|svc:openclaw)\b|\/__openclaw__\/(?:canvas|a2ui)\b|(?:^|[\s("'`])\/openclaw(?=$|[\s)"'`,.;:])/i.test(

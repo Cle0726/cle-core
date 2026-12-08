@@ -522,7 +522,7 @@ export function buildView(
     }
     const children = (parents.get(row.key) || [])
       .slice()
-      .toSorted((a, b) => (a.startedAt || a.since || 0) - (b.startedAt || b.since || 0));
+      .sort((a, b) => (a.startedAt || a.since || 0) - (b.startedAt || b.since || 0));
     const runningKids = children.filter(
       (c) => c.state === "run" || c.state === "queued" || c.state === "ask",
     ).length;
@@ -717,7 +717,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   let lastListAt = 0;
   let listTimer: TimerHandle = 0;
   let watchTimer: TimerHandle = 0;
-  const badgeTimer: TimerHandle = 0;
+  let badgeTimer: TimerHandle = 0;
   let lastBadgeAt = 0;
   let listQueued = false;
   const listeners: Array<[string, EventListener]> = [];
@@ -753,7 +753,6 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
       return;
     }
     const snap = view();
-    // oxlint-disable-next-line unicorn/no-useless-spread -- snapshot: subscribers may unsubscribe while being notified
     for (const fn of [...subs]) {
       try {
         fn(snap);
@@ -816,7 +815,6 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened) {
       return;
     }
-    // oxlint-disable-next-line oxc/no-map-spread -- shallow-copies each row so later mutation does not touch the listed payload
     sessions = asArray(listed, "sessions").map((s) => ({ ...(s as AnyRecord) }) as SessionRow);
     notify();
   }
@@ -1001,7 +999,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
         const state = payload.state || data.state || "";
         if (state === "delta" || data.delta || payload.delta) {
           if (key) {
-            liveBag.doing.set(key, { ...liveBag.doing.get(key), chat: true, at: now() });
+            liveBag.doing.set(key, { ...(liveBag.doing.get(key) || {}), chat: true, at: now() });
           }
         }
         if (state === "error" && key) {
