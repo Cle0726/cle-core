@@ -8,11 +8,32 @@
 // is answered with an empty 200 so the shot shows only what the native code
 // draws. captureShots runs `setup` after the first navigation, so the route is
 // installed there and the page reloaded once.
+//
+// Scene data (kx1 review 12-07 20:50): the run is bound to the sidebar row's own
+// session key, and sessions.list reports that row as still running
+// (hasActiveRun: true), so the 30-second quiet check never rules the turn
+// interrupted. The 61-second fast-forward is split into steps with a lifecycle
+// heartbeat between them, so the turn stays live while the clock moves.
+import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-run-notify\.(?:js|css)(?:\?|$)/;
 const sessionKey = "agent:project:dashboard:current";
+const runId = "shot-run-1";
 const now = Date.now();
+const sessionRow = {
+  key: sessionKey,
+  agentId: "project",
+  kind: "direct",
+  label: "销售数据整理",
+  displayName: "销售数据整理",
+  model: "gpt-5.5",
+  modelProvider: "openai",
+  lastMessagePreview: "把这个月的销售数据整理成一张表。",
+  hasActiveRun: true,
+  status: "running",
+  updatedAt: now,
+};
 
 await captureShots({
   name: "k6-run-notify",
@@ -21,6 +42,15 @@ await captureShots({
     assistantName: "Pinkie",
     sessionKey,
     models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+    methodResponses: {
+      "sessions.list": {
+        count: 1,
+        defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+        path: "",
+        ts: now,
+        sessions: [sessionRow],
+      },
+    },
     historyMessages: [
       {
         role: "user",
@@ -50,14 +80,30 @@ await captureShots({
     await page.clock.install();
     await page.reload();
     await page.locator(".agent-chat__input textarea").waitFor({ timeout: 30000 });
-    await gateway.emitGatewayEvent("agent", {
-      runId: "shot-run-1",
-      sessionKey,
-      stream: "lifecycle",
-      data: { phase: "start" },
-    });
-    await page.clock.fastForward(61_000);
+    const beat = () =>
+      gateway.emitGatewayEvent("agent", {
+        runId,
+        sessionKey,
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+    await beat();
+    // 61 s in 10-second steps with a heartbeat each time: never 30 s of silence.
+    for (const step of [10_000, 10_000, 10_000, 10_000, 10_000, 11_000]) {
+      await page.clock.fastForward(step);
+      await beat();
+    }
     await page.locator(".pk-notify-ask").waitFor({ timeout: 15000 });
+    const row = page.locator(`.sidebar-recent-session[data-session-key="${sessionKey}"]`);
+    await row.waitFor({ timeout: 15000 });
+    await page
+      .locator(
+        `.sidebar-recent-session[data-session-key="${sessionKey}"][data-pinkie-run="running"]`,
+      )
+      .waitFor({ timeout: 15000 });
+    assert.equal(await row.getAttribute("data-pinkie-run"), "running");
+    const interrupted = await page.getByText("这一轮中断了").count();
+    assert.equal(interrupted, 0, "the turn must still be live, not interrupted");
     if (blocked.size === 0) {
       console.warn("k6-run-notify: laolao-run-notify.js was never requested");
     } else {
