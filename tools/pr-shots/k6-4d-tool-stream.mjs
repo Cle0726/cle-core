@@ -70,10 +70,16 @@ async function waitForKind(page, kind) {
         for (const card of document.querySelectorAll("details.pinkie-process")) {
           card.open = true;
         }
-        for (const btn of document.querySelectorAll(
-          '.pinkie-process .cle-run[aria-expanded="false"]',
-        )) {
-          btn.click();
+        // Re-check aria-expanded before every click: the skin keys a run's
+        // open state by its first toolCallId, and with laolao-tool-kind.js
+        // stubbed (no window.__pinkieToolKind.rowCallId) timeline runs all
+        // share the key "". One click then opens every run at once (the
+        // click handler re-shapes synchronously), so clicking the rest of a
+        // pre-collected list would toggle them all shut again.
+        for (const btn of document.querySelectorAll(".pinkie-process .cle-run")) {
+          if (btn.getAttribute("aria-expanded") === "false") {
+            btn.click();
+          }
         }
         return [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0);
       },
