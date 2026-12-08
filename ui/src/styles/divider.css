@@ -226,6 +226,11 @@ html[data-laolao-mode="learning"] .chat-group :is(.chat-bubble,.chat-group-conte
   color: var(--pv-user);
 }
 
+/* 对齐 skin-theme.css 同选择器规则 */
+html[data-laolao-mode="learning"] .chat-group .chat-text li li:where(html .chat-group.user .chat-text :is(p,li,span,strong,em)) {
+  color: var(--pv-user);
+}
+
 /* 对齐 night-skin.css 同选择器规则 */
 html[data-pinkie-night][data-laolao-mode="learning"] .chat-group :is(.chat-bubble) .chat-text:where(html .chat-group.user .chat-text) {
   color: var(--pv-user);

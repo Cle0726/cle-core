@@ -21,7 +21,6 @@ const BLOCKED = [
   "laolao-theme.css",
   "laolao-ui-subtraction.css",
   "laolao-redesign.css",
-  "laolao-night.css",
   "laolao-platform-surface.css",
 ];
 

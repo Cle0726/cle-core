@@ -11,13 +11,7 @@ const importSpecifiers = (css: string) =>
   [...stripComments(css).matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']/g)].map((m) => m[1]);
 
 const PORTS = ["motion-system.css", "divider.css"] as const;
-const SKINS = [
-  "skin-theme.css",
-  "skin-ui-subtraction.css",
-  "skin-redesign.css",
-  "night-skin.css",
-  "ui-font.css",
-];
+const SKINS = ["skin-theme.css", "skin-ui-subtraction.css", "skin-redesign.css", "ui-font.css"];
 
 /** Selectors of the rules that follow a `对齐 …` comment. */
 function alignedSelectors(css: string): string[] {

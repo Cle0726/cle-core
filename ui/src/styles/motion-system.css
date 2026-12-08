@@ -1,6 +1,6 @@
 /* K6: native port of super-pinkie ui/injections/laolao-motion-system.css (动效规范，说明见 docs/UI-MOTION.md).
  * The legacy sheet won over laolao-theme.css only through important-flag overrides (its :where() lists have zero
- * specificity). Here there is no important-flag overrides / `:host-context()` / ID padding: each legacy rule is kept
+ * specificity). Here there are no important-flag overrides, host-context selectors or ID padding: each legacy rule is kept
  * as is (same selectors, same values), followed by "对齐" rules for every native rule that competes on
  * the same properties of the same elements. An aligned rule is that native selector with
  * `:where(<legacy selector>)` appended to its subject: it matches exactly where both apply, at exactly the
@@ -447,6 +447,8 @@ html:not([data-laolao-workspace-split]):not([data-laolao-workspace-dock]) opencl
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Deliberate fix: the legacy reduced-motion rule meant button.btn:active to lose scale(.97) but its zero-specificity
+   * :where() list never won; here it does (coordinator ruling 2026-12-08 12:26Z on cle-core#702). */
   /* 对齐 skin-theme.css 同选择器规则 */
   :is(.laolao-mode-menu__option,.agent-chat__suggestion,.agent-chat__input-btn,.chat-settings-chip,.topbar-icon-btn,.chat-send-btn,.btn):not(:disabled):not([aria-disabled="true"]):not(.is-recording):not(.danger):active:where(.btn:active) {
     transform: none;
