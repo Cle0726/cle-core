@@ -30,6 +30,7 @@ import { installBiqiNotices } from "./pages/chat/biqi-notices-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
+import { installWorkbenchTerm } from "./lib/workbench/workbench-term-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
@@ -144,6 +145,9 @@ installMetrePr();
 // K6: Thinking-mode collaborative whiteboard (window.Pinkie.whiteboard);
 // inert when the legacy laolao-whiteboard.js injection already owns it.
 installWhiteboard();
+// K6-25: publish the native per-session terminal logic on window.Pinkie.workbench.term
+// (read synchronously by laolao-workbench.js). Inert when laolao-workbench-term.js owns it.
+installWorkbenchTerm();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
