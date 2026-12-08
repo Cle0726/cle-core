@@ -35,6 +35,7 @@ import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installRest } from "./lib/rest-boot.ts";
 import { installRich } from "./lib/rich-math/rich-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
+import { installRecap } from "./lib/splash-recap/recap-boot.ts";
 import { installSplashFx } from "./lib/splash-recap/splash-fx-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
@@ -201,6 +202,9 @@ installCapabilities();
 installRich();
 // K6: native mode switcher (catalog, dock, menu, transition).
 installModeSwitcher();
+// K6: monthly recap card on startup home & settings (replaces laolao-recap.js);
+// zero new window.__* globals, DOM-idempotent with the legacy injection.
+installRecap();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
