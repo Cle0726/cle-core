@@ -72,23 +72,58 @@ await captureShots({
       throw new Error("legacy laolao-metre-files.js must be stubbed in this shot");
     }
     // The workbench reads the session from ?session= and needs a workbench mode;
-    // the native controller only holds files in Metre.
-    const shown = await page.evaluate(
+    // the native controller only holds files in Metre. replaceState fires no
+    // event, so dispatch popstate like a real navigation: the workbench's sync()
+    // then runs switchSession(), which loads pinkie.fs.status into state.info.
+    await page.evaluate(
       async ({ name, key }) => {
         const url = new URL(location.href);
         url.searchParams.set("session", key);
         history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
         document.documentElement.setAttribute("data-laolao-mode", "metre");
-        const bench = Reflect.get(window, name);
-        const ok = await bench.show();
-        await bench.open("src/a.ts", { focus: false });
-        return ok;
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+        await Reflect.get(window, name).show();
       },
       { name: WORKBENCH, key: sessionKey },
     );
-    if (!shown) {
-      throw new Error("workbench did not show");
+    const ready = await page
+      .waitForFunction(
+        ({ name, key }) => {
+          const state = Reflect.get(window, name)?.state;
+          return Boolean(
+            state?.visible && state.key === key && state.info?.root && !state.info.error,
+          );
+        },
+        { name: WORKBENCH, key: sessionKey },
+        { timeout: 15_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!ready) {
+      const why = await page.evaluate((name) => {
+        const state = Reflect.get(window, name)?.state;
+        return JSON.stringify({
+          mode: document.documentElement.dataset.laolaoMode,
+          path: location.pathname,
+          session: new URLSearchParams(location.search).get("session"),
+          main: Boolean(document.querySelector("main.content.content--chat")),
+          split: document.documentElement.matches(
+            '[data-laolao-workspace-split="1"], [data-laolao-workspace-dock="1"], [data-laolao-browser-workspace="1"]',
+          ),
+          width: innerWidth,
+          visible: state?.visible,
+          key: state?.key,
+          info: state?.info,
+        });
+      }, WORKBENCH);
+      throw new Error(`workbench did not show: ${why}`);
     }
+    await page.evaluate(
+      (name) => Reflect.get(window, name).open("src/a.ts", { focus: false }),
+      WORKBENCH,
+    );
     await page.locator('.pk-wb-tab.is-active[data-path="src/a.ts"]').waitFor({ timeout: 15_000 });
     const lock = page.locator(LOCK);
     const emit = (stream, data, key = sessionKey) =>
