@@ -64,6 +64,17 @@ const scenario = {
     "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
+    // The workbench closes every tab when pinkie.fs.status reports a new root
+    // (the gateway mock answers unknown methods with {} = root undefined), so
+    // give it a stable root and only open the page after it was adopted.
+    "pinkie.fs.status": {
+      root: "/mock/cle-core",
+      workspaceRoot: "/mock/workspace",
+      name: "cle-core",
+      bound: true,
+      agentId: "metre",
+    },
+    "pinkie.fs.list": { entries: [] },
     "pinkie.pr.status": {
       ready: true,
       current,
@@ -160,6 +171,12 @@ await captureShots({
     const reopen = page.locator(".pk-wb-reopen");
     await reopen.waitFor({ timeout: 30_000 });
     await reopen.click();
+    // Wait until the workbench adopted the mocked root (it closes all tabs on a
+    // root change); opening the PR page before that loses it.
+    await page
+      .locator(".pk-wb-welcome__sub")
+      .filter({ hasText: "项目文件夹 · /mock/cle-core" })
+      .waitFor({ timeout: 30_000 });
     const entry = page.locator(".pk-mpr__status");
     await entry.waitFor({ timeout: 30_000 });
     await entry.click();
