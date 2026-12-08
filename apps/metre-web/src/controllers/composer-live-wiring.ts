@@ -455,6 +455,8 @@ export class ComposerLiveWiring {
   private queue: readonly LiveQueuedMessage[] = [];
   private readonly streamingBySession = new Map<string, boolean>();
   private readonly drainingSessions = new Set<string>();
+  /** Sessions mid-「插话」(abort -> send); auto-dequeue is held so the steered item goes first. */
+  private readonly interruptingSessions = new Set<string>();
 
   private attachments: AttachmentModel = INITIAL_ATTACHMENT_MODEL;
   private readonly attachmentContentPromises = new Map<string, Promise<string | undefined>>();
@@ -803,41 +805,80 @@ export class ComposerLiveWiring {
     return result.draftText;
   }
 
-  /** Immediately dispatches a queued item as a steer send without waiting for turn end. */
+  /**
+   * 「插话」(立即追加): interrupts the running turn right away -- `chat.abort` keeps the output
+   * and tool results produced so far -- then sends this item as a new turn. It never waits for
+   * the turn to end and is sent exactly once; if the abort fails nothing is sent and the item
+   * stays in the queue marked failed. Auto-dequeue for the session is held meanwhile so the
+   * turn-end drain cannot send another queued item ahead of this one.
+   */
   async steerQueuedItem(id: string): Promise<boolean> {
     if (this.disposed) {
       return false;
     }
     const item = this.queue.find((entry) => entry.id === id);
-    if (!item || !canSteerQueueItem(item)) {
+    if (
+      !item ||
+      !canSteerQueueItem(item) ||
+      item.sendState === "unconfirmed" ||
+      this.interruptingSessions.has(item.sessionKey)
+    ) {
       return false;
     }
-    this.updateQueueItem(id, { kind: "steered", sendState: undefined });
+    const running =
+      this.streamingBySession.get(item.sessionKey) ??
+      (item.sessionKey === this.activeSessionKey && this.activeStreaming);
+    this.interruptingSessions.add(item.sessionKey);
+    this.updateQueueItem(id, { kind: undefined, sendState: "unconfirmed" });
     this.ports.onChange();
 
-    const ok = await this.dispatchChatSend({
-      sessionKey: item.sessionKey,
-      text: item.text,
-      idempotencyKey: item.idempotencyKey,
-      ...(item.tempo !== undefined ? { thinking: item.tempo } : {}),
-      quotedReply: item.quotedReply ?? null,
-      attachments: item.attachments ?? [],
-    });
-    if (this.disposed) {
+    try {
+      if (running) {
+        try {
+          await this.ports.rpc.request("chat.abort", { sessionKey: item.sessionKey });
+        } catch (error: unknown) {
+          if (!this.disposed) {
+            this.reportError(error, "打断失败");
+            this.updateQueueItem(id, { sendState: "failed" });
+            this.ports.onChange();
+          }
+          return false;
+        }
+        if (this.disposed) {
+          return false;
+        }
+      }
+
+      const ok = await this.dispatchChatSend({
+        sessionKey: item.sessionKey,
+        text: item.text,
+        idempotencyKey: item.idempotencyKey,
+        ...(item.tempo !== undefined ? { thinking: item.tempo } : {}),
+        quotedReply: item.quotedReply ?? null,
+        attachments: item.attachments ?? [],
+      });
+      if (this.disposed) {
+        return ok;
+      }
+      if (ok) {
+        this.queue = removeFromQueue(this.queue, id) as readonly LiveQueuedMessage[];
+      } else {
+        this.updateQueueItem(id, { sendState: "failed" });
+      }
+      this.ports.onChange();
       return ok;
+    } finally {
+      this.interruptingSessions.delete(item.sessionKey);
     }
-    if (ok) {
-      this.queue = removeFromQueue(this.queue, id) as readonly LiveQueuedMessage[];
-    } else {
-      this.updateQueueItem(id, { kind: undefined, sendState: "failed" });
-    }
-    this.ports.onChange();
-    return ok;
   }
 
   /** Dequeues and sends the next eligible FIFO queued message for `sessionKey`. */
   async drainNextForSession(sessionKey: string): Promise<boolean> {
-    if (this.disposed || this.drainingSessions.has(sessionKey)) {
+    if (
+      this.disposed ||
+      this.drainingSessions.has(sessionKey) ||
+      this.interruptingSessions.has(sessionKey)
+    ) {
       return false;
     }
     const nextItem = this.queue.find(
@@ -1033,6 +1074,7 @@ export class ComposerLiveWiring {
     this.disposed = true;
     this.clearToastTimer();
     this.drainingSessions.clear();
+    this.interruptingSessions.clear();
   }
 
   /** Syncs session/streaming state and returns the three live `MetreAppModel` fields in one call. */
