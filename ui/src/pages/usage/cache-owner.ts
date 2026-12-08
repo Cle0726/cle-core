@@ -84,7 +84,11 @@ export function installUsageCacheOwner(target: UsageCacheOwnerTarget = defaultTa
   if (!doc) {
     return;
   }
-  if (doc.readyState === "complete") {
+  // Already claimed (by the legacy script or by another evaluation of this module that
+  // decided at DOMContentLoaded): the first claim wins, so decide now. Waiting would hang
+  // a copy evaluated after DOMContentLoaded while readyState is still `interactive`.
+  const ns = target.Pinkie;
+  if (doc.readyState === "complete" || (ns && Object.hasOwn(ns, "usageCache"))) {
     decideUsageCacheOwner(target);
     return;
   }
