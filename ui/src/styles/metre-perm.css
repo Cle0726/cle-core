@@ -1,0 +1,100 @@
+/* K6: Metre approval card's in-card list「还有 N 处在等你批」
+ * (ui/src/components/metre-perm-queue.ts), migrated from super-pinkie
+ * ui/injections/laolao-metre-perm.css. Metre only; the list is not rendered
+ * in other modes. Same class names as the legacy injection, so its skin still
+ * applies while it is installed (it then paints the list itself instead).
+ * Day / night follow the --metre-* variables (fallbacks: native tokens), no
+ * forced overrides: html[data-laolao-mode] + element + class outranks the
+ * native single-class rules. Secondary ink = 78% text over the surface
+ * (#4d4a44 by day, ~#c0bdb6 at night), >= 7:1 on the card either way. */
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q {
+  --pk-perm-q-ink2: color-mix(
+    in srgb,
+    var(--metre-text, var(--text)) 78%,
+    var(--metre-surface, var(--card))
+  );
+  margin-top: 14px;
+  border-top: 1px solid var(--metre-line-strong, var(--border));
+  padding-top: 10px;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__head {
+  margin-bottom: 6px;
+  color: var(--pk-perm-q-ink2);
+  font: 400 12.5px/1.6 var(--metre-sans, inherit);
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 0;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__row + .pk-perm-q__row {
+  border-top: 1px dashed var(--metre-line-strong, var(--border));
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__cmd {
+  overflow: hidden;
+  color: var(--metre-text, var(--text));
+  font: 400 12.5px/1.45 var(--metre-mono, var(--mono));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__who {
+  color: var(--pk-perm-q-ink2);
+  font: 400 12px/1.4 var(--metre-sans, inherit);
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__err {
+  color: var(--metre-danger, var(--danger));
+  font-size: 12px;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__acts {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__btn {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--metre-muted, var(--border));
+  border-radius: 8px;
+  background: var(--metre-surface, var(--card));
+  color: var(--metre-text, var(--text));
+  font: 400 12.5px/1 var(--metre-sans, inherit);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__btn:hover {
+  border-color: var(--metre-text, var(--text));
+  background: var(--metre-hover, var(--secondary));
+}
+/* 「允许一次」is secondary here: cobalt outline + cobalt ink, the card's own
+   primary button stays the strongest. */
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__btn--yes,
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__btn--yes:hover {
+  border-color: var(--metre-cobalt, var(--text));
+  color: var(--metre-cobalt, var(--text));
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__btn:focus-visible {
+  outline: 2px solid var(--metre-cobalt, var(--text));
+  outline-offset: 2px;
+}
+html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__btn {
+    transition: none;
+  }
+}
