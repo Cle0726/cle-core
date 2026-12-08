@@ -49,6 +49,7 @@ const scenario = {
           kind: "direct",
           label: "登录页",
           displayName: "登录页",
+          lastMessagePreview: "好的，我在单独的工作树里改。",
           model: "gpt-5.5",
           modelProvider: "openai",
           updatedAt: now,
@@ -59,6 +60,7 @@ const scenario = {
           kind: "direct",
           label: "重连",
           displayName: "重连",
+          lastMessagePreview: "重连退避加上抖动。",
           updatedAt: now - 60_000,
         },
         {
@@ -67,6 +69,7 @@ const scenario = {
           kind: "direct",
           label: "日常笔记",
           displayName: "日常笔记",
+          lastMessagePreview: "今天的笔记。",
           updatedAt: now - 120_000,
         },
       ],
@@ -131,9 +134,12 @@ await captureShots({
         await toggle.click();
       }
     }
-    await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
+    // At 1440 the Pinkie skin's legacy list repaints the rows in #laolao-session-manager and
+    // hides the native .sidebar-recent-sessions; the legacy list asks window.PinkieMetreWorktree
+    // (now the native bridge) to tag them. Only wait on rows that are actually on screen.
+    await page.locator(".session-row-host:visible").first().waitFor({ state: "visible" });
     await page
-      .locator(".session-row-host .pk-ml-wt__text")
+      .locator(".session-row-host:visible .pk-ml-wt__text")
       .filter({ hasText: "login-blue" })
       .first()
       .waitFor({ state: "visible", timeout: 30_000 });

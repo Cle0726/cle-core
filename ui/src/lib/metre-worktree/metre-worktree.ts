@@ -251,3 +251,31 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     detach,
   };
 }
+
+/** 原注入挂在 window 上的名字；碧琪皮肤里还在跑的旧列表（laolao-metre-list.js）画完行会调它的 mark。 */
+export const LEGACY_BRIDGE_KEY = "PinkieMetreWorktree";
+
+/**
+ * 兼容桥：旧注入不在时，把 `{mark, index, label}` 挂到 `window.PinkieMetreWorktree`，
+ * 让旧列表自己重画的会话行也由这里补上「目录 · 分支」。旧注入已占用（或目标不是对象）时不动，
+ * 返回 null；否则返回撤下函数（只撤自己挂上的那一个）。
+ */
+export function publishMetreWorktreeBridge(
+  target: Record<string, unknown>,
+  api: Pick<MetreWorktreeApi, "mark" | "index" | "label">,
+): (() => void) | null {
+  if (!target || Object.hasOwn(target, LEGACY_BRIDGE_KEY)) {
+    return null;
+  }
+  const bridge = Object.freeze({
+    mark: (groups: ParentNode | null | undefined) => api.mark(groups),
+    index: (reply: WorktreeListReply | null | undefined) => api.index(reply),
+    label: (w: WorktreeInfo) => api.label(w),
+  });
+  target[LEGACY_BRIDGE_KEY] = bridge;
+  return () => {
+    if (target[LEGACY_BRIDGE_KEY] === bridge) {
+      delete target[LEGACY_BRIDGE_KEY];
+    }
+  };
+}
