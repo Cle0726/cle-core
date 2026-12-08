@@ -264,7 +264,7 @@ export class MetrePermChips extends LitElement {
       font: inherit;
       font-size: 12px;
     }
-    .pk-perm-pop__item {
+    .pk-perm-pop .pk-perm-pop__item {
       border: 1px solid var(--metre-line-strong, #ccc);
       background: var(--metre-surface, #fff);
       color: var(--metre-text, #111);
@@ -275,11 +275,11 @@ export class MetrePermChips extends LitElement {
       text-align: left;
       cursor: pointer;
     }
-    .pk-perm-pop__item:disabled {
+    .pk-perm-pop .pk-perm-pop__item:disabled {
       opacity: 0.5;
       cursor: default;
     }
-    .pk-perm-pop__item[aria-checked="true"] {
+    .pk-perm-pop .pk-perm-pop__item[aria-checked="true"] {
       border-color: var(--metre-accent, #3366ff);
       color: var(--metre-accent, #3366ff);
     }
@@ -299,7 +299,7 @@ export class MetrePermChips extends LitElement {
       white-space: nowrap;
       color: var(--metre-text, #111);
     }
-    .pk-perm-allow__remove {
+    .pk-perm-pop .pk-perm-allow__remove {
       flex: 0 0 auto;
       border: 1px solid var(--metre-line-strong, #ccc);
       background: var(--metre-surface, #fff);
@@ -310,11 +310,11 @@ export class MetrePermChips extends LitElement {
       font-size: 12px;
       cursor: pointer;
     }
-    .pk-perm-allow__remove:disabled {
+    .pk-perm-pop .pk-perm-allow__remove:disabled {
       opacity: 0.5;
       cursor: default;
     }
-    .pk-perm-allow__input {
+    .pk-perm-pop .pk-perm-allow__input {
       box-sizing: border-box;
       width: 100%;
       border: 1px solid var(--metre-line-strong, #ccc);
@@ -325,7 +325,7 @@ export class MetrePermChips extends LitElement {
       font: inherit;
       font-size: 13px;
     }
-    .pk-perm-allow__add {
+    .pk-perm-pop .pk-perm-allow__add {
       border: 1px solid var(--metre-accent, #3366ff);
       background: var(--metre-surface, #fff);
       color: var(--metre-accent, #3366ff);
@@ -336,7 +336,7 @@ export class MetrePermChips extends LitElement {
       cursor: pointer;
       align-self: flex-end;
     }
-    .pk-perm-allow__add:disabled {
+    .pk-perm-pop .pk-perm-allow__add:disabled {
       opacity: 0.5;
       cursor: default;
     }

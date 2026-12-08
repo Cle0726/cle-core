@@ -89,7 +89,7 @@ try {
 
       // 程序化验收，不靠人眼看图：弹层确实挂在芯片下方（而不是贴在页面左下角），且按钮/
       // 列表行/输入框的边框、背景色真的来自 Metre token（--metre-line-strong /
-      // --metre-surface），不是浏览器默认样式。
+      // --metre-card），不是浏览器默认样式。
       const assertion = await page.evaluate(() => {
         // <metre-perm-chips> 是 Lit 组件，弹层渲染在它自己的 shadow DOM 里，
         // document.querySelector 穿不进去，要从 host 元素的 shadowRoot 查。
@@ -104,8 +104,8 @@ try {
         const tokenLineStrong = getComputedStyle(document.documentElement)
           .getPropertyValue("--metre-line-strong")
           .trim();
-        const tokenSurface = getComputedStyle(document.documentElement)
-          .getPropertyValue("--metre-surface")
+        const tokenCard = getComputedStyle(document.documentElement)
+          .getPropertyValue("--metre-card")
           .trim();
         const btnBorder = getComputedStyle(removeBtn).borderTopColor;
         const inputBorder = getComputedStyle(input).borderTopColor;
@@ -126,7 +126,7 @@ try {
           notStuckAtCorner: !(popRect.left < 4 && popRect.top > window.innerHeight - 100),
           btnBorderMatchesToken: btnBorder === toRgb(tokenLineStrong),
           inputBorderMatchesToken: inputBorder === toRgb(tokenLineStrong),
-          popBgMatchesToken: popBg === toRgb(tokenSurface),
+          popBgMatchesToken: popBg === toRgb(tokenCard),
         };
       });
       const failed = Object.entries(assertion).filter(([, ok]) => !ok);
