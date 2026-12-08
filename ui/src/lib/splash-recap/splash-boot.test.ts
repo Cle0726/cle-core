@@ -285,7 +285,59 @@ describe("installSplash", () => {
     expect(installSplash(root)).toBeNull();
     expect(addListener.mock.calls.some(([type]) => type === "DOMContentLoaded")).toBe(false);
   });
+
+  it("renders the metre brand mark from root.__pinkieMetreBrand in metre mode", () => {
+    const METRE_BRAND_KEY = "__pinkieMetreBrand";
+    const fake = createFakeMotion();
+    const { root } = createFakeRoot({ motion: fake.motion });
+    const mark = vi.fn(() => "<svg data-test-brand></svg>");
+    const brandedRoot = Object.assign(root, {
+      [METRE_BRAND_KEY]: { mark },
+      localStorage: {
+        getItem: (k: string) => (k === "laolao:active-mode" ? "metre" : null),
+      },
+    }) as SplashBootRoot;
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    try {
+      const splash = mountSplashDom();
+      if (!splash.querySelector(".laolao-splash__content")) {
+        const content = document.createElement("div");
+        content.className = "laolao-splash__content";
+        splash.append(content);
+      }
+      const controller = installSplash(brandedRoot);
+      expect(controller).not.toBeNull();
+      vi.advanceTimersByTime(250);
+
+      expect(mark).toHaveBeenCalledWith({ title: "" });
+      expect(splash.querySelector(".laolao-splash__metre-mark [data-test-brand]")).not.toBeNull();
+
+      controller?.dispose();
+    } finally {
+      document.documentElement.removeAttribute("data-laolao-mode");
+      document.documentElement.removeAttribute("data-laolao-splash-metre");
+    }
+  });
 });
+
+function extractBlock(source: string, start: number): string {
+  const open = source.indexOf("{", start);
+  if (open < 0) {
+    return "";
+  }
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "{") {
+      depth += 1;
+    } else if (source[i] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(start, i + 1);
+      }
+    }
+  }
+  return source.slice(start);
+}
 
 describe("splash.css guardrails", () => {
   function resolveSplashCss(): string {
@@ -314,5 +366,34 @@ describe("splash.css guardrails", () => {
   it("defines the base and leaving splash rules", () => {
     expect(css).toMatch(/\.laolao-splash\s*[{,]/);
     expect(css).toContain(".laolao-splash.is-leaving");
+  });
+
+  it("overrides progress animations under reduced motion without !important", () => {
+    expect(css).not.toMatch(/!\s*important/i);
+
+    const fxIndex = css.indexOf(".laolao-splash--fx .laolao-splash__progress-fill::before");
+    expect(fxIndex).toBeGreaterThanOrEqual(0);
+
+    const reducedMotion = [
+      ...css.matchAll(/@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/g),
+    ].find((match) => (match.index ?? -1) > fxIndex);
+    expect(reducedMotion).toBeDefined();
+
+    const block = extractBlock(css, reducedMotion?.index ?? 0);
+    const inner = block.slice(block.indexOf("{") + 1, block.lastIndexOf("}"));
+    const selectors = [...inner.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+      .flatMap((match) => (match[1] ?? "").split(","))
+      .map((selector) => selector.trim())
+      .filter((selector) => selector.includes(":not(#_sp1):not(#_sp2)"));
+
+    expect(
+      selectors.some(
+        (selector) =>
+          selector.includes(".laolao-splash__progress-fill") && !selector.includes("::before"),
+      ),
+    ).toBe(true);
+    expect(
+      selectors.some((selector) => /\.laolao-splash__progress-fill\S*::before/.test(selector)),
+    ).toBe(true);
   });
 });

@@ -358,21 +358,6 @@
   border-radius: 12px;
   cursor: pointer;
 }
-@media (prefers-reduced-motion: reduce) {
-  .laolao-splash,
-  .laolao-splash.is-mode-progress,
-  .laolao-splash__progress-fill {
-    transition: none;
-  }
-  .laolao-splash::after,
-  .laolao-splash .laolao-splash__content,
-  .laolao-splash__progress-fill,
-  .laolao-splash__progress-fill::before,
-  .laolao-splash__progress-fill::after {
-    animation: none;
-    will-change: auto;
-  }
-}
 
 /* ---------- 开屏动效接手后（laolao-splash-fx.js） ----------
    画面改由 WebGL 画，宿主背景透明，离场时圆洞里才能露出 App。
@@ -659,5 +644,21 @@
   100% {
     opacity: 0;
     scale: 2.2 1.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .laolao-splash:not(#_sp1):not(#_sp2),
+  .laolao-splash.is-mode-progress:not(#_sp1):not(#_sp2),
+  .laolao-splash:not(#_sp1):not(#_sp2) .laolao-splash__progress-fill {
+    transition: none;
+  }
+  .laolao-splash:not(#_sp1):not(#_sp2)::after,
+  .laolao-splash:not(#_sp1):not(#_sp2) .laolao-splash__content,
+  .laolao-splash:not(#_sp1):not(#_sp2) .laolao-splash__progress-fill,
+  .laolao-splash:not(#_sp1):not(#_sp2) .laolao-splash__progress-fill::before,
+  .laolao-splash:not(#_sp1):not(#_sp2) .laolao-splash__progress-fill::after {
+    animation: none;
+    will-change: auto;
   }
 }

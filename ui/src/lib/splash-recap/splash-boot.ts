@@ -13,6 +13,7 @@ import {
 // script already claimed it (`dataset.laolaoSplashController === "1"`).
 
 const ASSET_HOOK = "__pinkieAsset";
+const METRE_BRAND_KEY = "__pinkieMetreBrand";
 const SPLASH_ID = "laolao-splash";
 
 export type SplashBootRoot = Record<string, unknown> & {
@@ -21,7 +22,7 @@ export type SplashBootRoot = Record<string, unknown> & {
   localStorage?: Pick<Storage, "getItem">;
   PinkieMotion?: SplashMotion;
   PinkieSplashFx?: SplashFxApi;
-  PinkieMetreBrand?: MetreBrand;
+  [METRE_BRAND_KEY]?: MetreBrand;
 };
 
 function mountNow(root: SplashBootRoot): SplashController | null {
@@ -59,7 +60,7 @@ function mountNow(root: SplashBootRoot): SplashController | null {
     play: (opts) => root.PinkieSplashFx?.play?.(opts),
   };
 
-  const metreBrand: MetreBrand | undefined = root.PinkieMetreBrand;
+  const metreBrand: MetreBrand | undefined = root[METRE_BRAND_KEY];
 
   const controller = createSplashController({
     document: doc,
