@@ -7,7 +7,13 @@
 // ships no .css of its own; its dialog rules sit in laolao-theme.css (identical
 // to the migrated copy) and cannot be blanked without dropping the whole skin.
 // Every shot asserts exactly one launcher, rendered by cle-core (no legacy
-// <style> tag), and the native preview's fallback panel after the 5s timeout.
+// <style> tag), and the native preview showing the linked page in its iframe.
+//
+// The 5s fallback panel is not shot: Chromium fires `load` for the initial
+// about:blank as soon as the iframe is inserted (the injection inserts before
+// setting src too), so the preview is already "loaded" when the timer runs
+// (run 47973501878: open dialog, blank iframe, fallback hidden). The fallback
+// path is covered by link-viewer-preview.test.ts.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -16,7 +22,15 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
   throw new Error("k6-link-viewer.mjs needs SHOTS_MODE=pinkie");
 }
 
-const BLOCKED = "https://blocked.example/report";
+const REPORT = "https://report.example/q3";
+const REPORT_TITLE = "第三季度销售报告";
+const REPORT_PAGE = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${REPORT_TITLE}</title>
+<style>body{font:15px/1.6 system-ui,sans-serif;margin:32px 40px;color:#222;background:#fff}
+h1{font-size:22px;margin:0 0 16px}table{border-collapse:collapse;min-width:360px}
+th,td{border:1px solid #ddd;padding:6px 12px;text-align:left}th{background:#f4f4f4}</style></head>
+<body><h1>${REPORT_TITLE}</h1><table><tr><th>月份</th><th>订单</th><th>金额</th></tr>
+<tr><td>7 月</td><td>412</td><td>¥86,300</td></tr><tr><td>8 月</td><td>455</td><td>¥91,800</td></tr>
+<tr><td>9 月</td><td>498</td><td>¥102,400</td></tr></table></body></html>`;
 const now = Date.now();
 const scenario = {
   assistantName: "Pinkie",
@@ -32,7 +46,7 @@ const scenario = {
       role: "assistant",
       model: "gpt-5.5",
       provider: "openai",
-      content: [{ type: "text", text: `找到了：[季度报告](${BLOCKED})，点开就能看。` }],
+      content: [{ type: "text", text: `找到了：[季度报告](${REPORT})，点开就能看。` }],
       stopReason: "stop",
       timestamp: now - 4000,
     },
@@ -54,8 +68,10 @@ async function prepare({ page }) {
   await page.route("**/laolao-link-viewer.js*", (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
   );
-  // Never answer the target: no iframe load, so the native 5s fallback shows.
-  await page.route(`${BLOCKED}*`, () => {});
+  // The linked page itself, served locally so the iframe has real content.
+  await page.route(`${REPORT}*`, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: REPORT_PAGE }),
+  );
 }
 
 await captureShots({
@@ -88,18 +104,20 @@ await captureShots({
       await launcher.waitFor({ state: "visible" });
     }
 
-    // Chat link -> native preview -> fallback panel after EMBED_TIMEOUT_MS.
+    // Chat link -> native preview dialog -> the linked page inside its iframe.
     await link.click();
     const viewer = page.locator("#laolao-link-viewer.is-open");
     await viewer.waitFor({ timeout: 10_000 });
     assert.equal(await page.locator("#laolao-link-viewer").count(), 1);
-    assert.equal(await viewer.locator(".laolao-link-viewer__url").textContent(), BLOCKED);
-    const fallback = viewer.locator(".laolao-link-viewer__fallback");
-    await fallback.waitFor({ state: "visible", timeout: 15_000 });
-    assert.equal(
-      await fallback.locator(".laolao-link-viewer__fallback-title").textContent(),
-      "该网站拒绝了嵌入预览",
-    );
-    assert.equal(await fallback.locator(".laolao-link-viewer__fallback-url").inputValue(), BLOCKED);
+    assert.equal(await viewer.locator(".laolao-link-viewer__url").textContent(), REPORT);
+    const iframe = viewer.locator("iframe.laolao-link-viewer__iframe");
+    await iframe.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(await iframe.getAttribute("src"), REPORT);
+    await page
+      .frameLocator("#laolao-link-viewer iframe.laolao-link-viewer__iframe")
+      .locator("h1", { hasText: REPORT_TITLE })
+      .waitFor({ timeout: 10_000 });
+    await viewer.locator(".laolao-link-viewer__loading").waitFor({ state: "hidden" });
+    assert.equal(await viewer.locator(".laolao-link-viewer__fallback").isVisible(), false);
   },
 });
