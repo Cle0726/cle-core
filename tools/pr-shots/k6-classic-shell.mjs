@@ -58,24 +58,73 @@ const scenario = {
   },
 };
 
+// classic-shell-boot renders .laolao-classic-breadcrumb into .chat-pane__header-leading and
+// .topbar-breadcrumbs, or straight into a .chat-pane__header without a leading slot. The chat
+// page renders .chat-pane__header in single-pane layout too; dashboard-header never shows the mode.
+const BREADCRUMB_SELECTOR =
+  ".laolao-classic-breadcrumb, .topbar-breadcrumbs, .chat-pane__header-leading";
+const MODE_LABEL = "项目模式";
+// getBoundingClientRect can put an edge a fraction of a pixel outside the viewport.
+const VIEWPORT_TOLERANCE = 1;
+
+async function inViewport(page, locator) {
+  const box = await locator.boundingBox({ timeout: 1_000 }).catch(() => null);
+  if (!box || box.width <= 0 || box.height <= 0) {
+    return false;
+  }
+  const viewport = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  return (
+    box.x >= -VIEWPORT_TOLERANCE &&
+    box.y >= -VIEWPORT_TOLERANCE &&
+    box.x + box.width <= viewport.width + VIEWPORT_TOLERANCE &&
+    box.y + box.height <= viewport.height + VIEWPORT_TOLERANCE
+  );
+}
+
+async function settlesInViewport(page, locator, timeout = 15_000) {
+  const deadline = Date.now() + timeout;
+  while (!(await inViewport(page, locator))) {
+    if (Date.now() >= deadline) {
+      return false;
+    }
+    await page.waitForTimeout(100);
+  }
+  return true;
+}
+
+async function assertSettlesInViewport(page, locator, label, timeout = 15_000) {
+  if (!(await settlesInViewport(page, locator, timeout))) {
+    const box = await locator.boundingBox({ timeout: 1_000 }).catch(() => null);
+    assert.fail(`${label} should sit inside the viewport, last box: ${JSON.stringify(box)}`);
+  }
+}
+
+async function clickInViewport(page, locator, label) {
+  await locator.waitFor({ state: "visible", timeout: 15_000 });
+  await assertSettlesInViewport(page, locator, label);
+  await locator.click();
+}
+
 async function assertClassicChrome(page) {
-  // Single-pane chat renders the breadcrumb in the dashboard header; the split-view
-  // .chat-pane__header elements do not exist on this route.
-  await page.evaluate(() => {
-    const header = document.querySelector(".dashboard-header__breadcrumb, .dashboard-header");
-    if (!header || !(header.textContent ?? "").includes("项目模式")) {
+  await page.evaluate((label) => {
+    const mode = document.querySelector(".laolao-classic-breadcrumb__mode");
+    if (!(mode?.textContent ?? "").includes(label)) {
       window.Pinkie?.classicShell?.render?.();
     }
-  });
+  }, MODE_LABEL);
   const breadcrumb = page
-    .locator(".dashboard-header__breadcrumb, .dashboard-header")
-    .filter({ hasText: "项目模式" })
+    .locator(BREADCRUMB_SELECTOR)
+    .filter({ hasText: MODE_LABEL, visible: true })
     .first();
   await breadcrumb.waitFor({ state: "visible", timeout: 15_000 });
-  const box = await breadcrumb.boundingBox();
-  assert.ok(box && box.width > 0 && box.height > 0, "header breadcrumb should have a visible box");
-  const text = (await breadcrumb.textContent()) ?? "";
-  assert.ok(text.includes("项目模式"), `header breadcrumb should mention 项目模式, got: ${text}`);
+  const mode = breadcrumb.locator(".laolao-classic-breadcrumb__mode").first();
+  await mode.waitFor({ state: "visible", timeout: 15_000 });
+  await assertSettlesInViewport(page, mode, "classic breadcrumb mode label");
+  const text = ((await mode.textContent()) ?? "").trim();
+  assert.equal(text, MODE_LABEL, `classic breadcrumb should show ${MODE_LABEL}, got: ${text}`);
 
   const footerMore = page.locator(".laolao-footer-more").first();
   await footerMore.waitFor({ state: "attached", timeout: 15_000 });
@@ -99,7 +148,12 @@ async function expandWorkspaceRail(page) {
     )
     .first();
 
-  if ((await collapseToggle.count()) > 0) {
+  // At narrow widths the toggle can sit outside the viewport; clicking it there would make
+  // Playwright scroll the page, so only click once it has settled on screen.
+  if (
+    (await collapseToggle.count()) > 0 &&
+    (await settlesInViewport(page, collapseToggle, 5_000))
+  ) {
     await collapseToggle.click();
     await page
       .locator(".chat-workspace-rail:not(.chat-workspace-rail--collapsed), .chat-workspace-panel")
@@ -110,41 +164,29 @@ async function expandWorkspaceRail(page) {
 
   const box = await rail.boundingBox();
   assert.ok(box && box.width > 0 && box.height > 0, "workspace rail should be visible");
+  const viewportWidth = await page.evaluate(() => window.innerWidth);
+  assert.ok(
+    box.x < viewportWidth && box.x + box.width > 0,
+    `workspace rail should be on screen, got: ${JSON.stringify(box)}`,
+  );
 }
 
 async function openFooterMenu(page) {
-  const footerMoreInViewport = () =>
-    page.evaluate(() => {
-      const el = document.querySelector(".laolao-footer-more");
-      if (!el) {
-        return false;
-      }
-      const rect = el.getBoundingClientRect();
-      return rect.left >= 0 && rect.right > 0 && rect.width > 0 && rect.height > 0;
-    });
+  const footerMore = page.locator(".laolao-footer-more").first();
 
-  if (!(await footerMoreInViewport())) {
-    await page
+  // At 820px the sidebar is an off-canvas drawer, so the footer button starts off screen.
+  if (!(await inViewport(page, footerMore))) {
+    const drawerToggle = page
       .locator('.topbar-nav-toggle, button[aria-label="展开侧边栏"], [data-pinkie-sidebar-toggle]')
-      .first()
-      .click();
-    await page.waitForFunction(
-      () => {
-        const el = document.querySelector(".laolao-footer-more");
-        if (!el) {
-          return false;
-        }
-        const rect = el.getBoundingClientRect();
-        return rect.left >= 0 && rect.width > 0;
-      },
-      undefined,
-      { timeout: 15_000 },
-    );
+      .filter({ visible: true })
+      .first();
+    await clickInViewport(page, drawerToggle, "sidebar drawer toggle");
   }
 
-  await page.locator(".laolao-footer-more").first().click();
+  await clickInViewport(page, footerMore, ".laolao-footer-more");
   const overflow = page.locator(".laolao-footer-overflow:not([hidden])").first();
   await overflow.waitFor({ state: "visible", timeout: 15_000 });
+  await assertSettlesInViewport(page, overflow, "footer overflow menu");
 
   const itemCount = await overflow.locator(".laolao-footer-overflow__item").count();
   assert.ok(itemCount >= 2, `footer overflow menu should list >= 2 items, got ${itemCount}`);
