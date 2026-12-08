@@ -141,4 +141,6 @@ await captureShots({
   scenario,
   prepare: stubLegacyInjection,
   setup: openVocab,
+  // Learning mode hides #laolao-session-manager; the native desk root is the landmark.
+  ready: "#pinkie-study-desk",
 });
