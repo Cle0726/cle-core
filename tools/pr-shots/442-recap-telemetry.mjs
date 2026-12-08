@@ -392,6 +392,95 @@ async function assertVisualState(page, theme, { forbidEmpty = false } = {}) {
   }
 }
 
+// Guards against the #442 bounce: a collapsed recap bar must show only 「展开」 (never
+// 「展开」 and 「收起」 together, same rule as #598), and the bar must not sit on top of
+// the empty-state METRE mark below it.
+async function assertRecapLayout(page, theme) {
+  const state = await page.evaluate(() => {
+    const find = (root, selector) => {
+      const direct = root.querySelector(selector);
+      if (direct) {
+        return direct;
+      }
+      for (const el of root.querySelectorAll("*")) {
+        if (el.shadowRoot) {
+          const hit = find(el.shadowRoot, selector);
+          if (hit) {
+            return hit;
+          }
+        }
+      }
+      return null;
+    };
+    const toRect = (el) => {
+      if (!el) {
+        return null;
+      }
+      const rect = el.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+    };
+    const app = document.querySelector("metre-app");
+    const appRoot = app?.shadowRoot ?? null;
+    const recap = appRoot?.querySelector("metre-recap-bar") ?? null;
+    const buttons = recap?.shadowRoot
+      ? Array.from(recap.shadowRoot.querySelectorAll("button"))
+          .filter((button) => {
+            const rect = button.getBoundingClientRect();
+            const style = getComputedStyle(button);
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== "none" &&
+              style.visibility !== "hidden"
+            );
+          })
+          .map((button) => (button.textContent ?? "").trim())
+      : null;
+    const homeStage = appRoot?.querySelector("metre-home-stage") ?? null;
+    const mark = homeStage?.shadowRoot ? find(homeStage.shadowRoot, "metre-concert-mark") : null;
+    return {
+      hasRecap: Boolean(recap),
+      hasRecapShadow: Boolean(recap?.shadowRoot),
+      buttons,
+      hasHomeStage: Boolean(homeStage),
+      hasMark: Boolean(mark),
+      recapRect: toRect(recap),
+      markRect: toRect(mark),
+    };
+  });
+  if (!state.hasRecap || !state.hasRecapShadow) {
+    throw new Error(`<metre-recap-bar> (with shadow root) missing on ${theme} recap shot`);
+  }
+  const labels = state.buttons ?? [];
+  if (labels.includes("展开") && labels.includes("收起")) {
+    throw new Error(
+      `recap bar shows both 「展开」 and 「收起」 on ${theme}: ${JSON.stringify(labels)}`,
+    );
+  }
+  if (labels.length !== 1 || labels[0] !== "展开") {
+    throw new Error(
+      `recap bar visible buttons on ${theme} should be ["展开"], got ${JSON.stringify(labels)}`,
+    );
+  }
+  if (!state.hasHomeStage || !state.hasMark) {
+    throw new Error(`<metre-home-stage> / <metre-concert-mark> missing on ${theme} recap shot`);
+  }
+  const { recapRect, markRect } = state;
+  if (!(recapRect.width > 0 && recapRect.height > 0)) {
+    throw new Error(`recap bar has no size on ${theme}: ${JSON.stringify(recapRect)}`);
+  }
+  if (!(markRect.width > 0 && markRect.height > 0)) {
+    throw new Error(`METRE mark has no size on ${theme}: ${JSON.stringify(markRect)}`);
+  }
+  const gap = markRect.top - recapRect.bottom;
+  if (!(gap >= 20)) {
+    throw new Error(
+      `recap bar overlaps / crowds the METRE mark on ${theme}: gap ${gap}px (need >= 20px), ` +
+        `recap ${JSON.stringify(recapRect)}, mark ${JSON.stringify(markRect)}`,
+    );
+  }
+}
+
 async function capture(page, pageErrors, file) {
   if (pageErrors.length > 0) {
     throw new Error(`page errors while rendering ${file}:\n${pageErrors.map(String).join("\n")}`);
@@ -441,6 +530,7 @@ try {
 
       await waitForBarText(page, "metre-recap-bar");
       await assertVisualState(page, shot.theme, { forbidEmpty: false });
+      await assertRecapLayout(page, shot.theme);
       await capture(page, pageErrors, `442-recap-${shot.theme}.png`);
 
       await clickSession(page, SESSION_LABEL, SESSION_KEY);

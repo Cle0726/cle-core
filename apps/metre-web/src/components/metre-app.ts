@@ -670,6 +670,19 @@ export class MetreApp extends LitElement {
       padding: 10px 14px 0;
       box-sizing: border-box;
     }
+    /* Empty-stage recap bar: inset from the stage edges, and the home stage
+     * below it is pushed down so the bar's border/shadow never touches the
+     * METRE mark. Only applied while a recap is shown, so the plain empty
+     * stage keeps its existing layout. */
+    .live-home-recap {
+      padding: 12px 20px 0;
+      box-sizing: border-box;
+    }
+    .live-home-stage {
+      display: block;
+      padding-top: 28px;
+      box-sizing: border-box;
+    }
     .stage {
       display: flex;
       flex-direction: column;
@@ -1262,15 +1275,22 @@ export class MetreApp extends LitElement {
       : nothing;
 
     if (!selectedKey) {
+      const homeStage = html`<metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>`;
+      if (!this.model.recap) {
+        return html`
+          ${errorBanner}
+          ${homeStage}
+        `;
+      }
       return html`
         ${errorBanner}
-        ${this.model.recap
-          ? html`<metre-recap-bar
-              .model=${this.model.recap}
-              @metre-recap-close=${() => this.handleRecapClose()}
-            ></metre-recap-bar>`
-          : nothing}
-        <metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>
+        <div class="live-home-recap">
+          <metre-recap-bar
+            .model=${this.model.recap}
+            @metre-recap-close=${() => this.handleRecapClose()}
+          ></metre-recap-bar>
+        </div>
+        <div class="live-home-stage">${homeStage}</div>
       `;
     }
     return html`
