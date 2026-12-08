@@ -76,6 +76,7 @@ export function installStudyDesk(
     // yield to it instead of running two desks.
     if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
       disposed = true;
+      lesson.dispose();
       controller.destroy();
       return;
     }
