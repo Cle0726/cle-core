@@ -54,22 +54,68 @@ await captureShots({
       stream: "lifecycle",
       data: { phase: "start" },
     });
-    // If the native queue-steer toggle exists (cle-core#468), switch it to 结束后发 so the
-    // follow-ups queue instead of steering.
+    // The run must really be busy before the follow-ups, or they are sent instead of queued.
+    await page
+      .locator(".chat-send-btn--stop")
+      .first()
+      .waitFor({ state: "attached", timeout: 15_000 });
+    // super-pinkie's laolao-queue-steer.js (still loaded in pinkie mode, not part of this PR)
+    // defaults busy sends on agent:main:* to 立即追加 and steers every send-button click. Its
+    // 结束后发 toggle is only drawn by a 1 s setInterval once the run is busy, so wait for it,
+    // switch it to queue and wait until it reads queue. Without that injection (or once it is
+    // deleted) there is no toggle and the native busy path queues on its own.
     const followUp = page.locator(".laolao-followup-mode-btn").first();
-    if (
-      (await followUp.count()) > 0 &&
-      (await followUp.getAttribute("data-pinkie-followup-mode")) !== "queue"
-    ) {
+    const hasToggle = await followUp
+      .waitFor({ state: "attached", timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (hasToggle && (await followUp.getAttribute("data-pinkie-followup-mode")) !== "queue") {
       await followUp.click();
+      await page
+        .locator('.laolao-followup-mode-btn[data-pinkie-followup-mode="queue"]')
+        .first()
+        .waitFor({ state: "attached", timeout: 5_000 });
     }
-    for (const text of ["顺便把上周的数据也对一下，有出入的地方列个表", "最后再写两句下周计划"]) {
+    console.log(`k6-metre-queue: follow-up toggle ${hasToggle ? "switched to queue" : "absent"}`);
+
+    const diagnose = () =>
+      page.evaluate(() => {
+        const pane = document.querySelector("openclaw-chat-pane");
+        const state = pane?.state;
+        return {
+          mode: document.documentElement.getAttribute("data-laolao-mode"),
+          chatRunId: state?.chatRunId ?? null,
+          queue: (state?.chatQueue ?? []).map((item) => ({
+            kind: item.kind,
+            sendState: item.sendState,
+            queueMode: item.queueMode,
+          })),
+          stripTag: document.querySelectorAll(".chat-queue > laolao-metre-queue").length,
+          followUp: document
+            .querySelector(".laolao-followup-mode-btn")
+            ?.getAttribute("data-pinkie-followup-mode"),
+        };
+      });
+    const texts = ["顺便把上周的数据也对一下，有出入的地方列个表", "最后再写两句下周计划"];
+    for (const [index, text] of texts.entries()) {
       await input.fill(text);
       await send.click();
+      try {
+        await page
+          .locator(".chat-queue > laolao-metre-queue .metre-queue__count", {
+            hasText: `待发送 ${index + 1}`,
+          })
+          .waitFor({ state: "visible", timeout: 10_000 });
+      } catch (error) {
+        console.error(
+          `k6-metre-queue: follow-up ${index + 1} not queued ${JSON.stringify(await diagnose())}`,
+        );
+        throw error;
+      }
     }
 
     const strip = page.locator(".chat-queue > laolao-metre-queue .metre-queue");
-    await strip.waitFor({ state: "visible", timeout: 30_000 });
+    await strip.waitFor({ state: "visible", timeout: 10_000 });
     await page.locator(".metre-queue__count", { hasText: "待发送 2" }).waitFor({ timeout: 10_000 });
     await page.locator(".metre-queue__btn--toggle").click();
     await page.locator('.metre-queue[data-open="true"] .metre-queue__row').nth(1).waitFor();
