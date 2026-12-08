@@ -1,4 +1,5 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
+import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -944,6 +945,13 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
+  const diffWorkbenchWire = bindDiffWorkbenchLive({
+    target: app,
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+    onChange: () => paint(),
+  });
+  diffWorkbenchWire.setActiveThread(selectedKey);
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
@@ -1037,6 +1045,7 @@ export async function bootstrap(): Promise<void> {
       ),
       onEngineMenuChange: handleEngineMenuChange,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
+      ...diffWorkbenchWire.getModelFields(),
     };
   };
   requestRepaint = paint;
@@ -1118,12 +1127,14 @@ export async function bootstrap(): Promise<void> {
       void refreshLockStatus();
       void refreshApprovals();
       void refreshSessions().then(() => runReconnectCatchup());
+      void diffWorkbenchWire.refreshActiveDiff();
     }
   });
   gateway.onEvent((event) => {
     if (event.event === "sessions.changed") {
       void refreshSessions();
     }
+    diffWorkbenchWire.ingestGatewayEvent(event);
   });
 
   const unsubBoard = liveFacade.onBoardStateChange(() => paint());
@@ -1136,6 +1147,7 @@ export async function bootstrap(): Promise<void> {
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
+    diffWorkbenchWire.ingestThreadEvent(envelope);
     if (isApprovalRelatedThreadEvent(envelope)) {
       if (envelope.threadId === selectedKey) {
         void refreshApprovals();
@@ -1155,6 +1167,7 @@ export async function bootstrap(): Promise<void> {
     }
     selectedKey = detail.key;
     syncApprovalController(selectedKey);
+    diffWorkbenchWire.setActiveThread(selectedKey);
     const url = new URL(location.href);
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
@@ -1179,6 +1192,7 @@ export async function bootstrap(): Promise<void> {
     setSelectedKey: (key) => {
       selectedKey = key;
       syncApprovalController(selectedKey);
+      diffWorkbenchWire.setActiveThread(selectedKey);
       const url = new URL(location.href);
       if (key) {
         url.searchParams.set("session", key);
