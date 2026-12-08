@@ -1,14 +1,15 @@
 // Run with: [SHOTS_MODE=bare] node --import tsx tools/pr-shots/n13-metre-backstage.mjs --out shots
-// N13: degraded Metre backstage band (ui/src/lib/metre-backstage-boot.ts). The legacy
+// N13: Metre backstage band (ui/src/lib/metre-backstage-boot.ts). The legacy
 // laolao-metre-backstage.js injection is answered with an empty 200 (page.route) so only the
-// native band runs. Drives the unsynced state with open events only (chat gateway-event +
-// run-view) and asserts none of the legacy globals were published.
+// native band runs. The mock gateway reports the run as active while the page is idle, so the
+// native run-status runtime drives the band into "unsynced"; the shot shows the opened details
+// dialog with its 同步 button, and asserts PinkieMetreBackstage was never published.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
 const scenario = {
   assistantName: "Pinkie",
-  sessionKey: "main",
+  sessionKey: "agent:main:main",
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -20,6 +21,9 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
+    "pinkie.run.status": { active: true, runId: "run-shot" },
+    "pinkie.plan.get": { plan: null },
+    "pinkie.engines.status": { enabled: true, running: true },
   },
 };
 
@@ -45,34 +49,31 @@ await captureShots({
     await page.evaluate(() => {
       document.documentElement.setAttribute("data-laolao-mode", "metre");
       window.dispatchEvent(new Event("laolao:modechange"));
-      // Backend says running, page says idle -> unsynced after the 3s grace window.
-      window.dispatchEvent(
-        new CustomEvent("pinkie:gateway-event", {
-          detail: { event: "chat", payload: { state: "delta" } },
-        }),
-      );
-      window.dispatchEvent(
-        new CustomEvent("pinkie:run-view", { detail: { live: { active: false } } }),
-      );
     });
     const band = page.locator(".chat-main .agent-chat__composer-controls .pk-metre-backstage");
     await band.waitFor({ timeout: 30_000 });
     // The unsynced text only appears after the 3s grace window and the next 1s repaint.
     await page.waitForFunction(
       () =>
-        document.querySelector(".chat-main .agent-chat__composer-controls .pk-metre-backstage")
-          ?.textContent === "不同步",
+        document.querySelector(".chat-main .agent-chat__composer-controls .pk-metre-backstage span")
+          ?.textContent === "不同步 · 同步",
       null,
       { timeout: 10_000 },
     );
     const shape = await band.evaluate((el) => ({
       tag: el.tagName,
-      role: el.getAttribute("role"),
-      tabindex: el.hasAttribute("tabindex"),
+      popup: el.getAttribute("aria-haspopup"),
       dot: Boolean(el.querySelector(":scope > i")),
     }));
-    assert.deepEqual(shape, { tag: "SPAN", role: "status", tabindex: false, dot: true });
+    assert.deepEqual(shape, { tag: "BUTTON", popup: "dialog", dot: true });
     assert.equal(await page.locator(".pk-metre-backstage").count(), 1);
+    // Open the details dialog: the four cells plus the 同步 button on the unsynced run cell.
+    await band.click();
+    const dialog = page.locator(".pk-bs__pop[role=dialog]");
+    await dialog.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal((await dialog.locator(".pk-bs__seg").count()) >= 4, true);
+    await dialog.locator(".pk-bs__sync").waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(await band.getAttribute("aria-expanded"), "true");
     // Only laolao-metre-backstage.js publishes PinkieMetreBackstage and it is stubbed above, so
     // its absence proves the native band publishes nothing. __pinkieRunStatus /
     // __pinkieMetreBoardData belong to laolao-run-status.js / laolao-metre-board-data.js, which

@@ -226,4 +226,25 @@ describe("run status runtime", () => {
       sessionKey: "agent:main:one",
     });
   });
+
+  it("exposes a read-only backstage snapshot: connection and backend run state", async () => {
+    const runtime = createRunStatusRuntime({
+      request: async (method) => (method === "pinkie.run.status" ? { active: false } : null),
+      onChange: () => {},
+    });
+    expect(runtime.backstage().status).toBeNull();
+    await runtime.selectSession("agent:metre:one");
+    expect(runtime.backstage()).toEqual({
+      key: "agent:metre:one",
+      conn: { online: true, attempt: 0 },
+      status: { active: false },
+    });
+    runtime.event({
+      event: "agent",
+      payload: { sessionKey: "agent:metre:one", stream: "lifecycle", data: { phase: "start" } },
+    });
+    expect(runtime.backstage().status).toEqual({ active: true });
+    await runtime.connection(false);
+    expect(runtime.backstage().conn).toEqual({ online: false, attempt: 1 });
+  });
 });
