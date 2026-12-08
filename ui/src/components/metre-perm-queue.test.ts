@@ -210,6 +210,46 @@ describe("openclaw-exec-approval in Metre", () => {
     expect(host.querySelector(".pk-perm-q")).toBeNull();
   });
 
+  it("re-renders on laolao:modechange: the list follows Metre in and out while the card is open", async () => {
+    metre();
+    const host = await mount({
+      queue,
+      busy: false,
+      error: null,
+      onDecision: vi.fn(),
+      onDecideFor: vi.fn(),
+    });
+    expect(host.querySelector(".pk-perm-q")).not.toBeNull();
+
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    globalThis.dispatchEvent(new CustomEvent("laolao:modechange", { detail: { mode: "chat" } }));
+    await host.updateComplete;
+    expect(host.querySelector(".pk-perm-q")).toBeNull();
+    expect(host.querySelector(".exec-approval-title")?.textContent?.trim()).not.toBe(
+      "要跑一条命令，等你批",
+    );
+
+    metre();
+    globalThis.dispatchEvent(new CustomEvent("laolao:modechange", { detail: { mode: "metre" } }));
+    await host.updateComplete;
+    expect(host.querySelectorAll(".pk-perm-q__row")).toHaveLength(2);
+  });
+
+  it("stops listening for mode changes once removed", async () => {
+    metre();
+    const host = await mount({
+      queue,
+      busy: false,
+      error: null,
+      onDecision: vi.fn(),
+      onDecideFor: vi.fn(),
+    });
+    const update = vi.spyOn(host as unknown as { requestUpdate: () => void }, "requestUpdate");
+    host.remove();
+    globalThis.dispatchEvent(new CustomEvent("laolao:modechange", { detail: { mode: "chat" } }));
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("renders no list when only one item is pending", async () => {
     metre();
     const host = await mount({
