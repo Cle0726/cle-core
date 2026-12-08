@@ -34,8 +34,10 @@ const scenario = {
 
 async function stubLegacyInjection({ page }) {
   await stripLegacyStudyDeskScripts(page);
-  // Block the whole legacy study-desk family, not only the lesson part.
-  await page.route(/\/laolao-study-desk[^/]*\.(js|css)(\?.*)?$/, (route) => {
+  // Block the whole legacy study-desk family, not only the lesson part. desk-chat.css is
+  // included: it also carries .lesson-bar rules (with !important) that belong to #604,
+  // so leaving it loaded makes this single's no-!important assertion read another PR's CSS.
+  await page.route(/\/(?:laolao-study-desk[^/]*|laolao-desk-chat)\.(js|css)(\?.*)?$/, (route) => {
     const isCss = /\.css(\?.*)?$/.test(route.request().url());
     return route.fulfill({
       status: 200,
