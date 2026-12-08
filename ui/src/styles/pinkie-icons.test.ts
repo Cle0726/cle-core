@@ -64,10 +64,30 @@ describe("pinkie-icons.css (K6: laolao-icons.css)", () => {
     expect([...used].filter((name) => !defined.has(name))).toEqual([]);
   });
 
-  it("does not carry the app-wide svg catch-all (escalated)", () => {
+  it("does not carry the app-wide svg catch-all (ruling 12-07 19:21)", () => {
     expect(code).not.toMatch(/\)\s*svg:where\(/);
-    expect(code).not.toMatch(/caret|chevron/);
+    expect(code).not.toMatch(/:active/);
     expect(code).not.toMatch(/\[role="menu"\]/);
+  });
+
+  it("migrates only the caret / chevron hover nudge and expanded flip, behind the motion gate", () => {
+    const arrows = [
+      ...code.matchAll(/([^{}]*svg\[class\*="(?:caret|chevron)"\][^{}]*)\{([^}]*)\}/g),
+    ];
+    expect(arrows).toHaveLength(3);
+    for (const [, selector] of arrows) {
+      expect(code.indexOf(selector)).toBeGreaterThan(motionStart);
+      expect(selector).toContain(":where(html:not([data-pinkie-reduce-motion]))");
+      expect(selector).toMatch(/:is\(button, \[role="button"\], summary\)/);
+    }
+    const decls = arrows.map((match) => match[2].trim());
+    expect(decls).toEqual([
+      "transition: transform 0.28s cubic-bezier(0.3, 1.6, 0.5, 1);",
+      "transform: translateY(1.5px);",
+      "transform: rotate(180deg);",
+    ]);
+    expect(arrows[1][1]).toMatch(/:is\(:hover, :focus-visible\)/);
+    expect(arrows[2][1]).toMatch(/\[aria-expanded="true"\]/);
   });
 
   it("is imported by styles.css", () => {
