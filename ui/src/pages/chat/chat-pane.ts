@@ -1219,6 +1219,13 @@ class ChatPane extends LitElement {
         }
         state.requestUpdate?.();
         if (state.sessionKey === startupSessionKey) {
+          // K6-15 ask-user: a reload straight into ?session= never goes through
+          // switchPaneSession, so restore the unanswered question here as well.
+          if (this.active) {
+            this.askUserController?.restoreFromHistory(
+              state.chatMessages as Parameters<AskUserControllerApi["restoreFromHistory"]>[0],
+            );
+          }
           this.sendPendingSkillWorkshopRevision(startupSessionKey);
         }
       };
