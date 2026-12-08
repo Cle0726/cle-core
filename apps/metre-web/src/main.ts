@@ -45,6 +45,8 @@ import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
 import type { EngineDescriptor, EngineMenuState } from "./components/engine-menu/engine-menu-state.js";
+import { buildExternalBridgePolicy } from "./components/permissions/external-perm-wiring.js";
+import type { RuntimeModeId } from "./components/permissions/perm-policy.js";
 import type { MetreSettingsState } from "./components/settings/settings-store.js";
 import type { ExportConfirmDetail } from "./components/export/metre-export-dialog.js";
 import { ApprovalController } from "./components/approval/approval-controller.js";
@@ -920,11 +922,20 @@ export async function bootstrap(): Promise<void> {
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
+  const selectedRuntimeModes = new Map<string, RuntimeModeId>();
   let runtimeError: { message: string; code?: number } | null = null;
   const actionRpc = createExternalEngineDispatch({
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
     getMenu: () => selectedEngineMenu,
+    getPolicy: () => {
+      const engineId = selectedEngineMenu?.selectedEngineId?.trim();
+      return buildExternalBridgePolicy({
+        selectedEngineId: engineId,
+        safetyRuntimePolicy: safety.runtimePolicy,
+        selectedRuntimeMode: engineId ? (selectedRuntimeModes.get(engineId) ?? null) : null,
+      });
+    },
     onError: (error) => {
       runtimeError = describeDispatchError(error);
       requestRepaint?.();
@@ -998,6 +1009,15 @@ export async function bootstrap(): Promise<void> {
     paint();
   };
 
+  const handleRuntimeModeChange = (modeId: RuntimeModeId): void => {
+    const engineId = selectedEngineMenu?.selectedEngineId?.trim();
+    if (!engineId || engineId === "built-in") {
+      return;
+    }
+    selectedRuntimeModes.set(engineId, modeId);
+    paint();
+  };
+
   const handleLockUnlocked = (): void => {
     void refreshLockStatus().then(() => {
       void refreshApprovals();
@@ -1043,6 +1063,10 @@ export async function bootstrap(): Promise<void> {
         selectedEngineMenu,
       ),
       onEngineMenuChange: handleEngineMenuChange,
+      selectedRuntimeMode: selectedEngineMenu?.selectedEngineId
+        ? (selectedRuntimeModes.get(selectedEngineMenu.selectedEngineId.trim()) ?? null)
+        : null,
+      onRuntimeModeChange: handleRuntimeModeChange,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
       ...diffWorkbenchWire.getModelFields(),
     };
