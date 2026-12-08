@@ -56,11 +56,19 @@ const PAINT = ["color", "background-color", "background-image", "box-shadow", "b
 // native (non-!important) `0 10px` + 33px indent once the sidebar-surface
 // injection is blocked. The native padding applies by itself when that
 // injection goes offline (#653); restore these assertions then.
+// Same class (coordinator 12-08 09:07): the legacy laolao-classic-shell.css:8
+// `grid-template-columns: 258px ... !important` outranks the native 238px
+// column (sidebar-surface.css, >=1101px) once the sidebar-surface injection is
+// blocked, so the sidebar width and the two rows that follow it stay logged
+// until that injection goes offline; restore these assertions then.
 const LOG_ONLY_STRUCTURAL = new Set([
   "moreRow.padding-top",
   "moreRow.padding-right",
   "moreRow.padding-bottom",
   "moreRow.padding-left",
+  "sidebar.width",
+  "newSession.width",
+  "brand.width",
 ]);
 
 const scenario = {
