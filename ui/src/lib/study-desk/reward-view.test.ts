@@ -3,6 +3,8 @@ import { createRewardViewSpec, readRewardSummary } from "./reward-view.ts";
 import { createStudyDeskController } from "./study-desk.ts";
 import type { StudyDeskViewContext } from "./types.ts";
 
+const LEGACY_KEY = ["__pinkie", "DeskReward"].join("");
+
 const tick = (ms: number) =>
   new Promise<void>((done) => {
     setTimeout(done, ms);
@@ -19,7 +21,15 @@ function makeCtx(summary: Record<string, unknown> | undefined, go = vi.fn()): St
 }
 
 describe("N16 reward view wiring", () => {
+  const cleanups: Array<() => void> = [];
   afterEach(() => {
+    while (cleanups.length) {
+      try {
+        cleanups.pop()?.();
+      } catch {
+        // best-effort cleanup
+      }
+    }
     document.body.replaceChildren();
     vi.restoreAllMocks();
   });
@@ -74,6 +84,7 @@ describe("N16 reward view wiring", () => {
       getSessionKey: () => key,
       motion: { reduced: true },
     });
+    cleanups.push(() => desk.destroy());
     desk.reconcile();
     expect(desk.isMounted()).toBe(true);
     // The host opens on the chat card; leaving it shows the restored page.
@@ -85,8 +96,6 @@ describe("N16 reward view wiring", () => {
     expect(Object.keys(globalThis).filter((k) => k.startsWith("__"))).toEqual(before);
     desk.destroy();
     expect(document.querySelector(".pk-done")).toBeNull();
-    localStorage.clear();
-    delete document.documentElement.dataset.laolaoMode;
   });
 
   it("stays inert and adds no window globals when the legacy guard is present", () => {
@@ -100,5 +109,17 @@ describe("N16 reward view wiring", () => {
     expect(spec.controller()).toBeNull();
     expect(Object.keys(globalThis).filter((k) => k.startsWith("__"))).toEqual(before);
     expect(Object.keys(target)).toEqual(["__pinkieDeskReward"]);
+  });
+
+  it("re-checks the legacy guard at mount time (legacy loaded after construction)", () => {
+    const target: Record<string, unknown> = {};
+    const spec = createRewardViewSpec({ target });
+    expect(spec.inert).toBe(false);
+    Object.defineProperty(target, LEGACY_KEY, { value: {}, enumerable: true });
+    expect(spec.inert).toBe(true);
+    const host = document.createElement("div");
+    spec.mount(host, makeCtx({ stars: 1 }));
+    expect(host.childElementCount).toBe(0);
+    expect(spec.controller()).toBeNull();
   });
 });

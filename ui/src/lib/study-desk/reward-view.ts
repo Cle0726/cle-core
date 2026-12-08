@@ -29,7 +29,7 @@ export interface RewardViewDeps {
 }
 
 export interface RewardViewSpec extends StudyDeskViewSpec {
-  /** True when a legacy injection owns the reward layer and this spec is inert. */
+  /** True when a legacy injection owns the reward layer right now (re-read on every access). */
   readonly inert: boolean;
   controller: () => RewardController | null;
   dispose: () => void;
@@ -42,7 +42,8 @@ export function readRewardSummary(ctx: StudyDeskViewContext): RewardSummary {
 
 export function createRewardViewSpec(deps: RewardViewDeps = {}): RewardViewSpec {
   const target = deps.target ?? (globalThis as unknown as Record<string, unknown>);
-  const inert = Object.hasOwn(target, LEGACY_REWARD);
+  // Re-evaluated at mount time: the legacy injection may load before or after this spec is built.
+  const legacyPresent = () => Object.hasOwn(target, LEGACY_REWARD);
   let reward: RewardController | null = null;
   let motionRef: RewardMotionAdapter = {};
   const rewardOf = (): RewardController => {
@@ -56,10 +57,13 @@ export function createRewardViewSpec(deps: RewardViewDeps = {}): RewardViewSpec 
 
   return {
     title: "结算",
-    inert,
+    get inert() {
+      return legacyPresent();
+    },
     controller: () => reward,
     mount(host, ctx): StudyDeskViewHandle {
-      if (inert) {
+      if (legacyPresent()) {
+        // The legacy injection owns the reward layer: defer to it, add no listeners.
         return {};
       }
       motionRef = (ctx.motion ?? {}) as RewardMotionAdapter;
