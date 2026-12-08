@@ -56,6 +56,7 @@ async function startRun(page, gateway, text) {
   await input.fill(text);
   await page.locator(".agent-chat__input .chat-send-btn").first().click();
   const request = await gateway.waitForRequest("chat.send");
+  await markRunning(gateway, request.params.idempotencyKey);
   await gateway.emitGatewayEvent("agent", {
     runId: request.params.idempotencyKey,
     sessionKey,
@@ -63,6 +64,20 @@ async function startRun(page, gateway, text) {
     data: { phase: "start" },
   });
   return { input, runId: request.params.idempotencyKey };
+}
+
+/**
+ * A real Gateway lists the session as running while a run is live. Without
+ * this the mock says `hasActiveRun: false`, and Pinkie's laolao-resume.js
+ * queued-busy probe takes that as "run ended": it force-idles the pane and
+ * drains the queue, so a 结束后发送 item goes out mid-run.
+ */
+async function markRunning(gateway, runId) {
+  await gateway.patchSession(sessionKey, {
+    activeRunIds: [runId],
+    hasActiveRun: true,
+    status: "running",
+  });
 }
 
 await captureShots({
@@ -183,6 +198,7 @@ await captureShots({
         .map((r) => (r.method === "chat.send" ? `send:${r.params?.message ?? ""}` : "abort")),
     );
     const second = await gateway.waitForRequest("chat.send");
+    await markRunning(gateway, second.params.idempotencyKey);
     await gateway.emitGatewayEvent("agent", {
       runId: second.params.idempotencyKey,
       sessionKey,
