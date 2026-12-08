@@ -1,14 +1,18 @@
 /* K6 migration of super-pinkie ui/injections/laolao-usage-cache.css: day/night
  * colours for the usage page's 缓存命中 panel (pages/usage/cache-panel.ts). */
+/* 碧琪卡：颜色全部跟 tokens 走（日间 skin-theme.css 的 --card / --border / --accent…，
+ * 夜间 laolao-night.css 的 --n-*）。夜间边框用最淡的 --n-line，不亮边；未命中条
+ * 永远比命中条暗。 */
 .pk-cache {
-  --cache-bg: #fff8fb;
-  --cache-text: #351724;
-  --cache-muted: #62384b;
-  --cache-hit: #a12c60;
-  --cache-miss: #565d69;
+  --cache-bg: var(--card, #fff8fb);
+  --cache-text: var(--card-foreground, #351724);
+  --cache-muted: var(--muted, #62384b);
+  --cache-line: var(--border, rgba(217, 89, 143, 0.22));
+  --cache-hit: var(--accent, #e94f91);
+  --cache-miss: var(--accent-subtle, #ffe6f0);
   margin: 16px 0;
   padding: 20px;
-  border: 1px solid var(--cache-muted);
+  border: 1px solid var(--cache-line);
   border-radius: 14px;
   color: var(--cache-text);
   background: var(--cache-bg);
@@ -16,18 +20,19 @@
 }
 html[data-theme-mode="dark"] .pk-cache,
 html[data-pinkie-night] .pk-cache {
-  --cache-bg: #281720;
-  --cache-text: #fff1f6;
-  --cache-muted: #edcedb;
-  --cache-hit: #ff8ebd;
-  --cache-miss: #aeb9cd;
+  --cache-bg: var(--n-surface, #241b29);
+  --cache-text: var(--n-ink, #efe5ea);
+  --cache-muted: var(--n-muted, #a8959f);
+  --cache-line: var(--n-line, rgba(255, 255, 255, 0.08));
+  --cache-miss: var(--n-line-strong, rgba(255, 255, 255, 0.14));
 }
 html[data-laolao-mode="metre"] .pk-cache {
   --cache-bg: #f7f6f3;
   --cache-text: #1b1a18;
   --cache-muted: #49463f;
+  --cache-line: color-mix(in srgb, var(--cache-text) 14%, transparent);
   --cache-hit: #304caf;
-  --cache-miss: #62605c;
+  --cache-miss: color-mix(in srgb, var(--cache-text) 10%, transparent);
   border-radius: 4px;
   font-family: var(--metre-sans, sans-serif);
 }
@@ -35,9 +40,10 @@ html[data-laolao-mode="metre"][data-theme-mode="dark"] .pk-cache,
 html[data-laolao-mode="metre"][data-pinkie-night] .pk-cache {
   --cache-bg: #232321;
   --cache-text: #f5f3ed;
-  --cache-muted: #d1cec6;
+  --cache-muted: #a7a39a;
+  --cache-line: color-mix(in srgb, var(--cache-text) 10%, transparent);
   --cache-hit: #a7b5ff;
-  --cache-miss: #a7a39a;
+  --cache-miss: color-mix(in srgb, var(--cache-text) 12%, transparent);
 }
 .pk-cache__title,
 .pk-cache__heading {
@@ -58,13 +64,12 @@ html[data-laolao-mode="metre"][data-pinkie-night] .pk-cache {
 }
 .pk-cache__row {
   padding: 14px 0;
-  border-top: 1px solid var(--cache-muted);
+  border-top: 1px solid var(--cache-line);
 }
 .pk-cache__model {
   overflow-wrap: anywhere;
 }
 .pk-cache__numbers,
-.pk-cache__note,
 .pk-cache__empty {
   margin: 6px 0;
   color: var(--cache-muted);

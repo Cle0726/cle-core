@@ -29,22 +29,18 @@ const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g
 
 describe("renderCachePanel", () => {
   it("draws one row per model with the injection copy and a hit bar", () => {
-    const host = mount(
-      [
-        {
-          provider: "openai",
-          model: "gpt-5.5",
-          totals: { input: 600, cacheRead: 300, cacheWrite: 100 },
-        },
-        { provider: "", model: "", totals: { input: 1000, cacheRead: 10, cacheWrite: 0 } },
-      ],
-      { metre: false },
-    );
+    const host = mount([
+      {
+        provider: "openai",
+        model: "gpt-5.5",
+        totals: { input: 600, cacheRead: 300, cacheWrite: 100 },
+      },
+      { provider: "", model: "", totals: { input: 1000, cacheRead: 10, cacheWrite: 0 } },
+    ]);
     expect(text(host.querySelector(".pk-cache__heading-title"))).toBe("缓存命中");
     expect(text(host.querySelector(".pk-cache__total"))).toBe("合计命中率 15.4%");
-    expect(text(host.querySelector(".pk-cache > .pk-cache__note"))).toBe(
-      "按有缓存记录的调用计算；极少数旧记录缺字段时，网关按 0 计入。",
-    );
+    // 碧琪 / Metre 都不许解释性灰字
+    expect(host.querySelector(".pk-cache__note")).toBeNull();
     const rows = host.querySelectorAll(".pk-cache__row");
     expect(rows).toHaveLength(2);
     expect(text(rows[0].querySelector(".pk-cache__model"))).toBe("openai / gpt-5.5");
@@ -56,22 +52,21 @@ describe("renderCachePanel", () => {
     expect(bar?.getAttribute("role")).toBe("img");
     expect(bar?.getAttribute("aria-label")).toBe("缓存命中率 30.0%");
     expect(rows[0].querySelector<HTMLElement>(".pk-cache__fill")?.style.width).toBe("30%");
-    expect(rows[0].querySelector(".pk-cache__note")).toBeNull();
     expect(text(rows[1].querySelector(".pk-cache__model"))).toBe("未知模型");
-    expect(text(rows[1].querySelector(".pk-cache__note"))).toBe("这个模型几乎没命中缓存");
+    expect(rows[1].querySelector(".pk-cache__bar")).not.toBeNull();
   });
 
-  it("shows the empty state, hides the note in Metre and skips the bar without a rate", () => {
-    const empty = mount([], { metre: false });
+  it("shows the empty state, never adds a note and skips the bar without a rate", () => {
+    const empty = mount([]);
     expect(text(empty.querySelector(".pk-cache__empty"))).toBe("暂无缓存用量数据");
     expect(text(empty.querySelector(".pk-cache__total"))).toBe("合计命中率 —");
-    const metre = mount([{ model: "m", totals: { input: 5 } }], { metre: true });
-    expect(metre.querySelector(".pk-cache > .pk-cache__note")).toBeNull();
+    const metre = mount([{ model: "m", totals: { input: 5 } }]);
+    expect(metre.querySelector(".pk-cache__note")).toBeNull();
     expect(metre.querySelector(".pk-cache__bar")).toBeNull();
     expect(text(metre.querySelector(".pk-cache__numbers"))).toBe(
       "总输入 — · 缓存命中 — · 缓存写入 —",
     );
-    expect(mount(null, { metre: false }).querySelector(".pk-cache__empty")).not.toBeNull();
+    expect(mount(null).querySelector(".pk-cache__empty")).not.toBeNull();
   });
 
   it("formats like the injection", () => {

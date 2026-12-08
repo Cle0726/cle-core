@@ -679,10 +679,7 @@ class UsagePage extends LitElement {
           <div class="page-sub">${subtitleForRoute("usage")}</div>
         </div>
       </section>
-      ${renderUsage(props)}
-      ${renderCachePanel(this.usageResult?.aggregates?.byModel, {
-        metre: document.documentElement.getAttribute("data-laolao-mode") === "metre",
-      })}
+      ${renderUsage(props)} ${renderCachePanel(this.usageResult?.aggregates?.byModel)}
     `;
   }
 }

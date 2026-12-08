@@ -16,8 +16,6 @@ export type CachePanelModel = {
   totals?: CacheCountTotals | null;
 };
 
-/** Notes under a model whose rate is below this many hits per input token. */
-export const LOW_CACHE_RATE = 0.05;
 /** Retry cadence while the usage cache is rebuilding: fast, then slow. */
 export const CACHE_REFRESH_FAST_MS = 5_000;
 export const CACHE_REFRESH_SLOW_MS = 30_000;
@@ -109,23 +107,18 @@ function renderRow(name: string, metrics: CacheMetrics) {
       ${rate == null
         ? nothing
         : html`<div
-              class="pk-cache__bar"
-              role="img"
-              aria-label="缓存命中率 ${formatCacheRate(rate)}"
-            >
-              <span class="pk-cache__fill" style="width: ${rate * 100}%"></span>
-            </div>
-            ${rate < LOW_CACHE_RATE
-              ? html`<p class="pk-cache__note">这个模型几乎没命中缓存</p>`
-              : nothing}`}
+            class="pk-cache__bar"
+            role="img"
+            aria-label="缓存命中率 ${formatCacheRate(rate)}"
+          >
+            <span class="pk-cache__fill" style="width: ${rate * 100}%"></span>
+          </div>`}
     </div>
   `;
 }
 
-export function renderCachePanel(
-  models: readonly CachePanelModel[] | null | undefined,
-  options: { metre: boolean },
-) {
+// 碧琪 / Metre 都不放解释性灰字（协调者 12-07 20:52）：只留标题、数字和命中条。
+export function renderCachePanel(models: readonly CachePanelModel[] | null | undefined) {
   const list = Array.isArray(models) ? models : [];
   const total = aggregateCacheMetrics(list.map((model) => ({ totals: model.totals ?? undefined })));
   return html`
@@ -134,11 +127,6 @@ export function renderCachePanel(
         <h2 class="pk-cache__heading-title">缓存命中</h2>
         <strong class="pk-cache__total">合计命中率 ${formatCacheRate(total.rate)}</strong>
       </div>
-      ${options.metre
-        ? nothing
-        : html`<p class="pk-cache__note">
-            按有缓存记录的调用计算；极少数旧记录缺字段时，网关按 0 计入。
-          </p>`}
       ${list.length ? nothing : html`<p class="pk-cache__empty">暂无缓存用量数据</p>`}
       ${list.map((model) => renderRow(cacheModelName(model), cacheMetrics(model.totals ?? {})))}
     </section>
