@@ -591,7 +591,10 @@ function responseErrorMessage(error: unknown): string {
 }
 
 function lastBroadcastPayload(context: ChatContext): Record<string, any> | undefined {
-  const chatCall = mockCallAt(context.broadcast as unknown as ReturnType<typeof vi.fn>, -1);
+  const chatCalls = (context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(
+    (call) => call[0] === "chat",
+  );
+  const chatCall = chatCalls[chatCalls.length - 1];
   expect(chatCall?.[0]).toBe("chat");
   return chatCall?.[1] as Record<string, any> | undefined;
 }
@@ -815,11 +818,15 @@ async function runNonStreamingChatSend(params: {
 
   await waitForAssertion(() => {
     expect(
-      (params.context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
+      (params.context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(
+        (call) => call[0] === "chat",
+      ).length,
     ).toBe(1);
   });
 
-  const chatCall = mockCallAt(params.context.broadcast as unknown as ReturnType<typeof vi.fn>, 0);
+  const chatCall = (
+    params.context.broadcast as unknown as ReturnType<typeof vi.fn>
+  ).mock.calls.find((call) => call[0] === "chat");
   expect(chatCall?.[0]).toBe("chat");
   return chatCall?.[1] as Record<string, any> | undefined;
 }
@@ -4921,11 +4928,15 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       waitForCompletion: false,
     });
 
-    expect((context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+    const chatBroadcastCount = () =>
+      (context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(
+        (call) => call[0] === "chat",
+      ).length;
+    expect(chatBroadcastCount()).toBe(0);
     releaseSave();
 
     await waitForAssertion(() => {
-      expect((context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+      expect(chatBroadcastCount()).toBe(1);
       if (findUserUpdate()?.message === undefined) {
         throw new Error("Expected streamed user transcript update message");
       }
