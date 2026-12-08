@@ -10,7 +10,8 @@
  * CustomEvent on `window` (detail = `MetreBoardStateView`) plus a
  * `data-metre-board-status` attribute on `<html>`.
  *
- * Inert when the legacy injection is loaded (`window.__pinkieMetreBoardData`).
+ * Yields to the legacy injection (`window.__pinkieMetreBoardData`), decided lazily
+ * (after DOMContentLoaded and before every fetch) because the legacy script is deferred.
  * Publishes nothing on `window`.
  *
  * Source: ui/injections/laolao-metre-board-data.js
@@ -54,10 +55,14 @@ export function startMetreBoardBoot(
   initial: MetreBoardBootClient | null = null,
   now: () => number = Date.now,
 ): MetreBoardBoot | null {
-  if (Object.hasOwn(target, LEGACY)) {
+  const doc = target.document;
+  // The legacy injection is a deferred script that publishes its global only after
+  // parsing, so yielding is decided lazily: once the document has finished loading,
+  // and again before every fetch.
+  const legacyOwns = (): boolean => Object.hasOwn(target, LEGACY);
+  if (legacyOwns() && doc.readyState !== "loading") {
     return null;
   }
-  const doc = target.document;
   let gateway: MetreBoardBootClient | null = initial;
   let timer: ReturnType<typeof setTimeout> | 0 = 0;
   let disposed = false;
@@ -67,21 +72,49 @@ export function startMetreBoardBoot(
       if (!gateway) {
         return Promise.reject(new Error("gateway not connected"));
       }
-      return gateway.request(method, { ...params, timeoutMs });
+      // GatewayBrowserClient.request takes only (method, params): the timeout is
+      // enforced here on the client side and never sent as an RPC param.
+      const pending = gateway.request(method, { ...params });
+      return new Promise<unknown>((resolve, reject) => {
+        const t = target.setTimeout(() => reject(new Error("request timed out")), timeoutMs);
+        pending.then(
+          (value) => {
+            target.clearTimeout(t);
+            resolve(value);
+          },
+          (error: unknown) => {
+            target.clearTimeout(t);
+            reject(error);
+          },
+        );
+      });
     },
   };
   const client = createMetreBoardRpcClient({ rpc, now });
 
+  let announced = false;
   const announce = (): void => {
+    announced = true;
     const view: MetreBoardStateView = client.getViewState();
     doc.documentElement.setAttribute("data-metre-board-status", view.status);
     target.dispatchEvent(new CustomEvent(METRE_BOARD_STATE_EVENT, { detail: view }));
   };
 
+  let yielded = false;
+  const yieldedToLegacy = (): boolean => {
+    if (yielded) {
+      return true;
+    }
+    if (doc.readyState !== "loading" && legacyOwns()) {
+      yielded = true;
+      teardown();
+    }
+    return yielded;
+  };
   const isMetre = () => doc.documentElement.getAttribute("data-laolao-mode") === "metre";
 
   async function refresh(): Promise<void> {
-    if (disposed || !isMetre()) {
+    if (disposed || !isMetre() || yieldedToLegacy()) {
       return;
     }
     if (!gateway) {
@@ -96,7 +129,7 @@ export function startMetreBoardBoot(
   }
 
   const schedule = (): void => {
-    if (timer || disposed) {
+    if (timer || disposed || yielded) {
       return;
     }
     timer = target.setTimeout(() => {
@@ -105,18 +138,43 @@ export function startMetreBoardBoot(
     }, REFRESH_DEBOUNCE_MS);
   };
   const onEvent: EventListener = () => schedule();
+  function teardown(): void {
+    if (timer) {
+      target.clearTimeout(timer);
+      timer = 0;
+    }
+    for (const type of REFRESH_EVENTS) {
+      target.removeEventListener(type, onEvent);
+    }
+    target.removeEventListener("DOMContentLoaded", onReady);
+    if (doc.documentElement.getAttribute("data-metre-board-status") !== null && announced) {
+      doc.documentElement.removeAttribute("data-metre-board-status");
+    }
+  }
+  const onReady: EventListener = () => {
+    target.removeEventListener("DOMContentLoaded", onReady);
+    yieldedToLegacy();
+  };
   for (const type of REFRESH_EVENTS) {
     target.addEventListener(type, onEvent);
+  }
+  if (doc.readyState === "loading") {
+    target.addEventListener("DOMContentLoaded", onReady);
   }
 
   return {
     client,
     setClient(next) {
+      if (next === gateway) {
+        return;
+      }
       const was = gateway;
       gateway = next;
       if (was && !next) {
-        client.markDisconnected();
-        announce();
+        if (isMetre() && !yieldedToLegacy()) {
+          client.markDisconnected();
+          announce();
+        }
       } else if (next) {
         schedule();
       }
@@ -124,13 +182,7 @@ export function startMetreBoardBoot(
     refresh,
     dispose() {
       disposed = true;
-      if (timer) {
-        target.clearTimeout(timer);
-        timer = 0;
-      }
-      for (const type of REFRESH_EVENTS) {
-        target.removeEventListener(type, onEvent);
-      }
+      teardown();
       doc.documentElement.removeAttribute("data-metre-board-status");
     },
   };

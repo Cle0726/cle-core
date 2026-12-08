@@ -54,6 +54,64 @@ describe("metre-board-boot", () => {
     expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
   });
 
+  it("does not yield early: a legacy global published after boot (deferred script) wins on DOMContentLoaded", async () => {
+    const key = ["_", "_pinkieMetreBoardData"].join("");
+    const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    const request = vi.fn(async () => SNAPSHOT);
+    const boot = startMetreBoardBoot(target(), { request });
+    expect(boot).not.toBeNull();
+    // deferred legacy script runs after boot, before DOMContentLoaded
+    (window as unknown as Record<string, unknown>)[key] = {};
+    readyState.mockReturnValue("interactive");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    window.dispatchEvent(new Event("DOMContentLoaded"));
+    window.dispatchEvent(new CustomEvent("pinkie:run-view", { detail: {} }));
+    await vi.advanceTimersByTimeAsync(500);
+    await boot?.refresh();
+    expect(request).not.toHaveBeenCalled();
+    expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
+    delete (window as unknown as Record<string, unknown>)[key];
+    readyState.mockRestore();
+    boot?.dispose();
+  });
+
+  it("rechecks lazily before each fetch when legacy appears after load", async () => {
+    const key = ["_", "_pinkieMetreBoardData"].join("");
+    const request = vi.fn(async () => SNAPSHOT);
+    const boot = startMetreBoardBoot(target(), { request });
+    await boot?.refresh();
+    expect(request).toHaveBeenCalledTimes(1);
+    (window as unknown as Record<string, unknown>)[key] = {};
+    await boot?.refresh();
+    expect(request).toHaveBeenCalledTimes(1);
+    delete (window as unknown as Record<string, unknown>)[key];
+    boot?.dispose();
+  });
+
+  it("never sends timeoutMs in RPC params and enforces the timeout client-side", async () => {
+    const request = vi.fn((_m: string, _p?: unknown) => new Promise<unknown>(() => {}));
+    const boot = startMetreBoardBoot(target(), { request });
+    const done = boot?.refresh();
+    await vi.advanceTimersByTimeAsync(11_000);
+    await done;
+    expect(request.mock.calls[0]?.[1]).not.toHaveProperty("timeoutMs");
+    expect(boot?.client.getViewState().status).not.toBe("ready");
+    boot?.dispose();
+  });
+
+  it("setClient only refreshes on change, and null outside metre does not write stale", async () => {
+    const request = vi.fn(async () => SNAPSHOT);
+    const c = { request };
+    const boot = startMetreBoardBoot(target(), c);
+    boot?.setClient(c);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(request).not.toHaveBeenCalled();
+    document.documentElement.setAttribute("data-laolao-mode", "pinkie");
+    boot?.setClient(null);
+    expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
+    boot?.dispose();
+  });
+
   it("marks the view stale when the gateway disconnects", async () => {
     const request = vi.fn(async () => SNAPSHOT);
     const boot = startMetreBoardBoot(target(), { request });
