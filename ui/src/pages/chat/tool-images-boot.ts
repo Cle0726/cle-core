@@ -13,7 +13,8 @@
  * from it). Styles are `styles/chat/tool-images.css`.
  *
  * Inert when the legacy injection is loaded: the decision waits for
- * DOMContentLoaded, by which time every deferred injection has already run.
+ * DOMContentLoaded (or load, for a copy evaluated after it), by which time every
+ * deferred injection has already run; a "complete" document decides at once.
  * No observers (gateway events plus `Pinkie.domWatch.poll`, as the injection
  * did). The bridge is published on `window.Pinkie.toolImages` and, for the
  * injections that still read it (laolao-cle-stage.js, cle-core's cle-stage-boot),
@@ -430,7 +431,13 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   };
 }
 
-/** Boot entry: decides at DOMContentLoaded, after every deferred injection has run. */
+/**
+ * Boot entry: decides once every deferred injection has run. Only "complete"
+ * proves that; "interactive" can still precede them (deferred scripts run between
+ * interactive and DOMContentLoaded), and a copy evaluated after DOMContentLoaded
+ * would wait for it forever. So: complete decides now, otherwise the first of
+ * DOMContentLoaded / load decides, once (same fix as #675 / #486).
+ */
 export function installToolImages(
   target: ToolImagesTarget = globalThis as unknown as ToolImagesTarget,
 ): void {
@@ -438,9 +445,20 @@ export function installToolImages(
   if (!doc) {
     return;
   }
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startToolImages(target), { once: true });
-  } else {
+  if (doc.readyState === "complete") {
     startToolImages(target);
+    return;
   }
+  let decided = false;
+  const decide = () => {
+    if (decided) {
+      return;
+    }
+    decided = true;
+    doc.removeEventListener("DOMContentLoaded", decide);
+    target.removeEventListener("load", decide);
+    startToolImages(target);
+  };
+  doc.addEventListener("DOMContentLoaded", decide, { once: true });
+  target.addEventListener("load", decide, { once: true });
 }

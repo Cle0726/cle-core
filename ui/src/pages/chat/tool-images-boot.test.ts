@@ -2,7 +2,12 @@
 
 // K6 tool-images boot: native replacement for laolao-tool-images.js.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { startToolImages, type ToolImagesBoot, type ToolImagesTarget } from "./tool-images-boot.ts";
+import {
+  installToolImages,
+  startToolImages,
+  type ToolImagesBoot,
+  type ToolImagesTarget,
+} from "./tool-images-boot.ts";
 
 // The injection's bridge name, published natively for cle-stage.
 const LEGACY = "__pinkieToolImages";
@@ -75,6 +80,70 @@ beforeEach(() => {
 afterEach(() => {
   boot?.dispose();
   boot = null;
+});
+
+describe("installToolImages timing", () => {
+  const setReadyState = (state: DocumentReadyState) =>
+    Object.defineProperty(document, "readyState", { value: state, configurable: true });
+  const owned = (target: ToolImagesTarget) =>
+    Object.hasOwn(target.Pinkie as Record<string, unknown>, "toolImages");
+
+  afterEach(() => {
+    delete (document as unknown as Record<string, unknown>).readyState;
+  });
+
+  it("decides at once when the document is complete", () => {
+    setReadyState("complete");
+    const target = makeTarget();
+    installToolImages(target);
+    expect(owned(target)).toBe(true);
+    expect((target as unknown as Record<string, unknown>)[LEGACY]).toBe(
+      (target.Pinkie as Record<string, unknown>).toolImages,
+    );
+  });
+
+  it("waits through interactive so a deferred legacy injection still wins", () => {
+    setReadyState("interactive");
+    const target = makeTarget();
+    installToolImages(target);
+    expect(owned(target)).toBe(false);
+    // The deferred injection runs before DOMContentLoaded and claims its name.
+    const legacy = { refresh() {} };
+    (target as unknown as Record<string, unknown>)[LEGACY] = legacy;
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(owned(target)).toBe(false);
+    expect((target as unknown as Record<string, unknown>)[LEGACY]).toBe(legacy);
+  });
+
+  it("starts at DOMContentLoaded from interactive when no injection claimed it", () => {
+    setReadyState("interactive");
+    const target = makeTarget();
+    installToolImages(target);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(owned(target)).toBe(true);
+  });
+
+  it("falls back to load when evaluated after DOMContentLoaded, and decides only once", () => {
+    setReadyState("interactive");
+    const target = makeTarget();
+    let starts = 0;
+    const pinkie = target.Pinkie as Record<string, unknown>;
+    target.Pinkie = new Proxy(pinkie, {
+      defineProperty(obj, key, desc) {
+        if (key === "toolImages") {
+          starts += 1;
+        }
+        return Reflect.defineProperty(obj, key, desc);
+      },
+    });
+    installToolImages(target);
+    expect(owned(target)).toBe(false);
+    target.dispatchEvent!(new Event("load"));
+    expect(owned(target)).toBe(true);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    target.dispatchEvent!(new Event("load"));
+    expect(starts).toBe(1);
+  });
 });
 
 describe("tool-images boot", () => {
