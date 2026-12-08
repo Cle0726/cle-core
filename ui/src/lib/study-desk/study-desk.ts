@@ -1,6 +1,7 @@
 import {
   createHandbookController,
   type HandbookContext,
+  type HandbookTodayData,
   type HandbookController,
   type HandbookControllerDeps,
   type HandbookKitAdapter,
@@ -731,6 +732,15 @@ export function createStudyDeskController(
         pane.state.today = data as StudyDeskLocalSnapshot["today"];
         host.replaceChildren();
         host.setAttribute("aria-busy", "false");
+        const hb = getHandbook();
+        if (hb) {
+          hb.buildToday(host, data as HandbookTodayData, handbookContext(pane));
+          if (pane.state.focusAsk) {
+            pane.state.focusAsk = false;
+            host.querySelector<HTMLInputElement>(".ask input")?.focus();
+          }
+          return;
+        }
         const focus =
           (data.focus as
             | { title?: string; subtitle?: string; payload?: Record<string, unknown> }
@@ -1526,6 +1536,7 @@ export function createStudyDeskController(
     go: (id, opts) => goPane(pane, id, opts),
     desk: {
       askRef: (ref, title) => void askBiqi(`${title}\n${ref}`),
+      ask: (text) => void askBiqi(text),
       startSet: (opts) => void startSetForPane(pane, opts),
     },
   });

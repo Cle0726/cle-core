@@ -147,6 +147,7 @@ export interface HandbookContext {
   go: (view: string, params?: Record<string, unknown>) => void;
   desk?: {
     askRef?: (ref: string, title: string) => void;
+    ask?: (text: string) => void;
     startSet?: (opts: { chapter?: string }) => void;
   };
 }
@@ -169,6 +170,7 @@ export interface HandbookControllerDeps {
 
 export interface HandbookController {
   mountToday: (host: HTMLElement, data: HandbookTodayData, ctx: HandbookContext) => void;
+  buildToday: (host: HTMLElement, data: HandbookTodayData, ctx: HandbookContext) => void;
   withRefs: (text: string, form?: HTMLFormElement | null) => string;
   mountMonth: (host: HTMLElement, ctx: HandbookContext) => void;
   mountClippingsView: (host: HTMLElement, ctx: HandbookContext) => { unmount: () => void };
@@ -653,6 +655,89 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
     }
   }
 
+  /**
+   * Native today rebuild (#805): builds the handbook today structure from scratch
+   * (.h-left, .bubble, .pk-streak, .q-row, .quiet, form.ask) and then runs mountToday on it.
+   * Does not decorate or depend on any legacy today DOM.
+   */
+  function buildToday(host: HTMLElement, data: HandbookTodayData, ctx: HandbookContext): void {
+    if (!host?.isConnected) {
+      return;
+    }
+    host.replaceChildren();
+    const k = deps.kit;
+    const left = createEl("div", "h-left");
+    const dateRow = createEl("div", "desk-date-row");
+    dateRow.append(createEl("span", "date", beijingDay()));
+    const focusTitle = stripFocusTitlePrefix(data.focus?.title) || "今日练习";
+    const greet = createEl("h2", "greet", focusTitle);
+    const bubble = createEl("div", "bubble");
+    const streak = createEl("div", "pk-streak");
+    const quiet = createEl("div", "quiet");
+    const rows: Array<[string, string, () => void]> = [
+      [
+        "背单词",
+        "到期词汇",
+        () =>
+          deps.startDrill?.({
+            source: "vocab",
+            scope: { kind: "due" },
+            returnTo: "today",
+            task: "vocab",
+          }),
+      ],
+      [
+        "笔记回顾",
+        "到期笔记",
+        () =>
+          deps.startDrill?.({
+            source: "notes",
+            scope: { kind: "due" },
+            returnTo: "today",
+            task: "notes",
+          }),
+      ],
+    ];
+    for (const [label, hint, run] of rows) {
+      const row = createEl("div", "q-row");
+      row.setAttribute("role", "button");
+      row.tabIndex = 0;
+      const stroke = createEl("span", "stroke", label);
+      row.append(stroke, createEl("em", "", hint), createEl("i", "", "→"));
+      row.addEventListener("click", run);
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          run();
+        }
+      });
+      quiet.append(row);
+    }
+    const ask = createEl("form", "ask");
+    const input = createEl("input");
+    input.type = "text";
+    input.placeholder = "问碧琪…";
+    input.autocomplete = "off";
+    const send = createEl("button", "send");
+    send.type = "submit";
+    send.setAttribute("aria-label", "发送");
+    send.textContent = "↵";
+    ask.append(input, send);
+    ask.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = withRefs(input.value, ask);
+      if (!text.trim()) {
+        return;
+      }
+      input.value = "";
+      ctx.desk?.ask?.(text);
+    });
+    const start = k.button("开始练习", () => ctx.desk?.startSet?.({}), { kind: "go" });
+    left.append(dateRow, greet, bubble, streak, start, quiet, ask);
+    host.append(left);
+    mountToday(host, data, ctx);
+  }
+
   function mountToday(host: HTMLElement, data: HandbookTodayData, ctx: HandbookContext): void {
     if (!host?.isConnected) {
       return;
@@ -994,6 +1079,7 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
 
   return {
     mountToday,
+    buildToday,
     withRefs,
     mountMonth,
     mountClippingsView,
