@@ -1,8 +1,12 @@
 // Run with: node --import tsx tools/pr-shots/k6-composer-bang.mjs --out shots
 // K6: `!` command bar migrated from laolao-composer-bang.js into cle-core
 // (ui/src/pages/chat/composer-bang-boot.ts). The installed Pinkie bundle still
-// ships the legacy injection, so it is stubbed out before navigation; every
-// shot asserts the native accessor bridge owns window.Pinkie.composerBang.
+// ships the legacy injection, so before navigation these files are answered
+// with 200 and an empty body (see stubLegacyInjection):
+//   - laolao-composer-bang.js
+//   - laolao-composer-bang.css
+// No other injection is blocked. Every shot asserts the native accessor
+// bridge owns window.Pinkie.composerBang.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
