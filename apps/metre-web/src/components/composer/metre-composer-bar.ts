@@ -416,6 +416,13 @@ export class MetreComposerBar extends LitElement {
         var(--metre-line) 0deg
       );
     }
+    .usage-label {
+      flex: none;
+      margin-left: -8px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--metre-muted);
+    }
     .status-dot {
       flex: none;
       width: 8px;
@@ -519,6 +526,8 @@ export class MetreComposerBar extends LitElement {
   override render(): TemplateResult {
     const hasText = this.value.trim().length > 0;
     const submitDisabled = !this.streaming && (this.disabled || !hasText);
+    const usageRatio = Number.isFinite(this.usageRatio) ? Math.min(1, Math.max(0, this.usageRatio)) : 0;
+    const usagePercent = Math.round(usageRatio * 100);
     return html`
       <div class="shell" part="bar">
         <div class="stagefx" aria-hidden="true">
@@ -619,9 +628,12 @@ export class MetreComposerBar extends LitElement {
             <span
               class="usage-ring"
               role="img"
-              aria-label="用量 ${Math.round(this.usageRatio * 100)}%"
-              style=${`--metre-composer-usage-ratio: ${this.usageRatio}`}
+              aria-label="用量 ${usagePercent}%"
+              style=${`--metre-composer-usage-ratio: ${usageRatio}`}
             ></span>
+            ${usageRatio > 0
+              ? html`<span class="usage-label" aria-hidden="true">${usagePercent}%</span>`
+              : nothing}
             <span class="status-dot" data-state=${this.connectionState} role="status"></span>
             <button type="button" class="more" aria-label="更多" @click=${this.handleMoreClick}>
               ···

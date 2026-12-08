@@ -95,6 +95,10 @@ const loadChatHandlers = lazyHandlerModule(
   () => import("./server-methods/chat.js"),
   (module) => module.chatHandlers,
 );
+const loadQueuedMessageHandlers = lazyHandlerModule(
+  () => import("./server-methods/queued-message.js"),
+  (module) => module.queuedMessageHandlers,
+);
 const loadCommandsHandlers = lazyHandlerModule(
   () => import("./server-methods/commands.js"),
   (module) => module.commandsHandlers,
@@ -375,6 +379,10 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
       "chat.inject",
     ],
     loadHandlers: loadChatHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["queued-message.promote-to-steer"],
+    loadHandlers: loadQueuedMessageHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["commands.list"],
