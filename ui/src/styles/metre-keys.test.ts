@@ -158,6 +158,21 @@ describe("metre-keys.css wiring", () => {
     expect(reduced.some((rule) => /\b(?:animation|transition)\b/.test(rule.body))).toBe(true);
   });
 
+  it("keeps the drop-player × at the right end of its row instead of on a line of its own", () => {
+    // metre-engine.css places it absolutely inside .pk-eng-menu__item--player; the plain-key
+    // rule below gives it position: relative at higher specificity, so a later rule must put
+    // it back. Pseudo-class / attribute variants don't change position and are skipped.
+    const bareDrop = /\.pk-eng-menu__drop(?![\w:[-])/;
+    const positioned = rules.filter(
+      (rule) =>
+        rule.conditions.length === 0 &&
+        splitSelectorList(rule.prelude).some((selector) => bareDrop.test(selector)) &&
+        /(?:^|[;\s])position\s*:/.test(rule.body),
+    );
+    const last = positioned.at(-1);
+    expect(last?.body).toMatch(/(?:^|[;\s])position\s*:\s*absolute/);
+  });
+
   it("respects data-pinkie-reduce-motion", () => {
     const reduced = rules.filter((rule) => rule.prelude.includes("[data-pinkie-reduce-motion"));
     expect(reduced.length).toBeGreaterThan(0);
