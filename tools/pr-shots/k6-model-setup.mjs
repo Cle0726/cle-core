@@ -21,7 +21,6 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
   process.exit(1);
 }
 
-const NATIVE_FLAG = "__pinkieModelSetupNative";
 const SETUP_KEY = "__pinkieModelSetup";
 
 const scenario = {
@@ -83,8 +82,8 @@ async function setup({ page }) {
   await page.waitForSelector("#laolao-session-manager", { timeout: 30_000 });
   await page.waitForSelector("#laolao-splash", { state: "hidden", timeout: 30_000 });
   await page.waitForFunction(
-    ([nativeFlag, setupKey]) => Boolean(window[nativeFlag]) && Boolean(window[setupKey]),
-    [NATIVE_FLAG, SETUP_KEY],
+    (setupKey) => typeof window[setupKey]?.open === "function",
+    SETUP_KEY,
     { timeout: 15_000 },
   );
 
@@ -117,40 +116,37 @@ async function setup({ page }) {
     timeout: 15_000,
   });
 
-  const check = await page.evaluate(
-    ([nativeFlag]) => {
-      const root = document.querySelector("#pinkie-model-setup");
-      const hasProvider = Boolean(root && root.querySelector(".pinkie-model-setup__provider"));
-      let hasListRule = false;
-      for (const sheet of Array.from(document.styleSheets)) {
-        if (sheet.href && sheet.href.includes("laolao-model-setup.css")) {
-          continue;
-        }
-        let rules;
-        try {
-          rules = sheet.cssRules;
-        } catch {
-          continue;
-        }
-        for (const rule of Array.from(rules)) {
-          if (rule.cssText && rule.cssText.includes(".pinkie-model-setup__list")) {
-            hasListRule = true;
-            break;
-          }
-        }
-        if (hasListRule) {
+  const check = await page.evaluate((setupKey) => {
+    const root = document.querySelector("#pinkie-model-setup");
+    const hasProvider = Boolean(root && root.querySelector(".pinkie-model-setup__provider"));
+    let hasListRule = false;
+    for (const sheet of Array.from(document.styleSheets)) {
+      if (sheet.href && sheet.href.includes("laolao-model-setup.css")) {
+        continue;
+      }
+      let rules;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      for (const rule of Array.from(rules)) {
+        if (rule.cssText && rule.cssText.includes(".pinkie-model-setup__list")) {
+          hasListRule = true;
           break;
         }
       }
-      return {
-        hasRoot: Boolean(root),
-        hasProvider,
-        native: window[nativeFlag] === true,
-        hasListRule,
-      };
-    },
-    [NATIVE_FLAG],
-  );
+      if (hasListRule) {
+        break;
+      }
+    }
+    return {
+      hasRoot: Boolean(root),
+      hasProvider,
+      native: typeof window[setupKey]?.open === "function",
+      hasListRule,
+    };
+  }, SETUP_KEY);
 
   if (!check.hasRoot || !check.hasProvider) {
     throw new Error(
@@ -158,7 +154,7 @@ async function setup({ page }) {
     );
   }
   if (!check.native) {
-    throw new Error(`k6-model-setup: window.${NATIVE_FLAG} !== true`);
+    throw new Error(`k6-model-setup: window.${SETUP_KEY}.open missing`);
   }
   if (!check.hasListRule) {
     throw new Error("k6-model-setup: bundled stylesheet lacks .pinkie-model-setup__list rules");
