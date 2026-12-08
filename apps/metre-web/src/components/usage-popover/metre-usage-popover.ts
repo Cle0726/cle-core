@@ -39,41 +39,54 @@ export class MetreUsagePopover extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 2px 8px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      border-radius: 999px;
+      padding: 4px 12px;
       cursor: pointer;
       color: var(--metre-text);
       font-size: 12px;
+      transition: background var(--motion-fast, 120ms) ease;
+    }
+    .toggle:hover {
+      background: var(--metre-sidebar-hover);
     }
     .toggle[aria-expanded="true"] {
       border-color: var(--metre-accent);
+      background: var(--metre-accent-soft);
       color: var(--metre-accent);
     }
     .panel {
       margin-top: 6px;
       border: 1px solid var(--metre-line);
-      border-radius: 6px;
-      padding: 8px;
-      background: var(--metre-surface);
+      border-radius: 12px;
+      padding: 6px;
+      background: var(--metre-card);
+      box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
     }
     .group-tabs {
       display: flex;
       gap: 4px;
       margin-bottom: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--metre-line);
     }
     .group-tabs button {
-      border: 1px solid var(--metre-line-strong);
-      background: transparent;
-      border-radius: 4px;
-      padding: 1px 6px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-sidebar);
+      border-radius: 999px;
+      padding: 2px 10px;
       cursor: pointer;
       color: var(--metre-text);
       font-size: 11px;
+      transition: background var(--motion-fast, 120ms) ease;
+    }
+    .group-tabs button:hover {
+      background: var(--metre-sidebar-hover);
     }
     .group-tabs button[aria-pressed="true"] {
       border-color: var(--metre-accent);
+      background: var(--metre-accent-soft);
       color: var(--metre-accent);
     }
     table {
@@ -83,13 +96,18 @@ export class MetreUsagePopover extends LitElement {
     th,
     td {
       text-align: left;
-      padding: 2px 6px;
+      padding: 4px 6px;
       font-size: 11px;
       white-space: nowrap;
+      border-radius: 6px;
     }
     th {
       color: var(--metre-muted);
       font-weight: 500;
+      border-bottom: 1px solid var(--metre-line);
+    }
+    tbody tr:hover td {
+      background: var(--metre-sidebar-hover);
     }
     .num {
       text-align: right;

@@ -93,7 +93,12 @@ export function mapTransportStatusToBackend(status: TransportProviderStatus): Pr
 export function toControllerProviderSnapshot(
   snapshot: TransportProviderSnapshot,
 ): ControllerProviderSnapshot {
-  return { provider: snapshot.provider, status: mapTransportStatusToBackend(snapshot.status) };
+  return {
+    provider: snapshot.provider,
+    status: mapTransportStatusToBackend(snapshot.status),
+    models: snapshot.models,
+    capabilities: snapshot.capabilities,
+  };
 }
 
 /** Minimal shape needed from #330 `ProviderAvailabilityClient` for DI and unit tests. */

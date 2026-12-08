@@ -56,6 +56,8 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import { loadScenarioFixture } from "../testing/scenario-loader.js";
+import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
 const THREAD_ID = "t1";
 
@@ -828,5 +830,154 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
 
     expect(gate!.onCancel).toBe(onLockCancel);
     expect(gate!.dismissible).toBe(true);
+  });
+
+  it("loads chat.history on session select and immediately echoes optimistic user messages via recordOptimisticUserMessage", async () => {
+    const rpc: ThreadRpc = {
+      request: vi.fn(async (method: string) => {
+        if (method === "chat.history") {
+          return {
+            sessionKey: "agent:metre:old-dom",
+            messages: [
+              { id: "m1", role: "user", content: "历史问题" },
+              { id: "m2", role: "assistant", content: "历史答案" },
+            ],
+          };
+        }
+        return {
+          threadId: "agent:metre:old-dom",
+          mode: "snapshot",
+          events: [],
+          lastSequence: 0,
+          synchronized: true,
+        };
+      }),
+    };
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [{ key: "agent:metre:old-dom", label: "旧会话" }],
+      connection: "connected",
+      selectedKey: "agent:metre:old-dom",
+      rpc,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    await vi.waitFor(() => {
+      const timeline = app.shadowRoot!.querySelector("metre-timeline") as
+        | (HTMLElement & { items: readonly unknown[] })
+        | null;
+      expect(timeline?.items).toHaveLength(2);
+    });
+
+    app.recordOptimisticUserMessage("agent:metre:old-dom", "刚发出的消息", "idem-dom-1");
+    await app.updateComplete;
+    const timeline = app.shadowRoot!.querySelector("metre-timeline") as HTMLElement & {
+      items: ReadonlyArray<{ type: string; envelope?: { payload?: { text?: string } } }>;
+    };
+    expect(timeline.items).toHaveLength(3);
+    expect(timeline.items[2]?.envelope?.payload?.text).toBe("刚发出的消息");
+  });
+
+  it("forwards model.backgroundJobs to metre-timeline and exposes syncThread for background catch-up", async () => {
+    const rpc: ThreadRpc = {
+      request: vi.fn(async (method: string, params: Readonly<Record<string, unknown>>) => {
+        if (method === "chat.history") {
+          return { sessionKey: String(params.sessionKey ?? ""), messages: [] };
+        }
+        return {
+          threadId: String(params.threadId ?? ""),
+          mode: "snapshot",
+          events: [
+            {
+              sequence: 1,
+              threadId: String(params.threadId ?? ""),
+              kind: "assistant_message",
+              payload: { role: "assistant", text: `已补齐 ${String(params.threadId ?? "")}` },
+            },
+          ],
+          lastSequence: 1,
+          synchronized: true,
+        };
+      }),
+    };
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [
+        { key: "agent:metre:a", label: "A" },
+        { key: "agent:metre:b", label: "B" },
+      ],
+      connection: "connected",
+      selectedKey: "agent:metre:a",
+      rpc,
+      backgroundJobs: [{ jobId: "bg-1", detail: "后台编译", startedAt: 100 }],
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const timeline = app.shadowRoot!.querySelector("metre-timeline") as HTMLElement & {
+      backgroundJobs: ReadonlyArray<{ jobId: string }>;
+    };
+    expect(timeline.backgroundJobs).toEqual([{ jobId: "bg-1", detail: "后台编译", startedAt: 100 }]);
+
+    const syncedB = await app.syncThread("agent:metre:b");
+    expect(syncedB).toHaveLength(1);
+    expect(
+      (syncedB[0] as { type: "event"; envelope: { payload: { text?: string } } }).envelope.payload.text,
+    ).toBe("已补齐 agent:metre:b");
+  });
+});
+
+// K8-3 complete-shell scenario render (this file's own addition): `mw-split-board`
+// is the one §5.3 scenario that assembles the genuine `<metre-live-layout>`
+// three-column shell (see metre-app.ts's `renderFullShellScenario`) instead of
+// the separate `.scenario-*` markup every other scenario still renders.
+describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("mounts the real three-column shell with sidebar rows, timeline, composer draft, and workbench pane", async () => {
+    const snapshot = buildScenarioAppSnapshot(loadScenarioFixture("mw-split-board"));
+    const app = document.createElement("metre-app") as MetreApp;
+    app.scenarioSnapshot = snapshot;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    // The real shell mounts -- not the separate `.scenario-workbench`/
+    // `.scenario-bar` markup the other 11 scenarios still render.
+    expect(app.shadowRoot!.querySelector("metre-live-layout")).not.toBeNull();
+    expect(app.shadowRoot!.querySelector(".scenario-workbench")).toBeNull();
+    expect(app.shadowRoot!.querySelector(".scenario-bar")).toBeNull();
+
+    const sidebar = app.shadowRoot!.querySelector("metre-sidebar-panel");
+    expect(sidebar).not.toBeNull();
+    expect((sidebar as unknown as { roots: readonly unknown[] }).roots.length).toBeGreaterThan(0);
+
+    const timeline = app.shadowRoot!.querySelector("metre-timeline");
+    expect(timeline).not.toBeNull();
+    expect((timeline as unknown as { items: readonly unknown[] }).items.length).toBeGreaterThan(0);
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar");
+    expect(composer).not.toBeNull();
+    expect((composer as unknown as { value: string }).value.length).toBeGreaterThan(0);
+
+    // Workbench slot renders the dedicated `renderFullShellSummaryPane` helper,
+    // NOT the shared `renderScenarioWorkbenchPane` the narrow/floating
+    // `.scenario-workbench` path still uses elsewhere in this file -- that
+    // shared helper's two-tab "主对话"/summary switcher defaults to the
+    // "主对话" tab, which leaves `<metre-workbench-pane>`'s default slot
+    // empty (its content div only paints while a tab is selected -- see
+    // that component's `renderBody()`), so every past screenshot of this
+    // column was an empty tab shell. This asserts real summary content is
+    // actually present in the slot, not just the tab's metadata.
+    const workbenchPane = app.shadowRoot!.querySelector("metre-workbench-pane");
+    expect(workbenchPane).not.toBeNull();
+    const summaryBody = workbenchPane!.querySelector('[data-testid="scenario-summary-body"]');
+    expect(summaryBody).not.toBeNull();
+    expect(summaryBody!.textContent?.trim().length).toBeGreaterThan(0);
+    // The single active tab is the summary itself -- never a tab that
+    // switches back to "主对话", which already owns its own column here.
+    expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
+    expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
   });
 });
