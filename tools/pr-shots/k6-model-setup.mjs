@@ -82,7 +82,9 @@ async function setup({ page }) {
   await page.waitForSelector("#laolao-session-manager", { timeout: 30_000 });
   await page.waitForSelector("#laolao-splash", { state: "hidden", timeout: 30_000 });
   await page.waitForFunction(
-    (setupKey) => typeof window[setupKey]?.open === "function",
+    (setupKey) =>
+      typeof window[setupKey]?.mount === "function" &&
+      typeof window[setupKey]?.openSettings === "function",
     SETUP_KEY,
     { timeout: 15_000 },
   );
