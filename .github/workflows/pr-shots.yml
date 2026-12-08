@@ -100,17 +100,27 @@ jobs:
           fast=false
           base=""
           git fetch --no-tags origin main
+          ui_only='^(ui/|tools/pr-shots/|\.github/workflows/(pr-shots|main-core-pack)\.yml$)'
+          # Exit 0 only when every path is ui-only. grep -v reads the whole list (no -q,
+          # so no SIGPIPE under pipefail); 1 = no non-ui line, anything else = not ui-only.
+          only_ui() {
+            local rc=0
+            grep -vE "$ui_only" >/dev/null || rc=$?
+            [ "$rc" -eq 1 ]
+          }
           base="$(git merge-base "$TARGET_SHA" origin/main || true)"
           if [ -n "$base" ]; then
             changed="$(git diff --name-only "$base" "$TARGET_SHA")"
-            if [ -n "$changed" ] && ! echo "$changed" | grep -vE '^(ui/|tools/pr-shots/|\.github/workflows/(pr-shots|main-core-pack)\.yml$)' | grep -q .; then
+            if [ -n "$changed" ] && printf '%s\n' "$changed" | only_ui; then
               # newest successful main pack run at or before the merge-base
-              ui_only='^(ui/|tools/pr-shots/|\.github/workflows/(pr-shots|main-core-pack)\.yml$)'
               for sha in $(git rev-list --first-parent -n 30 "$base"); do
                 # An older pack is only valid if main changed nothing outside the UI
                 # between it and the merge-base (the control-ui rebuild covers the rest).
-                if [ "$sha" != "$base" ] && git diff --name-only "$sha" "$base" | grep -vE "$ui_only" | grep -q .; then
-                  break
+                if [ "$sha" != "$base" ]; then
+                  span="$(git diff --name-only "$sha" "$base")" || break
+                  if [ -n "$span" ] && ! printf '%s\n' "$span" | only_ui; then
+                    break
+                  fi
                 fi
                 if gh run list -R "$GITHUB_REPOSITORY" --workflow main-core-pack.yml --commit "$sha" --status success --json databaseId -q '.[0].databaseId' 2>/dev/null | grep -q .; then
                   run_id="$(gh run list -R "$GITHUB_REPOSITORY" --workflow main-core-pack.yml --commit "$sha" --status success --json databaseId -q '.[0].databaseId')"
