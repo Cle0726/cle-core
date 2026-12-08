@@ -2121,6 +2121,13 @@ export function renderChatComposer(props: ChatComposerProps) {
       if (result.handled) {
         if (result.preventDefault) {
           event.preventDefault();
+          // Stepping through history swaps the host draft without a render, so
+          // the textarea would keep the old text until some unrelated update.
+          // Lit updates on a microtask, ahead of the caret-restore frame below.
+          const hostDraft = props.getDraft?.();
+          if (typeof hostDraft === "string" && hostDraft !== target.value) {
+            requestUpdate();
+          }
         }
         if (result.restoreCaret) {
           restoreHistoryCaret(target, result.restoreCaret);

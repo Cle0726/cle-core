@@ -538,11 +538,12 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
   if (!outer) {
     return null;
   }
+  // Only an explicit child session key is navigable. Never fall back to the
+  // parent threadId, and never treat a tool-use id (toolu_...) as a session.
+  const explicitChildKey =
+    readFieldStr(payload, "childThreadId") ?? readFieldStr(payload, "childSessionKey");
   const childThreadId =
-    readFieldStr(payload, "childThreadId") ??
-    readFieldStr(payload, "childSessionKey") ??
-    readFieldStr(payload, "sessionKey") ??
-    readFieldStr(payload, "threadId");
+    explicitChildKey && !explicitChildKey.startsWith("toolu_") ? explicitChildKey : null;
   const title =
     readFieldStr(payload, "title") ??
     readFieldStr(payload, "label") ??
