@@ -99,6 +99,10 @@ const loadQueuedMessageHandlers = lazyHandlerModule(
   () => import("./server-methods/queued-message.js"),
   (module) => module.queuedMessageHandlers,
 );
+const loadCheckpointRollbackHandlers = lazyHandlerModule(
+  () => import("./server-methods/checkpoint-rollback.js"),
+  (module) => module.checkpointRollbackHandlers,
+);
 const loadCommandsHandlers = lazyHandlerModule(
   () => import("./server-methods/commands.js"),
   (module) => module.commandsHandlers,
@@ -383,6 +387,10 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createLazyCoreHandlers({
     methods: ["queued-message.promote-to-steer"],
     loadHandlers: loadQueuedMessageHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["sessions.checkpoint.rollback-plan"],
+    loadHandlers: loadCheckpointRollbackHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["commands.list"],

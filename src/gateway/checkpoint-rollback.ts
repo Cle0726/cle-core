@@ -1,5 +1,5 @@
 // Checkpoint rollback planning: turn item rollback keys + pure rollback plan.
-// Pure logic only. No gateway handler wires this up yet; persistence is left to a future caller.
+// Pure logic only; exposed read-only via sessions.checkpoint.rollback-plan. Callers apply the plan.
 import type { SessionCompactionCheckpoint } from "../config/sessions.js";
 
 const ROLLBACK_KEY_PREFIX = "rb1";
