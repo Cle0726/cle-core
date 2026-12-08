@@ -68,12 +68,28 @@ async function bootIntoMetre(page) {
     .waitFor({ state: "attached", timeout: 30_000 });
 }
 
+const GEAR = 'a.sidebar-footer-icon[aria-label="设置"]';
+
+// At 820 the closed drawer keeps the gear laid out but translated off-screen,
+// so Playwright still calls it visible. Test the box against the window.
+function gearOnScreen(selector) {
+  const el = document.querySelector(selector);
+  if (!el) {
+    return false;
+  }
+  const r = el.getBoundingClientRect();
+  return (
+    r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+  );
+}
+
 async function openSettings(page) {
-  const gear = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
+  const gear = page.locator(GEAR).first();
   const toggle = page.locator(".topbar-nav-toggle").first();
-  if (!(await gear.isVisible()) && (await toggle.isVisible())) {
+  await gear.waitFor({ state: "attached", timeout: 30_000 });
+  if (!(await page.evaluate(gearOnScreen, GEAR)) && (await toggle.isVisible())) {
     await toggle.click();
-    await gear.waitFor({ state: "visible", timeout: 30_000 });
+    await page.waitForFunction(gearOnScreen, GEAR, { timeout: 30_000 });
   }
   await gear.click({ timeout: 30_000 });
   await page.locator("#laolao-user-settings:not([hidden])").waitFor({ timeout: 30_000 });
