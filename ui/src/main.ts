@@ -57,6 +57,7 @@ import { installSplashFx } from "./lib/splash-recap/splash-fx-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installWorkbenchTerm } from "./lib/workbench/workbench-term-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
+import { installPhrases } from "./pages/chat/phrases-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
 import { installFeedback } from "./pages/config/feedback-boot.ts";
@@ -237,6 +238,9 @@ installSidebarAutohide();
 // K6: Metre 置顶消息 (per-message「置顶」key + 「已置顶 N 条」bar, window.Pinkie.metre.pins);
 // decides at DOMContentLoaded and stays inert when the legacy laolao-metre-pins.js injection ran.
 installMetrePins();
+// K6: Chinese UI phrase localization & failure-card projection (window.Pinkie.phrases);
+// inert when legacy laolao-phrases.js already owns it.
+installPhrases();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
