@@ -120,7 +120,31 @@ async function exerciseHandbook({ page }) {
     return;
   }
   await desk.getByRole("button", { name: "回今日" }).first().click();
-  await desk.getByRole("button", { name: "剪报本" }).first().click();
+  const clippings = desk.getByRole("button", { name: "剪报本" }).first();
+  await clippings.scrollIntoViewIfNeeded();
+  // .desk-page-tools floats over the page's top-right corner (z-index 7); at 820 px it sat on
+  // 剪报本 and took the click. Check the layout itself instead of forcing the click.
+  const hit = await clippings.evaluate((btn) => {
+    const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    const b = btn.getBoundingClientRect();
+    const tools = [
+      ...(btn.closest("#pinkie-study-desk")?.querySelectorAll(".desk-page-tools") ?? []),
+    ]
+      .map((t) => t.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0);
+    const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return {
+      button: box(b),
+      overlapping: tools
+        .filter((r) => r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom)
+        .map(box),
+      onTop: top !== null && btn.contains(top),
+      topElement: top?.outerHTML.slice(0, 160) ?? null,
+    };
+  });
+  assert.deepEqual(hit.overlapping, [], `剪报本 overlaps .desk-page-tools: ${JSON.stringify(hit)}`);
+  assert.ok(hit.onTop, `剪报本 is covered at its center: ${JSON.stringify(hit)}`);
+  await clippings.click();
   await desk.getByText("一篇收藏的报道").waitFor({ timeout: 30_000 });
   // .pk-clip is styled by study-desk-views.css; check the computed style so a missing
   // import in styles.css fails here instead of shipping clippings as bare text.
