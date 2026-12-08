@@ -7,6 +7,7 @@ import { installComposerTray } from "./lib/composer-extensions/composer-tray-boo
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
+import { installMetreBrand } from "./lib/metre-brand/metre-brand-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreMinimap } from "./lib/metre-minimap/metre-minimap-boot.ts";
@@ -52,6 +53,8 @@ installPinkieEnginesSync();
 // K6: publish the typed observer/timer helpers on window.Pinkie.domWatch.
 // Inert when a legacy injection already installed its own.
 installDomWatch();
+// K6: Metre brand home-mark and brand overlay on window.__pinkieMetreBrand (inert when legacy owns it).
+installMetreBrand();
 installTokenFormat();
 // K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
 installPinkieTuning();
