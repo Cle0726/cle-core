@@ -42,6 +42,10 @@ export const SIDEBAR_SELECT_EVENT = "metre-sidebar-select";
 export const SIDEBAR_TOGGLE_PIN_EVENT = "metre-sidebar-toggle-pin";
 /** Fired when the user toggles a session's archived state. */
 export const SIDEBAR_TOGGLE_ARCHIVE_EVENT = "metre-sidebar-toggle-archive";
+/** Fired when the user commits an inline rename (detail: key + label). */
+export const SIDEBAR_RENAME_EVENT = "metre-sidebar-rename";
+/** Fired when the user confirms deleting a session in the in-app dialog. */
+export const SIDEBAR_DELETE_EVENT = "metre-sidebar-delete";
 /** Fired when the user collapses the sidebar on a narrow screen. */
 export const SIDEBAR_CLOSE_EVENT = "metre-sidebar-close";
 /** Fired when the user activates one of the vertical nav items below the new-conversation button. */
@@ -55,6 +59,11 @@ export const SIDEBAR_PALETTE_EVENT = "metre-open-palette";
 
 export interface SidebarSessionEventDetail {
   readonly key: string;
+}
+
+export interface SidebarRenameEventDetail {
+  readonly key: string;
+  readonly label: string;
 }
 
 export type SidebarNavTarget = "score" | "workbench" | "usage";
@@ -117,6 +126,9 @@ export class MetreSidebarPanel extends LitElement {
   @state() private archivedExpanded = false;
   @state() private focusedKey: string | null = null;
   @state() private searchExpanded = false;
+  @state() private renamingKey: string | null = null;
+  @state() private renameDraft = "";
+  @state() private deletingKey: string | null = null;
 
   /** Recomputed on every render; read by the list's keydown handler. */
   private visibleKeys: readonly string[] = [];
@@ -442,6 +454,53 @@ export class MetreSidebarPanel extends LitElement {
       background: var(--metre-sidebar-active);
       color: var(--metre-text);
     }
+    .rename-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      margin: 3px 4px;
+      padding: 3px 6px;
+      font: inherit;
+      font-size: 13px;
+      color: var(--metre-text);
+      background: var(--metre-sidebar-active);
+      border: 1px solid var(--metre-accent);
+      border-radius: 5px;
+      outline: none;
+    }
+    .action-btn--danger:hover {
+      color: var(--metre-danger, #d14343);
+    }
+    .confirm-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.35);
+    }
+    .confirm-dialog {
+      min-width: 240px;
+      max-width: 320px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      color: var(--metre-text);
+      background: var(--metre-sidebar-bg, var(--metre-sidebar-hover));
+      border: 1px solid var(--metre-line-strong);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+    }
+    .confirm-title {
+      margin: 0 0 12px;
+      font-size: 13px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .confirm-buttons {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+    }
     .empty {
       color: var(--metre-sidebar-muted);
       font-size: 12.5px;
@@ -651,6 +710,7 @@ export class MetreSidebarPanel extends LitElement {
           </span>
           <button type="button" class="collapse-button" aria-label="收起侧栏" @click=${this.emitClose}>收起</button>
         </div>
+        ${this.renderDeleteConfirm()}
       </div>
     `;
   }
@@ -692,7 +752,19 @@ export class MetreSidebarPanel extends LitElement {
     return html`
       <li role="none">
         <div class="row" aria-selected=${this.selectedKey === key}>
-          <button
+          ${this.renamingKey === key
+            ? html`<input
+                class="rename-input"
+                type="text"
+                aria-label="重命名"
+                .value=${this.renameDraft}
+                @input=${(e: Event) => {
+                  this.renameDraft = (e.target as HTMLInputElement).value;
+                }}
+                @keydown=${(e: KeyboardEvent) => this.handleRenameKeydown(e, key)}
+                @blur=${() => this.commitRename(key)}
+              />`
+            : html`<button
             type="button"
             class="row-main"
             role="option"
@@ -708,7 +780,7 @@ export class MetreSidebarPanel extends LitElement {
             <span class="name">${label}</span>
             ${this.renderBadges(node)}
             ${timeLabel.length > 0 ? html`<span class="time">${timeLabel}</span>` : nothing}
-          </button>
+          </button>`}
           <span class="row-actions">
             <button
               type="button"
@@ -725,6 +797,24 @@ export class MetreSidebarPanel extends LitElement {
               @click=${() => this.emitToggleArchive(key)}
             >
               ${archived ? "取消归档" : "归档"}
+            </button>
+            <button
+              type="button"
+              class="action-btn"
+              aria-label="重命名"
+              @click=${() => this.startRename(key, label)}
+            >
+              重命名
+            </button>
+            <button
+              type="button"
+              class="action-btn action-btn--danger"
+              aria-label="删除"
+              @click=${() => {
+                this.deletingKey = key;
+              }}
+            >
+              删除
             </button>
           </span>
         </div>
@@ -823,6 +913,100 @@ export class MetreSidebarPanel extends LitElement {
   private readonly emitNew = (): void => {
     this.dispatchEvent(new CustomEvent<void>(SIDEBAR_NEW_EVENT, { bubbles: true, composed: true }));
   };
+
+  private startRename(key: string, label: string): void {
+    this.renamingKey = key;
+    this.renameDraft = label;
+    void this.updateComplete.then(() => {
+      this.renderRoot.querySelector<HTMLInputElement>(".rename-input")?.select();
+    });
+  }
+
+  private handleRenameKeydown(event: KeyboardEvent, key: string): void {
+    event.stopPropagation();
+    if (event.key === "Enter") {
+      event.preventDefault();
+      this.commitRename(key);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      this.renamingKey = null;
+    }
+  }
+
+  private commitRename(key: string): void {
+    if (this.renamingKey !== key) {
+      return;
+    }
+    const label = this.renameDraft.trim();
+    const current = this.roots.length > 0 ? this.findLabel(key) : "";
+    this.renamingKey = null;
+    if (label.length === 0 || label === current) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<SidebarRenameEventDetail>(SIDEBAR_RENAME_EVENT, {
+        detail: { key, label },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private findLabel(key: string): string {
+    const node = flattenSessionTree(this.roots).find((n) => n.session.key === key);
+    return node?.session.label || key;
+  }
+
+  private renderDeleteConfirm(): TemplateResult | typeof nothing {
+    const key = this.deletingKey;
+    if (key === null) {
+      return nothing;
+    }
+    return html`
+      <div class="confirm-backdrop" @click=${this.cancelDelete}>
+        <div
+          class="confirm-dialog"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="删除会话"
+          @click=${(e: Event) => e.stopPropagation()}
+          @keydown=${(e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+              this.cancelDelete();
+            }
+          }}
+        >
+          <p class="confirm-title">${this.findLabel(key)}</p>
+          <div class="confirm-buttons">
+            <button type="button" class="action-btn" data-role="cancel" @click=${this.cancelDelete}>取消</button>
+            <button
+              type="button"
+              class="action-btn action-btn--danger"
+              data-role="confirm"
+              @click=${() => this.confirmDelete(key)}
+            >
+              删除
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private readonly cancelDelete = (): void => {
+    this.deletingKey = null;
+  };
+
+  private confirmDelete(key: string): void {
+    this.deletingKey = null;
+    this.dispatchEvent(
+      new CustomEvent<SidebarSessionEventDetail>(SIDEBAR_DELETE_EVENT, {
+        detail: { key },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
 
   private emitSelect(key: string): void {
     this.dispatchEvent(

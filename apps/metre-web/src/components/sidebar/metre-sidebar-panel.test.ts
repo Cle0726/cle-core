@@ -4,11 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-sidebar-panel.ts";
 import {
   SIDEBAR_CLOSE_EVENT,
+  SIDEBAR_DELETE_EVENT,
   SIDEBAR_NEW_EVENT,
+  SIDEBAR_RENAME_EVENT,
   SIDEBAR_SELECT_EVENT,
   SIDEBAR_TOGGLE_ARCHIVE_EVENT,
   SIDEBAR_TOGGLE_PIN_EVENT,
   type MetreSidebarPanel,
+  type SidebarRenameEventDetail,
   type SidebarSessionEventDetail,
 } from "./metre-sidebar-panel.ts";
 import type { SidebarSessionMeta } from "./pin-archive.ts";
@@ -375,6 +378,106 @@ describe("metre-sidebar-panel event contract", () => {
     const event = handler.mock.calls[0]![0] as CustomEvent<void>;
     expect(event.bubbles).toBe(true);
     expect(event.composed).toBe(true);
+  });
+});
+
+function actionButton(el: MetreSidebarPanel, key: string, label: string): HTMLButtonElement {
+  const row = rowButton(el, key)!.closest(".row")!;
+  return Array.from(row.querySelectorAll<HTMLButtonElement>(".action-btn")).find(
+    (b) => b.getAttribute("aria-label") === label,
+  )!;
+}
+
+async function startRename(el: MetreSidebarPanel, key: string): Promise<HTMLInputElement> {
+  actionButton(el, key, "重命名").click();
+  await el.updateComplete;
+  return el.shadowRoot!.querySelector(".rename-input") as HTMLInputElement;
+}
+
+describe("metre-sidebar-panel rename / delete", () => {
+  it("Enter in the inline input emits a rename event with the trimmed label", async () => {
+    const { el } = await mountSidebarPanel();
+    const handler = vi.fn();
+    document.body.addEventListener(SIDEBAR_RENAME_EVENT, handler);
+
+    const input = await startRename(el, ROW_D.key);
+    expect(input.value).toBe(ROW_D.label);
+    input.value = "  新名字  ";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    const event = handler.mock.calls[0]![0] as CustomEvent<SidebarRenameEventDetail>;
+    expect(event.detail).toEqual({ key: ROW_D.key, label: "新名字" });
+    expect(el.shadowRoot!.querySelector(".rename-input")).toBeNull();
+  });
+
+  it("Escape cancels the rename without emitting", async () => {
+    const { el } = await mountSidebarPanel();
+    const handler = vi.fn();
+    document.body.addEventListener(SIDEBAR_RENAME_EVENT, handler);
+
+    const input = await startRename(el, ROW_D.key);
+    input.value = "不会提交";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await el.updateComplete;
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.querySelector(".rename-input")).toBeNull();
+  });
+
+  it("an empty or unchanged label does not emit a rename event", async () => {
+    const { el } = await mountSidebarPanel();
+    const handler = vi.fn();
+    document.body.addEventListener(SIDEBAR_RENAME_EVENT, handler);
+
+    let input = await startRename(el, ROW_D.key);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    input = await startRename(el, ROW_D.key);
+    input.value = "   ";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("delete opens an in-app confirm dialog and emits nothing until confirmed", async () => {
+    const { el } = await mountSidebarPanel();
+    const handler = vi.fn();
+    document.body.addEventListener(SIDEBAR_DELETE_EVENT, handler);
+
+    actionButton(el, ROW_D.key, "删除").click();
+    await el.updateComplete;
+    const dialog = el.shadowRoot!.querySelector(".confirm-dialog");
+    expect(dialog).not.toBeNull();
+    expect(dialog!.getAttribute("role")).toBe("alertdialog");
+    expect(handler).not.toHaveBeenCalled();
+
+    el.shadowRoot!.querySelector<HTMLButtonElement>('[data-role="confirm"]')!.click();
+    await el.updateComplete;
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    const event = handler.mock.calls[0]![0] as CustomEvent<SidebarSessionEventDetail>;
+    expect(event.detail.key).toBe(ROW_D.key);
+    expect(el.shadowRoot!.querySelector(".confirm-dialog")).toBeNull();
+  });
+
+  it("cancelling the delete dialog emits nothing and closes it", async () => {
+    const { el } = await mountSidebarPanel();
+    const handler = vi.fn();
+    document.body.addEventListener(SIDEBAR_DELETE_EVENT, handler);
+
+    actionButton(el, ROW_D.key, "删除").click();
+    await el.updateComplete;
+    el.shadowRoot!.querySelector<HTMLButtonElement>('[data-role="cancel"]')!.click();
+    await el.updateComplete;
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.querySelector(".confirm-dialog")).toBeNull();
   });
 });
 

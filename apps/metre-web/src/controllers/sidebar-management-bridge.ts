@@ -28,13 +28,20 @@ import {
   type SidebarSessionMeta,
 } from "../components/sidebar/index.js";
 import {
+  SIDEBAR_DELETE_EVENT,
+  SIDEBAR_RENAME_EVENT,
   SIDEBAR_TOGGLE_ARCHIVE_EVENT,
   SIDEBAR_TOGGLE_PIN_EVENT,
 } from "../components/sidebar/metre-sidebar-panel.js";
 import type { SessionRow } from "../transport/rpc-types.js";
 
 export type { SessionFilter, SessionTreeNode, SidebarGroup, SidebarSessionMeta };
-export { SIDEBAR_TOGGLE_ARCHIVE_EVENT, SIDEBAR_TOGGLE_PIN_EVENT };
+export {
+  SIDEBAR_DELETE_EVENT,
+  SIDEBAR_RENAME_EVENT,
+  SIDEBAR_TOGGLE_ARCHIVE_EVENT,
+  SIDEBAR_TOGGLE_PIN_EVENT,
+};
 
 /** Minimal injected RPC interface -- structurally compatible with the real gateway client. */
 export interface SidebarRpcClient {
@@ -296,10 +303,10 @@ export class SidebarManagementBridge {
     }
   }
 
-  /** Routes the sidebar's pin/archive DOM events to the matching mutation. */
+  /** Routes the sidebar's pin/archive/rename/delete DOM events to the matching mutation. */
   async handleSidebarDomEvent(
     type: string,
-    detail?: { readonly key?: string } | null,
+    detail?: { readonly key?: string; readonly label?: string } | null,
   ): Promise<SidebarActionResult | null> {
     const key = detail?.key;
     if (!key) {
@@ -310,6 +317,12 @@ export class SidebarManagementBridge {
     }
     if (type === SIDEBAR_TOGGLE_ARCHIVE_EVENT) {
       return this.toggleArchive(key);
+    }
+    if (type === SIDEBAR_RENAME_EVENT) {
+      return this.renameSession(key, detail?.label ?? "");
+    }
+    if (type === SIDEBAR_DELETE_EVENT) {
+      return this.deleteSession(key);
     }
     return null;
   }

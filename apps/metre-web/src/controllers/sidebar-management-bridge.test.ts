@@ -46,9 +46,13 @@ vi.mock("../components/sidebar/index.js", () => {
 vi.mock("../components/sidebar/metre-sidebar-panel.js", () => ({
   SIDEBAR_TOGGLE_PIN_EVENT: "sidebar-toggle-pin",
   SIDEBAR_TOGGLE_ARCHIVE_EVENT: "sidebar-toggle-archive",
+  SIDEBAR_RENAME_EVENT: "sidebar-rename",
+  SIDEBAR_DELETE_EVENT: "sidebar-delete",
 }));
 
 import {
+  SIDEBAR_DELETE_EVENT,
+  SIDEBAR_RENAME_EVENT,
   SIDEBAR_TOGGLE_ARCHIVE_EVENT,
   SIDEBAR_TOGGLE_PIN_EVENT,
   SidebarManagementBridge,
@@ -283,6 +287,45 @@ describe("SidebarManagementBridge", () => {
 
       expect(result).toEqual({ ok: true });
       expect(rpc.request).toHaveBeenCalledWith("sessions.patch", { key: "a", archived: true });
+    });
+
+    it("routes the rename event to renameSession with the label", async () => {
+      const rpc = makeRpc();
+      const bridge = new SidebarManagementBridge(rpc);
+      bridge.syncSessions([makeRow("a")]);
+
+      const result = await bridge.handleSidebarDomEvent(SIDEBAR_RENAME_EVENT, {
+        key: "a",
+        label: "  新名字 ",
+      });
+
+      expect(result).toEqual({ ok: true });
+      expect(rpc.request).toHaveBeenCalledWith("sessions.patch", { key: "a", label: "新名字" });
+    });
+
+    it("rejects a rename event with an empty label without calling the RPC", async () => {
+      const rpc = makeRpc();
+      const bridge = new SidebarManagementBridge(rpc);
+      bridge.syncSessions([makeRow("a")]);
+
+      const result = await bridge.handleSidebarDomEvent(SIDEBAR_RENAME_EVENT, { key: "a" });
+
+      expect(result?.ok).toBe(false);
+      expect(rpc.request).not.toHaveBeenCalled();
+    });
+
+    it("routes the delete event to deleteSession", async () => {
+      const rpc = makeRpc();
+      const bridge = new SidebarManagementBridge(rpc);
+      bridge.syncSessions([makeRow("a")]);
+
+      const result = await bridge.handleSidebarDomEvent(SIDEBAR_DELETE_EVENT, { key: "a" });
+
+      expect(result).toEqual({ ok: true });
+      expect(rpc.request).toHaveBeenCalledWith(
+        "sessions.delete",
+        expect.objectContaining({ key: "a", deleteTranscript: true }),
+      );
     });
 
     it("returns null for an unknown event type", async () => {
