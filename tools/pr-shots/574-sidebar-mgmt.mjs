@@ -138,6 +138,20 @@ try {
         if (activeRows.length === 0 || activeRows.some((r) => r.hasDelete)) {
           throw new Error(`${name}: a non-archived row shows the delete button`);
         }
+        if (viewport.width === 820) {
+          // Return fix: at 820 the title must keep real width (not squeezed to 1 char).
+          const widths = await panel.evaluate((el) =>
+            [...el.shadowRoot.querySelectorAll(".row .name")].map(
+              (n) => n.getBoundingClientRect().width,
+            ),
+          );
+          const narrow = widths.filter((w) => w < 80);
+          if (widths.length === 0 || narrow.length > 0) {
+            throw new Error(
+              `${name}: session title width must be >= 80px, got [${widths.map((w) => w.toFixed(1)).join(", ")}]`,
+            );
+          }
+        }
         await page.screenshot({ path: path.join(out, name), timeout: 30000, fullPage: true });
         console.log(
           "captured",

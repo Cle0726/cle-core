@@ -390,7 +390,7 @@ export class MetreSidebarPanel extends LitElement {
       font-size: 13px;
     }
     .name {
-      flex: 1 1 auto;
+      flex: 1;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -410,7 +410,7 @@ export class MetreSidebarPanel extends LitElement {
       overflow: hidden;
     }
     .badges {
-      flex: 0 0 auto;
+      flex: none;
       display: inline-flex;
       gap: 4px;
     }
@@ -442,9 +442,14 @@ export class MetreSidebarPanel extends LitElement {
       border: 1px solid var(--metre-line-strong);
     }
     .row-actions {
-      flex: 0 0 auto;
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
       display: inline-flex;
       gap: 2px;
+      border-radius: 6px;
+      background: var(--metre-sidebar-hover);
       opacity: 0;
       pointer-events: none;
       transition: opacity 100ms ease;
