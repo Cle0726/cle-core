@@ -180,7 +180,7 @@ await captureShots({
           maxHeight: "calc(100vh - 80px)",
           overflow: "auto",
           zIndex: "2147483000",
-          display: "block",
+          // No inline display: `#pinkie-study-desk .view.pkg-camp` makes the host a grid.
           // The desk's chat view is pointer-events:none; the camp takes input.
           pointerEvents: "auto",
         });
@@ -205,10 +205,11 @@ await captureShots({
     await page.locator("[data-k6-shot-host] .pkg-camp__top").waitFor({ timeout: 30_000 });
     const report = await page.evaluate(() => {
       const root = document.querySelector("[data-k6-shot-host]");
-      const camp = root.querySelector(".pkg-camp");
+      // mount() puts .pkg-camp on the host itself (as laolao-game-hud.js:215 did).
+      const camp = root.matches(".pkg-camp") ? root : root.querySelector(".pkg-camp");
       return {
         fellBack: window.shotCampFellBack(),
-        camps: root.querySelectorAll(".pkg-camp").length,
+        camps: Number(root.matches(".pkg-camp")) + root.querySelectorAll(".pkg-camp").length,
         tops: root.querySelectorAll(".pkg-camp__top").length,
         tabs: root.querySelectorAll('.pkg-seg [role="tab"]').length,
         campDisplay: camp ? getComputedStyle(camp).display : "",
