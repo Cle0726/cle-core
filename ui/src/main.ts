@@ -52,6 +52,7 @@ import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
 import { installGameFormStage } from "./pages/chat/game-form-stage-boot.ts";
 import { installGameHud } from "./pages/chat/game-hud-boot.ts";
+import { installGameShop } from "./pages/chat/game-shop-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installMessageActionsBridge } from "./pages/chat/message-actions-bridge.ts";
 import { installMetrePreview } from "./pages/chat/metre-preview-boot.ts";
@@ -204,6 +205,9 @@ installMessageActionsBridge();
 // K6: Metre citation badges / sources row / hover card (window.Pinkie.metreCite);
 // inert when the legacy laolao-metre-cite.js injection already owns it.
 installMetreCite();
+// K6: study-game shop / gacha / wardrobe / codex views as window.__pinkieGameShop, replacing
+// laolao-game-shop.js; registers with the live study desk once it appears.
+installGameShop();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
