@@ -292,6 +292,72 @@ describe("metre-live-layout narrow overlay clearance contract", () => {
   });
 });
 
+/** Every rule body inside the `(max-width: 919px)` block whose selector list ends in `selector`. */
+function overlayRuleBodies(selector: string): string[] {
+  const cssText = layoutStylesCssText();
+  const start = cssText.search(/@media\s*\(max-width:\s*919px\)/);
+  expect(start, "missing the narrow overlay media block").toBeGreaterThanOrEqual(0);
+  const media = cssText.slice(start);
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(media.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g")), (m) => m[1] ?? "");
+}
+
+function someBody(bodies: readonly string[], pattern: RegExp): boolean {
+  return bodies.some((body) => pattern.test(body));
+}
+
+describe("metre-live-layout narrow overlay drawers never stack on each other", () => {
+  const sidebar = '.shell[data-split-mode="overlay"] .stack-sidebar';
+  const workbench = '.shell[data-split-mode="overlay"] .stack-workbench';
+
+  it("anchors the sidebar drawer to the left edge with a bounded width", () => {
+    const bodies = overlayRuleBodies(sidebar);
+    expect(someBody(bodies, /left\s*:\s*0\s*;/)).toBe(true);
+    expect(someBody(bodies, /right\s*:\s*auto\s*;/)).toBe(true);
+    expect(someBody(bodies, /width\s*:\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\s*;/)).toBe(true);
+  });
+
+  it("anchors the workbench drawer to the right edge with a bounded width", () => {
+    const bodies = overlayRuleBodies(workbench);
+    expect(someBody(bodies, /right\s*:\s*0\s*;/)).toBe(true);
+    expect(someBody(bodies, /left\s*:\s*auto\s*;/)).toBe(true);
+    expect(someBody(bodies, /width\s*:\s*min\(360px,\s*85vw\)\s*;/)).toBe(true);
+  });
+
+  it("no longer stretches either drawer across the full width (left: 0 and right: 0 together)", () => {
+    for (const selector of [sidebar, workbench]) {
+      for (const body of overlayRuleBodies(selector)) {
+        const fullWidth = /left\s*:\s*0\s*;/.test(body) && /right\s*:\s*0\s*;/.test(body);
+        expect(fullWidth, `${selector} stretches edge to edge`).toBe(false);
+      }
+    }
+  });
+
+  it("paints both drawers opaque with a hairline edge so nothing shows through", () => {
+    const side = overlayRuleBodies(sidebar);
+    expect(someBody(side, /background\s*:\s*var\(--metre-sidebar\)\s*;/)).toBe(true);
+    expect(someBody(side, /border-right\s*:\s*1px solid var\(--metre-line\)\s*;/)).toBe(true);
+    const bench = overlayRuleBodies(workbench);
+    expect(someBody(bench, /background\s*:\s*var\(--metre-bg\)\s*;/)).toBe(true);
+    expect(someBody(bench, /border-left\s*:\s*1px solid var\(--metre-line\)\s*;/)).toBe(true);
+  });
+
+  it("caps the workbench to the room the open sidebar leaves, so the two never overlap", () => {
+    const bodies = overlayRuleBodies(`:host([sidebar-open]) ${workbench}`);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatch(
+      /max-width\s*:\s*calc\(100%\s*-\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\)\s*;/,
+    );
+  });
+
+  it("reflects sidebar-open onto the host so the cap selector can match", async () => {
+    const { el } = await mountLayout({ sidebarOpen: true, workbenchOpen: true, splitMode: "overlay" });
+    expect(el.hasAttribute("sidebar-open")).toBe(true);
+    expect(el.hasAttribute("workbench-open")).toBe(true);
+    expect(shadowRoot(el).querySelector(".shell")?.getAttribute("data-split-mode")).toBe("overlay");
+  });
+});
+
 describe("metre-live-layout overlay pointer-events contract", () => {
   it("keeps the empty overlay layer itself transparent to clicks", () => {
     const cssText = layoutStylesCssText();

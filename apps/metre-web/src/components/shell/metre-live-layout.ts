@@ -171,16 +171,36 @@ export class MetreLiveLayout extends LitElement {
     }
 
     /* 820×1180 一类端屏：侧栏/工作台退化为浮层，顶部永远让出 --topbar-h，
-       绝不盖住 #834 汉堡键。断点字面量同上须与 920 保持一致。 */
+       绝不盖住 #834 汉堡键。断点字面量同上须与 920 保持一致。
+       两个浮层各贴一边、各自限宽并铺不透明底：侧栏贴左、工作台贴右，
+       同开时工作台最多只占侧栏剩下的宽度，两者永不叠在一起，中间对话列
+       仍露在两浮层之间（此前两者都 left/right: 0 铺满整宽且透明，同开时
+       工作台压在侧栏上、对话列整列被盖没）。 */
     @media (max-width: 919px) {
       .shell[data-split-mode="overlay"] .stack-sidebar,
       .shell[data-split-mode="overlay"] .stack-workbench {
         position: absolute;
         top: var(--topbar-h, 0px);
-        left: 0;
-        right: 0;
         bottom: 0;
         z-index: var(--metre-z-narrow-overlay, 60);
+      }
+      .shell[data-split-mode="overlay"] .stack-sidebar {
+        left: 0;
+        right: auto;
+        width: min(var(--metre-sidebar-width, 240px), 85vw);
+        border-right: 1px solid var(--metre-line);
+        background: var(--metre-sidebar);
+      }
+      .shell[data-split-mode="overlay"] .stack-workbench {
+        left: auto;
+        right: 0;
+        /* 与 metre-app.ts 窄屏 .scenario-workbench 浮层宽度同一契约。 */
+        width: min(360px, 85vw);
+        border-left: 1px solid var(--metre-line);
+        background: var(--metre-bg);
+      }
+      :host([sidebar-open]) .shell[data-split-mode="overlay"] .stack-workbench {
+        max-width: calc(100% - min(var(--metre-sidebar-width, 240px), 85vw));
       }
     }
   `;
