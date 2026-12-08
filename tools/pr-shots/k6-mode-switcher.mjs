@@ -1,7 +1,8 @@
 // K6 PR screenshots: native mode switcher (window.Pinkie.modeSwitcher).
 // Blocks the legacy laolao-mode-switcher.js injection so only the native
 // switcher renders, then opens the menu so reviewers can inspect all 6 modes.
-import { captureShots } from "./lib/capture.mjs";
+import assert from "node:assert/strict";
+import { captureShots } from "./lib.mjs";
 
 if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
   console.log("[k6-mode-switcher] Skipping: requires SHOTS_MODE=pinkie");
@@ -9,15 +10,20 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 }
 
 const SESSION_KEY = "agent:project:ms-shot";
-const USER_TEXT = "模式切换器现在是原生的吗？";
+const USER_TEXT = "帮我把本周发布清单和接口变更整理成一页摘要。";
 const ASSISTANT_TEXT =
-  "原生模式切换器已接入，支持在唠嗑、项目、想法、学习、无限制与 Metre 模式间无缝切换。";
+  "已整理 3 项核心接口改动与回滚检查点，你可以在左侧按需要切换到项目、想法或 Metre 工作区继续跟进。";
 const NOW = Date.parse("2026-12-07T09:00:00.000Z");
+
+const SWITCHER = ".laolao-mode-switcher";
+const SIDEBAR_TOGGLE =
+  '.topbar-nav-toggle, button[aria-label="展开侧边栏"], [data-pinkie-sidebar-toggle]';
 
 const scenario = {
   sessionKey: SESSION_KEY,
   assistantName: "Pinkie",
-  messages: [
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
     {
       role: "user",
       content: [{ type: "text", text: USER_TEXT }],
@@ -25,57 +31,66 @@ const scenario = {
     },
     {
       role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
       content: [{ type: "text", text: ASSISTANT_TEXT }],
       timestamp: NOW + 4_000,
     },
   ],
-  rpc: {
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
     "sessions.list": {
-      ts: NOW + 4_000,
-      path: "",
-      count: 1,
-      defaults: { model: null, contextTokens: null },
       sessions: [
         {
           key: SESSION_KEY,
+          agentId: "project",
           kind: "direct",
-          label: "模式切换器",
-          updatedAt: NOW + 4_000,
-          lastMessagePreview: ASSISTANT_TEXT,
+          label: "本周发布清单",
+          displayName: "本周发布清单",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          updatedAt: NOW,
+          lastMessagePreview: "已整理 3 项核心接口改动与回滚检查点",
         },
       ],
     },
-    "skills.status": { workspaceDir: "", managedSkillsDir: "", skills: [] },
-    "pinkie.session.lineage": { sessionKey: SESSION_KEY, parent: null, children: [] },
-    "pinkie.session.title.metadata": {
-      sessionKey: SESSION_KEY,
-      title: "模式切换器",
-      source: "auto",
-      updatedAt: NOW + 4_000,
-    },
   },
 };
+
+let legacyBlocked = 0;
 
 await captureShots({
   name: "k6-mode-switcher",
   route: "chat",
   scenario,
   widths: [1440, 820],
-  async setup({ page }) {
-    await page.route(/\/laolao-mode-switcher\.js(?:\?|$)/, (route) =>
-      route.fulfill({
+  async prepare({ page }) {
+    await page.route(/\/laolao-mode-switcher\.js(?:\?|$)/, (route) => {
+      legacyBlocked += 1;
+      return route.fulfill({
         status: 200,
         contentType: "application/javascript",
         body: "",
-      }),
-    );
-    await page.reload();
-
-    await page.getByText(ASSISTANT_TEXT).first().waitFor({ state: "visible", timeout: 15_000 });
+      });
+    });
+  },
+  async setup({ page }) {
+    await page.getByText(ASSISTANT_TEXT).first().waitFor({ state: "visible", timeout: 30_000 });
     await page
       .locator("#laolao-splash")
       .waitFor({ state: "hidden", timeout: 15_000 })
       .catch(() => {});
+
+    assert.ok(
+      legacyBlocked >= 1,
+      `[k6-mode-switcher] legacy laolao-mode-switcher.js was not intercepted (blocked=${legacyBlocked})`,
+    );
 
     const api = await page.evaluate(() => {
       const ms = window.Pinkie?.modeSwitcher;
@@ -89,35 +104,41 @@ await captureShots({
         dataMode: document.documentElement.getAttribute("data-laolao-mode"),
       };
     });
-    if (!api.exists) {
-      throw new Error("[k6-mode-switcher] window.Pinkie.modeSwitcher is missing");
-    }
-    if (api.frozen !== true) {
-      throw new Error("[k6-mode-switcher] window.Pinkie.modeSwitcher is not frozen");
-    }
+    assert.ok(api.exists, "[k6-mode-switcher] window.Pinkie.modeSwitcher is missing");
+    assert.equal(api.frozen, true, "[k6-mode-switcher] window.Pinkie.modeSwitcher is not frozen");
     for (const fn of ["activeMode", "switchMode", "render", "closeMenu"]) {
-      if (api[fn] !== "function") {
-        throw new Error(`[k6-mode-switcher] modeSwitcher.${fn} is ${api[fn]}, expected function`);
-      }
-    }
-    if (api.dataMode !== "project") {
-      throw new Error(
-        `[k6-mode-switcher] data-laolao-mode is ${JSON.stringify(api.dataMode)}, expected "project"`,
+      assert.equal(
+        api[fn],
+        "function",
+        `[k6-mode-switcher] modeSwitcher.${fn} is ${api[fn]}, expected function`,
       );
     }
+    assert.equal(
+      api.dataMode,
+      "project",
+      `[k6-mode-switcher] data-laolao-mode is ${JSON.stringify(api.dataMode)}, expected "project"`,
+    );
 
-    const trigger = page.locator(".laolao-mode-switcher").first();
-    await trigger.waitFor({ state: "visible", timeout: 15_000 });
+    // At 820px the sidebar starts collapsed (off-canvas); expand it first.
+    const switcherInViewport = (selector) => {
+      const el = document.querySelector(selector);
+      if (!el) {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.width > 0 && rect.height > 0;
+    };
+    const inViewport = await page.evaluate(switcherInViewport, SWITCHER);
+    if (!inViewport) {
+      await page.locator(SIDEBAR_TOGGLE).first().click();
+      await page.waitForFunction(switcherInViewport, SWITCHER, { timeout: 15_000 });
+    }
 
-    await trigger.click();
+    await page.locator(SWITCHER).first().click();
     await page.locator(".laolao-mode-menu").first().waitFor({ state: "visible", timeout: 15_000 });
 
-    const optionCount = await page.evaluate(
-      () => document.querySelectorAll(".laolao-mode-menu__option").length,
-    );
-    if (optionCount !== 6) {
-      throw new Error(`[k6-mode-switcher] expected 6 mode options, got ${optionCount}`);
-    }
+    const optionCount = await page.locator(".laolao-mode-menu__option").count();
+    assert.equal(optionCount, 6, `[k6-mode-switcher] expected 6 mode options, got ${optionCount}`);
     // Menu intentionally left open for the screenshot.
   },
 });
