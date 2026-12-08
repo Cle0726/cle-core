@@ -626,6 +626,25 @@ export function createStudyDeskController(
     }
   }
 
+  /** Legacy laolao-study-desk.js builtin stage resume(): restart the clock when the stage regains focus. */
+  function resumeStage(pane: StudyDeskPaneRecord): void {
+    if (pane.view !== "stage" || !isFocused(pane)) {
+      return;
+    }
+    const stage = pane.state.stage;
+    if (stage && !stage.summary && !stage.activeAt) {
+      stage.activeAt = performance.now();
+    }
+    if (pane.timer !== undefined) {
+      clearInterval(pane.timer);
+      pane.timer = undefined;
+    }
+    if (pane.updateClock) {
+      pane.updateClock();
+      pane.timer = setInterval(pane.updateClock, 1000);
+    }
+  }
+
   async function startSetForPane(
     pane: StudyDeskPaneRecord,
     params: Record<string, unknown> = {},
@@ -680,7 +699,8 @@ export function createStudyDeskController(
   }
 
   async function switchStageModeForPane(pane: StudyDeskPaneRecord, mode: string): Promise<void> {
-    if (!allowHeavy(pane, mode)) {
+    const heavyBuiltin = ["mock", "experiment"].includes(mode);
+    if ((!heavyBuiltin || isHeavyStageMode(mode)) && !allowHeavy(pane, mode)) {
       return;
     }
     pane.state.stageMode = mode;
@@ -940,6 +960,22 @@ export function createStudyDeskController(
             stage.results[stage.index] = result;
             stage.streak = result.correct ? stage.streak + 1 : 0;
             stage.pending = false;
+            // Legacy laolao-study-desk.js:661-662: refresh the top bar's progress cell and streak in place.
+            const seg = host.querySelectorAll<HTMLElement>(".s-top .segs i")[stage.index];
+            if (seg) {
+              seg.className = result.correct ? "ok" : "no";
+              const star = options.deskKit?.()?.star?.(result.correct ? "full" : "half");
+              seg.replaceChildren(...(star ? [star] : []));
+              seg.setAttribute(
+                "aria-label",
+                `第 ${stage.index + 1} 题${result.correct ? "答对" : "待复测"}`,
+              );
+            }
+            const streakEl = host.querySelector<HTMLElement>(".s-top .streak");
+            if (streakEl) {
+              streakEl.classList.toggle("on", stage.streak >= 2);
+              streakEl.textContent = stage.streak >= 2 ? `连对 ${stage.streak}` : "";
+            }
             feedbackEl.textContent = formatQuestionFeedback(stage, result, q);
             const expected = normalizeAnswerIds(result.answer);
             opts.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
@@ -970,11 +1006,14 @@ export function createStudyDeskController(
     host.append(opts, submitBtn, hintBtn, feedbackEl);
   }
 
+  /** Built-in mock / experiment only take the heavy slot once a stage mode actually mounts them. */
+  function isHeavyStageMode(mode: string | undefined): boolean {
+    return Boolean(mode && ["mock", "experiment"].includes(mode) && stageModes.has(mode));
+  }
+
   function isHeavy(pane: StudyDeskPaneRecord, mode = pane.state.stageMode): boolean {
     return Boolean(
-      pane.view === "library" ||
-      (pane.view === "stage" && Boolean(mode && ["mock", "experiment"].includes(mode))) ||
-      pane.heavy,
+      pane.view === "library" || (pane.view === "stage" && isHeavyStageMode(mode)) || pane.heavy,
     );
   }
 
@@ -1098,6 +1137,7 @@ export function createStudyDeskController(
       }
     }
     if (!chat && !w.chat && (changed || cfg.resume)) {
+      resumeStage(target);
       target.runtime?.resume?.();
       target.modeRuntime?.resume?.();
     }
