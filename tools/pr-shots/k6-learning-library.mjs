@@ -26,8 +26,10 @@ await captureShots({
   scenario: { sessionKey: "agent:learning:main" },
   widths: [1440, 820],
   // Learning mode hides the project sidebar, so the default #laolao-session-manager landmark is
-  // never visible; the native shelf's entry button is what this page shows instead (run 48164142387).
-  ready: ".pinkie-library-entry",
+  // never visible. The shelf is open at capture (setup calls library.shelf() last), which also
+  // hides its own entry button; a card inside the open drawer is the visible landmark instead
+  // (runs 48164142387 / 48182104377).
+  ready: ".pinkie-library:not([hidden]) .pinkie-library__card",
   // lib.mjs contract: stub the legacy injection before navigation (no reload in setup).
   async prepare({ page }) {
     await page.route(BLOCKED, (route) => {
