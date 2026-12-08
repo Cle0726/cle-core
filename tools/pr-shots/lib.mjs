@@ -53,7 +53,9 @@ async function startPinkieServer(root) {
 export async function stripLegacyStudyDeskScripts(page) {
   await page.route("**/*", async (route) => {
     const request = route.request();
-    if (request.resourceType() !== "document") return route.fallback();
+    if (request.resourceType() !== "document") {
+      return route.fallback();
+    }
     const response = await route.fetch();
     const body = await response.text();
     const stripped = body.replace(
