@@ -74,20 +74,38 @@ export function startLaserPointer(target: LaserPointerTarget): LaserPointer | nu
     enumerable: false,
     configurable: true,
   });
-  const poll = target.Pinkie?.domWatch?.poll;
-  for (const mount of [pointer.mountRail, pointer.mountLauncher]) {
-    if (typeof poll === "function") {
-      poll(mount, MOUNT_POLL_MS);
-    } else {
-      win.setInterval(mount, MOUNT_POLL_MS);
+  // The re-mount tick goes quiet on dispose(): the interval fallback is
+  // cleared, and a domWatch.poll handle is stopped when it hands one back.
+  let disposed = false;
+  const tick = () => {
+    if (!disposed) {
+      pointer.mountRail();
+      pointer.mountLauncher();
     }
+  };
+  let stopPoll: (() => void) | undefined;
+  const poll = target.Pinkie?.domWatch?.poll;
+  if (typeof poll === "function") {
+    const handle = poll(tick, MOUNT_POLL_MS);
+    if (typeof handle === "function") {
+      stopPoll = handle as () => void;
+    }
+  } else {
+    const id = win.setInterval(tick, MOUNT_POLL_MS);
+    stopPoll = () => win.clearInterval(id);
   }
+  const disposePointer = pointer.dispose;
+  pointer.dispose = () => {
+    disposed = true;
+    stopPoll?.();
+    disposePointer();
+  };
   pointer.mountLauncher();
   pointer.mountRail();
   return pointer;
 }
 
-/** Raises the native flag now and attaches at DOMContentLoaded (or now if already parsed). */
+/** Raises the native flag now and attaches at DOMContentLoaded / load (or now once fully loaded). */
 export function installLaserPointer(
   target: LaserPointerTarget = globalThis as unknown as LaserPointerTarget,
 ): void {
@@ -102,11 +120,15 @@ export function installLaserPointer(
     enumerable: false,
     configurable: true,
   });
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startLaserPointer(target), {
-      once: true,
-    });
-  } else {
+  // Only a fully loaded page attaches now. An installed page runs this module
+  // at readyState "interactive", ahead of the deferred legacy injection, so
+  // "interactive" waits like "loading" (cle-core#675 pattern). Both events are
+  // hooked; startLaserPointer is idempotent, so the second one is a no-op.
+  if (doc.readyState === "complete") {
     startLaserPointer(target);
+    return;
   }
+  const start = () => void startLaserPointer(target);
+  doc.addEventListener("DOMContentLoaded", start, { once: true });
+  (target as unknown as Window).addEventListener?.("load", start, { once: true });
 }
