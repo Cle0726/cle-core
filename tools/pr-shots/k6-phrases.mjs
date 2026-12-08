@@ -105,13 +105,17 @@ const VISIBLE_TOOL_SELECTOR = `${TOOL_SURFACE_SELECTOR}, ${PROCESS_SURFACE_SELEC
   .map((selector) => `${selector.trim()}:visible`)
   .join(", ");
 const LOCALIZED_TOOL_WORDING = /工具|搜了|查了/;
-const RAW_TOOL_WORDING = /Tool call|Tool result|\bfor\b.*\(top \d+\)/;
+// Raw tool names / English labels only; the query detail after a localized label is expected.
+const RAW_TOOL_WORDING =
+  /\b(?:web_search|web_fetch|read_file|write_file|tool_call|Tool call|Tool result|Web Search|Running tool)\b/i;
 
 let interceptedJs = 0;
 let strippedScriptTag = false;
 
 // Runs before the initial navigation, so no reload is needed.
 async function prepare({ page }) {
+  interceptedJs = 0;
+  strippedScriptTag = false;
   await page.route(/\/laolao-phrases\.js(?:\?|$)/, async (route) => {
     interceptedJs += 1;
     await route.fulfill({
