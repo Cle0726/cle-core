@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SkinMode } from "../skin/skin-catalog.ts";
 import {
+  GATEWAY_TIMEOUT_MESSAGE,
+  METRE_LOCK_KEY,
   NO_GATEWAY_MESSAGE,
   publishSidebarHandle,
+  resolveCurrentSidebarMode,
   SIDEBAR_PUBLISH_KEY,
   type SidebarHandle,
 } from "./sidebar-publish.ts";
@@ -11,9 +15,14 @@ function makeSource(overrides: Partial<Parameters<typeof publishSidebarHandle>[0
     getRequest: vi.fn(() => null as ((m: string, p?: unknown) => Promise<unknown>) | null),
     navigateSession: vi.fn(),
     isConnected: vi.fn(() => false),
+    currentMode: vi.fn((): SkinMode => "chat"),
     ...overrides,
   };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("publishSidebarHandle", () => {
   it("publishes gwRequest/navigateSession on the target", () => {
@@ -86,5 +95,110 @@ describe("publishSidebarHandle", () => {
     const dispose2 = publishSidebarHandle(makeSource(), target2);
     dispose2?.();
     expect(SIDEBAR_PUBLISH_KEY in target2).toBe(false);
+  });
+
+  it("navigateSession ignores keys owned by another mode and unscoped keys", () => {
+    const target: Record<string, unknown> = {};
+    const source = makeSource({ currentMode: () => "chat" });
+    publishSidebarHandle(source, target);
+    const handle = target[SIDEBAR_PUBLISH_KEY] as SidebarHandle;
+    handle.navigateSession("agent:project:abc");
+    handle.navigateSession("agent:metre:abc");
+    handle.navigateSession("global");
+    expect(source.navigateSession).not.toHaveBeenCalled();
+    handle.navigateSession("agent:main:abc");
+    expect(source.navigateSession).toHaveBeenCalledWith("agent:main:abc");
+  });
+
+  it("navigateSession asks a locked Metre lock to unlock instead of opening", () => {
+    const ensureUnlocked = vi.fn(async () => true);
+    let locked = true;
+    const target: Record<string, unknown> = {
+      [METRE_LOCK_KEY]: { isKnownLocked: () => locked, ensureUnlocked },
+    };
+    const source = makeSource({ currentMode: () => "metre" });
+    publishSidebarHandle(source, target);
+    const handle = target[SIDEBAR_PUBLISH_KEY] as SidebarHandle;
+
+    handle.navigateSession("agent:metre:abc");
+    handle.navigateSession("agent:roles:pinkie-child:kid");
+    expect(ensureUnlocked).toHaveBeenCalledTimes(2);
+    expect(source.navigateSession).not.toHaveBeenCalled();
+
+    locked = false;
+    handle.navigateSession("agent:metre:abc");
+    expect(ensureUnlocked).toHaveBeenCalledTimes(2);
+    expect(source.navigateSession).toHaveBeenCalledWith("agent:metre:abc");
+  });
+
+  it("navigateSession opens Metre sessions when no lock is published", () => {
+    const target: Record<string, unknown> = {};
+    const source = makeSource({ currentMode: () => "metre" });
+    publishSidebarHandle(source, target);
+    (target[SIDEBAR_PUBLISH_KEY] as SidebarHandle).navigateSession("agent:metre:abc");
+    expect(source.navigateSession).toHaveBeenCalledWith("agent:metre:abc");
+  });
+
+  it("gwRequest rejects with gateway timeout after timeoutMs (default 12 s)", async () => {
+    vi.useFakeTimers();
+    const target: Record<string, unknown> = {};
+    const never = vi.fn(() => new Promise<unknown>(() => {}));
+    publishSidebarHandle(makeSource({ getRequest: () => never }), target);
+    const handle = target[SIDEBAR_PUBLISH_KEY] as SidebarHandle;
+
+    const probe = handle.gwRequest("health", {}, 2500);
+    const probeResult = probe.then(
+      () => "resolved",
+      (error: Error) => error.message,
+    );
+    await vi.advanceTimersByTimeAsync(2499);
+    let settled = false;
+    void probeResult.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(probeResult).resolves.toBe(GATEWAY_TIMEOUT_MESSAGE);
+
+    const fallback = handle.gwRequest("sessions.list").catch((error: Error) => error.message);
+    await vi.advanceTimersByTimeAsync(11_999);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(fallback).resolves.toBe(GATEWAY_TIMEOUT_MESSAGE);
+  });
+
+  it("gwRequest clears its timer once the request settles", async () => {
+    vi.useFakeTimers();
+    const target: Record<string, unknown> = {};
+    publishSidebarHandle(makeSource({ getRequest: () => async () => "ok" }), target);
+    const handle = target[SIDEBAR_PUBLISH_KEY] as SidebarHandle;
+    await expect(handle.gwRequest("a.b", {}, 5000)).resolves.toBe("ok");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("resolveCurrentSidebarMode", () => {
+  it("prefers the presented mode, then the routed session, then storage, then chat", () => {
+    expect(
+      resolveCurrentSidebarMode({
+        presented: "metre",
+        pageSessionKey: "agent:project:a",
+        stored: "learning",
+      }),
+    ).toBe("metre");
+    expect(
+      resolveCurrentSidebarMode({
+        presented: "bogus",
+        pageSessionKey: "agent:project:a",
+        stored: "learning",
+      }),
+    ).toBe("project");
+    expect(
+      resolveCurrentSidebarMode({ presented: null, pageSessionKey: "global", stored: "learning" }),
+    ).toBe("learning");
+    expect(
+      resolveCurrentSidebarMode({ presented: undefined, pageSessionKey: "", stored: "nope" }),
+    ).toBe("chat");
   });
 });

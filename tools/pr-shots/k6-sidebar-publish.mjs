@@ -40,7 +40,11 @@ const scenario = {
     },
   ],
   methodResponses: {
-    "skills.status": { workspaceDir: "/mock/workspace", managedSkillsDir: "/mock/skills", skills: [] },
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
     "sessions.list": {
@@ -65,13 +69,16 @@ await captureShots({
       return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
     });
     await page.goto(new URL(`chat?session=${encodeURIComponent(keyA)}`, page.url()).href);
-    await page.getByText("这是会话 A 的回复。", { exact: true }).first().waitFor({ timeout: 30_000 });
+    await page
+      .getByText("这是会话 A 的回复。", { exact: true })
+      .first()
+      .waitFor({ timeout: 30_000 });
     if (!blocked) {
       throw new Error("legacy laolao-sidebar.js was not requested/blocked");
     }
 
     const shape = await page.evaluate(() => {
-      const h = globalThis.__laolaoSidebar;
+      const h = globalThis["__laolaoSidebar"];
       return {
         gw: typeof h?.gwRequest,
         nav: typeof h?.navigateSession,
@@ -84,7 +91,7 @@ await captureShots({
 
     const reply = await page.evaluate(async () => {
       try {
-        const res = await globalThis.__laolaoSidebar.gwRequest("sessions.list", {});
+        const res = await globalThis["__laolaoSidebar"].gwRequest("sessions.list", {});
         return { ok: true, count: res?.sessions?.length ?? null };
       } catch (err) {
         return { ok: false, error: String(err) };
@@ -94,12 +101,10 @@ await captureShots({
       throw new Error(`gwRequest did not reach the gateway: ${JSON.stringify(reply)}`);
     }
 
-    await page.evaluate((key) => globalThis.__laolaoSidebar.navigateSession(key), keyB);
-    await page.waitForFunction(
-      (key) => decodeURIComponent(location.search).includes(key),
-      keyB,
-      { timeout: 30_000 },
-    );
+    await page.evaluate((key) => globalThis["__laolaoSidebar"].navigateSession(key), keyB);
+    await page.waitForFunction((key) => decodeURIComponent(location.search).includes(key), keyB, {
+      timeout: 30_000,
+    });
     await page.waitForTimeout(400);
   },
 });
