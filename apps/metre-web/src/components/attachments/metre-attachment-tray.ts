@@ -43,9 +43,9 @@ export class MetreAttachmentTray extends LitElement {
       gap: 6px;
       max-width: 220px;
       padding: 4px 6px 4px 10px;
-      border: 1px solid var(--metre-line-strong);
+      border: 1px solid var(--metre-line);
       border-radius: 999px;
-      background: var(--metre-sidebar);
+      background: var(--metre-card);
       font-family: var(--metre-sans);
       font-size: 12px;
       line-height: 1.4;

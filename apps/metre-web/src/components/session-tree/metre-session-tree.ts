@@ -45,6 +45,7 @@ export class MetreSessionTree extends LitElement {
       gap: 6px;
       width: 100%;
       border: 0;
+      border-radius: 8px;
       background: transparent;
       text-align: left;
       padding: 4px 8px;
@@ -56,7 +57,8 @@ export class MetreSessionTree extends LitElement {
       background: var(--metre-sidebar-hover);
     }
     .row[aria-current="true"] {
-      background: var(--metre-sidebar-active);
+      background: var(--metre-accent-soft);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
     }
     .name {
       flex: 1 1 auto;

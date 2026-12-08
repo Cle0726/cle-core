@@ -52,9 +52,9 @@ export class MetreOnboardingCard extends LitElement {
       flex-direction: column;
       gap: 12px;
       padding: 16px;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 8px;
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      background: var(--metre-card);
       font-family: var(--metre-sans);
       color: var(--metre-text);
     }
@@ -66,21 +66,26 @@ export class MetreOnboardingCard extends LitElement {
     }
     .card-title {
       margin: 0;
-      font-size: 1em;
+      font-family: var(--metre-serif);
+      font-size: 1.05em;
       font-weight: 600;
     }
     .dismiss-button {
-      border: none;
-      background: transparent;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
       color: var(--metre-muted);
       cursor: pointer;
-      padding: 2px 6px;
-      border-radius: 4px;
+      padding: 4px 12px;
+      border-radius: 999px;
       flex-shrink: 0;
+      font-size: 0.85em;
+      transition: background var(--motion-fast, 160ms) ease, color var(--motion-fast, 160ms) ease,
+        border-color var(--motion-fast, 160ms) ease;
     }
     .dismiss-button:hover {
       color: var(--metre-text);
-      background: var(--metre-sidebar);
+      background: var(--metre-sidebar-hover);
+      border-color: var(--metre-accent);
     }
     .chip-row {
       display: flex;
@@ -91,16 +96,17 @@ export class MetreOnboardingCard extends LitElement {
       padding: 0;
     }
     .chip {
-      border: 1px solid var(--metre-line-strong);
+      border: 1px solid var(--metre-line);
       border-radius: 999px;
-      background: var(--metre-sidebar);
-      color: var(--metre-text);
+      background: var(--metre-accent);
+      color: var(--metre-card);
       padding: 6px 14px;
       cursor: pointer;
       font-size: 0.9em;
+      transition: opacity var(--motion-fast, 160ms) ease;
     }
     .chip:hover {
-      border-color: var(--metre-accent);
+      opacity: 0.88;
     }
     .chip:focus-visible {
       outline: 2px solid var(--metre-accent);
