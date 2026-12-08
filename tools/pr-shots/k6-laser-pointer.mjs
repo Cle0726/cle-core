@@ -41,8 +41,39 @@ async function openOverlay(page, label) {
     .waitFor({ state: "hidden", timeout: 30_000 })
     .catch(() => {});
   const entry = page.locator(".sidebar-shell__footer #pinkie-laser-entry");
-  await entry.waitFor({ state: "visible", timeout: 30_000 });
-  await entry.click();
+  await entry.waitFor({ state: "attached", timeout: 30_000 });
+  // In Pinkie mode laolao-classic-shell.js folds secondary footer buttons
+  // (data-laolao-footer-secondary) into its 更多 menu; the 演示工具 row there
+  // just clicks this native button. Follow the path a user would take.
+  const path = await page
+    .waitForFunction(
+      () => {
+        const node = document.querySelector(".sidebar-shell__footer #pinkie-laser-entry");
+        if (!node) {
+          return null;
+        }
+        const folded = node.closest('[data-laolao-footer-secondary="1"]');
+        if (folded && document.querySelector(".laolao-footer-more")) {
+          return "menu";
+        }
+        const visible = node.checkVisibility?.() ?? node.offsetParent !== null;
+        return visible ? "footer" : null;
+      },
+      undefined,
+      { timeout: 30_000 },
+    )
+    .then((handle) => handle.jsonValue());
+  if (path === "menu") {
+    await page.locator(".laolao-footer-more").first().click();
+    const row = page.locator(
+      '.laolao-footer-overflow:not([hidden]) .laolao-footer-overflow__item[data-action="presentation"]',
+    );
+    await row.waitFor({ state: "visible", timeout: 10_000 });
+    await row.click();
+  } else {
+    await entry.click();
+  }
+  console.log(`k6-laser-pointer ${label}: opened via ${path}`);
   const report = await page.evaluate(
     (flag) => ({
       entries: document.querySelectorAll("#pinkie-laser-entry").length,
