@@ -60,11 +60,14 @@ const scenario = {
 
 // classic-shell-boot (like the legacy laolao-classic-shell.js) renders .laolao-classic-breadcrumb
 // only into split-view hosts: .chat-pane__header-leading, .topbar-breadcrumbs, or a
-// .chat-pane__header without a leading slot. Single-pane chat has none of those; its mode shows
-// in the native .dashboard-header__breadcrumb instead.
-const MODE_HEADER_SELECTOR = ".laolao-classic-breadcrumb__mode, .dashboard-header__breadcrumb";
-const SPLIT_HEADER_SELECTOR = ".chat-pane__header-leading, .chat-pane__header, .topbar-breadcrumbs";
+// .chat-pane__header without a leading slot. Single-pane chat has none of those; there the mode
+// switcher stamps data-laolao-mode-label on .dashboard-header__breadcrumb-link and skin-theme.css
+// paints it through ::after (the link's own text is the brand at font-size 0). Pseudo-element
+// content is not in textContent, so the single-pane header is matched by that attribute.
 const MODE_LABEL = "项目模式";
+const CLASSIC_MODE_SELECTOR = ".laolao-classic-breadcrumb__mode";
+const HEADER_MODE_SELECTOR = `.dashboard-header__breadcrumb-link[data-laolao-mode-label="${MODE_LABEL}"]`;
+const SPLIT_HEADER_SELECTOR = ".chat-pane__header-leading, .chat-pane__header, .topbar-breadcrumbs";
 // Mirrors CLASSIC_SHELL_MODES[].composerHint and DEFAULT_COMPOSER_HINT in ui/src/lib/classic-shell.
 const COMPOSER_HINTS = {
   chat: "和碧琪聊点什么吧～",
@@ -121,27 +124,36 @@ async function clickInViewport(page, locator, label) {
 }
 
 async function assertClassicChrome(page) {
-  await page.evaluate((label) => {
-    const mode = document.querySelector(".laolao-classic-breadcrumb__mode");
-    if (!(mode?.textContent ?? "").includes(label)) {
-      window.Pinkie?.classicShell?.render?.();
-    }
-  }, MODE_LABEL);
+  await page.evaluate(
+    ({ selector, label }) => {
+      const mode = document.querySelector(selector);
+      if (!(mode?.textContent ?? "").includes(label)) {
+        window.Pinkie?.classicShell?.render?.();
+      }
+    },
+    { selector: CLASSIC_MODE_SELECTOR, label: MODE_LABEL },
+  );
   const modeHeader = page
-    .locator(MODE_HEADER_SELECTOR)
-    .filter({ hasText: MODE_LABEL, visible: true })
+    .locator(CLASSIC_MODE_SELECTOR)
+    .filter({ hasText: MODE_LABEL })
+    .or(page.locator(HEADER_MODE_SELECTOR))
+    .filter({ visible: true })
     .first();
   await modeHeader.waitFor({ state: "visible", timeout: 15_000 });
   await assertSettlesInViewport(page, modeHeader, "mode header");
-  const headerText = ((await modeHeader.textContent()) ?? "").trim();
-  assert.ok(
-    headerText.includes(MODE_LABEL),
-    `mode header should show ${MODE_LABEL}, got: ${headerText}`,
+  // The single-pane link paints the mode via ::after, so read what is actually rendered.
+  const shownLabel = await modeHeader.evaluate(
+    (node, classic) =>
+      node.matches(classic)
+        ? (node.textContent ?? "").trim()
+        : getComputedStyle(node, "::after").content.replace(/^"|"$/g, ""),
+    CLASSIC_MODE_SELECTOR,
   );
+  assert.equal(shownLabel, MODE_LABEL, `mode header should show ${MODE_LABEL}, got: ${shownLabel}`);
 
   // Split view mounts the classic breadcrumb into its own header; there it must name the mode.
   if ((await page.locator(SPLIT_HEADER_SELECTOR).count()) > 0) {
-    const mode = page.locator(".laolao-classic-breadcrumb__mode").first();
+    const mode = page.locator(CLASSIC_MODE_SELECTOR).first();
     await mode.waitFor({ state: "attached", timeout: 15_000 });
     const text = ((await mode.textContent()) ?? "").trim();
     assert.equal(text, MODE_LABEL, `classic breadcrumb should show ${MODE_LABEL}, got: ${text}`);
