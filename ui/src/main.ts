@@ -51,6 +51,7 @@ import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
 import { installGameFormStage } from "./pages/chat/game-form-stage-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
+import { installMessageActionsBridge } from "./pages/chat/message-actions-bridge.ts";
 import { installMetrePreview } from "./pages/chat/metre-preview-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installRecap } from "./lib/splash-recap/recap-boot.ts";
@@ -194,6 +195,10 @@ installLaserPointer();
 installSessionListBridge();
 // K6: native Metre favourite models bridge (window.Pinkie.metre.fav); inert when legacy injection owns it.
 installMetreFav();
+// K6-6: native window.__pinkieMessageActions compat bridge (historyItem / reloadHistory / paint
+// for the injections that still read it); decides at DOMContentLoaded and stays inert while the
+// legacy laolao-message-actions.js owns it.
+installMessageActionsBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
