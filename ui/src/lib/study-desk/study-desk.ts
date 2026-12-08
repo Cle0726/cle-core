@@ -11,6 +11,7 @@
  * - ZERO new `window.__*` globals (all collaborators injected via options).
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
+import { createDrillViewSpec } from "./drill-view.ts";
 import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
@@ -1493,6 +1494,13 @@ export function createStudyDeskController(
     title: "舞台",
     mount: (host) => mountStageView(focusedPane(), host),
   });
+  const drillSpec = createDrillViewSpec({
+    isFocused: (viewCtx) => !viewCtx.pane || focusedPane().state === viewCtx.pane.state,
+    backName: (view) => getBackViewName(view, Boolean(options.hasGameLayer?.())),
+    openBuiltinModel: () => openBuiltinModel(),
+    storage,
+  });
+  registerView("drill", drillSpec);
   registerView("library", {
     title: "书架",
     mount: (host) => {
@@ -1548,6 +1556,7 @@ export function createStudyDeskController(
     win.removeEventListener("popstate", onReconcile);
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
+    drillSpec.dispose();
   }
 
   return {
