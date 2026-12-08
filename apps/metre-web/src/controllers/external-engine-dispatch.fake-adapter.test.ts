@@ -16,7 +16,9 @@ function fakeGateway(initial: Snap | null = null) {
     if (method === "agents.bridge.start") {
       if (holdFirstStart) {
         holdFirstStart = false;
-        await new Promise<void>((resolve) => gates.push(resolve));
+        await new Promise<void>((resolve) => {
+          gates.push(resolve);
+        });
       }
       current = snapshot(String(params?.provider));
       return { session: current };
