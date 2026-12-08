@@ -6,14 +6,26 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DRILL_FIXTURES } from "../study-desk-views/drill.js";
-import { createDrillViewSpec } from "./drill-view.ts";
+import { createDrillViewSpec, type DrillViewDeps } from "./drill-view.ts";
 import { createDeskKit, createStudyDeskController } from "./index.ts";
+import type { StudyDeskViewHandle } from "./types.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const reducedMotion = { reduced: true } as const;
 
+// vitest runs with isolate: false, so every destroy/dispose goes through this queue and
+// runs even when an assertion fails mid-test.
+const cleanups: Array<() => void> = [];
+
 afterEach(() => {
+  while (cleanups.length) {
+    try {
+      cleanups.pop()?.();
+    } catch {
+      // best-effort cleanup
+    }
+  }
   document.body.innerHTML = "";
   delete document.documentElement.dataset.pinkieStudyDesk;
   vi.restoreAllMocks();
@@ -27,9 +39,31 @@ function makeDesk(gwRequest = vi.fn(async () => ({}))) {
     motion: reducedMotion,
     randomId: () => "33333333-3333-4333-8333-333333333333",
   });
+  cleanups.push(() => desk.destroy());
   desk.reconcile();
   return { desk, gwRequest };
 }
+
+function mountSpec(deps: DrillViewDeps) {
+  const spec = createDrillViewSpec(deps);
+  cleanups.push(() => spec.dispose());
+  const host = document.createElement("section");
+  document.body.append(host);
+  const state: Record<string, unknown> = {
+    drillRoute: { demo: true, auto: false, items: [structuredClone(DRILL_FIXTURES.choice)] },
+  };
+  const handle = spec.mount(host, {
+    request: (async () => ({})) as never,
+    sessionKey: "k",
+    go: vi.fn(),
+    pane: { state },
+    motion: reducedMotion,
+  }) as StudyDeskViewHandle;
+  cleanups.push(() => handle.unmount?.());
+  return { spec, host, state, handle };
+}
+
+const digit = () => new KeyboardEvent("keydown", { key: "1", cancelable: true });
 
 describe("N15 study-desk drill wiring", () => {
   it("registers the drill view and mounts the player from the route handed to go()", async () => {
@@ -45,52 +79,68 @@ describe("N15 study-desk drill wiring", () => {
     expect(document.querySelector(".pk-drill")).toBeNull();
   });
 
-  it("routes session requests through the desk request function", async () => {
-    const gw = vi.fn(async (method: string) => {
-      if (method === "pinkie.learning.drill.settings.get" || method === "settings.get") {
-        return {};
-      }
-      return {};
-    });
-    const { desk } = makeDesk(gw);
-    desk.go("drill", { source: "vocab", scope: { kind: "due" } });
-    await vi.waitFor(() => expect(gw).toHaveBeenCalled());
-    desk.destroy();
+  it("opens a vocab session through the desk request function", async () => {
+    const gw = vi.fn(async () => ({}));
+    makeDesk(gw).desk.go("drill", { source: "vocab", scope: { kind: "due" } });
+    await vi.waitFor(() =>
+      expect(gw.mock.calls.some(([method]) => method === "pinkie.learning.drill.session")).toBe(
+        true,
+      ),
+    );
+    const methods = gw.mock.calls.map(([method]) => method);
+    expect(methods.indexOf("pinkie.learning.drill.settings.get")).toBeLessThan(
+      methods.indexOf("pinkie.learning.drill.session"),
+    );
+    const session = gw.mock.calls.find(([method]) => method === "pinkie.learning.drill.session");
+    expect(session?.[1]).toMatchObject({ source: "vocab", scope: { kind: "due" }, size: 10 });
   });
 
-  it("leaves the view cleanly when the pane moves away and the spec is disposable", async () => {
+  it("leaves the view cleanly when the pane moves away", async () => {
     const { desk } = makeDesk();
     desk.go("drill", { demo: true, auto: false, items: [structuredClone(DRILL_FIXTURES.choice)] });
     await vi.waitFor(() => expect(document.querySelector(".pk-drill")).not.toBeNull());
     desk.go("today");
     expect(document.querySelector(".pk-drill")).toBeNull();
-    desk.destroy();
   });
 
   it("createDrillViewSpec adapts focus, back label and model picker without globals", () => {
     const openBuiltinModel = vi.fn();
-    const spec = createDrillViewSpec({
+    const { spec, host, state } = mountSpec({
       isFocused: () => false,
       backName: (dest) => `回${dest}`,
       openBuiltinModel,
     });
     expect(spec.title).toBe("背一背");
-    const host = document.createElement("section");
-    document.body.append(host);
-    const state: Record<string, unknown> = {
-      drillRoute: { demo: true, auto: false, items: [structuredClone(DRILL_FIXTURES.choice)] },
-    };
-    const handle = spec.mount(host, {
-      request: (async () => ({})) as never,
-      sessionKey: "k",
-      go: vi.fn(),
-      pane: { state },
-      motion: reducedMotion,
-    });
     expect(host.classList.contains("pk-drill")).toBe(true);
     expect(state.drillRoute).toBeNull();
-    handle?.unmount?.();
-    spec.dispose();
+  });
+
+  it("forwards keydown to the player only while the pane is focused", async () => {
+    let focused = true;
+    const { host, handle } = mountSpec({ isFocused: () => focused });
+    await vi.waitFor(() =>
+      expect(host.querySelector(".pk-drill-stem")?.textContent).toContain("do-while"),
+    );
+    expect(typeof handle.keydown).toBe("function");
+    focused = false;
+    const ignored = digit();
+    handle.keydown?.(ignored);
+    expect(ignored.defaultPrevented).toBe(false);
+    focused = true;
+    const picked = digit();
+    handle.keydown?.(picked);
+    expect(picked.defaultPrevented).toBe(true);
+  });
+
+  it("pause stops speech and resume is safe to call on the returned handle", () => {
+    const cancel = vi.fn();
+    const { handle } = mountSpec({
+      speechSynthesis: { cancel, speak: vi.fn() } as unknown as SpeechSynthesis,
+    });
+    expect(typeof handle.resume).toBe("function");
+    handle.pause?.();
+    expect(cancel).toHaveBeenCalled();
+    expect(() => handle.resume?.()).not.toThrow();
   });
 
   it("keeps drill css and wiring free of forbidden patterns", () => {
@@ -107,6 +157,7 @@ describe("N15 study-desk drill wiring", () => {
       const src = readFileSync(path.resolve(here, f), "utf8");
       expect(src).not.toMatch(/window\.__|globalThis\.__/);
       expect(src).not.toContain("!important");
+      expect(src).not.toContain("as object");
     }
   });
 });

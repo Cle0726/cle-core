@@ -95,11 +95,12 @@ async function openDrill({ page, theme }) {
   // Drive the App's own host through its UI: the saved-workspace restore is done at boot, so
   // reload once with the drill pane persisted by the host itself.
   await page.evaluate((key) => {
-    // The host keys its saved workspace by the ?session= value, which may be shorter than key.
+    // The host restores its saved pages from `pinkie-desk-pages:<session key>`
+    // (study-desk.ts workspace()); the key may come from ?session=, which can be shorter.
     const urlKey = new URL(location.href).searchParams.get("session") || key;
     const value = JSON.stringify({ focus: 0, panes: [{ view: "drill", z: 1 }] });
     for (const k of new Set([urlKey, key])) {
-      localStorage.setItem(`pinkie-desk:${k}`, value);
+      localStorage.setItem(`pinkie-desk-pages:${k}`, value);
     }
   }, SESSION_KEY);
   await page.reload();
@@ -108,6 +109,18 @@ async function openDrill({ page, theme }) {
     await page.locator("#pinkie-study-desk").count(),
     1,
     "exactly one #pinkie-study-desk after reload",
+  );
+
+  // The host opens on its chat view. The rail's 对话 button opens the chat card next to the
+  // restored page; pressing it again closes the card, leaving the restored drill page alone.
+  const chatButton = page.locator('#pinkie-study-desk .rail [data-go="deskchat"]');
+  await chatButton.click();
+  await page.waitForFunction(() =>
+    document.querySelector("#pinkie-study-desk")?.hasAttribute("data-chat-card"),
+  );
+  await chatButton.click();
+  await page.waitForFunction(
+    () => !document.querySelector("#pinkie-study-desk")?.hasAttribute("data-chat-card"),
   );
 
   const stem = page.locator("#pinkie-study-desk .pk-drill .pk-drill-stem");
