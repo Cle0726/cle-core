@@ -103,6 +103,8 @@ await captureShots({
           (node) => node.textContent,
         ),
         background: box ? getComputedStyle(box).backgroundColor : null,
+        backgroundImage: box ? getComputedStyle(box).backgroundImage : null,
+        metre: document.documentElement.getAttribute("data-laolao-mode") === "metre",
         body: box?.querySelector(".laolao-modal__body")?.textContent ?? null,
         centerOffset: box
           ? Math.round(
@@ -142,6 +144,17 @@ await captureShots({
     // here, leaving the night hint (#ff9bb8) at 1.12:1.
     if (theme === "dark" && report.night && report.background !== "rgb(42, 32, 39)") {
       throw new Error(`night confirm box is ${report.background}, not #2a2027`);
+    }
+    // Day card must be opaque: the shared skin's translucent gradient let the
+    // grey mask through and the right-hand notes fell to 4.4-5.2:1.
+    if (
+      !report.night &&
+      !report.metre &&
+      !/^linear-gradient\(145deg, rgb\(255, 252, 253\)[^a]*rgb\(253, 240, 246\)/.test(
+        report.backgroundImage ?? "",
+      )
+    ) {
+      throw new Error(`day confirm box is not the opaque card: ${report.backgroundImage}`);
     }
     if (report.legacy) {
       throw new Error("legacy laolao-checkpoint.js is still installed");
