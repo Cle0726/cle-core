@@ -37,11 +37,10 @@ const scenario = {
 };
 
 async function stubLegacyInjection({ page }) {
-  for (const glob of ["**/laolao-metre-board-data.js*", "**/laolao-metre-board.js*"]) {
-    await page.route(glob, (route) =>
-      route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
-    );
-  }
+  // Only this task's legacy data injection; laolao-metre-board.js (the panel) stays live.
+  await page.route("**/laolao-metre-board-data.js*", (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+  );
 }
 
 await captureShots({
@@ -57,6 +56,26 @@ await captureShots({
       window.dispatchEvent(new Event("pinkie:metre-board-open"));
     });
     await page.locator('html[data-metre-board-status="ready"]').waitFor({ timeout: 30_000 });
+    // Ready only means the data boot ran; it has no surface of its own. Open the real score
+    // (总谱) panel from laolao-metre-board.js and wait for it and its slot cards to be visible,
+    // so the shot never shows the empty Main chat page.
+    const boardGlobal = ["_", "_pinkieMetreBoard"].join("");
+    await page.waitForFunction((key) => typeof window[key]?.open === "function", boardGlobal, {
+      timeout: 30_000,
+    });
+    await page.evaluate((key) => {
+      if (!window[key].isOpen) {
+        window[key].open();
+      }
+    }, boardGlobal);
+    const cardSelector = ".pk-metre-board .pk-metre-board__card[data-metre-slot]";
+    await page.locator(".pk-metre-board").first().waitFor({ state: "visible", timeout: 30_000 });
+    await page.locator(cardSelector).first().waitFor({ state: "visible", timeout: 30_000 });
+    const cardCount = await page.locator(cardSelector).count();
+    assert.ok(
+      cardCount > 0,
+      `score panel rendered no cards (count=${cardCount}); refusing to shoot an empty page`,
+    );
     const published = await page.evaluate(() => Object.hasOwn(window, "__pinkieMetreBoardData"));
     assert.equal(published, false, "native boot must not publish window.__pinkieMetreBoardData");
   },
