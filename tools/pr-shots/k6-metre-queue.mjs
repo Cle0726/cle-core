@@ -28,19 +28,23 @@ await captureShots({
       });
     });
     // Registered after captureShots' own init script, so this wins over its "project" mode.
+    // Both keys: with only laolao:active-mode the workspace mode stays "project" and the page
+    // settles in chat mode (run 47993330148: mode "chat", strip hidden). Same as k6-metre-library.
     await page.addInitScript(() => {
       localStorage.setItem("laolao:active-mode", "metre");
+      localStorage.setItem("laolao.workspaceMode.v1", "metre");
+      const markMetre = () => document.documentElement?.setAttribute("data-laolao-mode", "metre");
+      markMetre();
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState === "interactive") {
+          markMetre();
+        }
+      });
     });
     await page.reload();
-    const metre = page.locator('html[data-laolao-mode="metre"]');
-    try {
-      await metre.waitFor({ state: "attached", timeout: 15_000 });
-    } catch {
-      await page.evaluate(() => {
-        document.documentElement.setAttribute("data-laolao-mode", "metre");
-        window.dispatchEvent(new Event("laolao:modechange"));
-      });
-    }
+    await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
 
     const input = page.locator(".agent-chat__composer-combobox textarea").first();
     await input.waitFor({ state: "visible", timeout: 30_000 });
@@ -69,13 +73,19 @@ await captureShots({
       .waitFor({ state: "attached", timeout: 5_000 })
       .then(() => true)
       .catch(() => false);
-    if (hasToggle && (await followUp.getAttribute("data-pinkie-followup-mode")) !== "queue") {
+    // The toggle is redrawn by that interval and can read 立即追加 again by the time of the next
+    // send (run 47993330148: "steer" right after it had switched), so check it before every send.
+    const ensureQueue = async () => {
+      if (!hasToggle || (await followUp.getAttribute("data-pinkie-followup-mode")) === "queue") {
+        return;
+      }
       await followUp.click();
       await page
         .locator('.laolao-followup-mode-btn[data-pinkie-followup-mode="queue"]')
         .first()
         .waitFor({ state: "attached", timeout: 5_000 });
-    }
+    };
+    await ensureQueue();
     console.log(`k6-metre-queue: follow-up toggle ${hasToggle ? "switched to queue" : "absent"}`);
 
     const diagnose = () =>
@@ -98,6 +108,7 @@ await captureShots({
       });
     const texts = ["顺便把上周的数据也对一下，有出入的地方列个表", "最后再写两句下周计划"];
     for (const [index, text] of texts.entries()) {
+      await ensureQueue();
       await input.fill(text);
       await send.click();
       try {
