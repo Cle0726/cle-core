@@ -4,16 +4,19 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "mode-menu-fx.css"), "utf8");
 const entry = readFileSync(join(import.meta.dirname, "..", "styles.css"), "utf8");
+const skinTheme = readFileSync(join(import.meta.dirname, "skin-theme.css"), "utf8");
 const skin = readFileSync(
   join(import.meta.dirname, "..", "lib", "metre-skin", "metre-skin.ts"),
   "utf8",
 );
 // Comments dropped and whitespace collapsed, so selectors match however oxfmt wraps them.
-const code = css
-  .replace(/\/\*[\s\S]*?\*\//g, "")
-  .replace(/\s+/g, " ")
-  .replace(/\(\s+/g, "(")
-  .replace(/\s+\)/g, ")");
+const tidy = (source: string) =>
+  source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")");
+const code = tidy(css);
 
 /** Zero-specificity Metre scope every rule carries (metre-skin cannot disable a bundled sheet). */
 const M = ':where(html:not([data-laolao-mode="metre"])) ';
@@ -39,6 +42,63 @@ function splitTop(list: string): string[] {
   }
   parts.push(current.trim());
   return parts;
+}
+
+/** Index just past the `)` matching the `(` at `open`. */
+function closeParen(source: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "(") {
+      depth += 1;
+    } else if (source[i] === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return i + 1;
+      }
+    }
+  }
+  throw new Error("unbalanced parens");
+}
+
+type Specificity = [number, number, number];
+const more = (x: Specificity, y: Specificity) =>
+  x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2];
+
+/** Selectors Level 4 specificity of one complex selector (:where = 0, :is/:not = max argument). */
+function specificity(selector: string): Specificity {
+  const total: Specificity = [0, 0, 0];
+  let i = 0;
+  while (i < selector.length) {
+    const rest = selector.slice(i);
+    const fn = /^:(where|is|not)\(/.exec(rest);
+    if (fn) {
+      const end = closeParen(selector, i + fn[0].length - 1);
+      if (fn[1] !== "where") {
+        const args = splitTop(selector.slice(i + fn[0].length, end - 1)).map(specificity);
+        const best = args.reduce((a, b) => (more(b, a) ? b : a), [0, 0, 0] as Specificity);
+        best.forEach((n, k) => (total[k] += n));
+      }
+      i = end;
+    } else if (rest.startsWith("::")) {
+      total[2] += 1;
+      i += 2 + (/^[\w-]+/.exec(rest.slice(2))?.[0].length ?? 0);
+    } else if (rest[0] === "[") {
+      total[1] += 1;
+      i += rest.indexOf("]") + 1;
+    } else if (rest[0] === "." || rest[0] === ":") {
+      total[1] += 1;
+      i += 1 + (/^[\w-]+/.exec(rest.slice(1))?.[0].length ?? 0);
+    } else if (rest[0] === "#") {
+      total[0] += 1;
+      i += 1 + (/^[\w-]+/.exec(rest.slice(1))?.[0].length ?? 0);
+    } else if (/^[a-z]/i.test(rest)) {
+      total[2] += 1;
+      i += /^[\w-]+/.exec(rest)?.[0].length ?? 1;
+    } else {
+      i += 1;
+    }
+  }
+  return total;
 }
 
 /** Innermost rules: selector -> declarations (one entry per occurrence). */
@@ -176,14 +236,34 @@ describe("mode-menu-fx.css", () => {
     expect(leaving).toMatch(/z-index: ?3/);
     expect(leaving).toMatch(/width: ?30px/);
     expect(leaving).toMatch(/height: ?30px/);
-    // Menu portrait stays flat against laolao-theme.css `.laolao-mode-menu__option:hover img` (0,2,1).
-    const flat = bodyOf(
-      `${M}.laolao-mode-menu__option .laolao-mode-button__portrait > img:not(.laolao-mode-button__portrait-leaving)`,
-    );
-    expect(flat.trim()).toMatch(/^transform: ?none;?$/);
     expect(
-      bodyOf(`${M}.laolao-mode-button__portrait > img:not(.laolao-mode-button__portrait-leaving)`),
-    ).toMatch(/transform: ?none/);
+      specificity(`${M}.laolao-mode-button__portrait > img.laolao-mode-button__portrait-leaving`),
+    ).toEqual([0, 2, 1]);
+
+    // Portrait stays flat against the theme hover lifts. The pair lives in laolao-theme.css:641-642
+    // and, natively, in skin-theme.css; both are (0,2,1), so the (0,2,1) base rule only ties.
+    const base = `${M}.laolao-mode-button__portrait > img:not(.laolao-mode-button__portrait-leaving)`;
+    expect(bodyOf(base)).toMatch(/transform: ?none/);
+    const flatSelector = `${M}:is(.laolao-mode-menu__option, .laolao-mode-switcher) .laolao-mode-button__portrait > img:not(.laolao-mode-button__portrait-leaving)`;
+    expect(bodyOf(flatSelector).trim()).toMatch(/^transform: ?none;?$/);
+    const flat = specificity(flatSelector);
+    expect(flat).toEqual([0, 3, 1]);
+
+    const lifts = rules(tidy(skinTheme))
+      .filter(({ body }) => /transform:[^;]*translateY/.test(body))
+      .flatMap(({ selector }) => splitTop(selector))
+      .filter((part) => part.endsWith(":hover img"));
+    expect(lifts).toEqual([
+      ".laolao-mode-switcher:hover img",
+      ".laolao-mode-menu__option:hover img",
+    ]);
+    const covered = splitTop(/:is\(([^)]*)\)/.exec(flatSelector)?.[1] ?? "");
+    for (const lift of lifts) {
+      const host = lift.replace(/:hover img$/, "");
+      expect(covered, lift).toContain(host);
+      expect(specificity(lift), lift).toEqual(specificity(base));
+      expect(more(flat, specificity(lift)), lift).toBe(true);
+    }
   });
 
   it("keeps the night halo and blend rules", () => {
