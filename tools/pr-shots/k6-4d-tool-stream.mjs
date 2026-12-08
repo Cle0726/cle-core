@@ -47,8 +47,31 @@ async function openProcessCards(page) {
 // The tool row for one kind must be on screen; its native kind dot must be
 // visible in bare mode, and present (under the skin's own ::before marker) in
 // pinkie mode.
+// In pinkie mode the live card's run is shaped (and folded) by the skin
+// after openProcessCards' one-off pass, and re-renders can fold it again, so
+// keep unfolding on every poll until a row of this kind is on screen. Only
+// runs with aria-expanded="false" are clicked, so an open run is never
+// toggled shut.
 async function waitForKind(page, kind) {
-  const row = page.locator(`.chat-tool-msg-summary[data-tool-kind="${kind}"]`).first();
+  const selector = `.chat-tool-msg-summary[data-tool-kind="${kind}"]`;
+  if (PINKIE) {
+    await page.waitForFunction(
+      (sel) => {
+        for (const card of document.querySelectorAll("details.pinkie-process")) {
+          card.open = true;
+        }
+        for (const btn of document.querySelectorAll(
+          '.pinkie-process .cle-run[aria-expanded="false"]',
+        )) {
+          btn.click();
+        }
+        return [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0);
+      },
+      selector,
+      { polling: 250, timeout: 30000 },
+    );
+  }
+  const row = page.locator(`${selector}:visible`).first();
   await row.waitFor();
   await row.locator(".chat-tool-dot").waitFor({ state: PINKIE ? "attached" : "visible" });
 }
