@@ -367,7 +367,8 @@ try {
           };
         });
         console.log(`metre-no-guide-stage ${width}-${theme}: ${JSON.stringify(stage)}`);
-        assert.equal(stage.guide, "", "empty stage still has a guide line");
+        // #742 kx13: no <p class="guide"> at all, not an empty one (no blank 16px row).
+        assert.equal(stage.guide, null, "empty stage still renders a .guide element");
         assert.ok(!stage.text.includes("选择左侧的会话"), "guide sentence still rendered");
         assert.ok(stage.status.includes("闲着"), `status pill missing: ${stage.status}`);
         assert.equal(stage.rest, "静息中");

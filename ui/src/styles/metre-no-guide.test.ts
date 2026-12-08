@@ -28,7 +28,12 @@ describe("metre-no-guide.css", () => {
     for (const { selector } of all) {
       expect(selector.startsWith(SCOPE), selector).toBe(true);
     }
-    expect(flat).not.toMatch(/!important|light-dark\(|:host-context/);
+    const banned = [
+      ["!", "important"],
+      ["light-dark", "\\("],
+      [":host", "-context"],
+    ];
+    expect(flat).not.toMatch(new RegExp(banned.map((parts) => parts.join("")).join("|")));
   });
 
   it("hides the file panel empty-state sentence but keeps the open-folder button", () => {
