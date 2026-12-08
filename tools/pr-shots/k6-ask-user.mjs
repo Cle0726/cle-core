@@ -18,6 +18,7 @@ const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
 const BLOCKED_RE = /\/laolao-ask-user\.(js|css)(?:\?|$)/;
 const ASK_USER_GLOBAL = "__laolaoAskUser";
+const CLOSED_STORE = "laolao:ask-user:closed:v1";
 const ASK_TEXT =
   '[[PINKIE_ASK_V1]]{"id":"ask-k6-bridge","question":"用哪个配色？","options":[' +
   '{"label":"暖粉","description":"偏暖，适合展示"},' +
@@ -101,7 +102,16 @@ await captureShots({
         body: "",
       });
     });
-    // The first load (before setup) already ran the injection; reload with it blocked.
+    // The first load (before setup) already ran the legacy injection, which shares
+    // CLOSED_STORE with the native card and marks the seeded ask closed on any close
+    // (mode change / session switch). Clear it so the reload starts like a fresh tab,
+    // then reload with the injection blocked.
+    const staleClosed = await page.evaluate((store) => {
+      const value = localStorage.getItem(store);
+      localStorage.removeItem(store);
+      return value;
+    }, CLOSED_STORE);
+    console.log(`k6-ask-user: cleared ${CLOSED_STORE} left by the first load: ${staleClosed}`);
     await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
     await page.getByText("开始前想先确认一下方向。", { exact: true }).first().waitFor({
       timeout: 30_000,
@@ -112,7 +122,17 @@ await captureShots({
 
     // Native card restored from history (drawn by components/ask-user-card.ts).
     const card = page.locator(".laolao-ask__question", { hasText: "用哪个配色？" }).first();
-    await card.waitFor({ state: "visible", timeout: 30_000 });
+    await card.waitFor({ state: "visible", timeout: 30_000 }).catch(async (error) => {
+      const seen = await page.evaluate((store) => {
+        const askCard = document.querySelector("laolao-ask-card");
+        return {
+          closed: localStorage.getItem(store),
+          mode: document.documentElement.getAttribute("data-laolao-mode"),
+          askCard: askCard ? askCard.outerHTML.slice(0, 200) : null,
+        };
+      }, CLOSED_STORE);
+      throw new Error(`native ask card not visible: ${JSON.stringify(seen)}`, { cause: error });
+    });
     await page.locator(".laolao-ask__option").nth(1).waitFor({ state: "visible" });
 
     const bridge = await page.evaluate(
