@@ -1,3 +1,5 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { cleanupTempDirs, makeTempDir } from "../../test/helpers/temp-dir.js";
 import { closeOpenClawStateDatabaseForTest } from "../state/openclaw-state-db.js";
@@ -6,6 +8,11 @@ import type { AuditEventInput } from "./audit-event-types.js";
 import { createAuditEventWriter, testApi } from "./audit-event-writer.js";
 
 const tempDirs: string[] = [];
+
+// Build absolute file URLs for the host platform (adds the drive letter on Windows).
+function fileUrl(posixPath: string): string {
+  return pathToFileURL(path.resolve(posixPath)).href;
+}
 
 function mk(sourceSequence: number): AuditEventInput {
   return {
@@ -31,12 +38,14 @@ afterAll(() => {
 
 describe("audit event writer (extra coverage)", () => {
   it("resolves the source worker next to the module and the dist worker under /dist/", () => {
-    const src = testApi.resolveAuditEventWriterUrl("file:///repo/src/audit/audit-event-writer.ts");
-    expect(src.href).toBe("file:///repo/src/audit/audit-event-writer.worker.ts");
-    const dist = testApi.resolveAuditEventWriterUrl(
-      "file:///repo/dist/chunks/audit-event-writer.js",
+    const src = testApi.resolveAuditEventWriterUrl(
+      fileUrl("/repo/src/audit/audit-event-writer.ts"),
     );
-    expect(dist.href).toBe("file:///repo/dist/audit/audit-event-writer.worker.js");
+    expect(src.href).toBe(fileUrl("/repo/src/audit/audit-event-writer.worker.ts"));
+    const dist = testApi.resolveAuditEventWriterUrl(
+      fileUrl("/repo/dist/chunks/audit-event-writer.js"),
+    );
+    expect(dist.href).toBe(fileUrl("/repo/dist/audit/audit-event-writer.worker.js"));
   });
 
   it("exposes a positive default queue bound", () => {
