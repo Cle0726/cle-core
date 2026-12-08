@@ -7,6 +7,7 @@ import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
 import { installDesensitize } from "./lib/desensitize/desensitize-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installLaserPointer } from "./lib/laser-pointer/laser-pointer-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
 import { installMetreBrand } from "./lib/metre-brand/metre-brand-boot.ts";
@@ -163,6 +164,10 @@ installMetrePrefs();
 // N11b: native metre-preview chips (window.Pinkie.metrePreview); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-metre-preview.js injection owns it.
 installMetrePreview();
+// K6: 演示工具箱 first half (overlay canvas, laser / pen / highlighter, left toolbar, keys).
+// Raises window.__pinkieLaserNative now for the legacy laolao-laser-pointer.js guard, attaches
+// at DOMContentLoaded and stays inert when the injection already published window.__laolaoLaser.
+installLaserPointer();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
