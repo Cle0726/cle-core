@@ -12,6 +12,7 @@
 @import "./styles/chat/tool-images.css";
 @import "./styles/chat/biqi-notices.css";
 @import "./styles/chat/image-viewer.css";
+@import "./styles/chat/composer-bang.css";
 @import "./styles/chat/desktop-apps.css";
 @import "./styles/config.css";
 @import "./styles/config-quick.css";
@@ -26,6 +27,9 @@
 @import "./styles/workspace-focus.css";
 @import "./styles/chat-usage.css";
 @import "./styles/crew.css";
+@import "./styles/composer-extensions.css";
+@import "./styles/metre-allow.css";
+@import "./styles/metre-library.css";
 @import "@create-markdown/preview/themes/system.css";
 
 .cm-preview {

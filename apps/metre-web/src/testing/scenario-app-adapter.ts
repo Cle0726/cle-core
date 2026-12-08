@@ -58,6 +58,7 @@ export function resolveScenarioFromQuery(search: string): ScenarioAppSnapshot | 
 const SCENARIO_TURN_KIND_MAP: Readonly<Record<Exclude<AppTurnItem["kind"], "session-divider">, string>> =
   Object.freeze({
     message: "assistant_message",
+    "user-message": "user_message",
     thinking: "agent_thinking",
     "tool-call": "tool_call",
     "command-output": "command_output.delta",
