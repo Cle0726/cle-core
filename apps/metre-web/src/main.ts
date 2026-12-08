@@ -51,6 +51,11 @@ import {
   MetreLockController,
   type MetreLockStatus,
 } from "./components/approval/metre-lock-controller.js";
+// W-B-WIRE: real-data wiring for the B2-B5 ensemble cards (metre.board.* writes
+// + project-memory), same lifecycle pattern as `approvalController` above --
+// both are rebuilt only when the resolved parent/session thread id changes.
+import { BoardActionsController } from "./controllers/board-actions-controller.js";
+import { MemoryEditorBridge, type MemoryEditorBridgeSnapshot } from "./controllers/memory-editor-bridge.js";
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
@@ -971,6 +976,54 @@ export async function bootstrap(): Promise<void> {
   };
   syncApprovalController(selectedKey);
 
+  // W-B-WIRE: real-data wiring for the B2-B5 ensemble cards (metre.board.*
+  // writes + project-memory). Same rebuild-only-when-the-thread-changes
+  // lifecycle as `syncApprovalController` above -- both share `actionRpc`.
+  let boardActionsController: BoardActionsController | null = null;
+  let boardActionsThreadId: string | null = null;
+  let memoryEditorBridge: MemoryEditorBridge | null = null;
+  let memoryEditorThreadId: string | null = null;
+  let memoryEditorSnapshot: MemoryEditorBridgeSnapshot | null = null;
+
+  const syncBoardActionsController = (nextKey: string | null): void => {
+    if (nextKey === boardActionsThreadId) {
+      return;
+    }
+    boardActionsThreadId = nextKey;
+    boardActionsController = nextKey ? new BoardActionsController(actionRpc, nextKey) : null;
+  };
+  syncBoardActionsController(selectedKey);
+
+  const syncMemoryEditorBridge = (nextKey: string | null): void => {
+    if (nextKey === memoryEditorThreadId) {
+      return;
+    }
+    memoryEditorThreadId = nextKey;
+    if (!nextKey) {
+      memoryEditorBridge = null;
+      memoryEditorSnapshot = null;
+      return;
+    }
+    const bridge = new MemoryEditorBridge(actionRpc, nextKey);
+    memoryEditorBridge = bridge;
+    memoryEditorSnapshot = bridge.getSnapshot();
+    bridge.subscribe(() => {
+      if (memoryEditorBridge !== bridge) {
+        return;
+      }
+      memoryEditorSnapshot = bridge.getSnapshot();
+      // `paint` is declared further below in this function; at the moment this
+      // module constructs the bridge (synchronously, before `paint` exists)
+      // `MemoryEditorBridge.load()`'s first synchronous `emit()` would hit the
+      // same not-yet-initialized `const` that `actionRpc`'s onError handler
+      // above already works around -- so this uses the same `requestRepaint?.()`
+      // indirection instead of calling `paint` directly.
+      requestRepaint?.();
+    });
+    void bridge.load();
+  };
+  syncMemoryEditorBridge(selectedKey);
+
   const handleSettingsChange = (next: MetreSettingsState): void => {
     currentSettings = next;
     writeMetreSettings(window.localStorage, next);
@@ -1006,6 +1059,13 @@ export async function bootstrap(): Promise<void> {
     }
     const locked = Boolean(lockStatus?.locked);
     const boardState = liveFacade.getBoardState();
+    // W-B-WIRE: keep both board-wired controllers' connected/locked flags in
+    // sync on every repaint -- cheap and idempotent (see their own setters),
+    // and mirrors how `locked` already gates `approvalController` just below.
+    boardActionsController?.setConnected(gateway.getState() === "connected");
+    boardActionsController?.setLocked(locked);
+    memoryEditorBridge?.setLocked(locked);
+    const memorySnapshot = memoryEditorSnapshot;
     app.model = {
       sessions,
       connection: gateway.getState(),
@@ -1025,6 +1085,20 @@ export async function bootstrap(): Promise<void> {
       settings: currentSettings,
       onSettingsChange: handleSettingsChange,
       boardSnapshot: projectBoardStateToEnsembleModel(boardState),
+      boardActionsController,
+      memoryEditor: memorySnapshot,
+      onMemoryEdit: (id: string, text: string) => {
+        void memoryEditorBridge?.editItem(id, text);
+      },
+      onMemoryPin: (id: string, pinned: boolean) => {
+        void memoryEditorBridge?.togglePin(id, pinned);
+      },
+      onMemoryDelete: (id: string) => {
+        void memoryEditorBridge?.deleteItem(id);
+      },
+      onMemoryClearError: () => {
+        memoryEditorBridge?.clearError();
+      },
       engineMenuState: projectProvidersToEngineMenu(
         liveFacade.getProviderMenuEntries(),
         selectedEngineMenu,
@@ -1149,6 +1223,8 @@ export async function bootstrap(): Promise<void> {
     }
     selectedKey = detail.key;
     syncApprovalController(selectedKey);
+    syncBoardActionsController(selectedKey);
+    syncMemoryEditorBridge(selectedKey);
     const url = new URL(location.href);
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
@@ -1173,6 +1249,8 @@ export async function bootstrap(): Promise<void> {
     setSelectedKey: (key) => {
       selectedKey = key;
       syncApprovalController(selectedKey);
+      syncBoardActionsController(selectedKey);
+      syncMemoryEditorBridge(selectedKey);
       const url = new URL(location.href);
       if (key) {
         url.searchParams.set("session", key);
