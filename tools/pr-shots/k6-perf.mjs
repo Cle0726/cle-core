@@ -90,13 +90,45 @@ await captureShots({
       "preserve",
       "restore",
     ]);
-    // Rows more than 1200px above the reader are parked by the native viewport.
+    // Wait for the native controller itself to have every row registered, and
+    // for Pinkie's startup to settle, before expecting any parking.
     await page.waitForFunction(
-      () => document.querySelectorAll(".chat-group[data-pinkie-offscreen]").length > 0,
-      undefined,
+      ({ name, min }) => (window[name].inspect()[0]?.observed ?? 0) >= min,
+      { name: BRIDGE, min: TURNS },
       { timeout: 30_000 },
     );
-    const inspect = await page.evaluate((name) => window[name].inspect(), BRIDGE);
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    // Put the reader at the bottom of the thread (the IntersectionObserver root),
+    // so rows more than 1200px above it are parked by the native viewport.
+    const geometry = () =>
+      page.evaluate((name) => {
+        const thread = document.querySelector(".chat-thread");
+        return {
+          inspect: window[name].inspect(),
+          parked: document.querySelectorAll(".chat-group[data-pinkie-offscreen]").length,
+          thread: thread && {
+            clientHeight: thread.clientHeight,
+            scrollHeight: thread.scrollHeight,
+            scrollTop: thread.scrollTop,
+            overflowY: getComputedStyle(thread).overflowY,
+          },
+          scroller: document.scrollingElement?.scrollHeight,
+        };
+      }, BRIDGE);
+    await page.evaluate(() => {
+      const thread = document.querySelector(".chat-thread");
+      thread.scrollTop = thread.scrollHeight;
+    });
+    try {
+      await page.waitForFunction(
+        () => document.querySelectorAll(".chat-group[data-pinkie-offscreen]").length > 0,
+        undefined,
+        { timeout: 15_000 },
+      );
+    } catch (error) {
+      throw new Error(`no row parked: ${JSON.stringify(await geometry())}`, { cause: error });
+    }
+    const inspect = (await geometry()).inspect;
     assert.ok(inspect.length >= 1 && inspect[0].observed >= TURNS, JSON.stringify(inspect));
     // The latest turn stays fully rendered and visible.
     await rows.last().scrollIntoViewIfNeeded();
