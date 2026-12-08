@@ -27,7 +27,7 @@ jobs:
   # Pushes to main, tags and manual runs always get all three legs.
   scope:
     name: scope
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"') }}
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
@@ -37,12 +37,15 @@ jobs:
       - id: m
         shell: bash
         run: |
-          full='[{"os":"ubuntu-latest","label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
+          # vars.CLE_LINUX_RUNS_ON (JSON, e.g. ["self-hosted","linux","cle-core"]) moves the
+          # linux leg, scope and metre-web onto self-hosted runners; unset = GitHub-hosted.
+          lin='${{ vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"' }}'
+          full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
           m="$full"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
-              m='[{"os":"ubuntu-latest","label":"linux"}]'
+              m='[{"os":'"$lin"',"label":"linux"}]'
             fi
           fi
           echo "matrix=$m" >> "$GITHUB_OUTPUT"
@@ -171,7 +174,7 @@ jobs:
 
   metre-web:
     name: metre-web (lint & test & build)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
       - name: Checkout repository
