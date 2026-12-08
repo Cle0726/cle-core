@@ -10,9 +10,12 @@
  *   the single native writer (see #805 7504139955).
  * - Wires the split (chat-card) toggle: rail button + ⌘J via `createDeskSplitController`,
  *   destroyed together with the controller; still no `window.__*`.
+ * - Wires the native desk kit (`createDeskKit`, one instance per boot) into the controller
+ *   via `deskKit`; no `window.__*` is published for it.
  * - Inert when the legacy injection already owns `window.__pinkieStudyDesk`.
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { createDeskKit } from "./desk-kit.ts";
 import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
@@ -57,8 +60,10 @@ export function installStudyDesk(
     return rpc(method, params ?? {}, timeoutMs);
   }) as StudyDeskRequestFn;
 
+  const kit = createDeskKit({ document: doc });
   const controller = createStudyDeskController({
     gwRequest,
+    deskKit: () => kit,
     onApplyNightTheme: syncNightMode,
     document: doc,
     window: target as unknown as Window,
