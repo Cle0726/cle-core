@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createDeskKit, createStudyDeskController } from "./index.ts";
+import type { StudyDeskRequestFn } from "./index.ts";
+
+const QUESTIONS = [
+  { id: "q1", q: "1 + 1 = ?", o: ["1", "2"], k: "math", kind: "single" },
+  { id: "q2", q: "2 + 2 = ?", o: ["3", "4"], k: "math", kind: "single" },
+  { id: "q3", q: "3 + 3 = ?", o: ["6", "7"], k: "math", kind: "single" },
+];
+
+function mountDesk() {
+  document.documentElement.dataset.laolaoMode = "learning";
+  const gwRequest = vi.fn(async (method: string) => {
+    if (method === "pinkie.learning.desk.set") {
+      return { setId: "set-1", title: "加法热身", questions: QUESTIONS };
+    }
+    return {};
+  });
+  const kit = createDeskKit();
+  const desk = createStudyDeskController({
+    gwRequest: gwRequest as unknown as StudyDeskRequestFn,
+    getSessionKey: () => "agent:learning:main",
+    deskKit: () => kit,
+    randomId: () => "11111111-1111-4111-8111-111111111111",
+  });
+  desk.reconcile();
+  return { desk, gwRequest };
+}
+
+const stageHost = () =>
+  document.querySelector<HTMLElement>('#pinkie-study-desk section.view[data-view="stage"]');
+const modeIds = () =>
+  [...(stageHost()?.querySelectorAll<HTMLButtonElement>(".s-top .modes button") ?? [])].map(
+    (b) => b.dataset.mode,
+  );
+const flush = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  delete document.documentElement.dataset.pinkieStudyDesk;
+  delete document.documentElement.dataset.laolaoMode;
+  delete document.documentElement.dataset.themeMode;
+  document.documentElement.removeAttribute("data-pinkie-night");
+});
+
+describe("N10 study-desk stage header (legacy stageHeader)", () => {
+  it("renders the top bar with back, crumb, clock and built-in modes on the empty stage", () => {
+    const { desk } = mountDesk();
+    desk.go("stage");
+    const top = stageHost()?.querySelector<HTMLElement>(":scope > header.s-top");
+    expect(top).not.toBeNull();
+    expect(top?.querySelector("button.back")?.getAttribute("aria-label")).toBeTruthy();
+    expect(top?.querySelector(".crumb")?.textContent).toBe("舞台 · 学习舞台");
+    expect(top?.querySelector(".s-number")).toBeNull();
+    expect(top?.querySelector(".segs")).toBeNull();
+    expect(top?.querySelector(".clock")?.textContent).toBe("00:00");
+    expect(modeIds()).toEqual(["practice", "flashcard", "experiment", "mock"]);
+    expect(top?.querySelector('.modes [data-mode="practice"]')?.classList.contains("on")).toBe(
+      true,
+    );
+    // The header sits before the empty-state body, like the legacy layout.
+    expect(stageHost()?.firstElementChild).toBe(top);
+
+    const toggle = top?.querySelector<HTMLButtonElement>("button.s-mode-toggle");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    toggle?.click();
+    expect(top?.classList.contains("s-modes-open")).toBe(true);
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    desk.destroy();
+  });
+
+  it("lists registered stage modes first, dedupes ids, and switches into them", async () => {
+    const { desk } = mountDesk();
+    const mounted = vi.fn((host: HTMLElement) => {
+      host.append(Object.assign(document.createElement("div"), { className: "learn-body" }));
+    });
+    desk.registerStageMode("learn", { title: "讲", mount: mounted });
+    desk.registerStageMode("flashcard", { title: "卡片", mount: () => {} });
+    desk.go("stage");
+    expect(modeIds()).toEqual(["learn", "flashcard", "practice", "experiment", "mock"]);
+    const learn = stageHost()?.querySelector<HTMLButtonElement>('.modes [data-mode="learn"]');
+    expect(learn?.textContent).toBe("讲");
+
+    learn?.click();
+    await flush();
+    expect(mounted).toHaveBeenCalledTimes(1);
+    const host = stageHost();
+    expect(host?.querySelector(":scope > header.s-top")).not.toBeNull();
+    expect(host?.querySelector(".learn-body")).not.toBeNull();
+    expect(host?.querySelector('.modes [data-mode="learn"]')?.classList.contains("on")).toBe(true);
+    expect(host?.querySelector('.modes [data-mode="practice"]')?.classList.contains("on")).toBe(
+      false,
+    );
+    desk.destroy();
+  });
+
+  it("shows question number and progress segments once a set is running", async () => {
+    const { desk, gwRequest } = mountDesk();
+    await desk.startSet();
+    await flush();
+    expect(gwRequest).toHaveBeenCalledWith(
+      "pinkie.learning.desk.set",
+      expect.anything(),
+      expect.anything(),
+    );
+    const top = stageHost()?.querySelector<HTMLElement>(":scope > header.s-top");
+    expect(top?.querySelector(".crumb")?.textContent).toBe("舞台 · 加法热身");
+    expect(top?.querySelector(".s-number")?.textContent).toBe("第 1 题");
+    const segs = [...(top?.querySelectorAll(".segs i") ?? [])];
+    expect(segs).toHaveLength(3);
+    expect(segs[0]?.className).toBe("cur");
+    expect(segs[1]?.getAttribute("aria-label")).toBe("第 2 题");
+    expect(top?.querySelector(".streak")?.classList.contains("on")).toBe(false);
+    expect(top?.querySelector(".clock")?.textContent).toMatch(/^\d{2}:\d{2}$/);
+    // Question body still renders below the header.
+    expect(stageHost()?.querySelector(".q-text")?.textContent).toBe("1 + 1 = ?");
+    desk.destroy();
+  });
+});
