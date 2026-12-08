@@ -27,6 +27,7 @@
 @import "./styles/workspace-focus.css";
 @import "./styles/chat-usage.css";
 @import "./styles/crew.css";
+@import "./styles/metre-library.css";
 /* K6: laolao-side-layout.css (#152). Last of the app sheets, like the injection
    link was after the bundle, so equal-specificity layout rules resolve the same way. */
 @import "./styles/side-layout.css";
