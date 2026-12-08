@@ -23,10 +23,14 @@ const out = path.resolve(parseOut(process.argv.slice(2)));
 mkdirSync(out, { recursive: true });
 
 const metreWebDir = path.join(repoRoot, "apps", "metre-web");
-execFileSync(process.execPath, [path.join(repoRoot, "node_modules", "vite", "bin", "vite.js"), "build"], {
-  cwd: metreWebDir,
-  stdio: "inherit",
-});
+execFileSync(
+  process.execPath,
+  [path.join(repoRoot, "node_modules", "vite", "bin", "vite.js"), "build"],
+  {
+    cwd: metreWebDir,
+    stdio: "inherit",
+  },
+);
 
 const distDir = path.join(repoRoot, "dist", "metre-web");
 if (!existsSync(path.join(distDir, "index.html"))) {
@@ -46,12 +50,29 @@ const FIXTURES = {
   connect: { protocol: 3, server: { version: "pr442-shots" } },
   "sessions.list": {
     sessions: [
-      { key: "agent:main:demo-1", label: "主对话", updatedAt: 1765000000000 },
-      { key: "agent:main:demo-2", label: "排练记录", updatedAt: 1764990000000 },
+      {
+        key: "agent:main:demo-1",
+        label: "主对话",
+        updatedAt: 1765000000000,
+        lastMessagePreview: "本周这个会话共输入 28000 token、输出 12500 token，缓存命中 8000。",
+      },
+      {
+        key: "agent:main:demo-2",
+        label: "排练记录",
+        updatedAt: 1764990000000,
+        lastMessagePreview: "第二段的节拍再放慢一点，我们明天接着排。",
+      },
     ],
   },
   "sessions.usage": {
-    totals: { input: 42000, output: 18500, cacheRead: 12000, cacheWrite: 3000, costUsd: 0.42, turnCount: 14 },
+    totals: {
+      input: 42000,
+      output: 18500,
+      cacheRead: 12000,
+      cacheWrite: 3000,
+      costUsd: 0.42,
+      turnCount: 14,
+    },
     sessions: [
       {
         key: "agent:main:demo-1",
@@ -90,7 +111,37 @@ const FIXTURES = {
   "thread.background.list": { jobs: [] },
   "agents.bridge.catalog": { providers: [] },
   "agents.bridge.listSessions": { sessions: [] },
-  "chat.history": { messages: [] },
+  "exec.approvals.get": {
+    path: "/mock/exec-approvals.json",
+    exists: true,
+    hash: "mock-hash-1",
+    file: {
+      version: 1,
+      defaults: { security: "allowlist", ask: "on-miss" },
+      agents: {},
+    },
+  },
+  "chat.history": {
+    messages: [
+      {
+        id: "msg-u1",
+        role: "user",
+        content: [{ type: "text", text: "帮我看看这个会话本周用了多少 token？" }],
+        timestamp: 1765000000000 - 60000,
+      },
+      {
+        id: "msg-a1",
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "本周这个会话共输入 28000 token、输出 12500 token，缓存命中 8000。",
+          },
+        ],
+        timestamp: 1765000000000 - 30000,
+      },
+    ],
+  },
   "thread.events.replay": { events: [], lastSequence: 0 },
 };
 
@@ -107,7 +158,11 @@ function serveStatic(urlPath, res) {
     rel = "index.html";
   }
   const filePath = path.resolve(distDir, rel);
-  if (!filePath.startsWith(distDir + path.sep) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+  if (
+    !filePath.startsWith(distDir + path.sep) ||
+    !existsSync(filePath) ||
+    !statSync(filePath).isFile()
+  ) {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("not found");
     return;
@@ -121,7 +176,13 @@ const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
   if (urlPath === "/metre/control-ui-config.json") {
     res.writeHead(200, { "content-type": MIME[".json"], "cache-control": "no-store" });
-    res.end(JSON.stringify({ metreWebEnabled: true, basePath: "/metre", wsUrl: `ws://127.0.0.1:${port}/ws` }));
+    res.end(
+      JSON.stringify({
+        metreWebEnabled: true,
+        basePath: "/metre",
+        wsUrl: `ws://127.0.0.1:${port}/ws`,
+      }),
+    );
     return;
   }
   serveStatic(urlPath, res);
@@ -272,6 +333,65 @@ async function clickSession(page, label, key) {
   }
 }
 
+// Guards against the #445 regressions: a broken exec-approvals snapshot banner, an empty
+// conversation pane on the telemetry shot, and a body background that ignores the theme.
+async function assertVisualState(page, theme, { forbidEmpty = false } = {}) {
+  const state = await page.evaluate(() => {
+    const deepText = (node) => {
+      let text = "";
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          text += child.textContent ?? "";
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          text += deepText(child);
+        }
+      }
+      if (node.shadowRoot) {
+        text += deepText(node.shadowRoot);
+      }
+      return text;
+    };
+    const app = document.querySelector("metre-app");
+    return {
+      hasApp: Boolean(app),
+      text: app ? deepText(app) : "",
+      background: getComputedStyle(document.body).backgroundColor,
+    };
+  });
+  if (!state.hasApp) {
+    throw new Error(`<metre-app> missing before ${theme} capture`);
+  }
+  const match = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/.exec(
+    state.background,
+  );
+  if (!match) {
+    throw new Error(`unparseable body background "${state.background}" on ${theme}`);
+  }
+  const [r, g, b] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const alphaRaw = match[4];
+  const alpha =
+    alphaRaw === undefined
+      ? 1
+      : alphaRaw.endsWith("%")
+        ? Number.parseFloat(alphaRaw) / 100
+        : Number(alphaRaw);
+  if (alpha === 0) {
+    throw new Error(`body background is transparent ("${state.background}") on ${theme}`);
+  }
+  if (theme === "night" && !(r < 40 && g < 40 && b < 40)) {
+    throw new Error(`night body background is not dark: ${state.background}`);
+  }
+  if (theme === "day" && !(r > 220 && g > 220 && b > 220)) {
+    throw new Error(`day body background is not light: ${state.background}`);
+  }
+  if (state.text.includes("无法解析的配置快照")) {
+    throw new Error(`"无法解析的配置快照" is visible on ${theme}`);
+  }
+  if (forbidEmpty && state.text.includes("暂无内容")) {
+    throw new Error(`"暂无内容" is visible on ${theme} telemetry shot`);
+  }
+}
+
 async function capture(page, pageErrors, file) {
   if (pageErrors.length > 0) {
     throw new Error(`page errors while rendering ${file}:\n${pageErrors.map(String).join("\n")}`);
@@ -310,16 +430,22 @@ try {
       page.on("pageerror", (error) => pageErrors.push(error));
       await page.goto(url + "?theme=" + shot.theme, { waitUntil: "load" });
       const expectedTheme = shot.theme === "night" ? "dark" : "light";
-      const actualTheme = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+      const actualTheme = await page.evaluate(() =>
+        document.documentElement.getAttribute("data-theme"),
+      );
       if (actualTheme !== expectedTheme) {
-        throw new Error(`expected data-theme="${expectedTheme}" for ${shot.theme}, got "${actualTheme}"`);
+        throw new Error(
+          `expected data-theme="${expectedTheme}" for ${shot.theme}, got "${actualTheme}"`,
+        );
       }
 
       await waitForBarText(page, "metre-recap-bar");
+      await assertVisualState(page, shot.theme, { forbidEmpty: false });
       await capture(page, pageErrors, `442-recap-${shot.theme}.png`);
 
       await clickSession(page, SESSION_LABEL, SESSION_KEY);
       await waitForBarText(page, "metre-telemetry-bar");
+      await assertVisualState(page, shot.theme, { forbidEmpty: true });
       await capture(page, pageErrors, `442-telemetry-${shot.theme}.png`);
     } finally {
       await context.close();
