@@ -73,7 +73,7 @@ installFirstPerson();
 // K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
 installComposerBang();
-// K6: native Metre pixel cat on the composer edge; decides at DOMContentLoaded, inert when the
+// K6: native Metre pixel cat on the composer edge; decides after DOMContentLoaded, inert when the
 // legacy laolao-metre-cat.js injection is loaded.
 installMetreCat();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.

@@ -56,8 +56,12 @@ await captureShots({
     const perch = page.locator(
       ".agent-chat__composer-combobox .pk-metre-perch canvas.pk-metre-cat",
     );
+    await page.locator(".pk-metre-perch").first().waitFor({ timeout: 30_000 });
+    // Let a second (legacy) cat mount, if any, before counting.
+    await page.waitForTimeout(1500);
+    const cats = await page.locator(".agent-chat__composer-combobox .pk-metre-perch").count();
+    assert.equal(cats, 1, `expected exactly one metre cat, found ${cats}`);
     await perch.waitFor({ timeout: 30_000 });
-    assert.equal(await page.locator(".pk-metre-perch").count(), 1);
     assert.equal(await perch.getAttribute("data-state"), "idle");
     const published = await page.evaluate(() => Object.hasOwn(window, "__pinkieMetreCat"));
     assert.equal(published, false, "native boot must not publish window.__pinkieMetreCat");
