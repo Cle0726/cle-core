@@ -395,10 +395,10 @@ describe("start/dispose - 监听器注册与对等移除", () => {
     setMetre(true);
     const api = createMetrePr(makeDeps(wb));
     api.start();
-    expect(wb.extraStatus.has("pr")).toBe(true);
+    expect(wb.extraStatus!.has("pr")).toBe(true);
     expect(wb.renderStatus).toHaveBeenCalledTimes(1);
     api.dispose();
-    expect(wb.extraStatus.has("pr")).toBe(false);
+    expect(wb.extraStatus!.has("pr")).toBe(false);
     expect(wb.renderStatus).toHaveBeenCalledTimes(2);
   });
 
@@ -420,10 +420,10 @@ describe("start/dispose - 监听器注册与对等移除", () => {
     const wb = makeWorkbench();
     const api = createMetrePr(makeDeps(wb));
     api.start();
-    expect(wb.extraStatus.has("pr")).toBe(true);
+    expect(wb.extraStatus!.has("pr")).toBe(true);
     expect(wb.renderStatus).toHaveBeenCalledTimes(1);
     expect(() => api.dispose()).not.toThrow();
-    expect(wb.extraStatus.has("pr")).toBe(false);
+    expect(wb.extraStatus!.has("pr")).toBe(false);
     expect(wb.renderStatus).toHaveBeenCalledTimes(2);
   });
 
