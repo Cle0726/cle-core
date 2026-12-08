@@ -126,9 +126,9 @@ await captureShots({
       .waitFor({ state: "visible" });
 
     await page.waitForFunction((key) => Boolean(window[key]), USAGE_KEY);
-    // At narrow widths fitChips() hides chips (FIT_HIDE_ORDER) to avoid header overflow,
-    // so only require all 5 chips to exist and at least 1 visible; wide widths need 4.
-    const minVisible = (page.viewportSize()?.width ?? 0) >= 1200 ? 4 : 1;
+    // laolao-theme.css hides non-runtime/non-cost chips at rest until hover, so wide widths
+    // show runtime + cost (2 chips) and narrow widths show only cost (1 chip); all 5 stay in the DOM.
+    const minVisible = (page.viewportSize()?.width ?? 0) >= 1200 ? 2 : 1;
     await page.waitForFunction((min) => {
       const chips = Array.from(document.querySelectorAll(".laolao-usage .laolao-usage__chip"));
       return (
@@ -146,6 +146,9 @@ await captureShots({
     }
     if (!result.text.includes("128.4K") && !result.text.includes("输入")) {
       throw new Error(`.laolao-usage is missing formatted token text: ${result.text}`);
+    }
+    if (!result.text.includes("$0.14")) {
+      throw new Error(`.laolao-usage is missing formatted cost text: ${result.text}`);
     }
   },
 });
