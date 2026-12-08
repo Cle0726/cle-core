@@ -1,0 +1,22 @@
+/* metre-cat-boot.ts —— 输入框右上沿的像素黑猫，只在 Metre 下出现。 */
+html:not([data-laolao-mode="metre"]) .pk-metre-perch { display: none !important; }
+.pk-metre-cat {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.pk-metre-perch {
+  position: absolute;
+  right: 72px;
+  bottom: calc(100% - 3px);
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  pointer-events: none;
+  will-change: transform;
+}
+.pk-metre-perch .pk-metre-cat { display: block; width: 32px; height: 32px; }
+.pk-metre-cat[data-facing="right"] { transform: scaleX(-1); }
+html[data-pinkie-reduce-motion] .pk-metre-perch { transition: none !important; }
