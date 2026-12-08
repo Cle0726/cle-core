@@ -255,7 +255,7 @@ export function nativeTierFor(tier: string, values: readonly string[], defaultLe
   }
   const target = EFFORT_MATERIAL_RANK.get(tier) ?? EFFORT_MATERIAL_RANK.get("high") ?? 4;
   const rank = (value: string): number => EFFORT_MATERIAL_RANK.get(value) ?? 0;
-  return [...native].sort(
+  return [...native].toSorted(
     (a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target) || rank(a) - rank(b),
   )[0];
 }
@@ -307,7 +307,7 @@ export function routedFamilyId(family: ModelFamily, level: string): string {
   const ranked = family.endpointLevels.filter((value) => value !== "adaptive");
   const target = EFFORT_MATERIAL_RANK.get(level) ?? 4;
   const rank = (value: string): number => EFFORT_MATERIAL_RANK.get(value) ?? 0;
-  return ranked.sort((a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target))[0]
+  return ranked.toSorted((a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target))[0]
     ? family.byLevel[ranked[0]]
     : family.canonical;
 }
@@ -335,7 +335,7 @@ export function dynamicFamily(
   // endpoint. Modalities and API families still delimit distinct models.
   const signatures = variants
     .filter((entry) => Array.isArray(entry.input))
-    .map((entry) => JSON.stringify([...(entry.input ?? [])].sort()));
+    .map((entry) => JSON.stringify([...(entry.input ?? [])].toSorted()));
   if (
     new Set(signatures).size > 1 ||
     new Set(variants.map((entry) => entry.api).filter(Boolean)).size > 1
