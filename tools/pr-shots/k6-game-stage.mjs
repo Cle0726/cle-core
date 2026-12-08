@@ -145,8 +145,17 @@ await captureShots({
         body.className = "pkq-body";
         const card = document.createElement("div");
         card.className = "pkq-card";
-        const q = document.createElement("p");
-        q.textContent = "She ___ to school by bike every day.";
+        // Stem as laolao-game-practice.js:294-297 builds it: h3.pkq-stem, a .pkq-blank per gap.
+        const q = document.createElement("h3");
+        q.className = "pkq-stem";
+        ["She ", " to school by bike every day."].forEach((part, index) => {
+          if (index) {
+            const blank = document.createElement("span");
+            blank.className = "pkq-blank";
+            q.append(blank);
+          }
+          q.append(document.createTextNode(part));
+        });
         card.append(q);
         for (const [key, text] of [
           ["A", "go"],
