@@ -28,6 +28,7 @@ import {
   uiSessionEventMatches,
 } from "../../lib/sessions/session-key.ts";
 import { SessionUnreadPatchGuard } from "../../lib/sessions/unread.ts";
+import { createHeldFilesTracker } from "../../lib/workbench/workbench.ts";
 import { getSafeLocalStorage } from "../../local-storage.ts";
 import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
 import type { AskUserCardView } from "./ask-user-controller.ts";
@@ -97,6 +98,10 @@ import {
   createMessageActionsRuntime,
   type MessageActionsRuntime,
 } from "./message-actions-runtime.ts";
+import {
+  createMetreFilesController,
+  type MetreFilesControllerApi,
+} from "./metre-files-controller.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
@@ -188,6 +193,7 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
+  private metreFilesController: MetreFilesControllerApi | null = null;
   private processCardController: ProcessCardController | null = null;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
@@ -878,6 +884,10 @@ class ChatPane extends LitElement {
           event.event,
           event.payload as Parameters<RunNotifyHost["controller"]["handleGatewayEvent"]>[1],
         );
+        this.metreFilesController?.handleGatewayEvent(
+          event.event,
+          event.payload as Parameters<MetreFilesControllerApi["handleGatewayEvent"]>[1],
+        );
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
         this.planController?.handleGatewayEvent({
           ...(event.payload as Record<string, unknown> | null),
@@ -937,6 +947,21 @@ class ChatPane extends LitElement {
       runNotifyHost.dispose();
       if (this.runNotifyHost === runNotifyHost) {
         this.runNotifyHost = null;
+      }
+    });
+    // N11 metre-files: hold-while-writing decisions drive the workbench held map.
+    const metreFiles = createMetreFilesController({ tracker: createHeldFilesTracker() });
+    this.metreFilesController = metreFiles;
+    const handleRunView = (event: Event) => {
+      const detail = (event as CustomEvent<{ live?: { active?: boolean } } | null>).detail;
+      metreFiles.handleRunView(detail?.live?.active);
+    };
+    window.addEventListener("pinkie:run-view", handleRunView);
+    chatState.addCleanup(() => {
+      window.removeEventListener("pinkie:run-view", handleRunView);
+      metreFiles.dispose();
+      if (this.metreFilesController === metreFiles) {
+        this.metreFilesController = null;
       }
     });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
