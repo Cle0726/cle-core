@@ -51,7 +51,6 @@ const LEGACY_GLOBALS = [
   "__pinkieDeskChat",
   "__pinkieDeskKit",
   "__pinkieStudyConversation",
-  "__pinkieLearningInline",
 ];
 
 async function stubLegacyInjection({ page }) {
