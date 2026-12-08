@@ -50,6 +50,7 @@ import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
 import { installGameFormStage } from "./pages/chat/game-form-stage-boot.ts";
+import { installGameHud } from "./pages/chat/game-hud-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installMessageActionsBridge } from "./pages/chat/message-actions-bridge.ts";
 import { installMetrePreview } from "./pages/chat/metre-preview-boot.ts";
@@ -256,6 +257,9 @@ installPhrases();
 // the legacy laolao-study-desk.js script tag. Passes syncNightMode so the day/night toggle
 // re-applies the night attribute.
 installStudyDesk();
+// K6: study-game client, camp (desk view today) and HUD as window.__pinkieGame
+// (replaces laolao-game-hud.js).
+installGameHud();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
