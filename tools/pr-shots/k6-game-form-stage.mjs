@@ -85,24 +85,42 @@ async function setup({ page }) {
         return c;
       };
       document.body.append(panel);
-      const stage = fs.mount(cell(), id, { mode: "stage" });
-      const avatar = fs.mount(cell(), id, { mode: "avatar" });
-      await Promise.race([
-        Promise.all([stage.ready, avatar.ready]),
+      const stageCell = cell();
+      const avatarCell = cell();
+      const stage = fs.mount(stageCell, id, { mode: "stage" });
+      const avatar = fs.mount(avatarCell, id, { mode: "avatar" });
+      let timer = 0;
+      const settled = await Promise.race([
+        Promise.all([stage.ready, avatar.ready]).then(() => "ready"),
         new Promise((r) => {
-          setTimeout(r, 15000);
+          timer = setTimeout(() => r("timeout"), 15000);
         }),
       ]);
+      clearTimeout(timer);
+      // The still fallback resolves ready before its <img> has loaded.
+      await Promise.all(
+        [...panel.querySelectorAll("img.pkfs-still")].map((el) => el.decode().catch(() => {})),
+      );
+      // Per cell: a sized canvas or a loaded still image. mount() swallows a failed ready and
+      // falls back to a still, so only the cell's own DOM says whether it drew.
+      const drawn = (c) => ({
+        canvas: [...c.querySelectorAll("canvas")].filter((el) => el.width > 0 && el.height > 0)
+          .length,
+        still: [...c.querySelectorAll("img.pkfs-still")].filter(
+          (el) => el.complete && el.naturalWidth > 0,
+        ).length,
+      });
       return {
         native: typeof desc?.get === "function" && Object.isFrozen(fs),
         keys: fs ? Object.keys(fs).toSorted() : [],
         id,
         forms: ids.length,
         has: fs.has(id),
+        settled,
         stageStill: Boolean(stage.still),
         avatarStill: Boolean(avatar.still),
-        canvases: panel.querySelectorAll("canvas").length,
-        stills: panel.querySelectorAll("img.pkfs-still").length,
+        stage: drawn(stageCell),
+        avatar: drawn(avatarCell),
       };
     },
     [STAGE_KEY, GAME_KEY],
@@ -120,8 +138,14 @@ async function setup({ page }) {
       "pinkie mode: laolao-game-form-stage.js was never requested, so it was not blocked",
     );
   }
-  if (report.canvases + report.stills < 2) {
-    throw new Error(`expected both form mounts to draw, got ${JSON.stringify(report)}`);
+  if (report.settled !== "ready") {
+    throw new Error(`form mounts not ready within 15s: ${JSON.stringify(report)}`);
+  }
+  for (const cellName of ["stage", "avatar"]) {
+    const d = report[cellName];
+    if (d.canvas + d.still < 1) {
+      throw new Error(`${cellName} mount drew nothing: ${JSON.stringify(report)}`);
+    }
   }
   // Let a few frames land before the capture.
   await page.waitForTimeout(600);
