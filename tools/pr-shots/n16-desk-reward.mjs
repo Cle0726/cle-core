@@ -123,7 +123,7 @@ async function openReward({ page, theme }) {
 
 await captureShots({
   name: "n16-desk-reward",
-  route: `chat?session=${encodeURIComponent(SESSION_KEY)}`,
+  route: "chat",
   scenario,
   prepare: stubLegacyInjection,
   setup: openReward,
