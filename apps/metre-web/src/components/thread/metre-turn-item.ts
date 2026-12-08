@@ -495,6 +495,22 @@ export class MetreTurnItem extends LitElement {
       justify-content: space-between;
       gap: 8px;
     }
+    .subagent-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .subagent-stop {
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--metre-danger, #d14343);
+      background: transparent;
+      color: var(--metre-danger, #d14343);
+      cursor: pointer;
+      font: inherit;
+    }
+
     .subagent-jump {
       border: 1px solid var(--metre-line-strong);
       background: transparent;
@@ -762,19 +778,41 @@ export class MetreTurnItem extends LitElement {
             <span class="subagent-phase">${parsed.phaseLabelZh}</span>
             <span> · ${parsed.title}</span>
           </div>
-          ${parsed.childThreadId
-            ? html`<button
-                type="button"
-                class="subagent-jump"
-                @click=${() => this.emitSessionJump(parsed.childThreadId!)}
-              >
-                打开子会话
-              </button>`
-            : nothing}
+          <div class="subagent-actions">
+            ${parsed.childThreadId
+              ? html`<button
+                  type="button"
+                  class="subagent-jump"
+                  @click=${() => this.emitSessionJump(parsed.childThreadId!)}
+                >
+                  打开子会话
+                </button>`
+              : nothing}
+            ${parsed.childThreadId && (parsed.phase === "started" || parsed.phase === "running")
+              ? html`<button
+                  type="button"
+                  class="subagent-stop"
+                  data-testid="turn-subagent-stop"
+                  @click=${() => this.emitSubagentStop(parsed.childThreadId!)}
+                >
+                  停止
+                </button>`
+              : nothing}
+          </div>
         </div>
         ${parsed.summary ? html`<div class="subagent-summary">${parsed.summary}</div>` : nothing}
       </div>
     `;
+  }
+
+  private emitSubagentStop(childThreadId: string): void {
+    this.dispatchEvent(
+      new CustomEvent<{ childThreadId: string }>("metre-subagent-stop", {
+        detail: { childThreadId },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private emitSessionJump(key: string): void {
