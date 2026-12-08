@@ -11,6 +11,14 @@
  * It deliberately does NOT publish `__pinkieNativeBridge` itself: that object
  * also carries not-yet-migrated parts (openSettings, shouldNotify, onChat),
  * and claiming the name would make a late legacy injection bail out entirely.
+ *
+ * Late legacy coexistence: `laolao-native.js` is a defer script, so it can run
+ * after this module and plain-assign both globals. They are accessors so that
+ * hand-over is lossless: an assigned `pinkieNative` takes over new requests,
+ * and an assigned `__pinkieNativeReply` is chained behind the native one, so
+ * every reply reaches both. Each side only resolves request ids in its own
+ * pending map and ignores the rest, which keeps requests the native bridge sent
+ * before the hand-over from hanging until their timeout.
  */
 import {
   createNativeRpc,
@@ -58,15 +66,27 @@ export function installNativeRpc(
       target.dispatchEvent?.(new CustomEvent("pinkie:prefs-change", { detail: prefs }));
     },
   });
+  type Reply = (reqId: string, payload: unknown) => void;
+  let lateRequest: NativeRpcController["pinkieNative"] | null = null;
+  let lateReply: Reply | null = null;
+  const reply: Reply = (reqId, payload) => {
+    controller.handleReply(reqId, payload);
+    lateReply?.(reqId, payload);
+  };
   Object.defineProperty(target, "pinkieNative", {
-    value: controller.pinkieNative,
-    writable: true,
+    get: () => lateRequest ?? controller.pinkieNative,
+    set: (value: unknown) => {
+      lateRequest =
+        typeof value === "function" ? (value as NativeRpcController["pinkieNative"]) : null;
+    },
     enumerable: true,
     configurable: true,
   });
   Object.defineProperty(target, REPLY_KEY, {
-    value: controller.handleReply,
-    writable: true,
+    get: () => reply,
+    set: (value: unknown) => {
+      lateReply = typeof value === "function" && value !== reply ? (value as Reply) : null;
+    },
     enumerable: true,
     configurable: true,
   });
