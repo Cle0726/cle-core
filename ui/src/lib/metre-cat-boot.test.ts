@@ -75,7 +75,7 @@ describe("metre-cat-boot", () => {
 
   it("does not start at readyState interactive; waits for DOMContentLoaded and yields to a legacy global", () => {
     const state = vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
-    installMetreCat(target());
+    const off = installMetreCat(target());
     vi.advanceTimersByTime(10);
     expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(0);
     const legacyKey = "__pinkieMetreCat";
@@ -84,16 +84,19 @@ describe("metre-cat-boot", () => {
     vi.advanceTimersByTime(10);
     expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(0);
     delete (window as unknown as Record<string, unknown>)[legacyKey];
+    off();
     state.mockRestore();
   });
 
   it("starts once on DOMContentLoaded when no legacy cat exists", () => {
     const state = vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
-    installMetreCat(target());
+    const off = installMetreCat(target());
     document.dispatchEvent(new Event("DOMContentLoaded"));
     window.dispatchEvent(new Event("load"));
     vi.advanceTimersByTime(10);
     expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(1);
+    off();
+    expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(0);
     state.mockRestore();
   });
 
@@ -110,5 +113,27 @@ describe("metre-cat-boot", () => {
     expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(1);
     expect(document.querySelector(".pk-metre-perch")).toBe(foreign);
     boot?.dispose();
+  });
+
+  it("stays down after stand-down or dispose: run-view never re-mounts the perch", () => {
+    const boot = startMetreCat(target());
+    vi.advanceTimersByTime(10);
+    boot?.dispose();
+    expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(0);
+    runView({ kind: "ask" });
+    vi.advanceTimersByTime(50);
+    expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(0);
+    const foreign = Object.assign(document.createElement("span"), { className: "pk-metre-perch" });
+    const second = startMetreCat(target());
+    vi.advanceTimersByTime(10);
+    second?.paint();
+    document.querySelector(".pk-metre-perch")?.remove();
+    document.querySelector(".agent-chat__composer-combobox")?.append(foreign);
+    runView({ kind: "ask" });
+    vi.advanceTimersByTime(10);
+    foreign.remove();
+    runView({ kind: "ask" });
+    vi.advanceTimersByTime(50);
+    expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(0);
   });
 });

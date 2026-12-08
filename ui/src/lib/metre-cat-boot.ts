@@ -122,7 +122,7 @@ export function startMetreCat(
   const blinkGap = (t: number) => (lively(t) ? 6000 + random() * 4000 : 20_000 + random() * 10_000);
 
   function mountPerch(): boolean {
-    if (!isMetre()) {
+    if (stopped || !isMetre()) {
       return false;
     }
     const host = doc.querySelector(HOST);
@@ -278,6 +278,9 @@ export function startMetreCat(
   function stop(): void {
     stopped = true;
     halt();
+    for (const off of offs.splice(0)) {
+      off();
+    }
     perch?.remove();
   }
 
@@ -432,13 +435,7 @@ export function startMetreCat(
       return state;
     },
     paint: () => paint(true),
-    dispose() {
-      halt();
-      for (const off of offs) {
-        off();
-      }
-      perch?.remove();
-    },
+    dispose: stop,
   };
 }
 
@@ -449,14 +446,15 @@ export function startMetreCat(
  */
 export function installMetreCat(
   target: MetreCatTarget = globalThis as unknown as MetreCatTarget,
-): void {
+): () => void {
   const doc = target.document;
   if (!doc) {
-    return;
+    return () => {};
   }
+  let boot: { dispose(): void } | null = null;
   if (doc.readyState === "complete") {
-    startMetreCat(target);
-    return;
+    boot = startMetreCat(target);
+    return () => boot?.dispose();
   }
   let started = false;
   const go = () => {
@@ -466,8 +464,14 @@ export function installMetreCat(
     started = true;
     doc.removeEventListener("DOMContentLoaded", go);
     target.removeEventListener("load", go);
-    void startMetreCat(target);
+    boot = startMetreCat(target);
   };
   doc.addEventListener("DOMContentLoaded", go);
   target.addEventListener("load", go);
+  return () => {
+    started = true;
+    doc.removeEventListener("DOMContentLoaded", go);
+    target.removeEventListener("load", go);
+    boot?.dispose();
+  };
 }
