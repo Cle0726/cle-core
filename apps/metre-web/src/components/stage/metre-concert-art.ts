@@ -8,15 +8,13 @@
  * 挂到各自的展示位里；本文件不持有任何业务状态，也不读 thread/engine 数据。
  *
  * 配色来源与取舍（审阅请对照真机基线图 `metre-board-{day,night}.png`）：
- * `tokens.css` 的语义变量（--metre-text/--metre-muted/...）没有覆盖这里需要的
- * 音乐厅剪影蓝灰调 / 猫瞳periwinkle蓝这类专属色，而 `tokens.css` 本身在这条
- * 改动里是禁区（见文件头的严格范围注释）。所以这里按 `tokens.css` 已有的
- * `:root` + `:root[data-theme="dark"]` 套路，自建一组仅在本文件三个元素的
- * `:host` 上生效的局部语义变量，日间给字面量默认值，夜间用 `:host-context
- * ([data-theme="dark"])` 覆盖——自定义属性能穿透 shadow root 继承，但
- * `data-theme` 挂在文档根上、不在这三个元素的 shadow tree 内，所以必须用
- * `:host-context()` 而不是单纯的后代选择器。两套字面量色值均从上游像素资产
- * 原文抄出，不是我瞎猜的：
+ * 音乐厅剪影蓝灰调 / 猫瞳periwinkle蓝这类专属色的日夜两套语义变量
+ * （`--metre-concert-cat-*` / `--metre-concert-hall-*`）定义在 `tokens.css` 的
+ * `:root` 与 `:root[data-theme="dark"]` 里：自定义属性能穿透 shadow root
+ * 继承，所以 WebKit/WKWebView、Chromium、Firefox 都能拿到夜间值，不需要
+ * host-context 伪类（WebKit/WKWebView 不支持它，夜间会一直停在日间白）。
+ * 本文件只在 `fill: var(--metre-concert-..., #...)` 用处留日间兜底值。
+ * 两套字面量色值均从上游像素资产原文抄出，不是我瞎猜的：
  *   - 音乐厅看台剪影（hall/edge 色阶）与猫的日夜配色：
  *     `laolao-metre-backdrop.js` 的 `PALETTES.dark` / `PALETTES.light`
  *     （`hall1/hall2/hall3`、`cat/cat2/cat3`、`eye/eyeHi/eyeLo`）。
@@ -175,20 +173,8 @@ export class MetreConcertCat extends LitElement {
     :host {
       display: inline-block;
       line-height: 0;
-      /* 日间：近炭黑身体 + 暖灰冷光边 + 钴蓝瞳孔（抄 laolao-metre-backdrop.js
-         PALETTES.light 的 cat/cat3/eye/eyeHi）。 */
-      --metre-concert-cat-body: #1b1a18;
-      --metre-concert-cat-rim: #33302c;
-      --metre-concert-cat-eye: #6c86ea;
-      --metre-concert-cat-eye-hi: #eaf0ff;
-    }
-    :host-context([data-theme="dark"]) {
-      /* 夜间：接近纯黑身体 + 淡蓝冷光轮廓 + 更亮的 periwinkle 瞳孔（抄同文件
-         PALETTES.dark 的 cat/cat3/eye/eyeHi）。 */
-      --metre-concert-cat-body: #0e0e10;
-      --metre-concert-cat-rim: #1c1c25;
-      --metre-concert-cat-eye: #7f97f5;
-      --metre-concert-cat-eye-hi: #eaf0ff;
+      /* 日夜配色（抄 laolao-metre-backdrop.js PALETTES.light / PALETTES.dark 的
+         cat/cat3/eye/eyeHi）定义在 tokens.css；这里的字面量只是日间兜底。 */
     }
     svg {
       display: block;
@@ -196,16 +182,16 @@ export class MetreConcertCat extends LitElement {
       height: 100%;
     }
     .body {
-      fill: var(--metre-concert-cat-body);
+      fill: var(--metre-concert-cat-body, #1b1a18);
     }
     .rim {
-      fill: var(--metre-concert-cat-rim);
+      fill: var(--metre-concert-cat-rim, #33302c);
     }
     .eye-core {
-      fill: var(--metre-concert-cat-eye);
+      fill: var(--metre-concert-cat-eye, #6c86ea);
     }
     .eye-hi {
-      fill: var(--metre-concert-cat-eye-hi);
+      fill: var(--metre-concert-cat-eye-hi, #eaf0ff);
     }
   `;
 
@@ -324,22 +310,8 @@ export class MetreConcertSkyline extends LitElement {
     :host {
       display: inline-block;
       line-height: 0;
-      /* 日间：浅灰看台（抄 laolao-metre-backdrop.js PALETTES.light 的
-         hall1/hall2/hall3），暖灰窗点，暖灰地灯。 */
-      --metre-concert-hall-edge: #f5f3ef;
-      --metre-concert-hall-mid: #f2f0ea;
-      --metre-concert-hall-core: #eeebe4;
-      --metre-concert-hall-window: #b4ad9f;
-      --metre-concert-hall-lamp: #9c9587;
-    }
-    :host-context([data-theme="dark"]) {
-      /* 夜间：暗夜微蓝灰看台（抄同文件 PALETTES.dark 的 hall1/hall2/hall3），
-         暗金窗点，冷灰地灯。 */
-      --metre-concert-hall-edge: #17171a;
-      --metre-concert-hall-mid: #191a1f;
-      --metre-concert-hall-core: #1c1d25;
-      --metre-concert-hall-window: #48453a;
-      --metre-concert-hall-lamp: #808188;
+      /* 日夜配色（抄 laolao-metre-backdrop.js PALETTES.light / PALETTES.dark 的
+         hall1/hall2/hall3 与窗点、地灯色）定义在 tokens.css；这里的字面量只是日间兜底。 */
     }
     svg {
       display: block;
@@ -347,19 +319,19 @@ export class MetreConcertSkyline extends LitElement {
       height: 100%;
     }
     .band-1 {
-      fill: var(--metre-concert-hall-edge);
+      fill: var(--metre-concert-hall-edge, #f5f3ef);
     }
     .band-2 {
-      fill: var(--metre-concert-hall-mid);
+      fill: var(--metre-concert-hall-mid, #f2f0ea);
     }
     .band-3 {
-      fill: var(--metre-concert-hall-core);
+      fill: var(--metre-concert-hall-core, #eeebe4);
     }
     .window {
-      fill: var(--metre-concert-hall-window);
+      fill: var(--metre-concert-hall-window, #b4ad9f);
     }
     .lamp {
-      fill: var(--metre-concert-hall-lamp);
+      fill: var(--metre-concert-hall-lamp, #9c9587);
     }
   `;
 
