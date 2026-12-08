@@ -24,6 +24,15 @@ const SIDEBAR_TOGGLES = [
   'button.sidebar-toggle, button[aria-label*="侧栏"], button[aria-label*="侧边栏"], .laolao-classic-rail__toggle, .chat-workspace-rail__collapse-toggle',
 ];
 
+// 输入框外壳在 chat-composer.ts 里渲染为 .agent-chat__composer-shell，后面几个是兜底。
+const COMPOSER_SELECTORS = [
+  ".agent-chat__composer-shell",
+  ".chat-composer",
+  ".chat-compose",
+  ".composer",
+  "textarea",
+];
+
 const now = Date.now();
 
 const currentSession = {
@@ -254,6 +263,31 @@ async function setup({ page }) {
     return null;
   });
   assert.equal(obstruction, null, "undo toast should not be covered by another element");
+
+  // win-coord #7517941287：撤销提示不能压住输入框和底部 Metre/模型行。
+  const geometry = await undoToast.evaluate((element, selectors) => {
+    const toast = element.getBoundingClientRect();
+    for (const selector of selectors) {
+      for (const candidate of document.querySelectorAll(selector)) {
+        const rect = candidate.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight) {
+          return { toastBottom: toast.bottom, composerTop: rect.top, selector };
+        }
+      }
+    }
+    return { toastBottom: toast.bottom, viewportHeight: window.innerHeight, selector: null };
+  }, COMPOSER_SELECTORS);
+  if (geometry.selector) {
+    assert.ok(
+      geometry.toastBottom <= geometry.composerTop,
+      `undo toast should sit above the composer (${geometry.selector}), got ${JSON.stringify(geometry)}`,
+    );
+  } else {
+    assert.ok(
+      geometry.viewportHeight - geometry.toastBottom >= 120,
+      `undo toast should leave >=120px for the composer and footer, got ${JSON.stringify(geometry)}`,
+    );
+  }
 
   const styles = await page.evaluate(() => {
     const toast = document.querySelector(".pinkie-archive-undo");
