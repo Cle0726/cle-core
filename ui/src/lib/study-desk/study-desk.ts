@@ -384,6 +384,7 @@ export function createStudyDeskController(
             view: p.view,
             notesRoute: p.state.notesRoute,
             vocabRoute: p.state.vocabRoute,
+            rewardSummary: p.state.rewardSummary,
             z: p.z,
           })),
         }),
@@ -1229,6 +1230,9 @@ export function createStudyDeskController(
       if (id === "drill" && opts) {
         pane.state.drillRoute = opts;
       }
+      if (id === "reward" && opts) {
+        pane.state.rewardSummary = opts;
+      }
       if (!views.has(id)) {
         notice("这一页正在准备，请稍后再试");
         return;
@@ -1499,6 +1503,18 @@ export function createStudyDeskController(
     storage,
     getStickerSrc: sticker,
     onAgain: (viewCtx) => viewCtx.go("drill"),
+    // Same as laolao-study-desk-drill.js onRetry: re-submit the set, then replay the
+    // screen with the real result once the failed one has closed.
+    onRetry: async (viewCtx, sessionId) => {
+      const done = await request<Record<string, unknown>>("pinkie.learning.drill.finish", {
+        sessionId,
+      });
+      if (!done || typeof done !== "object") {
+        return false;
+      }
+      win.setTimeout(() => viewCtx.go("reward", { ...done, sessionId }), 0);
+      return true;
+    },
   });
   registerView("reward", rewardSpec);
   registerView("library", {

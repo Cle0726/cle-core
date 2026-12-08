@@ -17,6 +17,7 @@ import {
 import type { StudyDeskViewContext, StudyDeskViewHandle, StudyDeskViewSpec } from "./types.ts";
 
 const LEGACY_REWARD = "__pinkieDeskReward";
+const RETRY_BUTTON = '.pk-done-actions button[aria-label="再试一次"]';
 
 export interface RewardViewDeps {
   /** Where the host's globals live; `window` in production, a stub in tests. */
@@ -26,6 +27,11 @@ export interface RewardViewDeps {
   getStickerSrc?: (name: string) => string;
   /** Where "再背一组" goes; absent => the button stays hidden. */
   onAgain?: (ctx: StudyDeskViewContext) => void;
+  /**
+   * Re-submits a failed set (by the summary's `sessionId`). Absent, or no `sessionId`
+   * in the summary => the failed screen carries no 「再试一次」 button.
+   */
+  onRetry?: (ctx: StudyDeskViewContext, sessionId: string) => Promise<boolean> | boolean;
 }
 
 export interface RewardViewSpec extends StudyDeskViewSpec {
@@ -70,11 +76,20 @@ export function createRewardViewSpec(deps: RewardViewDeps = {}): RewardViewSpec 
       const controller = rewardOf();
       const detach = controller.attachLifecycle();
       const summary = readRewardSummary(ctx);
+      const sessionId = (summary as Record<string, unknown>).sessionId;
+      const retry =
+        deps.onRetry && typeof sessionId === "string" && sessionId
+          ? () => deps.onRetry?.(ctx, sessionId) ?? false
+          : undefined;
       let screen: RewardCompleteHandle | null = controller.completeScreen(host, summary, {
         onAgain: deps.onAgain ? () => deps.onAgain?.(ctx) : undefined,
         onBack: () => ctx.go("notes"),
-        onRetry: () => false,
+        onRetry: retry,
       });
+      if (!retry) {
+        // Nothing to re-submit: drop the button instead of leaving a dead one.
+        screen.screen.querySelector(RETRY_BUTTON)?.remove();
+      }
       return {
         unmount: () => {
           screen?.close();
