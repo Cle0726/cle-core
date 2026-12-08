@@ -73,8 +73,8 @@ installFirstPerson();
 // K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
 // DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
 installComposerBang();
-// N11b: native metre-preview chips (window.Pinkie.metrePreview); decides at DOMContentLoaded and
-// stays inert when the legacy laolao-metre-preview.js injection already owns it.
+// N11b: native metre-preview chips (window.Pinkie.metrePreview); decides at
+// DOMContentLoaded and stays inert when the legacy laolao-metre-preview.js injection owns it.
 installMetrePreview();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
