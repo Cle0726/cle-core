@@ -34,7 +34,14 @@ function withCanvas() {
     .mockReturnValue(fakeContext() as never);
 }
 
+/** The pinkie:metre-sweep listener a test added, removed in afterEach even if the test fails. */
+let onSweep: ((event: Event) => void) | null = null;
+
 afterEach(() => {
+  if (onSweep) {
+    window.removeEventListener("pinkie:metre-sweep", onSweep);
+    onSweep = null;
+  }
   vi.restoreAllMocks();
   delete (window as unknown as Record<string, unknown>)[KEY];
   document.body.innerHTML = "";
@@ -65,9 +72,10 @@ describe("installMetreTransition", () => {
     withCanvas();
     const api = installMetreTransition();
     const sweeps: number[] = [];
-    window.addEventListener("pinkie:metre-sweep", (event) => {
+    onSweep = (event) => {
       sweeps.push((event as CustomEvent<{ ms: number }>).detail.ms);
-    });
+    };
+    window.addEventListener("pinkie:metre-sweep", onSweep);
     const run = api?.play();
     expect(run).not.toBeNull();
     const overlay = document.querySelector(".pk-metre-transition");
@@ -88,7 +96,12 @@ describe("installMetreTransition", () => {
     const run = api?.leave("pinkie");
     expect(run?.overlay.getAttribute("aria-label")).toBe("正在离开 Metre");
     expect(run?.handoff.intro).toBe(100);
-    expect(api?.leave("unrestricted")?.handoff.intro).toBe(0);
+    // Release the second cover right away: left running it would reach GONE and
+    // arm leave()'s 15s safety timer, which outlives this file under isolate: false.
+    const other = api?.leave("unrestricted");
+    expect(other?.handoff.intro).toBe(0);
+    other?.release();
+    expect(document.body.contains(other?.overlay ?? null)).toBe(false);
     await run?.handoff.hold;
     run?.release();
     expect(document.body.contains(run?.overlay ?? null)).toBe(false);
