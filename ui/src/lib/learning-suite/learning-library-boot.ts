@@ -23,7 +23,9 @@
  * exposed them). `window.__pinkieLibrary` is only read, never written: when it is already there
  * (or the slot is taken) this boot is inert; it starts once every deferred script has run
  * (DOMContentLoaded / load) and steps aside on the next tick if the legacy injection turns up.
- * Page styles live in `styles/learning-library.css` (imported from styles.css).
+ * Page styles are not in cle-core yet: super-pinkie keeps loading laolao-learning-library.css
+ * until laolao-theme.css is migrated (coordinator ruling (a), see the PR body).
+ * The namespace slot is writable so a legacy script loaded later can still assign it.
  */
 import { createLearningLibrary, type LearningLibraryApi } from "./library-view.ts";
 
@@ -191,6 +193,7 @@ export function installLearningLibrary(
     value: bridge,
     enumerable: true,
     configurable: true,
+    writable: true,
   });
   if (doc.readyState === "complete") {
     begin();
