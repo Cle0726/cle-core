@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
@@ -15,10 +15,23 @@ import { createServer } from "vite";
 const outIndex = process.argv.indexOf("--out");
 const out = resolve(outIndex < 0 ? "pr-shots" : process.argv[outIndex + 1]);
 await mkdir(out, { recursive: true });
+// Pre-bundle every lit entry the components import, so Vite does not discover a
+// new one mid-load and reload the page under page.evaluate().
+const litEntries = new Set(["lit"]);
+for (const file of await readdir(resolve("apps/metre-web/src/components"), { recursive: true })) {
+  if (!file.endsWith(".ts") || file.endsWith(".test.ts")) {
+    continue;
+  }
+  const text = await readFile(resolve("apps/metre-web/src/components", file), "utf8");
+  for (const match of text.matchAll(/from "(lit(?:\/[\w./-]+)?)"/g)) {
+    litEntries.add(match[1]);
+  }
+}
 const server = await createServer({
   root: resolve("apps/metre-web"),
   configFile: resolve("apps/metre-web/vite.config.ts"),
   server: { host: "127.0.0.1", port: 0, strictPort: false },
+  optimizeDeps: { include: [...litEntries] },
 });
 
 const LABELS = {
@@ -58,18 +71,20 @@ async function mount(page, base, width, theme) {
   );
   await page.evaluate(
     ({ labels, overlay, themeValue }) => {
-      const now = 1_000_000;
-      const session = (key, offset, extra = {}) => ({
-        session: { key, label: labels[key], updatedAt: now - offset, ...extra },
+      // Date.now() is pinned by page.clock, so the relative times are stable.
+      const now = Date.now();
+      const minute = 60_000;
+      const session = (key, minutesAgo, extra = {}) => ({
+        session: { key, label: labels[key], updatedAt: now - minutesAgo * minute, ...extra },
         children: [],
         depth: 0,
       });
       const roots = [
-        session("agent:a:main", 0, { hasActiveRun: true, modelProvider: "external-engine" }),
-        session("agent:b:main", 10),
-        session("agent:c:main", 20),
-        session("agent:d:main", 30),
-        session("agent:e:main", 40),
+        session("agent:a:main", 3, { hasActiveRun: true, modelProvider: "external-engine" }),
+        session("agent:b:main", 42),
+        session("agent:c:main", 9 * 24 * 60),
+        session("agent:d:main", 26 * 60),
+        session("agent:e:main", 4 * 24 * 60),
       ];
       document.documentElement.style.height = "100%";
       document.body.style.cssText = "margin:0;height:100%";
@@ -158,10 +173,12 @@ try {
         viewport: { width, height: 900 },
         colorScheme: theme,
         locale: "zh-CN",
+        timezoneId: "Asia/Shanghai",
         reducedMotion: "reduce",
       });
       try {
         const page = await context.newPage();
+        await page.clock.setFixedTime(new Date("2026-12-07T15:30:00+08:00"));
         await mount(page, base, width, theme);
         await page.mouse.move(width - 5, 895);
         await checkRows(page);
@@ -170,20 +187,34 @@ try {
           animations: "disabled",
         });
 
-        // Right-click a row: the real contextmenu path, with the pointer over the
-        // row so its hover actions show next to the menu.
-        await page
-          .locator('metre-sidebar-panel .row-main[data-key="agent:b:main"]')
-          .click({ button: "right" });
-        await page.locator("metre-sidebar-panel .context-menu").waitFor();
-        assert.equal(
-          await page
-            .locator(
-              'metre-sidebar-panel .row:has(.row-main[data-key="agent:b:main"]) .row-actions',
-            )
-            .isVisible(),
-          true,
+        // Right-click the last session row through the real contextmenu path,
+        // near its bottom edge, so the menu opens below the list instead of over
+        // the titles. The right-clicked row keeps focus, so its own inline actions
+        // stay visible next to the menu; no other row is affected.
+        const rowMain = page.locator('metre-sidebar-panel .row-main[data-key="agent:e:main"]');
+        const box = await rowMain.boundingBox();
+        await rowMain.click({ button: "right", position: { x: 24, y: box.height - 3 } });
+        const menu = page.locator("metre-sidebar-panel .context-menu");
+        await menu.waitFor();
+        await menu.locator(".context-menu-item").first().hover();
+        assert.deepEqual(
+          await menu
+            .locator(".context-menu-item")
+            .allTextContents()
+            .then((items) => items.map((item) => item.trim())),
+          ["置顶", "归档", "重命名", "删除"],
         );
+        // The menu must not cover any other row's title.
+        const menuBox = await menu.boundingBox();
+        for (const name of await page.locator("metre-sidebar-panel .row-main .name").all()) {
+          const nameBox = await name.boundingBox();
+          const overlaps =
+            nameBox.x < menuBox.x + menuBox.width &&
+            menuBox.x < nameBox.x + nameBox.width &&
+            nameBox.y < menuBox.y + menuBox.height &&
+            menuBox.y < nameBox.y + nameBox.height;
+          assert.equal(overlaps, false, `context menu covers ${await name.textContent()}`);
+        }
         await page.screenshot({
           path: resolve(out, `426-sidebar-context-menu-${width}-${theme}.png`),
           animations: "disabled",
