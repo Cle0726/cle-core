@@ -185,22 +185,36 @@ await captureShots({
     await reopen.click();
     const open = page.locator(".pk-wb-empty .pk-wb-open-project");
     await open.first().waitFor({ state: "visible", timeout: 30_000 });
-    await page.locator(".agent-chat__input .chat-controls__inline-select-label").first().waitFor();
+    // Metre mode keeps the legacy model picker: laolao-model-picker.js hides the native label with
+    // display:none and draws a sibling with the same class (pinkie-trigger-label) after it, so the
+    // plain .first() resolved to the hidden native span and never became visible (run 48161712227).
+    // Wait for the painted one; the product renders both, only one is on screen.
+    await page
+      .locator(
+        ".agent-chat__input .chat-controls__model .chat-controls__inline-select-label:visible",
+      )
+      .first()
+      .waitFor();
     await page.waitForTimeout(500);
     const report = await page.evaluate(() => {
       const empty = document.querySelector(".pk-wb-empty");
       const sentence = empty?.querySelector("p");
       const button = empty?.querySelector(".pk-wb-open-project");
-      const label = document.querySelector(
-        ".agent-chat__input .chat-controls__model .chat-controls__inline-select-label",
-      );
+      // Both labels share the class; measure the one actually painted.
+      const labels = [
+        ...document.querySelectorAll(
+          ".agent-chat__input .chat-controls__model .chat-controls__inline-select-label",
+        ),
+      ];
+      const label =
+        labels.find((el) => el.getClientRects().length > 0 && el.clientWidth > 0) ?? null;
       const box = (el) => {
         const r = el?.getBoundingClientRect();
         return r ? [r.left, r.top, r.right, r.bottom].map(Math.round) : null;
       };
       const input = document.querySelector(".agent-chat__input");
       const row = label?.closest(".agent-chat__composer-controls, .agent-chat__composer-footer");
-      const shown = (el) => Boolean(el && el.getClientRects().length > 0);
+      const shown = (el) => Boolean(el && el.getClientRects().length > 0 && el.clientWidth > 0);
       return {
         sentence: sentence ? { text: sentence.textContent, shown: shown(sentence) } : null,
         button: button ? { text: button.textContent.trim(), shown: shown(button) } : null,
