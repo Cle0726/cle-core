@@ -32,7 +32,27 @@ const scenario = {
   },
 };
 
+// Local stand-in for #573's stripLegacyStudyDeskScripts(page): drop the legacy
+// <script src*="laolao-study-desk"> tag from the HTML so the native host is not inert.
+async function stripLegacyStudyDeskScripts(page) {
+  await page.route(
+    (url) => !/\.(js|css|map|png|svg|ico|woff2?)$/.test(url.pathname),
+    async (route) => {
+      if (route.request().resourceType() !== "document") {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      const html = (await response.text()).replace(
+        /<script\b[^>]*\bsrc=["'][^"']*\/laolao-study-desk[^"']*["'][^>]*>\s*<\/script>/gi,
+        "",
+      );
+      await route.fulfill({ response, body: html });
+    },
+  );
+}
+
 async function prepareHost({ page }) {
+  await stripLegacyStudyDeskScripts(page);
   // Retire the whole legacy host injection (js + css), not only the drill files.
   await page.route(/\/laolao-study-desk[^/]*\.js(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
@@ -40,7 +60,7 @@ async function prepareHost({ page }) {
   await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
-  await page.addInitScript((key) => {
+  await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
     // Seed the desk's own saved workspace so the App's host restores the drill view.
@@ -48,18 +68,22 @@ async function prepareHost({ page }) {
     if (!sessionStorage.getItem("n15-clean-done")) {
       sessionStorage.setItem("n15-clean-done", "1");
       for (const k of Object.keys(localStorage)) {
-        if (k.startsWith("pinkie-de")) localStorage.removeItem(k);
+        if (k.startsWith("pinkie-de")) {
+          localStorage.removeItem(k);
+        }
       }
     }
     // inLearning() trusts dataset.laolaoMode; the bare harness has no host to set it.
     const setMode = () => {
-      if (document.documentElement) document.documentElement.dataset.laolaoMode = "learning";
+      if (document.documentElement) {
+        document.documentElement.dataset.laolaoMode = "learning";
+      }
     };
     setMode();
     document.addEventListener("readystatechange", setMode);
     document.addEventListener("DOMContentLoaded", setMode);
-    window.__n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
-  }, SESSION_KEY);
+    window.n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
+  });
 }
 
 async function openDrill({ page, theme }) {
@@ -74,7 +98,9 @@ async function openDrill({ page, theme }) {
     // The host keys its saved workspace by the ?session= value, which may be shorter than key.
     const urlKey = new URL(location.href).searchParams.get("session") || key;
     const value = JSON.stringify({ focus: 0, panes: [{ view: "drill", z: 1 }] });
-    for (const k of new Set([urlKey, key])) localStorage.setItem(`pinkie-desk:${k}`, value);
+    for (const k of new Set([urlKey, key])) {
+      localStorage.setItem(`pinkie-desk:${k}`, value);
+    }
   }, SESSION_KEY);
   await page.reload();
   await page.locator("#pinkie-study-desk").waitFor({ timeout: 30_000 });
@@ -99,7 +125,7 @@ async function openDrill({ page, theme }) {
     legacyDesk: Object.hasOwn(window, "__pinkieStudyDesk"),
     added: Object.keys(window)
       .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.__n15GlobalsBefore || []).includes(k)),
+      .filter((k) => !(window.n15GlobalsBefore || []).includes(k)),
   }));
   assert.equal(state.legacy, false, "legacy window.__pinkieDrill must stay absent");
   assert.equal(state.legacyDesk, false, "legacy window.__pinkieStudyDesk must stay absent");
@@ -111,14 +137,19 @@ async function openDrill({ page, theme }) {
     const bad = [];
     const walk = (rules) => {
       for (const r of rules) {
-        if (r.selectorText && /\.pk-drill-top/.test(r.selectorText)) found = true;
+        if (r.selectorText && /\.pk-drill-top/.test(r.selectorText)) {
+          found = true;
+        }
         if (
           r.selectorText &&
           /\.pk-(?:drill|sheet|done|rate|blank|pair|combo)/.test(r.selectorText)
         ) {
-          if (r.cssText.includes(":host-context") || /!important/.test(r.cssText))
+          if (r.cssText.includes(":host-context") || /!important/.test(r.cssText)) {
             bad.push(r.selectorText);
-        } else if (r.cssRules && !r.selectorText) walk([...r.cssRules]);
+          }
+        } else if (r.cssRules && !r.selectorText) {
+          walk([...r.cssRules]);
+        }
       }
     };
     for (const sheet of document.styleSheets) {
@@ -133,9 +164,20 @@ async function openDrill({ page, theme }) {
   assert.equal(
     loaded.found,
     true,
-    "drill styles (.pk-drill-top) must be loaded by the App itself; depends on #573 @import",
+    "drill styles (.pk-drill-top) must be loaded by the App itself; via styles.css @import of study-desk-views.css",
   );
   assert.deepEqual(loaded.bad, [], ":host-context() / !important are not allowed in drill styles");
+
+  assert.equal(
+    await page.locator("#pinkie-study-desk [data-explain], #pinkie-study-desk .metre-hint").count(),
+    0,
+    "Metre surface must carry no explanatory text",
+  );
+  assert.equal(
+    await page.evaluate(() => document.querySelector('script[src*="laolao-study-desk"]') === null),
+    true,
+    "legacy laolao-study-desk script tag must be stripped",
+  );
 }
 
 await captureShots({
