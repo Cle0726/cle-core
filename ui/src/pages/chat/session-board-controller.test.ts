@@ -330,6 +330,43 @@ describe("SessionBoardController alongside the legacy injection", () => {
     h.controller.detach();
   });
 
+  it("nudges the legacy pill to read its count once per gateway connect", async () => {
+    loadLegacy();
+    const h = setup([running("agent:main:a")]);
+    const nudged = vi.fn();
+    window.addEventListener("laolao:sessions-changed", nudged);
+    try {
+      h.controller.handleConnection(true);
+      h.controller.handleConnection(true);
+      await flush();
+      // Sessions already running at launch: without this the legacy pill stays
+      // hidden until the first live session event (pr-shots #731 found no pill).
+      expect(nudged).toHaveBeenCalledTimes(1);
+      expect(h.request.mock.calls.filter(([m]) => m === "sessions.list")).toHaveLength(0);
+      h.controller.handleConnection(false);
+      h.controller.handleConnection(true);
+      expect(nudged).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener("laolao:sessions-changed", nudged);
+      h.controller.detach();
+    }
+  });
+
+  it("does not broadcast sessions-changed on connect when it owns the pill itself", async () => {
+    const h = setup([running("agent:main:a")]);
+    const nudged = vi.fn();
+    window.addEventListener("laolao:sessions-changed", nudged);
+    try {
+      h.controller.handleConnection(true);
+      await flush();
+      expect(nudged).not.toHaveBeenCalled();
+      expect(h.root.querySelector<HTMLButtonElement>(".pk-sb-pill")?.hidden).toBe(false);
+    } finally {
+      window.removeEventListener("laolao:sessions-changed", nudged);
+      h.controller.detach();
+    }
+  });
+
   it("still owns the pill when the legacy injection is not loaded", async () => {
     pinkieGlobal().Pinkie = { domWatch: {} };
     const h = setup([running("agent:main:a")]);

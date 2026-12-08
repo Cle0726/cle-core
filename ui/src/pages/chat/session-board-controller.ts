@@ -176,7 +176,15 @@ export class SessionBoardController {
       if (previous === false) {
         this.target.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
       }
-      this.readBadge();
+      if (this.legacyActive()) {
+        // The legacy pill reads its number only after laolao:sessions-changed, which
+        // otherwise first fires on a live session event: sessions already running at
+        // launch would show no pill. Nudge it once per connect, where the native
+        // board would have read its own badge.
+        this.win.dispatchEvent(new Event("laolao:sessions-changed"));
+      } else {
+        this.readBadge();
+      }
     }
     this.paintPanel();
     this.options.requestUpdate();
