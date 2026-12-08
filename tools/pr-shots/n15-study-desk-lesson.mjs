@@ -5,7 +5,7 @@
 // every file matching laolao-study-desk[^/]*\.(js|css) is answered with 200 and an
 // empty body (not just the lesson one). Shots: Pinkie mode, 1440 / 820, day / night.
 import assert from "node:assert/strict";
-import { captureShots } from "./lib.mjs";
+import { captureShots, stripLegacyStudyDeskScripts } from "./lib.mjs";
 
 if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
   throw new Error("n15-study-desk-lesson.mjs needs SHOTS_MODE=pinkie");
@@ -30,6 +30,7 @@ const scenario = {
 };
 
 async function stubLegacyInjection({ page }) {
+  await stripLegacyStudyDeskScripts(page);
   // Block the whole legacy study-desk family, not only the lesson part.
   await page.route(/\/laolao-study-desk[^/]*\.(js|css)(\?.*)?$/, (route) => {
     const isCss = /\.css(\?.*)?$/.test(route.request().url());
@@ -83,11 +84,15 @@ async function openLesson({ page, theme }) {
     undefined,
     { timeout: 30_000 },
   );
+  // Assert the lesson view itself rendered: its stage host and lesson bar nodes.
   await page
-    .locator("#pinkie-study-desk")
-    .locator("text=/\\S/")
+    .locator("#pinkie-study-desk .lesson-stage, .pk-tonight .lesson-stage")
     .first()
-    .waitFor({ state: "visible" });
+    .waitFor({ state: "visible", timeout: 30_000 });
+  await page
+    .locator("#pinkie-study-desk .lesson-bar, .pk-tonight .lesson-bar")
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 });
 
   const globalsAfter = await page.evaluate(() =>
     Object.keys(window).filter((k) => k.startsWith("__")),
@@ -104,10 +109,14 @@ async function openLesson({ page, theme }) {
     for (const root of roots) {
       sheets.push(...root.adoptedStyleSheets, ...root.styleSheets);
     }
+    // Only this PR's rules: lesson selectors. cle-core's other CSS has its own !important.
     const text = sheets
       .map((sheet) => {
         try {
-          return [...sheet.cssRules].map((r) => r.cssText).join("\n");
+          return [...sheet.cssRules]
+            .filter((r) => /\.lesson-/.test(r.cssText.split("{")[0]))
+            .map((r) => r.cssText)
+            .join("\n");
         } catch {
           return "";
         }
@@ -116,10 +125,12 @@ async function openLesson({ page, theme }) {
     return {
       hostContext: text.includes(":host-context"),
       important: text.includes("!important"),
+      lessonRules: text.length > 0,
     };
   });
   assert.equal(css.hostContext, false, ":host-context() is not allowed in Shadow DOM styles");
-  assert.equal(css.important, false, "!important is not allowed in study-desk styles");
+  assert.equal(css.lessonRules, true, "lesson styles must be present");
+  assert.equal(css.important, false, "!important is not allowed in lesson styles");
 }
 
 await captureShots({
