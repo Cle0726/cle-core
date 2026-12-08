@@ -100,7 +100,7 @@ import {
 // directly from "./metre-app.js"); the implementation itself now lives in
 // state/connection-state.ts alongside the other pure ConnectionModel logic.
 export { deriveConnectionModel };
-import { buildSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
+import { buildSessionTree, filterSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
 import {
   projectTurnItems,
   ThreadHistoryState,
@@ -111,7 +111,12 @@ import { ChatHistoryLoader } from "../transport/chat-history-client.js";
 import type { BackgroundWorkRecord, SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { ThreadStreamClient, type ThreadRpc } from "../transport/thread-stream-client.js";
 import { SafetyAndA11yController, type SafetyControllerPorts } from "../controllers/safety-controller.js";
-import { nthVisibleSessionKey, stepSessionKey, type StepDirection } from "./sidebar/index.js";
+import {
+  nthVisibleSessionKey,
+  stepSessionKey,
+  type SidebarSessionMeta,
+  type StepDirection,
+} from "./sidebar/index.js";
 import "./offline/metre-offline-banner.js";
 import "./shell/index.js";
 import type { HomeStageModel, RecapBarModel } from "./shell/index.js";
@@ -328,6 +333,13 @@ export interface MetreAppModel {
    * the board itself already renders a "暂无用量数据" fallback for a
    * missing entry, so an empty map here is never mistaken for zero usage. */
   readonly allSessionsUsageByKey?: ReadonlyMap<string, AllSessionsUsageStat>;
+  /** Pinned/archived flags per session key for the sidebar rows (wired from
+   * `sidebar-live-wire.ts`); absent means no row is pinned or archived. */
+  readonly sidebarMetaByKey?: ReadonlyMap<string, SidebarSessionMeta>;
+  /** Session keys with an in-flight sidebar mutation. */
+  readonly sidebarPendingKeys?: ReadonlySet<string>;
+  /** Active sidebar status filter pill. */
+  readonly sidebarStatusFilter?: SessionFilter;
   readonly allSessionsUsageLoadingKeys?: ReadonlySet<string>;
   readonly allSessionsUsageErrorsByKey?: ReadonlyMap<string, string>;
   /** Invoked when the user expands a row's usage panel in the all-sessions
@@ -480,6 +492,9 @@ export function resolveSplitMode(viewportWidth: number): SplitMode {
 export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
   return matchesNarrow ? "overlay" : "dock";
 }
+
+const EMPTY_SIDEBAR_META: ReadonlyMap<string, SidebarSessionMeta> = new Map();
+const EMPTY_PENDING_KEYS: ReadonlySet<string> = new Set();
 
 @customElement("metre-app")
 export class MetreApp extends LitElement {
@@ -992,7 +1007,10 @@ export class MetreApp extends LitElement {
   /** The real-time shell: assembles the already-merged standalone layers
    * into `<metre-live-layout>`'s six named slots -- see the file header. */
   private renderLive(): TemplateResult {
-    const roots = buildSessionTree(this.model.sessions);
+    const roots = filterSessionTree(
+      buildSessionTree(this.model.sessions),
+      this.model.sidebarStatusFilter ?? "all",
+    );
     const guard = writeGuard(this.connectionModel.status);
     const selectedKey = this.model.selectedKey;
     const runningCount = this.model.sessions.filter((session) => session.hasActiveRun === true).length;
@@ -1026,6 +1044,9 @@ export class MetreApp extends LitElement {
           slot="sidebar"
           .roots=${roots}
           .selectedKey=${selectedKey}
+          .statusFilter=${this.model.sidebarStatusFilter ?? "all"}
+          .metaByKey=${this.model.sidebarMetaByKey ?? EMPTY_SIDEBAR_META}
+          .pendingSessionKeys=${this.model.sidebarPendingKeys ?? EMPTY_PENDING_KEYS}
           @metre-sidebar-select=${(event: CustomEvent<SidebarSessionEventDetail>) =>
             this.emitSessionJump(event.detail.key)}
           @metre-sidebar-new=${() =>

@@ -42,6 +42,12 @@ export const SIDEBAR_SELECT_EVENT = "metre-sidebar-select";
 export const SIDEBAR_TOGGLE_PIN_EVENT = "metre-sidebar-toggle-pin";
 /** Fired when the user toggles a session's archived state. */
 export const SIDEBAR_TOGGLE_ARCHIVE_EVENT = "metre-sidebar-toggle-archive";
+/** Fired when the user asks to rename a session (detail carries the new label). */
+export const SIDEBAR_RENAME_EVENT = "metre-sidebar-rename";
+/** Fired when the user asks to delete a session. */
+export const SIDEBAR_DELETE_EVENT = "metre-sidebar-delete";
+/** Fired when the user picks a status filter pill. */
+export const SIDEBAR_FILTER_EVENT = "metre-sidebar-filter";
 /** Fired when the user collapses the sidebar on a narrow screen. */
 export const SIDEBAR_CLOSE_EVENT = "metre-sidebar-close";
 /** Fired when the user activates one of the vertical nav items below the new-conversation button. */
@@ -56,6 +62,25 @@ export const SIDEBAR_PALETTE_EVENT = "metre-open-palette";
 export interface SidebarSessionEventDetail {
   readonly key: string;
 }
+
+export interface SidebarRenameEventDetail {
+  readonly key: string;
+  readonly label: string;
+}
+
+export type SidebarStatusFilter = "all" | "running" | "waiting" | "unread" | "error";
+
+export interface SidebarFilterEventDetail {
+  readonly filter: SidebarStatusFilter;
+}
+
+const STATUS_FILTER_OPTIONS: readonly { readonly id: SidebarStatusFilter; readonly label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "running", label: "进行中" },
+  { id: "waiting", label: "等待" },
+  { id: "unread", label: "未读" },
+  { id: "error", label: "出错" },
+];
 
 export type SidebarNavTarget = "score" | "workbench" | "usage";
 
@@ -104,6 +129,7 @@ export class MetreSidebarPanel extends LitElement {
   @property({ attribute: false }) metaByKey: ReadonlyMap<string, SidebarSessionMeta> = new Map();
   @property({ attribute: false }) pendingSessionKeys: ReadonlySet<string> = new Set();
   @property({ attribute: false }) selectedKey: string | null = null;
+  @property({ attribute: false }) statusFilter: SidebarStatusFilter = "all";
   /**
    * Decorative connection indicator for the bottom-left mode-switcher dot.
    * Optional and additive: defaults to `true` so the component renders its
@@ -442,6 +468,26 @@ export class MetreSidebarPanel extends LitElement {
       background: var(--metre-sidebar-active);
       color: var(--metre-text);
     }
+    .status-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 0 10px 6px;
+    }
+    .status-pill {
+      border: 1px solid var(--metre-line-strong);
+      background: transparent;
+      color: var(--metre-sidebar-muted);
+      font: inherit;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .status-pill[aria-pressed="true"] {
+      color: var(--metre-accent);
+      border-color: var(--metre-accent);
+    }
     .empty {
       color: var(--metre-sidebar-muted);
       font-size: 12.5px;
@@ -587,6 +633,19 @@ export class MetreSidebarPanel extends LitElement {
           </div>
         </div>
 
+        <div class="status-filters" role="group" aria-label="状态筛选">
+          ${STATUS_FILTER_OPTIONS.map(
+            (option) => html`<button
+              type="button"
+              class="status-pill"
+              aria-pressed=${this.statusFilter === option.id}
+              @click=${() => this.emitFilter(option.id)}
+            >
+              ${option.label}
+            </button>`,
+          )}
+        </div>
+
         <div class="nav-list">
           <button type="button" class="nav-item" @click=${this.expandSearch}>${iconSearch()} 搜索</button>
           <button type="button" class="nav-item" @click=${() => this.emitNav("score")}>${iconScore()} 总谱</button>
@@ -726,6 +785,12 @@ export class MetreSidebarPanel extends LitElement {
             >
               ${archived ? "取消归档" : "归档"}
             </button>
+            <button type="button" class="action-btn" aria-label="重命名" @click=${() => this.emitRename(key, label)}>
+              重命名
+            </button>
+            <button type="button" class="action-btn" aria-label="删除" @click=${() => this.emitDelete(key)}>
+              删除
+            </button>
           </span>
         </div>
       </li>
@@ -848,6 +913,43 @@ export class MetreSidebarPanel extends LitElement {
     this.dispatchEvent(
       new CustomEvent<SidebarSessionEventDetail>(SIDEBAR_TOGGLE_ARCHIVE_EVENT, {
         detail: { key },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private emitRename(key: string, currentLabel: string): void {
+    const next = typeof window.prompt === "function" ? window.prompt("重命名会话", currentLabel) : null;
+    if (next === null) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<SidebarRenameEventDetail>(SIDEBAR_RENAME_EVENT, {
+        detail: { key, label: next },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private emitDelete(key: string): void {
+    if (typeof window.confirm === "function" && !window.confirm("确定删除该会话？")) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<SidebarSessionEventDetail>(SIDEBAR_DELETE_EVENT, {
+        detail: { key },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private emitFilter(filter: SidebarStatusFilter): void {
+    this.dispatchEvent(
+      new CustomEvent<SidebarFilterEventDetail>(SIDEBAR_FILTER_EVENT, {
+        detail: { filter },
         bubbles: true,
         composed: true,
       }),

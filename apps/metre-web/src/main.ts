@@ -24,6 +24,7 @@ import { MetreApp } from "./components/metre-app.js";
 import { GatewayClient } from "./transport/gateway-client.js";
 import type { SessionRow, SessionsListResult, ThreadEventEnvelope } from "./transport/rpc-types.js";
 import { isSessionRow } from "./transport/rpc-types.js";
+import { bindSidebarLiveWire, type SidebarLiveWireHandle } from "./controllers/sidebar-live-wire.js";
 import {
   applyThemeAttributes,
   createThemeController,
@@ -917,6 +918,7 @@ export async function bootstrap(): Promise<void> {
   });
 
   let sessions: readonly SessionRow[] = [];
+  let sidebarWire: SidebarLiveWireHandle | null = null;
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
@@ -1018,9 +1020,13 @@ export async function bootstrap(): Promise<void> {
       return;
     }
     const locked = Boolean(lockStatus?.locked);
+    sidebarWire?.setLocked(locked);
     const boardState = liveFacade.getBoardState();
     app.model = {
       sessions,
+      sidebarMetaByKey: sidebarWire?.getMetaByKey(),
+      sidebarPendingKeys: sidebarWire?.getPendingKeys(),
+      sidebarStatusFilter: sidebarWire?.getFilter(),
       connection: gateway.getState(),
       selectedKey,
       rpc: gateway,
@@ -1057,6 +1063,7 @@ export async function bootstrap(): Promise<void> {
         return;
       }
       sessions = (payload.sessions ?? []).filter(isSessionRow);
+      sidebarWire?.syncSessions(sessions);
       paint();
     } catch {
       // PR-1 keeps last known tree on transient read failure.
@@ -1232,7 +1239,29 @@ export async function bootstrap(): Promise<void> {
     unsubProviders();
     liveFacade.dispose();
     actionsHandle.dispose();
+    sidebarWire?.dispose();
   };
+  sidebarWire = bindSidebarLiveWire(app, {
+    rpc: { request: async <T = unknown>(method: string, params?: unknown) => (await gateway.request(method, params as never)) as T },
+    onChange: () => paint(),
+    refreshSessions: () => refreshSessions(),
+    onDeleted: (key) => {
+      if (selectedKey === key) {
+        selectedKey = null;
+        syncApprovalController(selectedKey);
+        diffWorkbenchWire.setActiveThread(selectedKey);
+        const url = new URL(location.href);
+        url.searchParams.delete("session");
+        history.replaceState(null, "", url);
+      }
+    },
+    onError: (message) => {
+      runtimeError = { message };
+      paint();
+    },
+  });
+  sidebarWire.syncSessions(sessions);
+
   window.addEventListener("pagehide", disposeLiveShell);
   window.addEventListener("beforeunload", disposeLiveShell);
 
