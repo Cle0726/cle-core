@@ -981,6 +981,11 @@ export class MetreApp extends LitElement {
                 ></metre-engine-menu>`
               : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
+            ${this.model.safety ? html`<metre-perm-chips
+              slot="leading"
+              .gateway=${this.model.safety.execApprovalsGateway}
+              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
+            ></metre-perm-chips>` : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
