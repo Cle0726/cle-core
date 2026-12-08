@@ -595,7 +595,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "源码未标注注入名(待协调者确认)",
     "仅被孤儿簇引用: lib/native-rpc/index.ts",
   ],
-  ["lib/palette-sidebar-commands/shaping.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
   ["lib/reasoning-review/text.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
   ["lib/rich-chart/index.ts", "源码未标注注入名(待协调者确认)", "无任何引用(桶文件/孤立)"],
   [
@@ -608,7 +607,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-rich.js (K6-19d)",
     "无生产引用,仅 1 个测试引用",
   ],
-  ["lib/session-archive/choice.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
   [
     "lib/side-layout/index.ts",
     "laolao-classic-more / laolao-classic-shell(源码内提及)",
@@ -630,9 +628,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "仅被孤儿簇引用: lib/sidebar-autohide/index.ts",
   ],
   ["lib/sidebar-connection/status.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
-  ["lib/sidebar-project-naming/naming.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
-  ["lib/sidebar-state/state.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
-  ["lib/sidebar-tooltip/geometry.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
   ["lib/skin/index.ts", "laolao-wallpaper (K6-27)", "无任何引用(桶文件/孤立)"],
   [
     "lib/skin/skin-catalog.ts",

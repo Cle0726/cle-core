@@ -16,6 +16,7 @@ import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installRest } from "./lib/rest-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
+import { installSidebarHelpers } from "./lib/sidebar-helpers/sidebar-helpers-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
@@ -94,6 +95,9 @@ installComposerTray();
 // K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
 // Inert when the legacy injection already owns Pinkie.metreAllow.
 installMetreAllow();
+// K6: pure laolao-sidebar.js helpers (palette commands, session archive, project naming,
+// sidebar state, tooltip geometry) on window.Pinkie.sidebarHelpers; no DOM, idempotent.
+installSidebarHelpers();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
