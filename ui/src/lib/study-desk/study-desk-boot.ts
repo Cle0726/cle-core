@@ -8,11 +8,17 @@
  * - Passes `syncNightMode` as `onApplyNightTheme` so the day/night toggle
  *   (study-desk.ts `toggleTheme`) re-applies `html[data-pinkie-night]` through
  *   the single native writer (see #805 7504139955).
+ * - Wires the split (chat-card) toggle: rail button + ⌘J via `createDeskSplitController`,
+ *   destroyed together with the controller; still no `window.__*`.
+ * - Wires the native desk kit (`createDeskKit`, one instance per boot) into the controller
+ *   via `deskKit`; no `window.__*` is published for it.
  * - Inert when the DOM already carries the legacy `laolao-study-desk.js` script entry
  *   (the head fragment ships it as type="application/x-pinkie-legacy" until
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { createDeskKit } from "./desk-kit.ts";
+import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -32,6 +38,7 @@ export type StudyDeskBootTarget = Record<string, unknown> & {
 
 export interface StudyDeskBoot {
   controller: StudyDeskController;
+  split: DeskSplitController;
   dispose: () => void;
 }
 
@@ -55,12 +62,20 @@ export function installStudyDesk(
     return rpc(method, params ?? {}, timeoutMs);
   }) as StudyDeskRequestFn;
 
+  const kit = createDeskKit({ document: doc });
   const controller = createStudyDeskController({
     gwRequest,
+    deskKit: () => kit,
     onApplyNightTheme: syncNightMode,
     document: doc,
     window: target as unknown as Window,
     ...overrides,
+  });
+
+  const split = createDeskSplitController({
+    desk: () => controller,
+    document: doc,
+    window: target as unknown as Window,
   });
 
   let disposed = false;
@@ -72,6 +87,7 @@ export function installStudyDesk(
     // yield to it instead of running two desks.
     if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
       disposed = true;
+      split.destroy();
       controller.destroy();
       return;
     }
@@ -84,9 +100,11 @@ export function installStudyDesk(
   }
   return {
     controller,
+    split,
     dispose: () => {
       disposed = true;
       doc.removeEventListener("DOMContentLoaded", onReady);
+      split.destroy();
       controller.destroy();
     },
   };
