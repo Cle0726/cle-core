@@ -1,0 +1,190 @@
+// Run with: node --import tsx tools/pr-shots/k6-metre-outputs.mjs --out shots
+// K6: Metre workbench page 「本会话文件」 + 「文件 N」 status item (ported from
+// laolao-metre-outputs.js + .css, now installed from ui/src/main.ts via
+// metre-outputs-boot.ts with styles from ui/src/styles/metre-outputs.css).
+//
+// Legacy injection blocked (17:32 rule): every request for
+//   laolao-metre-outputs.js
+//   laolao-metre-outputs.css
+// is answered with an empty 200, so the page in the shot is drawn by the
+// cle-core module. The script fails unless both files were requested and
+// blocked, and unless Pinkie.metreOutputs is present (only cle-core can have
+// published it once the injection is blocked).
+import { captureShots } from "./lib.mjs";
+
+const now = Date.now();
+const sessionKey = "agent:metre:dashboard:current";
+const BLOCKED = ["laolao-metre-outputs.js", "laolao-metre-outputs.css"];
+const WORKBENCH_KEY = "__pinkieWorkbench";
+const BLOCKED_RE = /\/laolao-metre-outputs\.(?:js|css)(?:\?|$)/;
+
+const write = (id, name, path) => ({ type: "toolCall", id, name, arguments: { path } });
+const ok = (id, at) => ({
+  role: "toolResult",
+  toolCallId: id,
+  content: [{ type: "text", text: "ok" }],
+  timestamp: at,
+});
+const say = (text, at, stopReason = "stop") => ({
+  role: "assistant",
+  model: "gpt-5.5",
+  provider: "openai",
+  content: typeof text === "string" ? [{ type: "text", text }] : text,
+  stopReason,
+  timestamp: at,
+});
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "登录页按钮改成钴蓝，顺便写个说明。" }],
+      timestamp: now - 9000,
+    },
+    say(
+      [
+        write("w1", "edit", "/mock/workspace/src/pages/login.tsx"),
+        write("w2", "write", "/mock/workspace/docs/login-notes.md"),
+      ],
+      now - 8000,
+      "toolUse",
+    ),
+    ok("w1", now - 7900),
+    ok("w2", now - 7800),
+    say("按钮已改，说明写在 docs/login-notes.md。", now - 7000),
+    {
+      role: "user",
+      content: [{ type: "text", text: "夜间描边再提亮一点，出一张对比图。" }],
+      timestamp: now - 5000,
+    },
+    say(
+      [
+        write("w3", "edit", "/mock/workspace/src/pages/login.tsx"),
+        write("w4", "edit", "/mock/workspace/src/styles/theme.css"),
+      ],
+      now - 4000,
+      "toolUse",
+    ),
+    ok("w3", now - 3900),
+    ok("w4", now - 3800),
+    say("描边已提亮，对比图放在作品库。", now - 2000),
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    // Pinkie mode: the mode switcher derives Metre from agent:metre:* keys, and
+    // metre-lock would send a locked Metre back to chat.
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "pinkie.fs.status": { root: "/mock/workspace" },
+    "pinkie.artifacts.list": {
+      ok: true,
+      items: [
+        { id: "art-doc", path: "/mock/workspace/docs/login-notes.md", exists: true },
+        { id: "art-png", path: "/mock/workspace/out/login-night-compare.png", exists: true },
+      ],
+    },
+    "sessions.list": {
+      count: 1,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [
+        {
+          key: sessionKey,
+          agentId: "metre",
+          kind: "direct",
+          label: "登录页",
+          displayName: "登录页",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          updatedAt: now,
+        },
+      ],
+    },
+  },
+};
+
+await captureShots({
+  name: "k6-metre-outputs",
+  route: "chat",
+  scenario,
+  widths: [1440, 820],
+  async setup({ page }) {
+    const blocked = new Set();
+    await page.route(BLOCKED_RE, (route) => {
+      const file = new URL(route.request().url()).pathname.split("/").pop();
+      blocked.add(file);
+      return route.fulfill({
+        status: 200,
+        contentType: file.endsWith(".css") ? "text/css" : "text/javascript",
+        body: "",
+      });
+    });
+    // captureShots seeds project mode; this init script runs after it, so the
+    // next load boots straight into Metre (the only mode the page shows in).
+    await page.addInitScript(() => {
+      localStorage.setItem("laolao:active-mode", "metre");
+      localStorage.setItem("laolao.workspaceMode.v1", "metre");
+      const markMetre = () => document.documentElement?.setAttribute("data-laolao-mode", "metre");
+      markMetre();
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState === "interactive") {
+          markMetre();
+        }
+      });
+    });
+    await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
+    await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    await page
+      .getByText("描边已提亮，对比图放在作品库。", { exact: true })
+      .first()
+      .waitFor({ timeout: 30_000 });
+
+    const missing = BLOCKED.filter((file) => !blocked.has(file));
+    if (missing.length) {
+      throw new Error(`legacy injection not requested/blocked: ${missing.join(", ")}`);
+    }
+    const native = await page.evaluate(
+      () =>
+        typeof globalThis.Pinkie?.metreOutputs?.open === "function" &&
+        Object.isFrozen(globalThis.Pinkie.metreOutputs),
+    );
+    if (!native) {
+      throw new Error("Pinkie.metreOutputs was not published by the cle-core module");
+    }
+
+    // Prefer the real entry (the 「文件 N」 status item); fall back to the
+    // published API when the status bar is folded away at this width.
+    await page.waitForFunction(
+      (key) => typeof globalThis[key]?.openPage === "function",
+      WORKBENCH_KEY,
+      {
+        timeout: 30_000,
+      },
+    );
+    const status = page.locator(".pk-mout__status:visible");
+    if (await status.count()) {
+      await status.first().click();
+    } else {
+      const opened = await page.evaluate(() => globalThis.Pinkie.metreOutputs.open());
+      if (!opened) {
+        throw new Error("Pinkie.metreOutputs.open() did not open the outputs page");
+      }
+    }
+    await page.locator(".pk-mout .pk-mout__list").waitFor({ state: "visible", timeout: 30_000 });
+    // 3 chat files (login.tsx deduped) + the library-only PNG.
+    await page.waitForFunction(() => document.querySelectorAll(".pk-mout__row").length === 4, {
+      timeout: 30_000,
+    });
+    await page.locator(".pk-mout__meta").filter({ hasText: "4 个文件" }).waitFor();
+    await page.waitForTimeout(300);
+  },
+});
