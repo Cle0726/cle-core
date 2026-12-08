@@ -31,6 +31,30 @@ import "../../components/engine-menu/metre-engine-menu.js";
 import "../../components/approval/metre-ask-card.js";
 import "../../components/settings/metre-settings-panel.js";
 import "../../components/approval/metre-lock-gate.js";
+import "../../components/composer/metre-draft-stash.js";
+import {
+  DRAFT_STASH_STORAGE_PREFIX,
+  type DraftStashStorage,
+} from "../../components/composer/draft-stash.js";
+
+const GALLERY_STASH_SESSION = "agent:metre:gallery";
+/** Fixed clock so the stash menu's relative times are deterministic. */
+const GALLERY_STASH_NOW = 1_700_000_000_000;
+const galleryStashNow = (): number => GALLERY_STASH_NOW;
+
+/** In-memory storage seeded with two stashed drafts (never touches real localStorage). */
+function galleryStashStorage(): DraftStashStorage {
+  const items = [
+    { id: "g1", text: "把发布清单再过一遍，重点看回滚步骤和监控告警是否齐全", at: GALLERY_STASH_NOW - 5 * 60_000 },
+    { id: "g2", text: "补一张夜间主题的截图", at: GALLERY_STASH_NOW - 2 * 3_600_000 },
+  ];
+  const data = new Map([[DRAFT_STASH_STORAGE_PREFIX + GALLERY_STASH_SESSION, JSON.stringify(items)]]);
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
 
 /** One gallery section's heading + rendered component, wrapped so the
  * capture harness can locate each section by a stable `data-gallery-section`
@@ -86,6 +110,9 @@ export class MetreGalleryPage extends LitElement {
    * every Lit update pass. */
   private readonly fixtures = buildGalleryFixtures();
 
+  /** Shared by both draft-stash sections. */
+  private readonly stashStorage = galleryStashStorage();
+
   override createRenderRoot(): this {
     return this;
   }
@@ -136,6 +163,35 @@ export class MetreGalleryPage extends LitElement {
               <metre-tempo-chip slot="tempo"></metre-tempo-chip>
             </metre-composer-bar>
           `,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-draft-stash (closed)",
+          html`<metre-composer-bar .value=${f.composer.value}>
+            <metre-draft-stash
+              slot="stash"
+              .draft=${f.composer.value}
+              .sessionKey=${GALLERY_STASH_SESSION}
+              .storage=${this.stashStorage}
+              .now=${galleryStashNow}
+            ></metre-draft-stash>
+          </metre-composer-bar>`,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-draft-stash (open)",
+          html`<div style="padding-top:140px">
+            <metre-composer-bar .value=${""}>
+              <metre-draft-stash
+                slot="stash"
+                .draft=${""}
+                .sessionKey=${GALLERY_STASH_SESSION}
+                .storage=${this.stashStorage}
+                .now=${galleryStashNow}
+                .open=${true}
+              ></metre-draft-stash>
+            </metre-composer-bar>
+          </div>`,
           "760px",
         )}
         ${sectionF(
