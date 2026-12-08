@@ -59,6 +59,23 @@ async function stubLegacyInjection({ page }) {
   await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
+  // study-desk-boot.ts stays inert while a legacy <script src*="/laolao-study-desk.js"> tag
+  // is in the document (blanking the file does not remove the tag), so #pinkie-study-desk
+  // never mounts; strip the legacy study-desk tags from the HTML.
+  await page.route(
+    (url) => !/\.(js|css|map|png|svg|ico|woff2?)$/.test(url.pathname),
+    async (route) => {
+      if (route.request().resourceType() !== "document") {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      const html = (await response.text()).replace(
+        /<script\b[^>]*\bsrc=["'][^"']*\/laolao-study-desk[^"']*["'][^>]*>\s*<\/script>/gi,
+        "",
+      );
+      await route.fulfill({ response, body: html });
+    },
+  );
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
@@ -71,9 +88,23 @@ async function exerciseHandbook({ page }) {
   }
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
+  // The desk opens on its chat view; the handbook links (.pk-month-link) are added by
+  // mountToday, so open 今日 from the rail first, as a user would.
+  await desk.locator('.rail-nav [data-go="today"]').click();
+  await page.waitForFunction(
+    () => document.querySelector("#pinkie-study-desk")?.dataset.view === "today",
+  );
+  await desk.locator(".home h2.greet").waitFor({ timeout: 30_000 });
   // Production wiring: the kit must reach the handbook, never the "connecting" hint.
+  // 本月 → / 剪报本 are added to the today page's .desk-date-row by handbook.mountToday;
+  // fail with the reason instead of a bare timeout when the today view does not call it.
   const link = desk.locator(".pk-month-link");
-  await link.waitFor({ timeout: 30_000 });
+  assert.equal(
+    await link.count(),
+    1,
+    "today view has no handbook entry (.desk-date-row / handbook.mountToday not wired): " +
+      "month / clippings are unreachable from the product UI",
+  );
   await link.click();
   await desk.locator("[data-view=month], .pk-month").first().waitFor({ timeout: 30_000 });
   assert.equal(await desk.getByText("手账正在连接").count(), 0, "deskKit must be wired in boot");
