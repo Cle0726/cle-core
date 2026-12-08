@@ -251,11 +251,11 @@ export function nativeTierFor(tier: string, values: readonly string[], defaultLe
       ? defaultLevel
       : native.includes("medium")
         ? "medium"
-        : native.filter((value) => value !== "off")[0] || native[0];
+        : native.find((value) => value !== "off") || native[0];
   }
   const target = EFFORT_MATERIAL_RANK.get(tier) ?? EFFORT_MATERIAL_RANK.get("high") ?? 4;
   const rank = (value: string): number => EFFORT_MATERIAL_RANK.get(value) ?? 0;
-  return [...native].sort(
+  return [...native].toSorted(
     (a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target) || rank(a) - rank(b),
   )[0];
 }
@@ -307,9 +307,8 @@ export function routedFamilyId(family: ModelFamily, level: string): string {
   const ranked = family.endpointLevels.filter((value) => value !== "adaptive");
   const target = EFFORT_MATERIAL_RANK.get(level) ?? 4;
   const rank = (value: string): number => EFFORT_MATERIAL_RANK.get(value) ?? 0;
-  return ranked.sort((a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target))[0]
-    ? family.byLevel[ranked[0]]
-    : family.canonical;
+  const sorted = ranked.toSorted((a, b) => Math.abs(rank(a) - target) - Math.abs(rank(b) - target));
+  return sorted[0] ? family.byLevel[sorted[0]] : family.canonical;
 }
 
 export function dynamicFamily(
@@ -335,7 +334,7 @@ export function dynamicFamily(
   // endpoint. Modalities and API families still delimit distinct models.
   const signatures = variants
     .filter((entry) => Array.isArray(entry.input))
-    .map((entry) => JSON.stringify([...(entry.input ?? [])].sort()));
+    .map((entry) => JSON.stringify([...(entry.input ?? [])].toSorted()));
   if (
     new Set(signatures).size > 1 ||
     new Set(variants.map((entry) => entry.api).filter(Boolean)).size > 1
@@ -395,6 +394,7 @@ export function dynamicFamily(
   }
   const endpointLevels = EFFORT_MATERIALS.filter((level) => Object.hasOwn(byLevel, level));
   const highest = [...endpointLevels]
+    // oxlint-disable-next-line unicorn/prefer-array-find -- takes the last match; find() would take the first
     .filter((level) => !["off", "adaptive"].includes(level))
     .at(-1);
   const enhancedRoute =
@@ -499,6 +499,7 @@ export function modelSelectionPatch(
       routeFamily,
       level || routeFamily.implied[selected?.id ?? ""] || selected?.thinkingDefault || "high",
     );
+    // oxlint-disable-next-line eslint/no-param-reassign -- intentional rewrite of the selected route value
     value = `${routeFamily.provider}/${id}`;
     selected =
       models.find((model) => model.provider === routeFamily.provider && model.id === id) ||
@@ -636,7 +637,9 @@ export function presentationModels(
     const key = baseModelKey(model.id);
     modelKeys.set(key, (modelKeys.get(key) || 0) + 1);
   }
+  // oxlint-disable-next-line oxc/no-map-spread -- row-level copy before tagging the channel label
   return finalModels.map((model) => {
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- catalog rows carry a _channel hint
     const channel = model._channel || channelTag(model.id);
     const key = baseModelKey(model.id);
     // 只有同一模型能从多个渠道拿到时，才用「· 首字母」区分来源；
