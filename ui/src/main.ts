@@ -16,6 +16,7 @@ import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
+import { installGameFormStage } from "./pages/chat/game-form-stage-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
@@ -64,6 +65,9 @@ installPlatformSurface();
 // K6-15: install the native selection-action registry under window.Pinkie.
 // It stays inert while the legacy injection owns window.__pinkieSelectionActions.
 installSelectionActions();
+// K6: study-game form stage (WebGL form backdrop / avatar / camp) as window.__pinkieFormStage,
+// replacing laolao-game-form-stage.js; reads __pinkieGame / __pinkieBuddyRig live.
+installGameFormStage();
 // K6-15: native image lightbox (window.__laolaoImageViewer bridge); inert when the
 // legacy injection already owns it.
 installImageViewer();
