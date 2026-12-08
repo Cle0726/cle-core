@@ -75,9 +75,11 @@ function isWatchedNode(node: Node): boolean {
 
 function touchesWatched(records: MutationRecord[]): boolean {
   for (const record of records) {
-    // Class flips on the document element (theme/layout) always re-render.
     if (record.type === "attributes") {
-      return true;
+      if ((record.target as Element | null)?.matches?.(".chat-send-btn, #jobs .job")) {
+        return true;
+      }
+      continue;
     }
     for (const node of record.addedNodes) {
       if (isWatchedNode(node)) {
