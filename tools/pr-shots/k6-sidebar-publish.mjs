@@ -62,6 +62,9 @@ await captureShots({
   route: "chat",
   scenario,
   widths: [1440],
+  // run 48056239523: #laolao-session-manager is built only by laolao-sidebar.js:2038
+  // (PinkieSessionList.render), which this script blocks, so wait for the native row.
+  ready: ".sidebar-recent-session--active",
   async setup({ page }) {
     let blocked = false;
     await page.route(BLOCKED_RE, (route) => {
@@ -105,6 +108,15 @@ await captureShots({
     await page.waitForFunction((key) => decodeURIComponent(location.search).includes(key), keyB, {
       timeout: 30_000,
     });
+    // The shot must show the switch itself, not only the URL.
+    const activeRow = page
+      .locator(".sidebar-recent-session--active .sidebar-recent-session__name")
+      .first();
+    await activeRow.waitFor({ timeout: 30_000 });
+    const active = await activeRow.textContent();
+    if (active?.trim() !== "会话B") {
+      throw new Error(`active row after navigateSession: ${active}`);
+    }
     await page.waitForTimeout(400);
   },
 });
