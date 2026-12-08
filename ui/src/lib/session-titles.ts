@@ -81,7 +81,6 @@ const asString = (value: unknown): string =>
 export function clipGraphemes(value: string, limit: number): string {
   let result = "";
   for (const { segment } of segmenter.segment(value)) {
-    // oxlint-disable-next-line eslint/no-param-reassign -- counts down the remaining grapheme budget
     if (limit-- <= 0) {
       break;
     }
@@ -276,7 +275,6 @@ export function heuristicTitle(source: unknown): string {
     return usesCjk(input) ? "标题提示注入" : "Title Prompt Injection";
   }
   let text = input
-    // oxlint-disable-next-line eslint/no-misleading-character-class -- ZWJ and VS16 are stripped on purpose
     .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200D\uFE0F]/gu, "")
     .trim()
     .replace(/^(?:碧琪|小碧琪|Pinkie)[，,：:]\s*/iu, "");

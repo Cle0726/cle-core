@@ -131,9 +131,7 @@ export function pinkieComposerReadOnly(state: unknown): boolean {
   const own = panes.find((pane) => pane.state === state);
   const readingViews = (
     globalThis as { __pinkieReadingViews?: { isReading: (pane: Element) => unknown } }
-  )
-    // oxlint-disable-next-line eslint/no-underscore-dangle -- cross-bundle window hook
-    .__pinkieReadingViews;
+  ).__pinkieReadingViews;
   if (own && readingViews) {
     return Boolean(readingViews.isReading(own));
   }
@@ -269,11 +267,9 @@ function handlePinkieComposerInput(event: Event) {
 export function pinkieCaptureComposerInput(): void {
   const flagHost = globalThis as { __pinkieDurableComposerInput?: boolean };
   const doc = globalThis.document as Document | undefined;
-  // oxlint-disable-next-line eslint/no-underscore-dangle -- cross-bundle window hook
   if (flagHost.__pinkieDurableComposerInput || !doc?.querySelectorAll) {
     return;
   }
-  // oxlint-disable-next-line eslint/no-underscore-dangle -- cross-bundle window hook
   flagHost.__pinkieDurableComposerInput = true;
   doc.addEventListener("input", handlePinkieComposerInput, true);
 }

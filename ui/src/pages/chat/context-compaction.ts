@@ -224,7 +224,7 @@ export function resolveCapacityWithLiveUsage(input: {
   const merged =
     contextCapacity(
       {
-        ...input.session,
+        ...(input.session || {}),
         totalTokens: liveUsage.used,
         contextTokens: limit,
         totalTokensFresh: true,
@@ -288,7 +288,7 @@ export function applyLiveMessage(input: {
   }
   const session: ContextSessionLike = {
     ...(sessionInfo?.key === key && sessionInfo.session ? sessionInfo.session : {}),
-    ...input.payload?.session,
+    ...(input.payload?.session || {}),
     hasActiveRun: true,
   };
   if (!session.contextTokens && usage?.limit) {
@@ -516,7 +516,7 @@ export function compactionNoticeCopy(
 ): CompactionNoticeCopy {
   const { metre, now } = options;
   const active = isActiveCompactionPhase(state.phase);
-  let message: string;
+  let message = "";
   let description = "";
   if (state.phase === "active") {
     message = "正在整理上下文";

@@ -145,7 +145,7 @@ export function summarizeToolKinds(
       : DEFAULT_MAX_PARTS;
 
   const parts = Array.from(counts.values())
-    .toSorted((a, b) => b.count - a.count)
+    .sort((a, b) => b.count - a.count)
     .slice(0, maxParts)
     .map((bucket) => `${bucket.label} ${bucket.count}`);
 
