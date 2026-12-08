@@ -64,15 +64,22 @@ await captureShots({
       await page.locator(".agent-chat__composer-combobox.laolao-composer-bang--on").count(),
       1,
     );
+    // The command font must win the cascade (the rendered face depends on the
+    // runner's installed fonts; Linux CI has none of ui-monospace/SFMono/Menlo/Consolas).
+    const fontFamily = await input.evaluate((node) => getComputedStyle(node).fontFamily);
+    assert.match(fontFamily, /ui-monospace.*monospace/, `composer font was ${fontFamily}`);
   },
 });
 
 await captureShots({
   name: "k6-composer-bang-settings",
-  route: "settings",
+  route: "chat",
   scenario,
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
+    // Same entry as chat-basics.mjs: the settings page opens from the sidebar gear.
+    await page.locator('a.sidebar-footer-icon[aria-label="设置"]').click({ timeout: 30_000 });
+    await page.locator("#laolao-user-settings:not([hidden])").waitFor({ timeout: 30_000 });
     const card = page.locator("#laolao-user-settings .pk-shell-card");
     await card.waitFor({ timeout: 30_000 });
     await assertNativeBridge(page);
