@@ -38,7 +38,7 @@ const scenario = {
       role: "assistant",
       model: "gpt-5.5",
       provider: "openai",
-      content: [{ type: "text", text: "好的，我先把今天的待办列出来。" }],
+      content: [{ type: "text", text: "好的，先把今天的待办列出来。" }],
       stopReason: "stop",
       timestamp: now - 50_000,
     },
@@ -77,7 +77,7 @@ await captureShots({
     });
     await page.goto(new URL(`chat?session=${encodeURIComponent(keyA)}`, page.url()).href);
     await page
-      .getByText("好的，我先把今天的待办列出来。", { exact: true })
+      .getByText("好的，先把今天的待办列出来。", { exact: true })
       .first()
       .waitFor({ timeout: 30_000 });
     if (!blocked) {
