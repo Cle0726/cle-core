@@ -107,10 +107,13 @@ function fillText(doc: Document, textEl: HTMLElement, w: WorktreeInfo, text: str
     span.textContent = value;
     return span;
   };
-  // 协调者 12-08：比整行还长的分支单行省略号，悬停原生 title 给完整分支名。
-  const branch = part("pk-ml-wt__branch", w.branch);
-  branch.title = w.branch;
-  textEl.replaceChildren(part("pk-ml-wt__dir", w.folder), part("pk-ml-wt__sep", " · "), branch);
+  // 协调者 12-08 13:1x：比整行还长的分支单行省略号；完整分支名只走 .pk-ml-wt 的
+  // data-pinkie-tooltip（paint 里写），不加原生 title，免得两个提示叠在一起。
+  textEl.replaceChildren(
+    part("pk-ml-wt__dir", w.folder),
+    part("pk-ml-wt__sep", " · "),
+    part("pk-ml-wt__branch", w.branch),
+  );
 }
 
 function paint(

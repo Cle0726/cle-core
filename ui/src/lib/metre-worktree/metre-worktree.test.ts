@@ -577,7 +577,11 @@ describe("tag text parts", () => {
       ["pk-ml-wt__branch", "login-blue"],
     ]);
     expect(text?.textContent).toBe("pinkie-web · login-blue");
-    expect(text?.querySelector<HTMLElement>(".pk-ml-wt__branch")?.title).toBe("login-blue");
+    // Hover goes through data-pinkie-tooltip only; no native title anywhere in the tag.
+    const tag = text?.closest<HTMLElement>(".pk-ml-wt");
+    expect(tag?.dataset.pinkieTooltip).toContain("，分支 login-blue");
+    expect(tag?.hasAttribute("title")).toBe(false);
+    expect(tag?.querySelectorAll("[title]").length).toBe(0);
   });
 
   it("keeps a single-part label as plain text", async () => {

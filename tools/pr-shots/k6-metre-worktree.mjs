@@ -158,7 +158,10 @@ await captureShots({
           const clipBox = clip ? clip.getBoundingClientRect() : box;
           return {
             text: n.textContent,
-            title: n.getAttribute("title"),
+            tip: clip ? clip.dataset.pinkieTooltip || "" : "",
+            titled: clip
+              ? Number(clip.hasAttribute("title")) + clip.querySelectorAll("[title]").length
+              : -1,
             cut: n.scrollWidth > n.clientWidth + 0.5 || box.right > clipBox.right + 0.5,
             nameWidth: name ? Math.round(name.getBoundingClientRect().width) : -1,
             linkWidth: link ? Math.round(link.getBoundingClientRect().width) : -1,
@@ -180,10 +183,12 @@ await captureShots({
         throw new Error(`branch name truncated at ${width}: ${JSON.stringify(short)}`);
       }
       for (const row of rows) {
-        if (row.title !== row.text) {
-          throw new Error(
-            `branch title is not the full branch at ${width}: ${JSON.stringify(row)}`,
-          );
+        // Coordinator 13:1x: hover uses data-pinkie-tooltip only, never a native title.
+        if (row.titled !== 0) {
+          throw new Error(`native title on the worktree tag at ${width}: ${JSON.stringify(row)}`);
+        }
+        if (!row.tip.endsWith(`，分支 ${row.text}`)) {
+          throw new Error(`tooltip lacks the full branch at ${width}: ${JSON.stringify(row)}`);
         }
         if (row.nameWidth < 30) {
           throw new Error(`session name squeezed out at ${width}: ${JSON.stringify(row)}`);
