@@ -136,7 +136,7 @@ describe("pk-eng-upstream row", () => {
     expect(fire(menuBody(), { row, rows: [row], go() {} })).toEqual([]);
   });
 
-  it("non-switchable engine with a reason: dimmed, aria-disabled, inert, escaped reason", () => {
+  it("non-switchable engine with a reason: dimmed, aria-disabled, inert, no note", () => {
     boot = startMetreEngineUpstream(target());
     const go = vi.fn();
     const row = { id: "antigravity", switchable: { why: "要 API 密钥 <b>&</b>" } };
@@ -145,12 +145,8 @@ describe("pk-eng-upstream row", () => {
     expect(item.getAttribute("aria-disabled")).toBe("true");
     expect(item.tabIndex).toBe(-1);
     expect(item.querySelector(".pk-eng-menu__name")?.textContent).toBe("改用本机网关");
-    const note = item.querySelector(".pk-eng-menu__note");
-    expect(note?.textContent).toBe("用不了：要 API 密钥 <b>&</b>");
-    expect(note?.querySelector("b")).toBeNull();
-    const nowrap = note?.querySelector<HTMLElement>("span");
-    expect(nowrap?.textContent).toBe("API 密钥");
-    expect(nowrap?.style.whiteSpace).toBe("nowrap");
+    expect(item.querySelector(".pk-eng-menu__note")).toBeNull();
+    expect(item.textContent).toBe("改用本机网关");
     item.click();
     expect(go).not.toHaveBeenCalled();
   });
