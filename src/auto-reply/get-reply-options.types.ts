@@ -108,6 +108,8 @@ export type GetReplyOptions = {
   heartbeatModelOverride?: string;
   /** One-shot thinking level override for this run; does not persist to the session. */
   thinkingLevelOverride?: string;
+  /** One-shot provider/model override for this run; does not persist to the session. */
+  modelOverride?: string;
   /** One-shot fast-mode override for this run; does not persist to the session. */
   fastModeOverride?: FastMode;
   /** One-shot auto fast-mode cutoff override in seconds; does not persist to the session. */
