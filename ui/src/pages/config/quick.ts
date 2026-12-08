@@ -31,6 +31,7 @@ import {
   getPresetById,
   type ConfigPresetId,
 } from "./presets.ts";
+import { PRESET_CARDS, type PresetId } from "./user-settings-rules.ts";
 
 // ── Types ──
 
@@ -81,6 +82,8 @@ export type QuickSettingsProps = {
   onPairMobile?: () => void;
   onBrowserEnabledToggle?: (enabled: boolean) => void;
   onToolProfileChange?: (profile: string) => void;
+  permissionPreset?: PresetId | null;
+  onPermissionPresetChange?: (id: PresetId) => void;
 
   // Gateway host
   systemInfo?: SystemInfoResult | null;
@@ -569,6 +572,25 @@ function renderSecurityCard(props: QuickSettingsProps) {
                   @click=${() => props.onToolProfileChange?.(profile)}
                 >
                   ${profile}
+                </button>
+              `,
+            )}
+          </div>
+        </div>
+        <div class="qs-row qs-row--stacked" data-testid="qs-permission-presets">
+          <span class="qs-row__label">权限预设</span>
+          <div class="qs-segmented">
+            ${PRESET_CARDS.map(
+              (card) => html`
+                <button
+                  class="qs-segmented__btn qs-segmented__btn--compact ${card.id ===
+                  props.permissionPreset
+                    ? "qs-segmented__btn--active"
+                    : ""}"
+                  title=${card.detail}
+                  @click=${() => props.onPermissionPresetChange?.(card.id as PresetId)}
+                >
+                  ${card.title}
                 </button>
               `,
             )}
