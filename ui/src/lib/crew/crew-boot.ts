@@ -7,7 +7,7 @@
  * fetches (no requests, no polling, no observers here). Wires the typed
  * `createCrew` module to the real document / window; the reduced-motion flag is
  * read lazily from `window.__pinkieMotion.reduce` exactly like the injection.
- * Strip styles live in `styles/crew.css` (imported from styles.css). Inert when
+ * Strip styles live in `styles/boot/010-crew.css` (auto-imported by boot/registry.ts). Inert when
  * a legacy injection already owns `window.PinkieCrew`.
  */
 import { createCrew, type CrewApi } from "./crew.ts";

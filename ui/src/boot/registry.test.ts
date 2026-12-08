@@ -1,0 +1,73 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+import { resolveInstall, runBootModules } from "./registry.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+describe("boot registry", () => {
+  it("runs install() in filename order regardless of insertion order", () => {
+    const calls: string[] = [];
+    const mk = (id: string) => ({ install: () => calls.push(id) });
+    const ran = runBootModules({
+      "./030-c.ts": mk("c"),
+      "./010-a.ts": mk("a"),
+      "./020-b.ts": mk("b"),
+    });
+    expect(calls).toEqual(["a", "b", "c"]);
+    expect(ran).toEqual(["./010-a.ts", "./020-b.ts", "./030-c.ts"]);
+  });
+
+  it("accepts a default-exported install and skips modules without one", () => {
+    const def = vi.fn();
+    const named = vi.fn();
+    const ran = runBootModules({
+      "./010-a.ts": { default: def },
+      "./020-b.ts": { install: named },
+      "./030-none.ts": {},
+    });
+    expect(def).toHaveBeenCalledTimes(1);
+    expect(named).toHaveBeenCalledTimes(1);
+    expect(ran).toEqual(["./010-a.ts", "./020-b.ts"]);
+    expect(resolveInstall({})).toBeNull();
+  });
+
+  it("every real boot file exports install() and numeric prefixes are unique", async () => {
+    const files = readdirSync(here)
+      .filter((f) => /^\d+-.+\.ts$/.test(f) && !f.endsWith(".test.ts"))
+      .toSorted();
+    expect(files.length).toBeGreaterThanOrEqual(18);
+    const prefixes = files.map((f) => f.split("-")[0]);
+    expect(new Set(prefixes).size).toBe(prefixes.length);
+    expect(new Set(prefixes.map((p) => p.length)).size).toBe(1);
+    for (const f of files) {
+      const mod = (await import(`./${f}`)) as { install?: unknown };
+      expect(typeof mod.install, f).toBe("function");
+    }
+  });
+
+  it("keeps the legacy install order (night mode first, metre library last)", () => {
+    const files = readdirSync(here)
+      .filter((f) => /^\d+-.+\.ts$/.test(f) && !f.endsWith(".test.ts"))
+      .toSorted();
+    expect(files[0]).toBe("010-night-mode.ts");
+    expect(files.at(-1)).toBe("180-metre-library.ts");
+    const idx = (n: string) => files.indexOf(n);
+    expect(idx("070-motion.ts")).toBeLessThan(idx("080-crew.ts"));
+  });
+
+  it("main.ts has no hand-written install calls and styles.css has no boot imports", () => {
+    const main = readFileSync(path.resolve(here, "../main.ts"), "utf8");
+    expect(main).not.toMatch(/\binstall(?!BootModules)[A-Z]\w*\(/u);
+    const css = readFileSync(path.resolve(here, "../styles.css"), "utf8");
+    expect(css).not.toContain("styles/boot/");
+    expect(css).not.toContain("crew.css");
+    expect(css).not.toContain("metre-library.css");
+  });
+
+  it("boot stylesheets sort stably by filename", () => {
+    const css = readdirSync(path.resolve(here, "../styles/boot")).filter((f) => f.endsWith(".css"));
+    expect(css.toSorted()).toEqual(["010-crew.css", "020-metre-library.css"]);
+  });
+});
