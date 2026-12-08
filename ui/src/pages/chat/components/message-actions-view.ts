@@ -182,6 +182,13 @@ function currentSideBySide(): SideBySideStarter | null {
   return value && typeof value === "object" ? (value as SideBySideStarter) : null;
 }
 
+/** Both entry points are optional; a bridge with neither would render a dead key. */
+function canStartSideBySide(sideBySide: SideBySideStarter | null | undefined): boolean {
+  return (
+    typeof sideBySide?.start === "function" || typeof sideBySide?.startComparison === "function"
+  );
+}
+
 function startSideBySide(
   sideBySide: SideBySideStarter,
   key: string | undefined,
@@ -202,10 +209,12 @@ function startSideBySide(
       ).catch(fail);
       return;
     }
-    void sideBySide
-      .startComparison?.({ key, entryId })
+    if (typeof sideBySide.startComparison !== "function") {
+      return;
+    }
+    void Promise.resolve(sideBySide.startComparison({ key, entryId }))
       .then((result) => {
-        if (!result.ok && result.message) {
+        if (result && !result.ok && result.message) {
           toast(result.message);
         }
       })
@@ -229,7 +238,7 @@ export function renderNativeAssistantActions(options: {
 }) {
   const { runtime, userId, ownId, markdown, busy, editable, models, sessionKey } = options;
   const sideBySide = options.sideBySide === undefined ? currentSideBySide() : options.sideBySide;
-  const canSideBySide = Boolean(sideBySide) && sideBySide?.supported?.() !== false;
+  const showSideBySide = sideBySide?.supported?.() !== false && canStartSideBySide(sideBySide);
   const current = runtime.rating(ownId);
   const error = (reason: unknown) =>
     toast(reason instanceof Error ? reason.message : "没改成，请稍后再试");
@@ -273,7 +282,7 @@ export function renderNativeAssistantActions(options: {
           )}</span
         >`
       : nothing}
-    ${editable && userId && canSideBySide && sideBySide
+    ${editable && userId && showSideBySide && sideBySide
       ? button(
           "并排再答",
           "sbs",
