@@ -265,6 +265,21 @@ export function createLearningPracticeDialog(
       { once: true },
     );
 
+    currentDialog.addEventListener("click", (event) => {
+      if (event.target !== currentDialog) {
+        return;
+      }
+      const r = currentDialog.getBoundingClientRect();
+      if (
+        event.clientX < r.left ||
+        event.clientX > r.right ||
+        event.clientY < r.top ||
+        event.clientY > r.bottom
+      ) {
+        currentDialog.close?.();
+      }
+    });
+
     if (typeof currentDialog.showModal === "function") {
       currentDialog.showModal();
     } else {
