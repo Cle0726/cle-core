@@ -343,6 +343,43 @@ describe("K6-23a study-desk core", () => {
     desk.destroy();
   });
 
+  it("today page 背一组 routes through onStartDrill; handbook month mounts with a kit", async () => {
+    document.body.replaceChildren();
+    document.documentElement.dataset.laolaoMode = "learning";
+    const kit = createDeskKit();
+    const onStartDrill = vi.fn();
+    const req = vi.fn(async (method: string) => {
+      if (method === "pinkie.learning.desk.today") {
+        return buildMockTodayData();
+      }
+      return {};
+    });
+    const desk = createStudyDeskController({
+      gwRequest: req,
+      getSessionKey: () => "agent:learning:main",
+      deskKit: () => kit,
+      onStartDrill,
+      randomId: () => "33333333-3333-4333-8333-333333333333",
+    });
+    desk.reconcile();
+    desk.go("today");
+    let btn: HTMLButtonElement | null = null;
+    await vi.waitFor(() => {
+      btn = document.querySelector<HTMLButtonElement>(".pk-drill-go");
+      expect(btn).not.toBeNull();
+    });
+    (btn as unknown as HTMLButtonElement).click();
+    expect(onStartDrill).toHaveBeenCalledWith({
+      source: "mixed",
+      scope: { kind: "due" },
+      returnTo: "today",
+      task: "mixed",
+    });
+    desk.go("month");
+    await vi.waitFor(() => expect(document.querySelector(".pk-month")).not.toBeNull());
+    desk.destroy();
+  });
+
   it("enforces K6 CSS invariants on study-desk-core.css", () => {
     const css = readFileSync(cssPath, "utf8");
     expect(css.length).toBeGreaterThan(5000);

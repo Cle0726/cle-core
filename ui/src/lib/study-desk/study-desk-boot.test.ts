@@ -5,7 +5,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const created: Array<Record<string, unknown>> = [];
-const controller = { reconcile: vi.fn(), destroy: vi.fn() };
+const controller = {
+  reconcile: vi.fn(),
+  destroy: vi.fn(),
+  openOtherPage: vi.fn(),
+  startSet: vi.fn(async () => {}),
+  askBiqi: vi.fn(async () => {}),
+};
 
 vi.mock("./study-desk.ts", () => ({
   createStudyDeskController: (options: Record<string, unknown>) => {
@@ -54,6 +60,9 @@ afterEach(() => {
   created.length = 0;
   controller.reconcile.mockClear();
   controller.destroy.mockClear();
+  controller.openOtherPage.mockClear();
+  controller.startSet.mockClear();
+  controller.askBiqi.mockClear();
 });
 
 describe("installStudyDesk", () => {
@@ -62,6 +71,50 @@ describe("installStudyDesk", () => {
     expect(boot).not.toBeNull();
     expect(created[0]?.onApplyNightTheme).toBe(syncNightMode);
     expect(controller.reconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it("wires desk kit and the handbook actions natively (#635 deps)", async () => {
+    install(makeTarget());
+    const o = created[0] as Record<string, (...a: never[]) => unknown>;
+    expect(typeof o.deskKit).toBe("function");
+    expect(o.deskKit()).toBeTruthy();
+    for (const k of [
+      "onStartDrill",
+      "onRevealOrigin",
+      "onOpenLessonPoint",
+      "onOpenMaterials",
+      "onRetryWrongAttempt",
+      "onOpenLibraryPage",
+    ]) {
+      expect(typeof o[k], k).toBe("function");
+    }
+    (o.onStartDrill as (x: unknown) => void)({
+      source: "mixed",
+      scope: { kind: "due" },
+      returnTo: "today",
+      task: "mixed",
+    });
+    expect(controller.startSet).toHaveBeenCalledWith({
+      source: "mixed",
+      scope: { kind: "due" },
+      task: "mixed",
+    });
+    (o.onOpenLibraryPage as (a: string, b: number) => void)("b", 2);
+    (o.onOpenMaterials as () => void)();
+    (o.onRevealOrigin as () => void)();
+    expect(controller.openOtherPage.mock.calls.map((c) => c[0])).toEqual([
+      "library",
+      "library",
+      "deskchat",
+    ]);
+    (o.onOpenLessonPoint as (p: unknown) => void)({ k: "ee1", i: 2 });
+    expect(controller.askBiqi).toHaveBeenCalledTimes(1);
+    await (o.onRetryWrongAttempt as (id: string) => Promise<void>)("att1");
+    expect(controller.startSet).toHaveBeenLastCalledWith({
+      source: "wrong",
+      retryAttempt: "att1",
+      task: "retry",
+    });
   });
 
   it("is inert when the DOM has the legacy study-desk script entry", () => {

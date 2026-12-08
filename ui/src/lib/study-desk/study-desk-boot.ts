@@ -13,6 +13,7 @@
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { createDeskKit } from "./desk-kit.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -55,9 +56,27 @@ export function installStudyDesk(
     return rpc(method, params ?? {}, timeoutMs);
   }) as StudyDeskRequestFn;
 
-  const controller = createStudyDeskController({
+  const kit = createDeskKit({ document: doc });
+  // Handbook actions (#635 deps) wired natively; `controller` is read lazily at call time.
+  // `...overrides` still wins so later views (lesson #587, drill #575) can replace any of them.
+  let controller: StudyDeskController;
+  const openPage = (id: string): void => controller.openOtherPage(id);
+  controller = createStudyDeskController({
     gwRequest,
+    deskKit: () => kit,
     onApplyNightTheme: syncNightMode,
+    onStartDrill: (opts) => {
+      void controller.startSet({ source: opts.source, scope: opts.scope, task: opts.task });
+    },
+    onRevealOrigin: () => openPage("deskchat"),
+    onOpenLessonPoint: (point) => {
+      void controller.askBiqi(`讲讲这个考点：${point.k ?? ""}${point.i ?? ""}`);
+    },
+    onOpenMaterials: () => openPage("library"),
+    onRetryWrongAttempt: async (attemptId) => {
+      await controller.startSet({ source: "wrong", retryAttempt: attemptId, task: "retry" });
+    },
+    onOpenLibraryPage: () => openPage("library"),
     document: doc,
     window: target as unknown as Window,
     ...overrides,

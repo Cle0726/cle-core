@@ -12,6 +12,13 @@
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
 import {
+  createHandbookController,
+  type HandbookContext,
+  type HandbookController,
+  type HandbookControllerDeps,
+  type HandbookKitAdapter,
+} from "../study-desk-views/handbook.ts";
+import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
   ICON_ALIAS,
@@ -155,6 +162,11 @@ export interface StudyDeskControllerOptions {
   onApplyNightTheme?: () => void;
   onMountLearningInline?: (payload: unknown, slot: HTMLElement) => void;
   onMountLibraryShelf?: () => Promise<void> | void;
+  onStartDrill?: HandbookControllerDeps["startDrill"];
+  onOpenLessonPoint?: HandbookControllerDeps["openLessonPoint"];
+  onOpenMaterials?: HandbookControllerDeps["openMaterials"];
+  onRetryWrongAttempt?: HandbookControllerDeps["retryWrongAttempt"];
+  onOpenLibraryPage?: HandbookControllerDeps["openLibraryPage"];
   storage?: Storage;
   document?: Document;
   window?: Window;
@@ -730,7 +742,20 @@ export function createStudyDeskController(
           () => void startSetForPane(pane, focus.payload),
           "task",
         );
-        host.append(heading, el("p", "", focus.subtitle || "先从一小组开始。"), startBtn);
+        const drillBtn = button(
+          "背一组",
+          () =>
+            startDrill({
+              source: "mixed",
+              scope: { kind: "due" },
+              returnTo: "today",
+              task: "mixed",
+            }),
+          "task",
+        );
+        drillBtn.classList.add("pk-drill-go");
+        drillBtn.setAttribute("aria-label", "背一组");
+        host.append(heading, el("p", "", focus.subtitle || "先从一小组开始。"), startBtn, drillBtn);
         if (pane.state.demo) {
           host.append(el("small", "demo-label", "示意数据"));
         }
@@ -1485,6 +1510,72 @@ export function createStudyDeskController(
     }
   };
 
+  const handbookKit = (): HandbookKitAdapter | null => {
+    const kit = options.deskKit?.();
+    return kit ? (kit as unknown as HandbookKitAdapter) : null;
+  };
+  let handbook: HandbookController | null = null;
+  // Drill entry shared by handbook `startDrill` and the today-page "背一组" button.
+  const startDrillDefault: NonNullable<HandbookControllerDeps["startDrill"]> = (opts) => {
+    void startSetForPane(focusedPane(), {
+      source: opts.source,
+      scope: opts.scope,
+      task: opts.task,
+    });
+  };
+  const startDrill: NonNullable<HandbookControllerDeps["startDrill"]> = (opts) =>
+    (options.onStartDrill ?? startDrillDefault)(opts);
+  const getHandbook = (): HandbookController | null => {
+    const kit = handbookKit();
+    if (!kit) {
+      return null;
+    }
+    handbook ??= createHandbookController({
+      kit,
+      startDrill,
+      revealOrigin: options.onRevealOrigin
+        ? (origin) => options.onRevealOrigin?.(origin)
+        : undefined,
+      openLessonPoint: options.onOpenLessonPoint,
+      openMaterials: options.onOpenMaterials,
+      retryWrongAttempt: options.onRetryWrongAttempt,
+      openLibraryPage: options.onOpenLibraryPage,
+    });
+    return handbook;
+  };
+  const handbookContext = (pane: StudyDeskPaneRecord): HandbookContext => ({
+    pane,
+    motion,
+    local: () => pane.state as unknown as Record<string, unknown>,
+    request: (method, params, timeout) => request(method, params ?? {}, timeout) as Promise<never>,
+    go: (id, opts) => goPane(pane, id, opts),
+    desk: {
+      askRef: (ref, title) => void askBiqi(`${title}\n${ref}`),
+      startSet: (opts) => void startSetForPane(pane, opts),
+    },
+  });
+  const registerHandbookView = (id: "month" | "clippings" | "entry", title: string): void => {
+    registerView(id, {
+      title,
+      mount: (host) => {
+        const hb = getHandbook();
+        if (!hb) {
+          host.append(el("p", "", "手账正在连接"));
+          return;
+        }
+        const ctx = handbookContext(focusedPane());
+        if (id === "month") {
+          hb.mountMonth(host, ctx);
+          return;
+        }
+        return id === "clippings" ? hb.mountClippingsView(host, ctx) : hb.mountEntryView(host, ctx);
+      },
+    });
+  };
+  registerHandbookView("month", "本月");
+  registerHandbookView("clippings", "剪报本");
+  registerHandbookView("entry", "手账条目");
+
   registerView("today", {
     title: "今日",
     mount: (host) => mountTodayView(focusedPane(), host),
@@ -1548,6 +1639,8 @@ export function createStudyDeskController(
     win.removeEventListener("popstate", onReconcile);
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
+    handbook?.dispose();
+    handbook = null;
   }
 
   return {
