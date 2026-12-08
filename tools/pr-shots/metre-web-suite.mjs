@@ -11,7 +11,8 @@
 // Usage:
 //   node tools/pr-shots/metre-web-suite.mjs --out <dir> --dist <built dist/metre-web> \
 //     [--scenarios mw-home-recap,mw-split-board] [--gallery] \
-//     [--viewports wide,compact,narrow] [--themes day,night] [--browser chromium]
+//     [--viewports wide,compact,narrow] [--themes day,night] [--browser chromium] \
+//     [--block-injections metre-stash,metre-pins]
 //
 // `--dist` must be the folder vite wrote via apps/metre-web/vite.config.ts's
 // `outDir` (that config's `base: "/metre/"` is mirrored by this script's own
@@ -30,7 +31,14 @@
 // property doc): those three all render as full-viewport fixed overlays
 // that stack on top of each other and everything else when the full
 // gallery mounts together, so only an isolated capture can show any one of
-// them on its own. A `report.json` alongside them lists every page/console
+// them on its own. `--sections <name,name>` (with `--gallery`) isolates more
+// sections the same way, written to `<out>/gallery-section-<slug>-<theme>.png`.
+// `--block-injections <name,name>` answers every request for a legacy
+// Super Pinkie injection `laolao-<name>.js` / `laolao-<name>.css` with an
+// empty 200, so a K6 migration's shots can only show the migrated cle-core
+// code, never the old injection it replaces (the blocked file names are
+// printed and recorded in report.json's `blockedInjections`).
+// A `report.json` alongside them lists every page/console
 // error observed, and this script exits non-zero if any were.
 
 import fs from "node:fs";
@@ -127,6 +135,27 @@ for (const theme of themes) {
   }
 }
 
+// Legacy injection basenames (no `laolao-` prefix, no extension), e.g.
+// `metre-stash` -> laolao-metre-stash.js + laolao-metre-stash.css.
+const blockedInjections = args["block-injections"]
+  ? String(args["block-injections"])
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  : [];
+for (const name of blockedInjections) {
+  if (!/^[a-z0-9-]+$/.test(name)) {
+    throw new Error(`invalid --block-injections name: ${name} (use e.g. metre-stash)`);
+  }
+}
+const blockedInjectionFiles = blockedInjections.flatMap((name) => [
+  `laolao-${name}.js`,
+  `laolao-${name}.css`,
+]);
+if (blockedInjectionFiles.length > 0) {
+  console.log(`metre-web-suite: blocking legacy injections: ${blockedInjectionFiles.join(", ")}`);
+}
+
 const MIME = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -183,6 +212,19 @@ async function captureUrl(query, theme, filename, viewport) {
     reducedMotion: "reduce",
   });
   try {
+    if (blockedInjectionFiles.length > 0) {
+      await context.route(
+        (url) => blockedInjectionFiles.includes(path.posix.basename(url.pathname)),
+        (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: new URL(route.request().url()).pathname.endsWith(".css")
+              ? "text/css"
+              : "text/javascript",
+            body: "",
+          }),
+      );
+    }
     const page = await context.newPage();
     page.on("pageerror", (error) =>
       errors.push({ filename, kind: "page", message: String(error) }),
@@ -249,6 +291,29 @@ try {
         );
       }
     }
+    // `--sections a,b`: isolate further gallery sections the same way (the
+    // overlays above sit over the top of the full-page capture and hide
+    // whatever sections render beneath them).
+    const extraSections = args.sections
+      ? String(args.sections)
+          .split(",")
+          .map((name) => name.trim())
+          .filter(Boolean)
+      : [];
+    for (const theme of themes) {
+      for (const sectionName of extraSections) {
+        const slug = sectionName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+        await captureUrl(
+          `?gallery=1&theme=${theme}&only=${encodeURIComponent(sectionName)}`,
+          theme,
+          `gallery-section-${slug}-${theme}.png`,
+          VIEWPORTS.wide,
+        );
+      }
+    }
   }
 } finally {
   await browser.close();
@@ -259,7 +324,14 @@ const reportPath = path.join(out, "report.json");
 fs.writeFileSync(
   reportPath,
   JSON.stringify(
-    { scenarios, viewportLabels, themes, gallery: Boolean(args.gallery), errors },
+    {
+      scenarios,
+      viewportLabels,
+      themes,
+      gallery: Boolean(args.gallery),
+      blockedInjections: blockedInjectionFiles,
+      errors,
+    },
     null,
     2,
   ),

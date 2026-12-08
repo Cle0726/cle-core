@@ -31,6 +31,90 @@ import "../../components/engine-menu/metre-engine-menu.js";
 import "../../components/approval/metre-ask-card.js";
 import "../../components/settings/metre-settings-panel.js";
 import "../../components/approval/metre-lock-gate.js";
+import "../../components/composer/metre-draft-stash.js";
+import {
+  DRAFT_STASH_STORAGE_PREFIX,
+  type DraftStashStorage,
+} from "../../components/composer/draft-stash.js";
+import "../../components/pin-bar/metre-message-pins.js";
+import { pinIdForTurn } from "../../components/thread/metre-timeline.js";
+import { extractReadableMessage } from "../../components/thread/metre-turn-item.js";
+import {
+  MESSAGE_PINS_STORAGE_PREFIX,
+  pinPreview,
+  type MessagePin,
+  type MessagePinStorage,
+} from "../../components/pin-bar/message-pins.js";
+import type { ThreadTurnItem } from "../../state/thread-store.js";
+import { FROZEN_TIME_MS } from "../frozen-clock.js";
+
+const GALLERY_STASH_SESSION = "agent:metre:gallery";
+/** Fixed clock so the stash menu's relative times are deterministic. */
+const GALLERY_STASH_NOW = 1_700_000_000_000;
+const galleryStashNow = (): number => GALLERY_STASH_NOW;
+
+/** In-memory storage seeded with two stashed drafts (never touches real localStorage). */
+function galleryStashStorage(): DraftStashStorage {
+  const items = [
+    { id: "g1", text: "把发布清单再过一遍，重点看回滚步骤和监控告警是否齐全", at: GALLERY_STASH_NOW - 5 * 60_000 },
+    { id: "g2", text: "补一张夜间主题的截图", at: GALLERY_STASH_NOW - 2 * 3_600_000 },
+  ];
+  const data = new Map([[DRAFT_STASH_STORAGE_PREFIX + GALLERY_STASH_SESSION, JSON.stringify(items)]]);
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
+
+const GALLERY_PIN_SESSION = "agent:metre:gallery";
+
+/** Pins the first two pinnable fixture messages, deterministically (fixed `at`). */
+function galleryPins(items: readonly ThreadTurnItem[]): readonly MessagePin[] {
+  const pins: MessagePin[] = [];
+  for (const item of items) {
+    const id = pinIdForTurn(item);
+    if (!id || item.type !== "event") {
+      continue;
+    }
+    const readable = extractReadableMessage(item.kind, item.envelope.payload);
+    if (readable?.role) {
+      pins.push({ id, role: readable.role, text: pinPreview(readable.text), at: pins.length + 1 });
+    }
+    if (pins.length === 2) {
+      break;
+    }
+  }
+  return pins;
+}
+
+/** In-memory storage seeded with `pins`, so the gallery never touches real localStorage. */
+function galleryPinStorage(pins: readonly MessagePin[]): MessagePinStorage {
+  const data = new Map([[MESSAGE_PINS_STORAGE_PREFIX + GALLERY_PIN_SESSION, JSON.stringify(pins)]]);
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
+
+function galleryEvent(sequence: number, kind: string, payload: Record<string, unknown>, foldKey: string): ThreadTurnItem {
+  return {
+    type: "event",
+    id: `ev-${sequence}`,
+    sequence,
+    threadId: "gallery-timeline",
+    kind,
+    foldKey,
+    envelope: { sequence, threadId: "gallery-timeline", kind, at: FROZEN_TIME_MS, payload },
+  };
+}
+
+/** Subagent timeline cards: one with a known session key (jump button), one keyed only by a toolu_ id (no button). */
+const GALLERY_SUBAGENT_ITEMS: readonly ThreadTurnItem[] = [
+  galleryEvent(1, "subagent.updated", { childThreadId: "gallery-s3", title: "补截图", status: "completed", summary: "日/夜截图已补齐" }, "gallery-s3"),
+  galleryEvent(2, "subagent.updated", { id: "toolu_01Gallery", title: "日志排查", status: "running" }, "toolu_01Gallery"),
+];
 
 /** One gallery section's heading + rendered component, wrapped so the
  * capture harness can locate each section by a stable `data-gallery-section`
@@ -86,6 +170,13 @@ export class MetreGalleryPage extends LitElement {
    * every Lit update pass. */
   private readonly fixtures = buildGalleryFixtures();
 
+  /** Shared by both draft-stash sections. */
+  private readonly stashStorage = galleryStashStorage();
+
+  /** Two pinned fixture messages for the pin sections, plus the in-memory storage holding them. */
+  private readonly pins = galleryPins(this.fixtures.timelineItems);
+  private readonly pinStorage = galleryPinStorage(this.pins);
+
   override createRenderRoot(): this {
     return this;
   }
@@ -120,6 +211,25 @@ export class MetreGalleryPage extends LitElement {
           "760px",
         )}
         ${sectionF(
+          "metre-timeline (subagent)",
+          html`<metre-timeline .items=${GALLERY_SUBAGENT_ITEMS}></metre-timeline>`,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-timeline (pins)",
+          html`<metre-timeline
+            .items=${f.timelineItems}
+            .sessionKey=${GALLERY_PIN_SESSION}
+            .pinStorage=${this.pinStorage}
+          ></metre-timeline>`,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-message-pins (open)",
+          html`<metre-message-pins .pins=${this.pins} .open=${true}></metre-message-pins>`,
+          "760px",
+        )}
+        ${sectionF(
           "metre-composer-bar + metre-home-stage",
           html`
             <metre-home-stage .model=${f.homeStage}></metre-home-stage>
@@ -136,6 +246,35 @@ export class MetreGalleryPage extends LitElement {
               <metre-tempo-chip slot="tempo"></metre-tempo-chip>
             </metre-composer-bar>
           `,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-draft-stash (closed)",
+          html`<metre-composer-bar .value=${f.composer.value}>
+            <metre-draft-stash
+              slot="stash"
+              .draft=${f.composer.value}
+              .sessionKey=${GALLERY_STASH_SESSION}
+              .storage=${this.stashStorage}
+              .now=${galleryStashNow}
+            ></metre-draft-stash>
+          </metre-composer-bar>`,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-draft-stash (open)",
+          html`<div style="padding-top:140px">
+            <metre-composer-bar .value=${""}>
+              <metre-draft-stash
+                slot="stash"
+                .draft=${""}
+                .sessionKey=${GALLERY_STASH_SESSION}
+                .storage=${this.stashStorage}
+                .now=${galleryStashNow}
+                .open=${true}
+              ></metre-draft-stash>
+            </metre-composer-bar>
+          </div>`,
           "760px",
         )}
         ${sectionF(
