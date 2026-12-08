@@ -109,6 +109,26 @@ describe("usage cache owner (#499 give-way to laolao-usage-cache.js)", () => {
     expect(late).toHaveBeenCalledTimes(1);
   });
 
+  it("a second evaluation of the module after DOMContentLoaded follows the first claim instead of hanging", async () => {
+    const target = fakeTarget("interactive");
+    installUsageCacheOwner(target);
+    target.fireDomContentLoaded();
+    expect(usageCacheOwner(target)).toBe("native");
+
+    // Entry evaluated again by a lazy chunk (before #892 lands): DCL already fired, still interactive.
+    vi.resetModules();
+    const copy = await import("./cache-owner.ts");
+    copy.installUsageCacheOwner(target);
+    expect(copy.usageCacheOwner(target)).toBe("native");
+
+    const legacyPage = fakeTarget("interactive");
+    runLegacyInjection(legacyPage);
+    vi.resetModules();
+    const legacyCopy = await import("./cache-owner.ts");
+    legacyCopy.installUsageCacheOwner(legacyPage);
+    expect(legacyCopy.usageCacheOwner(legacyPage)).toBe("legacy");
+  });
+
   it("does nothing without a document", () => {
     const target: UsageCacheOwnerTarget = {};
     installUsageCacheOwner(target);
