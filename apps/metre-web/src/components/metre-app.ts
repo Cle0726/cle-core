@@ -126,10 +126,14 @@ import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
 import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
-import type { TopbarPaneMode } from "./topbar/topbar-state.js";
+import type { PaneMode } from "../controllers/pane-controller.js";
 import "./workbench/metre-workbench-pane.js";
 import type { WorkbenchTab } from "./workbench/workbench-tabs-store.js";
 import "./diff/metre-diff-panel.js";
+import "./panes/metre-all-sessions-board.js";
+import type { AllSessionsUsageStat } from "./panes/metre-all-sessions-board.js";
+import { buildAllSessionsView } from "./panes/all-sessions-store.js";
+import type { SessionFilter } from "../state/session-tree-store.js";
 import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
@@ -318,6 +322,18 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Per-session usage stats for the all-sessions board's inline usage
+   * expansion (W9-W10-WIRE item ②). Absent/empty means "not loaded yet",
+   * matching `recap`/`telemetrySummary`'s own not-wired-yet contract --
+   * the board itself already renders a "暂无用量数据" fallback for a
+   * missing entry, so an empty map here is never mistaken for zero usage. */
+  readonly allSessionsUsageByKey?: ReadonlyMap<string, AllSessionsUsageStat>;
+  readonly allSessionsUsageLoadingKeys?: ReadonlySet<string>;
+  readonly allSessionsUsageErrorsByKey?: ReadonlyMap<string, string>;
+  /** Invoked when the user expands a row's usage panel in the all-sessions
+   * board; optional so existing callers/tests that don't wire real
+   * `sessions.usage` loading keep working unchanged. */
+  readonly onExpandAllSessionsUsage?: ((sessionKey: string) => void) | null;
   /** Optional active background jobs for the selected session (`thread.background.list`). */
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
 }
@@ -481,9 +497,18 @@ export class MetreApp extends LitElement {
   @state() private items: readonly ThreadTurnItem[] = [];
   @state() private sidebarCollapsed = false;
   @state() private connectionModel: ConnectionModel = INITIAL_CONNECTION_MODEL;
-  /** Which of 总谱/差异/工作台 occupies the right-hand workbench slot; null
-   * keeps the workbench slot closed. Toggled by the topbar's pane buttons. */
-  @state() private activePaneMode: TopbarPaneMode | null = null;
+  /** Which pane occupies the right-hand workbench slot; null keeps the
+   * workbench slot closed. The topbar's own three buttons (总谱/差异/工作台)
+   * toggle this via `handleTopbarPaneSelect`; `sessions` (W9-W10-WIRE item
+   * ②'s "全部会话" sidebar-footer entry) and `compare` (item ③) are opened
+   * directly by their own triggers instead, since neither is part of the
+   * topbar's mutually-exclusive three-button group (`topbar-state.ts`'s
+   * `TopbarPaneMode` deliberately excludes them -- see that file's header). */
+  @state() private activePaneMode: PaneMode | null = null;
+  /** Local filter pill selection for the all-sessions board (W9-W10-WIRE
+   * item ②). Kept here rather than in `MetreAppModel` since it is pure
+   * client-side UI state with no gateway round-trip, same as `composerDraft`. */
+  @state() private allSessionsFilter: SessionFilter = "all";
   /** Active mutually-exclusive live-mode overlay (`palette` / `shortcuts-help` /
    * `settings` / `export`), or null when all overlays are closed. */
   @state() private activeOverlay: ActiveLiveOverlay = null;
@@ -562,10 +587,50 @@ export class MetreApp extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
     }
+    /* Slotted into <metre-sidebar-panel>'s narrow, overflow-hidden
+     * .footer-slot (~59px at the 240px sidebar, shared with the METRE mode
+     * switcher, status dot and settings/more actions). Any padding/gap or a
+     * visible connection label here squeezes the mode switcher below its
+     * content width (its wordmark then slides under the status dot) and clips
+     * the 全部会话 button. The connection text stays in this role="status"
+     * container for screen readers; visually, the panel's own status dot and
+     * <metre-offline-banner> already carry the connection state. */
     .sidebar-footer {
-      padding: 4px 10px 8px;
+      padding: 0;
       color: var(--metre-sidebar-muted);
       font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 0;
+    }
+    .sidebar-footer-status {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .sidebar-footer-all-sessions {
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      border-radius: 6px;
+      padding: 2px 4px;
+      flex: none;
+      white-space: nowrap;
+      font: inherit;
+      font-size: 12px;
+    }
+    .sidebar-footer-all-sessions:hover {
+      background: var(--metre-sidebar-hover);
+    }
+    .sidebar-footer-all-sessions[aria-pressed="true"] {
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
+      font-weight: 600;
     }
     .composer-dock {
       padding: 10px 14px;
@@ -968,7 +1033,15 @@ export class MetreApp extends LitElement {
           @metre-sidebar-close=${() => this.setSidebarCollapsed(true)}
         >
           <div class="sidebar-footer" slot="footer" role="status">
-            ${connectionLabel(this.model.connection)}
+            <span class="sidebar-footer-status">${connectionLabel(this.model.connection)}</span>
+            <button
+              type="button"
+              class="sidebar-footer-all-sessions"
+              aria-pressed=${this.activePaneMode === "sessions"}
+              @click=${() => this.toggleAllSessionsBoard()}
+            >
+              全部会话
+            </button>
           </div>
         </metre-sidebar-panel>
         <div slot="stage">${this.renderLiveStage(selectedKey, guard)}</div>
@@ -1201,6 +1274,25 @@ export class MetreApp extends LitElement {
 
   private renderWorkbenchSlot(): TemplateResult | typeof nothing {
     switch (this.activePaneMode) {
+      case "sessions":
+        return html`<metre-all-sessions-board
+          .view=${buildAllSessionsView(this.model.sessions, this.allSessionsFilter)}
+          .filter=${this.allSessionsFilter}
+          .selectedKey=${this.model.selectedKey}
+          .usageByKey=${this.model.allSessionsUsageByKey ?? new Map()}
+          .usageLoadingKeys=${this.model.allSessionsUsageLoadingKeys ?? new Set()}
+          .usageErrorsByKey=${this.model.allSessionsUsageErrorsByKey ?? new Map()}
+          @metre-all-sessions-filter=${(event: CustomEvent<{ filter: SessionFilter }>) => {
+            this.allSessionsFilter = event.detail.filter;
+          }}
+          @metre-all-sessions-select=${(event: CustomEvent<{ sessionKey: string }>) =>
+            this.emitSessionJump(event.detail.sessionKey)}
+          @metre-all-sessions-expand-usage=${(event: CustomEvent<{ sessionKey: string; expanded: boolean }>) => {
+            if (event.detail.expanded) {
+              this.model.onExpandAllSessionsUsage?.(event.detail.sessionKey);
+            }
+          }}
+        ></metre-all-sessions-board>`;
       case "diff":
         return html`<metre-diff-panel .diffText=${this.model.diffText ?? ""}></metre-diff-panel>`;
       case "workbench":
@@ -1255,7 +1347,21 @@ export class MetreApp extends LitElement {
   }
 
   private handleTopbarPaneSelect(event: TopbarPaneSelectEvent): void {
-    this.activePaneMode = nextTopbarPaneMode(this.activePaneMode, event.detail.mode);
+    // Inlines `nextTopbarPaneMode`'s own toggle rule (same-pane re-select
+    // closes the slot) rather than calling it directly: that helper's
+    // signature only accepts `TopbarPaneMode`, but `activePaneMode` is now
+    // the wider `PaneMode` so it can also hold `sessions`/`compare` --
+    // `nextTopbarPaneMode` itself stays unchanged (and still exported/tested
+    // on its own `TopbarPaneMode` contract) for `topbar-state.ts`'s own callers.
+    const { mode } = event.detail;
+    this.activePaneMode = this.activePaneMode === mode ? null : mode;
+  }
+
+  /** Opens the all-sessions board (W9-W10-WIRE item ②'s sidebar-footer entry).
+   * Re-selecting it while already open closes the workbench slot, matching
+   * the topbar's own three-button toggle rule in `handleTopbarPaneSelect`. */
+  private toggleAllSessionsBoard(): void {
+    this.activePaneMode = this.activePaneMode === "sessions" ? null : "sessions";
   }
 
   private handleComposerSubmit(event: CustomEvent<ComposerSubmitEventDetail>): void {
