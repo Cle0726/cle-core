@@ -484,6 +484,29 @@ export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
   return matchesNarrow ? "overlay" : "dock";
 }
 
+/** Whether an open workbench pushes the (non-collapsed) sidebar out of view.
+ * Mirrors `<metre-live-layout>`'s overlay rule that hides the sidebar drawer
+ * while the workbench drawer is open, so the narrow chat column keeps its
+ * width; the topbar's hamburger state and the sidebar toggle follow it. */
+export function sidebarYieldsToWorkbench(splitMode: SplitMode, workbenchOpen: boolean): boolean {
+  return splitMode === "overlay" && workbenchOpen;
+}
+
+/** Next `{ sidebarCollapsed, workbench closed? }` for a sidebar toggle. While the
+ * workbench holds the narrow room the sidebar can't be seen (collapsed or
+ * not), so the toggle always means "show the sidebar": expand it and close
+ * the workbench, which is the "back to the conversation" path. */
+export function nextSidebarToggle(
+  sidebarCollapsed: boolean,
+  splitMode: SplitMode,
+  workbenchOpen: boolean,
+): { readonly sidebarCollapsed: boolean; readonly closeWorkbench: boolean } {
+  if (sidebarYieldsToWorkbench(splitMode, workbenchOpen)) {
+    return { sidebarCollapsed: false, closeWorkbench: true };
+  }
+  return { sidebarCollapsed: !sidebarCollapsed, closeWorkbench: false };
+}
+
 @customElement("metre-app")
 export class MetreApp extends LitElement {
   @property({ attribute: false }) model: MetreAppModel = {
@@ -704,6 +727,19 @@ export class MetreApp extends LitElement {
       background: var(--metre-surface);
       min-height: 0;
       overflow: hidden;
+    }
+    /* 总谱面板正文与 .workbench-content 同一内边距，不贴面板左边框。 */
+    .scenario-summary-body {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px 14px;
+      box-sizing: border-box;
+    }
+    .scenario-summary-body h3,
+    .scenario-summary-body p {
+      margin: 0;
     }
     .scenario-summary-nav-toggle {
       background: var(--metre-surface);
@@ -1027,7 +1063,8 @@ export class MetreApp extends LitElement {
           .activePaneMode=${this.activePaneMode}
           .locked=${Boolean(this.model.locked || this.model.lockStatus?.locked)}
           .theme=${this.model.theme ?? "light"}
-          ?sidebar-expanded=${!this.sidebarCollapsed}
+          ?sidebar-expanded=${!this.sidebarCollapsed &&
+          !sidebarYieldsToWorkbench(this.splitMode, this.activePaneMode !== null)}
           @metre-topbar-sidebar-toggle=${() => this.toggleSidebar()}
           @metre-topbar-pane-select=${(event: TopbarPaneSelectEvent) => this.handleTopbarPaneSelect(event)}
           @metre-topbar-shortcuts-help=${() => {
@@ -1358,7 +1395,11 @@ export class MetreApp extends LitElement {
   }
 
   private toggleSidebar(): void {
-    this.sidebarCollapsed = !this.sidebarCollapsed;
+    const next = nextSidebarToggle(this.sidebarCollapsed, this.splitMode, this.activePaneMode !== null);
+    this.sidebarCollapsed = next.sidebarCollapsed;
+    if (next.closeWorkbench) {
+      this.activePaneMode = null;
+    }
   }
 
   private setSidebarCollapsed(collapsed: boolean): void {
@@ -1432,7 +1473,7 @@ export class MetreApp extends LitElement {
     });
     switch (effect.kind) {
       case "toggle-sidebar":
-        this.sidebarCollapsed = !this.sidebarCollapsed;
+        this.toggleSidebar();
         return true;
       case "toggle-palette":
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "palette");
