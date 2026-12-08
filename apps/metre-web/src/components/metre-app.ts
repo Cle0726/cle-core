@@ -279,6 +279,8 @@ export interface MetreAppModel {
   readonly compareModel?: CompareModel | null;
   /** True while an active comparison locks normal message sends and attachments. */
   readonly compareSendLocked?: boolean;
+  /** True while a side-by-side comparison run is actively streaming. */
+  readonly compareActive?: boolean;
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
@@ -943,6 +945,7 @@ export class MetreApp extends LitElement {
   private renderLive(): TemplateResult {
     const roots = buildSessionTree(this.model.sessions);
     const guard = writeGuard(this.connectionModel.status);
+    const compareModels = this.resolveCompareModels();
     const selectedKey = this.model.selectedKey;
     const runningCount = this.model.sessions.filter((session) => session.hasActiveRun === true).length;
 
@@ -1017,7 +1020,12 @@ export class MetreApp extends LitElement {
                   slot="leading"
                   class="compare-trigger-btn"
                   data-testid="compare-start-btn"
-                  ?disabled=${guard.disabled || this.composerDraft.trim().length === 0}
+                  ?disabled=${guard.disabled ||
+                  this.composerDraft.trim().length === 0 ||
+                  compareModels === null}
+                  title=${compareModels === null
+                    ? "需要至少两个可用模型才能并排对比"
+                    : "用两个模型并排对比回答"}
                   @click=${() => this.handleCompareStart(selectedKey)}
                 >并排答</button>`
               : nothing}
@@ -1303,31 +1311,41 @@ export class MetreApp extends LitElement {
     this.activePaneMode = nextTopbarPaneMode(this.activePaneMode, event.detail.mode);
   }
 
-  private handleCompareStart(sessionKey: string): void {
-    const prompt = this.composerDraft.trim();
-    if (!prompt) {
-      return;
-    }
+  private resolveCompareModels(): readonly [
+    { model: string; label: string },
+    { model: string; label: string },
+  ] | null {
     const menu = this.localEngineMenuDraft ?? this.model.engineMenuState;
-    const candidates: { model: string; label: string }[] = [];
-    const seen = new Set<string>();
+    let first: { model: string; label: string } | null = null;
     for (const engine of menu?.engines ?? []) {
       if (!engine.available) {
         continue;
       }
       for (const option of engine.models) {
-        if (!option.id || seen.has(option.id)) {
+        if (!option.id) {
           continue;
         }
-        seen.add(option.id);
-        candidates.push({ model: option.id, label: option.label });
+        const entry = { model: option.id, label: option.label };
+        if (first === null) {
+          first = entry;
+        } else if (entry.model !== first.model) {
+          return [first, entry];
+        }
       }
     }
-    const sideA = candidates[0] ?? { model: "metre-branch-a", label: "方案一" };
-    const sideB = candidates[1] ?? {
-      model: sideA.model === "metre-branch-b" ? "metre-branch-a" : "metre-branch-b",
-      label: "方案二",
-    };
+    return null;
+  }
+
+  private handleCompareStart(sessionKey: string): void {
+    const prompt = this.composerDraft.trim();
+    if (!prompt) {
+      return;
+    }
+    const pair = this.resolveCompareModels();
+    if (!pair) {
+      return;
+    }
+    const [sideA, sideB] = pair;
     this.composerDraft = "";
     this.dispatchEvent(
       new CustomEvent("metre-compare-start", {
