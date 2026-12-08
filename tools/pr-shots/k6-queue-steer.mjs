@@ -213,7 +213,16 @@ async function interruptThenSend(page, gateway) {
       .filter((r) => r.method === "chat.send" || r.method === "chat.abort")
       .map((r) => (r.method === "chat.send" ? `send:${r.params?.message ?? ""}` : "abort")),
   );
-  const second = await gateway.waitForRequest("chat.send");
+  // The follow-up is the 2nd chat.send (the 1st started the interrupted run).
+  const second = await page.evaluate(
+    () =>
+      (window.openclawControlUiE2eGateway?.requests ?? []).filter(
+        (r) => r.method === "chat.send",
+      )[1],
+  );
+  if (!second?.params?.idempotencyKey) {
+    throw new Error("second chat.send (the follow-up) is missing");
+  }
   const nextRunId = second.params.idempotencyKey;
   await markRunning(gateway, nextRunId);
   await gateway.emitGatewayEvent("agent", {
