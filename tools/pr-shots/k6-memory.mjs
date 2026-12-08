@@ -61,9 +61,17 @@ await captureShots({
       });
     });
     await page.reload();
+    // The entry is native (app-sidebar.ts). In Pinkie's classic shell it is folded into the
+    // footer's 更多工具 menu (classic-shell.css hides [data-laolao-footer-secondary] items), so
+    // open it the way a user does: 更多工具 -> 长期记忆, which clicks the native entry.
     const entry = page.locator(".sidebar-footer-bar > .laolao-memory-entry").first();
-    await entry.waitFor({ timeout: 30000 });
-    await entry.click();
+    await entry.waitFor({ state: "attached", timeout: 30000 });
+    if (await entry.isVisible()) {
+      await entry.click();
+    } else {
+      await page.locator(".laolao-footer-more").first().click();
+      await page.locator('.laolao-footer-overflow__item[data-action="memory"]').first().click();
+    }
     await page.locator("openclaw-memory-drawer .laolao-memory-card").first().waitFor({
       timeout: 15000,
     });
