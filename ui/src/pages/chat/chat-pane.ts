@@ -28,7 +28,6 @@ import {
   uiSessionEventMatches,
 } from "../../lib/sessions/session-key.ts";
 import { SessionUnreadPatchGuard } from "../../lib/sessions/unread.ts";
-import { createHeldFilesTracker } from "../../lib/workbench/workbench.ts";
 import { getSafeLocalStorage } from "../../local-storage.ts";
 import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
 import type { AskUserCardView } from "./ask-user-controller.ts";
@@ -101,6 +100,7 @@ import {
 import {
   createMetreFilesController,
   type MetreFilesControllerApi,
+  type MetreFilesWorkbench,
 } from "./metre-files-controller.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
@@ -950,15 +950,24 @@ class ChatPane extends LitElement {
       }
     });
     // N11 metre-files: hold-while-writing decisions drive the workbench held map.
-    const metreFiles = createMetreFilesController({ tracker: createHeldFilesTracker() });
+    // Reads the workbench's own public held map (read-only access; no new window global).
+    const metreFiles = createMetreFilesController({
+      getWorkbench: () =>
+        (window as unknown as { __pinkieWorkbench?: MetreFilesWorkbench }).__pinkieWorkbench,
+      isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+      getSessionKey: () => this.state?.sessionKey ?? "",
+    });
     this.metreFilesController = metreFiles;
     const handleRunView = (event: Event) => {
       const detail = (event as CustomEvent<{ live?: { active?: boolean } } | null>).detail;
       metreFiles.handleRunView(detail?.live?.active);
     };
+    const handleMetreSessionSelected = () => metreFiles.handleSessionSelected();
     window.addEventListener("pinkie:run-view", handleRunView);
+    window.addEventListener("pinkie:session-selected", handleMetreSessionSelected);
     chatState.addCleanup(() => {
       window.removeEventListener("pinkie:run-view", handleRunView);
+      window.removeEventListener("pinkie:session-selected", handleMetreSessionSelected);
       metreFiles.dispose();
       if (this.metreFilesController === metreFiles) {
         this.metreFilesController = null;
