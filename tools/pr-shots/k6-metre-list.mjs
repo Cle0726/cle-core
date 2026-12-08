@@ -1,0 +1,193 @@
+// K6: Metre sidebar session-list decoration (status dot / unread / relative
+// time / hover actions, one flat date group) -- the already-migrated
+// lib/metre-list/metre-list.ts (#223), now installed from main.ts via
+// metre-list-boot.ts under the legacy window.PinkieMetreList bridge that
+// laolao-session-list.js calls after every Metre redraw.
+//
+// Metre mode, 1440 and 820, day / night. Four Metre sessions: running,
+// waiting, error, and an unread idle one, with updatedAt spread over
+// 刚刚 / N 分钟前 / HH:MM / 昨天.
+//
+// Legacy injection blocked (17:32 rule): every request for
+//   laolao-metre-list.js
+// is answered with an empty 200 (the injection has no stylesheet of its own;
+// its pk-ml-* rules live in laolao-metre-skin.css, which stays). The script
+// fails unless the file was requested and blocked, and unless
+// window.PinkieMetreList is the cle-core bridge (installed non-configurable
+// by defineProperty; the legacy injection assigns a plain property).
+import { captureShots } from "./lib.mjs";
+
+const now = Date.now();
+const min = 60_000;
+const sessionKey = "agent:metre:dashboard:current";
+const BLOCKED = ["laolao-metre-list.js"];
+const BLOCKED_RE = /\/laolao-metre-list\.js(?:\?|$)/;
+
+const base = {
+  agentId: "metre",
+  kind: "direct",
+  model: "gpt-5.5",
+  modelProvider: "openai",
+};
+const sessions = [
+  {
+    ...base,
+    key: sessionKey,
+    label: "重连退避加抖动",
+    displayName: "重连退避加抖动",
+    lastMessagePreview: "正在跑单测…",
+    hasActiveRun: true,
+    status: "running",
+    updatedAt: now - 20_000,
+  },
+  {
+    ...base,
+    key: "agent:metre:dashboard:review-479",
+    label: "审 #479 会话导出",
+    displayName: "审 #479 会话导出",
+    lastMessagePreview: "要不要把导出格式改成 JSONL？",
+    hasActiveRun: false,
+    phase: "waiting",
+    updatedAt: now - 3 * min,
+  },
+  {
+    ...base,
+    key: "agent:metre:dashboard:ci-macos",
+    label: "macOS CI 排查",
+    displayName: "macOS CI 排查",
+    lastMessagePreview: "签名步骤超时。",
+    hasActiveRun: false,
+    status: "error",
+    phase: "error",
+    updatedAt: now - 47 * min,
+  },
+  {
+    ...base,
+    key: "agent:metre:dashboard:docs",
+    label: "补 UPSTREAM.md",
+    displayName: "补 UPSTREAM.md",
+    lastMessagePreview: "已经补完三条上游修复。",
+    hasActiveRun: false,
+    unread: true,
+    updatedAt: now - 26 * 60 * min,
+  },
+];
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "重连退避加上抖动，顺手补单测。" }],
+      timestamp: now - 130_000,
+    },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: "抖动已经加在上限之前，正在跑单测。" }],
+      stopReason: "stop",
+      timestamp: now - 120_000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    // The mode switcher derives Metre from agent:metre:* keys, and metre-lock
+    // would send a locked Metre back to chat.
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "pinkie.fs.status": {
+      root: "/mock/cle-core",
+      workspaceRoot: "/mock/workspace",
+      name: "cle-core",
+      bound: true,
+      agentId: "metre",
+    },
+    "pinkie.fs.list": { entries: [] },
+    "sessions.list": {
+      count: sessions.length,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions,
+    },
+  },
+};
+
+await captureShots({
+  name: "k6-metre-list",
+  route: "chat",
+  scenario,
+  widths: [1440, 820],
+  async setup({ page }) {
+    const blocked = new Set();
+    await page.route(BLOCKED_RE, (route) => {
+      blocked.add(new URL(route.request().url()).pathname.split("/").pop());
+      return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
+    });
+    // captureShots seeds project mode; this init script runs after it, so the
+    // reload boots straight into Metre (the only mode decorate() is called in).
+    await page.addInitScript(() => {
+      localStorage.setItem("laolao:active-mode", "metre");
+      localStorage.setItem("laolao.workspaceMode.v1", "metre");
+      const markMetre = () => document.documentElement?.setAttribute("data-laolao-mode", "metre");
+      markMetre();
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState === "interactive") {
+          markMetre();
+        }
+      });
+    });
+    await page.reload();
+    await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    await page
+      .getByText("抖动已经加在上限之前，正在跑单测。", { exact: true })
+      .first()
+      .waitFor({ timeout: 30_000 });
+
+    // attached, not visible: at 820 the sidebar may be collapsed, which is the
+    // shell's own behaviour; the decoration is still on the rows.
+    for (const state of ["running", "waiting", "error"]) {
+      await page
+        .locator(`.session-row-host > .pk-ml-dot[data-state="${state}"]`)
+        .first()
+        .waitFor({ state: "attached", timeout: 30_000 });
+    }
+    await page
+      .locator(".session-row-host.pk-ml-unread")
+      .first()
+      .waitFor({ state: "attached", timeout: 30_000 });
+    await page
+      .locator(".session-row-aside > .pinkie-session-time")
+      .filter({ hasText: "3 分钟前" })
+      .first()
+      .waitFor({ state: "attached", timeout: 30_000 });
+
+    const missing = BLOCKED.filter((file) => !blocked.has(file));
+    if (missing.length) {
+      throw new Error(`legacy injection not requested/blocked: ${missing.join(", ")}`);
+    }
+    const native = await page.evaluate(() => {
+      const desc = Object.getOwnPropertyDescriptor(globalThis, "PinkieMetreList");
+      return Boolean(desc && desc.configurable === false && desc.writable === false);
+    });
+    if (!native) {
+      throw new Error("window.PinkieMetreList is not the cle-core bridge");
+    }
+
+    // Show the hover actions (置顶 / 重命名 / 归档) on the running row when the
+    // sidebar is on screen.
+    const row = page.locator(`.session-row-host[data-session-key="${sessionKey}"]`).first();
+    if (await row.isVisible()) {
+      await row.hover();
+    }
+    await page.waitForTimeout(300);
+  },
+});
