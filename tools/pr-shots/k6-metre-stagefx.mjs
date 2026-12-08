@@ -9,10 +9,11 @@
 // keep calling window.PinkieMetreStage, which is now the native bridge.
 //
 // lib.mjs opens every context in project mode with reduced motion on. Each
-// shot first asserts turn() declines while Pinkie's own
-// data-pinkie-reduce-motion switch is on (the injection honoured it; the
-// bridge passes the same test to the module), then switches the page to Metre
-// with reduced motion off, starts turn() over main.content and stops the
+// shot reloads straight into Metre (as k6-metre-undo.mjs), so the sidebar,
+// palette and stage all agree from the first frame. It then asserts turn()
+// declines while Pinkie's own data-pinkie-reduce-motion switch is on (the
+// injection honoured it; the bridge passes the same test to the module),
+// turns reduced motion off, starts turn() over main.content and stops the
 // frame clock about halfway through, so the page is caught mid-turn.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
@@ -26,6 +27,7 @@ const scenario = {
   sessionKey: "main",
   historyMessages: [],
   methodResponses: {
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
@@ -39,12 +41,34 @@ async function stubLegacyInjection({ page }) {
   );
 }
 
+// Registered after lib.mjs's own init script, so it wins on the reload.
+async function bootIntoMetre(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("laolao:active-mode", "metre");
+    localStorage.setItem("laolao.workspaceMode.v1", "metre");
+    const applyMode = () => {
+      document.documentElement?.setAttribute("data-laolao-mode", "metre");
+    };
+    applyMode();
+    document.addEventListener("readystatechange", () => {
+      if (document.readyState === "interactive") {
+        applyMode();
+      }
+    });
+  });
+  await page.reload();
+  await page
+    .locator('html[data-laolao-mode="metre"]')
+    .waitFor({ state: "attached", timeout: 30_000 });
+}
+
 await captureShots({
   name: "k6-metre-stagefx-turn",
   route: "chat",
   scenario,
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
+    await bootIntoMetre(page);
     await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     await page.locator("main.content").waitFor({ timeout: 30_000 });
