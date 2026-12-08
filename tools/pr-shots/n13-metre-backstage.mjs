@@ -4,11 +4,11 @@
 // native band runs. Drives the unsynced state with open events only (chat gateway-event +
 // run-view) and asserts none of the legacy globals were published.
 import assert from "node:assert/strict";
-import { captureShots } from "./lib.mjs";
+import { assertNoPinkieModeLabel, captureShots, enterMetreMode } from "./lib.mjs";
 
 const scenario = {
   assistantName: "Pinkie",
-  sessionKey: "main",
+  sessionKey: "agent:metre:main",
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -42,9 +42,8 @@ await captureShots({
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
     await page.locator(".agent-chat__composer-combobox textarea").waitFor({ timeout: 30_000 });
+    await enterMetreMode(page);
     await page.evaluate(() => {
-      document.documentElement.setAttribute("data-laolao-mode", "metre");
-      window.dispatchEvent(new Event("laolao:modechange"));
       // Backend says running, page says idle -> unsynced after the 3s grace window.
       window.dispatchEvent(
         new CustomEvent("pinkie:gateway-event", {
@@ -79,5 +78,6 @@ await captureShots({
     // stay live here; the band never reads them (unit tests cover that).
     const published = await page.evaluate(() => Object.hasOwn(window, "PinkieMetreBackstage"));
     assert.equal(published, false, "native band must not publish window.PinkieMetreBackstage");
+    await assertNoPinkieModeLabel(page);
   },
 });
