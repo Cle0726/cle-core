@@ -21,6 +21,7 @@ import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
+import { installMessageActionsBridge } from "./pages/chat/message-actions-bridge.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
@@ -85,6 +86,10 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
+// K6-6: native window.__pinkieMessageActions compat bridge (historyItem / reloadHistory / paint
+// for the injections that still read it); decides at DOMContentLoaded and stays inert while the
+// legacy laolao-message-actions.js owns it.
+installMessageActionsBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
