@@ -174,6 +174,9 @@ const REGROUPED = "好的，按项目分组：\n\n- 发送方式：接入了新�
  */
 async function interruptThenSend(page, gateway) {
   const blocked = await blockLegacy(page);
+  // Wall-clock marks for the settled shot's chat.history: a real Gateway
+  // never stamps a persisted turn earlier than the client sent it.
+  const runStartedAt = Date.now();
   const { input, runId } = await startRun(page, gateway, "帮我整理这周的周报");
   // Output already on the timeline before the interrupt.
   await gateway.emitGatewayEvent("chat", {
@@ -208,6 +211,8 @@ async function interruptThenSend(page, gateway) {
     undefined,
     { timeout: 10_000 },
   );
+  // The follow-up's optimistic row was stamped before this chat.send went out.
+  const followUpAt = Date.now();
   const order = await page.evaluate(() =>
     (window.openclawControlUiE2eGateway?.requests ?? [])
       .filter((r) => r.method === "chat.send" || r.method === "chat.abort")
@@ -242,30 +247,55 @@ async function interruptThenSend(page, gateway) {
   if (sends !== 1) {
     throw new Error(`follow-up sent ${sends} times, expected once`);
   }
-  return { blocked, nextRunId, order };
+  return { blocked, followUpAt, nextRunId, order, runId, runStartedAt };
 }
 
 /** Timeline facts both interrupt shots check, measured on the page. */
-async function timelineReport(page) {
-  return await page.evaluate(() => {
-    const thread = document.querySelector(".chat-thread")?.textContent ?? "";
-    return {
-      cleLive: document.documentElement.hasAttribute("data-cle-live"),
-      partialKept: thread.includes("修了截图脚本"),
-      queueRows: document.querySelectorAll(".chat-queue__item").length,
-      regrouped: thread.includes("按项目分组："),
-    };
-  });
+async function timelineReport(page, { followUp, regrouped }) {
+  return await page.evaluate(
+    ({ followUpText, regroupedText }) => {
+      const thread = document.querySelector(".chat-thread");
+      const text = thread?.textContent ?? "";
+      // Every rendered message body, user and assistant alike.
+      const bodies = [...(thread?.querySelectorAll(".chat-text") ?? [])].map(
+        (el) => el.textContent ?? "",
+      );
+      return {
+        cleLive: document.documentElement.hasAttribute("data-cle-live"),
+        partialKept: text.includes("修了截图脚本"),
+        queueRows: document.querySelectorAll(".chat-queue__item").length,
+        regrouped: text.includes("按项目分组："),
+        followUpRows: bodies.filter((body) => body.includes(followUpText)).length,
+        regroupedRows: bodies.filter((body) => body.includes(regroupedText)).length,
+        // Consecutive identical rows collapse into one bubble with a ×N badge.
+        duplicateBadges: thread?.querySelectorAll(".chat-duplicate-count").length ?? 0,
+      };
+    },
+    { followUpText: followUp, regroupedText: regrouped },
+  );
 }
 
-function checkTimeline(report) {
+function checkTimeline(report, { settled }) {
   if (!report.partialKept) {
     throw new Error("streamed output was lost on interrupt");
   }
   if (report.queueRows !== 0) {
     throw new Error(`${report.queueRows} queue row(s) left after interrupt-then-send`);
   }
+  // Review 12-08 07:58: the settled 1440-light shot drew the follow-up and its
+  // answer twice. Zero is a failure too (the selector would have missed).
+  if (report.followUpRows !== 1) {
+    throw new Error(`follow-up user row drawn ${report.followUpRows} times, expected once`);
+  }
+  if (settled && report.regroupedRows !== 1) {
+    throw new Error(`regrouped answer drawn ${report.regroupedRows} times, expected once`);
+  }
+  if (report.duplicateBadges !== 0) {
+    throw new Error(`${report.duplicateBadges} collapsed duplicate row(s) on the timeline`);
+  }
 }
+
+const COUNTED = { followUp: FOLLOW_UP, regrouped: "好的，按项目分组：" };
 
 // The new run is live: the page wears Pinkie's running look (see above).
 await captureShots({
@@ -276,9 +306,9 @@ await captureShots({
   async setup({ page, gateway }) {
     const { blocked, order } = await interruptThenSend(page, gateway);
     await page.waitForTimeout(300);
-    const report = await timelineReport(page);
+    const report = await timelineReport(page, COUNTED);
     console.log(`k6-queue-steer-interrupt: ${JSON.stringify({ order, ...report })}`);
-    checkTimeline(report);
+    checkTimeline(report, { settled: false });
     reportBlocked("k6-queue-steer-interrupt", blocked);
   },
 });
@@ -292,22 +322,45 @@ await captureShots({
   scenario,
   widths: [1440, 820],
   async setup({ page, gateway }) {
-    const { blocked, nextRunId, order } = await interruptThenSend(page, gateway);
+    const { blocked, followUpAt, nextRunId, order, runId, runStartedAt } = await interruptThenSend(
+      page,
+      gateway,
+    );
     // A real Gateway has persisted both turns by now (the aborted one with the
     // output it had streamed); the UI reloads chat.history when the run ends.
-    const at = Date.now();
-    const entry = (role, text, offset) => ({
+    // Stamps follow real Gateway order: never earlier than the client sent the
+    // turn, and the final event carries the same timestamp as its persisted
+    // copy. Back-dated stamps (the old at-4000 fixture) made a chat.history
+    // that was in flight across the final look older than the local rows, so
+    // the late-optimistic-tail merge kept both copies (review 12-08 07:58).
+    const finalAt = Math.max(Date.now(), followUpAt + 1);
+    let seq = 0;
+    const entry = (role, text, timestamp, sendRunId) => ({
+      __openclaw: {
+        id: `k6-queue-steer-${++seq}`,
+        seq,
+        ...(sendRunId ? { idempotencyKey: `${sendRunId}:user` } : {}),
+      },
       content: [{ text, type: "text" }],
       role,
-      timestamp: at - 4000 + offset,
+      timestamp,
     });
     await gateway.setHistoryMessages([
-      entry("user", "帮我整理这周的周报", 0),
-      entry("assistant", PARTIAL, 1000),
-      entry("user", FOLLOW_UP, 2000),
-      entry("assistant", REGROUPED, 3000),
+      entry("user", "帮我整理这周的周报", runStartedAt, runId),
+      entry("assistant", PARTIAL, runStartedAt + 1),
+      entry("user", FOLLOW_UP, followUpAt, nextRunId),
+      entry("assistant", REGROUPED, finalAt),
     ]);
-    await gateway.emitChatFinal({ runId: nextRunId, sessionKey, text: REGROUPED });
+    await gateway.emitGatewayEvent("chat", {
+      message: {
+        content: [{ text: REGROUPED, type: "text" }],
+        role: "assistant",
+        timestamp: finalAt,
+      },
+      runId: nextRunId,
+      sessionKey,
+      state: "final",
+    });
     await gateway.emitGatewayEvent("agent", {
       runId: nextRunId,
       sessionKey,
@@ -332,9 +385,9 @@ await captureShots({
       },
     );
     await page.waitForTimeout(900);
-    const report = await timelineReport(page);
+    const report = await timelineReport(page, COUNTED);
     console.log(`k6-queue-steer-interrupt-settled: ${JSON.stringify({ order, ...report })}`);
-    checkTimeline(report);
+    checkTimeline(report, { settled: true });
     if (report.cleLive || !report.regrouped) {
       throw new Error(`run did not settle: ${JSON.stringify(report)}`);
     }
