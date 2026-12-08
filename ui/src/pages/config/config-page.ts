@@ -30,6 +30,7 @@ import {
   type QuickSettingsChannel,
   type QuickSettingsSecurity,
 } from "./quick.ts";
+import { matchingPreset, presetChanges } from "./user-settings-rules.ts";
 import {
   createConfigViewState,
   renderConfig,
@@ -859,6 +860,12 @@ export class ConfigPage extends LitElement {
       onPairMobile: () => void this.context.overlays.openDevicePairSetup(),
       onBrowserEnabledToggle: (enabled) => runtimeConfig.patchForm(["browser", "enabled"], enabled),
       onToolProfileChange: (profile) => runtimeConfig.patchForm(["tools", "profile"], profile),
+      permissionPreset: matchingPreset(configObject),
+      onPermissionPresetChange: (id) => {
+        for (const [path, value] of presetChanges(id, configObject)) {
+          runtimeConfig.patchForm(path, value);
+        }
+      },
       assistantAvatar: appConfig.assistantIdentity.avatar,
       assistantAvatarUrl: appConfig.assistantIdentity.avatar,
       assistantAvatarSource: appConfig.assistantIdentity.avatarSource,
