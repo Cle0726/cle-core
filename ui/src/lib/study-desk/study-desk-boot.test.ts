@@ -1,0 +1,61 @@
+/* @vitest-environment jsdom */
+
+// N10 study-desk boot: host wiring. syncNightMode must reach the controller as
+// onApplyNightTheme (#805 7504139955); legacy injection => inert; no new globals.
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const created: Array<Record<string, unknown>> = [];
+const controller = { reconcile: vi.fn(), destroy: vi.fn() };
+
+vi.mock("./study-desk.ts", () => ({
+  createStudyDeskController: (options: Record<string, unknown>) => {
+    created.push(options);
+    return controller;
+  },
+}));
+
+import { syncNightMode } from "../night-mode-boot.ts";
+import { installStudyDesk } from "./study-desk-boot.ts";
+
+function makeTarget(extra: Record<string, unknown> = {}) {
+  return { document, addEventListener: () => {}, ...extra } as never;
+}
+
+afterEach(() => {
+  created.length = 0;
+  controller.reconcile.mockClear();
+  controller.destroy.mockClear();
+});
+
+describe("installStudyDesk", () => {
+  it("passes syncNightMode as onApplyNightTheme", () => {
+    const boot = installStudyDesk(makeTarget());
+    expect(boot).not.toBeNull();
+    expect(created[0]?.onApplyNightTheme).toBe(syncNightMode);
+    expect(controller.reconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it("is inert when the legacy injection owns __pinkieStudyDesk", () => {
+    expect(installStudyDesk(makeTarget({ __pinkieStudyDesk: {} }))).toBeNull();
+    expect(created).toHaveLength(0);
+  });
+
+  it("routes gwRequest through the legacy sidebar and rejects when absent", async () => {
+    const rpc = vi.fn().mockResolvedValue({ ok: true });
+    installStudyDesk(makeTarget({ __laolaoSidebar: { gwRequest: rpc } }));
+    const gw = created[0]?.gwRequest as (m: string, p?: object, t?: number) => Promise<unknown>;
+    await expect(gw("pinkie.learning.x", { a: 1 }, 5)).resolves.toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith("pinkie.learning.x", { a: 1 }, 5);
+
+    installStudyDesk(makeTarget());
+    const bare = created[1]?.gwRequest as (m: string) => Promise<unknown>;
+    await expect(bare("m")).rejects.toThrow("网关未连接");
+  });
+
+  it("publishes no window globals", () => {
+    const target = makeTarget() as Record<string, unknown>;
+    const before = Object.keys(target).toSorted();
+    installStudyDesk(target as never);
+    expect(Object.keys(target).toSorted()).toEqual(before);
+  });
+});
