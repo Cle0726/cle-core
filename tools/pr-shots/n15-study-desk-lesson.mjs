@@ -80,13 +80,16 @@ async function openLesson({ page, theme }) {
     undefined,
     { timeout: 30_000 },
   );
-  // Assert the lesson view itself rendered: its stage host and lesson bar nodes.
+  // Assert the lesson view itself rendered: its stage host and lesson paper nodes.
+  // The lesson bar (.lesson-bar) is the shared chat strip: it only paints with the
+  // desk-chat adapter (chat/lessonHost, wired in #604) and an active lesson, so it is
+  // not expected on this PR's base.
   await page
     .locator("#pinkie-study-desk .lesson-stage, .pk-tonight .lesson-stage")
     .first()
     .waitFor({ state: "visible", timeout: 30_000 });
   await page
-    .locator("#pinkie-study-desk .lesson-bar, .pk-tonight .lesson-bar")
+    .locator("#pinkie-study-desk .lesson-stage .lesson-paper")
     .first()
     .waitFor({ state: "visible", timeout: 30_000 });
 
