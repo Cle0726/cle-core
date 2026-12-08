@@ -382,9 +382,11 @@ await captureShots({
     ) {
       throw new Error(`host button rules override learning-devices.css ${JSON.stringify(c)}`);
     }
+    // run 48155119697: Chromium serialises the custom property as #211c2be6 (= rgba(33, 28, 43, 0.9)),
+    // so compare parsed channels instead of the text.
     if (
-      report.night.paper !== "rgba(33,28,43,0.9)" ||
-      report.night.lightbox !== "rgb(33, 27, 42)"
+      !sameColor(report.night.paper, [33, 28, 43, 0.9]) ||
+      !sameColor(report.night.lightbox, [33, 27, 42, 1])
     ) {
       throw new Error(
         `Pinkie night ([data-pinkie-night] only) not applied ${JSON.stringify(report.night)}`,
@@ -417,3 +419,35 @@ await captureShots({
     await page.waitForTimeout(300);
   },
 });
+
+// "#rrggbb[aa]" / "rgb[a](r, g, b[, a])" -> [r, g, b, a], or null.
+function parseColor(text) {
+  const value = String(text ?? "").trim();
+  const hex = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value);
+  if (hex) {
+    const n = Number.parseInt(hex[1], 16);
+    const alpha = hex[2] ? Number.parseInt(hex[2], 16) / 255 : 1;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, alpha];
+  }
+  const fn = /^rgba?\(([^)]*)\)$/i.exec(value);
+  if (!fn) {
+    return null;
+  }
+  const parts = fn[1]
+    .split(/[\s,/]+/)
+    .filter(Boolean)
+    .map(Number);
+  if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) {
+    return null;
+  }
+  return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+}
+
+function sameColor(text, expected) {
+  const got = parseColor(text);
+  return (
+    got !== null &&
+    got.slice(0, 3).every((channel, i) => channel === expected[i]) &&
+    Math.abs(got[3] - expected[3]) < 0.01
+  );
+}
