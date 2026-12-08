@@ -25,6 +25,9 @@ await captureShots({
   route: "chat",
   scenario: { sessionKey: "agent:learning:main" },
   widths: [1440, 820],
+  // Learning mode hides the project sidebar, so the default #laolao-session-manager landmark is
+  // never visible; the native shelf's entry button is what this page shows instead (run 48164142387).
+  ready: ".pinkie-library-entry",
   // lib.mjs contract: stub the legacy injection before navigation (no reload in setup).
   async prepare({ page }) {
     await page.route(BLOCKED, (route) => {
