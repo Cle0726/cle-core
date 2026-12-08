@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installClassicShell } from "./classic-shell-boot.ts";
+import { hasLegacyClassicShellScript, installClassicShell } from "./classic-shell-boot.ts";
 
 type InstallResult = NonNullable<ReturnType<typeof installClassicShell>>;
 
@@ -10,6 +10,7 @@ type PinkieGlobal = {
 };
 
 const FALLBACK_RAIL_SELECTOR = '.chat-workspace-rail[data-laolao-fallback-rail="1"]';
+const LEGACY_SCRIPT_SELECTOR = 'script[src*="laolao-classic-shell.js"]';
 const MODE_CHANGE_EVENT = "laolao:modechange";
 
 const handles: InstallResult[] = [];
@@ -47,7 +48,23 @@ function setUrl(pathAndQuery: string): void {
   window.history.replaceState(null, "", pathAndQuery);
 }
 
+// The unit project runs with `isolate: false`, so a leftover legacy <script> tag would make
+// every later install in the shared jsdom document yield; always strip it.
+function removeLegacyScripts(): void {
+  document.querySelectorAll(LEGACY_SCRIPT_SELECTOR).forEach((node) => node.remove());
+}
+
+function addLegacyScript(): void {
+  const script = document.createElement("script");
+  script.src = "/laolao-classic-shell.js?v=1";
+  document.head.append(script);
+}
+
+const FOOTER_MARKUP =
+  '<div class="sidebar-shell__footer"><div class="sidebar-footer-actions"></div></div>';
+
 function resetEnvironment(): void {
+  removeLegacyScripts();
   document.body.innerHTML = "";
   delete document.documentElement.dataset.laolaoClassicShell;
   delete document.documentElement.dataset.laolaoMode;
@@ -98,6 +115,62 @@ describe("installClassicShell", () => {
 
       expect(second).toBeNull();
       expect(pinkieOf(window)?.classicShell).toBe(first.publicApi);
+    });
+
+    it("yields to a legacy laolao-classic-shell.js script tag without installing anything", () => {
+      document.body.innerHTML = FOOTER_MARKUP;
+      const createObserver = vi.fn(() => ({ observe: vi.fn(), disconnect: vi.fn() }));
+      setPinkie(window, { domWatch: { createObserver } });
+      const winAdd = vi.spyOn(window, "addEventListener");
+      const docAdd = vi.spyOn(document, "addEventListener");
+      try {
+        addLegacyScript();
+        expect(hasLegacyClassicShellScript(document)).toBe(true);
+
+        const result = installClassicShell({ win: window, doc: document });
+
+        expect(result).toBeNull();
+        const pinkie = pinkieOf(window);
+        expect(pinkie !== undefined && "classicShell" in pinkie).toBe(false);
+        expect(document.documentElement.dataset.laolaoClassicShell).toBeUndefined();
+        expect(document.querySelector(".sidebar-footer-actions")?.childElementCount).toBe(0);
+        expect(document.querySelector(".laolao-footer-more")).toBeNull();
+        expect(document.querySelector(".laolao-footer-overflow")).toBeNull();
+        expect(createObserver).not.toHaveBeenCalled();
+        expect(winAdd).not.toHaveBeenCalled();
+        expect(docAdd).not.toHaveBeenCalled();
+      } finally {
+        removeLegacyScripts();
+      }
+      expect(hasLegacyClassicShellScript(document)).toBe(false);
+    });
+
+    it("tears down before touching the footer when the legacy script appears after install", () => {
+      document.body.innerHTML = FOOTER_MARKUP;
+      const disconnect = vi.fn();
+      const createObserver = vi.fn(() => ({ observe: vi.fn(), disconnect }));
+      setPinkie(window, { domWatch: { createObserver } });
+      const handle = install();
+      const winRemove = vi.spyOn(window, "removeEventListener");
+      try {
+        addLegacyScript();
+
+        handle.publicApi.render();
+
+        expect(document.querySelector(".laolao-footer-more")).toBeNull();
+        expect(document.querySelector(".laolao-footer-overflow")).toBeNull();
+        expect(document.querySelector(".sidebar-footer-actions")?.childElementCount).toBe(0);
+        expect(pinkieOf(window)?.classicShell).toBeUndefined();
+        expect(disconnect).toHaveBeenCalled();
+        expect(winRemove.mock.calls.some(([type]) => type === MODE_CHANGE_EVENT)).toBe(true);
+
+        // Later renders stay inert even once the tag is gone again.
+        removeLegacyScripts();
+        handle.publicApi.render();
+        expect(document.querySelector(".laolao-footer-more")).toBeNull();
+      } finally {
+        removeLegacyScripts();
+      }
     });
   });
 
