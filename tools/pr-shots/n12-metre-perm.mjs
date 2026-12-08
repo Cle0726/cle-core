@@ -93,14 +93,6 @@ for (const variant of ["metre", "classic"]) {
       const dialog = page.locator("openclaw-exec-approval");
       await dialog.locator(".exec-approval-meta").first().waitFor({ state: "visible" });
       const want = EXPECT[variant];
-      console.log(
-        variant,
-        await page.evaluate(() => [
-          document.documentElement.getAttribute("data-laolao-mode"),
-          localStorage.getItem("openclaw.i18n.locale"),
-          document.documentElement.lang,
-        ]),
-      );
       const rows = await dialog
         .locator(".exec-approval-meta-row")
         .evaluateAll((els) =>
