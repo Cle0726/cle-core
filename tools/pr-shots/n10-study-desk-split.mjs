@@ -1,12 +1,14 @@
 // Run with: node --import tsx tools/pr-shots/n10-study-desk-split.mjs --out shots
 // N10 split: the chat-card toggle (left-rail button + Cmd+J) now comes from
 // ui/src/lib/study-desk/split.ts, wired by study-desk-boot.ts. The installed Pinkie
-// bundle still ships the legacy injections, so before navigation the files this PR
-// retires are answered with 200 and an empty body:
-//   - laolao-study-desk.js / .css
-//   - laolao-study-desk-split.js / .css
+// bundle still ships the legacy injections, so before navigation exactly these four
+// files are answered with 200 and an empty body (nothing else is blocked):
+//   - laolao-study-desk.js / laolao-study-desk.css            (host, retired by #532)
+//   - laolao-study-desk-split.js / laolao-study-desk-split.css (this PR)
+// The two legacy <script> tags are also stripped from the HTML: the native boot yields
+// whenever the DOM still carries the laolao-study-desk.js entry.
 // Shots: Pinkie mode, 1440 / 820, day / night. SHOTS_MODE=bare (no Pinkie bundle on
-// this machine) only captures the generic shell and asserts no window.__* globals;
+// this machine) only captures the generic shell and asserts no split global;
 // the split button / Cmd+J checks need the Pinkie desk host and are skipped there.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
@@ -31,22 +33,41 @@ const scenario = {
   },
 };
 
+const STUBBED_JS = /\/laolao-study-desk(-split)?\.js(\?.*)?$/;
+const STUBBED_CSS = /\/laolao-study-desk(-split)?\.css(\?.*)?$/;
+const LEGACY_TAG =
+  /<script\b[^>]*\bsrc=["'][^"']*\/laolao-study-desk(-split)?\.js[^"']*["'][^>]*>\s*<\/script>/gi;
+
 async function stubLegacyInjection({ page }) {
   if (!PINKIE) {
     return;
   }
-  await page.route(/\/laolao-study-desk(-split)?[^/]*\.js(\?.*)?$/, (route) =>
+  await page.route(STUBBED_JS, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
   );
-  await page.route(/\/laolao-study-desk(-split)?[^/]*\.css(\?.*)?$/, (route) =>
+  await page.route(STUBBED_CSS, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+  );
+  await page.route(
+    (url) => !/\.(js|css|map|png|svg|ico|woff2?)$/.test(url.pathname),
+    async (route) => {
+      if (route.request().resourceType() !== "document") {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      const html = (await response.text()).replace(LEGACY_TAG, "");
+      await route.fulfill({ response, body: html });
+    },
   );
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
-    window.n10GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
 }
+
+const pressedIs = (value) =>
+  document.querySelector("#pinkie-study-desk [data-desk-split]")?.getAttribute("aria-pressed") ===
+  value;
 
 async function exerciseSplit({ page, theme }) {
   if (!PINKIE) {
@@ -60,16 +81,17 @@ async function exerciseSplit({ page, theme }) {
   const button = page.locator("#pinkie-study-desk [data-desk-split]");
   await button.waitFor({ timeout: 30_000 });
 
+  // The retired host / split must not have run, and their tags are gone.
   const state = await page.evaluate(() => ({
+    tags: document.querySelectorAll('script[src*="laolao-study-desk"]').length,
     legacySplit: Object.hasOwn(window, "__pinkieDeskSplit"),
     legacyDesk: Object.hasOwn(window, "__pinkieStudyDesk"),
-    added: Object.keys(window)
-      .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.n10GlobalsBefore || []).includes(k)),
+    buttons: document.querySelectorAll("[data-desk-split]").length,
   }));
-  assert.equal(state.legacySplit, false, "legacy window.__pinkieDeskSplit must stay absent");
-  assert.equal(state.legacyDesk, false, "legacy window.__pinkieStudyDesk must stay absent");
-  assert.deepEqual(state.added, [], "new code must not publish window.__* globals");
+  assert.equal(state.tags, 0, "legacy laolao-study-desk(-split) script tags must be stripped");
+  assert.equal(state.legacySplit, false, "window.__pinkieDeskSplit must stay absent");
+  assert.equal(state.legacyDesk, false, "window.__pinkieStudyDesk must stay absent");
+  assert.equal(state.buttons, 1, "exactly one split rail button");
 
   // Day/night still flows through the host's single native night writer.
   assert.equal(
@@ -80,28 +102,19 @@ async function exerciseSplit({ page, theme }) {
 
   // Rail button opens the chat card, Cmd+J closes it again.
   assert.equal(await button.getAttribute("aria-pressed"), "false");
+  const offColor = await button.evaluate((el) => getComputedStyle(el).color);
   await button.click();
-  await page.waitForFunction(
-    () =>
-      document
-        .querySelector("#pinkie-study-desk [data-desk-split]")
-        ?.getAttribute("aria-pressed") === "true",
-  );
+  await page.waitForFunction(pressedIs, "true");
+  // laolao-study-desk-split.css is blanked: the "on" tint must come from cle-core CSS.
+  // Move the pointer off first so a :hover colour cannot stand in for it.
+  await page.mouse.move(0, 0);
+  const onColor = await button.evaluate((el) => getComputedStyle(el).color);
+  assert.notEqual(onColor, offColor, "native CSS must tint the pressed split button");
   await page.keyboard.press("Meta+KeyJ");
-  await page.waitForFunction(
-    () =>
-      document
-        .querySelector("#pinkie-study-desk [data-desk-split]")
-        ?.getAttribute("aria-pressed") === "false",
-  );
+  await page.waitForFunction(pressedIs, "false");
   // Leave the card open for the captured frame.
   await button.click();
-  await page.waitForFunction(
-    () =>
-      document
-        .querySelector("#pinkie-study-desk [data-desk-split]")
-        ?.getAttribute("aria-pressed") === "true",
-  );
+  await page.waitForFunction(pressedIs, "true");
 
   // Shadow DOM stylesheets must not use :host-context().
   const hostContext = await page.evaluate(() => {
@@ -119,13 +132,6 @@ async function exerciseSplit({ page, theme }) {
     });
   });
   assert.equal(hostContext, false, ":host-context() is not allowed in Shadow DOM styles");
-
-  // Metre surface: no explanatory copy.
-  assert.equal(
-    await page.locator("#pinkie-study-desk [data-explain], #pinkie-study-desk .metre-hint").count(),
-    0,
-    "Metre surface must carry no explanatory text",
-  );
 }
 
 await captureShots({

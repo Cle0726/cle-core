@@ -11,8 +11,13 @@
  * - Wires the split (chat-card) toggle: rail button + ⌘J via `createDeskSplitController`,
  *   destroyed together with the controller; still no `window.__*`.
  * - Wires the native desk kit (`createDeskKit`, one instance per boot) into the controller
- *   via `deskKit`; no `window.__*` is published for it.
- * - Inert when the legacy injection already owns `window.__pinkieStudyDesk`.
+ *   via `deskKit`; no `window.__*` is published for it. Created after the inert check;
+ *   the kit is lazy (`#pk-sprite` is appended on the first star), so creating it adds no DOM.
+ * - Inert when the DOM already carries the legacy `laolao-study-desk.js` script entry
+ *   (the head fragment ships it as type="application/x-pinkie-legacy" until
+ *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
+ *   The legacy split rides on the same host, so yielding here also keeps ⌘J from
+ *   being bound twice on `document`.
  */
 import { syncNightMode } from "../night-mode-boot.ts";
 import { createDeskKit } from "./desk-kit.ts";
@@ -24,7 +29,7 @@ import {
 } from "./study-desk.ts";
 import type { StudyDeskRequestFn } from "./types.ts";
 
-const LEGACY_DESK = "__pinkieStudyDesk";
+const LEGACY_DESK_SCRIPT = 'script[src*="/laolao-study-desk.js"]';
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 
 type Rpc = (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
@@ -45,7 +50,7 @@ export function installStudyDesk(
   overrides: Partial<StudyDeskControllerOptions> = {},
 ): StudyDeskBoot | null {
   const doc = target.document;
-  if (!doc || Object.hasOwn(target, LEGACY_DESK)) {
+  if (!doc || doc.querySelector(LEGACY_DESK_SCRIPT)) {
     return null;
   }
   const gwRequest: StudyDeskRequestFn = (async (
@@ -76,18 +81,36 @@ export function installStudyDesk(
     window: target as unknown as Window,
   });
 
-  const reconcile = (): void => controller.reconcile();
+  let disposed = false;
+  const teardown = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    doc.removeEventListener("DOMContentLoaded", onReady);
+    split.destroy();
+    controller.destroy();
+  };
+  const onReady = (): void => {
+    if (disposed) {
+      return;
+    }
+    // The legacy injection may have been inserted while the document was loading:
+    // yield to it instead of running two desks (and two ⌘J listeners).
+    if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
+      teardown();
+      return;
+    }
+    controller.reconcile();
+  };
   if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", reconcile, { once: true });
+    doc.addEventListener("DOMContentLoaded", onReady, { once: true });
   } else {
-    reconcile();
+    onReady();
   }
   return {
     controller,
     split,
-    dispose: () => {
-      split.destroy();
-      controller.destroy();
-    },
+    dispose: teardown,
   };
 }
