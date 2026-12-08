@@ -40,6 +40,7 @@ import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
 import { bindRecapTelemetryLive } from "./controllers/recap-telemetry-wire.js";
+import { createSafetyLivePort } from "./controllers/safety-live-port.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
@@ -930,6 +931,10 @@ export async function bootstrap(): Promise<void> {
     },
   });
   let lockStatus: MetreLockStatus | null = null;
+  const safety = createSafetyLivePort(
+    { rpc: gateway, getConnectionState: () => gateway.getState() },
+    () => lockStatus?.locked !== false,
+  );
   let approvalController: ApprovalController | null = null;
   let approvalThreadId: string | null = null;
   let approvalQueue: ApprovalQueue | null = null;
@@ -975,7 +980,7 @@ export async function bootstrap(): Promise<void> {
     approvalThreadId = nextKey;
     approvalQueue = reconnectCatchup.getCachedApprovalQueue(nextKey);
     approvalRefreshSeq += 1;
-    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey) : null;
+    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey, safety.execApprovalsGateway) : null;
   };
   syncApprovalController(selectedKey);
 
@@ -1019,6 +1024,7 @@ export async function bootstrap(): Promise<void> {
       connection: gateway.getState(),
       selectedKey,
       rpc: gateway,
+      safety,
       onManualRetry: () => gateway.start(),
       theme,
       locked,
