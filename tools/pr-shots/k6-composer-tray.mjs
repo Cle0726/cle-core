@@ -1,7 +1,26 @@
 // K6 composer-tray (laolao-composer-tray.js): the 「工具箱」 button under the
 // composer, collapsed and opened, day / night. Run with:
 //   node --import tsx tools/pr-shots/k6-composer-tray.mjs --out shots
+//
+// Blocked in Pinkie mode: laolao-composer-tray.js and laolao-composer-tray.css
+// (the injection this PR migrates) are answered with an empty 200, so the
+// shots show only what the native tray draws — with the legacy script present
+// the native tray stands down. captureShots runs `setup` after the first
+// navigation, so the route is installed there and the page reloaded.
 import { captureShots } from "./lib.mjs";
+
+const BLOCKED = /\/laolao-composer-tray\.(?:js|css)(?:\?|$)/;
+
+async function blockLegacyTray(page) {
+  await page.route(BLOCKED, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
+      body: "",
+    }),
+  );
+  await page.reload();
+}
 
 const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
@@ -68,6 +87,7 @@ await captureShots({
   route: "chat",
   scenario,
   async setup({ page }) {
+    await blockLegacyTray(page);
     await waitForComposer(page);
   },
 });
@@ -77,6 +97,7 @@ await captureShots({
   route: "chat",
   scenario,
   async setup({ page }) {
+    await blockLegacyTray(page);
     await waitForComposer(page);
     await page.locator(".agent-chat__input .pinkie-tray-btn").click({ timeout: 30_000 });
     await page.locator('.pinkie-tray .pinkie-tray__row[data-key="research"]').waitFor();
