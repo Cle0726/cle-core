@@ -58,6 +58,9 @@ export async function captureShots({
   setup,
   widths = [1440, 820],
   themes = ["light", "dark"],
+  // false: the captured frame is a full-screen surface (e.g. a study-desk card) that hides
+  // the app shell, so do not wait for the session manager to be visible.
+  shellReady = true,
 }) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name) || !/^\/?[a-zA-Z0-9/_-]*$/.test(route)) {
     throw new Error("Invalid screenshot name or route");
@@ -119,7 +122,9 @@ export async function captureShots({
           }
           await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
           if (pinkie) {
-            await page.locator("#laolao-session-manager").waitFor({ timeout: 30000 });
+            if (shellReady) {
+              await page.locator("#laolao-session-manager").waitFor({ timeout: 30000 });
+            }
             await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
           }
           await page.screenshot({
