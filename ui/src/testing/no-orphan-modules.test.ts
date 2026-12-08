@@ -772,11 +772,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "无生产引用,仅 1 个测试引用",
   ],
   [
-    "lib/study-game-modes/loadout.ts",
-    "laolao-game-loadout.js",
-    "仅被孤儿簇引用: lib/study-game-modes/index.ts",
-  ],
-  [
     "lib/study-game-modes/practice.ts",
     "laolao-game-practice.js",
     "仅被孤儿簇引用: lib/study-game-modes/index.ts",
@@ -785,11 +780,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "lib/study-game-modes/shop.ts",
     "laolao-game-shop.js",
     "仅被孤儿簇引用: lib/study-game-modes/index.ts",
-  ],
-  [
-    "lib/study-game-modes/types.ts",
-    "laolao-game-battle.js (同目录推断,源码未逐文件标注)",
-    "仅被孤儿簇引用: lib/study-game-modes/battle.ts, lib/study-game-modes/exam.ts, lib/study-game-modes/index.ts, lib/study-game-modes/loadout.ts, lib/study-game-modes/practice.ts, lib/study-game-modes/shop.ts, lib/study-game-modes/world.ts",
   ],
   [
     "lib/study-game-modes/world.ts",
