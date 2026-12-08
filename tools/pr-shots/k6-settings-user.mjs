@@ -55,7 +55,6 @@ await captureShots({
   name: "k6-settings-user",
   route: "config",
   scenario,
-  widths: [1440],
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
     const row = page.locator('[data-testid="qs-permission-presets"]');
@@ -118,5 +117,7 @@ await captureShots({
     } else {
       console.log(`k6-settings-user: blocked ${[...blocked].join(", ")}`);
     }
+    // 820 is a narrow layout: keep the preset row in frame for the shot.
+    await row.scrollIntoViewIfNeeded();
   },
 });
