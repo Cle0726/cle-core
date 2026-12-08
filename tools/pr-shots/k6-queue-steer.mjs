@@ -1,6 +1,6 @@
 // Run with: node --import tsx tools/pr-shots/k6-queue-steer.mjs --out shots
 // K6: laolao-queue-steer.js migrated into cle-core — while a run is busy the
-// composer shows the "立即追加 / 结束后发送" toggle; switched to "结束后发送", a
+// composer shows the "立即追加 / 结束后发" toggle; switched to "结束后发", a
 // follow-up stays queued with the "结束后发送" row label.
 //
 // Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
@@ -87,8 +87,8 @@ await captureShots({
       };
     });
     console.log(`k6-queue-steer: ${JSON.stringify(report)}`);
-    if (report.label !== "结束后发送") {
-      throw new Error(`toggle label is ${report.label}, expected 结束后发送`);
+    if (report.label !== "结束后发") {
+      throw new Error(`toggle label is ${report.label}, expected 结束后发`);
     }
     if (report.buddyVisibility === "visible") {
       throw new Error("companion still drawn over the queue row");

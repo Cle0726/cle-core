@@ -9,7 +9,7 @@
  *   both end there) — while a run is busy and the follow-up mode is "立即追加",
  *   the native queue item that send creates is steered into the run;
  * - `steer(id)` from the queue row's Steer button;
- * - `view()` per render — the composer draws the "立即追加 / 结束后发送" toggle,
+ * - `view()` per render — the composer draws the "立即追加 / 结束后发" toggle,
  *   the send button's queue state and the row labels from it;
  * - `tick()` on a timer — prunes delivered steers only, never sends.
  *

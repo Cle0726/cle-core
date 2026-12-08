@@ -7,7 +7,7 @@
  * via `[data-theme-mode]` / `[data-pinkie-night]` selectors and CSS variables.
  */
 
-/* "立即追加 / 结束后发送" toggle — only rendered while a run is in progress. */
+/* "立即追加 / 结束后发" toggle — only rendered while a run is in progress. */
 html:not(#pk-queue-steer) .agent-chat__composer-actions .laolao-followup-mode-btn {
   order: -1;
   display: inline-flex;
