@@ -2,10 +2,23 @@
 // The sidebar must show exactly one "在跑 N" pill before the new-session control.
 // On main the legacy laolao-session-board.js injection and the native
 // SessionBoardController each drew one (pr-shots #468 / #717, Pinkie + Metre 1440).
-// Fails the run when more than one visible pill is on the page.
+// The native board owns the pill and marks it data-native; the legacy injection
+// yields to that marker (super-pinkie win/kx9-board-pill-legacy-yield). This run
+// installs super-pinkie main, which does not yield yet, so the legacy pill script
+// is answered with an empty 200 (its data engine laolao-session-board-data.js is
+// untouched) and the run fails unless it was requested. Fails the run unless
+// exactly one visible pill is on the page and it is the native one.
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
+const LEGACY_PILL_RE = /\/laolao-session-board\.js(\?|$)/;
+let blockedLegacy = 0;
+async function blockLegacyPill({ page }) {
+  await page.route(LEGACY_PILL_RE, (route) => {
+    blockedLegacy += 1;
+    return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
+  });
+}
 const sessionKey = "agent:main:pill:current";
 const session = (key, label, extra) => ({
   key,
@@ -107,15 +120,16 @@ async function expectOnePill(page) {
   // slower one time to paint before counting.
   await page.waitForTimeout(2000);
   const count = await pills.count();
-  const owner = await page.evaluate(() =>
-    globalThis.Pinkie?.sessionBoardUi ? "legacy injection" : "native controller",
-  );
-  if (count !== 1) {
+  const native = await page.locator("aside.sidebar .pk-sb-pill[data-native]:visible").count();
+  if (count !== 1 || native !== 1) {
     throw new Error(
-      `expected exactly one visible 在跑 pill, found ${count} (board owner: ${owner})`,
+      `expected exactly one visible native 在跑 pill, found ${count} (${native} native)`,
     );
   }
-  console.log(`one 在跑 pill: ${(await pills.first().textContent())?.trim()} (${owner})`);
+  if (blockedLegacy === 0) {
+    throw new Error("laolao-session-board.js was never requested; the block proves nothing");
+  }
+  console.log(`one native 在跑 pill: ${(await pills.first().textContent())?.trim()}`);
 }
 
 await captureShots({
@@ -124,6 +138,7 @@ await captureShots({
   scenario,
   widths: [1440],
   themes: ["light"],
+  prepare: blockLegacyPill,
   async setup({ page }) {
     await expectOnePill(page);
   },
@@ -135,6 +150,7 @@ await captureShots({
   scenario: metreScenario,
   widths: [1440],
   themes: ["light"],
+  prepare: blockLegacyPill,
   async setup({ page }) {
     // captureShots seeds project mode; this init script runs after it, so the
     // reload boots straight into Metre (same as k6-metre-allow.mjs).

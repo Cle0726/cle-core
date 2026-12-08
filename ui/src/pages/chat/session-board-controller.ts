@@ -35,11 +35,11 @@ export interface SessionBoardMetreHost {
 export const SESSION_BOARD_METRE_HOST_KEY = "__pinkieMetreBoard";
 
 /**
- * Key the legacy `laolao-session-board.js` injection publishes on `window.Pinkie`.
- * While that injection is still shipped it draws its own pill, panel and Metre block,
- * so the native board stands down instead of drawing a second "在跑 N" pill.
+ * Marks every node the native board draws (pill, panel host, Metre block). The legacy
+ * `laolao-session-board.js` injection checks for `.pk-sb-pill[data-native]` on every
+ * paint and draws nothing of its own while it is there, so the sidebar keeps one pill.
  */
-export const SESSION_BOARD_LEGACY_UI_KEY = "sessionBoardUi";
+export const SESSION_BOARD_NATIVE_ATTR = "data-native";
 
 export interface SessionBoardControllerOptions {
   /** Called whenever the board's own state changed and the host must re-render. */
@@ -120,9 +120,6 @@ export class SessionBoardController {
       this.options.requestUpdate();
     });
     listen("pinkie:metre-board-open", () => {
-      if (this.legacyActive()) {
-        return;
-      }
       this.board.start().catch(() => {});
       this.view = this.board.view();
       this.paintMetre();
@@ -176,15 +173,7 @@ export class SessionBoardController {
       if (previous === false) {
         this.target.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
       }
-      if (this.legacyActive()) {
-        // The legacy pill reads its number only after laolao:sessions-changed, which
-        // otherwise first fires on a live session event: sessions already running at
-        // launch would show no pill. Nudge it once per connect, where the native
-        // board would have read its own badge.
-        this.win.dispatchEvent(new Event("laolao:sessions-changed"));
-      } else {
-        this.readBadge();
-      }
+      this.readBadge();
     }
     this.paintPanel();
     this.options.requestUpdate();
@@ -205,12 +194,6 @@ export class SessionBoardController {
 
   isOpen(): boolean {
     return this.panelOpen;
-  }
-
-  /** True while the legacy `laolao-session-board.js` injection owns the board (see {@link SESSION_BOARD_LEGACY_UI_KEY}). */
-  legacyActive(): boolean {
-    const pinkie = (this.win as unknown as { Pinkie?: Record<string, unknown> | null }).Pinkie;
-    return Boolean(pinkie?.[SESSION_BOARD_LEGACY_UI_KEY]);
   }
 
   private metreHost(): SessionBoardMetreHost | undefined {
@@ -234,12 +217,7 @@ export class SessionBoardController {
   }
 
   private readBadge(): void {
-    if (
-      this.legacyActive() ||
-      this.panelOpen ||
-      this.metreShown() ||
-      this.now() - this.badgeAt < SESSION_BOARD_BADGE_MS
-    ) {
+    if (this.panelOpen || this.metreShown() || this.now() - this.badgeAt < SESSION_BOARD_BADGE_MS) {
       return;
     }
     if (!this.options.getClient()) {
@@ -260,7 +238,7 @@ export class SessionBoardController {
   // ---------- open / close ----------
 
   open(): boolean {
-    if (this.skin() === "metre" || this.legacyActive()) {
+    if (this.skin() === "metre") {
       return false;
     }
     this.lastFocus = this.doc.activeElement;
@@ -311,9 +289,6 @@ export class SessionBoardController {
   // ---------- pill ----------
 
   renderPill(): TemplateResult | typeof nothing {
-    if (this.legacyActive()) {
-      return nothing;
-    }
     if (!this.options.getClient() && !this.panelOpen) {
       return nothing;
     }
@@ -332,6 +307,7 @@ export class SessionBoardController {
     return html`<button
       type="button"
       class="pk-sb-pill"
+      data-native="1"
       ?hidden=${hidden}
       data-skin=${skin}
       data-ask=${ask ? "1" : "0"}
@@ -400,6 +376,7 @@ export class SessionBoardController {
     if (!this.panelNode) {
       this.panelNode = this.doc.createElement("div");
       this.panelNode.className = "pk-sb-panel-host";
+      this.panelNode.setAttribute(SESSION_BOARD_NATIVE_ATTR, "1");
     }
     if (!this.panelNode.isConnected) {
       this.doc.body.append(this.panelNode);
@@ -457,12 +434,13 @@ export class SessionBoardController {
 
   private paintMetre(focusFold = false): void {
     const board = this.metreHost();
-    if (!board || !this.metreShown() || this.legacyActive()) {
+    if (!board || !this.metreShown()) {
       return;
     }
     if (!this.metreNode) {
       const node = this.doc.createElement("div");
       node.className = "pk-sb-metre";
+      node.setAttribute(SESSION_BOARD_NATIVE_ATTR, "1");
       node.addEventListener("click", (event) => this.onListClick(event, false));
       node.addEventListener("keydown", (event) => this.onListKeydown(event, false));
       this.metreNode = node;
