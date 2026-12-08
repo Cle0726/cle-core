@@ -66,7 +66,11 @@ import {
   resolvePreferredSessionForAgent,
   resolveSessionAgentFilterOptions,
 } from "../lib/sessions/session-options.ts";
-import { publishSidebarHandle } from "../lib/sidebar-publish/sidebar-publish.ts";
+import {
+  publishSidebarHandle,
+  resolveCurrentSidebarMode,
+} from "../lib/sidebar-publish/sidebar-publish.ts";
+import { SIDEBAR_ACTIVE_MODE_KEY } from "../lib/sidebar-state/state.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
@@ -233,6 +237,14 @@ class AppSidebar extends LitElement {
       },
       navigateSession: (key) => this.selectSession(key),
       isConnected: () => this.connected,
+      currentMode: () =>
+        resolveCurrentSidebarMode({
+          presented: document.documentElement.getAttribute("data-laolao-mode"),
+          pageSessionKey:
+            new URL(globalThis.location.href).searchParams.get("session") ||
+            this.getRouteSessionKey(),
+          stored: getSafeLocalStorage()?.getItem(SIDEBAR_ACTIVE_MODE_KEY),
+        }),
     });
   }
 
