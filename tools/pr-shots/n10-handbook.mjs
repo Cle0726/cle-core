@@ -133,4 +133,6 @@ await captureShots({
   scenario,
   prepare: stubLegacyInjection,
   setup: exerciseHandbook,
+  // Learning mode: #pinkie-study-desk covers the viewport and the session manager stays hidden.
+  shellReady: false,
 });
