@@ -87,6 +87,8 @@ export const INTERRUPT_SETTLE_TIMEOUT_MS = 10_000;
 const INTERRUPT_POLL_MS = 50;
 /** Toast when the run did not stop in time and the message falls back to the queue. */
 export const INTERRUPT_TIMEOUT_NOTICE = "当前这一轮没能马上停下，这条消息改为本轮结束后发送。";
+/** Toast when stopping the run or sending next failed; the message stays queued. */
+export const INTERRUPT_FAILED_NOTICE = "立即追加没能完成，这条消息还在队列里。";
 
 /** The queue-item fields interrupt-then-send reads. */
 interface InterruptQueueItem {
@@ -206,6 +208,7 @@ export function createNativeQueueSteer(
     }
   };
 
+  /** Never rejects: a failed stop / send-next leaves the message queued and says so. */
   const interruptThenSend = async (id: string): Promise<void> => {
     const state = paneState();
     const item = findItem(id);
@@ -226,6 +229,8 @@ export function createNativeQueueSteer(
       if (next && !isInFlight(next) && !busy()) {
         await state.retryQueuedChatMessage?.(id);
       }
+    } catch {
+      notifyQueueSteer(INTERRUPT_FAILED_NOTICE, scope);
     } finally {
       hidden.delete(id);
       repaint();
