@@ -29,8 +29,11 @@ export class MetreDiffTree extends LitElement {
 
   private toggleDirectory(key: string): void {
     const next = new Set(this.collapsed);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
     this.collapsed = next;
   }
 
@@ -60,8 +63,16 @@ export class MetreDiffTree extends LitElement {
       padding: 6px 10px;
       cursor: pointer;
       color: var(--metre-text);
+      font-family: inherit;
       font-size: 13px;
       box-sizing: border-box;
+    }
+    .chevron {
+      flex: 0 0 auto;
+      width: 10px;
+      color: var(--metre-muted);
+      font-size: 11px;
+      line-height: 1;
     }
     .row:hover {
       background: var(--metre-sidebar-hover);
@@ -132,6 +143,7 @@ export class MetreDiffTree extends LitElement {
           style=${`padding-left:${indent}px`}
           @click=${() => this.toggleDirectory(node.key)}
         >
+          <span class="chevron" aria-hidden="true">${open ? "▾" : "▸"}</span>
           <span class="name">${node.name}</span>
         </button>
         ${open
