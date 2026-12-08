@@ -51,6 +51,9 @@ import type { MetreLockGate } from "./approval/metre-lock-gate.js";
 import { ApprovalController } from "./approval/approval-controller.js";
 import { MetreLockController } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
+import type { MetreMemoryEditor } from "./memory-editor/metre-memory-editor.js";
+import type { MemoryItem } from "./memory-editor/memory-editor-state.js";
+import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
 import { parseUnifiedDiff } from "./diff/diff-parser.js";
 import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection-state.js";
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
@@ -979,5 +982,150 @@ describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
     // switches back to "主对话", which already owns its own column here.
     expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
     expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
+  });
+});
+
+describe("MetreApp live-mode DOM wiring for the project-memory overlay", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  const MEMORY_ITEM: MemoryItem = {
+    id: "mem-1",
+    category: "project",
+    categoryName: "项目",
+    text: "示例记忆",
+    pinned: false,
+    updatedAt: 1,
+  };
+
+  function memorySnapshot(overrides: Partial<MemoryEditorBridgeSnapshot> = {}): MemoryEditorBridgeSnapshot {
+    return {
+      sessionKey: "t1",
+      items: [MEMORY_ITEM],
+      loading: false,
+      supported: true,
+      locked: false,
+      error: null,
+      busyIds: new Set(),
+      ...overrides,
+    };
+  }
+
+  // Opens the "score" workbench pane (where <metre-tuning-rehearsal-card> lives) by
+  // dispatching the same event <metre-topbar>'s pane buttons emit, then clicks that
+  // card's own "编辑记忆" trigger -- the real path that reaches BOARD_OPEN_MEMORY_EVENT,
+  // never dispatching the overlay-open event directly on <metre-app>.
+  async function openMemoryOverlayViaScorePane(app: MetreApp): Promise<void> {
+    const topbar = app.shadowRoot!.querySelector("metre-topbar")!;
+    topbar.dispatchEvent(
+      new CustomEvent("metre-topbar-pane-select", {
+        detail: { mode: "score" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+    const card = app.shadowRoot!.querySelector("metre-tuning-rehearsal-card")!;
+    const trigger = card.shadowRoot!.querySelector<HTMLButtonElement>(".edit-memory-btn")!;
+    trigger.click();
+    await app.updateComplete;
+  }
+
+  it("omits the memory-editor overlay until the tuning card's 编辑记忆 button toggles it open", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "t1",
+      memoryEditor: memorySnapshot(),
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector("metre-memory-editor")).toBeNull();
+
+    await openMemoryOverlayViaScorePane(app);
+
+    const editor = app.shadowRoot!.querySelector<MetreMemoryEditor>("metre-memory-editor");
+    expect(editor).not.toBeNull();
+    expect(editor!.items).toEqual([MEMORY_ITEM]);
+  });
+
+  it("forwards memory-edit-committed from the mounted editor to onMemoryEdit with id and text", async () => {
+    const onMemoryEdit = vi.fn();
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "t1",
+      memoryEditor: memorySnapshot(),
+      onMemoryEdit,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    await openMemoryOverlayViaScorePane(app);
+
+    const editor = app.shadowRoot!.querySelector<MetreMemoryEditor>("metre-memory-editor")!;
+    editor.dispatchEvent(
+      new CustomEvent("memory-edit-committed", {
+        detail: { id: "mem-1", text: "改好的记忆" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+
+    expect(onMemoryEdit).toHaveBeenCalledWith("mem-1", "改好的记忆");
+  });
+
+  it("shows the bridge's clean error message in the overlay without ever fabricating item data", async () => {
+    // The card's "编辑记忆" button only renders once items exist and there is no
+    // error (see renderMemorySection's branches), so the overlay must first be
+    // opened from a clean, populated state -- then the bridge can transition to
+    // an error with no items, which is the real shape a live gateway failure
+    // takes on an already-open overlay.
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "t1",
+      memoryEditor: memorySnapshot(),
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    await openMemoryOverlayViaScorePane(app);
+    expect(app.shadowRoot!.querySelector("metre-memory-editor")).not.toBeNull();
+
+    app.model = {
+      ...app.model,
+      memoryEditor: memorySnapshot({ items: [], error: "加载项目记忆失败" }),
+    };
+    await app.updateComplete;
+
+    const alert = app.shadowRoot!.querySelector('[role="alert"]');
+    expect(alert?.textContent).toBe("加载项目记忆失败");
+    const editor = app.shadowRoot!.querySelector<MetreMemoryEditor>("metre-memory-editor");
+    expect(editor!.items).toEqual([]);
+  });
+
+  it("the overlay's own close button closes it again", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "t1",
+      memoryEditor: memorySnapshot(),
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    await openMemoryOverlayViaScorePane(app);
+    expect(app.shadowRoot!.querySelector("metre-memory-editor")).not.toBeNull();
+
+    const closeButton = app.shadowRoot!.querySelector<HTMLButtonElement>(".memory-editor-close");
+    closeButton!.click();
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector("metre-memory-editor")).toBeNull();
   });
 });

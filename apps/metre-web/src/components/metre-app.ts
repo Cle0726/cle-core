@@ -148,6 +148,34 @@ import type {
   EnsembleBoardSelectThreadDetail,
 } from "./ensemble/metre-ensemble-board.js";
 import type { MetreBoardSnapshotView } from "../controllers/board-controller.js";
+// W-B-WIRE: real-data wiring for the B2-B5 ensemble cards -- five standalone
+// Lit elements (#425/#429/#430), each already unit-tested in isolation and
+// never before mounted into this file (see their own "this file and its
+// test are the full extent of this PR" scope notes). `board-cards-projection.js`
+// supplies the pure `BoardControllerState -> card props` mappings so this file
+// stays a thin assembly layer, matching `ensembleBoardModel()`'s existing split.
+import "./ensemble/metre-program-card.js";
+import "./ensemble/metre-waiting-card.js";
+import type { WaitingAnswerDetail } from "./ensemble/metre-waiting-card.js";
+import "./ensemble/metre-measures-patches-card.js";
+import type { MetreBoardOpenPatchDetail } from "./ensemble/metre-measures-patches-card.js";
+import "./ensemble/metre-board-controls.js";
+import type { BoardActionsController } from "../controllers/board-actions-controller.js";
+import "./ensemble/metre-tuning-rehearsal-card.js";
+import type { EnsembleRehearsalItem } from "./ensemble/metre-tuning-rehearsal-card.js";
+import "./memory-editor/metre-memory-editor.js";
+import type { MemoryEditCommittedEventDetail } from "./memory-editor/metre-memory-editor.js";
+import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
+import {
+  buildVoiceTitleMap,
+  projectBoardControlVoices,
+  projectMeasuresAndPatches,
+  projectMemoryEntries,
+  projectProgramSteps,
+  projectProgramVoiceMetrics,
+  projectTuningSummary,
+  projectWaitingCardItems,
+} from "./ensemble/board-cards-projection.js";
 import "./search/metre-command-palette.js";
 import type {
   CommandRunEventDetail,
@@ -266,6 +294,22 @@ export interface MetreAppModel {
    * `MetreBoardSnapshotView` from `#342`/`#349` or a pre-built
    * `EnsembleBoardModel`. Absent/null renders the empty board safely. */
   readonly boardSnapshot?: MetreBoardSnapshotView | EnsembleBoardModel | null;
+  /** Controller backing the B2-B5 ensemble cards' header controls and
+   * per-voice actions (`<metre-board-controls>`). Absent/null keeps that
+   * card's write buttons unmounted rather than wired to nothing. */
+  readonly boardActionsController?: BoardActionsController | null;
+  /** Optional live project-memory snapshot for 调音卡's memory list and the
+   * memory-editor overlay. Absent/null means "not wired yet", same contract
+   * as `recap`/`telemetrySummary` above -- never fabricated here. */
+  readonly memoryEditor?: MemoryEditorBridgeSnapshot | null;
+  /** Optional host callback invoked on a successful inline memory edit. */
+  readonly onMemoryEdit?: ((id: string, text: string) => void) | null;
+  /** Optional host callback invoked when a memory's pinned state is toggled. */
+  readonly onMemoryPin?: ((id: string, pinned: boolean) => void) | null;
+  /** Optional host callback invoked when a memory is deleted. */
+  readonly onMemoryDelete?: ((id: string) => void) | null;
+  /** Optional host callback invoked to dismiss the memory bridge's current error. */
+  readonly onMemoryClearError?: (() => void) | null;
   /** Optional controlled settings snapshot for `<metre-settings-panel>`;
    * falls back to `DEFAULT_METRE_SETTINGS` when the panel is opened. */
   readonly settings?: MetreSettingsState | null;
@@ -564,6 +608,34 @@ export class MetreApp extends LitElement {
       z-index: 160;
       padding: 16px;
       box-sizing: border-box;
+    }
+    .memory-editor-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
+      padding: 16px;
+      min-width: 280px;
+      max-width: 420px;
+      max-height: 70vh;
+      overflow-y: auto;
+      box-sizing: border-box;
+    }
+    .memory-editor-error {
+      margin: 0;
+      color: var(--metre-danger);
+      font-size: 12.5px;
+    }
+    .memory-editor-close {
+      align-self: flex-end;
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-surface);
+      border-radius: 4px;
+      padding: 4px 12px;
+      cursor: pointer;
+      color: var(--metre-text);
     }
     .live-error-banner {
       padding: 10px 14px 0;
@@ -987,6 +1059,12 @@ export class MetreApp extends LitElement {
     const lockStatus = this.model.lockStatus ?? null;
     const lockController = this.model.lockController ?? null;
     const toasts = this.model.toasts ?? [];
+    // W-B-WIRE: project-memory overlay opened by <metre-tuning-rehearsal-card>'s
+    // "编辑记忆" button (BOARD_OPEN_MEMORY_EVENT). Only inline-edit is wired here --
+    // no card in this repo exposes pin/delete affordances yet (metre-tuning-rehearsal-card
+    // ships only the edit button per its own PR scope), so `onMemoryPin`/`onMemoryDelete`
+    // stay defined on the model for a future UI without being exercised by dead buttons here.
+    const memoryEditor = this.model.memoryEditor ?? null;
 
     return html`
       ${this.activeOverlay === "palette"
@@ -1046,6 +1124,37 @@ export class MetreApp extends LitElement {
               this.activeOverlay = closeLiveOverlay(this.activeOverlay, "export");
             }}
           ></metre-export-dialog>`
+        : nothing}
+      ${this.activeOverlay === "memory-editor"
+        ? html`<div
+            slot="overlay"
+            class="overlay-backdrop"
+            @click=${(event: MouseEvent) => {
+              if (event.target === event.currentTarget) {
+                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory-editor");
+              }
+            }}
+          >
+            <div class="memory-editor-panel">
+              ${memoryEditor?.error
+                ? html`<p class="memory-editor-error" role="alert">${memoryEditor.error}</p>`
+                : nothing}
+              <metre-memory-editor
+                .items=${memoryEditor?.items ?? []}
+                @memory-edit-committed=${(event: CustomEvent<MemoryEditCommittedEventDetail>) =>
+                  this.model.onMemoryEdit?.(event.detail.id, event.detail.text)}
+              ></metre-memory-editor>
+              <button
+                type="button"
+                class="memory-editor-close"
+                @click=${() => {
+                  this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory-editor");
+                }}
+              >
+                关闭
+              </button>
+            </div>
+          </div>`
         : nothing}
       ${canRenderLiveApprovalModal(approvalQueue, approvalController)
         ? html`<metre-approval-modal
@@ -1166,13 +1275,7 @@ export class MetreApp extends LitElement {
       case "workbench":
         return html`<metre-workbench-pane .tabs=${[]} .activeTabId=${null}></metre-workbench-pane>`;
       case "score":
-        return html`<metre-ensemble-board
-          .model=${this.ensembleBoardModel()}
-          @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
-            this.emitSessionJump(event.detail.threadId)}
-          @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
-            this.emitSessionJump(event.detail.threadId)}
-        ></metre-ensemble-board>`;
+        return this.renderScoreSlot();
       default:
         return nothing;
     }
@@ -1180,6 +1283,73 @@ export class MetreApp extends LitElement {
 
   private ensembleBoardModel(): EnsembleBoardModel {
     return projectLiveEnsembleBoardModel(this.model.boardSnapshot);
+  }
+
+  /** Raw snapshot backing the B2-B5 per-session cards -- `null` whenever the
+   * host only ever supplied a pre-built `EnsembleBoardModel` (scenario/test
+   * callers), since there is no real snapshot to project card props from. */
+  private liveBoardSnapshot(): MetreBoardSnapshotView | null {
+    const source = this.model.boardSnapshot;
+    return source && "plan" in source ? source : null;
+  }
+
+  /** Assembles the K8-4 总谱 detail cards (节目单/等你/小节·改谱/调音·记忆·排练 +
+   * header controls) below the existing all-sessions `<metre-ensemble-board>`,
+   * each fed by `board-cards-projection.ts`'s pure mappings over the same
+   * snapshot/controller/bridge the host already wires through `main.ts`. */
+  private renderScoreSlot(): TemplateResult {
+    const snapshot = this.liveBoardSnapshot();
+    const voiceTitles = buildVoiceTitleMap(snapshot);
+    const measuresAndPatches = projectMeasuresAndPatches(snapshot);
+    const boardActionsController = this.model.boardActionsController ?? null;
+    const memoryEditor = this.model.memoryEditor ?? null;
+    const boardLoading = snapshot === null;
+    return html`
+      <metre-ensemble-board
+        .model=${this.ensembleBoardModel()}
+        @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
+          this.emitSessionJump(event.detail.threadId)}
+        @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
+          this.emitSessionJump(event.detail.threadId)}
+      ></metre-ensemble-board>
+      <metre-board-controls
+        .controller=${boardActionsController}
+        .voices=${projectBoardControlVoices(snapshot)}
+        @metre-board-open-voice=${(event: CustomEvent<{ threadId: string }>) =>
+          this.emitSessionJump(event.detail.threadId)}
+      ></metre-board-controls>
+      <metre-program-card
+        .steps=${projectProgramSteps(snapshot)}
+        .voices=${projectProgramVoiceMetrics(snapshot)}
+        ?loading=${boardLoading}
+      ></metre-program-card>
+      <metre-waiting-card
+        .items=${projectWaitingCardItems(snapshot)}
+        ?loading=${boardLoading}
+        ?disabled=${Boolean(this.model.locked)}
+        .disabledReason=${this.model.locked ? "Metre 已锁定，解锁后才能回答" : ""}
+        @metre-waiting-answer=${(event: CustomEvent<WaitingAnswerDetail>) =>
+          this.emitSessionJump(event.detail.threadId)}
+      ></metre-waiting-card>
+      <metre-measures-patches-card
+        .measures=${measuresAndPatches.measures}
+        .changes=${measuresAndPatches.changes}
+        .voiceTitles=${voiceTitles}
+        ?loading=${boardLoading}
+        @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
+          this.emitSessionJump(event.detail.threadId)}
+      ></metre-measures-patches-card>
+      <metre-tuning-rehearsal-card
+        .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, boardActionsController?.getSnapshot().paused)}
+        .memoryEntries=${memoryEditor ? projectMemoryEntries(memoryEditor.items) : []}
+        .memoryError=${memoryEditor?.error ?? null}
+        .rehearsals=${[] as readonly EnsembleRehearsalItem[]}
+        ?loading=${boardLoading}
+        @metre-board-open-memory=${() => {
+          this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "memory-editor");
+        }}
+      ></metre-tuning-rehearsal-card>
+    `;
   }
 
   private commandPaletteCandidates(): readonly MetreCommandPaletteCandidate[] {
