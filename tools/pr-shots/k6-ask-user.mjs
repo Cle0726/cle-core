@@ -134,6 +134,48 @@ await captureShots({
       throw new Error(`native ask card not visible: ${JSON.stringify(seen)}`, { cause: error });
     });
     await page.locator(".laolao-ask__option").nth(1).waitFor({ state: "visible" });
+    // Playwright's "visible" also holds for a card parked off screen (the native
+    // card is position: fixed and was unplaced before ask-user-position.ts), so
+    // require the whole card inside the viewport, after the splash is gone.
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    await page
+      .waitForFunction(
+        () => {
+          const el = document.querySelector(".laolao-ask");
+          if (!el || getComputedStyle(el).visibility === "hidden") {
+            return false;
+          }
+          const r = el.getBoundingClientRect();
+          return (
+            r.height > 0 &&
+            r.top >= 0 &&
+            r.left >= 0 &&
+            r.bottom <= innerHeight &&
+            r.right <= innerWidth
+          );
+        },
+        null,
+        { timeout: 30_000 },
+      )
+      .catch(async (error) => {
+        const box = await page.evaluate(() => {
+          const el = document.querySelector(".laolao-ask");
+          const r = el?.getBoundingClientRect();
+          return r
+            ? {
+                top: r.top,
+                left: r.left,
+                width: r.width,
+                height: r.height,
+                vh: innerHeight,
+                style: el.getAttribute("style"),
+              }
+            : null;
+        });
+        throw new Error(`native ask card is not inside the viewport: ${JSON.stringify(box)}`, {
+          cause: error,
+        });
+      });
 
     const bridge = await page.evaluate(
       ([text, key]) => {
