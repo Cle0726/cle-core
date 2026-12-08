@@ -65,6 +65,9 @@ await captureShots({
   scenario,
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
+    // Page errors go into the timeout dump: a throw in a render hook would skip registration.
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(String(error?.message ?? error).slice(0, 300)));
     const rows = page.locator(".chat-thread-inner > .chat-group");
     await page.waitForFunction(
       (min) => document.querySelectorAll(".chat-thread-inner > .chat-group").length >= min,
@@ -125,7 +128,8 @@ await captureShots({
         { timeout: 30_000 },
       );
     } catch (error) {
-      throw new Error(`rows not registered: ${JSON.stringify(await geometry())}`, {
+      const dump = { ...(await geometry()), pageErrors: pageErrors.slice(0, 8) };
+      throw new Error(`rows not registered: ${JSON.stringify(dump)}`, {
         cause: error,
       });
     }
