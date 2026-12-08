@@ -5,7 +5,7 @@ import { captureShots } from "./lib.mjs";
 // Short titles on the two worktree rows: the tag only takes room the title leaves over
 // (and hides below 6ch), so long titles in a narrow sidebar would hide it by design.
 const now = Date.now();
-const sessionKey = "agent:project:dashboard:current";
+const sessionKey = "agent:metre:dashboard:current";
 
 const scenario = {
   assistantName: "Pinkie",
@@ -32,6 +32,9 @@ const scenario = {
       managedSkillsDir: "/mock/skills",
       skills: [],
     },
+    // Pinkie mode: the mode switcher derives Metre from agent:metre:* keys, and
+    // metre-lock would send a locked Metre back to chat.
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
     "sessions.list": {
@@ -42,7 +45,7 @@ const scenario = {
       sessions: [
         {
           key: sessionKey,
-          agentId: "project",
+          agentId: "metre",
           kind: "direct",
           label: "登录页",
           displayName: "登录页",
@@ -51,16 +54,16 @@ const scenario = {
           updatedAt: now,
         },
         {
-          key: "agent:project:dashboard:refactor",
-          agentId: "project",
+          key: "agent:metre:dashboard:refactor",
+          agentId: "metre",
           kind: "direct",
           label: "重连",
           displayName: "重连",
           updatedAt: now - 60_000,
         },
         {
-          key: "agent:project:dashboard:notes",
-          agentId: "project",
+          key: "agent:metre:dashboard:notes",
+          agentId: "metre",
           kind: "direct",
           label: "日常笔记",
           displayName: "日常笔记",
@@ -82,7 +85,7 @@ const scenario = {
           path: "/mock/worktrees/cle-core",
           branch: "refactor/gateway-reconnect-backoff-and-jitter",
           ownerKind: "session",
-          ownerId: "agent:project:dashboard:refactor",
+          ownerId: "agent:metre:dashboard:refactor",
         },
       ],
     },
