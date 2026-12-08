@@ -114,10 +114,16 @@ await captureShots({
       const followUp = document.querySelector(".agent-chat__input .laolao-followup-mode-btn");
       const buddy = document.querySelector(".agent-chat__composer-shell > .pinkie-buddy");
       const toast = rect(document.querySelector(".laolao-toast.laolao-toast--show"));
-      const toolbar = rect(
-        document.querySelector(".agent-chat__input .chat-settings-popover-wrapper") ||
-          document.querySelector(".agent-chat__input .agent-chat__attach-menu"),
-      );
+      // Only a rendered toolbar element counts: in Pinkie mode the settings
+      // wrapper can be present but display:none, whose rect is all zeros.
+      const toolbar =
+        [
+          ...document.querySelectorAll(
+            ".agent-chat__input .chat-settings-popover-wrapper, .agent-chat__input .agent-chat__attach-menu",
+          ),
+        ]
+          .map(rect)
+          .find((r) => r && r.width > 0 && r.height > 0) ?? null;
       return {
         label: followUp?.dataset.pinkieFollowupLabel ?? null,
         buddyVisibility: buddy ? getComputedStyle(buddy).visibility : "absent",
