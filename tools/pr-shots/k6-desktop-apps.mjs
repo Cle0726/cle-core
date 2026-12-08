@@ -7,8 +7,7 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 
 const sessionKey = "agent:project:da-shot";
 const now = Date.now();
-const assistantText =
-  "已装的应用管理卡片已原生接入设置面板，可查看版本、更新、打开或卸载桌面应用。";
+const assistantText = "设置里可以直接查看已安装的桌面应用，支持更新、打开或卸载。";
 
 const desktopAppsScriptTag =
   /<script\b[^>]*\bsrc=["'][^"']*\/laolao-desktop-apps\.js[^"']*["'][^>]*>\s*<\/script>/gi;
@@ -16,7 +15,7 @@ const desktopAppsScriptTag =
 const scenario = {
   sessionKey,
   assistantName: "Pinkie",
-  messages: [
+  historyMessages: [
     {
       role: "user",
       content: [{ type: "text", text: "设置里能管理我装的桌面应用吗？" }],
@@ -28,7 +27,7 @@ const scenario = {
       timestamp: now - 30_000,
     },
   ],
-  rpc: {
+  methodResponses: {
     "sessions.list": {
       sessions: [
         {
@@ -112,6 +111,7 @@ async function setup({ page }) {
     throw new Error("[k6-desktop-apps] window.Pinkie.desktopApps.hasNative() is not true");
   }
 
+  // At 820px the sidebar may be collapsed, hiding the settings icon; click it via the DOM instead.
   const settingsLink = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
   if (await settingsLink.isVisible().catch(() => false)) {
     await settingsLink.click();
