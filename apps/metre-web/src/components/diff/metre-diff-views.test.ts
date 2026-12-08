@@ -106,7 +106,7 @@ describe("metre-diff-tree", () => {
     const { el } = await mountTree(nodes, null);
 
     const dirRows = el.shadowRoot!.querySelectorAll('[role="treeitem"][aria-expanded]');
-    const fileRows = el.shadowRoot!.querySelectorAll("button.row");
+    const fileRows = el.shadowRoot!.querySelectorAll("button.file-row");
     expect(dirRows).toHaveLength(2);
     expect(fileRows).toHaveLength(2);
   });
@@ -115,7 +115,7 @@ describe("metre-diff-tree", () => {
     const nodes = buildDiffFileTree([fakeFile({ newPath: "src/a.ts" }), fakeFile({ newPath: "src/b.ts" })]);
     const { el } = await mountTree(nodes, "src/b.ts");
 
-    const rows = [...el.shadowRoot!.querySelectorAll("button.row")];
+    const rows = [...el.shadowRoot!.querySelectorAll("button.file-row")];
     const current = rows.find((r) => r.getAttribute("aria-current") === "true");
     expect(current?.getAttribute("title")).toBe("src/b.ts");
     expect(rows.filter((r) => r.getAttribute("aria-current") === "true")).toHaveLength(1);
@@ -126,7 +126,7 @@ describe("metre-diff-tree", () => {
     const nodes = buildDiffFileTree([fakeFile({ newPath: "src/dir/b.ts" })]);
     const { el } = await mountTree(nodes, null, onSelect);
 
-    (el.shadowRoot!.querySelector("button.row") as HTMLButtonElement).click();
+    (el.shadowRoot!.querySelector("button.file-row") as HTMLButtonElement).click();
 
     expect(onSelect).toHaveBeenCalledWith("src/dir/b.ts");
   });
@@ -147,7 +147,7 @@ describe("metre-diff-tree", () => {
     ]);
     const { el } = await mountTree(nodes, null);
 
-    const rows = [...el.shadowRoot!.querySelectorAll("button.row")];
+    const rows = [...el.shadowRoot!.querySelectorAll("button.file-row")];
     const added = rows.find((r) => r.getAttribute("title") === "src/added.ts")!;
     const modified = rows.find((r) => r.getAttribute("title") === "src/modified.ts")!;
     expect(added.querySelector(".badge")!.textContent).toBe("新增");
@@ -160,11 +160,29 @@ describe("metre-diff-tree", () => {
     expect(el.shadowRoot!.querySelectorAll("li")).toHaveLength(0);
   });
 
+  it("collapses and re-expands a directory row when it is clicked", async () => {
+    const nodes = buildDiffFileTree([fakeFile({ newPath: "src/dir/b.ts" })]);
+    const { el } = await mountTree(nodes, null);
+    const root = el.shadowRoot!;
+    const dir = root.querySelector('button.row[aria-expanded]') as HTMLButtonElement;
+    expect(dir.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelectorAll("button.file-row")).toHaveLength(1);
+
+    dir.click();
+    await el.updateComplete;
+    expect(root.querySelector('button.row[aria-expanded]')!.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelectorAll("button.file-row")).toHaveLength(0);
+
+    (root.querySelector('button.row[aria-expanded]') as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect(root.querySelectorAll("button.file-row")).toHaveLength(1);
+  });
+
   it("keeps every file row a focusable, keyboard-activatable native button", async () => {
     const nodes = buildDiffFileTree([fakeFile({ newPath: "src/a.ts" }), fakeFile({ newPath: "src/dir/b.ts" })]);
     const { el } = await mountTree(nodes, null);
 
-    const rows = [...el.shadowRoot!.querySelectorAll("button.row")] as HTMLButtonElement[];
+    const rows = [...el.shadowRoot!.querySelectorAll("button.file-row")] as HTMLButtonElement[];
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
       expect(row.tagName).toBe("BUTTON");
@@ -303,7 +321,7 @@ describe("metre-diff-panel", () => {
     const { el } = await mountPanel(MULTI_FILE_DIFF);
 
     const tree = el.shadowRoot!.querySelector("metre-diff-tree") as MetreDiffTree;
-    const rows = [...tree.shadowRoot!.querySelectorAll("button.row")] as HTMLButtonElement[];
+    const rows = [...tree.shadowRoot!.querySelectorAll("button.file-row")] as HTMLButtonElement[];
     const target = rows.find((r) => r.getAttribute("title") === "src/dir/new-file.ts")!;
     target.click();
     await el.updateComplete;

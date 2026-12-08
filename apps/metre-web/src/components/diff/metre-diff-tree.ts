@@ -2,7 +2,7 @@
 // tree produced by diff-tree-store. No gateway access, no global state.
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import type { DiffTreeNode } from "./diff-tree-store.ts";
 import type { DiffFileStatus } from "./diff-parser.ts";
 
@@ -25,6 +25,14 @@ export class MetreDiffTree extends LitElement {
   @property({ attribute: false }) nodes: readonly DiffTreeNode[] = [];
   @property({ attribute: false }) selectedKey: string | null = null;
   @property({ attribute: false }) onSelect: (key: string) => void = () => {};
+  @state() private collapsed: ReadonlySet<string> = new Set();
+
+  private toggleDirectory(key: string): void {
+    const next = new Set(this.collapsed);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    this.collapsed = next;
+  }
 
   static override styles = css`
     :host {
@@ -114,20 +122,30 @@ export class MetreDiffTree extends LitElement {
   private renderNode(node: DiffTreeNode, depth: number): TemplateResult {
     const indent = 8 + depth * 14;
     if (node.kind === "directory") {
+      const open = !this.collapsed.has(node.key);
       return html`<li role="none">
-        <div class="row" role="treeitem" aria-expanded="true" style=${`padding-left:${indent}px`}>
+        <button
+          type="button"
+          class="row"
+          role="treeitem"
+          aria-expanded=${open ? "true" : "false"}
+          style=${`padding-left:${indent}px`}
+          @click=${() => this.toggleDirectory(node.key)}
+        >
           <span class="name">${node.name}</span>
-        </div>
-        <ul role="group">
-          ${node.children.map((child) => this.renderNode(child, depth + 1))}
-        </ul>
+        </button>
+        ${open
+          ? html`<ul role="group">
+              ${node.children.map((child) => this.renderNode(child, depth + 1))}
+            </ul>`
+          : nothing}
       </li>`;
     }
     const file = node.file;
     return html`<li role="none">
       <button
         type="button"
-        class="row"
+        class="row file-row"
         role="treeitem"
         aria-current=${this.selectedKey === node.key}
         style=${`padding-left:${indent}px`}
