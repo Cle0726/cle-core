@@ -43,7 +43,7 @@ jobs:
           full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
           m="$full"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
+            files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
               m='[{"os":'"$lin"',"label":"linux"}]'
             fi
