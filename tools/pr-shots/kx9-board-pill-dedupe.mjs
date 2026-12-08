@@ -64,15 +64,45 @@ const scenario = buildScenario(sessionKey, {
 // back out of Metre), and metre-lock would send a locked Metre back to chat —
 // same setup as k6-metre-allow.mjs.
 const metreSessionKey = "agent:metre:pill:current";
-const metreScenario = buildScenario(
-  metreSessionKey,
-  { running: "agent:metre:pill:build", done: "agent:metre:pill:done" },
-  { "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true } },
-);
+// With an empty history Metre opens on a fresh 新会话 draft instead of the mocked
+// list (run 48120632734 debug shot), so seed a turn like k6-metre-session-board.mjs.
+const METRE_REPLY = "正在分给几个声部一起整理。";
+const metreScenario = {
+  ...buildScenario(
+    metreSessionKey,
+    { running: "agent:metre:pill:build", done: "agent:metre:pill:done" },
+    { "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true } },
+  ),
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    { role: "user", content: [{ type: "text", text: "把周报整理一下。" }], timestamp: now - 9000 },
+    {
+      role: "assistant",
+      model: "gpt-5.5",
+      provider: "openai",
+      content: [{ type: "text", text: METRE_REPLY }],
+      stopReason: "stop",
+      timestamp: now - 8000,
+    },
+  ],
+};
 
 async function expectOnePill(page) {
   const pills = page.locator("aside.sidebar .pk-sb-pill:visible");
-  await pills.first().waitFor({ state: "visible", timeout: 30_000 });
+  await pills
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+    .catch(async (error) => {
+      const sidebar = await page
+        .locator("aside.sidebar")
+        .first()
+        .textContent()
+        .catch(() => "(no aside.sidebar)");
+      throw new Error(
+        `no visible 在跑 pill; sidebar text: ${(sidebar ?? "").replace(/\s+/g, " ").slice(0, 400)}`,
+        { cause: error },
+      );
+    });
   // Both boards read their badge right after laolao:sessions-changed; give the
   // slower one time to paint before counting.
   await page.waitForTimeout(2000);
@@ -123,6 +153,7 @@ await captureShots({
       new URL(`chat?session=${encodeURIComponent(metreSessionKey)}`, page.url()).href,
     );
     await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
+    await page.getByText(METRE_REPLY, { exact: true }).first().waitFor({ timeout: 30_000 });
     await expectOnePill(page);
   },
 });
