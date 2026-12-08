@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "sidebar-surface.css"), "utf8");
+const classicCss = readFileSync(join(import.meta.dirname, "classic-shell.css"), "utf8");
 
 describe("sidebar surface skin", () => {
   it("never uses !important (cle-core overrides by specificity)", () => {
@@ -55,6 +56,43 @@ function ruleBody(selector: string): string | null {
   return null;
 }
 
+// Every [selector, body] pair (whitespace-normalised, comments dropped).
+function rules(source: string = css): Array<[string, string]> {
+  const norm = (value: string) => value.replace(/\s+/g, " ").trim();
+  const flat = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  return [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [norm(m[1]), norm(m[2])]);
+}
+
+// Specificity [ids, classes/attributes/pseudo-classes, types] for the selector
+// shapes these stylesheets use: :not() / :has() / :is() count their argument.
+function specificity(selector: string): [number, number, number] {
+  let rest = selector;
+  const total: [number, number, number] = [0, 0, 0];
+  for (;;) {
+    const m = /:(?:not|has|is)\(([^()]*)\)/.exec(rest);
+    if (!m) {
+      break;
+    }
+    const [a, b, c] = specificity(m[1]);
+    total[0] += a;
+    total[1] += b;
+    total[2] += c;
+    rest = `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}`;
+  }
+  rest = rest.replace(/\[[^\]]*\]/g, () => {
+    total[1] += 1;
+    return " ";
+  });
+  total[0] += (rest.match(/#[\w-]+/g) ?? []).length;
+  total[1] += (rest.match(/\.[\w-]+|:[\w-]+/g) ?? []).length;
+  total[2] += (rest.match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+  return total;
+}
+
+function compare(a: [number, number, number], b: [number, number, number]): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
 // Parity ledger against super-pinkie ui/injections/laolao-sidebar-surface.css.
 // Every rule group of the injection lands in exactly one bucket; only the
 // "native" bucket is painted here, the rest names who owns it.
@@ -65,13 +103,13 @@ const PARITY = {
     "footer + brand icons: icon-only, lift on hover (K6-26 #155)",
     "rows: hover fallback while no glow is mounted",
     "classic 'more' row: 33px indent, 13px ink label in normal case",
-    "S1/S12: new session as a quiet 32px shortcut row, accent plus",
+    "S1/S12: new session as a quiet 32px shortcut row, 16px accent plus",
     "S1/S12: worktree twin hidden",
     "collapsed rail: 36px centred new-session icon, label hidden",
+    "desktop classic chat: 238px sidebar column at >=1101px",
   ],
   ownedElsewhere: {
     "autohide slide-out / card / peek / edge handle": "sidebar-autohide (#494)",
-    "grid-template-columns layout rewrite": "side-layout (#500)",
   },
   injectionDomOnly: [
     "#laolao-session-manager group heads / rows / fold / origin / away / workers / fade mask",
@@ -119,12 +157,56 @@ describe("sidebar surface parity with the legacy injection", () => {
   it("keeps only the plus in the accent and turns it on hover", () => {
     const icon = ruleBody(".sidebar .sidebar-new-session .sidebar-new-session__icon");
     expect(icon).toContain("color: var(--accent)");
-    // Size stays layout.css's 15px, as with the injection.
-    expect(icon).not.toMatch(/\b(width|height|flex):/);
+    // The injection sizes the plus box at 16px; layout.css alone gives 15px.
+    for (const decl of ["width: 16px", "height: 16px", "flex: 0 0 16px"]) {
+      expect(icon).toContain(decl);
+    }
     expect(ruleBody(".sidebar .sidebar-new-session .sidebar-new-session__icon svg")).toBeNull();
     expect(
       ruleBody(".sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon"),
     ).toContain("transform: rotate(90deg)");
+  });
+
+  it("lifts the brand rule above classic-shell.css's brand rule", () => {
+    const brand = rules().find(
+      ([selector]) =>
+        selector.includes("[data-laolao-classic-shell") &&
+        selector.endsWith(".sidebar .sidebar-brand"),
+    );
+    expect(brand).toBeDefined();
+    const [selector = "", body = ""] = brand ?? [];
+    for (const decl of ["min-height: 50px", "padding: 0 2px", "gap: 8px"]) {
+      expect(body).toContain(decl);
+    }
+    // Plain sidebars keep the low-specificity rule; the classic shell gets the lifted one.
+    const parts = selector.split(",").map((part) => part.trim());
+    expect(parts).toContain(".sidebar .sidebar-brand");
+    const lifted = parts.find((part) => part.startsWith("html")) ?? "";
+    expect(lifted).toMatch(/:not\(\s*\[data-pinkie-wb="on"\]\s*\)/);
+    expect(lifted).toMatch(/:not\(\s*\[data-pk-wb-compact="1"\]\s*\)/);
+    const classic = rules(classicCss).find(
+      ([sel, decls]) => sel.endsWith(" .sidebar-brand") && decls.includes("min-height: 66px"),
+    );
+    expect(classic).toBeDefined();
+    expect(specificity(classic?.[0] ?? "")).toEqual([0, 2, 1]);
+    expect(compare(specificity(lifted), specificity(classic?.[0] ?? ""))).toBeGreaterThan(0);
+  });
+
+  it("keeps a 238px desktop column above classic-shell.css's 258px one", () => {
+    const flat = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const media = /@media \(min-width: 1101px\) \{([\s\S]*?)\n\}/.exec(flat);
+    expect(media).not.toBeNull();
+    const rule = /([^{}]+)\{([^{}]*)\}/.exec(media?.[1] ?? "");
+    expect(rule?.[2] ?? "").toContain("grid-template-columns: 238px minmax(0, 1fr)");
+    const selector = (rule?.[1] ?? "").replace(/\s+/g, " ").trim();
+    expect(selector).toMatch(/:not\(\s*:has\(> \.shell-nav \.sidebar\.sidebar--collapsed\)\s*\)/);
+    expect(selector).toMatch(/:not\(\s*\[data-pinkie-sidebar-auto="1"\]\s*\)/);
+    const classic258 = rules(classicCss).find(([, decls]) =>
+      decls.includes("grid-template-columns: 258px"),
+    );
+    expect(classic258).toBeDefined();
+    expect(specificity(classic258?.[0] ?? "")).toEqual([0, 7, 1]);
+    expect(compare(specificity(selector), specificity(classic258?.[0] ?? ""))).toBeGreaterThan(0);
   });
 
   it("hides the worktree twin", () => {
