@@ -64,7 +64,7 @@ const PARITY = {
     "rows: transparent rounded rows, active card + growing dot, sliding glow (K6-26 #155)",
     "footer + brand icons: icon-only, lift on hover (K6-26 #155)",
     "rows: hover fallback while no glow is mounted",
-    "section label caption",
+    "classic 'more' row: 33px indent, 13px ink label in normal case",
     "S1/S12: new session as a quiet 32px shortcut row, accent plus",
     "S1/S12: worktree twin hidden",
     "collapsed rail: 36px centred new-session icon, label hidden",
@@ -79,6 +79,7 @@ const PARITY = {
     ".pinkie-session-search-* dialog (S8)",
     ".pinkie-connection-status (S6)",
     "new-session ::after shortcut hint (data-pinkie-shortcut)",
+    ".laolao-group__label small muted section caption",
   ],
   notApplicable: {
     "≤1100 drawer solid base (B11·S5)": "native --panel is opaque in every theme",
@@ -95,7 +96,7 @@ describe("sidebar surface parity with the legacy injection", () => {
       ...Object.keys(PARITY.notApplicable),
     ];
     expect(new Set(all).size).toBe(all.length);
-    expect(all.length).toBe(17);
+    expect(all.length).toBe(18);
   });
 
   it("paints the new-session button as a quiet 32px shortcut row", () => {
@@ -116,9 +117,11 @@ describe("sidebar surface parity with the legacy injection", () => {
   });
 
   it("keeps only the plus in the accent and turns it on hover", () => {
-    expect(ruleBody(".sidebar .sidebar-new-session .sidebar-new-session__icon")).toContain(
-      "color: var(--accent)",
-    );
+    const icon = ruleBody(".sidebar .sidebar-new-session .sidebar-new-session__icon");
+    expect(icon).toContain("color: var(--accent)");
+    // Size stays layout.css's 15px, as with the injection.
+    expect(icon).not.toMatch(/\b(width|height|flex):/);
+    expect(ruleBody(".sidebar .sidebar-new-session .sidebar-new-session__icon svg")).toBeNull();
     expect(
       ruleBody(".sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon"),
     ).toContain("transform: rotate(90deg)");
@@ -142,18 +145,30 @@ describe("sidebar surface parity with the legacy injection", () => {
     ).toBe("display: none;");
   });
 
-  it("keeps a hover tint on rows while no sliding glow is mounted", () => {
+  it("keeps a hover tint on rows (not the active card) while no sliding glow is mounted", () => {
     expect(
       ruleBody(
-        "html:not([data-sb-glide]) .sidebar :is(.sidebar-recent-session, .nav-item, .laolao-classic-more):hover",
+        "html:not([data-sb-glide]) .sidebar :is( .sidebar-recent-session:not(.sidebar-recent-session--active), .nav-item, .laolao-classic-more ):hover",
       ),
     ).toBe("background: var(--sb-hover);");
   });
 
-  it("captions section labels in the muted ink", () => {
-    const body = ruleBody(".sidebar .nav-section__label-text");
-    expect(body).toContain("font-size: 11.5px");
-    expect(body).toContain("color: var(--sb-muted)");
+  it("indents the classic 'more' row and keeps its label at 13px ink in normal case", () => {
+    expect(ruleBody(".sidebar .laolao-classic-more")).toBe("padding-left: 33px;");
+    const body = ruleBody(".sidebar .laolao-classic-more .nav-section__label-text");
+    for (const decl of [
+      "font-size: 13px",
+      "color: var(--sb-ink)",
+      "letter-spacing: 0",
+      "text-transform: none",
+    ]) {
+      expect(body).toContain(decl);
+    }
+  });
+
+  it("does not caption bare section labels (the only native one is 'more')", () => {
+    expect(ruleBody(".sidebar .nav-section__label-text")).toBeNull();
+    expect(css).not.toMatch(/11\.5px/);
   });
 
   it("never styles injection-only DOM (that waits for the sidebar wiring)", () => {

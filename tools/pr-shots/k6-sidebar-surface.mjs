@@ -25,6 +25,8 @@ const PROBES = {
   brand: ".sidebar .sidebar-brand",
   footerIcon: ".sidebar .sidebar-footer-icon",
   navItem: ".sidebar .nav-item",
+  moreRow: ".sidebar .laolao-classic-more",
+  moreLabel: ".sidebar .laolao-classic-more .nav-section__label-text",
 };
 
 const STRUCTURAL = [
@@ -43,6 +45,9 @@ const STRUCTURAL = [
   "font-size",
   "font-weight",
   "gap",
+  "width",
+  "letter-spacing",
+  "text-transform",
 ];
 const PAINT = ["color", "background-color", "background-image", "box-shadow", "backdrop-filter"];
 
