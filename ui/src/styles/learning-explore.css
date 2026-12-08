@@ -9,7 +9,7 @@
   --pil-good: #3f9a6b;
   --pil-bg: color-mix(in srgb, var(--il-accent) 4%, var(--il-surface));
 }
-html[data-theme-mode="dark"] .pinkie-learning-inline {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-learning-inline {
   --pil-b: #7cd0de;
   --pil-warn: #f0a868;
   --pil-good: #86d3a6;

@@ -265,7 +265,25 @@ await captureShots({
       const line = panel.querySelector(".pil-axis, .pil-curve, .pil-grid");
       const composer = document.querySelector(".agent-chat__composer-shell");
       const panelBox = panel.getBoundingClientRect();
+      // Pinkie night: only [data-pinkie-night], data-theme-mode removed for the probe.
+      const root = document.documentElement;
+      const savedMode = root.getAttribute("data-theme-mode");
+      const savedNight = root.getAttribute("data-pinkie-night");
+      root.removeAttribute("data-theme-mode");
+      root.setAttribute("data-pinkie-night", "");
+      const nightBlue = getComputedStyle(panel).getPropertyValue("--pil-b").trim();
+      if (savedMode === null) {
+        root.removeAttribute("data-theme-mode");
+      } else {
+        root.setAttribute("data-theme-mode", savedMode);
+      }
+      if (savedNight === null) {
+        root.removeAttribute("data-pinkie-night");
+      } else {
+        root.setAttribute("data-pinkie-night", savedNight);
+      }
       return {
+        nightBlue,
         box: [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom].map(Math.round),
         trims,
         labs: panel.querySelectorAll(".pil-x").length,
@@ -292,6 +310,10 @@ await captureShots({
     if (report.figureRadius !== "12px") {
       throw new Error(`learning-explore.css not applied (${report.figureRadius})`);
     }
+    // mac-review @321293f4: Pinkie night with only [data-pinkie-night].
+    if (report.nightBlue !== "#7cd0de") {
+      throw new Error(`Pinkie night ([data-pinkie-night] only) not applied (${report.nightBlue})`);
+    }
     // run 47986976992: --il-* missing → strokes "none", see-through panel, composer covered.
     if (!report.stroke || report.stroke === "none") {
       throw new Error(`figure strokes not drawn, --il-* tokens missing (${report.stroke})`);
@@ -308,10 +330,9 @@ await captureShots({
       throw new Error(`explore panel box too small after trims ${JSON.stringify(report)}`);
     }
     if (blocked.size === 0) {
-      console.warn("k6-learning-explore: legacy explore injection was never requested");
-    } else {
-      console.log(`k6-learning-explore: blocked ${[...blocked].join(", ")}`);
+      throw new Error("k6-learning-explore: legacy explore injection was never requested");
     }
+    console.log(`k6-learning-explore: blocked ${[...blocked].join(", ")}`);
     await page.waitForTimeout(300);
   },
 });
