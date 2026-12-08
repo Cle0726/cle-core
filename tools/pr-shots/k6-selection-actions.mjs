@@ -79,16 +79,25 @@ await captureShots({
       { timeout: 30_000 },
     );
     const bar = page.locator(".pinkie-selection-actions:not([hidden])");
+    // Select inside the text node that holds the phrase: the reply's first text
+    // node can be an empty Lit marker (run 47975713449 selected '' from it).
     const select = () =>
-      text.evaluate((node) => {
+      text.evaluate((node, phrase) => {
         document.activeElement?.blur?.();
         const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-        const first = walker.nextNode();
+        let hit = walker.nextNode();
+        while (hit && !hit.data.includes(phrase)) {
+          hit = walker.nextNode();
+        }
+        if (!hit) {
+          return `no text node with ${phrase}: ${JSON.stringify(node.textContent)}`;
+        }
+        const start = hit.data.indexOf(phrase);
         const selection = document.getSelection();
-        selection.setBaseAndExtent(first, 0, first, Math.min(first.length, 6));
+        selection.setBaseAndExtent(hit, start, hit, start + phrase.length);
         document.dispatchEvent(new Event("selectionchange"));
         return String(selection);
-      });
+      }, "复利就是利息");
     let shown = false;
     for (let attempt = 0; attempt < 5 && !shown; attempt += 1) {
       assert.equal(await select(), "复利就是利息");
