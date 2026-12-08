@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "sidebar-surface.css"), "utf8");
 const classicCss = readFileSync(join(import.meta.dirname, "classic-shell.css"), "utf8");
+const layoutCss = readFileSync(join(import.meta.dirname, "layout.css"), "utf8");
 
 describe("sidebar surface skin", () => {
   it("never uses !important (cle-core overrides by specificity)", () => {
@@ -165,6 +166,29 @@ describe("sidebar surface parity with the legacy injection", () => {
     expect(
       ruleBody(".sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon"),
     ).toContain("transform: rotate(90deg)");
+  });
+
+  it("lifts the sidebar mist above layout.css's light-theme sidebar background", () => {
+    const mist = rules().find(
+      ([selector, body]) => selector.includes(".sidebar,") && body.includes("backdrop-filter"),
+    );
+    expect(mist).toBeDefined();
+    const [selector = "", body = ""] = mist ?? [];
+    expect(body).toContain("backdrop-filter: blur(26px) saturate(1.15)");
+    expect(body).toMatch(/background: linear-gradient\(180deg/);
+    const lifted = selector
+      .split(",")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith("html"));
+    expect(lifted).toBe("html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar");
+    const light = rules(layoutCss).find(
+      ([sel, decls]) =>
+        sel === ':root[data-theme-mode="light"] .sidebar' && decls.includes("background"),
+    );
+    expect(light).toBeDefined();
+    expect(compare(specificity(lifted ?? ""), specificity(light?.[0] ?? ""))).toBeGreaterThan(0);
+    // The base rule keeps only box resets, so the lift touches paint alone.
+    expect(ruleBody(".sidebar")).not.toMatch(/background|backdrop-filter/);
   });
 
   it("lifts the brand rule above classic-shell.css's brand rule", () => {

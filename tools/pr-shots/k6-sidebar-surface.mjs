@@ -134,6 +134,61 @@ async function measure(page) {
   );
 }
 
+// On a mist failure, name every rule that matches the probed sidebar and sets
+// its background or backdrop-filter (sheet, selector, value, priority), plus
+// any inline style, so the run itself shows what outranks the native mist.
+async function mistSources(page) {
+  return page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    if (!el) {
+      return ["sidebar probe not found"];
+    }
+    const props = ["backdrop-filter", "-webkit-backdrop-filter", "background", "background-image"];
+    const out = [];
+    const walk = (list, sheet, scope) => {
+      for (const rule of list) {
+        if (rule.cssRules && !rule.selectorText) {
+          walk(rule.cssRules, sheet, rule.conditionText ?? rule.name ?? scope);
+          continue;
+        }
+        if (!rule.selectorText || !rule.style) {
+          continue;
+        }
+        let hit;
+        try {
+          hit = el.matches(rule.selectorText);
+        } catch {
+          hit = false;
+        }
+        if (!hit) {
+          continue;
+        }
+        for (const prop of props) {
+          const value = rule.style.getPropertyValue(prop);
+          if (value) {
+            const prio = rule.style.getPropertyPriority(prop);
+            const where = scope ? ` @${scope}` : "";
+            out.push(
+              `${sheet}${where} :: ${rule.selectorText.slice(0, 200)} :: ${prop}: ${value.slice(0, 80)}${prio ? " !" + prio : ""}`,
+            );
+          }
+        }
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      const name = (sheet.href ?? "inline <style>").split("/").pop();
+      try {
+        walk(sheet.cssRules, name, "");
+      } catch {
+        out.push(`${name}: cssRules unreadable`);
+      }
+    }
+    out.push(`inline style: ${el.getAttribute("style") ?? "(none)"}`);
+    out.push(`sidebar probes matched: ${document.querySelectorAll(selector).length}`);
+    return out;
+  }, PROBES.sidebar);
+}
+
 async function waitForSidebar(page) {
   await page.locator(PROBES.newSession).first().waitFor({ state: "attached", timeout: 30_000 });
   await page
@@ -216,7 +271,10 @@ await captureShots({
       throw new Error(`${tag}: native new-session row not painted: ${JSON.stringify(row)}`);
     }
     if (!/blur\(26px\)/.test(native.sidebar["backdrop-filter"])) {
-      throw new Error(`${tag}: native sidebar mist missing: ${native.sidebar["backdrop-filter"]}`);
+      const sources = await mistSources(page);
+      throw new Error(
+        `${tag}: native sidebar mist missing: ${native.sidebar["backdrop-filter"]}\n  ${sources.join("\n  ")}`,
+      );
     }
     console.log(`${tag}: structural parity ok (${Object.keys(PROBES).length} probes)`);
   },
