@@ -35,6 +35,11 @@ await captureShots({
         timeout: 30_000,
       },
     );
+    await page
+      .locator(".agent-chat__composer-shell")
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 })
+      .catch(() => console.warn("k6-learning-devices: composer not visible, using fallback box"));
     const report = await page.evaluate(async () => {
       const api = window.Pinkie.learning.devices;
       await api.ready;
@@ -54,12 +59,54 @@ await captureShots({
         uid: () => `shot${++id}`,
         call: async () => ({}),
       };
+      // run 47986919500: a full-height fixed panel sat under the top bar pills, the right icon
+      // rail and the Pinkie sprite. In the product the lab is a card in the chat column, so the
+      // panel takes the composer's column, starts below every fixed/sticky overlay at the top
+      // and pulls its edges back from any overlay left inside that box (sprite, rail, search).
       const panel = document.createElement("div");
       panel.id = "k6-learning-devices-shot";
+      panel.className = "pinkie-learning-inline";
+      const overlays = [...document.body.querySelectorAll("*")]
+        .filter((el) => /^(fixed|sticky)$/.test(getComputedStyle(el).position))
+        .map((el) => el.getBoundingClientRect())
+        .filter(
+          (r) => r.width > 0 && r.height > 0 && r.width * r.height < innerWidth * innerHeight * 0.4,
+        );
+      const shell = document.querySelector(".agent-chat__composer-shell")?.getBoundingClientRect();
+      const box = {
+        left: 16,
+        right: Math.min(innerWidth - 16, 16 + 760),
+        top: 16,
+        bottom: innerHeight - 16,
+      };
+      if (shell && shell.width > 0 && shell.top > 200) {
+        Object.assign(box, { left: shell.left, right: shell.right, bottom: shell.top - 12 });
+      }
+      const crosses = (r) =>
+        r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
+      for (const r of overlays.filter((o) => o.top < 160 && crosses(o))) {
+        box.top = Math.max(box.top, r.bottom + 12);
+      }
+      for (const r of overlays.filter(crosses)) {
+        // Keep the bigger remainder: trim the edge the overlay is closest to.
+        const cut = [
+          ["right", (r.left - 12 - box.left) * (box.bottom - box.top)],
+          ["bottom", (box.right - box.left) * (r.top - 12 - box.top)],
+          ["left", (box.right - r.right - 12) * (box.bottom - box.top)],
+        ].toSorted((x, y) => y[1] - x[1])[0][0];
+        if (cut === "right") {
+          box.right = r.left - 12;
+        } else if (cut === "bottom") {
+          box.bottom = r.top - 12;
+        } else {
+          box.left = r.right + 12;
+        }
+      }
       panel.style.cssText =
-        "position:fixed;inset:16px 16px 16px auto;z-index:9999;width:min(720px,calc(100vw - 32px));" +
-        "overflow:auto;display:grid;gap:14px;padding:14px;border-radius:14px;" +
-        "background:var(--bg, #fff);box-shadow:0 8px 32px rgba(0,0,0,.18)";
+        `position:fixed;left:${Math.round(box.left)}px;top:${Math.round(box.top)}px;` +
+        `width:${Math.round(box.right - box.left)}px;height:${Math.round(box.bottom - box.top)}px;` +
+        "z-index:9999;margin:0;overflow:auto;display:grid;gap:14px;align-content:start;" +
+        "padding:14px;box-sizing:border-box;box-shadow:0 8px 32px rgba(0,0,0,.18)";
       document.body.append(panel);
       const views = [];
       const mount = (visual) => {
@@ -148,7 +195,43 @@ await captureShots({
         host,
       );
       const figure = panel.querySelector(".pld-figure");
+      const panelBox = panel.getBoundingClientRect();
+      const composer = document.querySelector(".agent-chat__composer-shell");
+      // Every visible text node in the panel must be the topmost thing at its centre.
+      const covered = [];
+      for (const el of panel.querySelectorAll("*")) {
+        const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        if (
+          !own ||
+          r.width === 0 ||
+          x < panelBox.left ||
+          x > panelBox.right ||
+          y < panelBox.top ||
+          y > panelBox.bottom
+        ) {
+          continue;
+        }
+        const top = document.elementFromPoint(x, y);
+        if (top && !panel.contains(top)) {
+          covered.push(
+            `${el.textContent.trim().slice(0, 16)} <- ${top.tagName.toLowerCase()}.${String(top.className?.baseVal ?? top.className).split(" ")[0]}`,
+          );
+        }
+      }
       return {
+        box: [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom].map(Math.round),
+        covered: covered.slice(0, 8),
+        // pointer-events:none overlays (the sprite) are invisible to elementFromPoint.
+        overlayHits: overlays
+          .filter(crosses)
+          .map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round)),
+        overlap: composer
+          ? Math.round(panelBox.bottom - composer.getBoundingClientRect().top)
+          : null,
+        surface: getComputedStyle(panel).backgroundColor,
         labs: panel.querySelectorAll(".pld-root").length,
         memory: panel.querySelectorAll(".pld-memory").length,
         counterQ: counter.data.visual.state.q,
@@ -167,6 +250,19 @@ await captureShots({
     }
     if (report.figureRadius !== "12px") {
       throw new Error(`learning-devices.css not applied (${report.figureRadius})`);
+    }
+    // run 47986919500: top bar pills, search ring, icon rail and the Pinkie sprite covered labels.
+    if (report.overlayHits.length > 0) {
+      throw new Error(`device panel still crosses overlays ${JSON.stringify(report.overlayHits)}`);
+    }
+    if (report.covered.length > 0) {
+      throw new Error(`device panel labels are covered: ${report.covered.join(" | ")}`);
+    }
+    if (report.overlap !== null && report.overlap > 0) {
+      throw new Error(`device panel overlaps the composer by ${report.overlap}px`);
+    }
+    if (/rgba\(.*,\s*0(?:\.\d+)?\)$|transparent/.test(report.surface)) {
+      throw new Error(`device panel surface is not opaque (${report.surface})`);
     }
     if (blocked.size === 0) {
       console.warn("k6-learning-devices: legacy device injections were never requested");
