@@ -24,6 +24,7 @@ import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
+import { installSessionBoardData } from "./pages/chat/session-board-data-boot.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -94,6 +95,9 @@ installComposerTray();
 // K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
 // Inert when the legacy injection already owns Pinkie.metreAllow.
 installMetreAllow();
+// K6: live session-board data instance on window.Pinkie.sessionBoard (+ pinkie:session-board-ready);
+// inert when the legacy laolao-session-board-data.js injection already owns it.
+installSessionBoardData();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
