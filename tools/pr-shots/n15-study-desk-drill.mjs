@@ -153,10 +153,11 @@ async function openDrill({ page, theme }) {
   assert.equal(state.legacy, false, "legacy window.__pinkieDrill must stay absent");
   assert.equal(state.legacyDesk, false, "legacy window.__pinkieStudyDesk must stay absent");
   // prepareHost blanks every laolao-study-desk*.js, so the retired host publishes nothing.
-  // The injections that stay installed still publish these five; cle-core (ui/src) references
+  // The injections that stay installed still publish these six; cle-core (ui/src) references
   // none of them. Anything outside this set would come from the new code.
   const LEGACY_OWNED = new Set([
     "__pinkieDeskChat", // laolao-desk-chat.js
+    "__pinkieDeskIcons", // vendor/lucide/icons.js
     "__pinkieDeskKit", // laolao-desk-kit.js
     "__pinkieDeskReward", // laolao-desk-reward.js
     "__pinkieDeskVendors", // vendor/study-desk-after.js
