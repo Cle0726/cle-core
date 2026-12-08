@@ -8,7 +8,7 @@
 // 这正是 `gateway-client.ts` 自身设计的依赖注入测试缝（见其 `GatewaySocket`/
 // `GatewaySocketFactory`/`Scheduler` 接口与 `gateway-client.test.ts` 的 `fakeSocket()`）。
 //
-// 覆盖协调者派单的四个场景：
+// 覆盖协调者派单的四个场景（另加场景 5：排队消息与网关写链路联动）：
 //   1. 握手连接 → `sessions.list` + `thread.events.replay`（snapshot）→ 会话树与主
 //      时间线正确初始化 → `AppViewModel` 正确投影；
 //   2. 实时推送 `thread.event` 流式增量（含乱序 / 重复 `sequence` 去重）→ 正确推进
@@ -35,6 +35,14 @@ import { ThreadRpcClient, ThreadRpcRequestError } from "../transport/thread-rpc-
 import { ThreadStreamClient } from "../transport/thread-stream-client.ts";
 import { AgentsBridgeClient, BridgeRequestError } from "../transport/bridge-client.ts";
 import type { PendingRequestRecord, SessionRow, SessionsListResult, ThreadEventEnvelope } from "../transport/rpc-types.ts";
+import {
+  canSteerQueueItem,
+  editQueueItem,
+  removeFromQueue,
+  reorderQueue,
+  visibleQueueItems,
+  type ComposerQueueItem,
+} from "../state/composer-queue-store.ts";
 import { buildSessionTree, filterSessionTree, type SessionFilter } from "../state/session-tree-store.ts";
 import { projectTurnItems, type ThreadTurnItem } from "../state/thread-store.ts";
 import {
@@ -578,5 +586,65 @@ describe("场景4：断线重连后按 lastSequence 走 delta 回放无缝补齐
     const uninterrupted = projectTurnItems(catalog);
     const afterReconnect = projectTurnItems(healedState?.events ?? []);
     expect(afterReconnect).toEqual(uninterrupted);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 场景 5：排队消息（composer queue）与真实网关写链路联动：
+// 排队/重排/编辑/删除不触网；断连态 sendTurn 立即拒收且队列原样保留；
+// 重连后按队首顺序逐条经 sendTurn 送达。
+// ---------------------------------------------------------------------------
+
+describe("场景5：排队消息在断连期间保留，重连后按队列顺序经网关送达", () => {
+  it("队列纯操作不触网；断连写被拒且不丢队列；重连后按序 sendTurn", async () => {
+    const harness = new LiveGatewayHarness();
+    const sendTurnCalls: Array<Readonly<Record<string, unknown>>> = [];
+    harness.onRequest("agents.bridge.sendTurn", (params) => {
+      sendTurnCalls.push(params ?? {});
+      return { accepted: true };
+    });
+    harness.connectAndHandshake();
+
+    let queue: readonly ComposerQueueItem[] = [
+      { id: "q1", text: "第一条", sessionKey: THREAD_ID },
+      { id: "q2", text: "第二条", sessionKey: THREAD_ID },
+      { id: "q3", text: "第三条", sessionKey: THREAD_ID },
+      { id: "other", text: "别的会话", sessionKey: "agent:main:other" },
+    ];
+    expect(visibleQueueItems(queue, THREAD_ID).map((item) => item.id)).toEqual(["q1", "q2", "q3"]);
+
+    // 重排 / 编辑 / 删除：纯本地操作，不应产生任何网关写请求。
+    queue = reorderQueue(queue, "q3", "up") ?? queue; // q1,q3,q2,other
+    expect(reorderQueue(queue, "q1", "up")).toBeNull();
+    const edited = editQueueItem(queue, "q2");
+    expect(edited?.draftText).toBe("第二条");
+    queue = edited?.items ?? queue; // q1,q3,other
+    queue = removeFromQueue(queue, "other");
+    expect(queue.map((item) => item.id)).toEqual(["q1", "q3"]);
+    expect(sendTurnCalls).toHaveLength(0);
+    expect(queue.every((item) => canSteerQueueItem(item))).toBe(true);
+
+    // 断连：写操作立即拒收（不吞、不排队转发），本地队列必须原样保留。
+    harness.disconnectAbruptly();
+    expect(harness.gateway.getState()).toBe("reconnecting");
+    const head = queue[0]!;
+    await expect(
+      harness.bridge.sendTurn({ threadId: THREAD_ID, turnId: `turn-${head.id}`, input: head.text }),
+    ).rejects.toBeInstanceOf(BridgeRequestError);
+    expect(sendTurnCalls).toHaveLength(0);
+    expect(queue.map((item) => item.id)).toEqual(["q1", "q3"]);
+
+    // 重连后按队首顺序逐条送达；送达一条才出队一条。
+    harness.fireReconnectTimer();
+    harness.handshakeCurrentSocket();
+    expect(harness.gateway.getState()).toBe("connected");
+    while (queue.length > 0) {
+      const next = queue[0]!;
+      await harness.bridge.sendTurn({ threadId: THREAD_ID, turnId: `turn-${next.id}`, input: next.text });
+      queue = removeFromQueue(queue, next.id);
+    }
+    expect(sendTurnCalls.map((call) => call.input)).toEqual(["第一条", "第三条"]);
+    expect(sendTurnCalls.map((call) => call.turnId)).toEqual(["turn-q1", "turn-q3"]);
+    expect(queue).toHaveLength(0);
   });
 });
