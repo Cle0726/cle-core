@@ -52,8 +52,8 @@ function inline(text: string): string {
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
     .replace(/~~([^~]+)~~/g, "<del>$1</del>");
   // Verbatim port: the injection parks inline code behind NUL placeholders.
-  // oxlint-disable-next-line no-control-regex
   return out.replace(
+    // oxlint-disable-next-line no-control-regex
     /\u0000(\d+)\u0000/g,
     (_, index: string) => `<code>${codes[Number(index)]}</code>`,
   );
