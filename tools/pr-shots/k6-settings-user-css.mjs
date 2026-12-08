@@ -114,16 +114,24 @@ await captureShots({
     await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
     await page.getByText("单测全过了。", { exact: true }).first().waitFor({ timeout: 30_000 });
     const settings = page.locator('a.sidebar-footer-icon[aria-label="设置"]');
-    if (!(await settings.isVisible())) {
-      // 820: the nav is a closed drawer; open it with the topbar menu button
-      // (app-topbar.ts .topbar-nav-toggle) and wait until the drawer reports
-      // open and the footer settings icon is really visible.
+    if ((page.viewportSize()?.width ?? 1440) < 1000) {
+      // 820: the nav is a closed drawer. Decide by viewport, not by a one-off
+      // isVisible() (run 48153099615: the icon was still visible before the
+      // narrow layout settled, so the drawer was never opened). Open it with
+      // the topbar menu button (app-topbar.ts .topbar-nav-toggle) and wait
+      // until the drawer reports open and the footer settings icon is visible.
       const drawerToggle = page.locator("button.topbar-nav-toggle");
+      await drawerToggle.waitFor({ state: "visible", timeout: 30_000 });
       await drawerToggle.click({ timeout: 30_000 });
       await page
         .locator('button.topbar-nav-toggle[aria-expanded="true"]')
-        .waitFor({ state: "attached", timeout: 10_000 });
-      await settings.waitFor({ state: "visible", timeout: 10_000 });
+        .waitFor({ state: "attached", timeout: 10_000 })
+        .catch(() => {
+          throw new Error("820: nav drawer did not open (topbar-nav-toggle aria-expanded != true)");
+        });
+      await settings.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {
+        throw new Error("820: drawer open but footer settings icon not visible");
+      });
     }
     await settings.click({ timeout: 30_000 });
     const panel = page.locator("#laolao-user-settings:not([hidden])");
