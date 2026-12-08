@@ -18,6 +18,8 @@ import {
   probeAllExternalProviders,
   probeExternalProviderAvailability,
   PROBEABLE_EXTERNAL_PROVIDERS,
+  PROVIDER_CAPABILITIES,
+  PROVIDER_MODELS,
   safeChildEnv,
   selectResolvedBinaryPath,
   toExternalProviderCatalogItem,
@@ -736,6 +738,54 @@ describe("toExternalProviderCatalogItem", () => {
     expect(Object.keys(item)).not.toContain("version");
     expect(Object.keys(item)).not.toContain("stdout");
     expect(Object.keys(item)).not.toContain("stderr");
+  });
+
+  it.each(PROBEABLE_EXTERNAL_PROVIDERS)(
+    "carries %s's real model list and capability flags regardless of status",
+    (provider) => {
+      const item = toExternalProviderCatalogItem({ ...baseReport, provider, status: "unknown" });
+      expect(item.models).toEqual(PROVIDER_MODELS[provider]);
+      expect(item.capabilities).toEqual(PROVIDER_CAPABILITIES[provider]);
+    },
+  );
+
+  it("gives claude and codex a non-empty, selectable model list", () => {
+    expect(PROVIDER_MODELS.claude.length).toBeGreaterThan(0);
+    expect(PROVIDER_MODELS.codex.length).toBeGreaterThan(0);
+    for (const model of [...PROVIDER_MODELS.claude, ...PROVIDER_MODELS.codex]) {
+      expect(typeof model).toBe("string");
+      expect(model.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("gives antigravity an empty model list because its ACP surface has no model field", () => {
+    expect(PROVIDER_MODELS.antigravity).toEqual([]);
+  });
+
+  it("marks antigravity as not supporting interject or model selection", () => {
+    expect(PROVIDER_CAPABILITIES.antigravity).toEqual({
+      supportsEffort: false,
+      supportsInterject: false,
+      supportsModelSelection: false,
+      supportsApproval: true,
+    });
+  });
+
+  it("marks claude and codex as supporting interject and model selection", () => {
+    for (const provider of ["claude", "codex"] as const) {
+      expect(PROVIDER_CAPABILITIES[provider]).toEqual({
+        supportsEffort: false,
+        supportsInterject: true,
+        supportsModelSelection: true,
+        supportsApproval: true,
+      });
+    }
+  });
+
+  it("never claims effort/thinking support for any of the three engines", () => {
+    for (const provider of PROBEABLE_EXTERNAL_PROVIDERS) {
+      expect(PROVIDER_CAPABILITIES[provider].supportsEffort).toBe(false);
+    }
   });
 });
 

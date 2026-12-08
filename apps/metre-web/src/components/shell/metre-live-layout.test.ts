@@ -89,19 +89,77 @@ describe("metre-live-layout slot structure", () => {
   });
 });
 
-describe("metre-live-layout topbar is always first", () => {
-  it("renders the topbar row as the shell's first child, ahead of sidebar/stage/workbench/composer", async () => {
+describe("metre-live-layout three full-height columns", () => {
+  it("renders sidebar, center and workbench as siblings inside .row-body", async () => {
     const { el } = await mountLayout({ sidebarOpen: true, workbenchOpen: true });
-    const shell = shadowRoot(el).querySelector(".shell");
-    expect(shell?.firstElementChild?.classList.contains("row-topbar")).toBe(true);
+    const body = shadowRoot(el).querySelector(".row-body");
+    expect(body).not.toBeNull();
+    const columns = Array.from(body?.children ?? []).map((child) => child.className);
+    expect(columns).toEqual(["stack-sidebar", "stack-center", "stack-workbench"]);
+    expect(body?.parentElement?.classList.contains("shell")).toBe(true);
   });
 
-  it("keeps the topbar row out of the flexible body so growing content cannot push it down", async () => {
-    const { el } = await mountLayout();
+  it("nests topbar → stage → composer inside .stack-center in that exact order", async () => {
+    const { el } = await mountLayout({ sidebarOpen: true, workbenchOpen: true });
+    const center = shadowRoot(el).querySelector(".stack-center");
+    expect(center).not.toBeNull();
+    const rows = Array.from(center?.children ?? []).map((child) => child.className);
+    expect(rows).toEqual(["row-topbar", "stack-stage", "row-composer"]);
+
     const topbarRow = shadowRoot(el).querySelector(".row-topbar");
-    const bodyRow = shadowRoot(el).querySelector(".row-body");
-    expect(topbarRow?.parentElement?.classList.contains("shell")).toBe(true);
-    expect(bodyRow?.contains(topbarRow)).toBe(false);
+    const body = shadowRoot(el).querySelector(".row-body");
+    expect(topbarRow?.parentElement?.classList.contains("stack-center")).toBe(true);
+    expect(body?.querySelector(".stack-sidebar")?.contains(topbarRow ?? null)).toBe(false);
+    expect(body?.querySelector(".stack-workbench")?.contains(topbarRow ?? null)).toBe(false);
+  });
+
+  it("keeps the topbar row out of the stage/composer so growing content cannot push it down", async () => {
+    const { el } = await mountLayout();
+    const center = shadowRoot(el).querySelector(".stack-center");
+    const topbarRow = shadowRoot(el).querySelector(".row-topbar");
+    const stage = shadowRoot(el).querySelector(".stack-stage");
+    expect(center?.contains(topbarRow ?? null)).toBe(true);
+    expect(stage?.contains(topbarRow ?? null)).toBe(false);
+    expect(center?.firstElementChild).toBe(topbarRow);
+  });
+
+  it("stretches all three columns to the full .row-body height", () => {
+    const cssText = layoutStylesCssText();
+    const body = cssRuleBody(cssText, ".row-body");
+    expect(body).toMatch(/flex\s*:\s*1\s+1\s+auto\s*;/);
+    expect(body).toMatch(/min-height\s*:\s*0\s*;/);
+    expect(body).toMatch(/display\s*:\s*flex\s*;/);
+    expect(body).toMatch(/position\s*:\s*relative\s*;/);
+    expect(body).toMatch(/overflow\s*:\s*hidden\s*;/);
+
+    const center = cssRuleBody(cssText, ".stack-center");
+    expect(center).toMatch(/flex\s*:\s*1 1 auto\s*;/);
+    expect(center).toMatch(/display\s*:\s*flex\s*;/);
+    expect(center).toMatch(/flex-direction\s*:\s*column\s*;/);
+    expect(center).toMatch(/min-height\s*:\s*0\s*;/);
+    expect(center).toMatch(/background\s*:\s*var\(--metre-bg\)\s*;/);
+    // Match the shared `.stack-sidebar, .stack-workbench` block explicitly:
+    // cssRuleBody(cssText, ".stack-sidebar") would find the later docked rule.
+    const sidebarWorkbench = cssText.match(/\.stack-sidebar,\s*\.stack-workbench\s*\{([^}]*)\}/);
+    expect(sidebarWorkbench?.[1], "missing shared sidebar/workbench CSS rule").toBeDefined();
+    expect(sidebarWorkbench?.[1]).toMatch(/min-height\s*:\s*0\s*;/);
+    expect(sidebarWorkbench?.[1]).toMatch(/display\s*:\s*flex\s*;/);
+    expect(sidebarWorkbench?.[1]).toMatch(/flex-direction\s*:\s*column\s*;/);
+  });
+
+  it("draws hairline dividers and distinct surfaces at the column boundaries", () => {
+    const sidebar = cssRuleBody(
+      layoutStylesCssText(),
+      '.shell[data-split-mode="dock"] .stack-sidebar',
+    );
+    const workbench = cssRuleBody(
+      layoutStylesCssText(),
+      '.shell[data-split-mode="dock"] .stack-workbench',
+    );
+    expect(sidebar).toMatch(/border-right\s*:\s*1px solid var\(--metre-line\)\s*;/);
+    expect(sidebar).toMatch(/background\s*:\s*var\(--metre-sidebar\)\s*;/);
+    expect(workbench).toMatch(/border-left\s*:\s*1px solid var\(--metre-line\)\s*;/);
+    expect(workbench).toMatch(/background\s*:\s*var\(--metre-bg\)\s*;/);
   });
 });
 
@@ -153,6 +211,7 @@ describe("metre-live-layout fills flex parents without percentage-height collaps
     expect(host).toMatch(/display\s*:\s*flex\s*;/);
     expect(host).toMatch(/flex-direction\s*:\s*column\s*;/);
     expect(host).toMatch(/min-height\s*:\s*0\s*;/);
+    expect(host).toMatch(/background\s*:\s*var\(--metre-bg\)\s*;/);
   });
 
   it("flexes the shell to fill the host instead of resolving height: 100% against an indefinite height", () => {
@@ -171,58 +230,77 @@ describe("metre-live-layout docked three-stack width fit", () => {
 
   it("sizes the docked sidebar independently from the shared --metre-panel-min contract", () => {
     const sidebar = dockRule(".stack-sidebar");
-    expect(sidebar).toMatch(/width\s*:\s*min\(var\(--metre-sidebar-width,\s*260px\),\s*24vw\)\s*;/);
-    expect(sidebar).toMatch(/min-width\s*:\s*220px\s*;/);
-    expect(sidebar).toMatch(/max-width\s*:\s*320px\s*;/);
+    expect(sidebar).toMatch(/width\s*:\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*24vw\)\s*;/);
+    expect(sidebar).toMatch(/min-width\s*:\s*210px\s*;/);
+    expect(sidebar).toMatch(/max-width\s*:\s*300px\s*;/);
     expect(sidebar).not.toMatch(/--metre-panel-min/);
     expect(dockRule(".stack-workbench")).toMatch(/--metre-panel-min/);
   });
 
-  it("clamps workbench and stage minimums with 37vw so 920px-1024px docks fit all three stacks", () => {
+  it("clamps workbench and center minimums with 37vw so 920px-1024px docks fit all three stacks", () => {
     const workbench = dockRule(".stack-workbench");
-    const stage = dockRule(".stack-stage");
-    expect(workbench).toMatch(/min-width\s*:\s*min\(var\(--metre-panel-min,\s*400px\),\s*37vw\)\s*;/);
-    expect(stage).toMatch(/min-width\s*:\s*min\(var\(--metre-chat-min,\s*520px\),\s*37vw\)\s*;/);
+    const center = dockRule(".stack-center");
+    expect(workbench).toMatch(/min-width\s*:\s*min\(var\(--metre-panel-min,\s*390px\),\s*37vw\)\s*;/);
+    expect(center).toMatch(/min-width\s*:\s*min\(var\(--metre-chat-min,\s*520px\),\s*37vw\)\s*;/);
 
     // CSS min() resolves to the smaller operand; verify the three-stack budget at
-    // each dock width assuming the sidebar's max (260px default) and workbench's
-    // flex basis (400px default) shrinks to its clamped minimum.
+    // each dock width assuming the sidebar's max (240px default) and workbench's
+    // flex basis (390px default) shrinks to its clamped minimum.
     for (const viewport of [920, 1024]) {
-      const sidebarPx = Math.min(260, 0.24 * viewport);
-      const workbenchPx = Math.min(400, 0.37 * viewport);
-      const stagePx = Math.min(520, 0.37 * viewport);
-      expect(sidebarPx + workbenchPx + stagePx).toBeLessThanOrEqual(viewport);
+      const sidebarPx = Math.min(240, 0.24 * viewport);
+      const workbenchPx = Math.min(390, 0.37 * viewport);
+      const centerPx = Math.min(520, 0.37 * viewport);
+      expect(sidebarPx + workbenchPx + centerPx).toBeLessThanOrEqual(viewport);
     }
   });
 
-  it("preserves the 400px/520px panel minimums on 1440px+ wide screens", () => {
+  it("preserves the 390px/520px panel minimums on 1440px+ wide screens", () => {
     const viewport = 1440;
-    const wideSidebar = Math.min(260, 0.24 * viewport);
-    const wideWorkbench = Math.min(400, 0.37 * viewport);
-    const wideStage = Math.min(520, 0.37 * viewport);
-    expect(wideSidebar).toBe(260);
-    expect(wideWorkbench).toBe(400);
-    expect(wideStage).toBe(520);
-    expect(wideSidebar + wideWorkbench + wideStage).toBeLessThanOrEqual(viewport);
+    const wideSidebar = Math.min(240, 0.24 * viewport);
+    const wideWorkbench = Math.min(390, 0.37 * viewport);
+    const wideCenterMin = Math.min(520, 0.37 * viewport);
+    expect(wideSidebar).toBe(240);
+    expect(wideWorkbench).toBe(390);
+    expect(wideCenterMin).toBe(520);
+    // .stack-center is flex: 1 1 auto, so it absorbs the leftover width and the
+    // three columns tile the viewport exactly: 240 + 810 + 390 = 1440.
+    expect(wideSidebar + (viewport - wideSidebar - wideWorkbench) + wideWorkbench).toBe(viewport);
+    expect(dockRule(".stack-center")).toMatch(/min-width\s*:\s*min\(var\(--metre-chat-min,\s*520px\),\s*37vw\)\s*;/);
+    expect(dockRule(".stack-workbench")).toMatch(/flex\s*:\s*0 1 var\(--metre-panel-min,\s*390px\)\s*;/);
     expect(dockRule(".stack-workbench")).toMatch(/max-width\s*:\s*var\(--metre-panel-max,\s*900px\)\s*;/);
   });
 });
 
-describe("metre-live-layout overlay pointer-events contract", () => {
-  function overlayStylesCssText(): string {
-    const ctor = customElements.get("metre-live-layout") as typeof MetreLiveLayout | undefined;
-    expect(ctor).toBeDefined();
-    return (ctor as unknown as { styles: { cssText: string } }).styles.cssText;
-  }
+describe("metre-live-layout narrow overlay clearance contract", () => {
+  it("clears the topbar and restores pointer events for docked drawers", () => {
+    const cssText = layoutStylesCssText();
+    const media = cssText.match(
+      /@media\s*\(max-width:\s*919px\)\s*\{([\s\S]*?\.shell\[data-split-mode="overlay"\] \.stack-sidebar,[\s\S]*?\})\s*\}/,
+    );
+    expect(media?.[1]).toContain('.shell[data-split-mode="overlay"] .stack-sidebar,');
+    expect(media?.[1]).toContain(".stack-workbench {");
+    expect(media?.[1]).toMatch(/top\s*:\s*var\(--topbar-h,\s*0px\)\s*;/);
+    expect(media?.[1]).toMatch(/z-index\s*:\s*var\(--metre-z-narrow-overlay,\s*60\)\s*;/);
+  });
 
+  it("keeps the topbar row above the stage but below approval overlays", () => {
+    const cssText = layoutStylesCssText();
+    expect(cssRuleBody(cssText, ".row-topbar")).toMatch(
+      /z-index\s*:\s*var\(--metre-z-bar,\s*20\)\s*;/,
+    );
+    expect(cssRuleBody(cssText, ".row-composer")).toMatch(/z-index\s*:\s*10\s*;/);
+  });
+});
+
+describe("metre-live-layout overlay pointer-events contract", () => {
   it("keeps the empty overlay layer itself transparent to clicks", () => {
-    const cssText = overlayStylesCssText();
+    const cssText = layoutStylesCssText();
     const rule = cssText.match(/\.layer-overlay\s*\{([^}]*)\}/);
     expect(rule?.[1]).toMatch(/pointer-events\s*:\s*none\s*;/);
   });
 
   it("restores pointer events for overlays mounted into the overlay slot", () => {
-    const cssText = overlayStylesCssText();
+    const cssText = layoutStylesCssText();
     const rule = cssText.match(/\.layer-overlay\s+::slotted\(\*\)\s*\{([^}]*)\}/);
     expect(rule?.[1]).toMatch(/pointer-events\s*:\s*auto\s*;/);
   });
@@ -230,12 +308,6 @@ describe("metre-live-layout overlay pointer-events contract", () => {
 
 describe("metre-live-layout zero !important contract", () => {
   it("never declares !important anywhere in its static styles", () => {
-    const styleSheets = Array.isArray(
-      (globalThis as unknown as { MetreLiveLayoutStylesProbe?: unknown }).MetreLiveLayoutStylesProbe,
-    )
-      ? []
-      : [];
-    void styleSheets;
     const ctor = customElements.get("metre-live-layout") as typeof MetreLiveLayout | undefined;
     expect(ctor).toBeDefined();
     const styles = (ctor as unknown as { styles: { cssText: string } }).styles;

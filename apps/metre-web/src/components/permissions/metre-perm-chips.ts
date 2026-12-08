@@ -155,37 +155,113 @@ export class MetrePermChips extends LitElement {
       gap: 8px;
       position: relative;
       z-index: ${Z_INDEX_LAYERS.bar};
+      font-family: var(--metre-sans);
     }
     .pk-perm-chip {
-      border: 1px solid var(--metre-line-strong, #ccc);
-      background: var(--metre-surface, #fff);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
       border-radius: 999px;
       padding: 2px 10px;
       font-size: 12px;
       cursor: pointer;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
+    }
+    .pk-perm-chip:hover:not(:disabled) {
+      border-color: var(--metre-accent);
+      background: var(--metre-sidebar-hover);
     }
     .pk-perm-chip[aria-expanded="true"] {
-      border-color: var(--metre-accent, #3366ff);
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .pk-perm-chip:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     .pk-perm-overflow {
-      border: 1px solid var(--metre-line-strong, #ccc);
-      background: var(--metre-surface, #fff);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
       border-radius: 999px;
       padding: 2px 8px;
       font-size: 12px;
       cursor: pointer;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
+    }
+    .pk-perm-overflow:hover {
+      border-color: var(--metre-accent);
+      background: var(--metre-sidebar-hover);
+    }
+    .pk-perm-overflow[aria-expanded="true"] {
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .pk-perm-overflow:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     .pk-perm-pop {
       position: fixed;
-      border: 1px solid var(--metre-line-strong, #ccc);
-      background: var(--metre-surface, #fff);
-      border-radius: 8px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
       overflow: auto;
       z-index: ${Z_INDEX_LAYERS.floatingMenu};
+      font-family: var(--metre-sans);
+    }
+    .pk-perm-pop button {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--metre-text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition:
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
+    }
+    .pk-perm-pop button:hover:not(:disabled) {
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
+    }
+    .pk-perm-pop button[aria-checked="true"] {
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
+    }
+    .pk-perm-pop button:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
+    }
+    .pk-perm-pop button:disabled {
+      cursor: not-allowed;
+      color: var(--metre-muted);
+    }
+    .pk-perm-pop input {
+      box-sizing: border-box;
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      background: var(--metre-card);
+      color: var(--metre-text);
+      padding: 4px 8px;
+      font: inherit;
+      font-size: 12px;
     }
     .pk-perm-note {
       font-size: 12px;
-      color: var(--metre-muted, #666);
+      color: var(--metre-muted);
     }
   `;
 

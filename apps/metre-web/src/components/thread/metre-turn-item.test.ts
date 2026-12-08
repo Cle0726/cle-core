@@ -227,6 +227,7 @@ describe("metre-turn-item: event (generic fallback)", () => {
     };
     const { el: userEl } = await mountItem(userItem);
     expect(userEl.shadowRoot!.querySelector(".kind")?.textContent).toBe("你");
+    expect(userEl.shadowRoot!.querySelector(".kind")?.classList.contains("sr-only")).toBe(true);
     expect(userEl.shadowRoot!.querySelector(".message-body--user")?.textContent).toBe("帮我检查构建配置");
     expect(userEl.shadowRoot!.querySelector("pre")).toBeNull();
 
@@ -245,9 +246,28 @@ describe("metre-turn-item: event (generic fallback)", () => {
     };
     const { el: replyEl } = await mountItem(replyItem);
     expect(replyEl.shadowRoot!.querySelector(".kind")?.textContent).toBe("回复");
+    expect(replyEl.shadowRoot!.querySelector(".kind")?.classList.contains("sr-only")).toBe(true);
     expect(replyEl.shadowRoot!.querySelector(".message-body")?.textContent).toBe("已检查完成，配置正常。");
     expect(replyEl.shadowRoot!.textContent).not.toContain("internal-model-id");
     expect(replyEl.shadowRoot!.querySelector("pre")).toBeNull();
+  });
+
+  it("keeps the kind label visibly shown (no sr-only) for a non-conversational kind", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "ev-4",
+      sequence: 4,
+      threadId: "t1",
+      kind: "agent_patch",
+      envelope: {
+        sequence: 4,
+        threadId: "t1",
+        kind: "agent_patch",
+        payload: { name: "ls" },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector(".kind")?.classList.contains("sr-only")).toBe(false);
   });
 });
 
@@ -401,5 +421,254 @@ describe("metre-turn-item: command_output.delta renders <metre-code-block>", () 
     await block.updateComplete;
     expect(block.shadowRoot!.querySelector(".language-label")?.textContent).toBe("Shell");
     expect(block.shadowRoot!.querySelector(".code-line")?.textContent).toBe("pnpm test");
+  });
+});
+
+describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
+  it("unwraps nested gateway agent data payloads for assistant_message, agent_thinking, tool_call, and command_output.delta", async () => {
+    const assistant: ThreadTurnItem = {
+      type: "event",
+      id: "gw-a1",
+      sequence: 20,
+      threadId: "t1",
+      kind: "assistant_message",
+      envelope: {
+        sequence: 20,
+        threadId: "t1",
+        kind: "assistant_message",
+        payload: { runId: "r1", stream: "assistant", data: { text: "流式正文", delta: "正文" } },
+      },
+    };
+    const { el: aEl } = await mountItem(assistant);
+    expect(aEl.shadowRoot!.querySelector(".message-body")?.textContent).toBe("流式正文");
+    expect(aEl.shadowRoot!.querySelector("pre")).toBeNull();
+
+    const cmd: ThreadTurnItem = {
+      type: "event",
+      id: "gw-c1",
+      sequence: 21,
+      threadId: "t1",
+      kind: "command_output.delta",
+      envelope: {
+        sequence: 21,
+        threadId: "t1",
+        kind: "command_output.delta",
+        payload: { runId: "r1", stream: "command_output", data: { output: "ok 100%", language: "bash" } },
+      },
+    };
+    const { el: cEl } = await mountItem(cmd);
+    expect(cEl.shadowRoot!.querySelector("metre-code-block")).not.toBeNull();
+    expect(cEl.shadowRoot!.querySelector(".event > pre")).toBeNull();
+  });
+
+  it("renders agent_patch with filenames, status tags, and +/- counts instead of raw JSON", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "patch-1",
+      sequence: 22,
+      threadId: "t1",
+      kind: "agent_patch",
+      envelope: {
+        sequence: 22,
+        threadId: "t1",
+        kind: "agent_patch",
+        payload: {
+          summary: "修复时间线渲染",
+          files: [
+            { path: "src/state/thread-store.ts", status: "modified", insertions: 18, deletions: 2 },
+            { path: "src/components/thread/turn-item-formatters.ts", status: "added", insertions: 120, deletions: 0 },
+          ],
+        },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector(".kind")?.textContent).toBe("改文件");
+    const card = el.shadowRoot!.querySelector('[data-testid="turn-patch-card"]');
+    expect(card).not.toBeNull();
+    expect(el.shadowRoot!.querySelector("pre")).toBeNull();
+    expect(card!.textContent).toContain("src/state/thread-store.ts");
+    expect(card!.textContent).toContain("+18");
+    expect(card!.textContent).toContain("-2");
+    expect(card!.textContent).toContain("新增");
+  });
+
+  it("renders agent_error through error-zh-mapper with Chinese copy and redacted secrets/paths", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "err-1",
+      sequence: 23,
+      threadId: "t1",
+      kind: "agent_error",
+      envelope: {
+        sequence: 23,
+        threadId: "t1",
+        kind: "agent_error",
+        payload: {
+          code: 504,
+          message: "request timed out token=sk-verysecretvalue99999",
+          stack: "Error: timeout\n    at fetch (/Users/dev/app.ts:4:1)",
+        },
+      },
+    };
+    const { el } = await mountItem(item);
+    const card = el.shadowRoot!.querySelector('[data-testid="turn-error-card"]');
+    expect(card?.getAttribute("role")).toBe("alert");
+    expect(card?.textContent).toContain("网络请求超时");
+    expect(card?.textContent).not.toContain("sk-verysecretvalue99999");
+    expect(card?.textContent).not.toContain("/Users/dev/app.ts");
+    expect(el.shadowRoot!.querySelector("pre")).toBeNull();
+  });
+
+  it("renders agent_lifecycle, lifecycle, and turn_failed as Chinese status strips", async () => {
+    const endItem: ThreadTurnItem = {
+      type: "event",
+      id: "lc-1",
+      sequence: 24,
+      threadId: "t1",
+      kind: "agent_lifecycle",
+      envelope: {
+        sequence: 24,
+        threadId: "t1",
+        kind: "agent_lifecycle",
+        payload: { phase: "end", startedAt: 1000, endedAt: 4000 },
+      },
+    };
+    const { el: endEl } = await mountItem(endItem);
+    const strip = endEl.shadowRoot!.querySelector('[data-testid="turn-lifecycle-strip"]');
+    expect(strip?.getAttribute("role")).toBe("status");
+    expect(strip?.textContent).toContain("本轮已完成");
+    expect(strip?.textContent).toContain("用时 3 秒");
+    expect(endEl.shadowRoot!.querySelector("pre")).toBeNull();
+
+    const failItem: ThreadTurnItem = {
+      type: "event",
+      id: "tf-1",
+      sequence: 25,
+      threadId: "t1",
+      kind: "turn_failed",
+      envelope: {
+        sequence: 25,
+        threadId: "t1",
+        kind: "turn_failed",
+        payload: { status: "failed", failure: { code: 429, message: "rate limit" } },
+      },
+    };
+    const { el: failEl } = await mountItem(failItem);
+    const failStrip = failEl.shadowRoot!.querySelector('[data-testid="turn-lifecycle-strip"]');
+    expect(failStrip?.getAttribute("data-tone")).toBe("fail");
+    expect(failStrip?.textContent).toContain("执行失败");
+    expect(failStrip?.textContent).toContain("请求过于频繁");
+    expect(failEl.shadowRoot!.querySelector("pre")).toBeNull();
+  });
+
+  it("renders plan.updated as a step checklist with completion progress", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "plan-1",
+      sequence: 26,
+      threadId: "t1",
+      kind: "plan.updated",
+      envelope: {
+        sequence: 26,
+        threadId: "t1",
+        kind: "plan.updated",
+        payload: {
+          title: "实施清单",
+          steps: [
+            { text: "合并助手增量", status: "completed" },
+            { text: "渲染子会话条目", status: "in_progress" },
+          ],
+        },
+      },
+    };
+    const { el } = await mountItem(item);
+    const card = el.shadowRoot!.querySelector('[data-testid="turn-plan-card"]');
+    expect(card).not.toBeNull();
+    expect(card!.textContent).toContain("实施清单");
+    expect(card!.textContent).toContain("1/2");
+    expect(card!.textContent).toContain("合并助手增量");
+    expect(card!.textContent).toContain("渲染子会话条目");
+    expect(el.shadowRoot!.querySelector("pre")).toBeNull();
+  });
+
+  it("renders subagent.updated start/report cards and emits metre-session-jump when clicked", async () => {
+    const jumpedKeys: string[] = [];
+    const onJump = (event: Event) => {
+      jumpedKeys.push((event as CustomEvent<{ key: string }>).detail.key);
+    };
+    document.body.addEventListener("metre-session-jump", onJump);
+
+    try {
+      const reportItem: ThreadTurnItem = {
+        type: "event",
+        id: "sub-1",
+        sequence: 27,
+        threadId: "t1",
+        kind: "subagent.updated",
+        envelope: {
+          sequence: 27,
+          threadId: "t1",
+          kind: "subagent.updated",
+          payload: {
+            childThreadId: "agent:metre:main:subagent:worker-1",
+            title: "单测子任务",
+            status: "completed",
+            summary: "全部单测已通过",
+          },
+        },
+      };
+      const { el } = await mountItem(reportItem);
+      const card = el.shadowRoot!.querySelector('[data-testid="turn-subagent-card"]');
+      expect(card?.getAttribute("data-phase")).toBe("completed");
+      expect(card?.textContent).toContain("子会话回报");
+      expect(card?.textContent).toContain("单测子任务");
+      expect(card?.textContent).toContain("全部单测已通过");
+      expect(el.shadowRoot!.querySelector("pre")).toBeNull();
+
+      const btn = el.shadowRoot!.querySelector<HTMLButtonElement>(".subagent-jump");
+      expect(btn).not.toBeNull();
+      btn!.click();
+      expect(jumpedKeys).toEqual(["agent:metre:main:subagent:worker-1"]);
+    } finally {
+      document.body.removeEventListener("metre-session-jump", onJump);
+    }
+  });
+
+  it("renders approval_request and background_work/continuation_cancelled cleanly without raw JSON", async () => {
+    const approval: ThreadTurnItem = {
+      type: "event",
+      id: "apr-1",
+      sequence: 28,
+      threadId: "t1",
+      kind: "approval_request",
+      envelope: {
+        sequence: 28,
+        threadId: "t1",
+        kind: "approval_request",
+        payload: { status: "pending", command: "git status" },
+      },
+    };
+    const { el: aEl } = await mountItem(approval);
+    expect(aEl.shadowRoot!.textContent).toContain("等待审批");
+    expect(aEl.shadowRoot!.textContent).toContain("git status");
+    expect(aEl.shadowRoot!.querySelector("pre")).toBeNull();
+
+    const bgCancel: ThreadTurnItem = {
+      type: "event",
+      id: "bg-1",
+      sequence: 29,
+      threadId: "t1",
+      kind: "continuation_cancelled",
+      envelope: {
+        sequence: 29,
+        threadId: "t1",
+        kind: "continuation_cancelled",
+        payload: { jobId: "job-77" },
+      },
+    };
+    const { el: bEl } = await mountItem(bgCancel);
+    expect(bEl.shadowRoot!.textContent).toContain("后台任务已取消");
+    expect(bEl.shadowRoot!.textContent).toContain("job-77");
+    expect(bEl.shadowRoot!.querySelector("pre")).toBeNull();
   });
 });
