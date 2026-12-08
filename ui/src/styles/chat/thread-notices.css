@@ -5,8 +5,9 @@
        > .pk-thread-notices > .pk-thread-notice > b (label) + span (text)
    Secondary text, label separated from the text, left edge on the message
    text column. 54px is the measured offset of assistant reply text from the
-   thread's left edge in the Pinkie skin at 1440 and 820
-   (tools/pr-shots/thread-notices.mjs asserts it against .chat-text). */
+   thread's left edge in the Pinkie skin at 1440 and 820; Metre has no avatar
+   column, so its reply text starts 6px in (48px further left)
+   (tools/pr-shots/thread-notices.mjs asserts both against .chat-text). */
 .pinkie-chat-compaction .pk-thread-notices {
   display: flex;
   flex-direction: column;
@@ -15,6 +16,12 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
+}
+
+/* Metre drops the assistant avatar column, so reply text sits 48px further
+   left than in the Pinkie skin. Keep the notices on that text column. */
+html[data-laolao-mode="metre"] .pinkie-chat-compaction .pk-thread-notices {
+  --pk-thread-notice-inset: 6px;
 }
 
 .pinkie-chat-compaction .pk-thread-notice {

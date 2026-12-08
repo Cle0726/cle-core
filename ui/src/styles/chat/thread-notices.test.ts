@@ -36,10 +36,21 @@ describe("thread-notices.css", () => {
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line.endsWith("{"));
-    expect(selectors.length).toBe(3);
+    expect(selectors.length).toBe(4);
     for (const line of selectors) {
-      expect(line.startsWith(".pinkie-chat-compaction .pk-thread-notice"), line).toBe(true);
+      expect(
+        line.startsWith(".pinkie-chat-compaction .pk-thread-notice") ||
+          line.startsWith('html[data-laolao-mode="metre"] .pinkie-chat-compaction'),
+        line,
+      ).toBe(true);
     }
+  });
+
+  it("puts Metre notices on the avatar-less reply column", () => {
+    const metre = rule('html[data-laolao-mode="metre"] .pinkie-chat-compaction .pk-thread-notices');
+    expect(metre).toContain("--pk-thread-notice-inset: 6px;");
+    // 54px in the Pinkie skin minus the 48px avatar column Metre drops.
+    expect(54 - 6).toBe(48);
   });
 
   it("draws the box as secondary text on the message text column", () => {
