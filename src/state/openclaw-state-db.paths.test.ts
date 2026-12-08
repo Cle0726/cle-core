@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
+import { resolveStateDir } from "../config/paths.js";
 import {
   resolveOpenClawStateSqliteDir,
   resolveOpenClawStateSqlitePath,
@@ -10,9 +11,9 @@ import {
 describe("openclaw state db paths", () => {
   it("uses OPENCLAW_STATE_DIR when provided", () => {
     const env = { OPENCLAW_STATE_DIR: "/tmp/custom-state", VITEST: "1" } as NodeJS.ProcessEnv;
-    expect(resolveOpenClawStateSqliteDir(env)).toBe(path.join("/tmp/custom-state", "state"));
+    expect(resolveOpenClawStateSqliteDir(env)).toBe(path.resolve("/tmp/custom-state", "state"));
     expect(resolveOpenClawStateSqlitePath(env)).toBe(
-      path.join("/tmp/custom-state", "state", "openclaw.sqlite"),
+      path.resolve("/tmp/custom-state", "state", "openclaw.sqlite"),
     );
   });
 
@@ -45,7 +46,7 @@ describe("openclaw state db paths", () => {
   it("resolves under the home state dir outside tests", () => {
     const env = { HOME: "/home/tester", OPENCLAW_TEST_FAST: "1" } as NodeJS.ProcessEnv;
     const dir = resolveOpenClawStateSqliteDir(env);
-    expect(dir.startsWith("/home/tester")).toBe(true);
-    expect(path.basename(dir)).toBe("state");
+    expect(dir).toBe(path.join(resolveStateDir(env), "state"));
+    expect(dir.startsWith(path.join(os.tmpdir(), "openclaw-test-state"))).toBe(false);
   });
 });
