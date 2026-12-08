@@ -30,6 +30,7 @@ import {
 } from "../../lib/sessions/session-key.ts";
 import { SessionUnreadPatchGuard } from "../../lib/sessions/unread.ts";
 import { getSafeLocalStorage } from "../../local-storage.ts";
+import { attachAskUserController } from "./ask-user-boot.ts";
 import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
 import type { AskUserCardView } from "./ask-user-controller.ts";
 import { refreshChatAvatar } from "./chat-avatar.ts";
@@ -854,7 +855,13 @@ class ChatPane extends LitElement {
       },
     });
     this.askUserController = askUserController;
+    // window.__laolaoAskUser.show/close/current (ask-user-boot.ts) forward here.
+    const detachAskUserBridge = attachAskUserController(
+      askUserController,
+      () => this.state?.sessionKey ?? "",
+    );
     chatState.addCleanup(() => {
+      detachAskUserBridge();
       askUserController.dispose();
       if (this.askUserController === askUserController) {
         this.askUserController = null;

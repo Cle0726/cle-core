@@ -1,0 +1,142 @@
+// K6: window.__laolaoAskUser compat bridge (ask-user-boot.ts, installed from main.ts).
+//
+// The question card is native since #93; this PR publishes the global the legacy
+// laolao-ask-user.js used to own, so laolao-native.js keeps reading
+// `__laolaoAskUser.parseRecord(...)` after the injection is deleted.
+//
+// Legacy injection blocked: every request for
+//   laolao-ask-user.js
+//   laolao-ask-user.css
+// is answered with an empty 200. The script fails unless the .js was requested
+// and blocked (the .css is blocked if the head fragment asks for it), unless
+// the native card for the seeded unanswered ask_user result is on screen, and
+// unless the bridge (only cle-core can publish it once the injection is
+// blocked) parses the record and reports the card as `current`.
+import { captureShots } from "./lib.mjs";
+
+const now = Date.now();
+const sessionKey = "agent:project:dashboard:current";
+const BLOCKED_RE = /\/laolao-ask-user\.(js|css)(?:\?|$)/;
+const ASK_USER_GLOBAL = "__laolaoAskUser";
+const ASK_TEXT =
+  '[[PINKIE_ASK_V1]]{"id":"ask-k6-bridge","question":"用哪个配色？","options":[' +
+  '{"label":"暖粉","description":"偏暖，适合展示"},' +
+  '{"label":"冷蓝","description":"偏冷静，适合报表"}]}\n' +
+  "已把问题展示给用户，正在等用户选择。";
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey,
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  historyMessages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "帮我把这份报表整理一下。" }],
+      timestamp: now - 5000,
+    },
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "开始前想先确认一下方向。" },
+        {
+          type: "toolCall",
+          id: "ask-k6-bridge",
+          name: "ask_user",
+          arguments: { question: "用哪个配色？" },
+        },
+      ],
+      stopReason: "toolUse",
+      timestamp: now - 4000,
+    },
+    {
+      role: "toolResult",
+      toolCallId: "ask-k6-bridge",
+      toolName: "ask_user",
+      content: ASK_TEXT,
+      timestamp: now - 3000,
+    },
+  ],
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    "sessions.list": {
+      count: 1,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [
+        {
+          key: sessionKey,
+          agentId: "project",
+          kind: "direct",
+          label: "当前对话",
+          displayName: "当前对话",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          lastMessagePreview: "用哪个配色？",
+          updatedAt: now,
+        },
+      ],
+    },
+  },
+};
+
+await captureShots({
+  name: "k6-ask-user",
+  route: "chat",
+  scenario,
+  async setup({ page }) {
+    const blocked = new Set();
+    await page.route(BLOCKED_RE, (route) => {
+      const file = new URL(route.request().url()).pathname.split("/").pop();
+      blocked.add(file);
+      return route.fulfill({
+        status: 200,
+        contentType: file.endsWith(".css") ? "text/css" : "text/javascript",
+        body: "",
+      });
+    });
+    // The first load (before setup) already ran the injection; reload with it blocked.
+    await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
+    await page.getByText("开始前想先确认一下方向。", { exact: true }).first().waitFor({
+      timeout: 30_000,
+    });
+    if (!blocked.has("laolao-ask-user.js")) {
+      throw new Error("legacy laolao-ask-user.js was not requested/blocked");
+    }
+
+    // Native card restored from history (drawn by components/ask-user-card.ts).
+    const card = page.locator(".laolao-ask__question", { hasText: "用哪个配色？" }).first();
+    await card.waitFor({ state: "visible", timeout: 30_000 });
+    await page.locator(".laolao-ask__option").nth(1).waitFor({ state: "visible" });
+
+    const bridge = await page.evaluate(
+      ([text, key]) => {
+        const api = globalThis[key];
+        if (!api || typeof api.parseRecord !== "function") {
+          return { ok: false, why: "window.__laolaoAskUser.parseRecord missing" };
+        }
+        const parsed = api.parseRecord(text);
+        const current = api.current;
+        return {
+          ok: parsed?.question === "用哪个配色？" && parsed.options?.length === 2,
+          why: `parsed=${JSON.stringify(parsed)}`,
+          current: current ? { id: current.id, question: current.question } : null,
+          rejects: api.parseRecord("普通工具结果") === null,
+        };
+      },
+      [ASK_TEXT, ASK_USER_GLOBAL],
+    );
+    if (!bridge.ok || !bridge.rejects) {
+      throw new Error(`ask-user bridge parse failed: ${bridge.why}`);
+    }
+    if (bridge.current?.question !== "用哪个配色？") {
+      throw new Error(`bridge.current does not follow the native card: ${JSON.stringify(bridge)}`);
+    }
+  },
+});
