@@ -7,25 +7,52 @@
 // shots show only what the native boot draws — with the legacy button present
 // the native one stands down. Every Pinkie shot asserts the legacy script was
 // actually requested and intercepted.
+//
+// laolao-web-gpt-collab.js is removed too: the native boot yields the whole
+// feature while it is in the page (win-coord #805, until #631), and the head
+// fragment carries its <script> tag. The tag is stripped from the document
+// HTML (asserted per Pinkie shot) and the script itself answered with an empty
+// 200 in case anything still requests it. Every other request falls back to
+// the mock gateway's routes untouched.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-deep-think\.js(?:\?|$)/;
+const WEB_GPT = /\/laolao-web-gpt-collab\.js(?:\?|$)/;
+const WEB_GPT_TAG = /<script\b[^>]*\blaolao-web-gpt-collab\.js[^>]*>\s*<\/script>\s*/gi;
 const BTN = ".agent-chat__composer-actions .pinkie-deep-think__btn";
 const MENU = "#pinkie-deep-think-menu";
 // The assistant line avoids 「我」: Pinkie's persona filter rewrites it to 「碧琪」.
 const REPLY = "好的，先列出要核对的几处，再逐条给证据。";
 
 // captureShots runs one viewport/theme at a time: prepare resets this, setup reads it.
-const legacy = { pinkie: false, blockedCount: 0 };
+const legacy = { pinkie: false, blockedCount: 0, webGptStripped: 0 };
 
 async function blockLegacyDeepThink({ page, pinkie }) {
   legacy.pinkie = pinkie;
   legacy.blockedCount = 0;
+  legacy.webGptStripped = 0;
+  // Registered first so it runs last: only documents are rewritten, everything
+  // else falls back to the earlier mock-gateway routes (bootstrap config).
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() !== "document") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    const html = await response.text();
+    const body = html.replace(WEB_GPT_TAG, () => {
+      legacy.webGptStripped += 1;
+      return "";
+    });
+    return route.fulfill({ response, body });
+  });
   await page.route(BLOCKED, (route) => {
     legacy.blockedCount += 1;
     return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
   });
+  await page.route(WEB_GPT, (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
+  );
 }
 
 const now = Date.now();
@@ -88,6 +115,19 @@ async function waitForLegacyBlocked(page) {
     await page.waitForTimeout(100);
   }
   assert.ok(legacy.blockedCount >= 1, "laolao-deep-think.js requested and intercepted");
+  assert.ok(legacy.webGptStripped >= 1, "laolao-web-gpt-collab.js <script> stripped");
+  assert.equal(
+    await page.evaluate(
+      (names) =>
+        names.some((name) => typeof window[name] === "function") ||
+        document.querySelector(
+          'script[src*="/laolao-web-gpt-collab.js"], .laolao-web-gpt-collab',
+        ) !== null,
+      ["__laolaoWebGptPrepareNextTurn", "__laolaoWebGptAllowNextSend"],
+    ),
+    false,
+    "laolao-web-gpt-collab.js absent, so the native boot does not yield",
+  );
 }
 
 async function waitForComposer(page) {
