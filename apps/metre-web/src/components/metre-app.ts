@@ -224,6 +224,22 @@ export interface MetreTelemetrySummary {
   readonly context: ContextCapacity | null;
 }
 
+/** Composer usage-ring fill in [0, 1]: context tokens used / limit, or 0
+ * while no context reading has been wired through yet. */
+export function composerUsageRatio(summary: MetreTelemetrySummary | null | undefined): number {
+  const context = summary?.context;
+  if (!context || !(context.limit > 0) || !Number.isFinite(context.used)) {
+    return 0;
+  }
+  return Math.min(1, Math.max(0, context.used / context.limit));
+}
+
+/** Composer status dot: the bar only distinguishes online / offline, so a
+ * reconnect attempt in progress reads as offline (writes are guarded too). */
+export function composerConnectionState(status: ConnectionModel["status"]): "online" | "offline" {
+  return status === "online" ? "online" : "offline";
+}
+
 export interface MetreAppModel {
   readonly sessions: readonly SessionRow[];
   readonly connection: GatewayConnectionState;
@@ -975,6 +991,8 @@ export class MetreApp extends LitElement {
             .value=${this.composerDraft}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled || Boolean(this.model.compareSendLocked)}
+            usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
+            connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
             }}
@@ -1206,6 +1224,7 @@ export class MetreApp extends LitElement {
       <metre-timeline
         .items=${this.items}
         .backgroundJobs=${this.model.backgroundJobs ?? []}
+        .sessionKey=${selectedKey}
       ></metre-timeline>
       ${this.model.compareModel
         ? html`<div class="live-compare-dock">

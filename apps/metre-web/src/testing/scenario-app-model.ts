@@ -264,6 +264,8 @@ interface SplitBoardContent {
     readonly parentSessionKey?: string;
   }>;
   readonly composerDraftZh: string;
+  readonly composerEngine?: FullShellComposerEngine;
+  readonly composerUsageRatio?: number;
 }
 
 /** One sidebar row for {@link FullShellModel} -- a minimal, DOM-free mirror
@@ -287,6 +289,18 @@ export interface FullShellModel {
   readonly selectedKey: string;
   readonly turnItems: readonly AppTurnItem[];
   readonly composerDraftZh: string;
+  /** Engine + model shown in the composer's engine menu; null = not shown. */
+  readonly composerEngine: FullShellComposerEngine | null;
+  /** Composer usage-ring fill in [0, 1]; 0 = no reading. */
+  readonly composerUsageRatio: number;
+}
+
+/** The composer engine/model pick a full-shell scenario displays. */
+export interface FullShellComposerEngine {
+  readonly engineId: string;
+  readonly engineLabel: string;
+  readonly modelId: string;
+  readonly modelLabel: string;
 }
 
 interface EnsembleAllContent {
@@ -621,5 +635,7 @@ function buildFullShell(fixture: ScenarioFixture): FullShellModel {
     selectedKey,
     turnItems,
     composerDraftZh: content.composerDraftZh,
+    composerEngine: content.composerEngine ?? null,
+    composerUsageRatio: content.composerUsageRatio ?? 0,
   };
 }
