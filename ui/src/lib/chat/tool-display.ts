@@ -144,8 +144,20 @@ export function resolveToolDisplay(params: {
   };
 }
 
+const EXEC_TOOL_KEYS = new Set(["exec", "bash"]);
+
+// Card summary line. The shared formatter's English connector (`with …`) and
+// the exec summary (`run tests · `npm test``) are untranslated, so the UI
+// keeps only the command itself for exec and never adds the connector.
 export function formatToolDetail(display: ToolDisplay): string | undefined {
-  return formatToolDetailText(display.detail, { prefixWithWith: true });
+  let detail = display.detail;
+  if (detail && EXEC_TOOL_KEYS.has(normalizeLowercaseStringOrEmpty(display.name))) {
+    const parts = detail.split(" · ");
+    if (parts.length > 1 && parts.at(-1)?.trim().startsWith("`")) {
+      detail = parts.slice(1).join(" · ");
+    }
+  }
+  return formatToolDetailText(detail);
 }
 
 function isCanvasHttpPath(pathname: string): boolean {
