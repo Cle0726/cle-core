@@ -69,10 +69,11 @@ export class MetreDiffTree extends LitElement {
     }
     .chevron {
       flex: 0 0 auto;
-      width: 10px;
-      color: var(--metre-muted);
-      font-size: 11px;
+      width: 12px;
+      color: inherit;
+      font-size: 12px;
       line-height: 1;
+      text-align: center;
     }
     .row:hover {
       background: var(--metre-sidebar-hover);
