@@ -38,7 +38,7 @@ export { SIDEBAR_TOGGLE_ARCHIVE_EVENT, SIDEBAR_TOGGLE_PIN_EVENT };
 
 /** Minimal injected RPC interface -- structurally compatible with the real gateway client. */
 export interface SidebarRpcClient {
-  request<T = unknown>(method: string, params?: unknown): Promise<T>;
+  request(method: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
 }
 
 /** A session row plus the pin/archive/unread flags the gateway reports. */
