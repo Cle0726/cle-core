@@ -5,8 +5,10 @@ import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installImmersion } from "./lib/immersion-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
+import { installNativeRpc } from "./lib/native-rpc-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
@@ -79,6 +81,10 @@ installSessionListBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
+// N3a: native pinkieNative / __pinkieNativeReply bridge; inert when the legacy injection owns any of them.
+installNativeRpc();
+// N3a: native immersion effects + window.__pinkieImmersion; inert when the legacy injection owns it.
+installImmersion();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);

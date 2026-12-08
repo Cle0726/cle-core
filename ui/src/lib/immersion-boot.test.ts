@@ -1,0 +1,81 @@
+/* @vitest-environment jsdom */
+
+// N3a immersion boot: publishes the legacy __pinkieImmersion bridge, starts the
+// controller once, and stays inert when a legacy injection already owns it.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { installImmersion, resetImmersionForTests } from "./immersion-boot.ts";
+
+const KEY = "__pinkieImmersion";
+
+function makeTarget(extra: Record<string, unknown> = {}) {
+  const intervals: Array<() => void> = [];
+  const target: Record<string, unknown> = {
+    document,
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (callback: (time: number) => void) =>
+      setTimeout(() => callback(0), 0) as unknown as number,
+    cancelAnimationFrame: (handle: number) => clearTimeout(handle),
+    setTimeout: (callback: () => void, ms: number) => setTimeout(callback, ms) as unknown as number,
+    clearTimeout: (handle: number) => clearTimeout(handle),
+    setInterval: (fn: () => void) => {
+      intervals.push(fn);
+      return intervals.length;
+    },
+    MutationObserver,
+    performance: { now: () => 0 },
+    ...extra,
+  };
+  return { target, intervals };
+}
+
+afterEach(() => {
+  resetImmersionForTests();
+  vi.useRealTimers();
+});
+
+describe("installImmersion", () => {
+  it("publishes the legacy __pinkieImmersion bridge shape", () => {
+    const { target } = makeTarget();
+    expect(installImmersion(target)).not.toBeNull();
+    const bridge = target[KEY] as Record<string, unknown>;
+    expect(bridge.energy).toBe(0);
+    expect(bridge.pointer).toBeNull();
+    for (const name of ["sheen", "floatMark", "flyAway", "fixBold"]) {
+      expect(typeof bridge[name]).toBe("function");
+    }
+  });
+
+  it("forwards pointer writes to the controller", () => {
+    const { target } = makeTarget();
+    installImmersion(target);
+    const bridge = target[KEY] as { pointer: unknown };
+    bridge.pointer = { x: 1, y: 2, t: 3 };
+    expect(bridge.pointer).toEqual({ x: 1, y: 2, t: 3 });
+  });
+
+  it("registers its tick through Pinkie.domWatch.poll when available", () => {
+    const poll = vi.fn();
+    const { target, intervals } = makeTarget({ Pinkie: { domWatch: { poll } } });
+    installImmersion(target);
+    expect(poll).toHaveBeenCalledWith(expect.any(Function), 300);
+    expect(intervals).toHaveLength(0);
+  });
+
+  it("falls back to setInterval without domWatch", () => {
+    const { target, intervals } = makeTarget();
+    installImmersion(target);
+    expect(intervals).toHaveLength(1);
+  });
+
+  it("is inert when a legacy injection already owns __pinkieImmersion", () => {
+    const owner = { legacy: true };
+    const { target, intervals } = makeTarget({ [KEY]: owner });
+    expect(installImmersion(target)).toBeNull();
+    expect(target[KEY]).toBe(owner);
+    expect(intervals).toHaveLength(0);
+  });
+
+  it("is inert without a document", () => {
+    expect(installImmersion({})).toBeNull();
+  });
+});
