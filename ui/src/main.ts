@@ -8,6 +8,7 @@ import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
 import { installMetreBrand } from "./lib/metre-brand/metre-brand-boot.ts";
+import { installMetreCmdout } from "./lib/metre-cmdout/metre-cmdout-boot.ts";
 import { installMetreFav } from "./lib/metre-fav/metre-fav-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
@@ -88,6 +89,9 @@ installMetreKeymap();
 // (joinVersionDigits/normalizeLabel). Inert when the legacy injection
 // already mounted its own modelNameUtil.
 installModelNameUtil();
+// K6: Metre command header (.pk-mcmd: $ 命令 · 退出码 · 复制命令 / 复制输出) on window.Pinkie.metreCmdout;
+// after installDomWatch (it registers one Pinkie.domWatch.watch). Inert when laolao-metre-cmdout.js owns it.
+installMetreCmdout();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
