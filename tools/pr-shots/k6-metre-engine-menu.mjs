@@ -179,6 +179,22 @@ await captureShots({
     });
     await menu.getByText("小提琴手", { exact: true }).waitFor();
     await menu.locator(".pk-eng-menu__levels .pk-eng-seg").first().waitFor();
+    // The drop-player x sits inside the player row at its right end, not as a wide box on a
+    // line of its own (metre-keys gave it position: relative over the absolute placement).
+    const player = menu.locator(".pk-eng-menu__item--player").first();
+    const row = await player.boundingBox();
+    const drop = await player.locator(".pk-eng-menu__drop").boundingBox();
+    const inside =
+      row &&
+      drop &&
+      drop.y >= row.y - 0.5 &&
+      drop.y + drop.height <= row.y + row.height + 0.5 &&
+      row.x + row.width - (drop.x + drop.width) <= 16;
+    if (!inside) {
+      throw new Error(
+        `drop button not at the player row's right end: row ${JSON.stringify(row)} drop ${JSON.stringify(drop)}`,
+      );
+    }
     // the menu fades/settles before the shot
     await page.waitForTimeout(600);
   },
