@@ -24,8 +24,12 @@ const el = (tag: string, className = "", parent?: unknown): Record<string, unkno
   matches(selector: string) {
     return selector.split(",").some((alt) => {
       const m = /^([a-z]*)((?:\.[\w-]+)*)$/i.exec(alt.trim());
-      if (!m) return false;
-      if (m[1] && m[1].toUpperCase() !== this.tagName) return false;
+      if (!m) {
+        return false;
+      }
+      if (m[1] && m[1].toUpperCase() !== this.tagName) {
+        return false;
+      }
       return m[2]
         .split(".")
         .filter(Boolean)
@@ -38,7 +42,9 @@ const el = (tag: string, className = "", parent?: unknown): Record<string, unkno
       cur;
       cur = cur.parentElement as Record<string, unknown> | undefined
     ) {
-      if (cur.matches(selector)) return cur;
+      if (cur.matches(selector)) {
+        return cur;
+      }
     }
     return null;
   },

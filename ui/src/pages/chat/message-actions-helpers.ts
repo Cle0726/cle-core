@@ -158,7 +158,7 @@ export function mergePendingRatings(
   serverRatings: Record<string, string> | null | undefined,
   pendingRatings: ReadonlyMap<string, string | null | undefined>,
 ): Record<string, string> {
-  const merged: Record<string, string> = { ...(serverRatings ?? {}) };
+  const merged: Record<string, string> = { ...serverRatings };
   for (const [id, value] of pendingRatings) {
     if (value) {
       merged[id] = value;

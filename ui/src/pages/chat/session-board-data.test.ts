@@ -43,7 +43,9 @@ function clock(start = 1_000_000) {
     tick(ms: number): void {
       now += ms;
       for (;;) {
-        const due = timers.filter((t) => t.at <= now).sort((a, b) => a.at - b.at || a.id - b.id);
+        const due = timers
+          .filter((t) => t.at <= now)
+          .toSorted((a, b) => a.at - b.at || a.id - b.id);
         if (!due.length) {
           break;
         }
@@ -494,8 +496,8 @@ describe("session board lifecycle", () => {
 
   it("subscribe fires on changes and stops after unsubscribe; view shape is stable", async () => {
     const { board, gateway, gw } = setup([row("agent:main:a", { hasActiveRun: true })]);
-    expect(Object.keys(board.view()).sort()).toEqual(
-      ["more", "offline", "recent", "rows", "running"].sort(),
+    expect(Object.keys(board.view()).toSorted()).toEqual(
+      ["more", "offline", "recent", "rows", "running"].toSorted(),
     );
     const views: SessionBoardView[] = [];
     const unsub = board.subscribe((next) => views.push(next));

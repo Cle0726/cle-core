@@ -522,7 +522,7 @@ export function buildView(
     }
     const children = (parents.get(row.key) || [])
       .slice()
-      .sort((a, b) => (a.startedAt || a.since || 0) - (b.startedAt || b.since || 0));
+      .toSorted((a, b) => (a.startedAt || a.since || 0) - (b.startedAt || b.since || 0));
     const runningKids = children.filter(
       (c) => c.state === "run" || c.state === "queued" || c.state === "ask",
     ).length;
@@ -717,7 +717,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   let lastListAt = 0;
   let listTimer: TimerHandle = 0;
   let watchTimer: TimerHandle = 0;
-  let badgeTimer: TimerHandle = 0;
+  const badgeTimer: TimerHandle = 0;
   let lastBadgeAt = 0;
   let listQueued = false;
   const listeners: Array<[string, EventListener]> = [];
@@ -999,7 +999,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
         const state = payload.state || data.state || "";
         if (state === "delta" || data.delta || payload.delta) {
           if (key) {
-            liveBag.doing.set(key, { ...(liveBag.doing.get(key) || {}), chat: true, at: now() });
+            liveBag.doing.set(key, { ...liveBag.doing.get(key), chat: true, at: now() });
           }
         }
         if (state === "error" && key) {
