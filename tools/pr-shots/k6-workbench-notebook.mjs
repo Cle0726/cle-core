@@ -274,12 +274,26 @@ await captureShots({
     if (mdCount !== 1) {
       throw new Error(`expected 1 markdown cell, got ${mdCount}`);
     }
-    await mdCells.first().getByText("销量分析").first().waitFor();
+    // Cell sources live in <textarea class="pk-nb-input">; getByText() does not match a
+    // textarea's value, so read it with inputValue().
+    const expectSource = async (cell, label, expected) => {
+      const input = cell.locator("textarea.pk-nb-input");
+      await input.waitFor({ state: "visible" });
+      const value = await input.inputValue();
+      if (!value.includes(expected)) {
+        throw new Error(
+          `${label} source: expected ${JSON.stringify(expected)} in ${JSON.stringify(value)}`,
+        );
+      }
+    };
+    await expectSource(mdCells.first(), "markdown cell", "销量分析");
     const codeCells = host.locator(".pk-nb-cells > .pk-nb-cell:not(.is-md)");
     const codeCount = await codeCells.count();
     if (codeCount !== 2) {
       throw new Error(`expected 2 code cells, got ${codeCount}`);
     }
+    await expectSource(codeCells.nth(0), "first code cell", "total = sum(quarters)");
+    await expectSource(codeCells.nth(1), "second code cell", "growth = quarters[-1]");
     await codeCells.nth(0).locator(".pk-nb-stream").filter({ hasText: "576" }).waitFor();
     await codeCells.nth(0).locator(".pk-nb-result").filter({ hasText: "144.0" }).waitFor();
     await codeCells.nth(1).locator(".pk-nb-result").filter({ hasText: "'42.5%'" }).waitFor();
