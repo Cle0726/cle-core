@@ -7,7 +7,7 @@
  * via `[data-theme-mode]` / `[data-pinkie-night]` selectors and CSS variables.
  */
 
-/* "立即追加 / 结束后发" toggle — only rendered while a run is in progress. */
+/* "立即追加 / 结束后发送" toggle — only rendered while a run is in progress. */
 html:not(#pk-queue-steer) .agent-chat__composer-actions .laolao-followup-mode-btn {
   order: -1;
   display: inline-flex;
@@ -88,5 +88,38 @@ html:not([data-laolao-mode="metre"])
 html:is([data-pinkie-night], [data-theme-mode="dark"])
   .chat-queue__item[data-pinkie-queue-label]::before {
   background: color-mix(in srgb, var(--accent) 22%, rgba(28, 22, 30, 0.92));
+  color: color-mix(in srgb, var(--accent) 75%, #fff);
+}
+
+/*
+ * Review #468 ②: the companion (.pinkie-buddy) hangs above the composer shell
+ * (`bottom: calc(100% - 9px)`, z-index 40), right where the queue rows sit, so
+ * it covered「立即追加」and ×. While a queue row is shown it ducks away, the
+ * same way companion.css already does for the composer's open popovers.
+ * `.chat-queue` is rendered only when it has rows, as the shell's sibling.
+ */
+html .chat-queue ~ .agent-chat__composer-shell > .pinkie-buddy {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+}
+
+/*
+ * Review #468 ③: while the follow-up toggle is on screen, the shared
+ * `.laolao-toast` ("已切换为本轮结束后发送。") sits in the toolbar row; center it
+ * on that row (it was ~7px low) and use the night palette at night instead of
+ * the shared light pill.
+ */
+html:has(.agent-chat__input .laolao-followup-mode-btn) .laolao-toast {
+  bottom: 26px;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]):has(
+    .agent-chat__input .laolao-followup-mode-btn
+  )
+  .laolao-toast {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 22%, rgba(28, 22, 30, 0.92));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
   color: color-mix(in srgb, var(--accent) 75%, #fff);
 }

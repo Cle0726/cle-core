@@ -39,14 +39,14 @@ describe("queue-steer copy", () => {
   it("keeps the legacy toggle copy", () => {
     expect(followUpToggleCopy("steer")).toEqual({
       label: "立即追加",
-      ariaLabel: "当前：立即追加（点击切换为结束后发）",
-      title: "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发。",
+      ariaLabel: "当前：立即追加（点击切换为结束后发送）",
+      title: "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发送。",
       pressed: false,
     });
     expect(followUpToggleCopy("queue")).toEqual({
-      label: "结束后发",
-      ariaLabel: "当前：结束后发（点击切换为立即追加）",
-      title: "当前发送方式：本轮结束后发。点此切换为立即追加。",
+      label: "结束后发送",
+      ariaLabel: "当前：结束后发送（点击切换为立即追加）",
+      title: "当前发送方式：本轮结束后发送。点此切换为立即追加。",
       pressed: true,
     });
   });
@@ -113,7 +113,7 @@ describe("follow-up mode", () => {
     pane.innerHTML = `<div class="agent-chat__composer-actions"><button class="chat-send-btn"></button></div>`;
     controller.setFollowUpMode(pane, "queue");
     const toggle = pane.querySelector<HTMLButtonElement>(".laolao-followup-mode-btn");
-    expect(toggle?.dataset.pinkieFollowupLabel).toBe("结束后发");
+    expect(toggle?.dataset.pinkieFollowupLabel).toBe("结束后发送");
     expect(pane.querySelector(".chat-send-btn--queue")).not.toBeNull();
     expect(pane.dataset.pinkieFollowupMode).toBe("queue");
   });

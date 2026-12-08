@@ -1765,7 +1765,7 @@ export type ChatRunControlsProps = {
   onSend: () => void;
   onStoreDraft: (draft: string) => void;
   onToggleVoice?: () => void;
-  /** K6 queue-steer: "queue" marks the send button as "本轮结束后发". */
+  /** K6 queue-steer: "queue" marks the send button as "本轮结束后发送". */
   followUpMode?: FollowUpMode;
   showPrimary?: boolean;
   showSecondary?: boolean;
@@ -1879,7 +1879,7 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
 }
 
 /**
- * K6 queue-steer: the "立即追加 / 结束后发" follow-up toggle, natively. Same
+ * K6 queue-steer: the "立即追加 / 结束后发送" follow-up toggle, natively. Same
  * element, class, data attributes and copy as legacy `laolao-queue-steer.js`
  * (its visible label is drawn from `data-pinkie-followup-label`).
  */

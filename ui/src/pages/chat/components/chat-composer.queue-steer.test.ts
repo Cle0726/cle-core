@@ -51,9 +51,9 @@ describe("follow-up toggle", () => {
     expect(button?.dataset.pinkieFollowupMode).toBe("steer");
     expect(button?.dataset.pinkieFollowupLabel).toBe("立即追加");
     expect(button?.getAttribute("aria-pressed")).toBe("false");
-    expect(button?.getAttribute("aria-label")).toBe("当前：立即追加（点击切换为结束后发）");
+    expect(button?.getAttribute("aria-label")).toBe("当前：立即追加（点击切换为结束后发送）");
     expect(button?.title).toBe(
-      "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发。",
+      "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发送。",
     );
     // Visible label comes from the data attribute, exactly like the legacy button.
     expect(button?.textContent).toBe("");
@@ -68,7 +68,7 @@ describe("follow-up toggle", () => {
   it("renders the queue-mode state", () => {
     const host = mount(renderFollowUpToggle({ mode: "queue", onToggle: () => {} }));
     const button = host.querySelector<HTMLButtonElement>(".laolao-followup-mode-btn");
-    expect(button?.dataset.pinkieFollowupLabel).toBe("结束后发");
+    expect(button?.dataset.pinkieFollowupLabel).toBe("结束后发送");
     expect(button?.getAttribute("aria-pressed")).toBe("true");
   });
 });

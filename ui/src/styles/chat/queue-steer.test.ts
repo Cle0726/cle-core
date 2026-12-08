@@ -80,4 +80,23 @@ describe("chat/queue-steer.css", () => {
       ),
     ).toContain("display: none");
   });
+
+  it("moves the companion off the queue rows (review #468 ②)", () => {
+    const duck = declarationsFor("html .chat-queue ~ .agent-chat__composer-shell > .pinkie-buddy");
+    expect(duck).toContain("opacity: 0");
+    expect(duck).toContain("visibility: hidden");
+  });
+
+  it("centers the toggle toast on the toolbar row and gives it a night palette (review #468 ③)", () => {
+    expect(
+      declarationsFor("html:has(.agent-chat__input .laolao-followup-mode-btn) .laolao-toast"),
+    ).toContain("bottom: 26px");
+    const night = declarationsFor(
+      'html:is([data-pinkie-night], [data-theme-mode="dark"]):has( .agent-chat__input .laolao-followup-mode-btn ) .laolao-toast',
+    );
+    expect(night).toContain(
+      "background: color-mix(in srgb, var(--accent) 22%, rgba(28, 22, 30, 0.92))",
+    );
+    expect(night).toContain("color: color-mix(in srgb, var(--accent) 75%, #fff)");
+  });
 });
