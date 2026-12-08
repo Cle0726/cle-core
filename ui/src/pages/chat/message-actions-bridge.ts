@@ -11,7 +11,10 @@
  * Coexistence: the legacy file starts with `if (window.__pinkieMessageActions)
  * return;`, so a native object published first would switch off the whole
  * injection (including its failure card, which has no native renderer yet).
- * The decision therefore waits for DOMContentLoaded, by which time every
+ * The entry module and the legacy `<script defer>` injections share one
+ * deferred queue and run in document order, the module first, when
+ * readyState is already "interactive". So the decision waits for
+ * DOMContentLoaded (window load as the fallback), by which time every
  * deferred injection has run: when the legacy object is there the native
  * bridge stays inert and never overwrites it; when it is not, the native one
  * is installed once (a second start is a no-op).
@@ -62,6 +65,11 @@ type PaneLike = {
 
 export type MessageActionsBridgeTarget = Record<string, unknown> & {
   document?: Document;
+  addEventListener?: (
+    type: string,
+    listener: () => void,
+    options?: AddEventListenerOptions,
+  ) => void;
   requestAnimationFrame?: (callback: FrameRequestCallback) => number;
 };
 
@@ -165,7 +173,11 @@ export function startMessageActionsBridge(
   return bridge;
 }
 
-/** Boot entry: decides at DOMContentLoaded, after every deferred injection has run. */
+/**
+ * Boot entry. Only "complete" (every deferred script done) decides on the spot.
+ * "loading" and "interactive" wait for DOMContentLoaded; window load covers a
+ * call made after DOMContentLoaded while readyState is still "interactive".
+ */
 export function installMessageActionsBridge(
   target: MessageActionsBridgeTarget = globalThis as unknown as MessageActionsBridgeTarget,
 ): void {
@@ -173,11 +185,11 @@ export function installMessageActionsBridge(
   if (!doc) {
     return;
   }
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startMessageActionsBridge(target), {
-      once: true,
-    });
-  } else {
+  if (doc.readyState === "complete") {
     startMessageActionsBridge(target);
+    return;
   }
+  const start = () => void startMessageActionsBridge(target);
+  doc.addEventListener("DOMContentLoaded", start, { once: true });
+  target.addEventListener?.("load", start, { once: true });
 }
