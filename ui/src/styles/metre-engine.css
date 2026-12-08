@@ -368,6 +368,9 @@ button.pk-eng-setup__link {
   font: inherit;
   font-size: 12px;
 }
+.pk-eng-setup__link--warn {
+  color: var(--metre-warn, #9a4a1f);
+}
 
 /* 乐手：一行一个，右边 × 点两下删掉 */
 .pk-eng-menu__item--player {
