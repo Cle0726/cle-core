@@ -38,6 +38,11 @@ await captureShots({
       .first()
       .waitFor({ state: "visible", timeout: 15_000 })
       .catch(() => console.warn("k6-learning-explore: composer not visible, using fallback box"));
+    // run 48036765414 (#568, same script shape): the panel box was measured while the entry
+    // splash was still up, before the header pills and the Pinkie sprite existed, so it ran
+    // under both. Wait for the splash here, same as k6-learning-devices (#545) and lib.mjs.
+    await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     const report = await page.evaluate(() => {
       const api = window.Pinkie.learning.explore;
       const host = {
@@ -61,32 +66,95 @@ await captureShots({
       const panel = document.createElement("div");
       panel.id = "k6-learning-explore-shot";
       panel.className = "pinkie-learning-inline";
-      const shell = document.querySelector(".agent-chat__composer-shell")?.getBoundingClientRect();
-      // run 48010649526 / 48013615048: top:16px still ran into the header pills left of
-      // 累计估算. Start below every fixed/sticky overlay near the top that crosses the
-      // composer's column, same rule as k6-learning-devices (#545).
-      let top = 16;
-      if (shell && shell.width > 0) {
-        for (const el of document.body.querySelectorAll("*")) {
-          if (!/^(fixed|sticky)$/.test(getComputedStyle(el).position)) {
-            continue;
-          }
-          const r = el.getBoundingClientRect();
-          const small = r.width * r.height < innerWidth * innerHeight * 0.4;
-          const crosses = r.left < shell.right && r.right > shell.left;
-          if (r.width > 0 && r.height > 0 && small && crosses && r.top < 160) {
-            top = Math.max(top, r.bottom + 12);
-          }
+      const shellEl = document.querySelector(".agent-chat__composer-shell");
+      const shell = shellEl?.getBoundingClientRect();
+      const box = {
+        left: Math.max(16, innerWidth - 16 - 760),
+        right: innerWidth - 16,
+        top: 16,
+        bottom: innerHeight - 16,
+      };
+      if (shell && shell.width > 0 && shell.top > 200) {
+        Object.assign(box, { left: shell.left, right: shell.right, bottom: shell.top - 12 });
+      }
+      const area = innerWidth * innerHeight;
+      const shown = (el, r) => {
+        const cs = getComputedStyle(el);
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          cs.display !== "none" &&
+          cs.visibility !== "hidden" &&
+          Number(cs.opacity) > 0
+        );
+      };
+      const crosses = (r) =>
+        r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
+      const name = (el) =>
+        `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}` +
+        `.${String(el.className?.baseVal ?? el.className).split(" ")[0]}`;
+      const trims = [];
+      const candidates = [...document.body.querySelectorAll("*")].filter(
+        (el) => !(shellEl && (shellEl.contains(el) || el.contains(shellEl))),
+      );
+      // run 48010649526 / 48013615048 / 48036765414: the header pills left of 累计估算 still
+      // sat over the panel top. The header strip is not always fixed/sticky (layout.css drops
+      // .topbar to static), so clear every visible painted thing in the top band of the
+      // column, whatever its position. Same rule as k6-learning-inline (#568).
+      for (const el of candidates) {
+        const r = el.getBoundingClientRect();
+        const painted =
+          /^(IMG|SVG|CANVAS|BUTTON|INPUT|svg)$/.test(el.tagName) ||
+          [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if (
+          painted &&
+          r.top < 160 &&
+          r.bottom < 240 &&
+          r.width * r.height < area * 0.4 &&
+          crosses(r) &&
+          shown(el, r) &&
+          r.bottom + 12 > box.top
+        ) {
+          box.top = r.bottom + 12;
+          trims.push(`top<-${name(el)}`);
         }
       }
-      const box =
-        shell && shell.width > 0 && shell.top > 200
-          ? `left:${Math.round(shell.left)}px;width:${Math.round(shell.width)}px;` +
-            `top:${Math.round(top)}px;` +
-            `bottom:${Math.round(innerHeight - shell.top + 12)}px;`
-          : "inset:16px 16px 16px auto;width:min(760px,calc(100vw - 32px));";
+      // Positioned decorations inside the box (the Pinkie sprite above the composer, the rail):
+      // trim the edge that keeps the biggest remainder, same rule as k6-learning-devices (#545).
+      for (const el of candidates) {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const decor =
+          el.id === "pk-sprite" ||
+          /^(IMG|CANVAS|svg)$/.test(el.tagName) ||
+          (cs.backgroundImage !== "none" && !cs.backgroundImage.startsWith("linear-gradient"));
+        if (
+          !/^(fixed|absolute|sticky)$/.test(cs.position) ||
+          !decor ||
+          r.width * r.height > area * 0.25 ||
+          !crosses(r) ||
+          !shown(el, r)
+        ) {
+          continue;
+        }
+        const cut = [
+          ["right", (r.left - 12 - box.left) * (box.bottom - box.top)],
+          ["bottom", (box.right - box.left) * (r.top - 12 - box.top)],
+          ["left", (box.right - r.right - 12) * (box.bottom - box.top)],
+        ].toSorted((x, y) => y[1] - x[1])[0][0];
+        if (cut === "right") {
+          box.right = r.left - 12;
+        } else if (cut === "bottom") {
+          box.bottom = r.top - 12;
+        } else {
+          box.left = r.right + 12;
+        }
+        trims.push(`${cut}<-${name(el)}`);
+      }
       panel.style.cssText =
-        `position:fixed;${box}z-index:9999;margin:0;overflow:auto;display:grid;gap:14px;` +
+        `position:fixed;left:${Math.round(box.left)}px;top:${Math.round(box.top)}px;` +
+        `width:${Math.round(box.right - box.left)}px;height:${Math.round(box.bottom - box.top)}px;` +
+        "box-sizing:border-box;z-index:9999;margin:0;overflow:auto;display:grid;gap:14px;" +
         "align-content:start;padding:14px;box-shadow:0 8px 32px rgba(0,0,0,.18)";
       document.body.append(panel);
       const mount = (visual) => {
@@ -196,7 +264,10 @@ await captureShots({
       const figure = panel.querySelector(".pil-figure");
       const line = panel.querySelector(".pil-axis, .pil-curve, .pil-grid");
       const composer = document.querySelector(".agent-chat__composer-shell");
+      const panelBox = panel.getBoundingClientRect();
       return {
+        box: [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom].map(Math.round),
+        trims,
         labs: panel.querySelectorAll(".pil-x").length,
         svgs: panel.querySelectorAll("svg.pil-svg").length,
         kmap: Boolean(panel.querySelector("table.pil-kmap")),
@@ -230,6 +301,11 @@ await captureShots({
     }
     if (report.overlap !== null && report.overlap > 0) {
       throw new Error(`explore panel overlaps the composer by ${report.overlap}px`);
+    }
+    // run 48036765414 (#568): panel under the header pills and the sprite.
+    const [left, top, right, bottom] = report.box;
+    if (right - left < 340 || bottom - top < 320) {
+      throw new Error(`explore panel box too small after trims ${JSON.stringify(report)}`);
     }
     if (blocked.size === 0) {
       console.warn("k6-learning-explore: legacy explore injection was never requested");
