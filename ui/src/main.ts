@@ -7,6 +7,7 @@ import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreCite } from "./lib/metre-cite/metre-cite-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
+import { installMetreShip } from "./lib/metre-ship/metre-ship-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
@@ -83,6 +84,9 @@ installMetreCite();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
+// K6: Metre engine-drawer「Ship」bar (提交… / 开 PR…) under Pinkie.metre.ship, found via the
+// shared Pinkie.domWatch; inert when the legacy laolao-metre-ship injection already owns it.
+installMetreShip();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
