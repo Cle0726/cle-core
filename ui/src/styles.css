@@ -30,6 +30,7 @@
 @import "./styles/metre-cite.css";
 @import "./styles/metre-library.css";
 @import "./styles/metre-ship.css";
+@import "./styles/metre-suggest.css";
 @import "@create-markdown/preview/themes/system.css";
 
 .cm-preview {
