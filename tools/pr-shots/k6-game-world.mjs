@@ -32,7 +32,7 @@ const world = {
   status: "ready",
   regions: [
     {
-      id: "shot-vocab",
+      id: "vocab",
       name: "词汇沼泽",
       order: 1,
       nodes: [
@@ -45,7 +45,7 @@ const world = {
       ],
     },
     {
-      id: "shot-grammar",
+      id: "grammar",
       name: "语法山脉",
       order: 2,
       nodes: [node("g1", "时态", "fog", { order: 1 }), node("g2", "从句", "fog", { order: 2 })],
@@ -179,6 +179,21 @@ await captureShots({
       { name: BRIDGE },
     );
     await page.locator("[data-k6-shot-host] .pkw-pin").first().waitFor({ timeout: 30_000 });
+    // The flat map's scenery (laolao-game-world.js:184-185): region ids are the real asset dirs,
+    // so g.art resolves world/pretco-b/vocab/base and the art must be drawn and loaded.
+    await page.waitForFunction(
+      () => {
+        const img = document.querySelector("[data-k6-shot-host] img.pkw-flat__art");
+        return Boolean(img && img.complete && img.naturalWidth > 0);
+      },
+      undefined,
+      { timeout: 30_000 },
+    );
+    const art = await page
+      .locator("[data-k6-shot-host] img.pkw-flat__art")
+      .first()
+      .getAttribute("src");
+    assert.match(art ?? "", /world\/pretco-b\/vocab\//, `flat map art: ${art}`);
     const report = await page.evaluate(() => {
       const root = document.querySelector("[data-k6-shot-host]");
       const pin = root.querySelector(".pkw-pin");
