@@ -31,7 +31,7 @@ jobs:
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: m
@@ -62,7 +62,7 @@ jobs:
         include: ${{ fromJSON(needs.scope.outputs.matrix) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -145,7 +145,7 @@ jobs:
               test/scripts/pnpm-runner.test.ts \
               test/scripts/run-with-env.test.ts \
               test/scripts/ui.test.ts \
-              test/scripts/vitest-process-group.test.ts
+              test/scripts/vitest-process-group.test.ts \n              src/gateway/server-methods
           fi
 
       - name: Pack npm-compatible tarball & SHA-256
@@ -178,7 +178,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 24.16.0
         uses: actions/setup-node@v4
@@ -343,7 +343,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download Linux packed tarball artifact
         uses: actions/download-artifact@v4
