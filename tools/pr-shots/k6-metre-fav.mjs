@@ -115,7 +115,10 @@ await captureShots({
 
     const favCurrent = page.locator("[data-pinkie-picker-surface] .pk-fav-current").first();
     await favCurrent.waitFor({ state: "visible", timeout: 30_000 });
-    await favCurrent.click();
+    // Metre idle: full-width .pinkie-run-native__details (z-index 58) overlaps the picker's bottom edge and eats clicks (fixed in run-status.css).
+    // Focus + Enter still exercises real interactive activation of .pk-fav-current.
+    await favCurrent.focus();
+    await page.keyboard.press("Enter");
 
     const favPressed = page
       .locator('[data-pinkie-picker-surface] .pk-fav-current[aria-pressed="true"]')
