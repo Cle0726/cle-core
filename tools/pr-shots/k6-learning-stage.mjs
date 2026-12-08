@@ -3,14 +3,20 @@
 // the composer (stage-view.ts, installed by learning-stage-boot.ts from main.ts) with styles
 // from ui/src/styles/learning-stage.css.
 //
-// Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
-//   laolao-learning-stage.js   -> 200, empty body
-//   laolao-learning-stage.css  -> 200, empty body
+// Blocked legacy injections (all in prepare(), before navigation):
+//   laolao-learning-stage.js   -> 200, empty body  (coordinator rule 12-07 17:32: the file this
+//   laolao-learning-stage.css  -> 200, empty body   PR migrates, so the shot is native only)
+//   laolao-study-desk.js       -> 200, empty body  (the stage is the fallback for a learning chat
+//   laolao-study-desk.css      -> 200, empty body   without the study desk: once the desk mounts
+//     it sets html[data-pinkie-study-desk] and laolao-study-desk.css:226 hides
+//     .laolao-learning-stage with display:none!important -- same with the legacy stage, and the
+//     0x0 stage of runs 48036794425 / 48046089905. Not migrated here, only kept out of the shot.)
 // The mock gateway answers pinkie.learning.current with a two-item set (item 1 explained,
 // item 2 being answered), so the native poll draws the stage like it does in a learning chat.
 import { captureShots } from "./lib.mjs";
 
-const BLOCKED = /\/laolao-learning-stage\.(?:js|css)(?:[?#]|$)/;
+const BLOCKED = /\/laolao-(?:learning-stage|study-desk)\.(?:js|css)(?:[?#]|$)/;
+const blocked = new Set();
 const now = Date.now();
 const sessionKey = "agent:learning:main";
 const activity = {
@@ -110,8 +116,7 @@ await captureShots({
   name: "k6-learning-stage",
   route: "chat",
   scenario,
-  async setup({ page }) {
-    const blocked = new Set();
+  async prepare({ page }) {
     await page.route(BLOCKED, (route) => {
       blocked.add(new URL(route.request().url()).pathname);
       return route.fulfill({
@@ -120,6 +125,8 @@ await captureShots({
         body: "",
       });
     });
+  },
+  async setup({ page }) {
     // captureShots seeds project mode; this init script runs after it, so the reload boots
     // into the learning mode the stage belongs to.
     await page.addInitScript(() => {
@@ -144,92 +151,86 @@ await captureShots({
     await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     const stage = page.locator(".laolao-learning-stage:not([hidden])").first();
-    try {
-      await stage.waitFor({ state: "visible", timeout: 20_000 });
-    } catch {
-      console.warn("k6-learning-stage: native poll did not draw the stage, rendering it directly");
-      await page.evaluate((remote) => window.Pinkie.learning.stage.render(remote), activity);
-      // run 48018039699: neither the poll nor render() drew it, with no hint why. renderStage
-      // stands down when an inline card owns the activity (hasActivity), when there is no
-      // composer anchor, or when something removes the node again; dump all of that on failure.
-      await stage.waitFor({ state: "visible", timeout: 10_000 }).catch(async (error) => {
-        const diag = await page.evaluate((id) => {
-          const visible = (el) => {
-            const box = el.getBoundingClientRect();
-            return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== "hidden";
-          };
-          const tag = (el) =>
-            el
-              ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}` +
-                `.${String(el.className?.baseVal ?? el.className).split(" ")[0]}`
-              : null;
-          // run 48036794425: stage connected, not [hidden], yet 0×0 and outside any group.
-          // Record its own box, its parent, and the first ancestor that is display:none /
-          // zero-sized, to tell a hidden anchor (wrong composer) from a CSS collapse.
-          const hiddenAncestor = (el) => {
-            for (let a = el.parentElement; a; a = a.parentElement) {
-              const cs = getComputedStyle(a);
-              const r = a.getBoundingClientRect();
-              if (cs.display === "none" || r.width === 0 || r.height === 0) {
-                return `${tag(a)} display=${cs.display} ${Math.round(r.width)}x${Math.round(r.height)}`;
-              }
+    // Only the native pinkie.learning.current poll may draw the stage: no render() fallback,
+    // a broken poll must fail the shot. renderStage stands down when an inline card owns the
+    // activity (hasActivity), when there is no composer anchor, or when a page rule hides it
+    // (see the study-desk note above); dump all of that on failure.
+    await stage.waitFor({ state: "visible", timeout: 30_000 }).catch(async (error) => {
+      const diag = await page.evaluate((id) => {
+        const visible = (el) => {
+          const box = el.getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== "hidden";
+        };
+        const tag = (el) =>
+          el
+            ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}` +
+              `.${String(el.className?.baseVal ?? el.className).split(" ")[0]}`
+            : null;
+        // run 48036794425: stage connected, not [hidden], yet 0×0 and outside any group.
+        // Record its own box, its parent, and the first ancestor that is display:none /
+        // zero-sized, to tell a hidden anchor (wrong composer) from a CSS collapse.
+        const hiddenAncestor = (el) => {
+          for (let a = el.parentElement; a; a = a.parentElement) {
+            const cs = getComputedStyle(a);
+            const r = a.getBoundingClientRect();
+            if (cs.display === "none" || r.width === 0 || r.height === 0) {
+              return `${tag(a)} display=${cs.display} ${Math.round(r.width)}x${Math.round(r.height)}`;
             }
-            return null;
-          };
-          const where = (el) => {
-            const group = el.closest(".chat-group");
-            const cs = getComputedStyle(el);
-            const r = el.getBoundingClientRect();
-            return {
-              visible: visible(el),
-              group: group ? group.className : null,
-              groupDisplay: group ? getComputedStyle(group).display : null,
-              display: cs.display,
-              size: `${Math.round(r.width)}x${Math.round(r.height)}@${Math.round(r.left)},${Math.round(r.top)}`,
-              minHeight: cs.minHeight,
-              children: el.childElementCount,
-              parent: tag(el.parentElement),
-              hiddenAncestor: hiddenAncestor(el),
-            };
-          };
-          const active = document.querySelector(
-            ".sidebar-recent-session--active[data-session-key]",
-          );
-          const inline =
-            window.Pinkie?.learning?.inline || Reflect.get(window, "__pinkieLearningInline");
-          const pageKey = active?.getAttribute("data-session-key") || "";
+          }
+          return null;
+        };
+        const where = (el) => {
+          const group = el.closest(".chat-group");
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
           return {
-            mode: document.documentElement.getAttribute("data-laolao-mode"),
-            activeSession: pageKey,
-            stages: [...document.querySelectorAll(".laolao-learning-stage")].map((el) =>
-              Object.assign(where(el), { hidden: el.hidden }),
-            ),
-            // stage-view anchors on the *first* composer shell; list every one in DOM order.
-            composers: [
-              ...document.querySelectorAll(".agent-chat__composer-shell, .agent-chat__input"),
-            ].map((el) => ({
-              el: tag(el),
-              visible: visible(el),
-              parent: tag(el.parentElement),
-              hiddenAncestor: hiddenAncestor(el),
-            })),
-            inlineSource: window.Pinkie?.learning?.inline ? "native" : inline ? "legacy" : null,
-            inlineOwnsMain: inline?.hasActivity?.("agent:learning:main", id) ?? null,
-            inlineOwnsPage: pageKey ? (inline?.hasActivity?.(pageKey, id) ?? null) : null,
-            inlineStats: inline?.stats?.() ?? null,
-            inlineCards: [...document.querySelectorAll(".pinkie-learning-inline")].map(where),
-            current: (() => {
-              const c = window.Pinkie?.learning?.stage?.current;
-              const remote = typeof c === "function" ? c() : c;
-              return remote?.current?.id ?? remote?.id ?? null;
-            })(),
+            visible: visible(el),
+            group: group ? group.className : null,
+            groupDisplay: group ? getComputedStyle(group).display : null,
+            display: cs.display,
+            size: `${Math.round(r.width)}x${Math.round(r.height)}@${Math.round(r.left)},${Math.round(r.top)}`,
+            minHeight: cs.minHeight,
+            children: el.childElementCount,
+            parent: tag(el.parentElement),
+            hiddenAncestor: hiddenAncestor(el),
           };
-        }, activity.current.id);
-        throw new Error(`learning stage never became visible: ${JSON.stringify(diag)}`, {
-          cause: error,
-        });
+        };
+        const active = document.querySelector(".sidebar-recent-session--active[data-session-key]");
+        const inline =
+          window.Pinkie?.learning?.inline || Reflect.get(window, "__pinkieLearningInline");
+        const pageKey = active?.getAttribute("data-session-key") || "";
+        return {
+          mode: document.documentElement.getAttribute("data-laolao-mode"),
+          studyDesk: document.documentElement.getAttribute("data-pinkie-study-desk"),
+          activeSession: pageKey,
+          stages: [...document.querySelectorAll(".laolao-learning-stage")].map((el) =>
+            Object.assign(where(el), { hidden: el.hidden }),
+          ),
+          // stage-view anchors on the *first* composer shell; list every one in DOM order.
+          composers: [
+            ...document.querySelectorAll(".agent-chat__composer-shell, .agent-chat__input"),
+          ].map((el) => ({
+            el: tag(el),
+            visible: visible(el),
+            parent: tag(el.parentElement),
+            hiddenAncestor: hiddenAncestor(el),
+          })),
+          inlineSource: window.Pinkie?.learning?.inline ? "native" : inline ? "legacy" : null,
+          inlineOwnsMain: inline?.hasActivity?.("agent:learning:main", id) ?? null,
+          inlineOwnsPage: pageKey ? (inline?.hasActivity?.(pageKey, id) ?? null) : null,
+          inlineStats: inline?.stats?.() ?? null,
+          inlineCards: [...document.querySelectorAll(".pinkie-learning-inline")].map(where),
+          current: (() => {
+            const c = window.Pinkie?.learning?.stage?.current;
+            const remote = typeof c === "function" ? c() : c;
+            return remote?.current?.id ?? remote?.id ?? null;
+          })(),
+        };
+      }, activity.current.id);
+      throw new Error(`learning stage never became visible: ${JSON.stringify(diag)}`, {
+        cause: error,
       });
-    }
+    });
     await page.evaluate(() => {
       document.querySelector(".laolao-learning-stage")?.scrollIntoView({ block: "end" });
     });

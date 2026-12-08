@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installLearningStage } from "./learning-stage-boot.ts";
 
-const read = (rel: string) => readFileSync(path.resolve(process.cwd(), rel), "utf8");
+// Repo-relative paths resolve from this file, not the cwd (vitest may run from ui/ or the root).
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const read = (rel: string) => readFileSync(path.resolve(repoRoot, rel), "utf8");
 const LEGACY_NOTES = "__pinkieLearningNotes";
 const sent = (calls: unknown[][]): string => {
   const call = calls.findLast(([m]) => m === "chat.send");
@@ -81,6 +84,8 @@ describe("installLearningStage", () => {
     }
     document.body.innerHTML = "";
     document.documentElement.removeAttribute("data-laolao-mode");
+    // page() moves the URL to ?session=…; with isolate: false the next file shares this window.
+    history.replaceState(null, "", "/");
   });
 
   it("publishes Pinkie.learning.stage / .notes without writing the legacy global", () => {
