@@ -9,6 +9,10 @@
 // No other injection is blocked. Every shot asserts the boot raised
 // window.__pinkieMetrePrefsNative and that exactly one 对话 card and one 技能
 // card are mounted (the legacy guard + this stub keep it from doubling).
+//
+// Pinkie mode, booted straight into Metre (as k6-metre-undo.mjs), 1440 and 820,
+// day / night. At 820 the sidebar is a drawer: it is opened from the topbar
+// toggle to reach the gear, then closed again once the settings sheet is up.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -27,6 +31,7 @@ const scenario = {
       managedSkillsDir: "/mock/skills",
       skills: [],
     },
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
@@ -40,26 +45,59 @@ async function stubLegacyInjection({ page }) {
   );
 }
 
+// lib.mjs boots Pinkie in project mode. This init script is registered after
+// lib's, so it wins on the reload and the page starts in Metre from the first
+// frame (sidebar label, palette and the settings cards all agree).
+async function bootIntoMetre(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("laolao:active-mode", "metre");
+    localStorage.setItem("laolao.workspaceMode.v1", "metre");
+    const applyMode = () => {
+      document.documentElement?.setAttribute("data-laolao-mode", "metre");
+    };
+    applyMode();
+    document.addEventListener("readystatechange", () => {
+      if (document.readyState === "interactive") {
+        applyMode();
+      }
+    });
+  });
+  await page.reload();
+  await page
+    .locator('html[data-laolao-mode="metre"]')
+    .waitFor({ state: "attached", timeout: 30_000 });
+}
+
+async function openSettings(page) {
+  const gear = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
+  const toggle = page.locator(".topbar-nav-toggle").first();
+  if (!(await gear.isVisible()) && (await toggle.isVisible())) {
+    await toggle.click();
+    await gear.waitFor({ state: "visible", timeout: 30_000 });
+  }
+  await gear.click({ timeout: 30_000 });
+  await page.locator("#laolao-user-settings:not([hidden])").waitFor({ timeout: 30_000 });
+  if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) === "true") {
+    await toggle.click();
+  }
+}
+
 await captureShots({
   name: "k6-metre-prefs-settings",
   route: "chat",
   scenario,
-  // The sidebar (and its gear) collapses at 820, so 1440 only, as k6-composer-bang.mjs.
-  widths: [1440],
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
+    await bootIntoMetre(page);
     const flag = await page.evaluate(
       () => Object.getOwnPropertyDescriptor(window, "__pinkieMetrePrefsNative")?.value,
     );
     assert.equal(flag, true, "native boot should raise window.__pinkieMetrePrefsNative");
-    // Same entry as k6-composer-bang.mjs: the settings sheet opens from the sidebar gear.
-    await page.locator('a.sidebar-footer-icon[aria-label="设置"]').click({ timeout: 30_000 });
-    await page.locator("#laolao-user-settings:not([hidden])").waitFor({ timeout: 30_000 });
-    // The cards only show in Metre; switch the page the way the mode switcher announces it.
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-laolao-mode", "metre");
-      window.dispatchEvent(new Event("laolao:modechange"));
-    });
+    await page
+      .locator("#laolao-splash")
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    await openSettings(page);
     const card = page.locator("#laolao-user-settings .pk-metre-prefs:not([hidden])");
     await card.waitFor({ timeout: 30_000 });
     assert.equal(await page.locator("#laolao-user-settings .pk-metre-prefs").count(), 1);
