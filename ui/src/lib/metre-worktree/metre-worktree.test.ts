@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createMetreWorktree } from "./metre-worktree.ts";
+import { createMetreWorktree, MIN_GAP, REQUEST_TIMEOUT, TTL } from "./metre-worktree.ts";
 import type { MetreWorktreeDeps, WorktreeListReply } from "./metre-worktree.ts";
 
 function makeDeps(overrides: Partial<MetreWorktreeDeps> = {}): MetreWorktreeDeps {
@@ -399,5 +399,145 @@ describe("attach / detach", () => {
     const api = createMetreWorktree(makeDeps({ win }));
     expect(() => api.detach()).not.toThrow();
     expect(removeEventListener).not.toHaveBeenCalled();
+  });
+});
+
+function timerWin() {
+  const timers: Array<{ id: number; cb: () => void; ms: number }> = [];
+  let next = 1;
+  const setTimeout = vi.fn((cb: () => void, ms: number) => {
+    const id = next++;
+    timers.push({ id, cb, ms });
+    return id;
+  });
+  const clearTimeout = vi.fn();
+  const win = {
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    setTimeout,
+    clearTimeout,
+  } as unknown as Window;
+  return { win, timers, setTimeout, clearTimeout };
+}
+
+const ownerReply: WorktreeListReply = {
+  worktrees: [{ name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" }],
+};
+
+describe("worktrees.list timeout", () => {
+  it("defaults to the original injection's 10s timeout", () => {
+    expect(REQUEST_TIMEOUT).toBe(10_000);
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    const gwRequest = vi.fn(() => new Promise<never>(() => {}));
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest }));
+    api.mark(root);
+    expect(t.setTimeout).toHaveBeenCalledTimes(1);
+    expect(t.setTimeout).toHaveBeenCalledWith(expect.any(Function), REQUEST_TIMEOUT);
+  });
+
+  it("honours a custom timeoutMs", () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    const gwRequest = vi.fn(() => new Promise<never>(() => {}));
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest, timeoutMs: 250 }));
+    api.mark(root);
+    expect(t.setTimeout).toHaveBeenCalledWith(expect.any(Function), 250);
+  });
+
+  it("treats a timeout as empty and ignores a reply that arrives later", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    let resolveLate: (value: unknown) => void = () => {};
+    const gwRequest = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveLate = resolve;
+        }),
+    );
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest }));
+    api.mark(root);
+    await flushAsync();
+    t.timers[0]?.cb();
+    await flushAsync();
+    expect(t.clearTimeout).toHaveBeenCalledWith(t.timers[0]?.id);
+    expect(root.querySelector(".pk-ml-wt")).toBeNull();
+    resolveLate(ownerReply);
+    await flushAsync();
+    expect(root.querySelector(".pk-ml-wt")).toBeNull();
+  });
+
+  it("clears the timer and paints when the request resolves first", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest }));
+    api.mark(root);
+    await flushAsync();
+    expect(t.clearTimeout).toHaveBeenCalledWith(t.timers[0]?.id);
+    expect(root.querySelector(".pk-ml-wt")).not.toBeNull();
+  });
+
+  it("skips the timer (without throwing) when win has no timer functions", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as Window;
+    const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+    const api = createMetreWorktree(makeDeps({ win, gwRequest }));
+    expect(() => api.mark(root)).not.toThrow();
+    await flushAsync();
+    expect(gwRequest).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".pk-ml-wt")).not.toBeNull();
+  });
+});
+
+describe("invalidate", () => {
+  it("lets the next mark refetch after MIN_GAP instead of waiting out TTL", async () => {
+    let now = 1_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const root = makeRoot();
+      makeRow("owner-1", root);
+      const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+      const api = createMetreWorktree(makeDeps({ gwRequest }));
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      now += MIN_GAP + 1;
+      expect(MIN_GAP + 1).toBeLessThan(TTL);
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      api.invalidate();
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("still respects MIN_GAP right after a fetch", async () => {
+    let now = 2_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const root = makeRoot();
+      makeRow("owner-1", root);
+      const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+      const api = createMetreWorktree(makeDeps({ gwRequest }));
+      api.mark(root);
+      await flushAsync();
+      now += MIN_GAP - 1;
+      api.invalidate();
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

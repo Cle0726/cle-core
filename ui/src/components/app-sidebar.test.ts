@@ -11,7 +11,7 @@
 // fetch yet), so fixtures use hasActiveRun/spawnedBy -- the real fields
 // toSessionDisplayRow() maps -- to make rows visible, matching what
 // buildSessionTree() can actually produce from a plain SessionsListResult.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionRow, SessionsListResult } from "../api/types.ts";
 import type { SessionTreeNode } from "../lib/session-list-tree.ts";
 import "./app-sidebar.ts";
@@ -86,5 +86,119 @@ describe("AppSidebar buildSessionTree", () => {
     sidebar.sessionsResult = null;
 
     expect(sidebar.buildSessionTree()).toEqual([]);
+  });
+});
+
+// K6: metre-worktree's first non-test caller. The sidebar feeds it the gateway
+// client, repaints its own rows in updated(), and invalidates on session changes.
+type WorktreeSidebarInternals = HTMLElement & {
+  gatewayClient: { request: (method: string, params?: unknown) => Promise<unknown> } | null;
+  updateComplete: Promise<boolean>;
+  updateSessions: (snapshot: {
+    result: SessionsListResult | null;
+    agentId: string | null;
+    loading: boolean;
+  }) => void;
+};
+
+const worktreeReply = {
+  worktrees: [
+    { name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "agent:main:wt" },
+  ],
+};
+
+function flushAsync(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+async function createWorktreeSidebar(
+  request: ((method: string, params?: unknown) => Promise<unknown>) | null,
+) {
+  // The post-fetch repaint scans the first aside.sidebar in the document (as the original
+  // injection did); earlier tests leave their sidebars mounted, so start from a clean body.
+  document.body.replaceChildren();
+  const el = document.createElement("openclaw-app-sidebar") as unknown as WorktreeSidebarInternals;
+  document.body.append(el);
+  await el.updateComplete;
+  el.gatewayClient = request ? { request } : null;
+  const rowEl = document.createElement("div");
+  rowEl.className = "session-row-host";
+  rowEl.dataset.sessionKey = "agent:main:wt";
+  const link = document.createElement("a");
+  link.className = "sidebar-recent-session__link";
+  rowEl.append(link);
+  // Real rows live inside the sidebar's own <aside>, which is what the post-fetch repaint scans.
+  (el.querySelector("aside.sidebar") ?? el).append(rowEl);
+  return { el, link };
+}
+
+async function rerender(el: WorktreeSidebarInternals): Promise<void> {
+  (el as unknown as { requestUpdate: () => void }).requestUpdate();
+  await el.updateComplete;
+  await flushAsync();
+}
+
+describe("AppSidebar metre-worktree wiring", () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-laolao-mode");
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  it("fetches worktrees.list through the gateway client and tags its session rows in Metre mode", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const request = vi.fn().mockResolvedValue(worktreeReply);
+    const { el, link } = await createWorktreeSidebar(request);
+
+    await rerender(el);
+
+    expect(request).toHaveBeenCalledWith("worktrees.list", {});
+    const tag = link.querySelector(":scope > .pk-ml-wt");
+    expect(tag?.textContent).toContain("login-blue");
+  });
+
+  it("does nothing outside Metre mode", async () => {
+    const request = vi.fn().mockResolvedValue(worktreeReply);
+    const { el, link } = await createWorktreeSidebar(request);
+
+    await rerender(el);
+
+    expect(request).not.toHaveBeenCalled();
+    expect(link.querySelector(".pk-ml-wt")).toBeNull();
+  });
+
+  it("does not fetch while there is no gateway client", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const { el, link } = await createWorktreeSidebar(null);
+
+    await rerender(el);
+
+    expect(link.querySelector(".pk-ml-wt")).toBeNull();
+  });
+
+  it("refetches after a session snapshot once MIN_GAP has passed, not only after TTL", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    let now = 5_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    // The session board shares this client and makes its own calls; count only worktrees.list.
+    const request = vi.fn((method: string) =>
+      Promise.resolve(method === "worktrees.list" ? worktreeReply : {}),
+    );
+    const worktreeCalls = () =>
+      request.mock.calls.filter(([method]) => method === "worktrees.list");
+    const { el } = await createWorktreeSidebar(request);
+
+    await rerender(el);
+    expect(worktreeCalls()).toHaveLength(1);
+
+    now += 6_000;
+    await rerender(el);
+    expect(worktreeCalls()).toHaveLength(1);
+
+    el.updateSessions({ result: sessionsResult([]), agentId: "main", loading: false });
+    await rerender(el);
+    expect(worktreeCalls()).toHaveLength(2);
   });
 });
