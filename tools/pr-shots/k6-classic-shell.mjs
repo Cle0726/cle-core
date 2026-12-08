@@ -58,19 +58,31 @@ const scenario = {
   },
 };
 
-async function assertBreadcrumb(page) {
-  // Make sure the native classic shell has rendered its chrome at least once.
+async function assertClassicChrome(page) {
+  // Single-pane chat renders the breadcrumb in the dashboard header; the split-view
+  // .chat-pane__header elements do not exist on this route.
   await page.evaluate(() => {
-    if (!document.querySelector(".laolao-classic-breadcrumb")) {
+    const header = document.querySelector(".dashboard-header__breadcrumb, .dashboard-header");
+    if (!header || !(header.textContent ?? "").includes("项目模式")) {
       window.Pinkie?.classicShell?.render?.();
     }
   });
-  const breadcrumb = page.locator(".laolao-classic-breadcrumb").first();
+  const breadcrumb = page
+    .locator(".dashboard-header__breadcrumb, .dashboard-header")
+    .filter({ hasText: "项目模式" })
+    .first();
   await breadcrumb.waitFor({ state: "visible", timeout: 15_000 });
   const box = await breadcrumb.boundingBox();
-  assert.ok(box && box.width > 0 && box.height > 0, "classic breadcrumb should have a visible box");
+  assert.ok(box && box.width > 0 && box.height > 0, "header breadcrumb should have a visible box");
   const text = (await breadcrumb.textContent()) ?? "";
-  assert.ok(text.includes("项目模式"), `classic breadcrumb should mention 项目模式, got: ${text}`);
+  assert.ok(text.includes("项目模式"), `header breadcrumb should mention 项目模式, got: ${text}`);
+
+  const footerMore = page.locator(".laolao-footer-more").first();
+  await footerMore.waitFor({ state: "attached", timeout: 15_000 });
+  assert.ok(
+    (await page.locator(".laolao-footer-more").count()) > 0,
+    ".laolao-footer-more should be attached",
+  );
 }
 
 async function expandWorkspaceRail(page) {
@@ -149,6 +161,8 @@ await captureShots({
   scenario,
   widths: [1440, 820],
   async prepare({ page }) {
+    // Reset per run so every viewport/theme verifies fresh interception.
+    legacyBlocked = 0;
     // Block the legacy injected shell before the first load so only the native boot runs.
     await page.route(/\/laolao-classic-shell\.js(?:\?|$)/, (route) => {
       legacyBlocked += 1;
@@ -190,7 +204,7 @@ await captureShots({
     assert.equal(typeof info.mode, "string", "classicShell.activeMode() should return a string");
     assert.ok(info.mode.length > 0, "classicShell.activeMode() should be non-empty");
 
-    await assertBreadcrumb(page);
+    await assertClassicChrome(page);
     await expandWorkspaceRail(page);
     // Open the footer menu last so no later click dismisses it before the screenshot.
     await openFooterMenu(page);
