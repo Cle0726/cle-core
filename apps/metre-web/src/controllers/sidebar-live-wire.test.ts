@@ -89,10 +89,25 @@ describe("bindSidebarLiveWire", () => {
 
   it("delete event calls sessions.delete and notifies onDeleted", async () => {
     const { target, request, onDeleted } = setup();
+    target.fire(SIDEBAR_TOGGLE_ARCHIVE_EVENT, { key: "a" });
+    await flush();
     target.fire(SIDEBAR_DELETE_EVENT, { key: "a" });
     await flush();
-    expect(request).toHaveBeenCalledWith("sessions.delete", { key: "a", deleteTranscript: true });
+    expect(request).toHaveBeenCalledWith("sessions.delete", {
+      key: "a",
+      deleteTranscript: true,
+      archivedOnly: true,
+    });
     expect(onDeleted).toHaveBeenCalledWith("a");
+  });
+
+  it("delete on a non-archived row is blocked before the network", async () => {
+    const { target, request, onDeleted, onError } = setup();
+    target.fire(SIDEBAR_DELETE_EVENT, { key: "a" });
+    await flush();
+    expect(request).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith("请先归档会话再删除");
   });
 
   it("filter event updates the status filter without any RPC", () => {

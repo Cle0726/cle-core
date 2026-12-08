@@ -913,6 +913,8 @@ export async function bootstrap(): Promise<void> {
       clearTimeout: (handle) => window.clearTimeout(handle as number),
     },
     url: resolveWebSocketUrl(config.basePath, location),
+    // sessions.patch (pin/archive/rename) and archivedOnly sessions.delete are write-level.
+    scopes: ["operator.read", "operator.write"],
     ...(tokenInfo.token ? { token: tokenInfo.token } : {}),
     platform: typeof navigator !== "undefined" && navigator.platform ? navigator.platform : "web",
   });
@@ -1058,11 +1060,27 @@ export async function bootstrap(): Promise<void> {
 
   refreshSessions = async () => {
     try {
-      const payload = (await gateway.request("sessions.list", {})) as SessionsListResult;
+      // sessions.list returns active rows only; archived rows need archived: true.
+      // Without the second read an archived row vanishes and can never be deleted.
+      const [payload, archivedPayload] = await Promise.all([
+        gateway.request("sessions.list", {}) as Promise<SessionsListResult>,
+        (gateway.request("sessions.list", { archived: true }) as Promise<SessionsListResult>).catch(
+          () => null,
+        ),
+      ]);
       if (disposed) {
         return;
       }
-      sessions = (payload.sessions ?? []).filter(isSessionRow);
+      const activeRows = (payload.sessions ?? []).filter(isSessionRow);
+      const activeKeys = new Set(activeRows.map((row) => row.key));
+      const archivedRows: SessionRow[] = [];
+      for (const row of (archivedPayload?.sessions ?? []).filter(isSessionRow)) {
+        if (!activeKeys.has(row.key)) {
+          // the bridge reads the archived flag off the row
+          archivedRows.push(Object.assign({}, row, { archived: true }));
+        }
+      }
+      sessions = [...activeRows, ...archivedRows];
       sidebarWire?.syncSessions(sessions);
       paint();
     } catch {

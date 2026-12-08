@@ -788,9 +788,16 @@ export class MetreSidebarPanel extends LitElement {
             <button type="button" class="action-btn" aria-label="重命名" @click=${() => this.emitRename(key, label)}>
               重命名
             </button>
-            <button type="button" class="action-btn" aria-label="删除" @click=${() => this.emitDelete(key)}>
-              删除
-            </button>
+            ${archived
+              ? html`<button
+                  type="button"
+                  class="action-btn"
+                  aria-label="删除"
+                  @click=${() => this.emitDelete(key)}
+                >
+                  删除
+                </button>`
+              : nothing}
           </span>
         </div>
       </li>

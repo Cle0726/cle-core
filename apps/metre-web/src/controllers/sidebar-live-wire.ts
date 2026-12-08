@@ -102,7 +102,7 @@ export function bindSidebarLiveWire(
   const handleDelete = (event: Event): void => {
     const key = keyOf(event);
     if (key) {
-      void bridge.deleteSession(key).then((result) => finish(result, key));
+      void bridge.deleteSession(key, { archivedOnly: true }).then((result) => finish(result, key));
     }
   };
   const handleFilter = (event: Event): void => {

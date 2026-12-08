@@ -27,6 +27,7 @@ import { loadScenarioFixture } from "../scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppTurnItem } from "../scenario-app-model.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
 import { buildSessionTree, type SessionTreeNode } from "../../state/session-tree-store.js";
+import type { SidebarSessionMeta } from "../../components/sidebar/index.js";
 import type { SessionRow } from "../../transport/rpc-types.js";
 import type { HomeStageModel } from "../../components/shell/metre-home-stage.js";
 import type { EnsembleBoardModel } from "../../components/ensemble/metre-ensemble-board.js";
@@ -134,12 +135,16 @@ function buildSidebarRows(): readonly SessionRow[] {
       parentSessionKey: "gallery-s2",
       updatedAt: frozenTimeOffsetMs(-10),
     },
+    { key: "gallery-s4", label: "置顶：周报草稿", updatedAt: frozenTimeOffsetMs(-20) },
+    { key: "gallery-s5", label: "已归档：旧版迁移", updatedAt: frozenTimeOffsetMs(-40) },
   ];
 }
 
 export interface SidebarFixture {
   readonly roots: readonly SessionTreeNode[];
   readonly selectedKey: string;
+  /** One pinned and one archived row: only the archived row shows the delete button. */
+  readonly metaByKey: ReadonlyMap<string, SidebarSessionMeta>;
 }
 
 export interface TopbarFixture {
@@ -227,7 +232,14 @@ export function buildGalleryFixtures(): GalleryFixtures {
   const engineMenuState = selectEngine(createEngineMenuState(engineDescriptors), "engine-0");
 
   return {
-    sidebar: { roots, selectedKey: "gallery-s1" },
+    sidebar: {
+      roots,
+      selectedKey: "gallery-s1",
+      metaByKey: new Map<string, SidebarSessionMeta>([
+        ["gallery-s4", { pinned: true }],
+        ["gallery-s5", { archived: true }],
+      ]),
+    },
     topbar: {
       sessionLabel: "总谱评审",
       runningCount: 2,

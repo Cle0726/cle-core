@@ -164,7 +164,7 @@ export class MetreGalleryPage extends LitElement {
       <main class="gallery-page" data-gallery-theme=${this.theme}>
         ${sectionF(
           "metre-sidebar-panel",
-          html`<metre-sidebar-panel .roots=${f.sidebar.roots} .selectedKey=${f.sidebar.selectedKey}></metre-sidebar-panel>`,
+          html`<metre-sidebar-panel .roots=${f.sidebar.roots} .metaByKey=${f.sidebar.metaByKey} .selectedKey=${f.sidebar.selectedKey}></metre-sidebar-panel>`,
           "320px",
         )}
         ${sectionF(
