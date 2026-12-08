@@ -20,6 +20,7 @@ import * as richMath from "../../lib/rich-math/rich-math.ts";
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tokenFormat from "../../lib/token-format.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
+import { installUsageCacheOwner } from "../usage/cache-owner.ts";
 import { aggregateCacheMetrics, cacheMetrics, type CacheCountTotals } from "../usage/cache-rate.ts";
 import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
@@ -55,6 +56,9 @@ registerUsageCacheMetrics({
   aggregateCacheMetrics: (models) =>
     aggregateCacheMetrics((models ?? []) as Array<{ totals?: CacheCountTotals }>),
 });
+// The usage-page cache panel yields to laolao-usage-cache.js when it is still loaded
+// (decided at DOMContentLoaded; see cache-owner.ts).
+installUsageCacheOwner();
 
 export {
   chatResume,

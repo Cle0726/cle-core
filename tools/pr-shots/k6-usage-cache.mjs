@@ -108,6 +108,16 @@ await captureShots({
     await page.reload();
     const panel = page.locator("openclaw-usage-page .pk-cache").first();
     await panel.locator(".pk-cache__row").first().waitFor({ timeout: 30000 });
+    // #499 mac-review: native must own window.Pinkie.usageCache and draw exactly one panel.
+    const panels = await page.locator("openclaw-usage-page .pk-cache").count();
+    const native = await page.evaluate(() =>
+      Boolean(window.Pinkie?.usageCache?.[Symbol.for("cle-core.usage-cache.native")]),
+    );
+    if (panels !== 1 || !native) {
+      throw new Error(
+        `k6-usage-cache: expected 1 native cache panel, got panels=${panels} native=${native}`,
+      );
+    }
     await panel.scrollIntoViewIfNeeded();
     if (blocked.size === 0) {
       console.warn("k6-usage-cache: laolao-usage-cache.js/.css were never requested");
