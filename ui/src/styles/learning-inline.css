@@ -29,7 +29,7 @@
   overflow-wrap: anywhere;
   isolation: isolate;
 }
-html[data-theme-mode="dark"] .pinkie-learning-inline {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-learning-inline {
   --il-surface: #211b2b;
   --il-ink: #eee6f4;
   --il-muted: #b6a9c2;
@@ -84,7 +84,8 @@ html[data-theme-mode="dark"] .pinkie-learning-inline {
 .pinkie-il-error {
   color: #b24573;
 }
-html[data-theme-mode="dark"] :is(.pinkie-il-status[data-error="1"], .pinkie-il-error) {
+html:is([data-pinkie-night], [data-theme-mode="dark"])
+  :is(.pinkie-il-status[data-error="1"], .pinkie-il-error) {
   color: #f3a8c3;
 }
 .pinkie-il-button {

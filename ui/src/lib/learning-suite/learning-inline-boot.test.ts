@@ -1,4 +1,7 @@
 // learning-inline boot: wiring to the page (legacy global, namespace, start timing, siblings).
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { installLearningInline } from "./learning-inline-boot.ts";
 
@@ -158,5 +161,27 @@ describe("installLearningInline", () => {
     await tick();
     await tick();
     expect(cards(doc)).toBe(1);
+  });
+});
+
+describe("learning-inline.css", () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const flat = readFileSync(path.resolve(repoRoot, "ui/src/styles/learning-inline.css"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\s+/g, " ");
+
+  it("keeps Pinkie night ([data-pinkie-night]) on the card and error colours", () => {
+    // night-mode-boot.ts sets data-pinkie-night from themeMode + system dark; it is not always
+    // data-theme-mode="dark" (follow-system + dark system), same as laolao-learning-inline.css.
+    const night = 'html:is([data-pinkie-night], [data-theme-mode="dark"])';
+    expect(flat).toContain(`${night} .pinkie-learning-inline { --il-surface: #211b2b;`);
+    expect(flat).toContain(
+      `${night} :is(.pinkie-il-status[data-error="1"], .pinkie-il-error) { color: #f3a8c3; }`,
+    );
+    expect(flat).not.toMatch(/html\[data-theme-mode="dark"\]/);
+  });
+
+  it("follows the K6 CSS rules", () => {
+    expect(flat).not.toMatch(/!important|light-dark\(|:host-context/);
   });
 });
