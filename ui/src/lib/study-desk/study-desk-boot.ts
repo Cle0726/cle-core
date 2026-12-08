@@ -10,6 +10,9 @@
  *   the single native writer (see #805 7504139955).
  * - Wires the split (chat-card) toggle: rail button + ⌘J via `createDeskSplitController`,
  *   destroyed together with the controller; still no `window.__*`.
+ * - Wires the native desk kit (`createDeskKit`, one instance per boot) into the controller
+ *   via `deskKit`; no `window.__*` is published for it. Created after the inert check;
+ *   the kit is lazy (`#pk-sprite` is appended on the first star), so creating it adds no DOM.
  * - Wires desk-chat: `createDeskConversationController` (split chat card / full view) and
  *   `createDeskChatController` (receipts, strip, selection menu); the controller's
  *   send / open-split / reveal callbacks route to them. All are torn down with the host.
