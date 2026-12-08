@@ -85,6 +85,8 @@ export type MockGatewayControls = {
   getRequests: (method?: string) => Promise<MockGatewayRequest[]>;
   getSocketCount: () => Promise<number>;
   getSocketUrls: () => Promise<string[]>;
+  /** Merges fields into a session's `sessions.list` row, e.g. `hasActiveRun` for a scripted run. */
+  patchSession: (key: string, patch: Record<string, unknown>) => Promise<void>;
   rejectDeferred: (
     method: string,
     error?: { code?: string; message?: string; details?: unknown; retryable?: boolean },
@@ -286,6 +288,7 @@ function installControlUiMockGateway(input: {
     deferNext: (method: string) => void;
     emit: (event: string, payload?: unknown) => void;
     findRequests: (method?: string) => BrowserRequest[];
+    patchSession: (key: string, patch: Record<string, unknown>) => void;
     rejectDeferred: (
       method: string,
       error?: { code?: string; message?: string; details?: unknown; retryable?: boolean },
@@ -731,6 +734,12 @@ function installControlUiMockGateway(input: {
     findRequests(method) {
       return method ? requests.filter((request) => request.method === method) : [...requests];
     },
+    patchSession(key, patch) {
+      if (typeof key !== "string" || !isRecord(patch)) {
+        return;
+      }
+      sessionPatches.set(key, { ...sessionPatches.get(key), ...patch });
+    },
     rejectDeferred(method, error) {
       const index = deferredResponses.findIndex((response) => response.method === method);
       if (index < 0) {
@@ -914,6 +923,24 @@ function createMockGatewayControls(page: Page, defaultSessionKey: string): MockG
         ).openclawControlUiE2eGateway;
         return gateway?.socketUrls() ?? [];
       });
+    },
+    async patchSession(key, patch) {
+      await page.evaluate(
+        ({ targetKey, sessionPatch }) => {
+          const gateway = (
+            window as Window & {
+              openclawControlUiE2eGateway?: {
+                patchSession: (key: string, patch: Record<string, unknown>) => void;
+              };
+            }
+          ).openclawControlUiE2eGateway;
+          if (!gateway) {
+            throw new Error("Mock Gateway is not installed");
+          }
+          gateway.patchSession(targetKey, sessionPatch);
+        },
+        { targetKey: key, sessionPatch: patch },
+      );
     },
     async rejectDeferred(method, error) {
       await page.evaluate(
