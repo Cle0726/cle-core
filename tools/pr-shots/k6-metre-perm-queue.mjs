@@ -83,7 +83,7 @@ for (const variant of ["metre", "classic"]) {
 
       assert.equal(title, "要跑一条命令，等你批");
       const list = dialog.locator(".exec-approval-card > .pk-perm-q");
-      // Mode is set after load; the card re-renders on the next queue event.
+      // Mode is set after load; the card re-renders on laolao:modechange or the next queue event.
       await list.waitFor({ state: "visible" });
       const head = list.locator(".pk-perm-q__head");
       await page.waitForFunction(
@@ -101,6 +101,18 @@ for (const variant of ["metre", "classic"]) {
         lastId,
       );
       assert.equal((await head.textContent())?.trim(), "还有 2 处在等你批");
+      // Leaving Metre with the card open must drop the list at once (no unstyled
+      // leftovers), and coming back must bring it back; ends in Metre for the shot.
+      const switchMode = (mode) =>
+        page.evaluate((next) => {
+          document.documentElement.setAttribute("data-laolao-mode", next);
+          window.dispatchEvent(new CustomEvent("laolao:modechange", { detail: { mode: next } }));
+        }, mode);
+      await switchMode("chat");
+      await list.waitFor({ state: "detached" });
+      await switchMode("metre");
+      await list.waitFor({ state: "visible" });
+      assert.equal(await rows.count(), 2, "metre list back after switching modes");
       const report = await page.evaluate(() => {
         const card = document.querySelector("openclaw-exec-approval .exec-approval-card");
         const box = card?.querySelector(".pk-perm-q");

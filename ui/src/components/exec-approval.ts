@@ -280,9 +280,21 @@ class ExecApproval extends LitElement {
     })();
   };
 
+  // The Metre extras are decided in render(); re-render on a mode switch so an
+  // open card gains or drops them right away instead of on the next queue event.
+  #onModeChange = () => {
+    this.requestUpdate();
+  };
+
   override connectedCallback() {
     super.connectedCallback();
     this.style.display = "contents";
+    globalThis.addEventListener?.("laolao:modechange", this.#onModeChange);
+  }
+
+  override disconnectedCallback() {
+    globalThis.removeEventListener?.("laolao:modechange", this.#onModeChange);
+    super.disconnectedCallback();
   }
 
   override render() {
