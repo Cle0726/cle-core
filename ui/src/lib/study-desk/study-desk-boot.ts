@@ -13,6 +13,10 @@
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
  */
 import { syncNightMode } from "../night-mode-boot.ts";
+import { createDeskConversationController } from "./conversation.ts";
+import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
+import { createDeskKit } from "./desk-kit.ts";
+import { createDeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -32,6 +36,7 @@ export type StudyDeskBootTarget = Record<string, unknown> & {
 
 export interface StudyDeskBoot {
   controller: StudyDeskController;
+  chat: DeskChatController;
   dispose: () => void;
 }
 
@@ -55,19 +60,64 @@ export function installStudyDesk(
     return rpc(method, params ?? {}, timeoutMs);
   }) as StudyDeskRequestFn;
 
-  const controller = createStudyDeskController({
-    gwRequest,
-    onApplyNightTheme: syncNightMode,
+  const win = target as unknown as Window;
+  const kit = createDeskKit({ document: doc });
+  let controller: StudyDeskController | null = null;
+  const split = createDeskSplitController({
+    desk: () => controller,
     document: doc,
-    window: target as unknown as Window,
-    ...overrides,
+    window: win,
+  });
+  const conversation = createDeskConversationController({
+    desk: () => controller,
+    isSplitOpen: () => split.isOpen(),
+    openSplit: () => split.open(),
+    closeSplit: () => split.close(),
+    document: doc,
+    window: win,
+  });
+  const chat = createDeskChatController({
+    kit: () => kit,
+    desk: () => controller,
+    conversation: () => conversation,
+    openSplit: () => split.open(),
+    document: doc,
+    window: win,
   });
 
-  const reconcile = (): void => controller.reconcile();
+  controller = createStudyDeskController({
+    gwRequest,
+    deskKit: () => kit,
+    onApplyNightTheme: syncNightMode,
+    onSendDeskChat: (text) => chat.send(text),
+    onOpenSplit: () => split.open(),
+    onRevealOrigin: (origin) => {
+      chat.reveal(origin);
+    },
+    document: doc,
+    window: win,
+    ...overrides,
+  });
+  const desk = controller;
+
+  const reconcile = (): void => {
+    desk.reconcile();
+    split.addButton();
+    conversation.sync();
+  };
   if (doc.readyState === "loading") {
     doc.addEventListener("DOMContentLoaded", reconcile, { once: true });
   } else {
     reconcile();
   }
-  return { controller, dispose: () => controller.destroy() };
+  return {
+    controller: desk,
+    chat,
+    dispose: () => {
+      chat.destroy();
+      conversation.destroy();
+      split.destroy();
+      desk.destroy();
+    },
+  };
 }

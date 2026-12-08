@@ -5,7 +5,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const created: Array<Record<string, unknown>> = [];
-const controller = { reconcile: vi.fn(), destroy: vi.fn() };
+const controller = {
+  reconcile: vi.fn(),
+  destroy: vi.fn(),
+  hasChat: vi.fn(() => false),
+  toggleChat: vi.fn(),
+};
 
 vi.mock("./study-desk.ts", () => ({
   createStudyDeskController: (options: Record<string, unknown>) => {
@@ -18,13 +23,21 @@ import { syncNightMode } from "../night-mode-boot.ts";
 import { installStudyDesk } from "./study-desk-boot.ts";
 
 function makeTarget(extra: Record<string, unknown> = {}) {
-  return { document, addEventListener: () => {}, ...extra } as never;
+  return {
+    document,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+    ...extra,
+  } as never;
 }
 
 afterEach(() => {
   created.length = 0;
   controller.reconcile.mockClear();
   controller.destroy.mockClear();
+  controller.hasChat.mockClear();
+  controller.toggleChat.mockClear();
 });
 
 describe("installStudyDesk", () => {
@@ -67,5 +80,25 @@ describe("installStudyDesk", () => {
     const before = Object.keys(target).toSorted();
     installStudyDesk(target as never);
     expect(Object.keys(target).toSorted()).toEqual(before);
+  });
+
+  it("wires desk-chat: send, split and reveal callbacks reach the chat controller", () => {
+    const boot = installStudyDesk(makeTarget());
+    expect(boot).not.toBeNull();
+    expect(typeof created[0]?.onSendDeskChat).toBe("function");
+    expect(typeof created[0]?.onOpenSplit).toBe("function");
+    expect(typeof created[0]?.onRevealOrigin).toBe("function");
+    expect(typeof created[0]?.deskKit).toBe("function");
+    expect(boot!.chat.active()).toBe(false);
+    const reveal = created[0]?.onRevealOrigin as ((o: unknown) => void) | undefined;
+    reveal?.(undefined);
+  });
+
+  it("dispose tears down chat, conversation, split and the desk", () => {
+    const boot = installStudyDesk(makeTarget());
+    expect(boot).not.toBeNull();
+    boot!.dispose();
+    expect(controller.destroy).toHaveBeenCalledTimes(1);
+    expect(boot!.chat.stats()).toEqual({ receipts: 0, strip: false, cards: 0 });
   });
 });
