@@ -12,6 +12,7 @@ import {
   type ProviderQuotaPillProps,
 } from "../../../components/provider-quota-pill.ts";
 import "../../../components/tooltip.ts";
+import "./metre-queue-strip.ts";
 import { t } from "../../../i18n/index.ts";
 import { BRAND_NAME } from "../../../lib/brand.ts";
 import type { ChatAttachment, ChatQueueItem } from "../../../lib/chat/chat-types.ts";
@@ -112,6 +113,10 @@ type ChatComposerProps = {
   onQueueRemove: (id: string) => void;
   onQueueRetry?: (id: string) => void;
   onQueueSteer?: (id: string) => void;
+  /** Metre 待发送一条：编辑（放回输入框）。 */
+  onQueueEdit?: (id: string) => void;
+  /** Metre 待发送一条：上移 / 下移。 */
+  onQueueMove?: (id: string, direction: "up" | "down") => void;
   onDismissSideResult?: () => void;
   onNewSession: () => void;
   onClearReply?: () => void;
@@ -912,6 +917,9 @@ type ChatQueueProps = {
   onQueueRetry?: (id: string) => void;
   onQueueSteer?: (id: string) => void;
   onQueueRemove: (id: string) => void;
+  sessionKey?: string;
+  onQueueEdit?: (id: string) => void;
+  onQueueMove?: (id: string, direction: "up" | "down") => void;
 };
 
 function sendStateLabel(item: ChatQueueItem): string | null {
@@ -936,6 +944,16 @@ export function renderChatQueue(props: ChatQueueProps) {
   }
   return html`
     <div class="chat-queue" role="status" aria-live="polite">
+      <laolao-metre-queue
+        .items=${visibleQueue}
+        .sessionKey=${props.sessionKey ?? ""}
+        .handlers=${{
+          onRemove: props.onQueueRemove,
+          onSteer: props.canAbort ? props.onQueueSteer : undefined,
+          onEdit: props.onQueueEdit,
+          onMove: props.onQueueMove,
+        }}
+      ></laolao-metre-queue>
       <div class="chat-queue__title">Queued (${visibleQueue.length})</div>
       <div class="chat-queue__list">
         ${visibleQueue.map((item) => {
@@ -2199,6 +2217,9 @@ export function renderChatComposer(props: ChatComposerProps) {
       onQueueRetry: canCompose ? props.onQueueRetry : undefined,
       onQueueSteer: canCompose ? props.onQueueSteer : undefined,
       onQueueRemove: props.onQueueRemove,
+      sessionKey: props.sessionKey,
+      onQueueEdit: canCompose ? props.onQueueEdit : undefined,
+      onQueueMove: props.onQueueMove,
     })}
     ${renderSideResult(props.sideResult, props.onDismissSideResult)}
     ${props.showNewMessages

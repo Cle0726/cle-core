@@ -1,0 +1,290 @@
+/* @vitest-environment jsdom */
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { html, render } from "lit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ChatQueueItem } from "../../../lib/chat/chat-types.ts";
+import {
+  clipMetreQueueText,
+  metreQueueTag,
+  metreQueueText,
+  metreQueueView,
+  moveMetreQueueItem,
+  type MetreQueueHandlers,
+  type MetreQueueStrip,
+} from "./metre-queue-strip.ts";
+
+const item = (id: string, text: string, extra: Partial<ChatQueueItem> = {}): ChatQueueItem => ({
+  id,
+  text,
+  createdAt: 1,
+  ...extra,
+});
+
+let container: HTMLElement;
+
+afterEach(() => {
+  container?.remove();
+});
+
+async function mount(
+  items: ChatQueueItem[],
+  handlers: MetreQueueHandlers | null,
+  sessionKey = "agent:main:main",
+): Promise<MetreQueueStrip> {
+  container = document.createElement("div");
+  container.className = "chat-queue";
+  document.body.append(container);
+  render(
+    html`<laolao-metre-queue
+      .items=${items}
+      .sessionKey=${sessionKey}
+      .handlers=${handlers}
+    ></laolao-metre-queue>`,
+    container,
+  );
+  const strip = container.querySelector("laolao-metre-queue")!;
+  await strip.updateComplete;
+  return strip;
+}
+
+const q = <T extends Element = HTMLElement>(root: ParentNode, selector: string) =>
+  root.querySelector(selector) as T;
+const click = async (strip: MetreQueueStrip, selector: string) => {
+  q<HTMLButtonElement>(strip, selector).click();
+  await strip.updateComplete;
+};
+
+describe("metre queue helpers (ported from laolao-metre-queue.js)", () => {
+  it("flattens whitespace and falls back to （附件）/（空）", () => {
+    expect(metreQueueText({ text: "  第一行\n\n 第二行  " })).toBe("第一行 第二行");
+    expect(metreQueueText({ text: "  ", attachments: [{} as never] })).toBe("（附件）");
+    expect(metreQueueText({ text: "" })).toBe("（空）");
+  });
+
+  it("labels steered / unconfirmed / failed and nothing else", () => {
+    expect(metreQueueTag({ kind: "steered", sendState: "failed" })).toBe("确认追加中");
+    expect(metreQueueTag({ sendState: "unconfirmed" })).toBe("送达待确认");
+    expect(metreQueueTag({ sendState: "failed" })).toBe("发送失败");
+    expect(metreQueueTag({ sendState: "waiting-model" })).toBe("");
+    expect(metreQueueTag({})).toBe("");
+  });
+
+  it("clips by code point with an ellipsis", () => {
+    expect(clipMetreQueueText("😀".repeat(31), 30)).toBe(`${"😀".repeat(30)}…`);
+    expect(clipMetreQueueText("短", 30)).toBe("短");
+  });
+
+  it("swaps neighbours in the visible order and skips the sending item", () => {
+    const queue = [item("a", "A"), item("s", "S", { sendState: "sending" }), item("b", "B")];
+    expect(moveMetreQueueItem(queue, "b", "up")?.map((x) => x.id)).toEqual(["b", "s", "a"]);
+    expect(moveMetreQueueItem(queue, "a", "down")?.map((x) => x.id)).toEqual(["b", "s", "a"]);
+    expect(moveMetreQueueItem(queue, "a", "up")).toBeNull();
+    expect(moveMetreQueueItem(queue, "b", "down")).toBeNull();
+    expect(moveMetreQueueItem(queue, "missing", "up")).toBeNull();
+    expect(queue.map((x) => x.id)).toEqual(["a", "s", "b"]);
+  });
+
+  it("builds the collapsed and expanded views", () => {
+    const items = [item("a", "x".repeat(40)), item("b", "B", { kind: "steered" })];
+    expect(metreQueueView([], false, true)).toBeNull();
+    expect(metreQueueView(items, false, true)).toEqual({
+      label: "待发送 2",
+      expanded: false,
+      peek: `${"x".repeat(30)}…`,
+      rows: [],
+    });
+    const open = metreQueueView(items, true, true)!;
+    expect(open.peek).toBe("");
+    expect(open.rows.map((r) => [r.canUp, r.canDown, r.canSteer, r.tag])).toEqual([
+      [false, true, true, ""],
+      [true, false, false, "确认追加中"],
+    ]);
+    expect(metreQueueView(items, true, false)!.rows[0].canSteer).toBe(false);
+  });
+});
+
+describe("<laolao-metre-queue>", () => {
+  const handlers = () => ({
+    onRemove: vi.fn(),
+    onSteer: vi.fn(),
+    onEdit: vi.fn(),
+    onMove: vi.fn(),
+  });
+
+  it("renders nothing for an empty queue", async () => {
+    const strip = await mount([], handlers());
+    expect(strip.querySelector(".metre-queue")).toBeNull();
+  });
+
+  it("collapsed: one bar with count, peek, 展开 and 全部清掉", async () => {
+    const strip = await mount([item("a", "帮我整理这周的周报"), item("b", "B")], handlers());
+    const box = q(strip, ".metre-queue");
+    expect(box.getAttribute("role")).toBe("region");
+    expect(box.getAttribute("aria-label")).toBe("待发送");
+    expect(box.dataset.open).toBe("false");
+    expect(q(strip, ".metre-queue__count").textContent).toBe("待发送 2");
+    expect(q(strip, ".metre-queue__sep").textContent).toBe("·");
+    expect(q(strip, ".metre-queue__peek").textContent).toBe("帮我整理这周的周报");
+    const toggle = q(strip, ".metre-queue__btn--toggle");
+    expect(toggle.textContent?.trim()).toBe("展开");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(q(strip, ".metre-queue__btn--clear").getAttribute("aria-label")).toBe("全部清掉");
+    expect(strip.querySelector(".metre-queue__list")).toBeNull();
+  });
+
+  it("expanded: one row per item with up/down/edit/steer/remove", async () => {
+    const strip = await mount(
+      [
+        item("a", "A"),
+        item("b", "B", { sendState: "failed" }),
+        item("c", "C", { kind: "steered" }),
+      ],
+      handlers(),
+    );
+    await click(strip, ".metre-queue__btn--toggle");
+    expect(strip.expanded).toBe(true);
+    const toggle = q(strip, ".metre-queue__btn--toggle");
+    expect(toggle.textContent?.trim()).toBe("收起");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(strip.querySelector(".metre-queue__sep")).toBeNull();
+    const rows = [...strip.querySelectorAll<HTMLElement>(".metre-queue__row")];
+    expect(rows.map((r) => r.dataset.id)).toEqual(["a", "b", "c"]);
+    expect(rows[1].dataset.state).toBe("failed");
+    expect(q(rows[1], ".metre-queue__tag").textContent).toBe("发送失败");
+    expect(q(rows[2], ".metre-queue__tag").textContent).toBe("确认追加中");
+    const labels = [...rows[0].querySelectorAll("button")].map((b) => [
+      b.getAttribute("aria-label"),
+      b.textContent?.trim(),
+    ]);
+    expect(labels).toEqual([
+      ["上移", "↑"],
+      ["下移", "↓"],
+      ["编辑（放回输入框）", "编辑"],
+      ["现在插话发出去", "插话"],
+      ["删除", "×"],
+    ]);
+    expect(q<HTMLButtonElement>(rows[0], ".metre-queue__btn--up").disabled).toBe(true);
+    expect(q<HTMLButtonElement>(rows[2], ".metre-queue__btn--down").disabled).toBe(true);
+    expect(q<HTMLButtonElement>(rows[2], ".metre-queue__btn--steer").disabled).toBe(true);
+  });
+
+  it("routes each button to the native queue callbacks", async () => {
+    const h = handlers();
+    const strip = await mount([item("a", "A"), item("b", "B")], h);
+    await click(strip, ".metre-queue__btn--toggle");
+    await click(strip, '.metre-queue__row[data-id="b"] .metre-queue__btn--up');
+    expect(h.onMove).toHaveBeenCalledWith("b", "up");
+    await click(strip, '.metre-queue__row[data-id="a"] .metre-queue__btn--down');
+    expect(h.onMove).toHaveBeenCalledWith("a", "down");
+    await click(strip, '.metre-queue__row[data-id="a"] .metre-queue__btn--steer');
+    expect(h.onSteer).toHaveBeenCalledWith("a");
+    await click(strip, '.metre-queue__row[data-id="b"] .metre-queue__btn--edit');
+    expect(h.onEdit).toHaveBeenCalledWith("b");
+    await click(strip, '.metre-queue__row[data-id="a"] .metre-queue__btn--remove');
+    expect(h.onRemove).toHaveBeenCalledWith("a");
+    h.onRemove.mockClear();
+    await click(strip, ".metre-queue__btn--clear");
+    expect(h.onRemove.mock.calls).toEqual([["a"], ["b"]]);
+  });
+
+  it("disables 插话 when steering is not available", async () => {
+    const strip = await mount([item("a", "A")], { onRemove: vi.fn() });
+    await click(strip, ".metre-queue__btn--toggle");
+    expect(q<HTMLButtonElement>(strip, ".metre-queue__btn--steer").disabled).toBe(true);
+  });
+
+  it("collapses again when the session changes", async () => {
+    const strip = await mount([item("a", "A")], handlers());
+    await click(strip, ".metre-queue__btn--toggle");
+    expect(strip.expanded).toBe(true);
+    strip.sessionKey = "agent:main:other";
+    await strip.updateComplete;
+    expect(strip.expanded).toBe(false);
+    expect(q(strip, ".metre-queue").dataset.open).toBe("false");
+  });
+
+  it("does not measure while hidden outside Metre", async () => {
+    const strip = await mount([item("a", "A")], handlers());
+    const host = strip.parentElement!;
+    host.style.removeProperty("--pk-mq-w");
+    strip.style.display = "none";
+    window.dispatchEvent(new Event("resize"));
+    expect(host.style.getPropertyValue("--pk-mq-w")).toBe("");
+  });
+});
+
+describe("renderChatQueue mounts the Metre strip", () => {
+  it("passes the visible queue and callbacks; steering only while a run can be aborted", async () => {
+    const { renderChatQueue } = await import("./chat-composer.ts");
+    container = document.createElement("div");
+    document.body.append(container);
+    const onQueueRemove = vi.fn();
+    const onQueueSteer = vi.fn();
+    const onQueueEdit = vi.fn();
+    const onQueueMove = vi.fn();
+    const queue = [item("a", "A"), item("s", "S", { sendState: "sending" })];
+    const draw = (canAbort: boolean) =>
+      render(
+        renderChatQueue({
+          queue,
+          canAbort,
+          onQueueRemove,
+          onQueueSteer,
+          onQueueEdit,
+          onQueueMove,
+          sessionKey: "agent:main:main",
+        }),
+        container,
+      );
+    draw(true);
+    const strip = container.querySelector<MetreQueueStrip>(".chat-queue > laolao-metre-queue")!;
+    expect(strip).not.toBeNull();
+    expect(strip.items.map((x) => x.id)).toEqual(["a"]);
+    expect(strip.sessionKey).toBe("agent:main:main");
+    expect(strip.handlers?.onRemove).toBe(onQueueRemove);
+    expect(strip.handlers?.onSteer).toBe(onQueueSteer);
+    expect(strip.handlers?.onEdit).toBe(onQueueEdit);
+    expect(strip.handlers?.onMove).toBe(onQueueMove);
+    // The native list is still rendered (hidden by CSS in Metre only).
+    expect(container.querySelectorAll(".chat-queue__item")).toHaveLength(1);
+    draw(false);
+    expect(strip.handlers?.onSteer).toBeUndefined();
+  });
+});
+
+describe("metre-queue.css", () => {
+  const css = readFileSync(
+    path.resolve(process.cwd(), "ui/src/styles/chat/metre-queue.css"),
+    "utf8",
+  );
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("follows the K6 CSS rules", () => {
+    expect(code).not.toMatch(/!important/);
+    expect(code).not.toMatch(/light-dark\(/);
+    expect(code).not.toMatch(/:host-context/);
+    expect(code).not.toMatch(/data-pinkie-night/);
+  });
+
+  it("shows the strip only in Metre and keeps the native list in the DOM", () => {
+    expect(code).toMatch(/^laolao-metre-queue \{\s*display: none;/m);
+    expect(code).toMatch(
+      /html\[data-laolao-mode="metre"\] laolao-metre-queue \{\s*display: block;/,
+    );
+    const list = code.match(/\.chat-queue__list \{([^}]*)\}/)?.[1] ?? "";
+    expect(list).toMatch(/visibility: hidden/);
+    expect(list).not.toMatch(/display:/);
+  });
+
+  it("falls back to cle-core theme tokens for every --metre-* colour", () => {
+    const bare = code.match(/var\(--metre-[a-z-]+\)/g) ?? [];
+    expect(bare).toEqual([]);
+  });
+
+  it("is imported by styles.css", () => {
+    const styles = readFileSync(path.resolve(process.cwd(), "ui/src/styles.css"), "utf8");
+    expect(styles).toContain('@import "./styles/chat/metre-queue.css";');
+  });
+});

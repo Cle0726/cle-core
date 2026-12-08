@@ -1,0 +1,104 @@
+// K6: laolao-metre-queue.js migrated into cle-core — in Metre the native .chat-queue keeps its
+// place but its title and big cards are hidden; <laolao-metre-queue>
+// (ui/src/pages/chat/components/metre-queue-strip.ts, styles/chat/metre-queue.css) draws the
+// compact 「待发送 N」 strip on the composer's top edge. The shot is taken expanded so the
+// per-row 上移 / 下移 / 编辑 / 插话 / 删除 buttons are visible.
+//
+// Blocked legacy injection (coordinator rule 12-07 17:32, every K6 migration):
+//   laolao-metre-queue.js  -> 200, empty body   (it has no .css of its own)
+// so the strip in the shot can only come from the new code.
+import { captureShots } from "./lib.mjs";
+
+const BLOCKED = /\/laolao-metre-queue\.(?:js|css)(?:[?#]|$)/;
+const sessionKey = "agent:main:main";
+
+await captureShots({
+  name: "k6-metre-queue",
+  route: "chat",
+  scenario: { assistantName: "Pinkie", sessionKey, historyMessages: [] },
+  widths: [1440, 820],
+  async setup({ page, gateway }) {
+    const blocked = new Set();
+    await page.route(BLOCKED, (route) => {
+      blocked.add(new URL(route.request().url()).pathname);
+      return route.fulfill({
+        status: 200,
+        contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
+        body: "",
+      });
+    });
+    // Registered after captureShots' own init script, so this wins over its "project" mode.
+    await page.addInitScript(() => {
+      localStorage.setItem("laolao:active-mode", "metre");
+    });
+    await page.reload();
+    const metre = page.locator('html[data-laolao-mode="metre"]');
+    try {
+      await metre.waitFor({ state: "attached", timeout: 15_000 });
+    } catch {
+      await page.evaluate(() => {
+        document.documentElement.setAttribute("data-laolao-mode", "metre");
+        window.dispatchEvent(new Event("laolao:modechange"));
+      });
+    }
+
+    const input = page.locator(".agent-chat__composer-combobox textarea").first();
+    await input.waitFor({ state: "visible", timeout: 30_000 });
+    const send = page.locator(".chat-send-btn:not(.chat-send-btn--stop)").first();
+    await input.fill("帮我整理这周的周报");
+    await send.click();
+    const request = await gateway.waitForRequest("chat.send");
+    await gateway.emitGatewayEvent("agent", {
+      runId: request.params.idempotencyKey,
+      sessionKey,
+      stream: "lifecycle",
+      data: { phase: "start" },
+    });
+    // If the native queue-steer toggle exists (cle-core#468), switch it to 结束后发 so the
+    // follow-ups queue instead of steering.
+    const followUp = page.locator(".laolao-followup-mode-btn").first();
+    if (
+      (await followUp.count()) > 0 &&
+      (await followUp.getAttribute("data-pinkie-followup-mode")) !== "queue"
+    ) {
+      await followUp.click();
+    }
+    for (const text of ["顺便把上周的数据也对一下，有出入的地方列个表", "最后再写两句下周计划"]) {
+      await input.fill(text);
+      await send.click();
+    }
+
+    const strip = page.locator(".chat-queue > laolao-metre-queue .metre-queue");
+    await strip.waitFor({ state: "visible", timeout: 30_000 });
+    await page.locator(".metre-queue__count", { hasText: "待发送 2" }).waitFor({ timeout: 10_000 });
+    await page.locator(".metre-queue__btn--toggle").click();
+    await page.locator('.metre-queue[data-open="true"] .metre-queue__row').nth(1).waitFor();
+    await page.waitForTimeout(300);
+
+    const report = await page.evaluate(() => {
+      const list = document.querySelector(".chat-queue > .chat-queue__list");
+      const box = document.querySelector(".metre-queue")?.getBoundingClientRect();
+      const combo = document
+        .querySelector(".agent-chat__composer-combobox")
+        ?.getBoundingClientRect();
+      return {
+        rows: document.querySelectorAll(".metre-queue__row").length,
+        nativeListVisibility: list ? getComputedStyle(list).visibility : "absent",
+        widthDelta: box && combo ? Math.round(box.width - combo.width) : null,
+        gapToComposer: box && combo ? Math.round(combo.top - box.bottom) : null,
+      };
+    });
+    console.log(`k6-metre-queue: ${JSON.stringify(report)}`);
+    if (report.rows !== 2) {
+      throw new Error(`expected 2 queued rows, got ${report.rows}`);
+    }
+    if (report.nativeListVisibility === "visible") {
+      throw new Error("native queue cards are still visible in Metre");
+    }
+    if (blocked.size === 0) {
+      console.warn("k6-metre-queue: laolao-metre-queue.js was never requested");
+    } else {
+      console.log(`k6-metre-queue: blocked ${[...blocked].join(", ")}`);
+    }
+  },
+});

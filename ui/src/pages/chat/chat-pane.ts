@@ -85,6 +85,7 @@ import {
   type DetailFullMessageResult,
   type SidebarFullMessageRequest,
 } from "./components/chat-sidebar.ts";
+import { moveMetreQueueItem } from "./components/metre-queue-strip.ts";
 import {
   startContextCompactionController,
   type ContextCompactionController,
@@ -1471,6 +1472,23 @@ class ChatPane extends LitElement {
       onQueueRemove: state.removeQueuedMessage,
       onQueueRetry: (id) => void state.retryQueuedChatMessage(id),
       onQueueSteer: (id) => void state.steerQueuedChatMessage(id),
+      // K6 laolao-metre-queue：编辑 = 从队列拿掉、字放回输入框；上移 / 下移 = 直接换队列顺序。
+      onQueueEdit: (id) => {
+        const item = state.chatQueue.find((entry) => entry.id === id);
+        if (!item) {
+          return;
+        }
+        state.removeQueuedMessage(id);
+        state.handleChatDraftChange(item.text ?? "");
+        state.requestUpdate?.();
+      },
+      onQueueMove: (id, direction) => {
+        const next = moveMetreQueueItem(state.chatQueue, id, direction);
+        if (next) {
+          state.chatQueue = next;
+          state.requestUpdate?.();
+        }
+      },
       onGoalCommand: (command) => void state.handleSendChat(command),
       onDismissSideResult: () => {
         state.chatSideResult = null;

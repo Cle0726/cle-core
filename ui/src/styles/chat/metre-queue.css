@@ -1,0 +1,143 @@
+/* K6: laolao-metre-queue.js 的「待发送」一条（ui/src/pages/chat/components/metre-queue-strip.ts），
+ * 和 super-pinkie laolao-metre-skin.css「11-24 第 5 轮追加 A」两段。只在 Metre。
+ * - 原生 .chat-queue 留在原位，只去掉自己的框；标题不占位，大卡片列表只是看不见（不 display:none，
+ *   原生 queue-steer 还按 .chat-queue__item 找行）。
+ * - 宽度、文字起点、下边距由组件量输入框写在 .chat-queue 上（--pk-mq-w / --pk-mq-pad / --pk-mq-mb）。
+ * - 不用强制覆盖：.chat-queue.chat-queue 双类压过 skin-redesign.css 里带 :not() 的同名规则。
+ * - 日夜跟随：--metre-* 没定义时落回 cle-core 自己的主题变量（base.css 按 [data-theme-mode] 切换）。 */
+
+laolao-metre-queue {
+  display: none;
+}
+
+html[data-laolao-mode="metre"] laolao-metre-queue {
+  display: block;
+}
+
+html[data-laolao-mode="metre"]:not([data-laolao-plain-composer]):not([data-r2-off])
+  .chat-queue.chat-queue {
+  position: relative;
+  width: var(--pk-mq-w, min(780px, calc(100% - 48px)));
+  max-width: 100%;
+  margin: 0 auto var(--pk-mq-mb, 0px);
+  box-sizing: border-box;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-laolao-mode="metre"] .chat-queue.chat-queue > .chat-queue__title {
+  display: none;
+}
+
+html[data-laolao-mode="metre"] .chat-queue.chat-queue > .chat-queue__list {
+  position: absolute;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html[data-laolao-mode="metre"] .metre-queue {
+  border: 1px solid var(--metre-line, var(--border));
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--metre-surface, var(--card));
+  color: var(--metre-text, var(--text));
+  font: 400 13px/20px var(--metre-sans, var(--font-body));
+  overflow: hidden;
+}
+
+html[data-laolao-mode="metre"] :is(.metre-queue__bar, .metre-queue__row) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 0 6px 0 var(--pk-mq-pad, 46px);
+}
+
+html[data-laolao-mode="metre"] .metre-queue__bar {
+  height: 30px;
+}
+
+html[data-laolao-mode="metre"] :is(.metre-queue__count, .metre-queue__sep) {
+  flex: none;
+  color: var(--metre-muted, var(--muted));
+}
+
+html[data-laolao-mode="metre"] .metre-queue__count {
+  font-weight: 500;
+}
+
+html[data-laolao-mode="metre"] :is(.metre-queue__peek, .metre-queue__text) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+html[data-laolao-mode="metre"] .metre-queue__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 112px;
+  overflow-y: auto;
+  border-top: 1px solid var(--metre-line, var(--border));
+}
+
+html[data-laolao-mode="metre"] .metre-queue__row {
+  height: 28px;
+}
+
+html[data-laolao-mode="metre"] .metre-queue__row:hover {
+  background: var(--metre-hover, var(--bg-hover));
+}
+
+html[data-laolao-mode="metre"] .metre-queue__tag {
+  flex: none;
+  color: var(--metre-muted, var(--muted));
+  font-size: 12px;
+}
+
+html[data-laolao-mode="metre"] .metre-queue__row[data-state="failed"] .metre-queue__tag {
+  color: var(--metre-danger, var(--danger));
+}
+
+html[data-laolao-mode="metre"] .metre-queue__acts {
+  display: flex;
+  flex: none;
+  gap: 1px;
+}
+
+html[data-laolao-mode="metre"] .metre-queue .metre-queue__btn {
+  all: unset;
+  flex: none;
+  box-sizing: border-box;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--metre-muted, var(--muted));
+  font: 400 12px/22px var(--metre-sans, var(--font-body));
+  text-align: center;
+  cursor: pointer;
+}
+
+html[data-laolao-mode="metre"] .metre-queue .metre-queue__btn:is(:hover, :focus-visible) {
+  background: var(--metre-hover, var(--bg-hover));
+  color: var(--metre-text, var(--text));
+}
+
+html[data-laolao-mode="metre"] .metre-queue .metre-queue__btn:focus-visible {
+  outline: 2px solid var(--metre-accent, var(--accent));
+  outline-offset: -2px;
+}
+
+html[data-laolao-mode="metre"] .metre-queue .metre-queue__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
