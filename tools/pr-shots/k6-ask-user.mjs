@@ -56,6 +56,15 @@ const scenario = {
       content: ASK_TEXT,
       timestamp: now - 3000,
     },
+    // A real ask_user turn ends normally after the tool result (laolao-native.js:
+    // "the final event carries text only; a pending ask_user lives in history").
+    // Without this final message the timeline marks the process "已中断".
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "选好了告诉我，我就按你选的来。" }],
+      stopReason: "stop",
+      timestamp: now - 2000,
+    },
   ],
   methodResponses: {
     "skills.status": {
@@ -176,6 +185,20 @@ await captureShots({
           cause: error,
         });
       });
+    // Both options on screen too (the card's max-height could clip them), and the
+    // unanswered question must not be shown as an interrupted run.
+    const onScreen = await page.evaluate(() =>
+      [...document.querySelectorAll(".laolao-ask .laolao-ask__option")].map((el) => {
+        const r = el.getBoundingClientRect();
+        return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+      }),
+    );
+    if (onScreen.length !== 2 || onScreen.includes(false)) {
+      throw new Error(`ask card options not all on screen: ${JSON.stringify(onScreen)}`);
+    }
+    if (await page.getByText("已中断").count()) {
+      throw new Error("unanswered ask_user turn is rendered as 已中断");
+    }
 
     const bridge = await page.evaluate(
       ([text, key]) => {
