@@ -7,7 +7,12 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 }
 
 const now = Date.now();
-const assistantReply = "原生经典壳接线已就绪，顶栏面包屑、底部品牌菜单和右侧工作轨均正常运行。";
+const userMessage = "帮我整理一下本周设计评审要过的主要接口改动。";
+const assistantReply =
+  "已整理 3 项核心接口变更：权限档位对齐、会话标题持久化、以及窄屏抽屉收起动效。右侧工作轨可随时展开核对附件与历史。";
+const sessionLabel = "本周设计评审";
+
+let legacyBlocked = 0;
 
 const scenario = {
   sessionKey: "agent:project:cs-shot",
@@ -16,7 +21,7 @@ const scenario = {
   historyMessages: [
     {
       role: "user",
-      content: [{ type: "text", text: "切到项目模式看看经典壳顶栏和侧边栏底部菜单。" }],
+      content: [{ type: "text", text: userMessage }],
       timestamp: now - 60_000,
     },
     {
@@ -41,34 +46,123 @@ const scenario = {
           key: "agent:project:cs-shot",
           agentId: "project",
           kind: "direct",
-          label: "经典壳面包屑校验",
-          displayName: "经典壳面包屑校验",
+          label: sessionLabel,
+          displayName: sessionLabel,
           model: "gpt-5.5",
           modelProvider: "openai",
           updatedAt: now,
-          lastMessagePreview: "原生经典壳接线已就绪",
+          lastMessagePreview: "已整理 3 项核心接口变更",
         },
       ],
     },
   },
 };
 
+async function assertBreadcrumb(page) {
+  // Make sure the native classic shell has rendered its chrome at least once.
+  await page.evaluate(() => {
+    if (!document.querySelector(".laolao-classic-breadcrumb")) {
+      window.Pinkie?.classicShell?.render?.();
+    }
+  });
+  const breadcrumb = page.locator(".laolao-classic-breadcrumb").first();
+  await breadcrumb.waitFor({ state: "visible", timeout: 15_000 });
+  const box = await breadcrumb.boundingBox();
+  assert.ok(box && box.width > 0 && box.height > 0, "classic breadcrumb should have a visible box");
+  const text = (await breadcrumb.textContent()) ?? "";
+  assert.ok(text.includes("项目模式"), `classic breadcrumb should mention 项目模式, got: ${text}`);
+}
+
+async function expandWorkspaceRail(page) {
+  const rail = page.locator(".chat-workspace-rail").first();
+  await rail.waitFor({ state: "visible", timeout: 15_000 });
+
+  // Only ever click the workspace rail's own collapse toggle. The fallback rail
+  // ([data-laolao-fallback-rail="1"]) has .laolao-classic-rail__toggle, which toggles
+  // the left sidebar instead, so it must never be clicked; without a collapse toggle
+  // the fallback rail is simply left visible as-is.
+  const collapseToggle = page
+    .locator(
+      'button.chat-workspace-rail__collapse-toggle[aria-expanded="false"], .chat-workspace-rail--collapsed button.chat-workspace-rail__collapse-toggle',
+    )
+    .first();
+
+  if ((await collapseToggle.count()) > 0) {
+    await collapseToggle.click();
+    await page
+      .locator(".chat-workspace-rail:not(.chat-workspace-rail--collapsed), .chat-workspace-panel")
+      .first()
+      .waitFor({ state: "visible", timeout: 5_000 })
+      .catch(() => {});
+  }
+
+  const box = await rail.boundingBox();
+  assert.ok(box && box.width > 0 && box.height > 0, "workspace rail should be visible");
+}
+
+async function openFooterMenu(page) {
+  const footerMoreInViewport = () =>
+    page.evaluate(() => {
+      const el = document.querySelector(".laolao-footer-more");
+      if (!el) {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right > 0 && rect.width > 0 && rect.height > 0;
+    });
+
+  if (!(await footerMoreInViewport())) {
+    await page
+      .locator('.topbar-nav-toggle, button[aria-label="展开侧边栏"], [data-pinkie-sidebar-toggle]')
+      .first()
+      .click();
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector(".laolao-footer-more");
+        if (!el) {
+          return false;
+        }
+        const rect = el.getBoundingClientRect();
+        return rect.left >= 0 && rect.width > 0;
+      },
+      undefined,
+      { timeout: 15_000 },
+    );
+  }
+
+  await page.locator(".laolao-footer-more").first().click();
+  const overflow = page.locator(".laolao-footer-overflow:not([hidden])").first();
+  await overflow.waitFor({ state: "visible", timeout: 15_000 });
+
+  const itemCount = await overflow.locator(".laolao-footer-overflow__item").count();
+  assert.ok(itemCount >= 2, `footer overflow menu should list >= 2 items, got ${itemCount}`);
+  const box = await overflow.boundingBox();
+  assert.ok(
+    box && box.width > 80 && box.height > 40,
+    "footer overflow menu should be open with a visible box",
+  );
+}
+
 await captureShots({
   name: "k6-classic-shell",
   route: "chat",
   scenario,
   widths: [1440, 820],
+  async prepare({ page }) {
+    // Block the legacy injected shell before the first load so only the native boot runs.
+    await page.route(/\/laolao-classic-shell\.js(?:\?|$)/, (route) => {
+      legacyBlocked += 1;
+      return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
+    });
+  },
   async setup({ page }) {
-    await page.route(/\/laolao-classic-shell\.js(?:\?|$)/, (route) =>
-      route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
-    );
-    await page.reload();
-
     await page.getByText(assistantReply).first().waitFor({ state: "visible", timeout: 30_000 });
     await page
       .locator("#laolao-splash")
       .waitFor({ state: "hidden", timeout: 30_000 })
       .catch(() => {});
+
+    assert.ok(legacyBlocked >= 1, "legacy laolao-classic-shell.js must be intercepted");
 
     const info = await page.evaluate(() => {
       const shell = window.Pinkie?.classicShell;
@@ -95,5 +189,10 @@ await captureShots({
     assert.equal(info.flag, "1", "documentElement data-laolao-classic-shell should be 1");
     assert.equal(typeof info.mode, "string", "classicShell.activeMode() should return a string");
     assert.ok(info.mode.length > 0, "classicShell.activeMode() should be non-empty");
+
+    await assertBreadcrumb(page);
+    await expandWorkspaceRail(page);
+    // Open the footer menu last so no later click dismisses it before the screenshot.
+    await openFooterMenu(page);
   },
 });
