@@ -158,6 +158,7 @@ await captureShots({
           const clipBox = clip ? clip.getBoundingClientRect() : box;
           return {
             text: n.textContent,
+            title: n.getAttribute("title"),
             cut: n.scrollWidth > n.clientWidth + 0.5 || box.right > clipBox.right + 0.5,
             nameWidth: name ? Math.round(name.getBoundingClientRect().width) : -1,
             linkWidth: link ? Math.round(link.getBoundingClientRect().width) : -1,
@@ -179,6 +180,11 @@ await captureShots({
         throw new Error(`branch name truncated at ${width}: ${JSON.stringify(short)}`);
       }
       for (const row of rows) {
+        if (row.title !== row.text) {
+          throw new Error(
+            `branch title is not the full branch at ${width}: ${JSON.stringify(row)}`,
+          );
+        }
         if (row.nameWidth < 30) {
           throw new Error(`session name squeezed out at ${width}: ${JSON.stringify(row)}`);
         }

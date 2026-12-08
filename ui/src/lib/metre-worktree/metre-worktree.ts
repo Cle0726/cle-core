@@ -107,11 +107,10 @@ function fillText(doc: Document, textEl: HTMLElement, w: WorktreeInfo, text: str
     span.textContent = value;
     return span;
   };
-  textEl.replaceChildren(
-    part("pk-ml-wt__dir", w.folder),
-    part("pk-ml-wt__sep", " · "),
-    part("pk-ml-wt__branch", w.branch),
-  );
+  // 协调者 12-08：比整行还长的分支单行省略号，悬停原生 title 给完整分支名。
+  const branch = part("pk-ml-wt__branch", w.branch);
+  branch.title = w.branch;
+  textEl.replaceChildren(part("pk-ml-wt__dir", w.folder), part("pk-ml-wt__sep", " · "), branch);
 }
 
 function paint(
