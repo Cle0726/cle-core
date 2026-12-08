@@ -128,21 +128,39 @@ await captureShots({
 
     // Probe the native stylesheet with a hidden element that is removed immediately.
     const probe = await page.evaluate(() => {
-      const element = document.createElement("div");
-      element.className = "laolao-mode-transition__stage";
-      element.setAttribute("aria-hidden", "true");
-      element.style.visibility = "hidden";
-      document.body.append(element);
+      const wrapper = document.createElement("div");
+      wrapper.className = "laolao-mode-transition laolao-mode-transition--fx";
+      wrapper.setAttribute("aria-hidden", "true");
+      wrapper.style.visibility = "hidden";
+      const gl = document.createElement("canvas");
+      gl.className = "laolao-mode-transition__gl";
+      wrapper.append(gl);
+      document.body.append(wrapper);
       try {
-        return { position: getComputedStyle(element).position };
+        const style = getComputedStyle(gl);
+        return {
+          position: style.position,
+          pointerEvents: style.pointerEvents,
+          zIndex: style.zIndex,
+        };
       } finally {
-        element.remove();
+        wrapper.remove();
       }
     });
     assert.equal(
       probe.position,
       "absolute",
-      "native mode-transition-fx.css should style .laolao-mode-transition__stage",
+      "native mode-transition-fx.css should position .laolao-mode-transition__gl absolutely",
+    );
+    assert.equal(
+      probe.pointerEvents,
+      "none",
+      "native mode-transition-fx.css should disable pointer events on .laolao-mode-transition__gl",
+    );
+    assert.equal(
+      probe.zIndex,
+      "0",
+      "native mode-transition-fx.css should set z-index 0 on .laolao-mode-transition__gl",
     );
   },
 });
