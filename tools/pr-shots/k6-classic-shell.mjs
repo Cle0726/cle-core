@@ -58,12 +58,24 @@ const scenario = {
   },
 };
 
-// classic-shell-boot renders .laolao-classic-breadcrumb into .chat-pane__header-leading and
-// .topbar-breadcrumbs, or straight into a .chat-pane__header without a leading slot. The chat
-// page renders .chat-pane__header in single-pane layout too; dashboard-header never shows the mode.
-const BREADCRUMB_SELECTOR =
-  ".laolao-classic-breadcrumb, .topbar-breadcrumbs, .chat-pane__header-leading";
+// classic-shell-boot (like the legacy laolao-classic-shell.js) renders .laolao-classic-breadcrumb
+// only into split-view hosts: .chat-pane__header-leading, .topbar-breadcrumbs, or a
+// .chat-pane__header without a leading slot. Single-pane chat has none of those; its mode shows
+// in the native .dashboard-header__breadcrumb instead.
+const MODE_HEADER_SELECTOR = ".laolao-classic-breadcrumb__mode, .dashboard-header__breadcrumb";
+const SPLIT_HEADER_SELECTOR = ".chat-pane__header-leading, .chat-pane__header, .topbar-breadcrumbs";
 const MODE_LABEL = "项目模式";
+// Mirrors CLASSIC_SHELL_MODES[].composerHint and DEFAULT_COMPOSER_HINT in ui/src/lib/classic-shell.
+const COMPOSER_HINTS = {
+  chat: "和碧琪聊点什么吧～",
+  project: "这次要碧琪做什么？",
+  thinking: "有什么想法，说给碧琪听听",
+  learning: "今天想学点什么？",
+  unrestricted: "想说什么都可以～",
+  metre: "要做什么？",
+};
+const DEFAULT_COMPOSER_HINT = "给碧琪发消息";
+const COMPOSER_SELECTOR = ".agent-chat__composer-shell textarea, .agent-chat__input textarea";
 // getBoundingClientRect can put an edge a fraction of a pixel outside the viewport.
 const VIEWPORT_TOLERANCE = 1;
 
@@ -115,22 +127,89 @@ async function assertClassicChrome(page) {
       window.Pinkie?.classicShell?.render?.();
     }
   }, MODE_LABEL);
-  const breadcrumb = page
-    .locator(BREADCRUMB_SELECTOR)
+  const modeHeader = page
+    .locator(MODE_HEADER_SELECTOR)
     .filter({ hasText: MODE_LABEL, visible: true })
     .first();
-  await breadcrumb.waitFor({ state: "visible", timeout: 15_000 });
-  const mode = breadcrumb.locator(".laolao-classic-breadcrumb__mode").first();
-  await mode.waitFor({ state: "visible", timeout: 15_000 });
-  await assertSettlesInViewport(page, mode, "classic breadcrumb mode label");
-  const text = ((await mode.textContent()) ?? "").trim();
-  assert.equal(text, MODE_LABEL, `classic breadcrumb should show ${MODE_LABEL}, got: ${text}`);
+  await modeHeader.waitFor({ state: "visible", timeout: 15_000 });
+  await assertSettlesInViewport(page, modeHeader, "mode header");
+  const headerText = ((await modeHeader.textContent()) ?? "").trim();
+  assert.ok(
+    headerText.includes(MODE_LABEL),
+    `mode header should show ${MODE_LABEL}, got: ${headerText}`,
+  );
+
+  // Split view mounts the classic breadcrumb into its own header; there it must name the mode.
+  if ((await page.locator(SPLIT_HEADER_SELECTOR).count()) > 0) {
+    const mode = page.locator(".laolao-classic-breadcrumb__mode").first();
+    await mode.waitFor({ state: "attached", timeout: 15_000 });
+    const text = ((await mode.textContent()) ?? "").trim();
+    assert.equal(text, MODE_LABEL, `classic breadcrumb should show ${MODE_LABEL}, got: ${text}`);
+  }
 
   const footerMore = page.locator(".laolao-footer-more").first();
   await footerMore.waitFor({ state: "attached", timeout: 15_000 });
   assert.ok(
     (await page.locator(".laolao-footer-more").count()) > 0,
     ".laolao-footer-more should be attached",
+  );
+
+  // ensureComposerBrand keys the hint off html[data-laolao-mode], not activeMode().
+  const composer = await page
+    .waitForFunction(
+      ({ selector, hints, fallback }) => {
+        const attr = document.documentElement.getAttribute("data-laolao-mode");
+        const expected = Object.hasOwn(hints, attr ?? "") ? hints[attr] : fallback;
+        const inputs = [...document.querySelectorAll(selector)];
+        const placeholders = inputs.map((input) => input.getAttribute("placeholder"));
+        if (inputs.length > 0 && placeholders.every((value) => value === expected)) {
+          return { attr, expected, placeholders };
+        }
+        window.Pinkie?.classicShell?.render?.();
+        return false;
+      },
+      { selector: COMPOSER_SELECTOR, hints: COMPOSER_HINTS, fallback: DEFAULT_COMPOSER_HINT },
+      { timeout: 15_000, polling: 250 },
+    )
+    .then((handle) => handle.jsonValue())
+    .catch(() => null);
+  if (!composer) {
+    const actual = await page.evaluate(
+      (selector) => ({
+        attr: document.documentElement.getAttribute("data-laolao-mode"),
+        placeholders: [...document.querySelectorAll(selector)].map((input) =>
+          input.getAttribute("placeholder"),
+        ),
+      }),
+      COMPOSER_SELECTOR,
+    );
+    assert.fail(
+      `composer placeholder should carry the classic hint, got: ${JSON.stringify(actual)}`,
+    );
+  }
+  if (composer.attr === "project") {
+    assert.equal(composer.expected, COMPOSER_HINTS.project);
+  }
+
+  // The sidebar 新会话 label needs .sidebar-session-toolbar, which not every sidebar mode renders;
+  // the footer identity card is the other native mount, so require at least one of the two.
+  const brandMounted = await page
+    .waitForFunction(
+      () => {
+        const label = document.querySelector(".sidebar-new-session .laolao-classic-new-label");
+        const card = document.querySelector(".sidebar-shell__footer .sidebar-identity-card");
+        return (
+          label?.textContent?.trim() === "新会话" || card?.getAttribute("aria-label") === "碧琪设置"
+        );
+      },
+      undefined,
+      { timeout: 15_000, polling: 250 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  assert.ok(
+    brandMounted,
+    "classic shell should mount the 新会话 label or the 碧琪设置 footer identity card",
   );
 }
 
