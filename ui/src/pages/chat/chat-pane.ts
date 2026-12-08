@@ -17,6 +17,7 @@ import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
+import { registerMetreBackstageSource } from "../../lib/metre-backstage-boot.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { resolveSessionKey, scopedAgentParamsForSession } from "../../lib/sessions/index.ts";
 import {
@@ -632,6 +633,53 @@ class ChatPane extends LitElement {
       },
     });
     this.runStatusRuntime = runStatusRuntime;
+    // N13 metre-backstage: this pane feeds the Metre backstage band while it is the active pane.
+    const backstageState = () =>
+      pageState as unknown as {
+        chatRunId?: unknown;
+        chatSending?: unknown;
+        chatStream?: unknown;
+        chatQueue?: unknown;
+      };
+    const stopBackstageSource = registerMetreBackstageSource({
+      snapshot: () => {
+        if (!this.active || this.state !== pageState) {
+          return null;
+        }
+        const page = backstageState();
+        const run = runStatusRuntime.backstage();
+        return {
+          key: run.key || pageState.sessionKey,
+          conn: run.conn,
+          status: run.status,
+          page: {
+            busy: Boolean(page.chatRunId || page.chatSending || page.chatStream),
+            writing: Boolean(page.chatStream),
+          },
+          queue: Array.isArray(page.chatQueue) ? page.chatQueue.length : 0,
+        };
+      },
+      refreshStatus: () => runStatusRuntime.refresh(),
+      engines: () =>
+        pageState.client
+          ? pageState.client.request("pinkie.engines.status", {})
+          : Promise.reject(new Error("gateway unavailable")),
+      resync: async () => {
+        await runStatusRuntime.refresh();
+        const status = runStatusRuntime.backstage().status;
+        if (status && !status.active) {
+          // The backend has stopped: drop the page's leftover "running" state.
+          const page = backstageState();
+          page.chatRunId = null;
+          page.chatStream = null;
+          page.chatSending = false;
+        }
+        await loadChatHistory(pageState);
+        pageState.requestUpdate?.();
+        this.requestUpdate();
+      },
+    });
+    chatState.addCleanup(stopBackstageSource);
     const runStatusTimer = window.setInterval(() => runStatusRuntime.tick(), 1000);
     const updateRunStatusPlacement = () => this.requestUpdate();
     window.addEventListener("resize", updateRunStatusPlacement);
