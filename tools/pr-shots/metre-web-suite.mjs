@@ -30,7 +30,9 @@
 // property doc): those three all render as full-viewport fixed overlays
 // that stack on top of each other and everything else when the full
 // gallery mounts together, so only an isolated capture can show any one of
-// them on its own. A `report.json` alongside them lists every page/console
+// them on its own. `--sections <name,name>` (with `--gallery`) isolates more
+// sections the same way, written to `<out>/gallery-section-<slug>-<theme>.png`.
+// A `report.json` alongside them lists every page/console
 // error observed, and this script exits non-zero if any were.
 
 import fs from "node:fs";
@@ -245,6 +247,29 @@ try {
           `?gallery=1&theme=${theme}&only=${encodeURIComponent(sectionName)}`,
           theme,
           `gallery-overlay-${slug}-${theme}.png`,
+          VIEWPORTS.wide,
+        );
+      }
+    }
+    // `--sections a,b`: isolate further gallery sections the same way (the
+    // overlays above sit over the top of the full-page capture and hide
+    // whatever sections render beneath them).
+    const extraSections = args.sections
+      ? String(args.sections)
+          .split(",")
+          .map((name) => name.trim())
+          .filter(Boolean)
+      : [];
+    for (const theme of themes) {
+      for (const sectionName of extraSections) {
+        const slug = sectionName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+        await captureUrl(
+          `?gallery=1&theme=${theme}&only=${encodeURIComponent(sectionName)}`,
+          theme,
+          `gallery-section-${slug}-${theme}.png`,
           VIEWPORTS.wide,
         );
       }
