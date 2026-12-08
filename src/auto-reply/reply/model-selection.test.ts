@@ -2017,3 +2017,87 @@ describe("createModelSelectionState resolveDefaultReasoningLevel", () => {
     await expect(state.resolveDefaultReasoningLevel()).resolves.toBe("off");
   });
 });
+
+describe("createModelSelectionState one-turn model override (chat.send model)", () => {
+  const oneTurnCfg = {
+    agents: {
+      defaults: {
+        models: {
+          "openai/gpt-4o-mini": {},
+          "openai/gpt-4o": {},
+          "openai/gpt-5.4": {},
+        },
+      },
+    },
+    models: {
+      providers: {
+        openai: {
+          baseUrl: "https://api.openai.com/v1",
+          models: [
+            makeConfiguredModel({ id: "gpt-4o-mini", name: "GPT-4o mini" }),
+            makeConfiguredModel({ id: "gpt-4o", name: "GPT-4o" }),
+            makeConfiguredModel(),
+          ],
+        },
+      },
+    },
+  } as OpenClawConfig;
+  const sessionKey = "agent:metre:one-turn";
+
+  function storedOverrideSession() {
+    const sessionEntry = {
+      sessionId: "one-turn-session",
+      updatedAt: Date.now(),
+      providerOverride: "openai",
+      modelOverride: "gpt-5.4",
+    } as SessionEntry;
+    return { sessionEntry, sessionStore: { [sessionKey]: sessionEntry } };
+  }
+
+  async function resolveOneTurn(params: {
+    provider: string;
+    model: string;
+    hasOneTurnModelOverride?: boolean;
+  }) {
+    const { sessionEntry, sessionStore } = storedOverrideSession();
+    return createModelSelectionState({
+      cfg: oneTurnCfg,
+      agentCfg: oneTurnCfg.agents?.defaults,
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      defaultProvider: "openai",
+      defaultModel: "gpt-4o-mini",
+      provider: params.provider,
+      model: params.model,
+      hasModelDirective: false,
+      hasOneTurnModelOverride: params.hasOneTurnModelOverride,
+    });
+  }
+
+  it("runs the allowed one-turn model instead of the stored session override", async () => {
+    const state = await resolveOneTurn({
+      provider: "openai",
+      model: "gpt-4o",
+      hasOneTurnModelOverride: true,
+    });
+    expect(state.provider).toBe("openai");
+    expect(state.model).toBe("gpt-4o");
+  });
+
+  it("control: without the one-turn flag the stored session override still wins", async () => {
+    const state = await resolveOneTurn({ provider: "openai", model: "gpt-4o" });
+    expect(state.model).toBe("gpt-5.4");
+  });
+
+  it("rejects a one-turn model outside agents.defaults.models instead of silently falling back", async () => {
+    await expect(
+      resolveOneTurn({ provider: "xai", model: "grok-4", hasOneTurnModelOverride: true }),
+    ).rejects.toThrow(/not allowed by agents\.defaults\.models/);
+  });
+
+  it("control: a disallowed non-override selection keeps the existing silent fallback", async () => {
+    const state = await resolveOneTurn({ provider: "xai", model: "grok-4" });
+    expect(state.model).not.toBe("grok-4");
+  });
+});

@@ -357,6 +357,21 @@ export async function getReplyFromConfig(
       hasResolvedHeartbeatModelOverride = true;
     }
   }
+  // One-shot turn-level model override (chat.send `model`). Wins over the
+  // channel/session-stored selection for this turn only and never persists.
+  // The heartbeat override above takes precedence when both are present.
+  let hasOneTurnModelOverride = false;
+  if (!hasResolvedHeartbeatModelOverride) {
+    const oneTurnRaw = normalizeOptionalString(opts?.modelOverride);
+    const oneTurnRef = oneTurnRaw
+      ? resolveModelRefFromString({ raw: oneTurnRaw, defaultProvider, aliasIndex })
+      : null;
+    if (oneTurnRef) {
+      provider = oneTurnRef.ref.provider;
+      model = oneTurnRef.ref.model;
+      hasOneTurnModelOverride = true;
+    }
+  }
 
   const { workspaceDirRaw, workspaceDirForNativeCommand, agentDir, timeoutMs } =
     resolverTiming.measureSync("reply.resolve_workspace_agent_dir", () => {
@@ -654,6 +669,7 @@ export async function getReplyFromConfig(
   if (
     storedModelOverride?.model &&
     !hasResolvedHeartbeatModelOverride &&
+    !hasOneTurnModelOverride &&
     !staleHeartbeatAutoFallbackOverride &&
     !staleLegacyAutoFallbackWithoutOrigin
   ) {
@@ -661,7 +677,9 @@ export async function getReplyFromConfig(
     model = storedModelOverride.model;
   }
   const canApplyAutoFallbackPrimaryProbe =
-    !hasResolvedHeartbeatModelOverride && !staleHeartbeatAutoFallbackOverride;
+    !hasResolvedHeartbeatModelOverride &&
+    !hasOneTurnModelOverride &&
+    !staleHeartbeatAutoFallbackOverride;
   const autoFallbackPrimaryProbe = canApplyAutoFallbackPrimaryProbe
     ? resolveAutoFallbackPrimaryProbe({
         entry: sessionEntry,
@@ -676,6 +694,7 @@ export async function getReplyFromConfig(
     !staleLegacyAutoFallbackWithoutOrigin;
   if (
     !hasResolvedHeartbeatModelOverride &&
+    !hasOneTurnModelOverride &&
     !hasEffectiveSessionModelOverride &&
     resolvedChannelModelOverride
   ) {
@@ -790,6 +809,7 @@ export async function getReplyFromConfig(
       aliasIndex,
       provider,
       model,
+      hasOneTurnModelOverride,
       hasResolvedHeartbeatModelOverride,
       typing,
       opts: withExtractedFileImages(resolvedOpts, extractedFileImages),

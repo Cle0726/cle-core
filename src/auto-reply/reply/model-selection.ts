@@ -418,6 +418,16 @@ export async function createModelSelectionState(params: {
     provider = allowedInitialSelection.provider;
     model = allowedInitialSelection.model;
   }
+  // A one-turn override (chat.send `model`) skips the silent fallback above on
+  // purpose: the caller asked for this exact model, so a disallowed pick must
+  // fail loudly instead of quietly running on a different allowed model.
+  if (hasOneTurnModelOverride && !params.hasModelDirective) {
+    const normalizedOneTurn = normalizeRuntimeModelRef(provider, model);
+    const oneTurnKey = modelKey(normalizedOneTurn.provider, normalizedOneTurn.model);
+    if (!visibilityPolicy.allowsKey(oneTurnKey)) {
+      throw new Error(`Model "${oneTurnKey}" is not allowed by agents.defaults.models.`);
+    }
+  }
 
   if (
     !params.skipStoredModelOverride &&
