@@ -25,7 +25,9 @@ describe("runWithConcurrency", () => {
   it("preserves task order in results", async () => {
     const tasks = [
       async () => {
-        await new Promise((resolve) => setTimeout(resolve, 15));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 15);
+        });
         return "a";
       },
       async () => "b",
@@ -81,12 +83,14 @@ describe("runWithConcurrency", () => {
     const makeTask = () => async () => {
       active += 1;
       peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5);
+      });
       active -= 1;
       return true;
     };
     await runWithConcurrency(Array.from({ length: 6 }, makeTask), 2);
-    expect(peak).toBeLessThanOrEqual(2);
-    expect(peak).toBeGreaterThan(0);
+    // Both workers claim a task synchronously, so a working pool always peaks at exactly the limit.
+    expect(peak).toBe(2);
   });
 });
