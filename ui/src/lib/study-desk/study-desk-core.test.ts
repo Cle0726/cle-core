@@ -354,4 +354,38 @@ describe("K6-23a study-desk core", () => {
     const closes = (css.match(/\}/g) ?? []).length;
     expect(opens).toBe(closes);
   });
+
+  it("keeps the pressed split button tint ahead of the ink rail-foot colour", () => {
+    // The ink layer (study-desk-core.css below, plus the still-shipped
+    // laolao-study-desk-ink.css) paints every rail-foot button with --pk-ink-3.
+    // The pressed rule must outrank that, or .on never changes the colour.
+    const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = /([^{}]+)\{\s*color:\s*var\(--pink-ink, #b42f6e\);\s*\}/.exec(css);
+    expect(rule, "pressed split rule must exist").not.toBeNull();
+    const pressed = specificity(rule![1].trim());
+    const ink = specificity("#pinkie-study-desk.pk-ink .rail-foot button");
+    expect(compareSpecificity(pressed, ink)).toBeGreaterThan(0);
+    expect(rule![1]).toContain("[data-desk-split].on");
+  });
 });
+
+/** [ids, classes/attributes/pseudo-classes, elements] for a simple selector list. */
+function specificity(selector: string): [number, number, number] {
+  const ids = (selector.match(/#[\w-]+/g) ?? []).length;
+  const classes = (selector.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) ?? []).length;
+  const elements = (
+    selector
+      .replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|:[\w-]+/g, " ")
+      .match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) ?? []
+  ).length;
+  return [ids, classes, elements];
+}
+
+function compareSpecificity(a: [number, number, number], b: [number, number, number]): number {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) {
+      return a[i] - b[i];
+    }
+  }
+  return 0;
+}
