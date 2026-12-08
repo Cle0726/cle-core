@@ -90,6 +90,9 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     nodes: new Map<string, { node: HTMLElement; sig: string }>(),
   };
   let stage: HTMLElement | null = null;
+  // Set once this stage writes html[data-pk-engine]; while the injection is on
+  // the page that attribute (and the title) are its own, so unmount leaves them.
+  let ownsRoot = false;
   let setupNode: { engine: string; node: HTMLElement } | null = null;
 
   const pref = () => store.pref();
@@ -204,8 +207,11 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     stage?.remove();
     stage = null;
     state.nodes.clear();
-    root.removeAttribute("data-pk-engine");
-    delete root.dataset.pkEngineTitle;
+    if (ownsRoot) {
+      ownsRoot = false;
+      root.removeAttribute("data-pk-engine");
+      delete root.dataset.pkEngineTitle;
+    }
   }
 
   async function send() {
@@ -630,6 +636,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     if (!mount()) {
       return;
     }
+    ownsRoot = true;
     root.setAttribute("data-pk-engine", "on");
     // Top-bar title (user walkthrough 11-30: it kept saying 「新会话」): the
     // engine thread has its own real title; the sidebar row is the outer Metre
