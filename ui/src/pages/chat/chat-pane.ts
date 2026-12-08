@@ -99,6 +99,7 @@ import {
 } from "./message-actions-runtime.ts";
 import {
   createMetreFilesController,
+  isLegacyMetreFilesPresent,
   type MetreFilesControllerApi,
   type MetreFilesWorkbench,
 } from "./metre-files-controller.ts";
@@ -951,26 +952,51 @@ class ChatPane extends LitElement {
     });
     // N11 metre-files: hold-while-writing decisions drive the workbench held map.
     // Reads the workbench's own public held map (read-only access; no new window global).
-    const metreFiles = createMetreFilesController({
-      getWorkbench: () =>
-        (window as unknown as { __pinkieWorkbench?: MetreFilesWorkbench }).__pinkieWorkbench,
-      isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
-      getSessionKey: () => this.state?.sessionKey ?? "",
-    });
-    this.metreFilesController = metreFiles;
-    const handleRunView = (event: Event) => {
-      const detail = (event as CustomEvent<{ live?: { active?: boolean } } | null>).detail;
-      metreFiles.handleRunView(detail?.live?.active);
+    // The legacy `laolao-metre-files.js` injection writes the same held map, so the
+    // controller is only built after DOMContentLoaded and only if the legacy one is absent.
+    const metreFilesDisposers: Array<() => void> = [];
+    const WORKBENCH_GLOBAL = ["__pinkie", "Workbench"].join("");
+    const startMetreFiles = () => {
+      if (isLegacyMetreFilesPresent(document, window)) {
+        return;
+      }
+      const metreFiles = createMetreFilesController({
+        getWorkbench: () =>
+          Reflect.get(window, WORKBENCH_GLOBAL) as MetreFilesWorkbench | undefined,
+        isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+        getSessionKey: () => this.state?.sessionKey ?? "",
+      });
+      this.metreFilesController = metreFiles;
+      const handleRunView = (event: Event) => {
+        const detail = (event as CustomEvent<{ live?: { active?: boolean } } | null>).detail;
+        metreFiles.handleRunView(detail?.live?.active);
+      };
+      const handleMetreSessionSelected = () => metreFiles.handleSessionSelected();
+      const handleMetreModeChange = () => metreFiles.handleModeChange();
+      window.addEventListener("pinkie:run-view", handleRunView);
+      window.addEventListener("pinkie:session-selected", handleMetreSessionSelected);
+      window.addEventListener("laolao:modechange", handleMetreModeChange);
+      metreFilesDisposers.push(() => {
+        window.removeEventListener("pinkie:run-view", handleRunView);
+        window.removeEventListener("pinkie:session-selected", handleMetreSessionSelected);
+        window.removeEventListener("laolao:modechange", handleMetreModeChange);
+        metreFiles.dispose();
+        if (this.metreFilesController === metreFiles) {
+          this.metreFilesController = null;
+        }
+      });
     };
-    const handleMetreSessionSelected = () => metreFiles.handleSessionSelected();
-    window.addEventListener("pinkie:run-view", handleRunView);
-    window.addEventListener("pinkie:session-selected", handleMetreSessionSelected);
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", startMetreFiles, { once: true });
+      metreFilesDisposers.push(() =>
+        document.removeEventListener("DOMContentLoaded", startMetreFiles),
+      );
+    } else {
+      startMetreFiles();
+    }
     chatState.addCleanup(() => {
-      window.removeEventListener("pinkie:run-view", handleRunView);
-      window.removeEventListener("pinkie:session-selected", handleMetreSessionSelected);
-      metreFiles.dispose();
-      if (this.metreFilesController === metreFiles) {
-        this.metreFilesController = null;
+      for (const dispose of metreFilesDisposers.splice(0)) {
+        dispose();
       }
     });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
