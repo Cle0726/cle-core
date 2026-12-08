@@ -747,11 +747,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-study-desk-vocab.js",
     "仅被孤儿簇引用: lib/study-desk-views/index.ts",
   ],
-  [
-    "lib/study-game/form-stage.ts",
-    "laolao-game-form-stage.js",
-    "仅被孤儿簇引用: lib/study-game/index.ts",
-  ],
   ["lib/study-game/fx.ts", "laolao-game-fx.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
   ["lib/study-game/hud.ts", "laolao-game-hud.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
   [
@@ -761,11 +756,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
   ],
   ["lib/study-game/sig.ts", "laolao-game-sig.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
   ["lib/study-game/stage.ts", "laolao-game-stage.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
-  [
-    "lib/study-game/types.ts",
-    "laolao-game-form-stage.js (同目录推断,源码未逐文件标注)",
-    "仅被孤儿簇引用: lib/study-game/form-stage.ts, lib/study-game/fx.ts, lib/study-game/hud.ts, lib/study-game/index.ts, lib/study-game/sig.ts, lib/study-game/stage.ts",
-  ],
   [
     "lib/study-game-modes/battle.ts",
     "laolao-game-battle.js",

@@ -47,6 +47,7 @@ import { installDesktopApps } from "./pages/chat/desktop-apps-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installGameDemo } from "./pages/chat/game-demo-boot.ts";
 import { installGameExam } from "./pages/chat/game-exam-boot.ts";
+import { installGameFormStage } from "./pages/chat/game-form-stage-boot.ts";
 import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installMetrePreview } from "./pages/chat/metre-preview-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
@@ -141,6 +142,10 @@ installPlatformSurface();
 // K6: native selection toolbar + window.__pinkieSelectionActions compat bridge for the
 // registrants; inert when the legacy laolao-selection-actions.js injection is loaded.
 installSelectionToolbar(installSelectionActions());
+installSelectionActions();
+// K6: study-game form stage (WebGL form backdrop / avatar / camp) as window.__pinkieFormStage,
+// replacing laolao-game-form-stage.js; reads __pinkieGame / __pinkieBuddyRig live.
+installGameFormStage();
 // K6-15: native image lightbox (window.__laolaoImageViewer bridge); inert when the
 // legacy injection already owns it.
 installImageViewer();
