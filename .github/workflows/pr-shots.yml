@@ -17,6 +17,10 @@ on:
         options:
           - pinkie
           - bare
+      runs_on:
+        description: 'Runner labels as JSON (e.g. ["self-hosted","cle-core"]); empty = vars.CLE_SHOTS_RUNS_ON or ubuntu-latest'
+        type: string
+        default: ""
   pull_request:
     paths:
       - "tools/pr-shots/**"
@@ -25,7 +29,7 @@ permissions:
   contents: read
 jobs:
   select:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       has_scripts: ${{ steps.select.outputs.has_scripts }}
@@ -50,7 +54,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
-    runs-on: ubuntu-latest
+    # Hosted runners are shared with CI and starve screenshots; the self-hosted
+    # Linux pool can take them via vars.CLE_SHOTS_RUNS_ON (or one dispatch's runs_on).
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +75,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.16.0"
-      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      # Self-hosted runners have no write access to /usr/local: keep corepack's
+      # shims and cache under the job temp dir (works the same on hosted runners).
+      - name: Enable Corepack & pnpm 11.2.2
+        shell: bash
+        run: |
+          export COREPACK_HOME="$RUNNER_TEMP/corepack"
+          mkdir -p "$RUNNER_TEMP/bin" "$COREPACK_HOME"
+          corepack enable --install-directory "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "COREPACK_HOME=$COREPACK_HOME" >> "$GITHUB_ENV"
+          PATH="$RUNNER_TEMP/bin:$PATH" corepack prepare pnpm@11.2.2 --activate
       - run: pnpm install --frozen-lockfile
       - name: Build and install Pinkie UI
         if: inputs.mode != 'bare'
@@ -114,7 +130,10 @@ jobs:
           node "$RUNNER_TEMP/super-pinkie/tools/assets/stamp.mjs" --root "$RUNNER_TEMP/super-pinkie" --control-ui "$ui"
           python "$RUNNER_TEMP/super-pinkie/tools/ui-parity/bundle.py" check --root "$RUNNER_TEMP/super-pinkie" --control-ui "$ui"
           echo "PINKIE_CONTROL_UI=$ui" >> "$GITHUB_ENV"
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium
+        shell: bash
+        run: |
+          if sudo -n true 2>/dev/null; then pnpm exec playwright install --with-deps chromium; else pnpm exec playwright install chromium; fi
       - name: Capture
         env:
           GH_TOKEN: ${{ github.token }}

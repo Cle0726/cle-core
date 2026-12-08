@@ -65,7 +65,7 @@ export class MetreTempoChip extends LitElement {
     .trigger {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 10px;
       border: none;
       background: transparent;
       padding: 2px 4px;
