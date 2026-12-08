@@ -52,6 +52,11 @@ import type { ExportConfirmDetail } from "./components/export/metre-export-dialo
 import { ApprovalController } from "./components/approval/approval-controller.js";
 import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
 import {
+  describeSubagentStopError,
+  describeSubagentStopReply,
+  type SubagentStopDetail,
+} from "./components/thread/subagent-stop.js";
+import {
   MetreLockController,
   type MetreLockStatus,
 } from "./components/approval/metre-lock-controller.js";
@@ -1179,6 +1184,29 @@ export async function bootstrap(): Promise<void> {
         void reconnectCatchup.refreshPendingForThread(envelope.threadId);
       }
     }
+  });
+
+  // One stop request per child at a time; the card shows why a stop did not take.
+  const stoppingSubagents = new Set<string>();
+  app.addEventListener("metre-subagent-stop", (event) => {
+    const detail = (event as CustomEvent<SubagentStopDetail>).detail;
+    if (!detail || typeof detail.childThreadId !== "string") {
+      return;
+    }
+    const { childThreadId } = detail;
+    const settle = typeof detail.settle === "function" ? detail.settle : () => {};
+    if (stoppingSubagents.has(childThreadId)) {
+      settle(null);
+      return;
+    }
+    stoppingSubagents.add(childThreadId);
+    void gateway
+      .request("metre.subagent.stop", { childThreadId })
+      .then(
+        (reply) => settle(describeSubagentStopReply(reply)),
+        (error) => settle(describeSubagentStopError(error)),
+      )
+      .finally(() => stoppingSubagents.delete(childThreadId));
   });
 
   // The shell owns sidebar selection changes locally (keyboard jump/cycle,
