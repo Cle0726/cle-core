@@ -70,13 +70,8 @@ await captureShots({
       const panel = document.createElement("div");
       panel.id = "k6-learning-devices-shot";
       panel.className = "pinkie-learning-inline";
-      const overlays = [...document.body.querySelectorAll("*")]
-        .filter((el) => /^(fixed|sticky)$/.test(getComputedStyle(el).position))
-        .map((el) => el.getBoundingClientRect())
-        .filter(
-          (r) => r.width > 0 && r.height > 0 && r.width * r.height < innerWidth * innerHeight * 0.4,
-        );
-      const shell = document.querySelector(".agent-chat__composer-shell")?.getBoundingClientRect();
+      const shellEl = document.querySelector(".agent-chat__composer-shell");
+      const shell = shellEl?.getBoundingClientRect();
       const box = {
         left: 16,
         right: Math.min(innerWidth - 16, 16 + 760),
@@ -88,10 +83,62 @@ await captureShots({
       }
       const crosses = (r) =>
         r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
-      for (const r of overlays.filter((o) => o.top < 160 && crosses(o))) {
-        box.top = Math.max(box.top, r.bottom + 12);
+      const area = innerWidth * innerHeight;
+      const shown = (el, r) => {
+        const cs = getComputedStyle(el);
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          cs.display !== "none" &&
+          cs.visibility !== "hidden" &&
+          Number(cs.opacity) > 0
+        );
+      };
+      const candidates = [...document.body.querySelectorAll("*")].filter(
+        (el) => !(shellEl && (shellEl.contains(el) || el.contains(shellEl))),
+      );
+      // run 48036775219: the panel still started at y≈15 under the header pill left of 累计估算
+      // and over the Pinkie sprite. Only fixed/sticky elements were cleared, but .topbar is
+      // static in this layout and the sprite is absolute. Same rules as k6-learning-inline
+      // (#568 @42487429): clear every visible painted thing in the top band of the column,
+      // whatever its position, then trim around positioned decorations inside the box.
+      const blockers = [];
+      for (const el of candidates) {
+        const r = el.getBoundingClientRect();
+        const painted =
+          /^(IMG|SVG|CANVAS|BUTTON|INPUT|svg)$/.test(el.tagName) ||
+          [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if (
+          painted &&
+          r.top < 160 &&
+          r.bottom < 240 &&
+          r.width * r.height < area * 0.4 &&
+          crosses(r) &&
+          shown(el, r) &&
+          r.bottom + 12 > box.top
+        ) {
+          box.top = r.bottom + 12;
+          blockers.push(el);
+        }
       }
-      for (const r of overlays.filter(crosses)) {
+      for (const el of candidates) {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const decor =
+          el.id === "pk-sprite" ||
+          /^(IMG|CANVAS|svg)$/.test(el.tagName) ||
+          (cs.backgroundImage !== "none" && !cs.backgroundImage.startsWith("linear-gradient"));
+        const overlay = /^(fixed|sticky)$/.test(cs.position) && r.width * r.height < area * 0.4;
+        if (
+          !/^(fixed|absolute|sticky)$/.test(cs.position) ||
+          !(decor || overlay) ||
+          (decor && !overlay && r.width * r.height > area * 0.25) ||
+          !crosses(r) ||
+          !shown(el, r)
+        ) {
+          continue;
+        }
+        blockers.push(el);
         // Keep the bigger remainder: trim the edge the overlay is closest to.
         const cut = [
           ["right", (r.left - 12 - box.left) * (box.bottom - box.top)],
@@ -136,7 +183,10 @@ await captureShots({
         api.render(view, host);
         return view;
       };
-      const zenerFields = { Vin: 12, R: 330, RL: 1000, Vz: 5.1, Izmin: 1, Pmax: 0.5, PRmax: 0.5 };
+      // run 48036775219: the chart is a fixed 0–36 V square (devices-view.ts, same as the legacy
+      // injection), so a 5.1 V plateau read as a flat line. A 12 V zener on 24 V puts the knee
+      // mid-chart while staying regulated (IZ 24.4 mA, PZ 0.29 W, PR 0.44 W).
+      const zenerFields = { Vin: 24, R: 330, RL: 1000, Vz: 12, Izmin: 1, Pmax: 0.5, PRmax: 0.5 };
       const zenerState = {
         values: { ...zenerFields },
         q: 0,
@@ -229,9 +279,23 @@ await captureShots({
         box: [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom].map(Math.round),
         covered: covered.slice(0, 8),
         // pointer-events:none overlays (the sprite) are invisible to elementFromPoint.
-        overlayHits: overlays
-          .filter(crosses)
-          .map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round)),
+        overlayHits: blockers
+          .map((el) => [el, el.getBoundingClientRect()])
+          .filter(([el, r]) => !panel.contains(el) && crosses(r))
+          .map(
+            ([el, r]) =>
+              `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""} ` +
+              [r.left, r.top, r.right, r.bottom].map(Math.round).join(","),
+          ),
+        // run 48036775219: the first lab's figure must be whole inside the panel.
+        figureCut: figure
+          ? Math.round(
+              Math.max(
+                panelBox.top - figure.getBoundingClientRect().top,
+                figure.getBoundingClientRect().bottom - panelBox.bottom,
+              ),
+            )
+          : null,
         overlap: composer
           ? Math.round(panelBox.bottom - composer.getBoundingClientRect().top)
           : null,
@@ -258,6 +322,13 @@ await captureShots({
     // run 47986919500: top bar pills, search ring, icon rail and the Pinkie sprite covered labels.
     if (report.overlayHits.length > 0) {
       throw new Error(`device panel still crosses overlays ${JSON.stringify(report.overlayHits)}`);
+    }
+    const [left, top, right, bottom] = report.box;
+    if (right - left < 340 || bottom - top < 320) {
+      throw new Error(`device panel box too small after trims ${JSON.stringify(report)}`);
+    }
+    if (report.figureCut === null || report.figureCut > 0) {
+      throw new Error(`zener figure is cut off by ${report.figureCut}px`);
     }
     if (report.covered.length > 0) {
       throw new Error(`device panel labels are covered: ${report.covered.join(" | ")}`);
