@@ -8,7 +8,7 @@
 // Legacy injection blocked in pinkie mode (coordinator rule for K6 migrations):
 //   - laolao-session-tools.js
 //   - laolao-session-tools.css
-// answered with an empty 200 before navigation; pinkie mode asserts the .js was
+// answered with an empty 200 before navigation; pinkie mode asserts the .js and .css were
 // requested and blocked, so everything drawn comes from the native boot.
 import { captureShots } from "./lib.mjs";
 
@@ -81,9 +81,18 @@ async function checkNative(page) {
     return {
       native: Boolean(api) && Object.isFrozen(api) && typeof api.paintChips === "function",
       members: api ? Object.keys(api).length : 0,
-      legacyCss: [...document.styleSheets].some((s) =>
-        /laolao-session-tools\.css/.test(s.href || ""),
-      ),
+      // The stubbed legacy <link> stays in document.styleSheets with an empty
+      // body, so only a legacy sheet that actually carries rules counts.
+      legacyCss: [...document.styleSheets].some((s) => {
+        if (!/laolao-session-tools\.css/.test(s.href || "")) {
+          return false;
+        }
+        try {
+          return s.cssRules.length > 0;
+        } catch {
+          return true;
+        }
+      }),
     };
   }, TOOLS_KEY);
   console.log("[session-tools] legacy injection blocked", st);
@@ -91,10 +100,11 @@ async function checkNative(page) {
   if (!report.native || report.members !== 19 || report.legacyCss) {
     throw new Error(`window.PinkieSessionTools is not the native boot: ${JSON.stringify(report)}`);
   }
-  if (st?.pinkie && !st.blocked.some((url) => url.includes("laolao-session-tools.js"))) {
-    throw new Error(
-      "pinkie mode: laolao-session-tools.js was never requested, so it was not blocked",
-    );
+  for (const ext of ["js", "css"]) {
+    const file = `laolao-session-tools.${ext}`;
+    if (st?.pinkie && !st.blocked.some((url) => new URL(url).pathname.endsWith(file))) {
+      throw new Error(`pinkie mode: ${file} was never requested, so it was not blocked`);
+    }
   }
   return st;
 }
