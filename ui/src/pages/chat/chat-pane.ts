@@ -102,6 +102,7 @@ import {
   isLegacyMetreFilesPresent,
   type MetreFilesControllerApi,
   type MetreFilesWorkbench,
+  whenDeferredScriptsRan,
 } from "./metre-files-controller.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
@@ -952,12 +953,14 @@ class ChatPane extends LitElement {
     });
     // N11 metre-files: hold-while-writing decisions drive the workbench held map.
     // Reads the workbench's own public held map (read-only access; no new window global).
-    // The legacy `laolao-metre-files.js` injection writes the same held map, so the
-    // controller is only built after DOMContentLoaded and only if the legacy one is absent.
+    // The legacy `laolao-metre-files.js` injection writes the same held map. It is a
+    // `defer` script that runs after this module even when readyState is already
+    // "interactive", so the controller is only built once deferred scripts ran, only if
+    // `window.Pinkie.metreFiles` is absent, and it re-checks that before every hold.
     const metreFilesDisposers: Array<() => void> = [];
     const WORKBENCH_GLOBAL = ["__pinkie", "Workbench"].join("");
     const startMetreFiles = () => {
-      if (isLegacyMetreFilesPresent(document, window)) {
+      if (this.metreFilesController || isLegacyMetreFilesPresent(window)) {
         return;
       }
       const metreFiles = createMetreFilesController({
@@ -965,6 +968,7 @@ class ChatPane extends LitElement {
           Reflect.get(window, WORKBENCH_GLOBAL) as MetreFilesWorkbench | undefined,
         isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
         getSessionKey: () => this.state?.sessionKey ?? "",
+        legacyPresent: () => isLegacyMetreFilesPresent(window),
       });
       this.metreFilesController = metreFiles;
       const handleRunView = (event: Event) => {
@@ -986,14 +990,7 @@ class ChatPane extends LitElement {
         }
       });
     };
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", startMetreFiles, { once: true });
-      metreFilesDisposers.push(() =>
-        document.removeEventListener("DOMContentLoaded", startMetreFiles),
-      );
-    } else {
-      startMetreFiles();
-    }
+    metreFilesDisposers.push(whenDeferredScriptsRan(document, window, startMetreFiles));
     chatState.addCleanup(() => {
       for (const dispose of metreFilesDisposers.splice(0)) {
         dispose();
