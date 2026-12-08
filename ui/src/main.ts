@@ -37,6 +37,7 @@ import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts"
 import { installPowerSettings } from "./pages/config/power-settings-boot.ts";
 import { installSelectionToolbar } from "./pages/chat/selection-actions-toolbar.ts";
 import { installUpdateDialog } from "./pages/config/update-dialog-boot.ts";
+import { installWhiteboard } from "./pages/chat/whiteboard-boot.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -140,6 +141,9 @@ installUpdateDialog();
 // K6: Metre「PR」page (审查 / 跟进 / 合并) + workbench status-bar item (Pinkie.metrePr);
 // inert when the legacy laolao-metre-pr injection already owns it.
 installMetrePr();
+// K6: Thinking-mode collaborative whiteboard (window.Pinkie.whiteboard);
+// inert when the legacy laolao-whiteboard.js injection already owns it.
+installWhiteboard();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
