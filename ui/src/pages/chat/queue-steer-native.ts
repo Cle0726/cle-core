@@ -208,18 +208,23 @@ export function createNativeQueueSteer(
     }
   };
 
-  /** Never rejects: a failed stop / send-next leaves the message queued and says so. */
+  /**
+   * Never rejects. Every exit (sent, timed out, failed, nothing to do)
+   * releases the claim and shows the row again, so the row's "立即追加"
+   * keeps working; a failed stop / send-next leaves the message queued and
+   * says so.
+   */
   const interruptThenSend = async (id: string): Promise<void> => {
-    const state = paneState();
-    const item = findItem(id);
-    if (!state || !item || isInFlight(item) || !busy()) {
-      return;
-    }
     claimed.add(id);
-    moveToFront(id);
-    hidden.add(id);
-    repaint();
     try {
+      const state = paneState();
+      const item = findItem(id);
+      if (!state || !item || isInFlight(item) || !busy()) {
+        return;
+      }
+      moveToFront(id);
+      hidden.add(id);
+      repaint();
       await state.handleAbortChat?.({ preserveDraft: true });
       if (!(await waitSettled(id))) {
         notifyQueueSteer(INTERRUPT_TIMEOUT_NOTICE, scope);
@@ -232,8 +237,10 @@ export function createNativeQueueSteer(
     } catch {
       notifyQueueSteer(INTERRUPT_FAILED_NOTICE, scope);
     } finally {
-      hidden.delete(id);
-      repaint();
+      claimed.delete(id);
+      if (hidden.delete(id)) {
+        repaint();
+      }
     }
   };
 

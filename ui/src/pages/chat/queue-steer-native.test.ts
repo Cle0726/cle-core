@@ -223,6 +223,40 @@ describe("queue-steer native wiring", () => {
     expect(native.steer("missing")).toBe(false);
   });
 
+  it("a timed-out or failed interrupt releases the row: the same row can interrupt again", async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const run = makeRunningPane({
+      queue: [{ id: "q1", text: "queued", sendAttempts: 0 }],
+      settleAfterMs: null,
+    });
+    const native = createNativeQueueSteer(run.pane, {
+      scope: { __laolaoToast: notify },
+      settleTimeoutMs: 200,
+    });
+
+    // Timeout: the run never stops, the item falls back to the queue.
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(notify).toHaveBeenCalledWith(INTERRUPT_TIMEOUT_NOTICE);
+    expect(native.view()?.hiddenQueueIds).toEqual([]);
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.abort).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(400);
+
+    // Abort throws: the row is still usable afterwards.
+    run.abort.mockRejectedValueOnce(new Error("gateway down"));
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.abort).toHaveBeenCalledTimes(3);
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.abort).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(run.retry).not.toHaveBeenCalled();
+  });
+
   it("abort or retry throwing: a toast, no rejection, the row shows again", async () => {
     vi.useFakeTimers();
     const notify = vi.fn();
