@@ -7,10 +7,19 @@
 // bookkeeping is the only DOM-reading this component does; it never reaches
 // into other components' DOM (N2 single event source rule) and renders each
 // item through <metre-turn-item> without re-deriving any of its logic.
+//
+// Visual parity pass: items render inside a centered `.column` (max-width
+// reading measure + generous padding/gap) so the chat reads like the real
+// baseline instead of edge-to-edge; `.scroll` itself stays the actual
+// scroll container and keeps its existing scrollTop/scrollHeight contract
+// untouched. The back-to-bottom pill's down-arrow cue is pure CSS
+// (::before generated content), so it never appears in textContent and
+// can't disturb the exact-text assertions already covering this button.
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { shouldStickToBottom, type ThreadTurnItem } from "../../state/thread-store.js";
+import type { BackgroundWorkRecord } from "../../transport/rpc-types.js";
 import "./metre-turn-item.js";
 
 /** Pixel tolerance for treating the viewport as "at the bottom". */
@@ -40,6 +49,8 @@ export function isScrolledAwayFromBottom(
 @customElement("metre-timeline")
 export class MetreTimeline extends LitElement {
   @property({ attribute: false }) items: readonly ThreadTurnItem[] = [];
+  /** Active background jobs for this thread (`thread.background.list`); renders nothing when empty. */
+  @property({ attribute: false }) backgroundJobs: readonly BackgroundWorkRecord[] = [];
 
   @query(".scroll") private scrollEl?: HTMLDivElement;
 
@@ -65,6 +76,14 @@ export class MetreTimeline extends LitElement {
       overflow-y: auto;
       min-height: 0;
     }
+    .column {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 20px 28px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
     .empty {
       display: grid;
       place-items: center;
@@ -88,6 +107,11 @@ export class MetreTimeline extends LitElement {
       cursor: pointer;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     }
+    .back-to-bottom::before {
+      content: "\2193";
+      font-size: 12px;
+      line-height: 1;
+    }
     .unread-badge {
       display: inline-flex;
       align-items: center;
@@ -101,6 +125,22 @@ export class MetreTimeline extends LitElement {
       font-size: 11px;
       line-height: 18px;
     }
+    .background-strip {
+      flex: none;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--metre-line);
+      background: var(--metre-surface);
+      color: var(--metre-muted);
+      font-size: 12.5px;
+    }
+    .background-strip__title {
+      color: var(--metre-accent);
+      font-weight: 600;
+    }
     @media (prefers-reduced-motion: no-preference) {
       .scroll {
         scroll-behavior: smooth;
@@ -110,12 +150,28 @@ export class MetreTimeline extends LitElement {
 
   override render(): TemplateResult {
     return html`
+      ${this.backgroundJobs.length > 0
+        ? html`
+            <div class="background-strip" role="status" data-testid="timeline-background-strip">
+              <span class="background-strip__title">后台任务（${this.backgroundJobs.length}）</span>
+              <span>
+                ${this.backgroundJobs
+                  .map((job) => (job.detail ? `${job.jobId} · ${job.detail}` : job.jobId))
+                  .join("；")}
+              </span>
+            </div>
+          `
+        : nothing}
       <div class="scroll" @scroll=${() => this.handleScroll()}>
         ${this.items.length === 0
           ? html`<div class="empty">暂无内容</div>`
-          : this.items.map(
-              (item) => html`<metre-turn-item .item=${item}></metre-turn-item>`,
-            )}
+          : html`
+              <div class="column">
+                ${this.items.map(
+                  (item) => html`<metre-turn-item .item=${item}></metre-turn-item>`,
+                )}
+              </div>
+            `}
       </div>
       ${!this.pinnedToBottom && this.items.length > 0
         ? html`
@@ -140,6 +196,11 @@ export class MetreTimeline extends LitElement {
   override willUpdate(changed: PropertyValues): void {
     if (changed.has("items")) {
       const nextItemCount = this.items.length;
+      // A shrinking item list means the thread was replaced (e.g. a session
+      // switch), not that unread messages arrived -- any unread count left
+      // over from the previous thread is stale and must not survive onto
+      // the new one, even while still scrolled away from the bottom.
+      const shrunk = nextItemCount < this.previousItemCount;
       const arrived = Math.max(0, nextItemCount - this.previousItemCount);
       this.pinnedToBottom = shouldStickToBottom({
         wasAtBottom: this.wasAtBottom,
@@ -147,7 +208,7 @@ export class MetreTimeline extends LitElement {
         previousItemCount: this.previousItemCount,
         nextItemCount,
       });
-      this.unreadCount = this.pinnedToBottom ? 0 : this.unreadCount + arrived;
+      this.unreadCount = this.pinnedToBottom || shrunk ? 0 : this.unreadCount + arrived;
       this.previousItemCount = nextItemCount;
     }
   }

@@ -73,74 +73,84 @@ export class MetreSettingsPanel extends LitElement {
   static override styles = css`
     :host {
       display: block;
-      font-family: var(--metre-sans, system-ui, sans-serif);
-      color: var(--metre-text, #1f2430);
-      background: var(--metre-surface, #ffffff);
-      border: 1px solid var(--metre-line, #d8dce3);
-      border-radius: 12px;
-      padding: 16px;
+      font-family: var(--metre-sans);
+      color: var(--metre-text);
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      padding: 22px 24px;
       max-width: 360px;
       box-sizing: border-box;
+      box-shadow: 0 18px 48px rgba(27, 26, 24, 0.14);
     }
     .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--metre-line);
     }
     .header h2 {
       margin: 0;
-      font-size: 14px;
+      font-size: 15px;
       font-weight: 600;
     }
     .close {
-      border: none;
-      background: transparent;
-      color: var(--metre-muted, #6b7280);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-muted);
       cursor: pointer;
       font-size: 16px;
       line-height: 1;
-      padding: 2px 6px;
-      border-radius: 6px;
+      padding: 3px 8px;
+      border-radius: 999px;
     }
     .close:hover {
-      color: var(--metre-text, #1f2430);
-      background: var(--metre-line, #d8dce3);
+      color: var(--metre-text);
+      background: var(--metre-sidebar-hover);
     }
     section {
-      margin-bottom: 14px;
+      margin-bottom: 18px;
     }
     section > label.section-label {
       display: block;
-      margin: 0 0 6px;
+      margin: 0 0 8px;
       font-size: 12px;
       font-weight: 600;
-      color: var(--metre-muted, #6b7280);
+      color: var(--metre-muted);
     }
     .choice-group {
       display: flex;
-      gap: 6px;
+      gap: 8px;
     }
     .choice {
       flex: 1;
-      border: 1px solid var(--metre-line-strong, #c3c9d4);
-      background: var(--metre-surface, #ffffff);
-      color: var(--metre-text, #1f2430);
-      border-radius: 8px;
-      padding: 6px 8px;
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-card);
+      color: var(--metre-text);
+      border-radius: 999px;
+      padding: 7px 10px;
       font-size: 12px;
       cursor: pointer;
+      transition: background var(--motion-fast, 120ms) ease,
+        border-color var(--motion-fast, 120ms) ease;
     }
     .choice[aria-checked="true"] {
-      border-color: var(--metre-accent, #3b6ef0);
-      color: var(--metre-accent, #3b6ef0);
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
     }
     .switch-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 6px 0;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--metre-line);
+    }
+    .switch-row:last-child {
+      border-bottom: none;
     }
     .switch-row label {
       font-size: 13px;
@@ -151,15 +161,15 @@ export class MetreSettingsPanel extends LitElement {
       width: 34px;
       height: 20px;
       border-radius: 999px;
-      border: 1px solid var(--metre-line-strong, #c3c9d4);
-      background: var(--metre-surface, #ffffff);
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-bg);
       cursor: pointer;
       padding: 0;
       flex-shrink: 0;
     }
     .switch[aria-checked="true"] {
-      background: var(--metre-accent, #3b6ef0);
-      border-color: var(--metre-accent, #3b6ef0);
+      background: var(--metre-accent);
+      border-color: var(--metre-accent);
     }
     .switch .knob {
       position: absolute;
@@ -168,44 +178,47 @@ export class MetreSettingsPanel extends LitElement {
       width: 16px;
       height: 16px;
       border-radius: 50%;
-      background: var(--metre-surface, #ffffff);
-      transition: transform 0.15s ease;
+      background: var(--metre-card);
+      transition: transform var(--motion-fast, 120ms) ease;
     }
     .switch[aria-checked="true"] .knob {
       transform: translateX(14px);
     }
     .revert-link {
       display: block;
-      margin-top: 6px;
+      margin-top: 8px;
       border: none;
       background: transparent;
-      color: var(--metre-accent, #3b6ef0);
+      color: var(--metre-accent);
       font-size: 12px;
       cursor: pointer;
       padding: 0;
       text-align: left;
     }
     .reset-row {
-      margin-top: 10px;
-      padding-top: 10px;
-      border-top: 1px solid var(--metre-line, #d8dce3);
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--metre-line);
     }
     .reset-button {
       width: 100%;
-      border: 1px solid var(--metre-line-strong, #c3c9d4);
-      background: var(--metre-surface, #ffffff);
-      color: var(--metre-text, #1f2430);
-      border-radius: 8px;
-      padding: 8px 10px;
+      border: 1px solid var(--metre-line-strong);
+      background: var(--metre-card);
+      color: var(--metre-text);
+      border-radius: 999px;
+      padding: 9px 12px;
       font-size: 13px;
       cursor: pointer;
+    }
+    .reset-button:hover {
+      background: var(--metre-sidebar-hover);
     }
     .reset-button:focus-visible,
     .choice:focus-visible,
     .switch:focus-visible,
     .close:focus-visible,
     .revert-link:focus-visible {
-      outline: 2px solid var(--metre-accent, #3b6ef0);
+      outline: 2px solid var(--metre-accent);
       outline-offset: 2px;
     }
   `;
