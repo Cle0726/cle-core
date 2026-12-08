@@ -1,8 +1,11 @@
 /* @vitest-environment jsdom */
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installModeTransitionFx } from "./mode-transition-boot.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 type Installed = NonNullable<ReturnType<typeof installModeTransitionFx>>;
 
@@ -212,8 +215,8 @@ describe("installModeTransitionFx play()", () => {
 });
 
 describe("mode-transition-fx stylesheet", () => {
-  const fxCss = readFileSync(resolve(process.cwd(), "src/styles/mode-transition-fx.css"), "utf8");
-  const rootCss = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+  const fxCss = readFileSync(resolve(here, "../../styles/mode-transition-fx.css"), "utf8");
+  const rootCss = readFileSync(resolve(here, "../../styles.css"), "utf8");
 
   it("is imported from styles.css", () => {
     expect(rootCss).toMatch(/@import\s+(?:url\(\s*)?["']\.\/styles\/mode-transition-fx\.css["']/);

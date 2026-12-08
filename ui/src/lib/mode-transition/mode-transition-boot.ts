@@ -78,12 +78,9 @@ const AFTER_SPLASH = 700; // wait after the splash clears before warming the sta
 const SPLASH_FALLBACK = 15_000; // warm anyway if the splash never signals
 const WAITING_TRACK = 15_000;
 
-// Port note: the legacy cloudOrigin/starOrigin/STAR_TILT live outside the
-// ported line ranges; these placeholders must be replaced with the legacy
-// values before the screenshot baseline is compared.
-const STAR_TILT = 0;
-const cloudOrigin = (view: TransitionView) => ({ x: view.w * 0.5, y: view.h * 0.5 });
-const starOrigin = (view: TransitionView) => ({ x: view.w * 0.5, y: view.h * 0.5 });
+const STAR_TILT = -0.25;
+const cloudOrigin = (view: TransitionView) => ({ x: view.w * 0.41, y: view.h * 0.33 });
+const starOrigin = (view: TransitionView) => ({ x: view.w * 0.43, y: view.h * 0.37 });
 
 interface TransitionView {
   w: number;
