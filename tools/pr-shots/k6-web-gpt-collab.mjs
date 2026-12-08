@@ -69,24 +69,24 @@ await captureShots({
         bridge: { running: true, publicReady: true, connectorName: "Pinkie Bridge" },
         started: { mcpUrl: "https://bridge.example.test/mcp", connectorName: "Pinkie Bridge" },
       },
+      // Matches CollabActivityPage in ui/src/lib/composer-extensions/web-gpt-collab.ts.
       "pinkie.webGpt.activity.get": {
-        ok: true,
+        page: 0,
+        pageSize: 20,
         total: 2,
-        offset: 0,
-        limit: 20,
-        items: [
+        entries: [
           {
-            id: "ev-1",
             stage: "received",
-            label: "收到回复",
-            text: "时间线节奏合理，建议内测反馈窗口提前两天。",
+            title: "收到回复",
+            detail: "时间线节奏合理，建议内测反馈窗口提前两天。",
+            sessionKey,
             at: now - 20_000,
           },
           {
-            id: "ev-2",
             stage: "sent",
-            label: "已发送",
-            text: "请帮忙复核下季度产品发布计划的时间线与里程碑。",
+            title: "已发送",
+            detail: "请帮忙复核下季度产品发布计划的时间线与里程碑。",
+            sessionKey,
             at: now - 45_000,
           },
         ],
