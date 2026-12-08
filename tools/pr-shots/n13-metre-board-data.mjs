@@ -4,12 +4,12 @@
 // (page.route), so only the native boot runs. Asserts the native boot announced a state
 // on <html data-metre-board-status> and that window.__pinkieMetreBoardData was never published.
 import assert from "node:assert/strict";
-import { captureShots } from "./lib.mjs";
+import { assertNoPinkieModeLabel, captureShots, enterMetreMode } from "./lib.mjs";
 
 const now = Date.now();
 const scenario = {
   assistantName: "Pinkie",
-  sessionKey: "main",
+  sessionKey: "agent:metre:main",
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -50,11 +50,8 @@ await captureShots({
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
     await page.locator(".agent-chat__composer-combobox textarea").waitFor({ timeout: 30_000 });
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-laolao-mode", "metre");
-      window.dispatchEvent(new Event("laolao:modechange"));
-      window.dispatchEvent(new Event("pinkie:metre-board-open"));
-    });
+    await enterMetreMode(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("pinkie:metre-board-open")));
     await page.locator('html[data-metre-board-status="ready"]').waitFor({ timeout: 30_000 });
     // Ready only means the data boot ran; it has no surface of its own. Open the real score
     // (总谱) panel from laolao-metre-board.js and wait for it and its slot cards to be visible,
@@ -78,5 +75,6 @@ await captureShots({
     );
     const published = await page.evaluate(() => Object.hasOwn(window, "__pinkieMetreBoardData"));
     assert.equal(published, false, "native boot must not publish window.__pinkieMetreBoardData");
+    await assertNoPinkieModeLabel(page);
   },
 });
