@@ -397,3 +397,38 @@ describe("splash.css guardrails", () => {
     ).toBe(true);
   });
 });
+
+describe("installSplash with a late PinkieMotion", () => {
+  let restoreReadyState: (() => void) | undefined;
+
+  // Restore explicitly so the getter spy never leaks under `isolate: false`.
+  afterEach(() => {
+    restoreReadyState?.();
+    restoreReadyState = undefined;
+  });
+
+  it("mounts once PinkieMotion arrives by DOMContentLoaded and does not remount on load", () => {
+    const { root } = createFakeRoot({ motion: null });
+    const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    restoreReadyState = () => readyState.mockRestore();
+    const splash = mountSplashDom();
+
+    // A later `<script defer>` has not defined PinkieMotion yet.
+    expect(() => installSplash(root)).not.toThrow();
+    expect(splash.dataset.laolaoSplashNative).toBeUndefined();
+    expect(splash.dataset.laolaoSplashController).toBeUndefined();
+
+    // The deferred script runs, then the parser fires DOMContentLoaded.
+    root.PinkieMotion = createFakeMotion().motion;
+    document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+
+    expect(splash.dataset.laolaoSplashController).toBe("1");
+    expect(splash.dataset.laolaoSplashNative).toBe("1");
+
+    // A later `load` must not mount a second controller.
+    splash.dataset.laolaoSplashNative = "probe";
+    window.dispatchEvent(new Event("load"));
+    expect(splash.dataset.laolaoSplashNative).toBe("probe");
+    expect(document.querySelectorAll(`#${SPLASH_ID}`)).toHaveLength(1);
+  });
+});
