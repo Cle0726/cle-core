@@ -8,7 +8,7 @@
 // Legacy injection blocked: every request for laolao-metre-board.js is answered
 // with an empty 200, so the panel in the shot is drawn by the cle-core module.
 // laolao-metre-board.css is NOT blocked in this step: the styles move to
-// ui/src/styles in the follow-up PR (two !important rules need rework first).
+// ui/src/styles in the follow-up PR (two forced-priority rules need rework first).
 // The script fails unless the .js was requested and blocked, and unless
 // __pinkieMetreBoard is present (only cle-core can have published it).
 import { captureShots } from "./lib.mjs";

@@ -693,6 +693,8 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
         }
       })
       ?.watch?.(shell, { childList: true });
+    // 1:1 port of super-pinkie ui/injections/laolao-metre-board.js:342 (same root target,
+    // attributeFilter and callback); moves onto Pinkie.domWatch with the dom-watch sweep.
     new win.MutationObserver(queue).observe(root, {
       attributes: true,
       attributeFilter: ["data-laolao-mode", "data-laolao-startup-home"],
