@@ -70,8 +70,14 @@ async function driveLiveRun(page, gateway) {
   await page.locator("laolao-process-thinking .pinkie-thinking").first().waitFor();
   await page.locator(".pinkie-thinking.is-live .pinkie-thinking__label").first().waitFor();
 
-  await emit("tool", { phase: "start", name: "read" });
-  await page.locator(".chat-timeline-tool-row").first().waitFor();
+  // A live tool event only moves the card to "working"; .chat-timeline-tool-row
+  // is drawn for history timeline steps, never for the live stream (CI run
+  // 47952639456 timed out waiting for it in Pinkie mode).
+  await emit("tool", { phase: "start", name: "read", toolCallId: "read-1" });
+  await page
+    .locator('.pinkie-status-pill[data-state="working"]')
+    .first()
+    .waitFor({ state: "attached" });
   await emit("tool", { phase: "result", toolCallId: "read-1" });
 
   await emit("thinking", { delta: "文件内容已经读到了，接下来整理成一句话总结给用户。" });
