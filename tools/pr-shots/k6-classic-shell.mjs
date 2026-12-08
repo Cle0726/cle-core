@@ -12,7 +12,10 @@ const assistantReply =
   "已整理 3 项核心接口变更：权限档位对齐、会话标题持久化、以及窄屏抽屉收起动效。右侧工作轨可随时展开核对附件与历史。";
 const sessionLabel = "本周设计评审";
 
-let legacyBlocked = 0;
+// Native classic-shell-boot yields while script[src*="/laolao-classic-shell.js"] is in the
+// document, so the tag is stripped from the HTML itself; counting strips proves it was there.
+const LEGACY_SCRIPT_TAG = /<script\b[^>]*laolao-classic-shell\.js[^>]*>\s*<\/script>/gi;
+let legacyStripped = 0;
 
 const scenario = {
   sessionKey: "agent:project:cs-shot",
@@ -294,13 +297,27 @@ await captureShots({
   scenario,
   widths: [1440, 820],
   async prepare({ page }) {
-    // Reset per run so every viewport/theme verifies fresh interception.
-    legacyBlocked = 0;
-    // Block the legacy injected shell before the first load so only the native boot runs.
-    await page.route(/\/laolao-classic-shell\.js(?:\?|$)/, (route) => {
-      legacyBlocked += 1;
-      return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
+    // Reset per run so every viewport/theme verifies a fresh strip.
+    legacyStripped = 0;
+    // Strip the legacy <script> tag from the HTML document so the native boot does not yield.
+    // Registered after the mock gateway, so non-document requests fall back to its routes.
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      if (request.resourceType() !== "document") {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      const html = await response.text();
+      const stripped = html.replace(LEGACY_SCRIPT_TAG, () => {
+        legacyStripped += 1;
+        return "";
+      });
+      return route.fulfill({ response, body: stripped });
     });
+    // Belt and braces: should anything still request the legacy file, serve it empty.
+    await page.route(/\/laolao-classic-shell\.js(?:\?|$)/, (route) =>
+      route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+    );
   },
   async setup({ page }) {
     await page.getByText(assistantReply).first().waitFor({ state: "visible", timeout: 30_000 });
@@ -309,7 +326,12 @@ await captureShots({
       .waitFor({ state: "hidden", timeout: 30_000 })
       .catch(() => {});
 
-    assert.ok(legacyBlocked >= 1, "legacy laolao-classic-shell.js must be intercepted");
+    assert.ok(
+      legacyStripped >= 1,
+      "legacy laolao-classic-shell.js <script> must be stripped from the HTML document",
+    );
+    const legacyTags = await page.locator('script[src*="/laolao-classic-shell.js"]').count();
+    assert.equal(legacyTags, 0, "no legacy laolao-classic-shell.js <script> may remain");
 
     const info = await page.evaluate(() => {
       const shell = window.Pinkie?.classicShell;

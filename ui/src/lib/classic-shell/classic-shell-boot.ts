@@ -47,6 +47,9 @@ interface DomWatch {
 }
 
 const SHELL_KEY = "classicShell";
+// The old injected `laolao-classic-shell.js` never publishes `Pinkie.classicShell`, so its
+// <script> tag is the only reliable sign that it owns the shell.
+const LEGACY_SCRIPT_SELECTOR = 'script[src*="/laolao-classic-shell.js"]';
 const LAUNCHER_SELECTOR =
   ":scope > #pinkie-party-entry, :scope > #pinkie-roundtable-entry, :scope > #pinkie-power-entry";
 const MOUNT_SELECTOR =
@@ -67,6 +70,11 @@ const startWatch = (
   (obs?.watch ?? obs?.observe)?.call(obs, target, init);
 };
 
+/** True while the legacy `laolao-classic-shell.js` injection is on the page. */
+export function hasLegacyClassicShellScript(doc: Pick<Document, "querySelector">): boolean {
+  return Boolean(doc.querySelector(LEGACY_SCRIPT_SELECTOR));
+}
+
 export function installClassicShell(
   options: InstallClassicShellOptions = {},
 ): ClassicShellBootHandle | null {
@@ -75,7 +83,7 @@ export function installClassicShell(
 
   const existingPinkie = win["Pinkie"];
   const pinkie: Record<string, unknown> = isRecord(existingPinkie) ? existingPinkie : {};
-  if (pinkie[SHELL_KEY]) {
+  if (pinkie[SHELL_KEY] || hasLegacyClassicShellScript(doc)) {
     return null;
   }
   win["Pinkie"] = pinkie;
@@ -96,6 +104,7 @@ export function installClassicShell(
   let mountObserver: DomWatchObserver | null = null;
   let railObserver: DomWatchObserver | null = null;
   let observedWorkbench: Element | null = null;
+  let disposed = false;
 
   const activeMode = (): ClassicShellModeId =>
     resolveActiveModeId({
@@ -226,6 +235,14 @@ export function installClassicShell(
 
   const render = (): void => {
     rafId = null;
+    if (disposed) {
+      return;
+    }
+    // The legacy injection can be added after install; yield before touching any chrome.
+    if (hasLegacyClassicShellScript(doc)) {
+      teardown();
+      return;
+    }
     const page = doc.querySelector("openclaw-app-shell .shell, .shell");
     const chat = doc.querySelector(".shell.shell--chat");
     if (!chat && page && /\bshell--(?:onboarding|booting)\b/.test(page.className)) {
@@ -313,7 +330,13 @@ export function installClassicShell(
   });
   pinkie[SHELL_KEY] = publicApi;
 
-  const dispose = (): void => {
+  // Shared by dispose() and the legacy yield in render(); the yield keeps the
+  // data-laolao-classic-shell flag because the legacy shell sets and relies on it too.
+  const teardown = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
     mountObserver?.disconnect?.();
     railObserver?.disconnect?.();
     mountObserver = null;
@@ -332,10 +355,17 @@ export function installClassicShell(
       doc.removeEventListener("DOMContentLoaded", schedule);
     }
     footer.dispose();
-    delete doc.documentElement.dataset.laolaoClassicShell;
     if (pinkie[SHELL_KEY] === publicApi) {
       delete pinkie[SHELL_KEY];
     }
+  };
+
+  const dispose = (): void => {
+    if (disposed) {
+      return;
+    }
+    teardown();
+    delete doc.documentElement.dataset.laolaoClassicShell;
   };
 
   return { publicApi, dispose };

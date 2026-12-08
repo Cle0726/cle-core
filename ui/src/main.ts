@@ -95,8 +95,10 @@ installComposerTray();
 // K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
 // Inert when the legacy injection already owns Pinkie.metreAllow.
 installMetreAllow();
-// K6: Classic shell breadcrumb, footer menu & fallback rail (window.Pinkie.classicShell);
-// inert when legacy laolao-classic-shell.js already owns it.
+// K6: Classic shell breadcrumb, footer menu & fallback rail (window.Pinkie.classicShell).
+// Yields when script[src*="/laolao-classic-shell.js"] is on the page (the legacy injection never
+// publishes Pinkie.classicShell): installs nothing at boot, and tears down before touching the
+// footer if the tag shows up before a render.
 installClassicShell();
 
 if (isProd && "serviceWorker" in navigator) {
