@@ -32,6 +32,7 @@
 @import "./styles/metre-allow.css";
 @import "./styles/metre-keys.css";
 @import "./styles/metre-library.css";
+@import "./styles/metre-minimap.css";
 @import "./styles/metre-ship.css";
 @import "@create-markdown/preview/themes/system.css";
 
