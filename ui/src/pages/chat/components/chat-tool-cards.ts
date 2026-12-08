@@ -20,7 +20,7 @@ import {
   resolveToolDisplay,
   type EmbedSandboxMode,
 } from "../../../lib/chat/tool-display.ts";
-import { localizedChromeLabel } from "../phrases.ts";
+import { localizedChromeLabel, localizedToolDetail } from "../phrases.ts";
 import { resolveToolRowKind } from "../tool-stream-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 
@@ -303,7 +303,9 @@ function renderCollapsedToolSummary(params: {
       <span class="chat-tool-msg-summary__icon">${icon}</span>
       <span class="chat-tool-msg-summary__label">${displayLabel}</span>
       ${displayName
-        ? html`<span class="chat-tool-msg-summary__names">${displayName}</span>`
+        ? html`<span class="chat-tool-msg-summary__names"
+            >${localizedToolDetail(displayName)}</span
+          >`
         : nothing}
     </button>
   `;
