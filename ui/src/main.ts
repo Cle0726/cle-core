@@ -12,6 +12,7 @@ import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreBackdrop } from "./lib/metre-backdrop/metre-backdrop-boot.ts";
 import { installMetreBrand } from "./lib/metre-brand/metre-brand-boot.ts";
 import { installMetreCmdout } from "./lib/metre-cmdout/metre-cmdout-boot.ts";
+import { installMetreEngineUpstream } from "./lib/metre-engine-upstream/metre-engine-upstream-boot.ts";
 import { installMetreFav } from "./lib/metre-fav/metre-fav-boot.ts";
 import { installMetreHome } from "./lib/metre-home/metre-home-boot.ts";
 import { installMetreKeymap } from "./lib/metre-keymap/metre-keymap-boot.ts";
@@ -26,9 +27,9 @@ import { installMetreStageFx } from "./lib/metre-stagefx/metre-stagefx-boot.ts";
 import { installMetreThumbs } from "./lib/metre-thumbs/metre-thumbs-boot.ts";
 import { installMetreTransition } from "./lib/metre-transition/metre-transition-boot.ts";
 import { installModeSwitcher } from "./lib/mode-switch/mode-switcher-boot.ts";
-import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
+import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
@@ -39,6 +40,8 @@ import { installRest } from "./lib/rest-boot.ts";
 import { installRich } from "./lib/rich-math/rich-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installBiqiNotices } from "./pages/chat/biqi-notices-boot.ts";
+import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
+import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installDesktopApps } from "./pages/chat/desktop-apps-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
@@ -123,6 +126,10 @@ installModelNameUtil();
 // K6: Metre command header (.pk-mcmd: $ 命令 · 退出码 · 复制命令 / 复制输出) on window.Pinkie.metreCmdout;
 // after installDomWatch (it registers one Pinkie.domWatch.watch). Inert when laolao-metre-cmdout.js owns it.
 installMetreCmdout();
+// K6: Metre engine menu's 「改用本机网关 / 改回我自己的账号」 row (pk-eng-upstream event) plus the
+// window.Pinkie.metreEngineUpstream.modelLabel bridge laolao-metre-engine.js still reads; decides
+// at DOMContentLoaded and stays inert when laolao-metre-engine-upstream.js is loaded.
+installMetreEngineUpstream();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
