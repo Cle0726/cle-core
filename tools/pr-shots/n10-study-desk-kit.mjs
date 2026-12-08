@@ -10,7 +10,8 @@
 // boot yields whenever the DOM still carries the laolao-study-desk.js entry.
 //
 // On this branch no native view draws kit primitives yet (board #570 / desk-chat #604
-// are the consumers), so the shots show the native desk unchanged with the kit wired.
+// are the consumers), so the shots open the native "today" card (mocked
+// pinkie.learning.desk.today) to show the desk itself, unchanged, with the kit wired.
 // What is asserted: the kit adds no DOM at boot (#pk-sprite is lazy), no legacy
 // __pinkieStudyDesk / __pinkieDeskSplit / __pinkieDeskKit global exists, and a
 // throw-away .pk-star probe (removed before capture) still gets its size and fill from
@@ -38,6 +39,11 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
+    // The shot opens the native "today" card so the desk is visible, not just the rail.
+    "pinkie.learning.desk.today": {
+      date: "12月8日",
+      focus: { title: "英语阅读", subtitle: "先做 5 道完形填空。" },
+    },
   },
 };
 
@@ -141,6 +147,19 @@ async function checkKit({ page, theme }) {
     });
   });
   assert.equal(hostContext, false, ":host-context() is not allowed in Shadow DOM styles");
+
+  // Open the native today card through the rail so the shot shows the desk itself.
+  await page.locator('#pinkie-study-desk [data-go="today"]').click();
+  await page
+    .locator('#pinkie-study-desk section.view[data-view="today"] .greet')
+    .filter({ hasText: "英语阅读" })
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 });
+  assert.equal(
+    await page.evaluate(() => document.querySelectorAll("#pk-sprite").length),
+    0,
+    "opening a card without stars must not create #pk-sprite",
+  );
 }
 
 await captureShots({
