@@ -89,6 +89,7 @@ const mockState = vi.hoisted(() => ({
   lastDispatchImageOrder: undefined as string[] | undefined,
   lastDispatchThinkingLevelOverride: undefined as string | undefined,
   lastDispatchModelOverride: undefined as string | undefined,
+  lastDispatchModelOverrideUnrestricted: undefined as boolean | undefined,
   lastDispatchUserTurnInput: undefined as unknown,
   modelCatalog: null as ModelCatalogEntry[] | null,
   emittedTranscriptUpdates: [] as Array<{
@@ -246,6 +247,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
         imageOrder?: string[];
         thinkingLevelOverride?: string;
         modelOverride?: string;
+        modelOverrideUnrestricted?: boolean;
       };
     }) => {
       mockState.lastDispatchCtx = params.ctx;
@@ -253,6 +255,8 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       mockState.lastDispatchImageOrder = params.replyOptions?.imageOrder;
       mockState.lastDispatchThinkingLevelOverride = params.replyOptions?.thinkingLevelOverride;
       mockState.lastDispatchModelOverride = params.replyOptions?.modelOverride;
+      mockState.lastDispatchModelOverrideUnrestricted =
+        params.replyOptions?.modelOverrideUnrestricted;
       const recorder = params.replyOptions?.userTurnTranscriptRecorder;
       mockState.lastDispatchUserTurnInput = recorder?.resolveMessage
         ? await recorder.resolveMessage()
@@ -851,6 +855,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     mockState.lastDispatchImageOrder = undefined;
     mockState.lastDispatchThinkingLevelOverride = undefined;
     mockState.lastDispatchModelOverride = undefined;
+    mockState.lastDispatchModelOverrideUnrestricted = undefined;
     mockState.lastDispatchUserTurnInput = undefined;
     mockState.modelCatalog = null;
     mockState.emittedTranscriptUpdates = [];
@@ -3760,6 +3765,35 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     expect(mockState.lastDispatchModelOverride).toBe("openai/gpt-4o");
     expect(mockState.lastDispatchThinkingLevelOverride).toBe("high");
     expect(mockState.lastDispatchCtx?.BodyForCommands).toBe("hello with a picked model");
+    expect(mockState.lastDispatchModelOverrideUnrestricted).toBe(false);
+  });
+
+  it("chat.send marks a one-turn model unrestricted only for operator.admin callers", async () => {
+    await createTranscriptFixture("openclaw-chat-send-one-turn-model-admin-");
+    mockState.finalText = "ok";
+
+    await runNonStreamingChatSend({
+      context: createChatContext(),
+      respond: vi.fn(),
+      idempotencyKey: "idem-one-turn-model-write",
+      message: "write caller",
+      client: createScopedCliClient(["operator.write"]),
+      requestParams: { model: "xai/grok-4" },
+      expectBroadcast: false,
+    });
+    expect(mockState.lastDispatchModelOverride).toBe("xai/grok-4");
+    expect(mockState.lastDispatchModelOverrideUnrestricted).toBe(false);
+
+    await runNonStreamingChatSend({
+      context: createChatContext(),
+      respond: vi.fn(),
+      idempotencyKey: "idem-one-turn-model-admin",
+      message: "admin caller",
+      client: createScopedCliClient(["operator.admin"]),
+      requestParams: { model: "xai/grok-4" },
+      expectBroadcast: false,
+    });
+    expect(mockState.lastDispatchModelOverrideUnrestricted).toBe(true);
   });
 
   it("chat.send keeps explicit delivery routes for Feishu channel-scoped sessions", async () => {

@@ -157,6 +157,8 @@ export async function createModelSelectionState(params: {
   model: string;
   hasModelDirective: boolean;
   hasOneTurnModelOverride?: boolean;
+  /** operator.admin caller: the one-turn override is not limited to the allowlist. */
+  oneTurnModelOverrideUnrestricted?: boolean;
   skipStoredModelOverride?: boolean;
   /** True when heartbeat.model was explicitly resolved for this run.
    *  In that case, skip session-stored overrides so the heartbeat selection wins. */
@@ -421,10 +423,27 @@ export async function createModelSelectionState(params: {
   // A one-turn override (chat.send `model`) skips the silent fallback above on
   // purpose: the caller asked for this exact model, so a disallowed pick must
   // fail loudly instead of quietly running on a different allowed model.
-  if (hasOneTurnModelOverride && !params.hasModelDirective) {
+  // Permission rule (coordinator ruling (c) on cle-core#469): a non-admin
+  // caller may only pick a model from the configured agents.defaults.models
+  // allowlist (the same list the engine menu shows). With no allowlist the
+  // visibility policy would allow any model, so only the default model is
+  // accepted. operator.admin is unrestricted, matching the `agent` RPC.
+  if (
+    hasOneTurnModelOverride &&
+    !params.hasModelDirective &&
+    params.oneTurnModelOverrideUnrestricted !== true
+  ) {
     const normalizedOneTurn = normalizeRuntimeModelRef(provider, model);
     const oneTurnKey = modelKey(normalizedOneTurn.provider, normalizedOneTurn.model);
-    if (!visibilityPolicy.allowsKey(oneTurnKey)) {
+    if (!visibilityPolicy.hasConfiguredEntries) {
+      const normalizedDefault = normalizeRuntimeModelRef(defaultProvider, defaultModel);
+      const defaultKey = modelKey(normalizedDefault.provider, normalizedDefault.model);
+      if (oneTurnKey !== defaultKey) {
+        throw new Error(
+          `Model "${oneTurnKey}" cannot be selected for this turn: no agents.defaults.models allowlist is configured, so only the default model "${defaultKey}" is allowed.`,
+        );
+      }
+    } else if (!visibilityPolicy.allowsKey(oneTurnKey)) {
       throw new Error(`Model "${oneTurnKey}" is not allowed by agents.defaults.models.`);
     }
   }

@@ -2058,11 +2058,14 @@ describe("createModelSelectionState one-turn model override (chat.send model)", 
     provider: string;
     model: string;
     hasOneTurnModelOverride?: boolean;
+    oneTurnModelOverrideUnrestricted?: boolean;
+    cfg?: OpenClawConfig;
   }) {
     const { sessionEntry, sessionStore } = storedOverrideSession();
+    const cfg = params.cfg ?? oneTurnCfg;
     return createModelSelectionState({
-      cfg: oneTurnCfg,
-      agentCfg: oneTurnCfg.agents?.defaults,
+      cfg,
+      agentCfg: cfg.agents?.defaults,
       sessionEntry,
       sessionStore,
       sessionKey,
@@ -2072,8 +2075,14 @@ describe("createModelSelectionState one-turn model override (chat.send model)", 
       model: params.model,
       hasModelDirective: false,
       hasOneTurnModelOverride: params.hasOneTurnModelOverride,
+      oneTurnModelOverrideUnrestricted: params.oneTurnModelOverrideUnrestricted,
     });
   }
+
+  // Same providers, but no agents.defaults.models allowlist (the default install).
+  const noAllowlistCfg = {
+    models: oneTurnCfg.models,
+  } as OpenClawConfig;
 
   it("runs the allowed one-turn model instead of the stored session override", async () => {
     const state = await resolveOneTurn({
@@ -2099,5 +2108,55 @@ describe("createModelSelectionState one-turn model override (chat.send model)", 
   it("control: a disallowed non-override selection keeps the existing silent fallback", async () => {
     const state = await resolveOneTurn({ provider: "xai", model: "grok-4" });
     expect(state.model).not.toBe("grok-4");
+  });
+
+  it("rejects any non-default one-turn model for a non-admin caller when no allowlist is configured", async () => {
+    await expect(
+      resolveOneTurn({
+        cfg: noAllowlistCfg,
+        provider: "xai",
+        model: "grok-4",
+        hasOneTurnModelOverride: true,
+      }),
+    ).rejects.toThrow(/no agents\.defaults\.models allowlist is configured/);
+    await expect(
+      resolveOneTurn({
+        cfg: noAllowlistCfg,
+        provider: "openai",
+        model: "gpt-4o",
+        hasOneTurnModelOverride: true,
+      }),
+    ).rejects.toThrow(/only the default model "openai\/gpt-4o-mini" is allowed/);
+  });
+
+  it("control: with no allowlist a non-admin caller may still pick the default model", async () => {
+    const state = await resolveOneTurn({
+      cfg: noAllowlistCfg,
+      provider: "openai",
+      model: "gpt-4o-mini",
+      hasOneTurnModelOverride: true,
+    });
+    expect(state.provider).toBe("openai");
+    expect(state.model).toBe("gpt-4o-mini");
+  });
+
+  it("operator.admin is not limited: any model with no allowlist, and outside a configured one", async () => {
+    const noList = await resolveOneTurn({
+      cfg: noAllowlistCfg,
+      provider: "xai",
+      model: "grok-4",
+      hasOneTurnModelOverride: true,
+      oneTurnModelOverrideUnrestricted: true,
+    });
+    expect(noList.provider).toBe("xai");
+    expect(noList.model).toBe("grok-4");
+    const outsideList = await resolveOneTurn({
+      provider: "xai",
+      model: "grok-4",
+      hasOneTurnModelOverride: true,
+      oneTurnModelOverrideUnrestricted: true,
+    });
+    expect(outsideList.provider).toBe("xai");
+    expect(outsideList.model).toBe("grok-4");
   });
 });
