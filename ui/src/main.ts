@@ -2,6 +2,7 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
+import { installCapabilities } from "./lib/capabilities-cron/capabilities-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
 import { installDesensitize } from "./lib/desensitize/desensitize-boot.ts";
@@ -180,6 +181,9 @@ installWorkbenchTerm();
 // K6: Metre background-session completion notifier (window.Pinkie.metreNotify);
 // inert when the legacy laolao-metre-notify.js injection already owns it.
 installMetreNotify();
+// K6: cron + connectors settings panels (window.__pinkieCapabilities; composer
+// deep-research toggle is wired by #479); inert when legacy laolao-capabilities.js owns it.
+installCapabilities();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
