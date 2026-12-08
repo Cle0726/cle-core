@@ -17,6 +17,10 @@ on:
         options:
           - pinkie
           - bare
+      runs_on:
+        description: 'Runner labels as JSON (e.g. ["self-hosted","cle-core"]); empty = vars.CLE_SHOTS_RUNS_ON or ubuntu-latest'
+        type: string
+        default: ""
   pull_request:
     paths:
       - "tools/pr-shots/**"
@@ -50,7 +54,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
-    runs-on: ubuntu-latest
+    # Hosted runners are shared with CI and starve screenshots; the self-hosted
+    # Linux pool can take them via vars.CLE_SHOTS_RUNS_ON (or one dispatch's runs_on).
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
