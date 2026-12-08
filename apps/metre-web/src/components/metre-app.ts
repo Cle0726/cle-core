@@ -564,14 +564,30 @@ export class MetreApp extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
     }
+    /* Slotted into <metre-sidebar-panel>'s narrow, overflow-hidden
+     * .footer-slot (~59px at the 240px sidebar, shared with the METRE mode
+     * switcher, status dot and settings/more actions). Any padding/gap or a
+     * visible connection label here squeezes the mode switcher below its
+     * content width (its wordmark then slides under the status dot) and clips
+     * the 全部会话 button. The connection text stays in this role="status"
+     * container for screen readers; visually, the panel's own status dot and
+     * <metre-offline-banner> already carry the connection state. */
     .sidebar-footer {
-      padding: 4px 10px 8px;
+      padding: 0;
       color: var(--metre-sidebar-muted);
       font-size: 12px;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      justify-content: flex-start;
+      gap: 0;
+    }
+    .sidebar-footer-status {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
     }
     .sidebar-footer-all-sessions {
       border: none;
@@ -579,7 +595,9 @@ export class MetreApp extends LitElement {
       color: inherit;
       cursor: pointer;
       border-radius: 6px;
-      padding: 2px 8px;
+      padding: 2px 4px;
+      flex: none;
+      white-space: nowrap;
       font: inherit;
       font-size: 12px;
     }
@@ -982,7 +1000,7 @@ export class MetreApp extends LitElement {
           @metre-sidebar-close=${() => this.setSidebarCollapsed(true)}
         >
           <div class="sidebar-footer" slot="footer" role="status">
-            <span>${connectionLabel(this.model.connection)}</span>
+            <span class="sidebar-footer-status">${connectionLabel(this.model.connection)}</span>
             <button
               type="button"
               class="sidebar-footer-all-sessions"
