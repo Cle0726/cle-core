@@ -102,9 +102,33 @@ await captureShots({
         load: async () => undefined,
       };
       api.render(view, host);
+      // run 47986948675: result and wave sat below the fold. Scroll the dialog to its end so
+      // the checked RC result (value + waveform) is what the shot shows, fully in view.
+      await new Promise((r) => {
+        requestAnimationFrame(() => requestAnimationFrame(r));
+      });
+      if (dialog) {
+        dialog.scrollTop = dialog.scrollHeight;
+      }
       const diagram = body.querySelector(".pinkie-practice-diagram");
       const fieldEl = body.querySelector(".pinkie-practice-field");
+      const waveEl = body.querySelector("svg.pinkie-practice-wave");
+      const verdict = body.querySelector(".pinkie-il-verdict");
+      const box = dialog?.getBoundingClientRect();
+      const inView = (el) => {
+        const r = el?.getBoundingClientRect();
+        return Boolean(r && box && r.height > 0 && r.top >= box.top && r.bottom <= box.bottom);
+      };
+      const left = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
       return {
+        dialogTop: box ? Math.round(box.top) : null,
+        topbarBottom: Math.round(
+          document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0,
+        ),
+        waveInView: inView(waveEl),
+        verdict: inView(verdict) ? verdict.textContent : null,
+        tabsLeft: left(dialog?.querySelector(".pinkie-il-items")),
+        slotLeft: left(slot),
         dialog: Boolean(dialog?.open),
         tabs: dialog ? dialog.querySelectorAll(".pinkie-il-items button").length : 0,
         wave: Boolean(body.querySelector("svg.pinkie-practice-wave")),
@@ -122,6 +146,17 @@ await captureShots({
     }
     if (report.diagramRadius !== "10px" || report.fieldDisplay !== "grid") {
       throw new Error(`learning-practice.css not applied (${JSON.stringify(report)})`);
+    }
+    if (!report.waveInView || !report.verdict?.includes("3.160603 V")) {
+      throw new Error(`RC result is not fully in view (${JSON.stringify(report)})`);
+    }
+    if (report.topbarBottom > 0 && report.dialogTop < report.topbarBottom) {
+      throw new Error(
+        `practice dialog covers the top bar (${report.dialogTop} < ${report.topbarBottom})`,
+      );
+    }
+    if (report.tabsLeft !== report.slotLeft) {
+      throw new Error(`form and tabs are not aligned (${report.slotLeft} vs ${report.tabsLeft})`);
     }
     if (blocked.size === 0) {
       console.warn("k6-learning-practice: legacy practice injection was never requested");

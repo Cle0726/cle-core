@@ -12,8 +12,10 @@
   box-sizing: border-box;
   width: min(760px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 48px);
-  max-height: calc(100dvh - 48px);
+  /* Centred in the area below the top bar (--pinkie-practice-top is set on open). */
+  inset-block-start: calc(var(--pinkie-practice-top, 0px) + 12px);
+  max-height: calc(100vh - var(--pinkie-practice-top, 0px) - 36px);
+  max-height: calc(100dvh - var(--pinkie-practice-top, 0px) - 36px);
   margin: auto;
   padding: 12px;
   border: 1px solid var(--il-line);
@@ -37,7 +39,7 @@ html[data-theme-mode="dark"] .pinkie-practice-dialog {
   --il-accent: #d3a1ea;
   color-scheme: dark;
 }
-.pinkie-practice-dialog > :is(.pinkie-il-source, .pinkie-il-items, select) {
+.pinkie-practice-dialog > :is(.pinkie-il-source, .pinkie-il-items, .pinkie-practice-slot, select) {
   margin: 8px;
   max-width: calc(100% - 16px);
 }
