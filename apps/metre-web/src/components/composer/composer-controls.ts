@@ -52,6 +52,20 @@ export function isSendableKeydown(event: SendKeyEvent): boolean {
   return !event.isComposing && event.keyCode !== 229;
 }
 
+/** Which key chord submits the draft: plain Enter, or Cmd/Ctrl+Enter (Enter then inserts a newline). */
+export type ComposerSendKey = "enter" | "modifier-enter";
+
+/** True when this Enter keydown should submit under the given send-key preference. */
+export function enterSubmitsDraft(
+  sendKey: ComposerSendKey,
+  event: { readonly shiftKey: boolean; readonly metaKey: boolean; readonly ctrlKey: boolean },
+): boolean {
+  if (sendKey === "modifier-enter") {
+    return event.metaKey || event.ctrlKey;
+  }
+  return !event.shiftKey;
+}
+
 /** Whether the composer is mid-turn (engine running) or free to send immediately. */
 export type ComposerRunState = "idle" | "running";
 

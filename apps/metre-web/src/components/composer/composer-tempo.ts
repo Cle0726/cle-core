@@ -70,3 +70,13 @@ export function stepTempoTier(current: TempoTier, direction: "prev" | "next"): T
 export function tempoTierAtEdge(edge: "home" | "end"): TempoTier {
   return edge === "home" ? TEMPO_TIER_ORDER[0]! : TEMPO_TIER_ORDER[TEMPO_TIER_ORDER.length - 1]!;
 }
+
+/** Narrow a gateway `thinkingLevel` string to a known tier; anything else reads as "off". */
+export function tempoTierFromThinkingLevel(level: string | null | undefined): TempoTier {
+  return (TEMPO_TIER_ORDER as readonly string[]).includes(level ?? "") ? (level as TempoTier) : "off";
+}
+
+/** `sessions.patch` thinkingLevel for a tier: "off" clears the override (null). */
+export function thinkingLevelForTempoTier(tier: TempoTier): string | null {
+  return tier === "off" ? null : tier;
+}
