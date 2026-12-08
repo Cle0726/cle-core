@@ -24,6 +24,8 @@ export interface PlanControllerOptions {
   isHostConnected?: () => boolean;
   /** Override legacy-presence detection (tests / explicit cutover). */
   legacyActive?: () => boolean;
+  /** Called after a fetch stores a plan, or a session switch clears it (the card repaints). */
+  onChange?: (plan: PlanData | null) => void;
 }
 
 export interface PlanController {
@@ -91,6 +93,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
       // Ignore stale responses after a session switch or teardown.
       if (!disposed && key === currentKey && key === options.getSessionKey() && isHostConnected()) {
         plan = result?.plan ?? null;
+        options.onChange?.(plan);
       }
     } catch {
       // Older gateways have no plan support; chat continues normally.
@@ -120,6 +123,9 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     currentKey = sessionKey;
     plan = null;
     busy = false;
+    if (!disposed) {
+      options.onChange?.(null);
+    }
   };
 
   return {
