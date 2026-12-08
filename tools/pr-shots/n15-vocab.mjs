@@ -5,9 +5,11 @@
 // answered with 200 and an empty body:
 //   - laolao-study-desk*.js
 //   - laolao-study-desk*.css
+// and the <script src=".../laolao-study-desk*.js"> tags are removed from the HTML
+// so the native host does not treat itself as inert.
 // Shots: Pinkie mode only, 1440 / 820, day / night.
 import assert from "node:assert/strict";
-import { captureShots } from "./lib.mjs";
+import { captureShots, stripLegacyStudyDeskScripts } from "./lib.mjs";
 
 if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
   throw new Error("n15-vocab.mjs needs SHOTS_MODE=pinkie");
@@ -32,6 +34,7 @@ const scenario = {
 };
 
 async function stubLegacyInjection({ page }) {
+  await stripLegacyStudyDeskScripts(page);
   await page.route(/\/laolao-study-desk[^/]*\.js(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
   );
@@ -41,7 +44,6 @@ async function stubLegacyInjection({ page }) {
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
-    window.__n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
 }
 
