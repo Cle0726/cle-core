@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 
 // N10 study-desk boot: host wiring. syncNightMode must reach the controller as
-// onApplyNightTheme (#805 7504139955); legacy injection => inert; no new globals.
+// onApplyNightTheme (#805 7504139955); legacy script entry in DOM => inert; no new globals.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const created: Array<Record<string, unknown>> = [];
@@ -35,9 +35,19 @@ describe("installStudyDesk", () => {
     expect(controller.reconcile).toHaveBeenCalledTimes(1);
   });
 
-  it("is inert when the legacy injection owns __pinkieStudyDesk", () => {
-    expect(installStudyDesk(makeTarget({ __pinkieStudyDesk: {} }))).toBeNull();
-    expect(created).toHaveLength(0);
+  it("is inert when the DOM has the legacy study-desk script entry", () => {
+    const script = document.createElement("script");
+    script.type = "application/x-pinkie-legacy";
+    script.src = "/laolao-study-desk.js";
+    document.head.append(script);
+    try {
+      const target = makeTarget();
+      expect(Object.hasOwn(target as object, "__pinkieStudyDesk")).toBe(false);
+      expect(installStudyDesk(target)).toBeNull();
+      expect(created).toHaveLength(0);
+    } finally {
+      script.remove();
+    }
   });
 
   it("routes gwRequest through the legacy sidebar and rejects when absent", async () => {
