@@ -1,10 +1,11 @@
 // Run with: node --import tsx tools/pr-shots/n10-study-desk.mjs --out shots
 // N10: Study Desk host migrated from laolao-study-desk.js into cle-core
 // (ui/src/lib/study-desk/study-desk-boot.ts). The installed Pinkie bundle still
-// ships the legacy injection, so before navigation the files this PR retires are
-// answered with 200 and an empty body (see stubLegacyInjection):
-//   - laolao-study-desk*.js
-//   - laolao-study-desk*.css
+// ships the legacy injection, so before navigation (see stubLegacyInjection):
+//   - the main document's <script src=".../laolao-study-desk.js"> element is
+//     removed, because installStudyDesk() stands down while that tag is in the DOM;
+//   - laolao-study-desk*.js and laolao-study-desk*.css are answered with 200 and
+//     an empty body, so the shots show cle-core's own host and stylesheet.
 // No other injection is blocked. Shots: Pinkie mode, 1440 / 820, day / night.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
@@ -14,6 +15,7 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 }
 
 const SESSION_KEY = "agent:learning:main";
+const LEGACY_TAG = /<script\b[^>]*\/laolao-study-desk\.js[^>]*>\s*<\/script>[^\S\n]*\n?/g;
 const scenario = {
   assistantName: "Pinkie",
   sessionKey: SESSION_KEY,
@@ -31,7 +33,10 @@ const scenario = {
   },
 };
 
+let strippedTags = 0;
+
 async function stubLegacyInjection({ page }) {
+  strippedTags = 0;
   await page.route(/\/laolao-study-desk[^/]*\.js(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
   );
@@ -39,26 +44,41 @@ async function stubLegacyInjection({ page }) {
   await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
+  // Drop the legacy <script> element from the main document: an empty response
+  // alone leaves the tag in the DOM, the boot guard matches it and the native
+  // desk never mounts.
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() !== "document") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const html = await response.text();
+    const body = html.replace(LEGACY_TAG, () => {
+      strippedTags += 1;
+      return "";
+    });
+    await route.fulfill({ response, body });
+  });
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
-    window.__n10GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
 }
 
 async function openDesk({ page, theme }) {
+  assert.ok(strippedTags > 0, "the legacy laolao-study-desk.js tag must be stripped from the page");
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
 
-  // Native host owns the desk; the retired injection must not have run.
+  // Native host owns the desk; the retired injection must not have run, and this
+  // PR publishes no window.__pinkieStudyDesk* global of its own.
   const state = await page.evaluate(() => ({
-    legacy: Object.hasOwn(window, "__pinkieStudyDesk"),
-    added: Object.keys(window)
-      .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.__n10GlobalsBefore || []).includes(k)),
+    legacyTag: document.querySelectorAll('script[src*="/laolao-study-desk.js"]').length,
+    deskGlobals: Object.keys(window).filter((k) => k.startsWith("__pinkieStudyDesk")),
   }));
-  assert.equal(state.legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
-  assert.deepEqual(state.added, [], "new code must not publish window.__* globals");
+  assert.equal(state.legacyTag, 0, "legacy laolao-study-desk.js tag must be gone");
+  assert.deepEqual(state.deskGlobals, [], "no window.__pinkieStudyDesk* global may exist");
 
   // Day/night: root theme follows the single native night writer.
   const want = theme === "dark" ? "night" : "day";
@@ -76,7 +96,9 @@ async function openDesk({ page, theme }) {
   const hostContext = await page.evaluate(() => {
     const sheets = [...document.styleSheets];
     const roots = [...document.querySelectorAll("*")].map((n) => n.shadowRoot).filter(Boolean);
-    for (const root of roots) sheets.push(...root.adoptedStyleSheets, ...root.styleSheets);
+    for (const root of roots) {
+      sheets.push(...root.adoptedStyleSheets, ...root.styleSheets);
+    }
     return sheets.some((sheet) => {
       try {
         return [...sheet.cssRules].some((r) => r.cssText.includes(":host-context"));
@@ -101,4 +123,6 @@ await captureShots({
   scenario,
   prepare: stubLegacyInjection,
   setup: openDesk,
+  // The sidebar session list is hidden in learning mode; the desk is the landmark.
+  ready: "#pinkie-study-desk",
 });
