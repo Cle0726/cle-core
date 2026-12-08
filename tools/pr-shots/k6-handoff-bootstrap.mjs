@@ -125,11 +125,14 @@ async function setup({ page }) {
   await page
     .locator('html[data-laolao-mode="metre"]')
     .waitFor({ state: "attached", timeout: 30_000 });
-  await page.getByText(assistantText).first().waitFor({ state: "visible", timeout: 30_000 });
+  // The handoff flag routes to the Metre Mode Home (laolao-startup-home.js), which hides the
+  // chat thread, so wait for the home composer instead of the assistant message.
+  await page.locator("#laolao-session-manager").waitFor({ state: "attached", timeout: 30_000 });
+  await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
   await page
-    .locator("#laolao-splash")
-    .waitFor({ state: "hidden", timeout: 15_000 })
-    .catch(() => {});
+    .locator(".agent-chat__input textarea")
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 });
 
   const snapshot = await page.evaluate(() => {
     const stored = window[Symbol.for("k6.handoffSnapshot")];
@@ -139,18 +142,19 @@ async function setup({ page }) {
     const read = window[Symbol.for("k6.handoffRead")];
     return typeof read === "function" ? read() : null;
   });
+  const detail = `snapshot=${JSON.stringify(snapshot)}`;
 
   assert.ok(
     interceptedJs >= 1,
     `legacy laolao-handoff-bootstrap.js should be blocked (intercepted ${interceptedJs})`,
   );
-  assert.ok(snapshot, "handoff splash snapshot should be captured");
-  assert.equal(snapshot.bootstrapped, "1");
-  assert.equal(snapshot.hasMetreClass, true);
-  assert.equal(snapshot.eyebrow, "切换模式");
-  assert.equal(snapshot.title, "Metre");
-  assert.equal(snapshot.waiting, "正在打开…");
-  assert.equal(snapshot.percentage, "82%");
+  assert.ok(snapshot, `handoff splash snapshot should be captured (${detail})`);
+  assert.equal(snapshot.bootstrapped, "1", detail);
+  assert.equal(snapshot.hasMetreClass, true, detail);
+  assert.equal(snapshot.eyebrow, "切换模式", detail);
+  assert.equal(snapshot.title, "Metre", detail);
+  assert.equal(snapshot.waiting, "正在打开…", detail);
+  assert.equal(snapshot.percentage, "82%", detail);
 }
 
 await captureShots({
