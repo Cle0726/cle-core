@@ -264,6 +264,12 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-learning-stage.js",
     "仅被孤儿簇引用: lib/learning-suite/index.ts",
   ],
+  ["lib/markdown-preview/index.ts", "laolao-markdown-preview.js", "无任何引用(桶文件/孤立)"],
+  [
+    "lib/markdown-preview/markdown-preview.ts",
+    "laolao-markdown-preview.js",
+    "仅被孤儿簇引用: lib/markdown-preview/index.ts",
+  ],
   ["lib/metre-backdrop/index.ts", "laolao-startup-home(源码内提及)", "无任何引用(桶文件/孤立)"],
   [
     "lib/metre-backdrop/metre-backdrop-scene.ts",
