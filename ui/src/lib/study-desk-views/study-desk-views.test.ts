@@ -409,8 +409,11 @@ describe("K6-23b study-desk-views", () => {
 });
 
 describe("N15 lesson wiring", () => {
+  const hosts: HTMLElement[] = [];
   afterEach(() => {
-    document.body.replaceChildren();
+    for (const h of hosts.splice(0)) {
+      h.remove();
+    }
   });
 
   const makeDesk = () => {
@@ -444,13 +447,17 @@ describe("N15 lesson wiring", () => {
   it("registers the learn stage mode and caches one controller per pane", () => {
     const { desk, stageModes } = makeDesk();
     const wire = installLessonView(desk);
-    expect(stageModes.get("learn")?.title).toBe("讲");
-    const state = {};
-    expect(wire.forContext(ctxFor(state))).toBe(wire.forContext(ctxFor(state)));
-    expect(wire.forContext(ctxFor({}))).not.toBe(wire.forContext(ctxFor(state)));
-    const before = Object.keys(window).filter((k) => k.startsWith("__"));
-    wire.dispose();
-    expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual(before);
+    try {
+      expect(stageModes.get("learn")?.title).toBe("讲");
+      const state = {};
+      expect(wire.forContext(ctxFor(state))).toBe(wire.forContext(ctxFor(state)));
+      expect(wire.forContext(ctxFor({}))).not.toBe(wire.forContext(ctxFor(state)));
+      const before = Object.keys(window).filter((k) => k.startsWith("__"));
+      wire.dispose();
+      expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual(before);
+    } finally {
+      wire.dispose();
+    }
   });
 
   it("mounts a mock lesson through the learn stage mode and cleans up", async () => {
@@ -459,26 +466,59 @@ describe("N15 lesson wiring", () => {
     const host = document.createElement("div");
     host.id = "pinkie-study-desk";
     document.body.append(host);
+    hosts.push(host);
     const stage = document.createElement("div");
     host.append(stage);
-    const handle = stageModes.get("learn")?.mount(stage, ctxFor({})) as {
-      unmount?: () => void;
-    };
-    await tick(20);
-    expect(typeof handle.unmount).toBe("function");
-    handle.unmount?.();
-    wire.dispose();
+    try {
+      const handle = stageModes.get("learn")?.mount(stage, ctxFor({})) as {
+        unmount?: () => void;
+      };
+      await tick(20);
+      expect(typeof handle.unmount).toBe("function");
+      expect(stage.querySelector(".lesson-paper .lesson-empty")).not.toBeNull();
+      expect(stage.textContent).toContain("先选一个想学的考点");
+      handle.unmount?.();
+      wire.dispose();
+      expect(stage.querySelectorAll(".lesson-dialog").length).toBe(0);
+      host.remove();
+      expect(document.querySelector("#pinkie-study-desk")).toBeNull();
+    } finally {
+      wire.dispose();
+    }
   });
 
   it("stops reacting to host events after dispose", () => {
     const { desk } = makeDesk();
     const wire = installLessonView(desk);
-    const c = wire.forContext(ctxFor({}));
-    const sync = vi.spyOn(c, "sync");
-    window.dispatchEvent(new Event("pinkie:learning-state"));
-    expect(sync).toHaveBeenCalledTimes(1);
-    wire.dispose();
-    window.dispatchEvent(new Event("pinkie:learning-state"));
-    expect(sync).toHaveBeenCalledTimes(1);
+    try {
+      const c = wire.forContext(ctxFor({}));
+      const sync = vi.spyOn(c, "sync");
+      window.dispatchEvent(new Event("pinkie:learning-state"));
+      expect(sync).toHaveBeenCalledTimes(1);
+      wire.dispose();
+      window.dispatchEvent(new Event("pinkie:learning-state"));
+      expect(sync).toHaveBeenCalledTimes(1);
+    } finally {
+      wire.dispose();
+    }
+  });
+
+  it("does not reuse a disposed controller after pagehide / dispose event", () => {
+    const { desk } = makeDesk();
+    const wire = installLessonView(desk);
+    try {
+      const state = {};
+      const first = wire.forContext(ctxFor(state));
+      const ev = new Event("pagehide") as PageTransitionEvent;
+      Object.defineProperty(ev, "persisted", { value: true });
+      window.dispatchEvent(ev);
+      expect(wire.forContext(ctxFor(state))).toBe(first);
+      const gone = new Event("pagehide") as PageTransitionEvent;
+      Object.defineProperty(gone, "persisted", { value: false });
+      window.dispatchEvent(gone);
+      expect(wire.forContext(ctxFor(state))).not.toBe(first);
+    } finally {
+      wire.dispose();
+    }
   });
 });
