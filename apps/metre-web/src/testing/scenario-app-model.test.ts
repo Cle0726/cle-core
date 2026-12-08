@@ -78,6 +78,7 @@ describe("buildScenarioAppSnapshot: mw-timeline-stream turn items", () => {
     const snapshot = buildFor("mw-timeline-stream");
     const kinds = snapshot.turnItems.map((item) => item.kind);
     expect(kinds).toContain("message");
+    expect(kinds).toContain("user-message");
     expect(kinds).toContain("thinking");
     expect(kinds).toContain("tool-call");
     expect(kinds).toContain("command-output");
@@ -87,6 +88,18 @@ describe("buildScenarioAppSnapshot: mw-timeline-stream turn items", () => {
     const timestamps = snapshot.turnItems.map((item) => item.atMs);
     const sorted = timestamps.toSorted((a, b) => a - b);
     expect(timestamps).toEqual(sorted);
+  });
+
+  it("maps role=user fixture messages to user-message, assistant ones to message", () => {
+    const items = buildFor("mw-timeline-stream").turnItems;
+    expect(items.find((i) => i.id === "m1")?.kind).toBe("user-message");
+    expect(items.find((i) => i.id === "m2")?.kind).toBe("message");
+  });
+
+  it("mw-split-board opens with a user-message turn", () => {
+    const items = buildFor("mw-split-board").fullShell?.turnItems ?? [];
+    expect(items[0]?.kind).toBe("user-message");
+    expect(items[1]?.kind).toBe("message");
   });
 
   it("other scenarios carry an empty turnItems list", () => {
