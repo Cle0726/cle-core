@@ -37,6 +37,7 @@ const SIDEBAR_KEY = "__laolaoSidebar";
 const LEGACY_KEYS = ["__pinkieNativeBridge", "pinkieNative", REPLY_KEY] as const;
 
 let active: NativeRpcController | null = null;
+let unpublish: (() => void) | null = null;
 
 function gatewayRequest(
   target: NativeTarget,
@@ -90,6 +91,17 @@ export function installNativeRpc(
     enumerable: true,
     configurable: true,
   });
+  const owned = {
+    pinkieNative: Object.getOwnPropertyDescriptor(target, "pinkieNative")?.get,
+    [REPLY_KEY]: Object.getOwnPropertyDescriptor(target, REPLY_KEY)?.get,
+  };
+  unpublish = () => {
+    for (const [key, getter] of Object.entries(owned)) {
+      if (getter && Object.getOwnPropertyDescriptor(target, key)?.get === getter) {
+        delete target[key];
+      }
+    }
+  };
   active = controller;
   return controller;
 }
@@ -98,4 +110,7 @@ export function installNativeRpc(
 export function resetNativeRpcForTests(): void {
   active?.dispose();
   active = null;
+  // Drop our accessors too, so an `isolate: false` run cannot leak them into the next file.
+  unpublish?.();
+  unpublish = null;
 }

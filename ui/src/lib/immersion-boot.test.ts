@@ -200,6 +200,14 @@ describe("installImmersion", () => {
     });
   });
 
+  it("reset removes the published bridge so a fresh install works", () => {
+    const { target } = makeTarget();
+    installImmersion(target);
+    resetImmersionForTests();
+    expect(Object.hasOwn(target, KEY)).toBe(false);
+    expect(installImmersion(target)).not.toBeNull();
+  });
+
   it("is inert when a legacy injection already owns __pinkieImmersion", () => {
     const owner = { legacy: true };
     const { target, intervals } = makeTarget({ [KEY]: owner });

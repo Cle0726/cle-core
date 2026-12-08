@@ -45,6 +45,7 @@ const KEY = "__pinkieImmersion";
 const QUIET_KEY = "__pinkieQuiet";
 
 let active: Immersion | null = null;
+let unpublish: (() => void) | null = null;
 
 /** Installs the immersion bridge. Returns the controller, or null when inert. */
 export function installImmersion(
@@ -114,27 +115,32 @@ export function installImmersion(
     }
     baseDispose();
   };
-  Object.defineProperty(target, KEY, {
-    value: {
-      get energy() {
-        return immersion.energy;
-      },
-      get pointer() {
-        return immersion.pointer;
-      },
-      set pointer(value) {
-        immersion.setPointer(value);
-      },
-      sheen: () => immersion.sheen(),
-      floatMark: (x: number, y: number, kind: "heart" | "sparkle") =>
-        immersion.floatMark(x, y, kind),
-      flyAway: () => immersion.flyAway(),
-      fixBold: (box: Element) => immersion.fixBold(box),
+  const bridge = {
+    get energy() {
+      return immersion.energy;
     },
+    get pointer() {
+      return immersion.pointer;
+    },
+    set pointer(value) {
+      immersion.setPointer(value);
+    },
+    sheen: () => immersion.sheen(),
+    floatMark: (x: number, y: number, kind: "heart" | "sparkle") => immersion.floatMark(x, y, kind),
+    flyAway: () => immersion.flyAway(),
+    fixBold: (box: Element) => immersion.fixBold(box),
+  };
+  Object.defineProperty(target, KEY, {
+    value: bridge,
     writable: false,
     enumerable: true,
     configurable: true,
   });
+  unpublish = () => {
+    if (Object.getOwnPropertyDescriptor(target, KEY)?.value === bridge) {
+      delete target[KEY];
+    }
+  };
   immersion.start();
   active = immersion;
   return immersion;
@@ -144,4 +150,7 @@ export function installImmersion(
 export function resetImmersionForTests(): void {
   active?.dispose();
   active = null;
+  // Drop our global too, so an `isolate: false` run cannot leak it into the next file.
+  unpublish?.();
+  unpublish = null;
 }

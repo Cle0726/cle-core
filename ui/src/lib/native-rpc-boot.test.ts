@@ -63,6 +63,15 @@ describe("installNativeRpc", () => {
     expect(post).toHaveBeenCalledOnce();
   });
 
+  it("reset removes the published accessors so a fresh install works", () => {
+    const { target } = makeTarget();
+    installNativeRpc(target);
+    resetNativeRpcForTests();
+    expect(Object.hasOwn(target, "pinkieNative")).toBe(false);
+    expect(Object.hasOwn(target, REPLY_KEY)).toBe(false);
+    expect(installNativeRpc(target)).not.toBeNull();
+  });
+
   it("does not claim the legacy __pinkieNativeBridge name", () => {
     const { target } = makeTarget();
     installNativeRpc(target);
