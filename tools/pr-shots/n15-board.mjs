@@ -2,8 +2,8 @@
 // N15 board: the learning board is registered by cle-core's native Study Desk
 // (ui/src/lib/study-desk/study-desk.ts). Before navigation the legacy files this PR
 // retires are answered with 200 and an empty body:
-//   - laolao-study-desk-board*.js
-//   - laolao-study-desk-board*.css
+//   - laolao-study-desk*.js   (legacy host + legacy board)
+//   - laolao-study-desk*.css
 // Shots: Pinkie mode, 1440 / 820, day / night. If the installed bundle cannot be
 // reached (bare mode), run with SHOTS_MODE=bare and say so in the PR.
 import assert from "node:assert/strict";
@@ -50,22 +50,34 @@ const scenario = {
 };
 
 async function stubLegacyInjection({ page }) {
-  await page.route(/\/laolao-study-desk-board[^/]*\.js(\?.*)?$/, (route) =>
+  // Block the whole legacy host + legacy board (laolao-study-desk*.js/.css), so the
+  // screenshot shows only the native host and the native board.
+  await page.route(/\/laolao-study-desk[^/]*\.js(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: "" }),
   );
-  await page.route(/\/laolao-study-desk-board[^/]*\.css(\?.*)?$/, (route) =>
+  await page.route(/\/laolao-study-desk[^/]*\.css(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: "text/css", body: "" }),
   );
   await page.addInitScript(() => {
     localStorage.setItem("laolao:active-mode", "learning");
     localStorage.setItem("laolao.workspaceMode.v1", "learning");
-    window.n15GlobalsBefore = Object.keys(window).filter((k) => k.startsWith("__"));
   });
 }
+
+// Derived from the mocked pinkie.learning.desk.metrics payload above.
+const EXPECTED_METRICS = [
+  { label: "专注", number: "245", unit: "分钟", note: "比上期多 20%" },
+  { label: "作答", number: "96", unit: "题", note: "独立正确 72%" },
+  { label: "复习", number: "31", unit: "张", note: "积压 6 张" },
+  { label: "连续", number: "6", unit: "天", note: "历史最佳 11 天" },
+];
 
 async function openBoard({ page, theme }) {
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
+  // Baseline of window.__* globals is taken once the native shell exists and before
+  // the board is opened, so other bundle globals are not counted as new.
+  const baseline = await page.evaluate(() => Object.keys(window).filter((k) => k.startsWith("__")));
   await page.locator('#pinkie-study-desk [data-go="board"]').first().click();
   await page.locator("#pinkie-study-desk .b-metric").first().waitFor({ timeout: 30_000 });
   assert.equal(
@@ -73,16 +85,43 @@ async function openBoard({ page, theme }) {
     4,
     "board shows four metrics",
   );
-  const added = await page.evaluate(() =>
-    Object.keys(window)
-      .filter((k) => k.startsWith("__"))
-      .filter((k) => !(window.n15GlobalsBefore || []).includes(k)),
+  // The board must be drawn natively, with real values (counters animate up).
+  for (const [index, want] of EXPECTED_METRICS.entries()) {
+    const metric = page.locator("#pinkie-study-desk .b-metric").nth(index);
+    await page.waitForFunction(
+      ({ at, number }) => {
+        const nodes = document.querySelectorAll("#pinkie-study-desk .b-metric");
+        return nodes[at]?.querySelector(".b-counter")?.textContent?.trim() === number;
+      },
+      { at: index, number: want.number },
+      { timeout: 15_000 },
+    );
+    assert.equal((await metric.locator("small").first().textContent())?.trim(), want.label);
+    assert.equal((await metric.locator(".b-unit").textContent())?.trim(), want.unit);
+    assert.equal((await metric.locator(".b-delta").textContent())?.trim(), want.note);
+  }
+  // Legacy host/board DOM must be absent; the native root is the only desk.
+  assert.equal(await page.locator("#pinkie-study-desk").count(), 1, "single native desk root");
+  const legacy = await page.evaluate(
+    () =>
+      document.querySelectorAll(
+        "[id^='laolao-study-desk'], link[href*='laolao-study-desk'], script[src*='laolao-study-desk']",
+      ).length,
   );
-  assert.deepEqual(added, [], "new code must not publish window.__* globals");
+  assert.equal(legacy, 0, "legacy laolao-study-desk DOM/assets must not be present");
+  const added = await page.evaluate(
+    (known) =>
+      Object.keys(window)
+        .filter((k) => k.startsWith("__"))
+        .filter((k) => !known.includes(k)),
+    baseline,
+  );
+  assert.deepEqual(added, [], "opening the board must not publish window.__* globals");
   const want = theme === "dark" ? "night" : "day";
   await page.waitForFunction(
     (expected) => document.querySelector("#pinkie-study-desk")?.dataset.theme === expected,
     want,
+    { timeout: 15_000 },
   );
 }
 
