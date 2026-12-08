@@ -2,20 +2,21 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installNightMode } from "./lib/night-mode-boot.ts";
-import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
-import { installPageWarmup } from "./lib/page-warmup-boot.ts";
-import { installPinkieMotion } from "./lib/motion-boot.ts";
-import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
+import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installMetreEngineUpstream } from "./lib/metre-engine-upstream/metre-engine-upstream-boot.ts";
+import { installPinkieMotion } from "./lib/motion-boot.ts";
+import { installNightMode } from "./lib/night-mode-boot.ts";
+import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
-import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
 import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
+import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
@@ -54,6 +55,10 @@ installCompactionGlyph();
 // (joinVersionDigits/normalizeLabel). Inert when the legacy injection
 // already mounted its own modelNameUtil.
 installModelNameUtil();
+// K6: Metre engine menu's 「改用本机网关 / 改回我自己的账号」 row (pk-eng-upstream event) plus the
+// window.Pinkie.metreEngineUpstream.modelLabel bridge laolao-metre-engine.js still reads; decides
+// at DOMContentLoaded and stays inert when laolao-metre-engine-upstream.js is loaded.
+installMetreEngineUpstream();
 // K6-17: install the native icon registry under window.PinkieIcons.
 // Inert when a legacy injection already installed its own icons.
 installPinkieIcons();
