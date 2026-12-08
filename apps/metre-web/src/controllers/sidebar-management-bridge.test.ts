@@ -64,14 +64,14 @@ function makeRpc(
   impl?: (method: string, params?: unknown) => Promise<unknown>,
 ): SidebarRpcClient & { request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(impl ?? (async () => ({})));
-  return { request };
+  return { request } as unknown as SidebarRpcClient & { request: ReturnType<typeof vi.fn> };
 }
 
 function groupKeys(
-  groups: readonly { id: string; sessions: readonly { key: string }[] }[],
+  groups: readonly unknown[],
   id: string,
 ): string[] {
-  const group = groups.find((g) => g.id === id);
+  const group = (groups as { id: string; sessions: { key: string }[] }[]).find((g) => g.id === id);
   return group ? group.sessions.map((s) => s.key) : [];
 }
 

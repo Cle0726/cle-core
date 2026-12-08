@@ -157,7 +157,7 @@ describe("CopyButtonController", () => {
   });
 
   it("reverts to idle after the configured delay, using the caller-supplied timer", () => {
-    let scheduled: { callback: () => void; ms: number } | null = null;
+    let scheduled = null as { callback: () => void; ms: number } | null;
     let nextHandle = 1;
     const timers = {
       setTimeout: (callback: () => void, ms: number) => {
