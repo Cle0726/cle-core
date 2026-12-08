@@ -10,7 +10,7 @@
 // bootstrap's own repaints cannot overwrite it), and opens the score pane the
 // way <metre-topbar> does. Fixture data only; no accounts or credentials.
 //
-// Usage: node tools/pr-shots/board-wire.mjs --out <dir>
+// Usage: node tools/pr-shots/471-board-wire.mjs --out <dir>
 
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -118,7 +118,10 @@ try {
       const card = app?.shadowRoot?.querySelector("metre-tuning-rehearsal-card");
       return Boolean(card?.shadowRoot?.textContent?.includes("调音"));
     });
-    await page.screenshot({ path: resolve(out, `board-wire-1440-${theme}.png`), fullPage: true });
+    await page.screenshot({
+      path: resolve(out, `471-board-wire-1440-${theme}.png`),
+      fullPage: true,
+    });
     await page.close();
   }
 } finally {
