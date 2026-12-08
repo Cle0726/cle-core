@@ -18,25 +18,26 @@ afterEach(() => {
   }
   const w = window as MetrePreviewTarget;
   delete w.Pinkie;
-  delete (w as Record<string, unknown>).webkit;
-  delete (w as Record<string, unknown>).pywebview;
+  delete w.webkit;
+  delete w.pywebview;
   document.documentElement.removeAttribute("data-laolao-mode");
   delete document.documentElement.dataset.pinkiePlatform;
   document.body.replaceChildren();
 });
 
 function buildPane(): HTMLElement {
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
-    state?: { chatMessages?: unknown[] };
-  };
+  const pane = document.createElement<HTMLElement>("openclaw-chat-pane");
   pane.setAttribute("active", "");
-  pane.state = {
-    chatMessages: [
-      { role: "user", content: "起个服务" },
-      { role: "toolResult", content: "Serving HTTP on 0.0.0.0 port 8123" },
-      { role: "assistant", content: "好了", id: "a1" },
-    ],
-  };
+  // ChatPane.state is private; the boot only reads it, so inject the test host as a plain property.
+  Object.assign(pane, {
+    state: {
+      chatMessages: [
+        { role: "user", content: "起个服务" },
+        { role: "toolResult", content: "Serving HTTP on 0.0.0.0 port 8123" },
+        { role: "assistant", content: "好了", id: "a1" },
+      ],
+    },
+  });
   pane.innerHTML =
     '<div class="chat-group assistant"><div class="chat-bubble" data-message-id="msg:a1:0"></div></div>';
   document.body.append(pane);
