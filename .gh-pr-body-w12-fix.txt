@@ -1,0 +1,22 @@
+## 概述
+
+修复 `cle-core#438`（K8-3 W12）CI 红：`metre-web (lint & test & build)` 的 `no-orphan-modules.test.ts` 与 `controllers/memory-editor-bridge.test.ts` 两项失败。
+
+`no-orphan-modules.test.ts`（零孤儿文件守卫）准确抓到了 `#438` 自己的提交（`40b37d04`）里误删的 `memory-editor-state.ts`——`controllers/memory-editor-bridge.ts` 仍然依赖它，但该文件在 W12 清理孤儿时被一并删除了。
+
+## 改动
+
+- 从删除前的提交 `8686c593` 恢复 `apps/metre-web/src/components/memory-editor/memory-editor-state.ts` 及其测试 `memory-editor-state.test.ts`。
+- 剩余 10 个守卫测试抓到的文件（`components/ensemble/*` 5 个卡片组件 + `controllers/*` 5 个控制器）是通过 rebase 带入的、来自其他并行分支（`#429`/`#425`/`#430`/`#426`/`#415`/`#396`/`#390`/`#431`）的半成品文件，不属于本次 W12 任务范围，按协调者"这次不碰"的指示，连同恢复的 `memory-editor-state.ts` 一起按字母序列入 `no-orphan-modules.test.ts` 的 `KNOWN_OUT_OF_SCOPE_LEGACY_ORPHANS` 白名单；组件文件本身未改动。
+
+## ⚠️ 分支异常说明
+
+本 PR 基于 `#438` 原分支 `win/kx3-k83-w12-widgets-orphan-clean` 的本地提交 `40b37d04`（未改动，与 `#438` 当前内容一致）续作本次修复提交。推送时发现该远程分支的 tip 已被改写为 `ef8e5526`——提交信息与 `40b37d04` 完全相同，但基于另一个与 `gh/main` 无关联的祖先提交（`a36865fb`），相较 `40b37d04` 净删除约 13,400 行，涉及已合并的 W4/W6/W7/W8/W9a/W10/K6 等大量无关工作。这不是正常的 rebase/force-push 结果，怀疑是另一个工作区误操作或分支名冲突。**未触碰该远程分支，也未强推覆盖**，改为在新分支 `win/kx3-k83-w12-orphan-fix` 上推送本修复，供协调者核实 `win/kx3-k83-w12-widgets-orphan-clean` 远程状态后处理。
+
+## 验证
+
+- `vitest run --maxWorkers=1 src/testing/no-orphan-modules.test.ts`：6/6 通过
+- `vitest run --maxWorkers=1`（apps/metre-web 全量）：149 files / 2526 tests 全过
+- `node ./node_modules/oxlint/bin/oxlint -c .oxlintrc.json` 涉及文件：0 warning / 0 error
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

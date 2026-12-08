@@ -50,11 +50,15 @@ export class MetreModelSelector extends LitElement {
     .search input {
       width: 100%;
       box-sizing: border-box;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 4px;
-      padding: 4px 8px;
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 6px 10px;
+      background: var(--metre-sidebar);
       color: var(--metre-text);
+      font: inherit;
+    }
+    .search input::placeholder {
+      color: var(--metre-muted);
     }
     .empty {
       padding: 16px;
@@ -76,10 +80,17 @@ export class MetreModelSelector extends LitElement {
       align-items: center;
       gap: 8px;
       padding: 6px 12px;
+      border-radius: 8px;
       cursor: pointer;
+      transition: background var(--motion-fast, 120ms) ease;
+    }
+    li:hover:not([aria-selected="true"]) {
+      background: var(--metre-sidebar-hover);
     }
     li[aria-selected="true"] {
-      background: var(--metre-sidebar-active);
+      background: var(--metre-accent-soft);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
+      color: var(--metre-accent);
     }
     .name {
       flex: 1;
@@ -96,8 +107,9 @@ export class MetreModelSelector extends LitElement {
       font-size: 11px;
       color: var(--metre-muted);
       border: 1px solid var(--metre-line);
-      border-radius: 3px;
-      padding: 0 4px;
+      border-radius: 999px;
+      padding: 0 8px;
+      background: var(--metre-sidebar);
     }
     .favorite {
       border: none;

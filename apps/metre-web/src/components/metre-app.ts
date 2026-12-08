@@ -90,13 +90,16 @@ import {
   type ShortcutKeyEvent,
 } from "../a11y/index.js";
 import {
-  goOffline,
-  goOnline,
-  startReconnecting,
+  connectionLabel,
+  deriveConnectionModel,
   writeGuard,
   INITIAL_CONNECTION_MODEL,
   type ConnectionModel,
 } from "../state/connection-state.js";
+// Re-exported for existing test imports (`./metre-app.test.ts` imports this
+// directly from "./metre-app.js"); the implementation itself now lives in
+// state/connection-state.ts alongside the other pure ConnectionModel logic.
+export { deriveConnectionModel };
 import { buildSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
 import {
   projectTurnItems,
@@ -105,7 +108,7 @@ import {
 } from "../state/thread-store.js";
 import type { GatewayConnectionState } from "../transport/gateway-client.js";
 import { ChatHistoryLoader } from "../transport/chat-history-client.js";
-import type { SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
+import type { BackgroundWorkRecord, SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { ThreadStreamClient, type ThreadRpc } from "../transport/thread-stream-client.js";
 import { SafetyAndA11yController, type SafetyControllerPorts } from "../controllers/safety-controller.js";
 import type { ComposerLiveState } from "../controllers/composer-live-wiring.js";
@@ -121,20 +124,16 @@ import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
 import type { ApprovalController } from "./approval/approval-controller.js";
-import "./approval/metre-ask-card.js";
 import "./approval/metre-lock-gate.js";
 import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
-import type { ApprovalQueue, ApprovalQueueItem } from "./approval/approval-queue-store.js";
-import "./permissions/metre-perm-chips.js";
+import type { ApprovalQueue } from "./approval/approval-queue-store.js";
 import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
 import type { TopbarPaneMode } from "./topbar/topbar-state.js";
 import "./workbench/metre-workbench-pane.js";
-import "./usage-popover/metre-usage-popover.js";
-import "./compare/metre-compare.js";
-import type { CompareModel as RealCompareModel } from "../state/compare-state.js";
 import "./diff/metre-diff-panel.js";
 import "./shell/metre-live-layout.js";
+import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
 import "./sidebar/metre-sidebar-panel.js";
 import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
@@ -159,31 +158,66 @@ import type {
 } from "./search/metre-command-palette.js";
 import "./shortcuts-help/metre-shortcuts-help.js";
 import "./settings/metre-settings-panel.js";
-import {
-  DEFAULT_METRE_SETTINGS,
-  type MetreSettingsState,
-} from "./settings/settings-store.js";
+import type { MetreSettingsState } from "./settings/settings-store.js";
 import "./export/metre-export-dialog.js";
 import "./error-boundary/metre-error-card.js";
 import type { RawErrorInput } from "./error-boundary/error-zh-mapper.js";
 import "./toast/metre-toast.js";
 import type { ToastItem } from "./toast/toast-queue-store.js";
-import { parseScenarioQuery, loadScenarioFixture } from "../testing/scenario-loader.js";
+import type { ScenarioAppSnapshot } from "../testing/scenario-app-model.js";
+// Re-exported for existing test imports (`./metre-app.test.ts` imports these
+// directly from "./metre-app.js"); the implementations now live in
+// testing/scenario-app-adapter.ts alongside the rest of the framework-free
+// scenario<->live glue (W0, K8-3 dispatch 12-07).
 import {
-  buildScenarioAppSnapshot,
-  type AppTurnItem,
-  type RecapBarModel as ScenarioRecapBarModel,
-  type TempoChipModel,
-  type EngineMenuModel,
-  type WorkbenchModel,
-  type ApprovalQueueModel,
-  type AskUserModel,
-  type EnsembleModel,
-  type CompareModel as ScenarioCompareModel,
-  type DiffModel,
-  type LockCurtainModel,
-  type ScenarioAppSnapshot,
-} from "../testing/scenario-app-model.js";
+  buildScenarioDiffText,
+  resolveScenarioFromQuery,
+  stripTempoArrow,
+  toThreadTurnItem,
+} from "../testing/scenario-app-adapter.js";
+export {
+  buildScenarioDiffText,
+  resolveScenarioFromQuery,
+  stripTempoArrow,
+  toThreadTurnItem,
+};
+// Re-exported for existing test imports (`./metre-app.test.ts` imports these
+// directly from "./metre-app.js"); the implementations now live in their own
+// modules alongside the other framework-free logic they belong with (W0,
+// K8-3 dispatch 12-07).
+import {
+  type ActiveLiveOverlay,
+  canRenderLiveApprovalModal,
+  canRenderLiveLockGate,
+  closeLiveOverlay,
+  toggleLiveOverlay,
+} from "./metre-app/live-overlays.js";
+import {
+  type CommandPaletteSelection,
+  resolveCommandPaletteAction,
+  PALETTE_ACTION_SHORTCUTS_HELP,
+  PALETTE_ACTION_SETTINGS,
+  PALETTE_ACTION_EXPORT,
+} from "./search/command-palette-actions.js";
+import { projectLiveEnsembleBoardModel } from "./ensemble/board-projection.js";
+import { resolveEffectiveSettings } from "./settings/settings-resolve.js";
+import { safetyControllerCacheKeyChanged } from "../controllers/safety-controller-cache.js";
+import { nextTopbarPaneMode } from "./topbar/topbar-state.js";
+import { resolveSessionLabel } from "../state/session-tree-store.js";
+export {
+  nextTopbarPaneMode,
+  resolveSessionLabel,
+  type ActiveLiveOverlay,
+  canRenderLiveApprovalModal,
+  canRenderLiveLockGate,
+  closeLiveOverlay,
+  toggleLiveOverlay,
+  type CommandPaletteSelection,
+  resolveCommandPaletteAction,
+  projectLiveEnsembleBoardModel,
+  resolveEffectiveSettings,
+  safetyControllerCacheKeyChanged,
+};
 
 export interface MetreTelemetrySummary {
   readonly usage: UsageTotals;
@@ -264,8 +298,13 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+<<<<<<< HEAD
   /** Optional live composer snapshot (sendKey/tempo/queue/attachments/quote/slash). */
   readonly composerLive?: ComposerLiveState | null;
+=======
+  /** Optional active background jobs for the selected session (`thread.background.list`). */
+  readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
+>>>>>>> gh/main
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
@@ -409,362 +448,6 @@ export function resolveSplitMode(viewportWidth: number): SplitMode {
 /** Maps a `(max-width: 919px)` matchMedia boolean onto `<metre-live-layout>`'s `SplitMode`. */
 export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
   return matchesNarrow ? "overlay" : "dock";
-}
-
-/** Mutually-exclusive live-mode modal/panel overlays owned by `MetreApp`. */
-export type ActiveLiveOverlay = "palette" | "shortcuts-help" | "settings" | "export" | null;
-
-/** Toggles one exclusive live overlay: re-selecting the open one closes it;
- * selecting another switches straight to it without stacking two dialogs. */
-export function toggleLiveOverlay(
-  current: ActiveLiveOverlay,
-  target: Exclude<ActiveLiveOverlay, null>,
-): ActiveLiveOverlay {
-  return current === target ? null : target;
-}
-
-/** Closes either any open live overlay (when `target` is omitted) or only the
- * matching overlay (leaving a different open overlay undisturbed). */
-export function closeLiveOverlay(
-  current: ActiveLiveOverlay,
-  target?: Exclude<ActiveLiveOverlay, null>,
-): ActiveLiveOverlay {
-  if (!target || current === target) {
-    return null;
-  }
-  return current;
-}
-
-const PALETTE_ACTION_SHORTCUTS_HELP = "action:shortcuts-help";
-const PALETTE_ACTION_SETTINGS = "action:settings";
-const PALETTE_ACTION_EXPORT = "action:export";
-
-export type CommandPaletteSelection =
-  | { readonly kind: "open-overlay"; readonly overlay: Exclude<ActiveLiveOverlay, null> }
-  | { readonly kind: "jump"; readonly key: string };
-
-/** Routes a `<metre-command-palette>` selection between built-in live overlay
- * actions and session jumps. Pure and directly unit-testable. */
-export function resolveCommandPaletteAction(commandId: string): CommandPaletteSelection {
-  switch (commandId) {
-    case PALETTE_ACTION_SHORTCUTS_HELP:
-      return { kind: "open-overlay", overlay: "shortcuts-help" };
-    case PALETTE_ACTION_SETTINGS:
-      return { kind: "open-overlay", overlay: "settings" };
-    case PALETTE_ACTION_EXPORT:
-      return { kind: "open-overlay", overlay: "export" };
-    default:
-      return { kind: "jump", key: commandId };
-  }
-}
-
-const EMPTY_ENSEMBLE_BOARD_MODEL: EnsembleBoardModel = Object.freeze({
-  voices: [],
-  pendingCount: 0,
-  loading: false,
-  stale: false,
-});
-
-function isEnsembleBoardModel(
-  value: MetreBoardSnapshotView | EnsembleBoardModel,
-): value is EnsembleBoardModel {
-  return "pendingCount" in value && "loading" in value && "stale" in value;
-}
-
-/** Projects either a `#342`/`#349` `MetreBoardSnapshotView` or an already-shaped
- * `EnsembleBoardModel` onto `<metre-ensemble-board>`'s view model; null/undefined
- * cleanly degrades to an empty board without fabricating data. */
-export function projectLiveEnsembleBoardModel(
-  source: MetreBoardSnapshotView | EnsembleBoardModel | null | undefined,
-): EnsembleBoardModel {
-  if (!source) {
-    return EMPTY_ENSEMBLE_BOARD_MODEL;
-  }
-  if (isEnsembleBoardModel(source)) {
-    return source;
-  }
-  return {
-    voices: source.voices.map((voice) => ({
-      threadId: voice.threadId,
-      parentThreadId: voice.parentThreadId,
-      title: voice.title,
-      external: voice.external,
-      provider: voice.provider,
-      mark: voice.mark,
-      endedAt: voice.endedAt,
-    })),
-    pendingCount: source.pending.length,
-    loading: false,
-    stale: false,
-  };
-}
-
-/** Resolves the settings snapshot displayed in `<metre-settings-panel>`: prefers
- * an in-flight local user edit/reset draft over the last host-supplied
- * `model.settings`, falling back to `DEFAULT_METRE_SETTINGS` when neither exists. */
-export function resolveEffectiveSettings(
-  modelSettings: MetreSettingsState | null | undefined,
-  localDraft: MetreSettingsState | null,
-): MetreSettingsState {
-  return localDraft ?? modelSettings ?? DEFAULT_METRE_SETTINGS;
-}
-
-/** Live approval modal gate: requires both a primary pending item AND an active
- * `ApprovalController` so buttons can never degrade to silent no-ops. */
-export function canRenderLiveApprovalModal(
-  queue: ApprovalQueue | null | undefined,
-  controller: ApprovalController | null | undefined,
-): boolean {
-  return Boolean(queue?.primary && controller);
-}
-
-/** Live lock gate guard: requires both `status.locked === true` AND an active
- * `MetreLockController` so an un-unlockable dead-end curtain can never trap input. */
-export function canRenderLiveLockGate(
-  status: MetreLockStatus | null | undefined,
-  controller: MetreLockController | null | undefined,
-): boolean {
-  return Boolean(status?.locked && controller);
-}
-
-/**
- * Pure state-machine step for the offline banner's ConnectionModel, driven
- * off the gateway's own GatewayConnectionState. Deliberately suppresses any
- * transition until the first successful "connected" has been observed, so
- * a brand-new session's initial connect (disconnected -> connecting ->
- * connected) never flashes a misleading "offline" banner -- only a drop
- * *after* a working connection was established is a real recovery scenario
- * (K8-3-FRONTEND-DESIGN.md §5.3 scenario 11 `mw-offline-recover`). The
- * exact retry attempt count / next-retry time live inside GatewayClient and
- * are not (yet) exposed across this boundary, so a reconnecting banner
- * shows no countdown rather than fabricating one.
- */
-export function deriveConnectionModel(
-  current: ConnectionModel,
-  gatewayState: GatewayConnectionState,
-  hasEverConnected: boolean,
-): { readonly model: ConnectionModel; readonly hasEverConnected: boolean } {
-  if (gatewayState === "connected") {
-    return {
-      model: current.status === "online" ? current : goOnline(),
-      hasEverConnected: true,
-    };
-  }
-  if (!hasEverConnected) {
-    return { model: current, hasEverConnected: false };
-  }
-  if (gatewayState === "disconnected") {
-    return { model: goOffline(current), hasEverConnected: true };
-  }
-  // "connecting" or "reconnecting": a retry attempt is underway.
-  return {
-    model: current.status === "online" ? startReconnecting(1, null) : current,
-    hasEverConnected: true,
-  };
-}
-
-/**
- * Decides whether a cached SafetyAndA11yController must be rebuilt: whenever
- * the caller-supplied ports object identity changes, or the resolved
- * `approvalThreadId` (always `selectedKey ?? ""`, never the value embedded in
- * `basePorts`) changes. Kept as a pure, DOM-free decision so the rebuild
- * policy is directly unit-testable without constructing a real controller --
- * `ApprovalController`'s threadId is fixed at construction time, so there is
- * no in-place setter and a changed id always means a fresh controller.
- */
-export function safetyControllerCacheKeyChanged(
-  cached: { readonly basePorts: SafetyControllerPorts; readonly approvalThreadId: string } | null,
-  basePorts: SafetyControllerPorts | null,
-  selectedKey: string | null,
-): boolean {
-  const approvalThreadId = selectedKey ?? "";
-  if (!cached) {
-    return basePorts !== null;
-  }
-  if (basePorts === null) {
-    return true;
-  }
-  return cached.basePorts !== basePorts || cached.approvalThreadId !== approvalThreadId;
-}
-
-/**
- * Resolves what this component should load on mount/update when no
- * `scenarioSnapshot` has been supplied yet: parses the given query string
- * once, and builds a snapshot only when it explicitly names a known §5.3
- * scenario id. Returns null for everything else (no `scenario` param, an
- * unrecognized one, or an invalid theme/motion/contrast value) so callers
- * never fabricate a snapshot from a bad or missing query -- the zero-overhead
- * production default. Pure string-in/snapshot-out: no `window`/`location`
- * read happens here, only in the one call site in `willUpdate()` below.
- */
-export function resolveScenarioFromQuery(search: string): ScenarioAppSnapshot | null {
-  if (!search) {
-    return null;
-  }
-  if (!new URLSearchParams(search).has("scenario")) {
-    return null;
-  }
-  const query = parseScenarioQuery(search);
-  if (!query.ok || query.scenarioId === null) {
-    return null;
-  }
-  const loaded = loadScenarioFixture(query.scenarioId, {
-    theme: query.theme,
-    reducedMotion: query.reducedMotion,
-    highContrast: query.highContrast,
-    viewportHint: query.viewportHint,
-  });
-  return buildScenarioAppSnapshot(loaded);
-}
-
-const SCENARIO_TURN_KIND_MAP: Readonly<Record<Exclude<AppTurnItem["kind"], "session-divider">, string>> =
-  Object.freeze({
-    message: "assistant_message",
-    thinking: "agent_thinking",
-    "tool-call": "tool_call",
-    "command-output": "command_output.delta",
-  });
-
-/** Maps one scenario-fixture turn-item onto the real thread-store shape
- * <metre-timeline>/<metre-turn-item> render, so scenario mode can feed the
- * exact same component the live gateway path uses and display localized
- * Chinese event-kind labels. `sequence`/`threadId` are irrelevant for a
- * static scenario render (no replay/reconciliation happens in this mode)
- * and are filled with inert placeholders. */
-export function toThreadTurnItem(item: AppTurnItem): ThreadTurnItem {
-  if (item.kind === "session-divider") {
-    return {
-      type: "session_replaced",
-      id: item.id,
-      sequence: 0,
-      threadId: "",
-      reason: "new_session",
-      previousSessionKey: null,
-      newSessionKey: null,
-      label: "切换记录",
-      text: item.summaryZh,
-    };
-  }
-  const mappedKind = SCENARIO_TURN_KIND_MAP[item.kind];
-  return {
-    type: "event",
-    id: item.id,
-    sequence: 0,
-    threadId: "",
-    kind: mappedKind,
-    envelope: { sequence: 0, threadId: "", kind: mappedKind, at: item.atMs, payload: item.summaryZh },
-  };
-}
-
-/** Strips any trailing chevron glyph already baked into a fixture tempo label
- * so the separate `[data-testid="tempo-arrow"]` indicator never renders a
- * duplicate arrow (K8-3 #839). */
-export function stripTempoArrow(label: string): string {
-  return label.replace(/[\s∨⌄▾▼]+$/u, "");
-}
-
-/** Builds deterministic valid unified-diff text from a §5.3 DiffModel so
- * `<metre-diff-panel>` renders real file-tree entries and hunks rather than
- * an empty placeholder. Pure, deterministic, and brand-word-free. */
-export function buildScenarioDiffText(model: DiffModel): string {
-  const count = Math.max(model.fileCount, model.fileTreeStatusesZh.length);
-  if (count <= 0) {
-    return "";
-  }
-  const hunksPerModified = Math.max(1, model.hunkCount);
-  const sections: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const letter = String.fromCharCode(97 + (index % 26));
-    const suffix = index >= 26 ? `-${index + 1}` : "";
-    const filePath = `src/${letter}${suffix}.ts`;
-    const status = model.fileTreeStatusesZh[index] ?? "修改";
-    if (status.includes("新增")) {
-      sections.push(
-        [
-          `diff --git a/${filePath} b/${filePath}`,
-          "new file mode 100644",
-          "--- /dev/null",
-          `+++ b/${filePath}`,
-          "@@ -0,0 +1,2 @@",
-          "+export const status = \"新增文件\";",
-          "+export const ready = true;",
-        ].join("\n"),
-      );
-    } else if (status.includes("删除")) {
-      sections.push(
-        [
-          `diff --git a/${filePath} b/${filePath}`,
-          "deleted file mode 100644",
-          `--- a/${filePath}`,
-          "+++ /dev/null",
-          "@@ -1,2 +0,0 @@",
-          "-export const legacy = \"待清理内容\";",
-          "-export const enabled = false;",
-        ].join("\n"),
-      );
-    } else {
-      const hunkBlocks: string[] = [];
-      for (let h = 0; h < hunksPerModified; h += 1) {
-        const start = h * 10 + 1;
-        hunkBlocks.push(
-          [
-            `@@ -${start},3 +${start},3 @@`,
-            " 未改动行",
-            "-旧内容",
-            "+新内容",
-          ].join("\n"),
-        );
-      }
-      sections.push(
-        [
-          `diff --git a/${filePath} b/${filePath}`,
-          `--- a/${filePath}`,
-          `+++ b/${filePath}`,
-          ...hunkBlocks,
-        ].join("\n"),
-      );
-    }
-  }
-  return sections.join("\n");
-}
-
-/** Maps the scenario fixture's own recap-bar fields onto the real
- * `shell/metre-recap-bar.ts` model (a different, simpler shape: this file's
- * `RecapBarModel` import is the live one; the fixture's is aliased
- * `ScenarioRecapBarModel` to avoid the name collision). */
-function toShellRecapBarModel(bar: ScenarioRecapBarModel): RecapBarModel {
-  const lines = [bar.collapsedLabelZh, bar.expandedLabelZh].filter(
-    (line, index, all) => line.length > 0 && all.indexOf(line) === index,
-  );
-  return { month: "", lines, short: lines.length <= 1 };
-}
-
-/**
- * Pure toggle for the topbar's own pane-select affordance (总谱/差异/工作台):
- * selecting the pane that is already active closes the workbench slot (the
- * same "click the same nav item again to collapse it" affordance
- * `pane-controller.ts`'s wider six-surface `togglePane` uses); selecting any
- * other pane switches straight to it without passing through a closed
- * intermediate state. Kept pure/DOM-free so it is directly unit-testable,
- * same rationale as `resolveWorkspaceShortcut`/`deriveConnectionModel` above.
- */
-export function nextTopbarPaneMode(
-  current: TopbarPaneMode | null,
-  selected: TopbarPaneMode,
-): TopbarPaneMode | null {
-  return current === selected ? null : selected;
-}
-
-/**
- * Pure session-label lookup shared by the topbar title and the command
- * palette's session candidates: resolves `key`'s label from `sessions`,
- * falling back to the raw key itself when the matching row carries no (or
- * an empty) label, or when no row matches at all -- the key the caller
- * asked about is always a safe, non-empty string to show, never a crash.
- */
-export function resolveSessionLabel(sessions: readonly SessionRow[], key: string): string {
-  const row = sessions.find((session) => session.key === key);
-  return row?.label || key;
 }
 
 @customElement("metre-app")
@@ -1152,6 +835,19 @@ export class MetreApp extends LitElement {
     }
   }
 
+  /** Reconciles a single thread (used by multi-session reconnect catch-up for primary & watched threads). */
+  async syncThread(threadId: string): Promise<readonly ThreadTurnItem[]> {
+    const bridge = this.ensureBridge();
+    if (!bridge) {
+      return [];
+    }
+    const items = await bridge.handleConnectionRestored(threadId);
+    if (threadId === this.model.selectedKey) {
+      this.items = items;
+    }
+    return items;
+  }
+
   override updated(changed: PropertyValues): void {
     if (!changed.has("model")) {
       return;
@@ -1203,7 +899,7 @@ export class MetreApp extends LitElement {
 
   override render(): TemplateResult {
     if (this.scenarioSnapshot) {
-      return this.renderScenario(this.scenarioSnapshot);
+      return renderScenario(this.scenarioSnapshot, this.focusManager, HOME_STAGE_DEFAULT_MODEL, this.splitMode);
     }
     return this.renderLive();
   }
@@ -1475,7 +1171,10 @@ export class MetreApp extends LitElement {
             .usage=${this.model.telemetrySummary.usage}
           ></metre-telemetry-bar>`
         : nothing}
-      <metre-timeline .items=${this.items}></metre-timeline>
+      <metre-timeline
+        .items=${this.items}
+        .backgroundJobs=${this.model.backgroundJobs ?? []}
+      ></metre-timeline>
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
     `;
   }
@@ -1657,263 +1356,4 @@ export class MetreApp extends LitElement {
     return this.safety;
   }
 
-  // ---------- Scenario mode (PR-5 screenshot acceptance) ----------
-
-  private renderScenario(snapshot: ScenarioAppSnapshot): TemplateResult {
-    const connectionModel: ConnectionModel =
-      snapshot.connectionState === "offline"
-        ? { status: "offline", attempt: 0, nextRetryAt: null }
-        : snapshot.connectionState === "reconnecting"
-          ? { status: "reconnecting", attempt: 1, nextRetryAt: null }
-          : { status: "online", attempt: 0, nextRetryAt: null };
-    const voiceParts = snapshot.offline
-      ? [
-          {
-            id: "voice-hint",
-            label: snapshot.offline.voiceHintZh,
-            playback: "idle",
-            wasPlayingBeforeDisconnect: true,
-          },
-        ]
-      : [];
-    const openWorkbench = snapshot.workbench?.open ? snapshot.workbench : null;
-    const hasBottomBar =
-      snapshot.tempoChip !== null || snapshot.engineMenu !== null || snapshot.approvalQueue !== null;
-
-    return html`
-      <metre-offline-banner .model=${connectionModel} .voiceParts=${voiceParts}></metre-offline-banner>
-      ${openWorkbench
-        ? html`<div class="scenario-topbar">
-            <metre-topbar
-              data-testid="topbar"
-              .sessionLabel=${openWorkbench.mainDialogTitleZh}
-              sidebar-expanded
-            ></metre-topbar>
-          </div>`
-        : nothing}
-      <div class=${openWorkbench ? "layout layout--split" : "layout"}>
-        <main class="stage">
-          ${snapshot.recapBar
-            ? html`<metre-recap-bar
-                class="metre-recap"
-                data-testid="month-recap"
-                .model=${toShellRecapBarModel(snapshot.recapBar)}
-              ></metre-recap-bar>`
-            : nothing}
-          ${this.renderScenarioStageBody(snapshot)}
-          ${snapshot.offline
-            ? html`<button
-                type="button"
-                class="offline-write-button"
-                data-testid="offline-write-button"
-                ?disabled=${snapshot.offline.writeButtonDisabled}
-              >
-                ${snapshot.offline.writeButtonLabelZh}
-              </button>`
-            : nothing}
-          ${snapshot.approvalQueue ? this.renderScenarioApprovalDock(snapshot.approvalQueue) : nothing}
-          ${hasBottomBar
-            ? html`<div class="scenario-bar">
-                ${this.renderScenarioTempoChip(snapshot.tempoChip)}
-                ${this.renderScenarioEngineMenu(snapshot.engineMenu)}
-                ${snapshot.approvalQueue
-                  ? html`<metre-perm-chips
-                      data-testid="perm-tray"
-                      .gateway=${null}
-                      .runtimePolicy=${null}
-                    ></metre-perm-chips>`
-                  : nothing}
-              </div>`
-            : nothing}
-        </main>
-        ${openWorkbench
-          ? html`<aside class="scenario-workbench" aria-label="工作台">
-              ${this.renderScenarioWorkbenchPane(openWorkbench)}
-            </aside>`
-          : nothing}
-      </div>
-      ${snapshot.lockCurtain ? this.renderScenarioLockCurtain(snapshot.lockCurtain) : nothing}
-    `;
-  }
-
-  private renderScenarioStageBody(snapshot: ScenarioAppSnapshot): TemplateResult {
-    if (snapshot.turnItems.length > 0) {
-      return html`<div class="scenario-timeline">
-        <metre-timeline .items=${snapshot.turnItems.map(toThreadTurnItem)}></metre-timeline>
-      </div>`;
-    }
-    if (snapshot.diff) {
-      return html`<div class="scenario-diff">${this.renderScenarioDiff(snapshot.diff)}</div>`;
-    }
-    if (snapshot.compare) {
-      return html`<div class="scenario-compare">${this.renderScenarioCompare(snapshot.compare)}</div>`;
-    }
-    if (snapshot.ensemble) {
-      return this.renderScenarioEnsemble(snapshot);
-    }
-    if (snapshot.askUser) {
-      return html`<div class="scenario-ask">${this.renderScenarioAskUser(snapshot.askUser)}</div>`;
-    }
-    return html`<metre-home-stage
-      class="metre-stage"
-      data-testid="metre-stage"
-      .model=${{
-        catStatus: "idle",
-        guideText: snapshot.recapBar?.emptyStateHintZh ?? HOME_STAGE_DEFAULT_MODEL.guideText,
-      }}
-    ></metre-home-stage>`;
-  }
-
-  private renderScenarioTempoChip(model: TempoChipModel | null): TemplateResult | typeof nothing {
-    if (!model) {
-      return nothing;
-    }
-    return html`
-      <div class="metre-tempo" data-testid="tempo-chip">
-        <span data-testid="tempo-label">${stripTempoArrow(model.quietLabelZh)}</span>
-        <span data-testid="tempo-arrow" aria-hidden="true">∨</span>
-      </div>
-    `;
-  }
-
-  private renderScenarioEngineMenu(model: EngineMenuModel | null): TemplateResult | typeof nothing {
-    if (!model) {
-      return nothing;
-    }
-    const menuState: EngineMenuState = {
-      engines: model.itemsZh.map((label, index) => ({
-        id: `engine-${index}`,
-        label,
-        kind: "built-in",
-        available: true,
-        models: [],
-      })),
-      selectedEngineId: null,
-      selectedModelId: null,
-    };
-    // The real clickable trigger button inside <metre-engine-menu>'s shadow
-    // root already carries `data-testid="engine-chip"` and handles toggle +
-    // #842 focus return. Do not mirror `data-testid="engine-chip"` or attach
-    // a forwarding click handler on the host, which would recurse when the
-    // inner button's composed click event bubbles back up.
-    return html`
-      <metre-engine-menu .focusManager=${this.focusManager} .menuState=${menuState}></metre-engine-menu>
-    `;
-  }
-
-  private renderScenarioWorkbenchPane(model: WorkbenchModel): TemplateResult {
-    const tabs = model.tabsZh.map((label, index) => ({
-      id: `tab-${index}`,
-      label,
-      kind: "file" as const,
-      dirty: false,
-    }));
-    return html`
-      <metre-workbench-pane .tabs=${tabs} active-tab-id=${tabs[0]?.id ?? null}></metre-workbench-pane>
-    `;
-  }
-
-  private renderScenarioApprovalDock(model: ApprovalQueueModel): TemplateResult {
-    const primary: ApprovalQueueItem = {
-      id: "scenario-primary",
-      threadId: "",
-      source: "exec_approval",
-      state: "pending",
-      createdAt: 0,
-      payload: model.mainCardBodyZh,
-      isDescendant: model.childSessionBadgeLabelZh.length > 0,
-      childTitle: model.childSessionBadgeLabelZh || undefined,
-    };
-    const queued: ApprovalQueueItem[] = model.queuedCardTitlesZh.map((title, index) => ({
-      id: `scenario-queued-${index}`,
-      threadId: "",
-      source: "exec_approval",
-      state: "pending",
-      createdAt: index + 1,
-      payload: title,
-      isDescendant: false,
-    }));
-    const queue: ApprovalQueue = { primary, queued };
-    return html`
-      <div class="scenario-approval-dock">
-        <metre-approval-modal .queue=${queue} .controller=${null}></metre-approval-modal>
-      </div>
-    `;
-  }
-
-  private renderScenarioAskUser(model: AskUserModel): TemplateResult {
-    return html`
-      <metre-ask-card .question=${model.singleChoiceQuestionZh} .options=${model.singleChoiceOptionsZh}></metre-ask-card>
-    `;
-  }
-
-  private renderScenarioEnsemble(snapshot: ScenarioAppSnapshot): TemplateResult {
-    const model = snapshot.ensemble as EnsembleModel;
-    const hasUsageColumn = model.columnsZh.length > 2;
-    return html`
-      <section class="ensemble-board" data-testid="ensemble-board">
-        <table class="ensemble-table">
-          <thead>
-            <tr>
-              ${model.columnsZh.map((col) => html`<th>${col}</th>`)}
-            </tr>
-          </thead>
-          <tbody>
-            ${snapshot.sessions.map(
-              (session, index) => html`
-                <tr>
-                  <td>${session.labelZh}</td>
-                  <td>${session.statusZh}</td>
-                  ${hasUsageColumn ? html`<td>${(index + 1) * 120} 词元</td>` : nothing}
-                </tr>
-              `,
-            )}
-          </tbody>
-        </table>
-        <metre-usage-popover .turns=${[]}></metre-usage-popover>
-      </section>
-    `;
-  }
-
-  private renderScenarioCompare(model: ScenarioCompareModel): TemplateResult {
-    const compareModel: RealCompareModel = {
-      sides: [
-        { id: "a", label: model.leftColumnLabelZh, status: "complete", text: model.completionStateZh },
-        { id: "b", label: model.rightColumnLabelZh, status: "complete", text: model.completionStateZh },
-      ],
-      resolution: null,
-    };
-    return html`<metre-compare .model=${compareModel}></metre-compare>`;
-  }
-
-  private renderScenarioDiff(model: DiffModel): TemplateResult {
-    return html`<metre-diff-panel
-      data-testid="diff-panel"
-      .diffText=${buildScenarioDiffText(model)}
-    ></metre-diff-panel>`;
-  }
-
-  private renderScenarioLockCurtain(model: LockCurtainModel): TemplateResult {
-    const status: MetreLockStatus = {
-      locked: true,
-      required: true,
-      unlocked: false,
-      lockedUntil: Date.now() + model.cooldownRemainingSeconds * 1000,
-      configured: true,
-    };
-    return html`<metre-lock-gate .status=${status} .controller=${null} .onCancel=${null} ?dismissible=${false}></metre-lock-gate>`;
-  }
-}
-
-function connectionLabel(value: GatewayConnectionState): string {
-  switch (value) {
-    case "connected":
-      return "已连接";
-    case "connecting":
-      return "正在连接…";
-    case "reconnecting":
-      return "断线：正在重连…";
-    case "disconnected":
-      return "未连接";
-  }
 }

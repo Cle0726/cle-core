@@ -1,0 +1,65 @@
+feat(metre-web): K8-3 W12 — wire notification center/onboarding, drop dead widgets and orphan controllers, add zero-orphan guard
+
+Per-widget judged "wire in vs delete" for the six components flagged
+unreferenced by K8-3-gap.md §3 item 15, and cleaned up the orphan
+controllers left behind once W5-W10 absorbed their responsibilities:
+
+Wired in (backed by already-live client-side state, no new backend RPC
+needed):
+- `<metre-notification-center>`: new `notification-triggers.ts` (+test)
+  projects the three notification-worthy signals (task complete,
+  approval needed, disconnect) from the already-wired approval queue,
+  thread lifecycle, and connection-state into the notification store.
+  `main.ts` gained `bindNotificationAndOnboardingActions`, wiring the
+  center's four intents (mark-read, mark-all-read, clear, clear-all) to
+  real state with the same dispose-based cleanup contract as
+  `bindLiveShellActions`.
+- `<metre-onboarding-card>`: dismiss and prompt-picked (-> sessions.send
+  against the selected session) wired through the same binder, backed
+  by the existing in-memory onboarding-preference store.
+- Topbar gained a notification entry point (`metre-topbar-notifications`
+  + unread badge via `unreadNotificationCount`).
+
+Deliberately deferred (not wired, not deleted):
+- `desktop-notify-bridge.ts`: no settings/topbar control yet requests
+  the browser Notification permission, so there is no real user gesture
+  to hang it off. Left as a named, justified exception in the new guard
+  test rather than silently wired to a fake button.
+
+Deleted (no backend RPC exists, so wiring would mean fake buttons):
+- Memory editor (`metre-memory-editor.ts` + `memory-editor-state.ts`):
+  no project-memory persistence RPC.
+- Side-ask card (`metre-side-ask-card.ts` + `side-ask-store.ts`): no
+  side-ask RPC.
+- Version switcher (`metre-version-switcher.ts` + `turn-version-store.ts`):
+  no multi-version turn history RPC.
+
+Orphan controller cleanup (apps/metre-web/src/controllers/, plus
+state/app-view-model.ts and state/composer-queue-store.ts, whose only
+consumers were these controllers): verified by real-import grep (not
+basename matches alone, which produced a false positive for
+composer-controller.ts via a stray comment) that `metre-app.ts` now
+owns composer draft state directly via `@state()` and inline handlers
+with nothing left instantiating any of these controllers. All five
+(composer/message/runtime/shell/sidebar) plus their tests removed.
+`pane-controller.ts` and `board-controller` were checked and kept —
+still genuinely referenced.
+
+Added `testing/no-orphan-modules.test.ts`: walks main.ts's real static
++ dynamic import graph and asserts every non-test .ts file under src/
+is reachable from it, with three whitelist buckets kept separate since
+they differ in kind: pure test infra (`e2e-harness.ts`), the
+deliberately-deferred desktop-notify-bridge above, and 23 pre-existing
+out-of-scope legacy orphans from parallel branches, left for a
+dedicated follow-up cleanup rather than silently absorbed into this
+PR's scope.
+
+Verification:
+- vitest run --maxWorkers=1 across all new/changed test files plus
+  app-hygiene-ratchet.test.ts and live-gateway-smoke.test.ts: 8 files /
+  191 tests passed.
+- oxlint -c .oxlintrc.json across all new/changed files: 0 warnings, 0
+  errors.
+- vite build: succeeded.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>

@@ -1,3 +1,4 @@
+import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -36,6 +37,7 @@ import {
   type StorageLike,
 } from "./state/workspace-prefs-bridge.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
+import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
 import { createBoundComposerWiring, type ComposerLiveWiring } from "./controllers/composer-live-wiring.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
@@ -53,6 +55,8 @@ import {
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
+import { parseGalleryQuery, type GalleryQuerySuccess } from "./testing/gallery/gallery-fixtures.js";
+import type { MetreGalleryPage } from "./testing/gallery/gallery-page.js";
 
 interface MetreBootstrapConfig {
   readonly basePath: string;
@@ -271,7 +275,12 @@ export function projectProvidersToEngineMenu(
       label: `外部引擎 ${index + 1}`,
       kind: "external-adapter",
       available: entry.canLaunchNow,
-      models: [],
+      unavailableHint: entry.hintZh,
+      // Only a real selectable-model engine gets an id->id model list; one whose
+      // adapter has no model concept (capabilities.supportsModelSelection === false,
+      // e.g. antigravity) stays empty so the menu never renders a picker for it.
+      models: entry.capabilities?.supportsModelSelection ? entry.models.map((id) => ({ id, label: id })) : [],
+      capabilities: entry.capabilities,
     })),
   ];
   const prevId = current?.selectedEngineId ?? null;
@@ -341,6 +350,23 @@ export function resolveVisibleApprovalQueue(
     return null;
   }
   return queue;
+}
+
+/**
+ * Extracts secondary-pane thread IDs (currently visible board voices) for
+ * concurrent reconnect catch-up. Returns an empty list while locked so no
+ * stale snapshot references leak behind the lock curtain.
+ */
+export function resolveSecondaryPaneThreadIds(
+  boardState: BoardControllerState,
+  locked = false,
+): readonly string[] {
+  if (locked || boardState.status === "locked" || !boardState.snapshot) {
+    return [];
+  }
+  return boardState.snapshot.voices
+    .map((voice) => voice.threadId)
+    .filter((id) => typeof id === "string" && id.trim().length > 0);
 }
 
 /**
@@ -424,6 +450,41 @@ async function bootstrapScenario(
   };
 
   await app.updateComplete;
+  window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
+}
+
+/**
+ * Component gallery bootstrap (`?gallery=1`): skips the gateway and §5.3
+ * scenario paths entirely and mounts a `<metre-gallery-page>` that renders
+ * every named shell component once from deterministic fixtures (see
+ * `testing/gallery/gallery-fixtures.ts`'s module header). The real
+ * `<metre-app>` host is hidden (not removed) so index.html's markup stays
+ * untouched and nothing here depends on `app`'s own render path.
+ *
+ * Paints the gallery's own `?theme=` choice onto <html> the same way
+ * `bindTheme` does for the live/scenario paths, so tokens.css resolves the
+ * exact day/night palette the capture harness asked for regardless of the
+ * OS preference on the machine taking the screenshot.
+ *
+ * Awaits `updateComplete` before signaling ready, matching
+ * `bootstrapScenario`'s contract with the capture harness.
+ */
+async function bootstrapGallery(app: MetreApp, query: GalleryQuerySuccess): Promise<void> {
+  applyThemeAttributes(document.documentElement, {
+    theme: query.theme === "night" ? "dark" : "light",
+    contrast: "normal",
+    reducedMotion: "0",
+  });
+  app.style.display = "none";
+  // Dynamic import: this module (and every shell component it registers)
+  // must never ship in the eagerly-loaded main chunk -- only a `?gallery=1`
+  // load pays for it, via its own lazily-fetched chunk.
+  await import("./testing/gallery/gallery-page.js");
+  const page = document.createElement("metre-gallery-page") as MetreGalleryPage;
+  page.theme = query.theme;
+  page.only = query.only;
+  document.body.appendChild(page);
+  await page.updateComplete;
   window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
 }
 
@@ -800,6 +861,17 @@ export async function bootstrap(): Promise<void> {
     return;
   }
 
+  // Component gallery mode: `?gallery=1` takes over the bootstrap before even
+  // the §5.3 scenario check below, mirroring that check's own contract (an
+  // unrecognized/absent query param falls through to the next path rather
+  // than failing closed). Checked first since it is the narrower, purely
+  // additive query param -- a URL can only ever ask for one of the two.
+  const galleryQuery = parseGalleryQuery(location.search);
+  if (galleryQuery.show) {
+    await bootstrapGallery(app, galleryQuery);
+    return;
+  }
+
   // §5.3 scenario mode: a `?scenario=<id>` query param with a recognized
   // id takes over the bootstrap entirely (no gateway, no WebSocket) for
   // the screenshot/capture harness. An unrecognized `scenario` value, or
@@ -856,6 +928,16 @@ export async function bootstrap(): Promise<void> {
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
+  let runtimeError: { message: string; code?: number } | null = null;
+  const actionRpc = createExternalEngineDispatch({
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+    getMenu: () => selectedEngineMenu,
+    onError: (error) => {
+      runtimeError = describeDispatchError(error);
+      requestRepaint?.();
+    },
+  });
   let lockStatus: MetreLockStatus | null = null;
   let approvalController: ApprovalController | null = null;
   let approvalThreadId: string | null = null;
@@ -879,15 +961,31 @@ export async function bootstrap(): Promise<void> {
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
   let refreshApprovals: () => Promise<void> = async () => {};
+  let runReconnectCatchup: () => Promise<void> = async () => {};
+
+  const reconnectCatchup = new ThreadReconnectCatchup({
+    rpc: gateway,
+    replayThread: (threadId) => app.syncThread(threadId),
+    isLocked: () => Boolean(lockStatus?.locked),
+    onUpdated: () => {
+      if (disposed) {
+        return;
+      }
+      if (selectedKey && !lockStatus?.locked) {
+        approvalQueue = reconnectCatchup.getCachedApprovalQueue(selectedKey);
+      }
+      paint();
+    },
+  });
 
   const syncApprovalController = (nextKey: string | null): void => {
     if (nextKey === approvalThreadId) {
       return;
     }
     approvalThreadId = nextKey;
-    approvalQueue = null;
+    approvalQueue = reconnectCatchup.getCachedApprovalQueue(nextKey);
     approvalRefreshSeq += 1;
-    approvalController = nextKey ? new ApprovalController(gateway, nextKey) : null;
+    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey) : null;
   };
   syncApprovalController(selectedKey);
 
@@ -907,7 +1005,10 @@ export async function bootstrap(): Promise<void> {
   };
 
   const handleLockUnlocked = (): void => {
-    void refreshLockStatus().then(() => refreshApprovals());
+    void refreshLockStatus().then(() => {
+      void refreshApprovals();
+      void runReconnectCatchup();
+    });
     void refreshSessions();
     void liveFacade.refreshBoard();
   };
@@ -937,6 +1038,7 @@ export async function bootstrap(): Promise<void> {
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,
+      runtimeError,
       approvalQueue: resolveVisibleApprovalQueue(approvalQueue, locked),
       approvalController: locked ? null : approvalController,
       onApprovalQueueChanged: handleApprovalQueueChanged,
@@ -948,6 +1050,7 @@ export async function bootstrap(): Promise<void> {
         selectedEngineMenu,
       ),
       onEngineMenuChange: handleEngineMenuChange,
+      backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
     };
   };
   requestRepaint = paint;
@@ -975,6 +1078,7 @@ export async function bootstrap(): Promise<void> {
       if (lockStatus.locked) {
         approvalRefreshSeq += 1;
         approvalQueue = null;
+        reconnectCatchup.clearPendingForLock();
       }
       paint();
     }
@@ -1003,19 +1107,32 @@ export async function bootstrap(): Promise<void> {
         return;
       }
       approvalQueue = next.primary ? next : null;
+      reconnectCatchup.setPendingQueue(targetKey, approvalQueue);
       paint();
     } catch {
       // Safe fallback when connected to a gateway without thread.pending.list.
     }
   };
 
+  runReconnectCatchup = async () => {
+    if (disposed || gateway.getState() !== "connected") {
+      return;
+    }
+    const locked = Boolean(lockStatus?.locked);
+    await reconnectCatchup.catchUp({
+      selectedKey,
+      secondaryPaneThreadIds: resolveSecondaryPaneThreadIds(liveFacade.getBoardState(), locked),
+      sidebarSessions: sessions,
+    });
+  };
+
   gateway.onState((state) => {
     paint();
     if (state === "connected") {
-      void refreshSessions();
       void refreshLockStatus();
       void refreshApprovals();
       void composerWiring.refreshSlashCommands();
+      void refreshSessions().then(() => runReconnectCatchup());
     }
   });
   gateway.onEvent((event) => {
@@ -1032,8 +1149,15 @@ export async function bootstrap(): Promise<void> {
     app.onThreadEvent(envelope);
     liveFacade.notifyThreadEvent();
     composerWiring.notifyThreadEvent(envelope);
+    if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
+      paint();
+    }
     if (isApprovalRelatedThreadEvent(envelope)) {
-      void refreshApprovals();
+      if (envelope.threadId === selectedKey) {
+        void refreshApprovals();
+      } else if (!lockStatus?.locked) {
+        void reconnectCatchup.refreshPendingForThread(envelope.threadId);
+      }
     }
   });
 
@@ -1052,6 +1176,11 @@ export async function bootstrap(): Promise<void> {
     history.replaceState(null, "", url);
     paint();
     void refreshApprovals();
+    void reconnectCatchup.refreshBackgroundForThread(detail.key).then(() => {
+      if (!disposed && selectedKey === detail.key) {
+        paint();
+      }
+    });
   });
 
   const threadRpc = new ThreadRpcClient({
@@ -1060,7 +1189,7 @@ export async function bootstrap(): Promise<void> {
   });
 
   const actionsHandle = bindLiveShellActions(app, {
-    rpc: gateway,
+    rpc: actionRpc,
     threadRpc,
     getSelectedKey: () => selectedKey,
     setSelectedKey: (key) => {

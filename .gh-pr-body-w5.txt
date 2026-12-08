@@ -1,0 +1,91 @@
+## Summary
+
+Completes K8-3 W12 (`K8-3-gap.md` §3 item 15): judges each of the six
+previously-unreferenced widgets individually — wire in or delete, never
+leave a fake button or an orphan dead file — and cleans up the orphan
+controllers `composer/message/runtime/shell/sidebar` plus
+`state/app-view-model.ts` that W5–W10 absorbed without removing.
+
+### Wired in (no new backend RPC needed — all backed by state the live
+shell already has)
+
+- **`<metre-notification-center>`**: new `notification-triggers.ts`
+  (+ `.test.ts`) projects the three notification-worthy signals (task
+  complete, approval needed, disconnect) from the already-wired
+  approval queue, thread lifecycle, and connection-state into the
+  notification store. `main.ts` gained
+  `bindNotificationAndOnboardingActions`, which wires the center's four
+  intents (mark-read / mark-all-read / clear / clear-all) to real
+  state, following the same dispose-based cleanup contract as
+  `bindLiveShellActions`.
+- **`<metre-onboarding-card>`**: dismiss and prompt-picked (→
+  `sessions.send` against the currently selected session) wired through
+  the same binder, backed by the existing in-memory onboarding
+  preference store.
+- **Topbar**: gained a notification entry point
+  (`metre-topbar-notifications` event) with an unread badge via
+  `unreadNotificationCount`.
+
+### Deliberately deferred — not wired, not deleted
+
+- **`desktop-notify-bridge.ts`**: there is still no settings/topbar
+  control that requests the browser's Notification permission, so
+  there's no real user gesture to attach it to. Rather than wire it to
+  a fake button or silently leave it failing the orphan scan, it's
+  named as an explicit, justified exception in the new guard test,
+  flagged to be revisited the moment a real entry point lands.
+
+### Deleted — no backend RPC exists for these, so wiring would mean fake
+buttons
+
+- Memory editor (`metre-memory-editor.ts` + `memory-editor-state.ts` +
+  tests): no project-memory persistence RPC.
+- Side-ask card (`metre-side-ask-card.ts` + `side-ask-store.ts` +
+  tests): no side-ask RPC.
+- Version switcher (`metre-version-switcher.ts` +
+  `turn-version-store.ts` + tests): no multi-version turn history RPC.
+
+### Orphan controller cleanup
+
+`apps/metre-web/src/controllers/{composer,message,runtime,shell,sidebar}-controller.ts`
+(+ tests) and `state/{app-view-model,composer-queue-store}.ts` (+
+tests, the latter's only consumers being the deleted controllers) are
+removed. Verified by grepping real import statements rather than
+basenames alone — an earlier basename pass falsely flagged
+`composer-controller.ts` as referenced via a stray comment in
+`metre-composer-bar.ts`, not an actual import; `metre-app.ts` in fact
+already owns composer draft state directly via `@state()` and inline
+handlers. `pane-controller.ts` and `board-controller` were checked too
+and kept — they're still genuinely referenced.
+
+### New guard: `testing/no-orphan-modules.test.ts`
+
+Walks `main.ts`'s real static + dynamic import graph and asserts every
+non-test `.ts` file under `src/` is reachable from it. Three whitelist
+buckets are kept separate rather than merged, since they're different
+in kind:
+
+1. `KNOWN_TEST_ONLY_INFRA` — pure test infrastructure
+   (`testing/e2e-harness.ts`), unreachable by design.
+2. `KNOWN_DEFERRED_PENDING_UI_ENTRY` — `desktop-notify-bridge.ts`,
+   above.
+3. `KNOWN_OUT_OF_SCOPE_LEGACY_ORPHANS` — 23 pre-existing orphan files
+   from parallel branches (model-selector, pin-bar, session-tree,
+   context-menu, panes, several barrel `index.ts` files, etc.) that
+   predate this PR and are out of its scope; left named here for a
+   dedicated follow-up cleanup rather than silently absorbed.
+
+Each bucket also gets its own staleness check, so the moment any entry
+gets wired in or deleted by its own follow-up, this test flags it
+instead of letting the whitelist quietly rot.
+
+## Verification
+
+- `vitest run --maxWorkers=1` across all new/changed test files plus
+  `app-hygiene-ratchet.test.ts` and `live-gateway-smoke.test.ts`:
+  **8 files / 191 tests passed**.
+- `oxlint -c .oxlintrc.json` across all new/changed files: **0
+  warnings, 0 errors**.
+- `vite build`: succeeded.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
