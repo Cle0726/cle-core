@@ -185,6 +185,25 @@ await captureShots({
       timeout: 30_000,
     });
     await page.locator(".pk-mout__meta").filter({ hasText: "4 个文件" }).waitFor();
+    const meta = (await page.locator(".pk-mout__meta").textContent())?.trim();
+    if (meta !== "4 个文件") {
+      throw new Error(`outputs meta should read exactly "4 个文件", got ${JSON.stringify(meta)}`);
+    }
+    // The page must sit at the top of the preview pane: the workbench's .pk-wb-preview carries
+    // align-content: center, which vertically centres a block-level .is-page unless cleared.
+    const offset = await page.evaluate(() => {
+      const pane = document.querySelector(".pk-wb-preview.is-page");
+      const sheet = pane?.querySelector(":scope > .pk-wb-page.pk-mout");
+      if (!pane || !sheet) {
+        return null;
+      }
+      return sheet.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    });
+    if (offset === null || offset > 8) {
+      throw new Error(
+        `.pk-mout/.pk-wb-page should start at the top of .pk-wb-preview, got offset ${offset}px`,
+      );
+    }
     await page.waitForTimeout(300);
   },
 });
