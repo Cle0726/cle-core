@@ -577,6 +577,7 @@ describe("tag text parts", () => {
       ["pk-ml-wt__branch", "login-blue"],
     ]);
     expect(text?.textContent).toBe("pinkie-web · login-blue");
+    expect(text?.querySelector<HTMLElement>(".pk-ml-wt__branch")?.title).toBe("login-blue");
   });
 
   it("keeps a single-part label as plain text", async () => {
