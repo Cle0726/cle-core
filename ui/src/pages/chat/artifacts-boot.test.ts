@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installArtifacts } from "./artifacts-boot.ts";
 
@@ -250,11 +251,9 @@ describe("installArtifacts", () => {
 });
 
 describe("artifacts stylesheet", () => {
-  const artifactsCss = readFileSync(
-    resolve(process.cwd(), "src/styles/chat/artifacts.css"),
-    "utf8",
-  );
-  const stylesCss = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+  const here = dirname(fileURLToPath(import.meta.url));
+  const artifactsCss = readFileSync(resolve(here, "../../styles/chat/artifacts.css"), "utf8");
+  const stylesCss = readFileSync(resolve(here, "../../styles.css"), "utf8");
 
   it("is imported by styles.css", () => {
     expect(stylesCss).toMatch(/@import\s+(?:url\()?["']\.\/styles\/chat\/artifacts\.css["']/);
