@@ -88,6 +88,19 @@ describe("chat/checkpoint.css", () => {
     expect(declarationsFor(".pinkie-ckpt-note")).toContain("color: #8a2747");
   });
 
+  it("paints an opaque day card so the grey mask cannot dim the right-hand notes", () => {
+    // The shared skin's card is translucent; over the mask the notes were 4.4-5.2:1.
+    // (0,3,1) beats the skin's `html[data-theme-mode="dark"] .laolao-modal` (0,2,1).
+    const day = declarationsFor("html:not([data-pinkie-night]) .laolao-modal.pinkie-ckpt-modal");
+    expect(day).toContain("background: linear-gradient(145deg, #fffcfd, #fdf0f6)");
+    expect(day).toContain("color: #603249");
+    expect(day).not.toMatch(/rgba|transparent|hsla/);
+    // Night keeps its own opaque card.
+    expect(declarationsFor("html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal")).toContain(
+      "background: #2a2027",
+    );
+  });
+
   it("keeps 「回到这一轮之前」 white text >= 4.5:1, hover included, outside Metre", () => {
     // The shared skin's #dc4e8b gradient (and lighter hover) left white at ~4.05:1.
     const selector =
