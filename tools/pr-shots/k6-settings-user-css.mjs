@@ -115,11 +115,15 @@ await captureShots({
     await page.getByText("单测全过了。", { exact: true }).first().waitFor({ timeout: 30_000 });
     const settings = page.locator('a.sidebar-footer-icon[aria-label="设置"]');
     if (!(await settings.isVisible())) {
-      // 820: the nav is collapsed; open it the way a user would.
+      // 820: the nav is a closed drawer; open it with the topbar menu button
+      // (app-topbar.ts .topbar-nav-toggle) and wait until the drawer reports
+      // open and the footer settings icon is really visible.
+      const drawerToggle = page.locator("button.topbar-nav-toggle");
+      await drawerToggle.click({ timeout: 30_000 });
       await page
-        .locator(".topbar-nav-toggle:visible, .nav-collapse-toggle:visible")
-        .first()
-        .click({ timeout: 30_000 });
+        .locator('button.topbar-nav-toggle[aria-expanded="true"]')
+        .waitFor({ state: "attached", timeout: 10_000 });
+      await settings.waitFor({ state: "visible", timeout: 10_000 });
     }
     await settings.click({ timeout: 30_000 });
     const panel = page.locator("#laolao-user-settings:not([hidden])");
