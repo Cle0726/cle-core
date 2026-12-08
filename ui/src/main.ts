@@ -3,8 +3,10 @@ import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCapabilities } from "./lib/capabilities-cron/capabilities-boot.ts";
+import { installCleSignature } from "./lib/cle-signature/cle-signature-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
 import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
+import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDesensitize } from "./lib/desensitize/desensitize-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installLaserPointer } from "./lib/laser-pointer/laser-pointer-boot.ts";
@@ -29,7 +31,6 @@ import { installMetreThumbs } from "./lib/metre-thumbs/metre-thumbs-boot.ts";
 import { installMetreTransition } from "./lib/metre-transition/metre-transition-boot.ts";
 import { installModeSwitcher } from "./lib/mode-switch/mode-switcher-boot.ts";
 import { installMotionPreference } from "./lib/motion-preference-boot.ts";
-import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
@@ -116,6 +117,9 @@ installSplashFx();
 installPinkieCrew();
 // K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
 installCompactionGlyph();
+// K6: 「C.le.」 signature geometry on window.CleSignature / window.Pinkie.cleSignature.
+// Inert when the legacy laolao-cle-signature.js injection already owns window.CleSignature.
+installCleSignature();
 // K6: Metre keymap (? opens the shortcut overview, Windows / Linux Ctrl+B toggles the sidebar)
 // and window.Pinkie.metreKeymap.groups for the overview; inert with the legacy injection.
 installMetreKeymap();
