@@ -17,8 +17,12 @@ const ASSISTANT_TEXT = "已整理本季度预算差异表，关键变动项已�
 const PINKIE_DAY_BG = "rgb(255, 250, 251)";
 const PINKIE_NIGHT_BG = "rgb(43, 32, 41)";
 
-const SIDEBAR_TOGGLE =
-  'button.sidebar-toggle, button[aria-label*="侧栏"], button[aria-label*="侧边栏"], .laolao-classic-rail__toggle, .chat-workspace-rail__collapse-toggle';
+// 窄屏下侧栏是 .shell-nav 抽屉，真正的开关是顶栏的 .topbar-nav-toggle，按顺序优先尝试。
+// （.first() 按 DOM 顺序取，合在一个选择器里可能先拿到隐藏的旧开关。）
+const SIDEBAR_TOGGLES = [
+  "button.topbar-nav-toggle",
+  'button.sidebar-toggle, button[aria-label*="侧栏"], button[aria-label*="侧边栏"], .laolao-classic-rail__toggle, .chat-workspace-rail__collapse-toggle',
+];
 
 const now = Date.now();
 
@@ -80,28 +84,92 @@ async function prepare({ page }) {
   await page.route(BLOCKED_CSS, (route) => route.fulfill(BLOCKED_CSS_RESPONSE));
 }
 
+function isBoxInViewport(box, viewport) {
+  return Boolean(
+    box &&
+    viewport &&
+    box.width > 0 &&
+    box.height > 0 &&
+    box.x >= 0 &&
+    box.y >= 0 &&
+    box.x + box.width <= viewport.width &&
+    box.y + box.height <= viewport.height,
+  );
+}
+
 async function isSidebarOpen(page) {
   const sidebar = page.locator("aside.sidebar").first();
   if (!(await sidebar.isVisible().catch(() => false))) {
     return false;
   }
+  // 窄屏抽屉收起时只是 translateX(-100%) 移出画面，宽度仍在，必须同时看横坐标。
   const box = await sidebar.boundingBox().catch(() => null);
-  return Boolean(box && box.width > 80);
+  return Boolean(box && box.width > 80 && box.x >= 0 && box.x + box.width > 80);
 }
 
+async function findVisibleToggle(page) {
+  for (const selector of SIDEBAR_TOGGLES) {
+    const toggle = page.locator(selector).first();
+    if (await toggle.isVisible().catch(() => false)) {
+      return toggle;
+    }
+  }
+  return null;
+}
+
+// 返回 true 表示本函数打开了窄屏抽屉，调用方负责收起。
 async function ensureSidebarOpen(page) {
   const viewport = page.viewportSize();
   if (!viewport || viewport.width > 820) {
-    return;
+    return false;
   }
   if (await isSidebarOpen(page)) {
+    return false;
+  }
+  const toggle = await findVisibleToggle(page);
+  if (!toggle) {
+    return false;
+  }
+  await toggle.click();
+  await page
+    .waitForFunction(
+      () => document.querySelector(".shell-nav")?.getBoundingClientRect().left === 0,
+      null,
+      { timeout: 3_000 },
+    )
+    .catch(() => {});
+  await page.waitForTimeout(300);
+  return isSidebarOpen(page);
+}
+
+async function closeSidebarDrawer(page) {
+  if (!(await isSidebarOpen(page))) {
     return;
   }
-  const toggle = page.locator(SIDEBAR_TOGGLE).first();
-  if (await toggle.isVisible().catch(() => false)) {
-    await toggle.click();
-    await page.waitForTimeout(300);
+  // 派发到遮罩上，不按 Escape、不按坐标点击，避免误触撤销提示。
+  await page
+    .locator(".shell-nav-backdrop")
+    .first()
+    .dispatchEvent("click")
+    .catch(() => {});
+  const closed = await page
+    .waitForFunction(
+      () => {
+        const nav = document.querySelector(".shell-nav");
+        return !nav || nav.getBoundingClientRect().right <= 0;
+      },
+      null,
+      { timeout: 3_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  if (!closed) {
+    const toggle = await findVisibleToggle(page);
+    if (toggle) {
+      await toggle.click();
+    }
   }
+  await page.waitForTimeout(300);
 }
 
 async function setup({ page }) {
@@ -131,7 +199,7 @@ async function setup({ page }) {
     .waitFor({ state: "hidden", timeout: 15_000 })
     .catch(() => {});
 
-  await ensureSidebarOpen(page);
+  const openedDrawer = await ensureSidebarOpen(page);
 
   // 只命中 laolao-session-list / laolao-metre-list 装饰过、真正带归档按钮的行，
   // 避开 Lit 原生侧栏里隐藏的同 key 行。
@@ -152,14 +220,40 @@ async function setup({ page }) {
     .waitFor({ state: "visible", timeout: 5_000 })
     .then(() => true)
     .catch(() => false);
-  if (revealed) {
+  const archiveBox = revealed ? await archiveButton.boundingBox().catch(() => null) : null;
+  if (isBoxInViewport(archiveBox, page.viewportSize())) {
     await archiveButton.click();
   } else {
-    // 窄屏下悬停无法展开 .laolao-row-actions 时才退回到直接派发点击。
+    // 悬停没展开操作区，或按钮仍在画面外（窄屏抽屉）时，退回到直接派发点击。
     await archiveButton.dispatchEvent("click");
   }
 
-  await page.locator(".pinkie-archive-undo").first().waitFor({ state: "visible", timeout: 10_000 });
+  const undoToast = page.locator(".pinkie-archive-undo").first();
+  await undoToast.waitFor({ state: "visible", timeout: 10_000 });
+
+  // 窄屏抽屉和遮罩会压住底部居中的撤销提示，归档完成后收起，截图只留提示本身。
+  if (openedDrawer) {
+    await closeSidebarDrawer(page);
+    await undoToast.waitFor({ state: "visible", timeout: 5_000 });
+  }
+
+  const toastBox = await undoToast.boundingBox();
+  assert.ok(
+    isBoxInViewport(toastBox, page.viewportSize()),
+    `undo toast should be fully inside the viewport, got ${JSON.stringify(toastBox)}`,
+  );
+  const obstruction = await undoToast.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const y = rect.top + rect.height / 2;
+    for (const x of [rect.left + 2, rect.left + rect.width / 2, rect.right - 2]) {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !element.contains(hit)) {
+        return hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : "nothing";
+      }
+    }
+    return null;
+  });
+  assert.equal(obstruction, null, "undo toast should not be covered by another element");
 
   const styles = await page.evaluate(() => {
     const toast = document.querySelector(".pinkie-archive-undo");
