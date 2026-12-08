@@ -19,6 +19,7 @@ import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
 import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
 import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
 import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
+import { installUpdateDialog } from "./pages/config/update-dialog-boot.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -75,6 +76,10 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
+// K6: native update card (window.__pinkieUpdateDialog / __pinkieUpdateResult /
+// __pinkieUpdateProgress, called by the desktop shells). Inert when the legacy
+// laolao-update-dialog.js injection already owns them.
+installUpdateDialog();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
