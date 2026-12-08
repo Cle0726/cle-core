@@ -5,11 +5,11 @@
 // native run-status runtime drives the band into "unsynced"; the shot shows the opened details
 // dialog with its 同步 button, and asserts PinkieMetreBackstage was never published.
 import assert from "node:assert/strict";
-import { captureShots } from "./lib.mjs";
+import { assertNoPinkieModeLabel, captureShots, enterMetreMode } from "./lib.mjs";
 
 const scenario = {
   assistantName: "Pinkie",
-  sessionKey: "agent:main:main",
+  sessionKey: "agent:metre:main",
   historyMessages: [],
   methodResponses: {
     "skills.status": {
@@ -33,8 +33,8 @@ const scenario = {
       path: "",
       sessions: [
         {
-          key: "agent:main:main",
-          agentId: "main",
+          key: "agent:metre:main",
+          agentId: "metre",
           kind: "direct",
           displayName: "Main",
           label: "Main",
@@ -71,10 +71,7 @@ await captureShots({
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
     await page.locator(".agent-chat__composer-combobox textarea").waitFor({ timeout: 30_000 });
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-laolao-mode", "metre");
-      window.dispatchEvent(new Event("laolao:modechange"));
-    });
+    await enterMetreMode(page);
     const band = page.locator(".chat-main .agent-chat__composer-controls .pk-metre-backstage");
     await band.waitFor({ timeout: 30_000 });
     // The unsynced text only appears after the 3s grace window and the next 1s repaint. Stop
@@ -113,5 +110,6 @@ await captureShots({
     // stay live here; the band never reads them (unit tests cover that).
     const published = await page.evaluate(() => Object.hasOwn(window, "PinkieMetreBackstage"));
     assert.equal(published, false, "native band must not publish window.PinkieMetreBackstage");
+    await assertNoPinkieModeLabel(page);
   },
 });
