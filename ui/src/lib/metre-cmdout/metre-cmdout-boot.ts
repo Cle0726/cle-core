@@ -226,10 +226,12 @@ function claimPinkie(target: MetreCmdoutTarget): Record<string, unknown> | null 
 export function installMetreCmdout(
   target: MetreCmdoutTarget = globalThis as unknown as MetreCmdoutTarget,
 ): MetreCmdoutBoot | null {
-  const doc = target.document;
-  if (!doc) {
+  const maybeDoc = target.document;
+  if (!maybeDoc) {
     return null;
   }
+  // Bound after the check: the hoisted helpers below do not see the narrowing.
+  const doc: Document = maybeDoc;
   const pinkie = claimPinkie(target);
   if (!pinkie) {
     return null;
