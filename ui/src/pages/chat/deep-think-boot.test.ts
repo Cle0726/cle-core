@@ -350,3 +350,114 @@ describe("startup home delegation (__laolaoStartupHome.delegateNativeSend)", () 
     expect(sends).toBe(1);
   });
 });
+
+describe("laolao-web-gpt-collab.js yield (win-coord #805, until #631)", () => {
+  const GLOBALS = ["__laolaoWebGptPrepareNextTurn", "__laolaoWebGptAllowNextSend"];
+
+  afterEach(() => {
+    // isolate: false — never leave a web-gpt script tag or global on the shared window.
+    for (const node of document.querySelectorAll('script[src*="laolao-web-gpt-collab"]')) {
+      node.remove();
+    }
+    for (const name of GLOBALS) {
+      Reflect.deleteProperty(window, name);
+    }
+  });
+
+  const pressEnter = () => {
+    const input = document.querySelector("textarea")!;
+    input.value = "深入想想";
+    const enter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    const seen = vi.fn();
+    document.body.addEventListener("keydown", seen);
+    input.dispatchEvent(enter);
+    document.body.removeEventListener("keydown", seen);
+    return { enter, seen };
+  };
+
+  const expectUntouchedSends = async () => {
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+    sendBtn().dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(sends).toBe(1);
+    const { enter, seen } = pressEnter();
+    expect(enter.defaultPrevented).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(calls).toEqual([]);
+  };
+
+  it.each(GLOBALS)("yields completely when %s is present at install", async (name) => {
+    window.localStorage.setItem(`laolao:deep-think-tier:${SESSION}`, "boost");
+    const target = makeTarget({ [name]: () => true });
+    boot = installDeepThink(target);
+    expect(boot).toBeNull();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(polls).toEqual([]);
+    await expectUntouchedSends();
+  });
+
+  it("yields completely when the web-gpt-collab script tag is present at install", async () => {
+    window.localStorage.setItem(`laolao:deep-think-tier:${SESSION}`, "full");
+    const script = document.createElement("script");
+    script.src = "/laolao-web-gpt-collab.js?v=1";
+    document.head.append(script);
+    const target = makeTarget();
+    boot = installDeepThink(target);
+    expect(boot).toBeNull();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(polls).toEqual([]);
+    await expectUntouchedSends();
+  });
+
+  it("yields when the web-gpt-collab composer button is in the page at install", () => {
+    const collab = document.createElement("button");
+    collab.className = "laolao-web-gpt-collab";
+    document.querySelector(".agent-chat__composer-actions")!.append(collab);
+    const target = makeTarget();
+    expect(installDeepThink(target)).toBeNull();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+  });
+
+  it("steps down on the next send once __laolaoWebGptPrepareNextTurn appears after install", async () => {
+    const target = makeTarget();
+    boot = installDeepThink(target);
+    expect(boot).not.toBeNull();
+    boot!.api.setTier("boost");
+    expect(nativeBtn()).not.toBeNull();
+    nativeBtn()!.click();
+    expect(document.querySelector("#pinkie-deep-think-menu")).not.toBeNull();
+    Object.assign(target, { __laolaoWebGptPrepareNextTurn: () => true });
+    await expectUntouchedSends();
+    expect(nativeBtn()).toBeNull();
+    expect(document.querySelector("#pinkie-deep-think-menu")).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(stops).toBe(1);
+    // Stays down: neither a poll tick nor mount() brings it back.
+    polls[0]!();
+    expect(boot!.mount()).toBe(false);
+    expect(nativeBtn()).toBeNull();
+  });
+
+  it("steps down on the next poll once the web-gpt-collab script tag appears after install", async () => {
+    const target = makeTarget();
+    boot = installDeepThink(target);
+    boot!.api.setTier("marathon");
+    const script = document.createElement("script");
+    script.src = "/laolao-web-gpt-collab.js?v=2";
+    document.head.append(script);
+    polls[0]!();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(stops).toBe(1);
+    await expectUntouchedSends();
+  });
+});

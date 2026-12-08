@@ -15,6 +15,14 @@
  * observers, no new `window.__*`. The status capsule and work panel of the
  * injection are not part of this boot (kx12.todo W-K6-DT).
  *
+ * Also yields the whole feature to `laolao-web-gpt-collab.js` until #631
+ * migrates it (win-coord #805): both hook the same send in the capture phase
+ * and would replay each other's gesture. While that injection is in the page
+ * (its script tag, its composer button or either of its send globals) no
+ * button is mounted, `Pinkie.deepThink` is not published and no send is
+ * hooked; if it comes up after this boot started, the boot disposes itself on
+ * the next poll, mount or send and lets that event through untouched.
+ *
  * Source: ui/injections/laolao-deep-think.js
  */
 import {
@@ -48,6 +56,9 @@ const LEGACY_SIDEBAR = "__laolaoSidebar";
 const LEGACY_TOAST = "__laolaoToast";
 // ...and the startup home's send lease, which owns the replay of a first message.
 const LEGACY_HOME = "__laolaoStartupHome";
+// laolao-web-gpt-collab.js (ported by #631): its send globals, script tag and composer button.
+const WEB_GPT_GLOBALS = ["__laolaoWebGptPrepareNextTurn", "__laolaoWebGptAllowNextSend"];
+const WEB_GPT_MARKUP = 'script[src*="/laolao-web-gpt-collab.js"], .laolao-web-gpt-collab';
 const PANE = "openclaw-chat-pane";
 const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted", "metre"]);
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
@@ -112,8 +123,22 @@ function resolvePinkie(target: DeepThinkTarget): Record<string, unknown> | null 
   return pinkie;
 }
 
-/** Installs immediately. Returns null when something else already owns `Pinkie.deepThink`. */
+/** True while laolao-web-gpt-collab.js is in the page; this boot then stays out until #631. */
+export function webGptCollabOnline(target: DeepThinkTarget): boolean {
+  return (
+    WEB_GPT_GLOBALS.some((name) => typeof target[name] === "function") ||
+    target.document.querySelector(WEB_GPT_MARKUP) !== null
+  );
+}
+
+/**
+ * Installs immediately. Returns null when something else already owns
+ * `Pinkie.deepThink` or laolao-web-gpt-collab.js is in the page.
+ */
 export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
+  if (webGptCollabOnline(target)) {
+    return null;
+  }
   const pinkie = resolvePinkie(target);
   if (!pinkie) {
     return null;
@@ -194,6 +219,9 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   let btn: HTMLButtonElement | null = null;
   let menu: HTMLElement | null = null;
   let bypass = false;
+  let disposed = false;
+  // Replaced below once dispose() exists; true when this boot has stood down.
+  let stepDown = (): boolean => disposed;
   const el = (tag: string, className: string, text?: string): HTMLElement => {
     const node = doc.createElement(tag);
     node.className = className;
@@ -204,6 +232,9 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
 
   const sync = () => {
+    if (stepDown()) {
+      return;
+    }
     const tier = findDeepThinkTier(getTier());
     if (btn) {
       btn.classList.toggle("is-selected", Boolean(tier));
@@ -310,6 +341,9 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     btn = null;
   };
   const mount = (): boolean => {
+    if (stepDown()) {
+      return false;
+    }
     if (legacyActive()) {
       unmount();
       return false;
@@ -328,7 +362,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
 
   // Send hook: only while the native button is up, so the legacy one never double-arms.
-  const hooked = () => !bypass && btn?.isConnected === true && getTier() !== "";
+  const hooked = () => !stepDown() && !bypass && btn?.isConnected === true && getTier() !== "";
   // Same result shape as the injection's afterArm: the startup home awaits it
   // and keeps the draft when the status is "blocked" or "cancelled".
   const afterArm = async (
@@ -459,13 +493,6 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   doc.addEventListener("keydown", onKeydown, true);
   doc.addEventListener("pointerdown", onPointerdown, true);
 
-  const poll = (pinkie.domWatch as { poll?: Poll } | undefined)?.poll;
-  const watch = poll?.(() => {
-    if (!mount() && legacyActive()) {
-      watch?.stop?.();
-    }
-  }, POLL_MS);
-
   const api: DeepThinkApi = Object.freeze({
     tiers: DEEP_THINK_TIERS,
     getTier,
@@ -473,6 +500,28 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     arm: (sk = sessionKey()) => controller.arm(sk, getTier()),
     disarm: (sk = sessionKey()) => controller.disarm(sk),
   });
+  const dispose = () => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    doc.removeEventListener("click", onClick, true);
+    doc.removeEventListener("keydown", onKeydown, true);
+    doc.removeEventListener("pointerdown", onPointerdown, true);
+    watch?.stop?.();
+    unmount();
+    if (Object.getOwnPropertyDescriptor(pinkie, "deepThink")?.get?.() === api) {
+      Reflect.deleteProperty(pinkie, "deepThink");
+    }
+  };
+  // laolao-web-gpt-collab.js came up after install: hand it the whole feature and stay out.
+  stepDown = () => {
+    if (!disposed && webGptCollabOnline(target)) {
+      dispose();
+    }
+    return disposed;
+  };
+
   // Late legacy writes are ignored; configurable so dispose() can retract it
   // (the UI tests share one window: vitest `isolate: false`).
   Object.defineProperty(pinkie, "deepThink", {
@@ -482,22 +531,16 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     configurable: true,
   });
 
+  const poll = (pinkie.domWatch as { poll?: Poll } | undefined)?.poll;
+  const watch = poll?.(() => {
+    if (!mount() && legacyActive()) {
+      watch?.stop?.();
+    }
+  }, POLL_MS);
+
   mount();
 
-  return {
-    api,
-    mount,
-    dispose() {
-      doc.removeEventListener("click", onClick, true);
-      doc.removeEventListener("keydown", onKeydown, true);
-      doc.removeEventListener("pointerdown", onPointerdown, true);
-      watch?.stop?.();
-      unmount();
-      if (Object.getOwnPropertyDescriptor(pinkie, "deepThink")?.get?.() === api) {
-        Reflect.deleteProperty(pinkie, "deepThink");
-      }
-    },
-  };
+  return { api, mount, dispose };
 }
 
 /**
@@ -508,7 +551,7 @@ export function installDeepThink(
   win: DeepThinkTarget = globalThis as unknown as DeepThinkTarget,
 ): DeepThinkBoot | null {
   const doc = win.document;
-  if (!doc) {
+  if (!doc || webGptCollabOnline(win)) {
     return null;
   }
   if (doc.readyState === "loading") {
