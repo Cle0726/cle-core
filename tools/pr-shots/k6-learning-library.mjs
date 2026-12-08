@@ -29,7 +29,7 @@ await captureShots({
   // never visible. The shelf is open at capture (setup calls library.shelf() last), which also
   // hides its own entry button; a card inside the open drawer is the visible landmark instead
   // (runs 48164142387 / 48182104377).
-  ready: ".pinkie-library:not([hidden]) .pinkie-library__card",
+  ready: ".pinkie-library:not([hidden]) .pinkie-library__card >> nth=0",
   // lib.mjs contract: stub the legacy injection before navigation (no reload in setup).
   async prepare({ page }) {
     await page.route(BLOCKED, (route) => {
