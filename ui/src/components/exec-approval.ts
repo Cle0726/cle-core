@@ -7,8 +7,13 @@ import type {
   ExecApprovalRequest,
   ExecApprovalRequestPayload,
 } from "../app/exec-approval.ts";
-import { t } from "../i18n/index.ts";
+import { i18n, t } from "../i18n/index.ts";
 import "./modal-dialog.ts";
+import {
+  localizeExpirySubtitle,
+  localizeMetaLabel,
+  localizeMetaValue,
+} from "./metre-perm-controller.ts";
 import {
   metreApprovalTitle,
   metreQueueActive,
@@ -56,9 +61,11 @@ function renderMetaRow(label: string, value?: string | null, opts?: { path?: boo
   if (!value) {
     return nothing;
   }
-  const displayValue = opts?.path ? formatApprovalDisplayPath(value) : value;
+  const locale = i18n.getLocale();
+  const rawValue = opts?.path ? formatApprovalDisplayPath(value) : value;
+  const displayValue = localizeMetaValue(label, rawValue, locale);
   return html`<div class="exec-approval-meta-row">
-    <span>${label}</span><span>${displayValue}</span>
+    <span>${localizeMetaLabel(label, locale)}</span><span>${displayValue}</span>
   </div>`;
 }
 
@@ -187,10 +194,12 @@ function renderExecApprovalPrompt(props: ExecApprovalProps, metre: MetreCardExtr
   }
   const request = active.request;
   const remainingMs = active.expiresAtMs - Date.now();
-  const remaining =
+  const remaining = localizeExpirySubtitle(
     remainingMs > 0
       ? t("execApproval.expiresIn", { time: formatRemaining(remainingMs) })
-      : t("execApproval.expired");
+      : t("execApproval.expired"),
+    i18n.getLocale(),
+  );
   const queueCount = props.queue.length;
   const isPlugin = active.kind === "plugin";
   const title = isPlugin
