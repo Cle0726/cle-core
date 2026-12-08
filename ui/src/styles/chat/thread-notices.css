@@ -1,0 +1,30 @@
+/* Thread-event notices: "session replaced" rows (compaction / midnight
+   rollover) under the last message. DOM, identical in the legacy
+   laolao-thread-events.js and the native thread-events boot:
+     .pinkie-chat-compaction[data-pinkie-compaction]
+       > .pk-thread-notices > .pk-thread-notice > b (label) + span (text)
+   Secondary text, label separated from the text, left edge on the message
+   text column. 54px is the measured offset of assistant reply text from the
+   thread's left edge in the Pinkie skin at 1440 and 820
+   (tools/pr-shots/thread-notices.mjs asserts it against .chat-text). */
+.pinkie-chat-compaction .pk-thread-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 16px 14px var(--pk-thread-notice-inset, 54px);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.pinkie-chat-compaction .pk-thread-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+}
+
+.pinkie-chat-compaction .pk-thread-notice > b {
+  font-weight: 600;
+}
