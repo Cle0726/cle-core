@@ -3,15 +3,19 @@ import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
+import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
+import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installMetreSkin } from "./lib/metre-skin/metre-skin-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
+import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
+import { installRest } from "./lib/rest-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
@@ -37,6 +41,9 @@ syncDocumentPublicAssetLinks();
 // K6-17: keep html[data-pinkie-night] in step with the native theme before first paint.
 // Inert when a legacy injection already installed window.__pinkieNight.
 installNightMode();
+// K6-17: answer prefers-reduced-motion from the app setting (设置 → 减少动效) instead of the
+// OS flag, before any other boot reads it. Inert when a legacy injection owns window.__pinkieMotion.
+installMotionPreference();
 // K6: Metre skin JS (decor stylesheets, popovers, tempo, wording, splash guess) +
 // window.__pinkieMetreShowsText bridge; inert when laolao-metre-skin.js already ran.
 installMetreSkin();
@@ -47,6 +54,8 @@ installDomWatch();
 installTokenFormat();
 // K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
 installPinkieTuning();
+// K6-18: 打盹和自动减负 on window.__pinkieRest (inert when a legacy injection owns it).
+installRest();
 // K6-17: low-priority prefetch hints for static same-origin routes.
 installPageWarmup();
 // K6-17: shared motion primitives on window.PinkieMotion (inert when a legacy injection owns it).
@@ -83,6 +92,12 @@ installSessionListBridge();
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
+// K6: composer 「工具箱」 tray (laolao-composer-tray.js); no window global,
+// inert while the legacy injection owns window.__pinkieComposerTray.
+installComposerTray();
+// K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
+// Inert when the legacy injection already owns Pinkie.metreAllow.
+installMetreAllow();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
