@@ -416,6 +416,13 @@ export class MetreComposerBar extends LitElement {
         var(--metre-line) 0deg
       );
     }
+    .usage-label {
+      flex: none;
+      margin-left: -8px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--metre-muted);
+    }
     .status-dot {
       flex: none;
       width: 8px;
@@ -485,6 +492,16 @@ export class MetreComposerBar extends LitElement {
     el.style.height = `${next}px`;
   }
 
+  /** Focus the textarea with the caret at the end (e.g. after a draft-stash restore). */
+  focusInput(): void {
+    const el = this.renderRoot.querySelector<HTMLTextAreaElement>(".input");
+    if (!el) {
+      return;
+    }
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }
+
   /** Opens/updates or closes the slash menu to match the current draft + command set.
    * Only active while the user is still typing the command token itself (no whitespace yet),
    * so entering arguments like `/help foo` after selecting a command never re-opens the menu. */
@@ -509,6 +526,8 @@ export class MetreComposerBar extends LitElement {
   override render(): TemplateResult {
     const hasText = this.value.trim().length > 0;
     const submitDisabled = !this.streaming && (this.disabled || !hasText);
+    const usageRatio = Number.isFinite(this.usageRatio) ? Math.min(1, Math.max(0, this.usageRatio)) : 0;
+    const usagePercent = Math.round(usageRatio * 100);
     return html`
       <div class="shell" part="bar">
         <div class="stagefx" aria-hidden="true">
@@ -554,6 +573,7 @@ export class MetreComposerBar extends LitElement {
               @keydown=${this.handleKeydown}
             ></textarea>
             ${this.hintLabel ? html`<span class="hint">${this.hintLabel}</span>` : nothing}
+            <slot name="stash"></slot>
             <input
               class="file-input"
               type="file"
@@ -608,9 +628,12 @@ export class MetreComposerBar extends LitElement {
             <span
               class="usage-ring"
               role="img"
-              aria-label="用量 ${Math.round(this.usageRatio * 100)}%"
-              style=${`--metre-composer-usage-ratio: ${this.usageRatio}`}
+              aria-label="用量 ${usagePercent}%"
+              style=${`--metre-composer-usage-ratio: ${usageRatio}`}
             ></span>
+            ${usageRatio > 0
+              ? html`<span class="usage-label" aria-hidden="true">${usagePercent}%</span>`
+              : nothing}
             <span class="status-dot" data-state=${this.connectionState} role="status"></span>
             <button type="button" class="more" aria-label="更多" @click=${this.handleMoreClick}>
               ···
