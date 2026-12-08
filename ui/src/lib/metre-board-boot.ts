@@ -25,7 +25,9 @@ import {
 
 export const METRE_BOARD_STATE_EVENT = "pinkie:metre-board-state";
 const LEGACY = ["_", "_pinkieMetreBoardData"].join("");
+/** Both trigger a fetch, but only while the score panel is open (see `isBoardOpen`). */
 const REFRESH_EVENTS = ["pinkie:run-view", "pinkie:metre-board-open"] as const;
+const BOARD_OPEN_ATTR = "data-metre-board";
 const REFRESH_DEBOUNCE_MS = 400;
 
 export interface MetreBoardBootClient {
@@ -112,9 +114,13 @@ export function startMetreBoardBoot(
     return yielded;
   };
   const isMetre = () => doc.documentElement.getAttribute("data-laolao-mode") === "metre";
+  // Legacy contract (`laolao-metre-board-data.js` refresh/refreshSoon): never pull the full
+  // snapshot while the score panel is closed. The board host marks the open state on <html>;
+  // opening dispatches `pinkie:metre-board-open`, closing removes the attribute.
+  const isBoardOpen = () => doc.documentElement.hasAttribute(BOARD_OPEN_ATTR);
 
   async function refresh(): Promise<void> {
-    if (disposed || !isMetre() || yieldedToLegacy()) {
+    if (disposed || !isMetre() || !isBoardOpen() || yieldedToLegacy()) {
       return;
     }
     if (!gateway) {

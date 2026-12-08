@@ -31,10 +31,12 @@ describe("metre-board-boot", () => {
   afterEach(() => {
     vi.useRealTimers();
     document.documentElement.removeAttribute("data-laolao-mode");
+    document.documentElement.removeAttribute("data-metre-board");
     document.documentElement.removeAttribute("data-metre-board-status");
   });
 
   it("fetches the snapshot on run-view and announces the state", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const request = vi.fn(async () => SNAPSHOT);
     const seen: string[] = [];
     const onState = (event: Event) =>
@@ -54,7 +56,35 @@ describe("metre-board-boot", () => {
     expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
   });
 
+  it("does not pull the snapshot while the score panel is closed, and resumes when it opens", async () => {
+    const request = vi.fn(async () => SNAPSHOT);
+    const boot = startMetreBoardBoot(target(), { request });
+    try {
+      // Closed board: run-view alone must not trigger a full snapshot pull.
+      window.dispatchEvent(new CustomEvent("pinkie:run-view", { detail: {} }));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(request).not.toHaveBeenCalled();
+      expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
+
+      // Opening the board sets the host attribute and fires the open event.
+      document.documentElement.setAttribute("data-metre-board", "plan");
+      window.dispatchEvent(new Event("pinkie:metre-board-open"));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(request).toHaveBeenCalledTimes(1);
+
+      // Closing it again stops the run-view refresh.
+      document.documentElement.removeAttribute("data-metre-board");
+      window.dispatchEvent(new Event("pinkie:metre-board-closed"));
+      window.dispatchEvent(new CustomEvent("pinkie:run-view", { detail: {} }));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
   it("does not yield early: a legacy global published after boot (deferred script) wins on DOMContentLoaded", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const key = ["_", "_pinkieMetreBoardData"].join("");
     const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
     const request = vi.fn(async () => SNAPSHOT);
@@ -76,6 +106,7 @@ describe("metre-board-boot", () => {
   });
 
   it("rechecks lazily before each fetch when legacy appears after load", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const key = ["_", "_pinkieMetreBoardData"].join("");
     const request = vi.fn(async () => SNAPSHOT);
     const boot = startMetreBoardBoot(target(), { request });
@@ -89,6 +120,7 @@ describe("metre-board-boot", () => {
   });
 
   it("does not announce a fetch that resolves after yielding to legacy on DOMContentLoaded", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const key = ["_", "_pinkieMetreBoardData"].join("");
     const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
     let resolveSnapshot: (value: unknown) => void = () => {};
@@ -125,6 +157,7 @@ describe("metre-board-boot", () => {
   });
 
   it("never sends timeoutMs in RPC params and enforces the timeout client-side", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const request = vi.fn((_m: string, _p?: unknown) => new Promise<unknown>(() => {}));
     const boot = startMetreBoardBoot(target(), { request });
     const done = boot?.refresh();
@@ -136,6 +169,7 @@ describe("metre-board-boot", () => {
   });
 
   it("setClient only refreshes on change, and null outside metre does not write stale", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const request = vi.fn(async () => SNAPSHOT);
     const c = { request };
     const boot = startMetreBoardBoot(target(), c);
@@ -149,6 +183,7 @@ describe("metre-board-boot", () => {
   });
 
   it("marks the view stale when the gateway disconnects", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const request = vi.fn(async () => SNAPSHOT);
     const boot = startMetreBoardBoot(target(), { request });
     await boot?.refresh();
@@ -158,6 +193,7 @@ describe("metre-board-boot", () => {
   });
 
   it("classifies a locked gateway without throwing", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const request = vi.fn(async () => {
       throw new Error("正式版中 Metre 需要先输入开发者密码解锁");
     });
@@ -169,6 +205,7 @@ describe("metre-board-boot", () => {
 
   it("does nothing outside metre mode", async () => {
     document.documentElement.setAttribute("data-laolao-mode", "pinkie");
+    document.documentElement.setAttribute("data-metre-board", "plan");
     const request = vi.fn(async () => SNAPSHOT);
     const boot = startMetreBoardBoot(target(), { request });
     await boot?.refresh();

@@ -51,11 +51,10 @@ await captureShots({
   setup: async ({ page }) => {
     await page.locator(".agent-chat__composer-combobox textarea").waitFor({ timeout: 30_000 });
     await enterMetreMode(page);
-    await page.evaluate(() => window.dispatchEvent(new Event("pinkie:metre-board-open")));
-    await page.locator('html[data-metre-board-status="ready"]').waitFor({ timeout: 30_000 });
-    // Ready only means the data boot ran; it has no surface of its own. Open the real score
-    // (总谱) panel from laolao-metre-board.js and wait for it and its slot cards to be visible,
-    // so the shot never shows the empty Main chat page.
+    // The native boot only pulls the snapshot while the score panel is open (legacy contract:
+    // closed board never requests the full snapshot). Open the real score (总谱) panel from
+    // laolao-metre-board.js first; its open() marks <html data-metre-board> and fires
+    // pinkie:metre-board-open, which is what lets the data boot fetch.
     const boardGlobal = ["_", "_pinkieMetreBoard"].join("");
     await page.waitForFunction((key) => typeof window[key]?.open === "function", boardGlobal, {
       timeout: 30_000,
@@ -65,6 +64,8 @@ await captureShots({
         window[key].open();
       }
     }, boardGlobal);
+    await page.locator("html[data-metre-board]").waitFor({ timeout: 30_000 });
+    await page.locator('html[data-metre-board-status="ready"]').waitFor({ timeout: 30_000 });
     const cardSelector = ".pk-metre-board .pk-metre-board__card[data-metre-slot]";
     await page.locator(".pk-metre-board").first().waitFor({ state: "visible", timeout: 30_000 });
     await page.locator(cardSelector).first().waitFor({ state: "visible", timeout: 30_000 });
