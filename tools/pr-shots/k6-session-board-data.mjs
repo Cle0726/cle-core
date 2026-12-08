@@ -9,8 +9,11 @@
 // the cle-core instance. The script fails unless the file was requested and
 // blocked, unless every injection method (view/subscribe/start/stop/open/usage)
 // is present, and unless start() + view() read the mocked running sessions
-// through the sidebar gateway in the real browser. The data layer draws
-// nothing itself, so the shots only prove the page is unchanged.
+// through the sidebar gateway in the real browser. At 1440 the shot then opens
+// the legacy laolao-session-board.js slide-out panel (Pinkie.sessionBoardUi.open,
+// what its 在跑 pill calls); that UI reads only window.Pinkie.sessionBoard, so
+// 编译内核 / 跑单测 in the panel come from the cle-core instance. The sidebar is
+// collapsed at 820, so that width only proves the page is unchanged.
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -19,6 +22,10 @@ const BLOCKED = "laolao-session-board-data.js";
 const BLOCKED_RE = /\/laolao-session-board-data\.js(?:\?|$)/;
 const API = ["view", "subscribe", "start", "stop", "open", "usage"];
 const SIDEBAR_KEY = "__laolaoSidebar";
+const RUNNING = [
+  ["agent:main:board-data:build", "编译内核"],
+  ["agent:main:board-data:tests", "跑单测"],
+];
 
 const scenario = {
   assistantName: "Pinkie",
@@ -97,7 +104,7 @@ await captureShots({
   route: "chat",
   scenario,
   widths: [1440, 820],
-  async setup({ page }) {
+  async setup({ page, width }) {
     const blocked = new Set();
     await page.route(BLOCKED_RE, (route) => {
       blocked.add(new URL(route.request().url()).pathname.split("/").pop());
@@ -139,9 +146,38 @@ await captureShots({
         board.stop();
       }
     });
-    const want = ["agent:main:board-data:build", "agent:main:board-data:tests"];
-    if (live.running !== 2 || !want.every((k) => live.keys.includes(k)) || live.notified < 1) {
+    if (
+      live.running !== 2 ||
+      !RUNNING.every(([key]) => live.keys.includes(key)) ||
+      live.notified < 1
+    ) {
       throw new Error(`Pinkie.sessionBoard view() not live: ${JSON.stringify(live)}`);
+    }
+    if (width < 900) {
+      return;
+    }
+
+    // Open the legacy panel through the same open() its pill calls, not by clicking
+    // the pill: the legacy pill yields to the native one once kx9 (#731) lands, and
+    // the two currently share the slot before .laolao-session-controls. The legacy
+    // panel is a bare section.pk-sb-panel on <body> (the native one lives in
+    // .pk-sb-panel-host) and reads only Pinkie.sessionBoard.
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
+    await page.waitForFunction(
+      () => typeof globalThis.Pinkie?.sessionBoardUi?.open === "function",
+      null,
+      { timeout: 30_000 },
+    );
+    if (!(await page.evaluate(() => globalThis.Pinkie.sessionBoardUi.open()))) {
+      throw new Error("legacy Pinkie.sessionBoardUi.open() refused to open the panel");
+    }
+    const panel = page.locator("body > section.pk-sb-panel");
+    await panel.waitFor({ state: "visible", timeout: 30_000 });
+    for (const [key, label] of RUNNING) {
+      await panel
+        .locator(`.pk-sb-row[data-sb-key="${key}"]`)
+        .filter({ hasText: label })
+        .waitFor({ timeout: 30_000 });
     }
   },
 });
