@@ -87,6 +87,8 @@ function pinRecapEnvironment() {
   }
   window.Date = FixedDate;
   localStorage.removeItem("pinkie.recap.prefs");
+  sessionStorage.removeItem("laolao:startup-home-seen");
+  sessionStorage.setItem("laolao:skip-entry-splash", "1");
   localStorage.setItem("laolao:active-mode", "metre");
   localStorage.setItem("laolao.workspaceMode.v1", "metre");
   const applyMode = () => {
@@ -134,13 +136,11 @@ await captureShots({
         () => true,
         () => false,
       );
-    if (!startupHomeFlagged) {
-      const chatMainCount = await page.locator(".chat-main").count();
-      assert.ok(
-        chatMainCount > 0,
-        "[k6-recap] startup home was not flagged and .chat-main is missing",
-      );
-    }
+    assert.equal(
+      startupHomeFlagged,
+      true,
+      '[k6-recap] html[data-laolao-startup-home="1"] was never set; startup home did not activate',
+    );
 
     await page
       .locator(".laolao-startup-home__recap")
