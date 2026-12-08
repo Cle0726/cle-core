@@ -1,5 +1,5 @@
 import { consume } from "@lit/context";
-import { html, LitElement } from "lit";
+import { html, LitElement, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type {
@@ -24,6 +24,7 @@ import {
   requestSessionUsageTimeSeries,
 } from "../../lib/sessions/index.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { onUsageCacheOwnerDecided, usageCacheOwner } from "./cache-owner.ts";
 import {
   createCacheRefreshScheduler,
   isUsageCachePending,
@@ -160,6 +161,8 @@ class UsagePage extends LitElement {
       this.context.agents.subscribe(() => this.requestUpdate()),
       () => window.removeEventListener("laolao:modechange", this.onModeChange),
       () => this.cacheRefresh.stop(),
+      // Owner is decided at DOMContentLoaded; re-render once it is (cache-owner.ts).
+      onUsageCacheOwnerDecided(() => this.requestUpdate()),
     ];
     this.applyGatewaySnapshot(this.context.gateway.snapshot, true);
   }
@@ -174,8 +177,11 @@ class UsagePage extends LitElement {
     if (changed.has("routeData")) {
       this.ensureInitialData();
     }
-    // K6 laolao-usage-cache: keep reloading while the usage cache rebuilds.
-    this.cacheRefresh.check();
+    // K6 laolao-usage-cache: keep reloading while the usage cache rebuilds, unless the
+    // legacy injection owns the panel (it schedules its own reloads).
+    if (usageCacheOwner() === "native") {
+      this.cacheRefresh.check();
+    }
   }
 
   override disconnectedCallback() {
@@ -679,7 +685,10 @@ class UsagePage extends LitElement {
           <div class="page-sub">${subtitleForRoute("usage")}</div>
         </div>
       </section>
-      ${renderUsage(props)} ${renderCachePanel(this.usageResult?.aggregates?.byModel)}
+      ${renderUsage(props)}
+      ${usageCacheOwner() === "native"
+        ? renderCachePanel(this.usageResult?.aggregates?.byModel)
+        : nothing}
     `;
   }
 }
