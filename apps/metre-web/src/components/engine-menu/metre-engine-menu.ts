@@ -58,8 +58,8 @@ export class MetreEngineMenu extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
       color: var(--metre-text);
       border-radius: 999px;
       padding: 4px 12px;
@@ -75,11 +75,11 @@ export class MetreEngineMenu extends LitElement {
       top: calc(100% + 4px);
       left: 0;
       min-width: 220px;
-      background: var(--metre-surface);
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 8px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
-      padding: 4px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
+      padding: 6px;
       z-index: 20;
     }
     .row {
@@ -92,20 +92,28 @@ export class MetreEngineMenu extends LitElement {
       color: var(--metre-text);
       text-align: left;
       padding: 6px 10px;
-      border-radius: 6px;
+      border-radius: 8px;
       font-size: 13px;
       cursor: pointer;
+      transition: background var(--motion-fast, 120ms) ease;
     }
     .row:hover:not([aria-disabled="true"]) {
-      background: var(--metre-accent-soft);
+      background: var(--metre-sidebar-hover);
     }
     .row[aria-checked="true"] {
+      background: var(--metre-accent-soft);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
       color: var(--metre-accent);
       font-weight: 600;
     }
     .row[aria-disabled="true"] {
       color: var(--metre-muted);
       cursor: not-allowed;
+    }
+    .unavailable-hint {
+      display: block;
+      font-size: 11px;
+      font-weight: normal;
     }
     .running-dot {
       width: 6px;
@@ -119,21 +127,25 @@ export class MetreEngineMenu extends LitElement {
       display: flex;
       flex-direction: column;
       gap: 2px;
+      border-top: 1px solid var(--metre-line);
+      padding-top: 4px;
     }
     .model-row {
       border: none;
       background: transparent;
-      color: var(--metre-muted);
+      color: var(--metre-text);
       text-align: left;
       padding: 4px 8px;
-      border-radius: 6px;
+      border-radius: 8px;
       font-size: 12px;
       cursor: pointer;
+      transition: background var(--motion-fast, 120ms) ease;
     }
     .model-row:hover {
-      background: var(--metre-accent-soft);
+      background: var(--metre-sidebar-hover);
     }
     .model-row[aria-checked="true"] {
+      background: var(--metre-accent-soft);
       color: var(--metre-accent);
       font-weight: 600;
     }
@@ -182,7 +194,7 @@ export class MetreEngineMenu extends LitElement {
         title=${row.unavailableHint ?? ""}
         @click=${() => this.handleEngineClick(row)}
       >
-        <span class="label">${row.label}</span>
+        <span class="label">${row.label}${row.unavailableHint ? html`<span class="unavailable-hint">${row.unavailableHint}</span>` : nothing}</span>
         ${row.running ? html`<span class="running-dot" aria-label="运行中"></span>` : nothing}
       </button>
       ${showModels && engine ? this.renderModels(engine.models) : nothing}

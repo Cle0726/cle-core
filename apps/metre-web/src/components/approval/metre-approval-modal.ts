@@ -104,22 +104,24 @@ export class MetreApprovalModal extends LitElement {
       inset: 0;
       margin: auto;
       transform: none;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 10px;
-      background: var(--metre-surface);
-      color: var(--metre-text);
+      width: min(460px, calc(100vw - 32px));
       padding: 0;
-      width: min(420px, calc(100vw - 32px));
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      background: var(--metre-card);
+      color: var(--metre-text);
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.2);
+      overflow: hidden;
     }
     dialog.approval-dialog::backdrop {
-      background: rgba(0, 0, 0, 0.32);
+      background: rgba(27, 26, 24, 0.42);
+      backdrop-filter: blur(6px);
     }
     .approval-card {
-      padding: 16px;
+      padding: 20px 22px 18px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
     .approval-card__source {
       font-size: 12px;
@@ -130,17 +132,23 @@ export class MetreApprovalModal extends LitElement {
       align-items: center;
       gap: 4px;
       font-size: 11px;
+      font-weight: 500;
       color: var(--metre-accent);
-      border: 1px solid var(--metre-accent);
+      background: var(--metre-accent-soft);
+      border: 1px solid var(--metre-line);
       border-radius: 999px;
-      padding: 1px 8px;
+      padding: 2px 8px;
       margin-left: 6px;
     }
     .approval-card__body {
       font-size: 13px;
-      line-height: 1.5;
+      line-height: 1.55;
       white-space: pre-wrap;
       word-break: break-word;
+      background: var(--metre-bg);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 12px 14px;
     }
     .approval-card__error {
       font-size: 12px;
@@ -150,10 +158,10 @@ export class MetreApprovalModal extends LitElement {
       width: 100%;
       box-sizing: border-box;
       border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
+      border-radius: 10px;
       background: var(--metre-bg);
       color: var(--metre-text);
-      padding: 6px 8px;
+      padding: 9px 12px;
       font: inherit;
       resize: vertical;
       min-height: 48px;
@@ -165,31 +173,38 @@ export class MetreApprovalModal extends LitElement {
     }
     button.approval-btn {
       border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      background: var(--metre-card);
       color: var(--metre-text);
-      border-radius: 6px;
-      padding: 6px 14px;
+      border-radius: 999px;
+      padding: 7px 16px;
       font: inherit;
+      font-size: 13px;
       cursor: pointer;
+      transition:
+        background var(--motion-fast, 120ms) ease,
+        border-color var(--motion-fast, 120ms) ease;
     }
     button.approval-btn:disabled {
       opacity: 0.5;
       cursor: default;
     }
     button.approval-btn--primary {
+      background: var(--metre-accent);
       border-color: var(--metre-accent);
-      color: var(--metre-accent);
+      color: var(--metre-card);
     }
     button.approval-btn--danger {
       border-color: var(--metre-danger);
       color: var(--metre-danger);
+      background: var(--metre-card);
     }
     .approval-queue-rest {
+      background: var(--metre-sidebar);
       border-top: 1px solid var(--metre-line);
-      padding: 8px 16px 12px;
+      padding: 10px 22px 14px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       max-height: 160px;
       overflow: auto;
     }
@@ -199,6 +214,10 @@ export class MetreApprovalModal extends LitElement {
       justify-content: space-between;
       gap: 8px;
       font-size: 12px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
+      padding: 6px 10px;
     }
     .approval-queue-row__label {
       overflow: hidden;

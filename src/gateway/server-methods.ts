@@ -235,6 +235,10 @@ const loadMetreBoardHandlers = lazyHandlerModule(
   () => import("./server-methods/metre-board.js"),
   (module) => module.metreBoardHandlers,
 );
+const loadMetreWebPreferenceHandlers = lazyHandlerModule(
+  () => import("./server-methods/metre-web-preference.js"),
+  (module) => module.metreWebPreferenceHandlers,
+);
 const loadToolsCatalogHandlers = lazyHandlerModule(
   () => import("./server-methods/tools-catalog.js"),
   (module) => module.toolsCatalogHandlers,
@@ -559,8 +563,19 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
     loadHandlers: loadAgentsBridgeAvailabilityHandlers,
   }),
   ...createLazyCoreHandlers({
-    methods: ["metre.board.snapshot", "metre.board.pendingCount", "metre.board.externalVoices"],
+    methods: [
+      "metre.board.snapshot",
+      "metre.board.pendingCount",
+      "metre.board.externalVoices",
+      "metre.board.pause",
+      "metre.board.stopAll",
+      "metre.board.resume",
+    ],
     loadHandlers: loadMetreBoardHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["pinkie.metreWeb.status", "pinkie.metreWeb.set"],
+    loadHandlers: loadMetreWebPreferenceHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["tools.catalog"],
