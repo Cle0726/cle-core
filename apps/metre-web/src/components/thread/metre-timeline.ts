@@ -161,9 +161,9 @@ export class MetreTimeline extends LitElement {
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     }
     .back-to-bottom::before {
-      /* Keep the backslash doubled: a single backslash before a digit is an
-         invalid escape in a tagged template, the cooked string becomes
-         undefined and Lit adopts an empty sheet (every rule here is lost). */
+      /* Keep the backslash doubled: a single one before a digit is an invalid
+         template-literal escape, the cooked string becomes undefined and Lit's
+         css tag then drops this whole stylesheet (no .column padding). */
       content: "\\2193";
       font-size: 12px;
       line-height: 1;
