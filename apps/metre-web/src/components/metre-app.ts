@@ -138,18 +138,14 @@ import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
 import "./sidebar/metre-sidebar-panel.js";
-import type {
-  SidebarFilterEventDetail,
-  SidebarRenameEventDetail,
-  SidebarSessionEventDetail,
-} from "./sidebar/metre-sidebar-panel.js";
-import type { SidebarSessionMeta } from "./sidebar/index.js";
+import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
 import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
   ComposerSubmitEventDetail,
 } from "./composer/metre-composer-bar.js";
 import "./composer/metre-tempo-chip.js";
+import type { TempoTier } from "./composer/composer-tempo.js";
 import "./telemetry/metre-telemetry-bar.js";
 import "./ensemble/metre-ensemble-board.js";
 import type {
@@ -304,6 +300,11 @@ export interface MetreAppModel {
   /** Optional host callback invoked on `metre-settings-change` or
    * `metre-settings-reset` in addition to the bubbling DOM events. */
   readonly onSettingsChange?: ((settings: MetreSettingsState) => void) | null;
+  /** Optional thinking-tier (tempo chip) value for the selected model. Absent/null shows "off". */
+  readonly tempoTier?: TempoTier | null;
+  /** Optional host callback invoked when the tempo chip commits a new tier; the host maps
+   * it onto the model selection (e.g. a `sessions.patch` thinking level). */
+  readonly onTempoChange?: ((tier: TempoTier) => void) | null;
   /** Optional pending approval/question queue for `<metre-approval-modal>`.
    * Only rendered in live mode when paired with `approvalController` so an
    * inoperable approval dialog can never block the user. */
@@ -341,26 +342,7 @@ export interface MetreAppModel {
   readonly onExpandAllSessionsUsage?: ((sessionKey: string) => void) | null;
   /** Optional active background jobs for the selected session (`thread.background.list`). */
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
-  /** Optional sidebar row management (pin / archive / rename / delete /
-   * status filter), backed by `sessions.patch` / `sessions.delete` in the
-   * host. Absent/null leaves the sidebar read-only-wired, same
-   * not-wired-yet contract as `recap`/`telemetrySummary`. */
-  readonly sidebarManagement?: SidebarManagementPort | null;
 }
-
-export interface SidebarManagementPort {
-  readonly metaByKey: ReadonlyMap<string, SidebarSessionMeta>;
-  readonly pendingKeys: ReadonlySet<string>;
-  readonly filter: SessionFilter;
-  readonly onTogglePin: (key: string) => void;
-  readonly onToggleArchive: (key: string) => void;
-  readonly onRename: (key: string, label: string) => void;
-  readonly onDelete: (key: string) => void;
-  readonly onFilterChange: (filter: SessionFilter) => void;
-}
-
-const EMPTY_SIDEBAR_META: ReadonlyMap<string, SidebarSessionMeta> = new Map();
-const EMPTY_SIDEBAR_KEYS: ReadonlySet<string> = new Set();
 
 /** Static copy for the empty (no session selected) stage. No live data is
  * wired into the cat status / guide text yet -- see file header. */
@@ -1050,19 +1032,6 @@ export class MetreApp extends LitElement {
           slot="sidebar"
           .roots=${roots}
           .selectedKey=${selectedKey}
-          .metaByKey=${this.model.sidebarManagement?.metaByKey ?? EMPTY_SIDEBAR_META}
-          .pendingSessionKeys=${this.model.sidebarManagement?.pendingKeys ?? EMPTY_SIDEBAR_KEYS}
-          .statusFilter=${this.model.sidebarManagement?.filter ?? "all"}
-          @metre-sidebar-toggle-pin=${(event: CustomEvent<SidebarSessionEventDetail>) =>
-            this.model.sidebarManagement?.onTogglePin(event.detail.key)}
-          @metre-sidebar-toggle-archive=${(event: CustomEvent<SidebarSessionEventDetail>) =>
-            this.model.sidebarManagement?.onToggleArchive(event.detail.key)}
-          @metre-sidebar-rename=${(event: CustomEvent<SidebarRenameEventDetail>) =>
-            this.model.sidebarManagement?.onRename(event.detail.key, event.detail.label)}
-          @metre-sidebar-delete=${(event: CustomEvent<SidebarSessionEventDetail>) =>
-            this.model.sidebarManagement?.onDelete(event.detail.key)}
-          @metre-sidebar-filter=${(event: CustomEvent<SidebarFilterEventDetail>) =>
-            this.model.sidebarManagement?.onFilterChange(event.detail.filter)}
           @metre-sidebar-select=${(event: CustomEvent<SidebarSessionEventDetail>) =>
             this.emitSessionJump(event.detail.key)}
           @metre-sidebar-new=${() =>
@@ -1089,6 +1058,7 @@ export class MetreApp extends LitElement {
             ?disabled=${guard.disabled}
             usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
             connection-state=${composerConnectionState(this.connectionModel.status)}
+            send-key=${resolveEffectiveSettings(this.model.settings, this.localSettingsDraft).sendKey}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
             }}
@@ -1107,7 +1077,12 @@ export class MetreApp extends LitElement {
                     this.handleEngineMenuUpdate(event.detail.state)}
                 ></metre-engine-menu>`
               : nothing}
-            <metre-tempo-chip slot="tempo"></metre-tempo-chip>
+            <metre-tempo-chip
+              slot="tempo"
+              .tier=${this.model.tempoTier ?? "off"}
+              @metre-tempo-change=${(event: CustomEvent<{ tier: TempoTier }>) =>
+                this.model.onTempoChange?.(event.detail.tier)}
+            ></metre-tempo-chip>
             ${this.model.safety ? html`<metre-perm-chips
               slot="leading"
               .gateway=${this.model.safety.execApprovalsGateway}

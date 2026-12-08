@@ -20,7 +20,7 @@ import "./styles/layout-shell.css";
 import "./styles/motion.css";
 import "./styles/theme-accessibility.css";
 import "./components/metre-app.js";
-import { MetreApp, type MetreAppModel } from "./components/metre-app.js";
+import { MetreApp } from "./components/metre-app.js";
 import { GatewayClient } from "./transport/gateway-client.js";
 import type { SessionRow, SessionsListResult, ThreadEventEnvelope } from "./transport/rpc-types.js";
 import { isSessionRow } from "./transport/rpc-types.js";
@@ -42,9 +42,10 @@ import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
 import { createSafetyLivePort } from "./controllers/safety-live-port.js";
 import {
-  SidebarManagementBridge,
-  type SidebarSessionRow,
-} from "./controllers/sidebar-management-bridge.js";
+  tempoTierFromThinkingLevel,
+  thinkingLevelForTempoTier,
+  type TempoTier,
+} from "./components/composer/composer-tempo.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
@@ -921,10 +922,6 @@ export async function bootstrap(): Promise<void> {
   });
 
   let sessions: readonly SessionRow[] = [];
-  const sidebarBridge = new SidebarManagementBridge({
-    request: <T = unknown>(method: string, params?: unknown) =>
-      gateway.request(method, params) as Promise<T>,
-  });
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
@@ -1002,6 +999,19 @@ export async function bootstrap(): Promise<void> {
     paint();
   };
 
+  const handleTempoChange = (tier: TempoTier): void => {
+    if (!selectedKey) {
+      return;
+    }
+    const key = selectedKey;
+    void gateway
+      .request("sessions.patch", { key, thinkingLevel: thinkingLevelForTempoTier(tier) })
+      .then(() => refreshSessions())
+      .catch(() => {
+        // Keep the last known tier on a transient patch failure; the next list refresh reconciles.
+      });
+  };
+
   const handleEngineMenuChange = (next: EngineMenuState): void => {
     selectedEngineMenu = next;
     paint();
@@ -1019,41 +1029,6 @@ export async function bootstrap(): Promise<void> {
   const handleApprovalQueueChanged = (): void => {
     void refreshApprovals();
     void liveFacade.refreshBoard();
-  };
-
-  const runSidebarAction = (action: Promise<{ readonly ok: boolean }>): void => {
-    void action.then((result) => {
-      if (disposed) {
-        return;
-      }
-      if (result.ok) {
-        void refreshSessions();
-      }
-      paint();
-    });
-  };
-
-  const sidebarManagement = (): NonNullable<MetreAppModel["sidebarManagement"]> => {
-    const snapshot = sidebarBridge.getSnapshot();
-    const metaByKey = new Map<string, { pinned?: boolean; archived?: boolean }>();
-    for (const row of sessions as readonly SidebarSessionRow[]) {
-      if (row.pinned !== undefined || row.archived !== undefined) {
-        metaByKey.set(row.key, { pinned: row.pinned, archived: row.archived });
-      }
-    }
-    return {
-      metaByKey,
-      pendingKeys: new Set(snapshot.pendingKeys),
-      filter: snapshot.filter,
-      onTogglePin: (key) => runSidebarAction(sidebarBridge.togglePin(key)),
-      onToggleArchive: (key) => runSidebarAction(sidebarBridge.toggleArchive(key)),
-      onRename: (key, label) => runSidebarAction(sidebarBridge.renameSession(key, label)),
-      onDelete: (key) => runSidebarAction(sidebarBridge.deleteSession(key)),
-      onFilterChange: (filter) => {
-        sidebarBridge.setFilter(filter);
-        paint();
-      },
-    };
   };
 
   const paint = () => {
@@ -1081,7 +1056,10 @@ export async function bootstrap(): Promise<void> {
       onApprovalQueueChanged: handleApprovalQueueChanged,
       settings: currentSettings,
       onSettingsChange: handleSettingsChange,
-      sidebarManagement: sidebarManagement(),
+      tempoTier: tempoTierFromThinkingLevel(
+        sessions.find((row) => row.key === selectedKey)?.thinkingLevel,
+      ),
+      onTempoChange: handleTempoChange,
       boardSnapshot: projectBoardStateToEnsembleModel(boardState),
       engineMenuState: projectProvidersToEngineMenu(
         liveFacade.getProviderMenuEntries(),
@@ -1101,7 +1079,6 @@ export async function bootstrap(): Promise<void> {
         return;
       }
       sessions = (payload.sessions ?? []).filter(isSessionRow);
-      sidebarBridge.syncSessions(sessions as readonly SidebarSessionRow[]);
       paint();
     } catch {
       // PR-1 keeps last known tree on transient read failure.

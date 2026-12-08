@@ -10,12 +10,16 @@ import type { SlashCommand } from "../assist/slash-menu-state.ts";
 function keydownEvent(init: {
   key: string;
   shiftKey?: boolean;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
   isComposing?: boolean;
   keyCode?: number;
 }): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
     key: init.key,
     shiftKey: init.shiftKey ?? false,
+    metaKey: init.metaKey ?? false,
+    ctrlKey: init.ctrlKey ?? false,
     bubbles: true,
     cancelable: true,
   });
@@ -594,5 +598,43 @@ describe("metre-composer-bar usage ring label", () => {
         "--metre-composer-usage-ratio",
       ),
     ).toBe("1");
+  });
+});
+
+describe("metre-composer-bar sendKey preference", () => {
+  it("modifier-enter: plain Enter does not submit", async () => {
+    const { el } = await mountComposerBar({ value: "hi" });
+    el.sendKey = "modifier-enter";
+    await el.updateComplete;
+    const handler = vi.fn();
+    el.addEventListener("metre-composer-submit", handler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("modifier-enter: Ctrl+Enter and Cmd+Enter submit", async () => {
+    const { el } = await mountComposerBar({ value: "hi" });
+    el.sendKey = "modifier-enter";
+    await el.updateComplete;
+    const handler = vi.fn();
+    el.addEventListener("metre-composer-submit", handler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter", ctrlKey: true }));
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter", metaKey: true }));
+
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("enter (default): Enter submits and Shift+Enter does not", async () => {
+    const { el } = await mountComposerBar({ value: "hi" });
+    const handler = vi.fn();
+    el.addEventListener("metre-composer-submit", handler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter", shiftKey: true }));
+    expect(handler).not.toHaveBeenCalled();
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });

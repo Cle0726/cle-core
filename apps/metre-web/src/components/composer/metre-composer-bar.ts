@@ -58,7 +58,11 @@ import {
 } from "../assist/slash-menu-state.ts";
 import "../assist/metre-slash-menu-view.ts";
 import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
-import { isSendableKeydown as isSendableKeydownPure } from "./composer-controls.ts";
+import {
+  enterSubmitsDraft,
+  isSendableKeydown as isSendableKeydownPure,
+  type ComposerSendKey,
+} from "./composer-controls.ts";
 import "../stage/metre-concert-art.ts";
 
 /** Fired on every keystroke in the textarea, with the live draft text. */
@@ -133,6 +137,9 @@ export class MetreComposerBar extends LitElement {
    * renders nothing. Not the same thing as the `tempo` slot's tempo-tier chip.
    */
   @property({ type: String, attribute: "hint-label" }) hintLabel = "";
+
+  /** Send-key preference from settings: "enter" submits on Enter, "modifier-enter" needs Cmd/Ctrl+Enter. */
+  @property({ type: String, attribute: "send-key" }) sendKey: ComposerSendKey = "enter";
 
   /**
    * Which orchestration mode's pill currently reads as selected in the control bar.
@@ -649,7 +656,7 @@ export class MetreComposerBar extends LitElement {
     if (this.slashMenu.isOpen && this.handleSlashMenuKeydown(event)) {
       return;
     }
-    if (event.key !== "Enter" || event.shiftKey) {
+    if (event.key !== "Enter" || !enterSubmitsDraft(this.sendKey, event)) {
       return;
     }
     if (!isSendableKeydownPure({ isComposing: event.isComposing, keyCode: event.keyCode })) {
