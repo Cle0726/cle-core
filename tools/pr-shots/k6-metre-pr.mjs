@@ -125,7 +125,7 @@ await captureShots({
   name: "k6-metre-pr",
   route: "chat",
   scenario,
-  widths: [1440],
+  widths: [1440, 820],
   async setup({ page }) {
     const blocked = new Set();
     await page.route(BLOCKED_RE, (route) => {
@@ -178,8 +178,36 @@ await captureShots({
       .filter({ hasText: "项目文件夹 · /mock/cle-core" })
       .waitFor({ timeout: 30_000 });
     const entry = page.locator(".pk-mpr__status");
-    await entry.waitFor({ timeout: 30_000 });
-    await entry.click();
+    await entry.waitFor({ state: "attached", timeout: 30_000 });
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+    // Same check as super-pinkie tests/workbench-status-fit-real.test.mjs (C7):
+    // no visible item on the status bar's right half is cut in half.
+    const cut = await page.evaluate(() => {
+      const right = document.querySelector(".pk-wb-status > .pk-wb-status__side:last-child");
+      if (!right) {
+        return ["(no right half)"];
+      }
+      const box = right.getBoundingClientRect();
+      return [...right.children]
+        .filter((node) => node.offsetWidth)
+        .filter((node) => {
+          const r = node.getBoundingClientRect();
+          return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+        })
+        .map((node) => node.dataset.opt || String(node.className));
+    });
+    if (cut.length) {
+      throw new Error(`status bar items cut in half: ${cut.join(", ")}`);
+    }
+    // At 820 the status bar may fold「PR」away (fitStatus hides it last, by
+    // design); then open the same page through the bridge.
+    if (await entry.isVisible()) {
+      await entry.click();
+    } else {
+      await page.evaluate(() => globalThis.Pinkie.metrePr.open());
+    }
     await page.locator(".pk-mpr__sec").nth(2).waitFor({ timeout: 30_000 });
     await page.locator(".pk-mpr__meta").filter({ hasText: "CI：3 / 3 通过" }).waitFor();
     await page.getByRole("button", { name: "让引擎审查" }).click();
