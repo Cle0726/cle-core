@@ -183,8 +183,9 @@ await captureShots({
       const root = document.querySelector("[data-k6-shot-host]");
       const pin = root.querySelector(".pkw-pin");
       const stage = root.querySelector(".pkw-stage");
+      // mount() puts .pkw-page on the host itself (as laolao-game-world.js:207 did).
       return {
-        pages: root.querySelectorAll(".pkw-page").length,
+        pages: Number(root.matches(".pkw-page")) + root.querySelectorAll(".pkw-page").length,
         flats: root.querySelectorAll(".pkw-flat").length,
         pins: root.querySelectorAll(".pkw-pin").length,
         tabs: root.querySelectorAll(".pkw-tab").length,
