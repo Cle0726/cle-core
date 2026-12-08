@@ -146,6 +146,7 @@ export function createMetrePreview(deps: MetrePreviewDeps): MetrePreview {
     if (cached) {
       return cached;
     }
+    // oxlint-disable-next-line eslint/no-control-regex -- strips ANSI escape sequences
     const text = textOf(item).replace(/\u001b\[[0-9;]*m/g, "");
     const list: URL[] = [];
     const push = (parsed: URL | null): void => {
@@ -164,6 +165,7 @@ export function createMetrePreview(deps: MetrePreviewDeps): MetrePreview {
   }
 
   function urlsFor(history: readonly MetrePreviewMessage[], index: number): URL[] {
+    // oxlint-disable-next-line eslint/no-shadow -- local window start; outer start is unrelated
     let start = index;
     for (; start > 0; start--) {
       const item = history[start - 1];
@@ -265,6 +267,7 @@ export function createMetrePreview(deps: MetrePreviewDeps): MetrePreview {
   function openUrl(href: string): string {
     const mac = deps.macAppBrowser;
     if (mac) {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- WKWebView script message handler, not window.postMessage
       mac.postMessage({ action: "open", url: href });
       return "app-browser";
     }

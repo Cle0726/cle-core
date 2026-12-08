@@ -6,7 +6,7 @@ const strip = Object.entries(mod).find(([k]) => k.startsWith("stripHeartbeat"))!
   raw: string,
   max?: number,
 ) => { shouldSkip: boolean };
-const ACK = "HEARTBEAT_" + "OK";
+const ACK = "HEARTBEAT_OK";
 
 describe("heartbeat display strip", () => {
   it("skips empty text and passes through normal text", () => {

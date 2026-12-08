@@ -753,6 +753,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
       return;
     }
     const snap = view();
+    // oxlint-disable-next-line unicorn/no-useless-spread -- snapshot: subscribers may unsubscribe while being notified
     for (const fn of [...subs]) {
       try {
         fn(snap);
@@ -815,6 +816,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened) {
       return;
     }
+    // oxlint-disable-next-line oxc/no-map-spread -- shallow-copies each row so later mutation does not touch the listed payload
     sessions = asArray(listed, "sessions").map((s) => ({ ...(s as AnyRecord) }) as SessionRow);
     notify();
   }
