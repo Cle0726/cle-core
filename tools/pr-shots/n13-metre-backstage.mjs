@@ -55,12 +55,12 @@ await captureShots({
         new CustomEvent("pinkie:run-view", { detail: { live: { active: false } } }),
       );
     });
-    const band = page.locator(".agent-chat__composer-combobox .pk-metre-backstage");
+    const band = page.locator(".chat-main .agent-chat__composer-controls .pk-metre-backstage");
     await band.waitFor({ timeout: 30_000 });
     assert.equal(await band.textContent(), "不同步 · 同步");
     assert.equal(await page.locator(".pk-metre-backstage").count(), 1);
     const leaked = await page.evaluate(() =>
-      ["__pinkieMetreBackstage", "__pinkieRunStatus", "__pinkieMetreBoardData"].filter((k) =>
+      ["PinkieMetreBackstage", "__pinkieRunStatus", "__pinkieMetreBoardData"].filter((k) =>
         Object.hasOwn(window, k),
       ),
     );
