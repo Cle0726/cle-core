@@ -41,6 +41,7 @@ import {
   type MessagePinStorage,
 } from "../../components/pin-bar/message-pins.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
+import { FROZEN_TIME_MS } from "../frozen-clock.js";
 
 const GALLERY_PIN_SESSION = "agent:metre:gallery";
 
@@ -72,6 +73,24 @@ function galleryPinStorage(pins: readonly MessagePin[]): MessagePinStorage {
     removeItem: (key) => void data.delete(key),
   };
 }
+
+function galleryEvent(sequence: number, kind: string, payload: Record<string, unknown>, foldKey: string): ThreadTurnItem {
+  return {
+    type: "event",
+    id: `ev-${sequence}`,
+    sequence,
+    threadId: "gallery-timeline",
+    kind,
+    foldKey,
+    envelope: { sequence, threadId: "gallery-timeline", kind, at: FROZEN_TIME_MS, payload },
+  };
+}
+
+/** Subagent timeline cards: one with a known session key (jump button), one keyed only by a toolu_ id (no button). */
+const GALLERY_SUBAGENT_ITEMS: readonly ThreadTurnItem[] = [
+  galleryEvent(1, "subagent.updated", { childThreadId: "gallery-s3", title: "补截图", status: "completed", summary: "日/夜截图已补齐" }, "gallery-s3"),
+  galleryEvent(2, "subagent.updated", { id: "toolu_01Gallery", title: "日志排查", status: "running" }, "toolu_01Gallery"),
+];
 
 /** One gallery section's heading + rendered component, wrapped so the
  * capture harness can locate each section by a stable `data-gallery-section`
@@ -162,6 +181,11 @@ export class MetreGalleryPage extends LitElement {
         ${sectionF(
           "metre-timeline",
           html`<metre-timeline .items=${f.timelineItems}></metre-timeline>`,
+          "760px",
+        )}
+        ${sectionF(
+          "metre-timeline (subagent)",
+          html`<metre-timeline .items=${GALLERY_SUBAGENT_ITEMS}></metre-timeline>`,
           "760px",
         )}
         ${sectionF(
