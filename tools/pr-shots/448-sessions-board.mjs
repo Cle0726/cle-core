@@ -298,7 +298,7 @@ async function captureTheme(theme, width) {
     // sessions.list payload the board reads).
     const entry = page.locator("button.sidebar-footer-all-sessions");
     await entry.waitFor({ state: "visible", timeout: 30_000 });
-    await page.getByText("修构建脚本").first().waitFor({ state: "visible", timeout: 15_000 });
+    await page.getByText("会议纪要草稿").first().waitFor({ state: "visible", timeout: 15_000 });
     const htmlAttrs = await page.evaluate(() =>
       Object.fromEntries([...document.documentElement.attributes].map((a) => [a.name, a.value])),
     );
