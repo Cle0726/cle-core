@@ -121,6 +121,9 @@ async function assertMetreClean(page) {
 }
 
 async function drawAndMeasure({ page, gateway, sessionKey, tag }) {
+  // lib.mjs waits for #laolao-splash to hide *after* setup; measuring before
+  // that leaves the reply column at its loading-screen geometry.
+  await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
   await page.getByText(REPLY, { exact: true }).first().waitFor({ timeout: 30_000 });
   await page
     .waitForFunction((sel) => document.querySelectorAll(sel).length >= 1, NOTICE, {
