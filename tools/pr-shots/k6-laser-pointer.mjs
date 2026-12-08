@@ -8,10 +8,13 @@
 // is answered with an empty 200 (it has no .css; its style lived in the JS) so
 // the shots show only what the native code draws. Its night rules in
 // laolao-night.css still load but target the same ids, so they are left alone.
-// Two shots per theme at 1440: the laser trail, and pen strokes with the
-// toolbar revealed.
+// Two shots per theme at 1440 and 820: the laser trail, and pen strokes with
+// the toolbar revealed.
 import { captureShots } from "./lib.mjs";
 
+const WIDTHS = [1440, 820];
+/** Pointer x positions are laid out for 1440; scale them to the viewport. */
+const sx = (width) => (x) => Math.round((x * width) / 1440);
 const BLOCKED = /\/laolao-laser-pointer\.js(?:\?|$)/;
 const API = "__laolaoLaser";
 const NATIVE_FLAG = "__pinkieLaserNative";
@@ -32,6 +35,38 @@ function readLaser(page, method) {
   });
 }
 
+const DRAWER_OPEN = ".shell.shell--nav-drawer-open";
+
+/** Opens the nav drawer when the sidebar is collapsed into one; true if it did. */
+async function openNavDrawer(page) {
+  const toggle = page.locator(".topbar-nav-toggle").first();
+  if (!(await toggle.isVisible().catch(() => false))) {
+    return false;
+  }
+  if ((await toggle.getAttribute("aria-expanded")) === "true") {
+    return false;
+  }
+  await toggle.click();
+  await page.locator(DRAWER_OPEN).waitFor({ state: "attached", timeout: 10_000 });
+  // Let the slide-in finish so the footer buttons are where they will be clicked.
+  await page.waitForTimeout(400);
+  return true;
+}
+
+/**
+ * Closes the drawer again. The overlay canvas now covers the page, so the
+ * toggle is clicked from the page rather than through the pointer.
+ */
+async function closeNavDrawer(page) {
+  await page.evaluate((open) => {
+    if (document.querySelector(open)) {
+      document.querySelector(".topbar-nav-toggle")?.click();
+    }
+  }, DRAWER_OPEN);
+  await page.locator(DRAWER_OPEN).waitFor({ state: "detached", timeout: 10_000 });
+  await page.waitForTimeout(400);
+}
+
 async function openOverlay(page, label) {
   // Draw only after the page has settled, so the trail is fresh at capture time.
   await page
@@ -40,6 +75,9 @@ async function openOverlay(page, label) {
     .catch(() => {});
   const entry = page.locator(".sidebar-shell__footer #pinkie-laser-entry");
   await entry.waitFor({ state: "attached", timeout: 30_000 });
+  // Below the 1100px breakpoint the sidebar is a drawer: open it from the
+  // topbar first, as a user would, and close it again once the overlay is on.
+  const drawer = await openNavDrawer(page);
   // In Pinkie mode laolao-classic-shell.js folds secondary footer buttons
   // (data-laolao-footer-secondary) into its 更多 menu; the 演示工具 row there
   // just clicks this native button. Follow the path a user would take.
@@ -71,7 +109,10 @@ async function openOverlay(page, label) {
   } else {
     await entry.click();
   }
-  console.log(`k6-laser-pointer ${label}: opened via ${path}`);
+  if (drawer) {
+    await closeNavDrawer(page);
+  }
+  console.log(`k6-laser-pointer ${label}: opened via ${drawer ? "drawer " : ""}${path}`);
   const report = await page.evaluate(
     (flag) => ({
       entries: document.querySelectorAll("#pinkie-laser-entry").length,
@@ -100,18 +141,19 @@ async function openOverlay(page, label) {
 await captureShots({
   name: "k6-laser-pointer-laser",
   route: "chat",
-  widths: [1440],
+  widths: WIDTHS,
   scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
   prepare,
   async setup({ page, width, theme }) {
     await openOverlay(page, `laser ${width}-${theme}`);
-    await page.mouse.move(520, 420);
+    const x = sx(width);
+    await page.mouse.move(x(520), 420);
     await page.mouse.down();
     await page.mouse.up();
     // A quick arc; the reduced-motion trail keeps the last ~450ms of it.
     for (let i = 0; i <= 24; i++) {
       const a = (i / 24) * Math.PI * 1.2;
-      await page.mouse.move(700 + Math.cos(a) * 160, 420 - Math.sin(a) * 110);
+      await page.mouse.move(x(700 + Math.cos(a) * 160), 420 - Math.sin(a) * 110);
     }
     const points = (await readLaser(page, "trailPoints")) ?? 0;
     console.log(`k6-laser-pointer laser ${width}-${theme}: trail points ${points}`);
@@ -124,17 +166,18 @@ await captureShots({
 await captureShots({
   name: "k6-laser-pointer-pen",
   route: "chat",
-  widths: [1440],
+  widths: WIDTHS,
   scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
   prepare,
   async setup({ page, width, theme }) {
     await openOverlay(page, `pen ${width}-${theme}`);
     await page.keyboard.press("2");
+    const x = sx(width);
     const stroke = async (pts) => {
-      await page.mouse.move(pts[0][0], pts[0][1]);
+      await page.mouse.move(x(pts[0][0]), pts[0][1]);
       await page.mouse.down();
-      for (const [x, y] of pts.slice(1)) {
-        await page.mouse.move(x, y, { steps: 6 });
+      for (const [px, py] of pts.slice(1)) {
+        await page.mouse.move(x(px), py, { steps: 6 });
       }
       await page.mouse.up();
     };
