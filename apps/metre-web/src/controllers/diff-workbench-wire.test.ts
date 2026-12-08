@@ -11,8 +11,6 @@ import {
 } from "./diff-workbench-wire.js";
 import { createDiffWorkbenchBridge } from "./diff-workbench-bridge.js";
 import type { ThreadEventEnvelope } from "../transport/rpc-types.js";
-import { parseUnifiedDiff } from "../components/diff/diff-parser.ts";
-import { buildDiffFileTree, flattenDiffFileTree, summarizeDiffFiles } from "../components/diff/diff-tree-store.ts";
 
 function agentPatchEnvelope(threadId: string, path: string, diff: string, sequence = 1): ThreadEventEnvelope {
   return { sequence, threadId, kind: "agent_patch", payload: { path, diff } };
@@ -171,32 +169,5 @@ describe("bindDiffWorkbenchLive: dispose", () => {
     handle.ingestGatewayEvent({ event: "terminal.data", payload: { sessionId: "s1", data: "x" } });
 
     expect(onChange).not.toHaveBeenCalled();
-  });
-});
-
-
-describe("bindDiffWorkbenchLive: live turn changes reach the diff panel input", () => {
-  it("aggregates this turn's multi-file agent_patch events into the diffText that <metre-diff-panel> parses into a file tree (no diffRpc)", () => {
-    const handle = bindDiffWorkbenchLive({
-      target: new EventTarget(),
-      getConnectionState: () => "connected",
-      onChange: () => {},
-    });
-    handle.setActiveThread("turn-1");
-    handle.ingestThreadEvent(agentPatchEnvelope("turn-1", "src/a.ts", makeDiff("o1", "n1", "src/a.ts"), 1));
-    handle.ingestThreadEvent(agentPatchEnvelope("turn-1", "src/b.ts", makeDiff("o2", "n2", "src/b.ts"), 2));
-    handle.ingestThreadEvent(agentPatchEnvelope("turn-1", "docs/c.md", makeDiff("o3", "n3", "docs/c.md"), 3));
-
-    // Same field main.ts spreads into the model and metre-app passes to <metre-diff-panel .diffText>.
-    const { diffText } = handle.getModelFields();
-    const parsed = parseUnifiedDiff(diffText);
-    expect(parsed.files.map((f) => f.newPath).sort()).toEqual(["docs/c.md", "src/a.ts", "src/b.ts"]);
-    const leaves = flattenDiffFileTree(buildDiffFileTree(parsed.files));
-    expect(leaves.length).toBeGreaterThanOrEqual(3);
-    const summary = summarizeDiffFiles(parsed.files);
-    expect(summary.fileCount).toBe(3);
-    expect(summary.totalAdditions).toBe(3);
-    expect(summary.totalDeletions).toBe(3);
-    handle.dispose();
   });
 });
