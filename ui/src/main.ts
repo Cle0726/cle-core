@@ -5,6 +5,7 @@ import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
+import { installLearningInline } from "./lib/learning-suite/learning-inline-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
 import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
@@ -75,6 +76,9 @@ installComposerBang();
 // K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
 // Inert while a legacy injection (or a future real implementation) already owns it.
 installSessionListBridge();
+// K6: install the native inline learning cards under window.Pinkie.learning.inline.
+// Inert while the legacy laolao-learning-inline.js owns __pinkieLearningInline.
+installLearningInline();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
