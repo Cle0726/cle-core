@@ -1,16 +1,17 @@
 // Run with: node --import tsx tools/pr-shots/n11-metre-files.mjs --out <dir>
-// N11: metre-files wiring. The controller has no UI of its own; this shot checks
-// the chat page still mounts at 1440/820 x light/dark while write-tool start and
-// lifecycle end events flow through the pane (hold, then release). It asserts the
-// workbench's active tab shows the read-only lock while a write tool runs in the
-// current session, releases on lifecycle end, and never locks for another session.
+// N11: metre-files hold-while-writing. Only the legacy metre-files injection is
+// stubbed; the legacy workbench stays and provides `__pinkieWorkbench.held`.
+// Asserts: a write tool on another session does not lock; a write tool on the
+// current session puts the read-only lock on the active workbench tab; lifecycle
+// end removes it. The final frame is taken while a write tool holds the file, so
+// the lock and the workbench notice bar are on screen.
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
 const WORKBENCH = "__pinkieWorkbench";
 const HELD_REASON = "Metre 正在改这个文件，这一轮结束后可以编辑";
-const LOCK = `.pk-wb-tab--active .pk-wb-tab__readonly[title="${HELD_REASON}"], .pk-wb-tab[aria-selected="true"] .pk-wb-tab__readonly[title="${HELD_REASON}"]`;
+const LOCK = `.pk-wb-tab.is-active .pk-wb-tab__readonly[title="${HELD_REASON}"]`;
 
 const scenario = {
   assistantName: "Pinkie",
@@ -31,6 +32,18 @@ const scenario = {
   methodResponses: {
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
+    // Metre is not locked in this shot, so the lock injection does not force chat.
+    "pinkie.guard.metreStatus": { locked: false, configured: false, lockedUntil: 0 },
+    "pinkie.fs.status": { root: "/proj", agentId: "project" },
+    "pinkie.fs.list": { entries: [] },
+    "pinkie.fs.read": {
+      kind: "text",
+      content: "export const a = 1;\n",
+      eol: "\n",
+      mtimeMs: now - 60_000,
+      size: 20,
+      readOnly: false,
+    },
   },
 };
 
@@ -39,8 +52,8 @@ await captureShots({
   route: "chat",
   scenario,
   async prepare({ page }) {
-    // Only the legacy metre-files injection must not leak into the native render
-    // (answer 200 empty); the other injections stay, they provide the workbench.
+    // Only this unit's legacy injection is stubbed (200 empty). Its <script> tag
+    // stays in the HTML; the native side only yields to window.Pinkie.metreFiles.
     await page.route(/\/laolao-metre-files\.(js|css)(\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
@@ -51,34 +64,53 @@ await captureShots({
   },
   async setup({ page, gateway }) {
     await page.getByText("已改好 src/a.ts。", { exact: true }).waitFor({ timeout: 30_000 });
-    // Open the file in the workbench so a tab is current.
     await page.waitForFunction((name) => Boolean(Reflect.get(window, name)), WORKBENCH, {
       timeout: 30_000,
     });
-    await page.evaluate(async (name) => {
-      const bench = Reflect.get(window, name);
-      await bench.open("src/a.ts", { focus: false });
-    }, WORKBENCH);
+    const legacy = await page.evaluate(() => Boolean(window.Pinkie?.metreFiles));
+    if (legacy) {
+      throw new Error("legacy laolao-metre-files.js must be stubbed in this shot");
+    }
+    // The workbench reads the session from ?session= and needs a workbench mode;
+    // the native controller only holds files in Metre.
+    const shown = await page.evaluate(
+      async ({ name, key }) => {
+        const url = new URL(location.href);
+        url.searchParams.set("session", key);
+        history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+        document.documentElement.setAttribute("data-laolao-mode", "metre");
+        const bench = Reflect.get(window, name);
+        const ok = await bench.show();
+        await bench.open("src/a.ts", { focus: false });
+        return ok;
+      },
+      { name: WORKBENCH, key: sessionKey },
+    );
+    if (!shown) {
+      throw new Error("workbench did not show");
+    }
+    await page.locator('.pk-wb-tab.is-active[data-path="src/a.ts"]').waitFor({ timeout: 15_000 });
     const lock = page.locator(LOCK);
     const emit = (stream, data, key = sessionKey) =>
       gateway.emitGatewayEvent("agent", { runId: "n11-run", sessionKey: key, stream, data });
+    const write = { phase: "start", name: "write", args: { path: "/proj/src/a.ts" } };
 
     // A write tool on another session must not lock.
-    await emit(
-      "tool",
-      { phase: "start", name: "write", args: { path: "src/a.ts" } },
-      "agent:project:dashboard:other",
-    );
+    await emit("tool", write, "agent:project:dashboard:other");
     await page.waitForTimeout(500);
     if ((await lock.count()) !== 0) {
       throw new Error("other sessionKey must not lock the tab");
     }
 
     // Current session: lock appears, then disappears on lifecycle end.
-    await emit("tool", { phase: "start", name: "write", args: { path: "src/a.ts" } });
+    await emit("tool", write);
     await lock.first().waitFor({ timeout: 10_000 });
     await emit("lifecycle", { phase: "end" });
     await lock.first().waitFor({ state: "detached", timeout: 10_000 });
-    await page.getByText("已改好 src/a.ts。", { exact: true }).waitFor();
+
+    // Final frame: held again, lock + notice bar visible.
+    await emit("tool", { ...write, toolCallId: "n11-2" });
+    await lock.first().waitFor({ timeout: 10_000 });
+    await page.getByText(HELD_REASON).first().waitFor({ timeout: 10_000 });
   },
 });
