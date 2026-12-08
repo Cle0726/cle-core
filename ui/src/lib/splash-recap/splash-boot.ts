@@ -89,14 +89,28 @@ export function installSplash(
   if (mounted) {
     return mounted;
   }
-  if (doc.readyState === "loading" && !doc.getElementById(SPLASH_ID)) {
-    doc.addEventListener(
-      "DOMContentLoaded",
-      () => {
-        mountNow(root);
-      },
-      { once: true },
-    );
+  // Legacy `laolao-splash.js` already owns it; never retry.
+  if (doc.getElementById(SPLASH_ID)?.dataset.laolaoSplashController === "1") {
+    return null;
+  }
+  // Module scripts can run while `readyState` is already "interactive" but
+  // before later `<script defer>` (e.g. `laolao-motion.js`) has set
+  // `PinkieMotion`, so retry on both DOMContentLoaded and load.
+  if (doc.readyState !== "complete") {
+    const win = root as unknown as Window;
+    let done = false;
+    const tryMount = () => {
+      if (done) {
+        return;
+      }
+      if (mountNow(root)) {
+        done = true;
+        doc.removeEventListener("DOMContentLoaded", tryMount);
+        win.removeEventListener?.("load", tryMount);
+      }
+    };
+    doc.addEventListener("DOMContentLoaded", tryMount, { once: true });
+    win.addEventListener?.("load", tryMount, { once: true });
   }
   return null;
 }
