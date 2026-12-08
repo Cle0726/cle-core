@@ -163,7 +163,7 @@ export const POWER_GROUPS: readonly PowerGroup[] = Object.freeze([
         title: "单条回复最多显示",
         hint: "很长的回复超过这个长度会截断。50 万是网关允许的最大值。",
         cost: "越长越占内存",
-        label: charsLabel,
+        label: (v) => charsLabel(v as number),
       },
       {
         kind: "key",
@@ -179,7 +179,7 @@ export const POWER_GROUPS: readonly PowerGroup[] = Object.freeze([
         title: "思考过程文字长度",
         hint: "一张过程卡最多留多少字，超出时先丢最早的。",
         cost: "越长越占内存",
-        label: charsLabel,
+        label: (v) => charsLabel(v as number),
       },
     ],
   },

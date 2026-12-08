@@ -1,4 +1,4 @@
-/* K6-24 Composer Extensions native stylesheet (not yet imported into styles.css to preserve C7 baseline). */
+/* K6-24 Composer Extensions native stylesheet (imported once from styles.css by the K6 composer-tray migration). */
 
 /* ===== Source: laolao-composer-tray.css ===== */
 /* 输入框下面的「工具箱」（laolao-composer-tray.js）。
@@ -123,6 +123,26 @@ html[data-pinkie-night] .pinkie-tray {
   background: #2a2027;
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.5);
+  /* Pinkie defines the night --pt-text (#f3e9ef, laolao-session-tools.css);
+     a bare cle-core falls back to the same value instead of the day ink. */
+  color: var(--pt-text, #f3e9ef);
+}
+/* Line-icon look the tray's svgs expect (laolao-icons.css .pinkie-ic),
+   scoped to the tray so nothing else picks it up. */
+:is(.pinkie-tray-btn, .pinkie-tray) .pinkie-ic {
+  --pk-mark: var(--accent, #d9508d);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+:is(.pinkie-tray-btn, .pinkie-tray) .pinkie-ic .pk-a {
+  stroke: var(--pk-mark);
+}
+html[data-pinkie-night] :is(.pinkie-tray-btn, .pinkie-tray) .pinkie-ic {
+  --pk-mark: #f28ab8;
 }
 /* 添加：三样并排成一行小格子，比竖着排三行省一半高度 */
 .pinkie-tray__tiles {
