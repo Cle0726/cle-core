@@ -199,7 +199,7 @@ export class MetreComposerBar extends LitElement {
     .stagefx-cat {
       position: absolute;
       right: 14%;
-      bottom: 0;
+      bottom: 6px;
       width: 28px;
       height: 26px;
     }
@@ -481,6 +481,16 @@ export class MetreComposerBar extends LitElement {
     el.style.height = `${next}px`;
   }
 
+  /** Focus the textarea with the caret at the end (e.g. after a draft-stash restore). */
+  focusInput(): void {
+    const el = this.renderRoot.querySelector<HTMLTextAreaElement>(".input");
+    if (!el) {
+      return;
+    }
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }
+
   /** Opens/updates or closes the slash menu to match the current draft + command set.
    * Only active while the user is still typing the command token itself (no whitespace yet),
    * so entering arguments like `/help foo` after selecting a command never re-opens the menu. */
@@ -552,6 +562,7 @@ export class MetreComposerBar extends LitElement {
               @keydown=${this.handleKeydown}
             ></textarea>
             ${this.hintLabel ? html`<span class="hint">${this.hintLabel}</span>` : nothing}
+            <slot name="stash"></slot>
             <input
               class="file-input"
               type="file"
