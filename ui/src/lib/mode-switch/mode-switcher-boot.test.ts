@@ -418,3 +418,66 @@ describe("mode-switch static invariants", () => {
     expect(source.match(/\bnew\s+MutationObserver\b/g) ?? []).toHaveLength(0);
   });
 });
+
+describe("installModeSwitcher — legacy laolao-mode-switcher.js", () => {
+  function appendLegacyScript(src = "/laolao-mode-switcher.js?v=1"): void {
+    const script = document.createElement("script");
+    script.src = src;
+    document.head.append(script);
+  }
+
+  function setReadyState(state: DocumentReadyState): void {
+    Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, "readyState");
+    document.head.querySelectorAll("script").forEach((script) => script.remove());
+  });
+
+  it.each(["complete", "interactive"] as const)(
+    "returns null when the %s page already carries the legacy script",
+    async (state) => {
+      setReadyState(state);
+      mountChrome();
+      appendLegacyScript();
+
+      expect(installModeSwitcher({ win: window, doc: document })).toBeNull();
+      await flush();
+
+      expect(host().Pinkie?.modeSwitcher).toBeUndefined();
+      expect(document.querySelector(".laolao-mode-switcher")).toBeNull();
+    },
+  );
+
+  it("yields at DOMContentLoaded when the legacy script tag was parsed", async () => {
+    setReadyState("loading");
+    mountChrome();
+    install();
+    expect(host().Pinkie?.modeSwitcher).toBeDefined();
+
+    appendLegacyScript();
+    setReadyState("interactive");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+
+    expect(host().Pinkie?.modeSwitcher).toBeUndefined();
+    expect(document.querySelector(".laolao-mode-switcher")).toBeNull();
+    expect(document.querySelectorAll(".laolao-mode-menu")).toHaveLength(0);
+  });
+
+  it("renders at DOMContentLoaded without the legacy script and opens exactly one menu", async () => {
+    setReadyState("loading");
+    mountChrome();
+    install();
+
+    setReadyState("interactive");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+    clickSwitcher();
+    await flush();
+
+    expect(isMenuOpen()).toBe(true);
+    expect(document.querySelectorAll(".laolao-mode-menu")).toHaveLength(1);
+  });
+});
