@@ -20,7 +20,6 @@ import {
   type ModelSetupProviderRow,
 } from "./model-setup-wizard.ts";
 
-const NATIVE_FLAG = "__pinkieModelSetupNative";
 const SETUP_KEY = "__pinkieModelSetup";
 const SIDEBAR_KEY = "__laolaoSidebar";
 const FOCUS_FLAG = "pinkie-model-setup-focus";
@@ -103,14 +102,6 @@ export function installModelSetup(
   const doc = root.document;
   if (!doc) {
     return null;
-  }
-  if (!Object.hasOwn(root, NATIVE_FLAG)) {
-    Object.defineProperty(root, NATIVE_FLAG, {
-      value: true,
-      configurable: true,
-      enumerable: false,
-      writable: false,
-    });
   }
 
   let api: PinkieModelSetupApi | null = null;

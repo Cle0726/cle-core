@@ -43,7 +43,7 @@ installDomWatch();
 installTokenFormat();
 // K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
 installPinkieTuning();
-// K6: 模型服务 settings card & guide behind window.__pinkieModelSetupNative (inert when legacy owns window.__pinkieModelSetup).
+// K6: 模型服务 settings card & guide (window.__pinkieModelSetup; inert when legacy owns it).
 installModelSetup();
 // K6-17: low-priority prefetch hints for static same-origin routes.
 installPageWarmup();

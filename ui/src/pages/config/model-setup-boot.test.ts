@@ -9,7 +9,6 @@ import {
 import { providerMeta } from "./model-setup-helpers.ts";
 import type { ModelSetupListPayload, ModelSetupProviderRow } from "./model-setup-wizard.ts";
 
-const NATIVE_FLAG = "__pinkieModelSetupNative";
 const SETUP_KEY = "__pinkieModelSetup";
 const SIDEBAR_KEY = "__laolaoSidebar";
 
@@ -145,21 +144,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("installModelSetup native flag", () => {
-  it("synchronously sets a non-enumerable read-only native flag", () => {
+describe("installModelSetup native publish", () => {
+  it("synchronously publishes the setup key when absent", () => {
+    const { root } = makeRoot();
+    expect(Object.hasOwn(root, SETUP_KEY)).toBe(false);
+    const api = requireApi(install(root));
+    expect(root[SETUP_KEY]).toBe(api);
+  });
+
+  it("does not add a separate native flag key to root", () => {
     const { root } = makeRoot();
     install(root);
-    expect(root[NATIVE_FLAG]).toBe(true);
-    const descriptor = Object.getOwnPropertyDescriptor(root, NATIVE_FLAG);
-    expect(descriptor?.value).toBe(true);
-    expect(descriptor?.enumerable).toBe(false);
-    expect(descriptor?.writable).toBe(false);
-    expect(Object.keys(root)).not.toContain(NATIVE_FLAG);
-    expect(() => {
-      "use strict";
-      root[NATIVE_FLAG] = false;
-    }).toThrow();
-    expect(root[NATIVE_FLAG]).toBe(true);
+    expect(Object.getOwnPropertyNames(root)).not.toContain("__pinkieModelSetupNative");
+  });
+
+  it("stays inert when legacy already owns the setup key", () => {
+    const { root } = makeRoot();
+    const legacy = { legacy: true };
+    root[SETUP_KEY] = legacy;
+    const handle = install(root);
+    expect(handle.api).toBeNull();
+    expect(root[SETUP_KEY]).toBe(legacy);
+    expect(Object.getOwnPropertyNames(root)).not.toContain("__pinkieModelSetupNative");
   });
 
   it("returns null without a document", () => {
