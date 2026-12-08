@@ -32,6 +32,7 @@ import "../../components/approval/metre-ask-card.js";
 import "../../components/settings/metre-settings-panel.js";
 import "../../components/approval/metre-lock-gate.js";
 import "../../components/pin-bar/metre-message-pins.js";
+import "../../components/panes/metre-all-sessions-board.js";
 import { pinIdForTurn } from "../../components/thread/metre-timeline.js";
 import { extractReadableMessage } from "../../components/thread/metre-turn-item.js";
 import {
@@ -41,8 +42,37 @@ import {
   type MessagePinStorage,
 } from "../../components/pin-bar/message-pins.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
+import type { AllSessionsView } from "../../components/panes/all-sessions-store.js";
+import type { AllSessionsUsageStat } from "../../components/panes/metre-all-sessions-board.js";
 
 const GALLERY_PIN_SESSION = "agent:metre:gallery";
+
+const GALLERY_ALL_SESSIONS_SELECTED_KEY = "agent:metre:main";
+
+/** Fixed all-sessions board rows: one parent with two children (one per non-run mark) plus a failed root. */
+const GALLERY_ALL_SESSIONS_VIEW: AllSessionsView = {
+  rows: [
+    { key: "agent:metre:main", title: "主控会话：版本发布清单", depth: 0, mark: "run", childCount: 2 },
+    { key: "agent:metre:sub:1", title: "子任务：核对权限与审批", depth: 1, mark: "wait", childCount: 0 },
+    { key: "agent:metre:sub:2", title: "子任务：导出变更摘要", depth: 1, mark: "done", childCount: 0 },
+    { key: "agent:metre:audit", title: "回归检查：构建告警复盘", depth: 0, mark: "fail", childCount: 0 },
+  ],
+  runningCount: 1,
+  waitingCount: 1,
+  hiddenCount: 3,
+};
+
+/** Fixed per-session usage, so the expanded usage panel renders the same numbers every capture. */
+const GALLERY_ALL_SESSIONS_USAGE: ReadonlyMap<string, AllSessionsUsageStat> = new Map([
+  [
+    "agent:metre:main",
+    { inputTokens: 12480, outputTokens: 3820, totalTokens: 16300, costUsd: 0.084, turnCount: 6 },
+  ],
+  [
+    "agent:metre:sub:2",
+    { inputTokens: 4200, outputTokens: 1150, totalTokens: 5350, costUsd: 0.026, turnCount: 2 },
+  ],
+]);
 
 /** Pins the first two pinnable fixture messages, deterministically (fixed `at`). */
 function galleryPins(items: readonly ThreadTurnItem[]): readonly MessagePin[] {
@@ -131,8 +161,36 @@ export class MetreGalleryPage extends LitElement {
   private readonly pins = galleryPins(this.fixtures.timelineItems);
   private readonly pinStorage = galleryPinStorage(this.pins);
 
+  /** Set once the all-sessions board's first usage panel has been auto-expanded,
+   * so a later user click that collapses it is never overridden. */
+  private allSessionsUsageExpanded = false;
+
   override createRenderRoot(): this {
     return this;
+  }
+
+  /** Expands the all-sessions board's first usage panel before reporting the
+   * update complete, so captures show the usage numbers deterministically. */
+  protected override async getUpdateComplete(): Promise<boolean> {
+    const result = await super.getUpdateComplete();
+    if (this.allSessionsUsageExpanded) {
+      return result;
+    }
+    const board = this.querySelector<LitElement>("metre-all-sessions-board[data-gallery-all-sessions]");
+    if (!board) {
+      return result;
+    }
+    await board.updateComplete;
+    const toggle = board.shadowRoot?.querySelector<HTMLButtonElement>(".usage-toggle");
+    if (!toggle) {
+      return result;
+    }
+    this.allSessionsUsageExpanded = true;
+    if (toggle.getAttribute("aria-expanded") !== "true") {
+      toggle.click();
+      await board.updateComplete;
+    }
+    return result;
   }
 
   override render(): TemplateResult {
@@ -200,6 +258,17 @@ export class MetreGalleryPage extends LitElement {
         ${sectionF(
           "metre-ensemble-board",
           html`<metre-ensemble-board .model=${f.ensembleBoard}></metre-ensemble-board>`,
+        )}
+        ${sectionF(
+          "metre-all-sessions-board",
+          html`<metre-all-sessions-board
+            data-gallery-all-sessions
+            .view=${GALLERY_ALL_SESSIONS_VIEW}
+            .filter=${"all"}
+            .selectedKey=${GALLERY_ALL_SESSIONS_SELECTED_KEY}
+            .usageByKey=${GALLERY_ALL_SESSIONS_USAGE}
+          ></metre-all-sessions-board>`,
+          "760px",
         )}
         ${sectionF(
           "metre-approval-modal",
