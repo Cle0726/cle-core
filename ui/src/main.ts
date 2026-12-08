@@ -8,6 +8,7 @@ import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
 import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
 import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
 import { installPinkieMotion } from "./lib/motion-boot.ts";
+import { installMotionPreference } from "./lib/motion-preference-boot.ts";
 import { installNightMode } from "./lib/night-mode-boot.ts";
 import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
@@ -37,6 +38,9 @@ syncDocumentPublicAssetLinks();
 // K6-17: keep html[data-pinkie-night] in step with the native theme before first paint.
 // Inert when a legacy injection already installed window.__pinkieNight.
 installNightMode();
+// K6-17: answer prefers-reduced-motion from the app setting (设置 → 减少动效) instead of the
+// OS flag, before any other boot reads it. Inert when a legacy injection owns window.__pinkieMotion.
+installMotionPreference();
 installPinkieEnginesSync();
 // K6: publish the typed observer/timer helpers on window.Pinkie.domWatch.
 // Inert when a legacy injection already installed its own.
