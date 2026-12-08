@@ -201,19 +201,28 @@ describe("shouldStickToBottom", () => {
 
 describe("projectTurnItems: subagent folding", () => {
   const T = "agent:metre:main";
-  it("folds subagent.* events of one child into a single card with childThreadId", () => {
+  it("folds subagent.* events of one child (grouped by id) into a single card", () => {
     const items = projectTurnItems([
       { sequence: 1, threadId: T, kind: "subagent.updated", payload: { childThreadId: "c1", title: "日志排查", status: "running" } },
       { sequence: 2, threadId: T, kind: "session_replaced", reason: "new_session", payload: {} },
       { sequence: 3, threadId: T, kind: "subagent.updated", payload: { id: "c1", childThreadId: "c1", status: "completed", summary: "完成" } },
       { sequence: 4, threadId: T, kind: "subagent.updated", payload: { childThreadId: "c2", status: "running" } },
     ]);
-    expect(items.map((i) => i.id)).toEqual(["ev-3", "sr-2", "ev-4"].length === 3 ? ["ev-3", "sr-2", "ev-4"] : []);
+    expect(items.map((i) => i.id)).toEqual(["ev-3", "sr-2", "ev-4"]);
     const first = items[0];
     expect(first?.type).toBe("event");
     if (first?.type === "event") {
-      expect(first.childThreadId).toBe("c1");
+      expect(first.foldKey).toBe("c1");
       expect(first.envelope.payload).toMatchObject({ title: "日志排查", status: "completed", summary: "完成" });
     }
+  });
+
+  it("groups by payload id without exposing a toolu_ id as a navigable session", () => {
+    const items = projectTurnItems([
+      { sequence: 1, threadId: T, kind: "subagent.updated", payload: { id: "toolu_01", status: "running" } },
+      { sequence: 2, threadId: T, kind: "subagent.updated", payload: { id: "toolu_01", status: "completed" } },
+    ]);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ type: "event", foldKey: "toolu_01" });
   });
 });

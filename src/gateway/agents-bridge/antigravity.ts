@@ -809,7 +809,7 @@ export class AntigravityAdapter {
           status: (status === "in_progress" ? "running" : status) as string,
         };
         state.children.set(child.id, child);
-        this.emit("subagent.updated", { threadId, turnId, ...child, childThreadId: child.id });
+        this.emit("subagent.updated", { threadId, turnId, ...child });
       }
     }
   }

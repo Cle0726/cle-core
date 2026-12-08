@@ -605,7 +605,7 @@ export class ClaudeAdapter {
   setChild(state: ThreadState, id: string, status: string): void {
     const child = state.children.get(id) ?? { id };
     state.children.set(id, { ...child, status });
-    this.emit("subagent.updated", { threadId: state.threadId, id, childThreadId: id, status });
+    this.emit("subagent.updated", { threadId: state.threadId, id, status });
   }
   setBackground(state: ThreadState, id: string, status: string): void {
     state.background.set(id, status);
@@ -791,7 +791,6 @@ export class ClaudeAdapter {
             threadId,
             turnId,
             id: block.id,
-            childThreadId: block.id,
             status: "running",
           });
         }

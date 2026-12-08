@@ -72,8 +72,8 @@ export interface EventTurnItem {
   readonly threadId: string;
   readonly kind: string;
   readonly envelope: ThreadEventEnvelope;
-  /** Set for subagent.* events that name a child thread; used to fold updates into one card. */
-  readonly childThreadId?: string;
+  /** Fold key for subagent.* events (explicit child key, else payload id); NOT a navigation target. */
+  readonly foldKey?: string;
 }
 
 export type ThreadTurnItem = SessionReplacedBannerItem | ContinuationWakeHintItem | EventTurnItem;
@@ -136,7 +136,7 @@ function readChildThreadId(envelope: ThreadEventEnvelope): string | null {
 }
 
 function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
-  const childThreadId = SUBAGENT_KINDS.has(envelope.kind) ? readChildThreadId(envelope) : null;
+  const foldKey = SUBAGENT_KINDS.has(envelope.kind) ? readChildThreadId(envelope) : null;
   return {
     type: "event",
     id: `ev-${envelope.sequence}`,
@@ -144,7 +144,7 @@ function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
     threadId: envelope.threadId,
     kind: envelope.kind,
     envelope,
-    ...(childThreadId ? { childThreadId } : {}),
+    ...(foldKey ? { foldKey } : {}),
   };
 }
 
@@ -171,14 +171,14 @@ function foldSubagentItems(items: readonly ThreadTurnItem[]): readonly ThreadTur
   const firstIndex = new Map<string, number>();
   const out: ThreadTurnItem[] = [];
   for (const item of items) {
-    if (item.type === "event" && item.childThreadId) {
-      const at = firstIndex.get(item.childThreadId);
+    if (item.type === "event" && item.foldKey) {
+      const at = firstIndex.get(item.foldKey);
       if (at !== undefined) {
         const prev = out[at];
         out[at] = prev && prev.type === "event" ? mergeSubagentItem(prev, item) : item;
         continue;
       }
-      firstIndex.set(item.childThreadId, out.length);
+      firstIndex.set(item.foldKey, out.length);
     }
     out.push(item);
   }
