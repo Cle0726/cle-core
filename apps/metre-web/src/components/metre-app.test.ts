@@ -653,37 +653,28 @@ describe("resolveEffectiveSettings & live safety overlay gates", () => {
   it("gates approval modal and lock gate on having both active state AND a controller", () => {
     const queueWithPrimary: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
       queued: [],
     };
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     expect(canRenderLiveApprovalModal(queueWithPrimary, null)).toBe(false);
     expect(canRenderLiveApprovalModal({ primary: null, queued: [] }, approvalController)).toBe(false);
     expect(canRenderLiveApprovalModal(queueWithPrimary, approvalController)).toBe(true);
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, null)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: false, configured: true }, lockController)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, lockController)).toBe(true);
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, null)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: false, required: true, unlocked: true, lockedUntil: 0, configured: true }, lockController)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, lockController)).toBe(true);
   });
 });
 
@@ -741,11 +732,11 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
   it("wires approvalController and onApprovalQueueChanged to metre-approval-modal, and omits modal without controller", async () => {
     const queue: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
@@ -765,12 +756,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(app.shadowRoot!.querySelector("metre-approval-modal")).toBeNull();
 
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     const onApprovalQueueChanged = vi.fn();
@@ -794,7 +780,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
       sessions: [],
       connection: "connected",
       selectedKey: null,
-      lockStatus: { locked: true, configured: true },
+      lockStatus: { locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true },
     };
     document.body.appendChild(app);
     await app.updateComplete;
@@ -802,11 +788,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     // Without lockController, an un-unlockable dead-end gate must not mount.
     expect(app.shadowRoot!.querySelector("metre-lock-gate")).toBeNull();
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
     const onLockUnlocked = vi.fn();
     app.model = {
       ...app.model,

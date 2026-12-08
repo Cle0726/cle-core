@@ -811,11 +811,10 @@ describe("Phase 2b live-shell projections", () => {
         rawCount: 1,
         lastSequence: 2,
       },
-      pendingCount: 2,
-      lastFetchedAt: 100,
+      lastUpdatedAt: 100,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
 
     expect(projectBoardStateToEnsembleModel(baseState)).toEqual({
@@ -958,11 +957,10 @@ describe("Phase 2b live-shell projections", () => {
     const idleBoard: BoardControllerState = {
       status: "ready",
       snapshot: null,
-      pendingCount: 0,
-      lastFetchedAt: 0,
+      lastUpdatedAt: 0,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
     const runningVoiceBoard: BoardControllerState = {
       ...idleBoard,
@@ -1111,11 +1109,10 @@ describe("Phase 2b live-shell projections", () => {
         rawCount: 2,
         lastSequence: 2,
       },
-      pendingCount: 1,
-      lastFetchedAt: 100,
+      lastUpdatedAt: 100,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
 
     expect(resolveSecondaryPaneThreadIds(unlockedBoard, false)).toEqual([
