@@ -208,4 +208,6 @@ await captureShots({
   scenario,
   prepare: prepareHost,
   setup: openDrill,
+  // Learning mode hides #laolao-session-manager; the native desk root is the landmark.
+  ready: "#pinkie-study-desk",
 });
