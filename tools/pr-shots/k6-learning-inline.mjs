@@ -33,6 +33,11 @@ await captureShots({
       null,
       { timeout: 30_000 },
     );
+    await page
+      .locator(".agent-chat__composer-shell")
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 })
+      .catch(() => console.warn("k6-learning-inline: composer not visible, using fallback box"));
     await page.evaluate(() => {
       const session = "agent:learning:main";
       const records = {
@@ -111,12 +116,20 @@ await captureShots({
           ? real.call(sidebar, method, params, timeout)
           : Promise.reject(new Error("offline"));
       };
+      // In the product the cards sit in the message stream of the chat column, above the
+      // composer. The panel mirrors that: aligned to .agent-chat__composer-shell, ending 12px
+      // above it, so neither the composer nor the icon rail is covered (run 47986704493).
       const panel = document.createElement("div");
       panel.id = "k6-learning-inline-shot";
+      const shell = document.querySelector(".agent-chat__composer-shell")?.getBoundingClientRect();
+      const box =
+        shell && shell.width > 0 && shell.top > 200
+          ? `left:${Math.round(shell.left)}px;width:${Math.round(shell.width)}px;top:16px;` +
+            `bottom:${Math.round(innerHeight - shell.top + 12)}px;`
+          : "inset:16px 16px 16px auto;width:min(720px,calc(100vw - 32px));";
       panel.style.cssText =
-        "position:fixed;inset:16px 16px 16px auto;z-index:9999;width:min(720px,calc(100vw - 32px));" +
-        "overflow:auto;display:grid;gap:14px;padding:14px;border-radius:14px;" +
-        "background:var(--bg, #fff);box-shadow:0 8px 32px rgba(0,0,0,.18)";
+        `position:fixed;${box}z-index:9999;overflow:auto;display:grid;gap:14px;` +
+        "align-content:start;padding:14px;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.18)";
       document.body.append(panel);
       for (const [id, kind, title] of [
         ["shot-quiz", "quiz", "课堂小测"],
@@ -135,6 +148,21 @@ await captureShots({
     const report = await page.evaluate(() => {
       const panel = document.getElementById("k6-learning-inline-shot");
       const card = panel.querySelector(".pinkie-learning-inline");
+      // Gaps between cards must not show the empty-chat welcome behind the panel: paint the
+      // panel with the card's own (opaque, day/night) surface.
+      if (card) {
+        panel.style.background = getComputedStyle(card).backgroundColor;
+      }
+      // The function plot is the last card; scroll it fully into the panel's viewport so
+      // the chart bottom is not cut off.
+      const plotCard = panel.querySelector(".pinkie-il-plot")?.closest(".pinkie-learning-inline");
+      if (plotCard) {
+        panel.scrollTop +=
+          plotCard.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom + 14;
+      }
+      const svg = panel.querySelector(".pinkie-il-plot svg");
+      const composer = document.querySelector(".agent-chat__composer-shell");
+      const panelBox = panel.getBoundingClientRect();
       return {
         cards: panel.querySelectorAll(".pinkie-learning-inline").length,
         options: panel.querySelectorAll(".pinkie-il-choice").length,
@@ -142,6 +170,12 @@ await captureShots({
         plots: panel.querySelectorAll(".pinkie-il-plot svg").length,
         legacy: Object.hasOwn(window, "__pinkieLearningInline"),
         surface: card ? getComputedStyle(card).getPropertyValue("--il-surface").trim() : "",
+        panelBackground: getComputedStyle(panel).backgroundColor,
+        formula: panel.querySelector(".pinkie-il-formula")?.textContent ?? null,
+        plotCut: svg ? Math.round(svg.getBoundingClientRect().bottom - panelBox.bottom) : null,
+        overlap: composer
+          ? Math.round(panelBox.bottom - composer.getBoundingClientRect().top)
+          : null,
       };
     });
     console.log(`k6-learning-inline: ${JSON.stringify(report)}`);
@@ -158,6 +192,19 @@ await captureShots({
     }
     if (!report.surface) {
       throw new Error("learning-inline.css not applied (--il-surface missing)");
+    }
+    // run 47986704493: panel covered the composer, rail showed through, formula unsimplified.
+    if (report.formula !== "f(x) = x² − x − 2") {
+      throw new Error(`quadratic formula not simplified (${report.formula})`);
+    }
+    if (/rgba\(.*,\s*0(?:\.\d+)?\)$|transparent/.test(report.panelBackground)) {
+      throw new Error(`panel surface is not opaque (${report.panelBackground})`);
+    }
+    if (report.overlap !== null && report.overlap > 0) {
+      throw new Error(`inline panel overlaps the composer by ${report.overlap}px`);
+    }
+    if (report.plotCut === null || report.plotCut > 0) {
+      throw new Error(`function plot is cut off by ${report.plotCut}px`);
     }
     if (blocked.size === 0) {
       console.warn("k6-learning-inline: legacy inline injection was never requested");
