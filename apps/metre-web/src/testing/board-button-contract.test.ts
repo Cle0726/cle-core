@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../components/ensemble/metre-board-controls";
+import "../components/metre-app";
+import type { MetreApp, MetreAppModel } from "../components/metre-app";
 import {
   MetreBoardControls,
   type BoardControlVoice,
@@ -400,6 +402,68 @@ describe("board-button-contract: no orphan buttons", () => {
     const coveredIds = new Set(buttons.map((button) => button.getAttribute("data-contract-btn")));
     for (const id of BOARD_CONTROL_BUTTON_IDS) {
       expect(coveredIds.has(id)).toBe(true);
+    }
+  });
+});
+
+// W-B-WIRE: the rows above prove the standalone component; these prove the
+// same contract holds once <metre-board-controls> and the B2-B5 cards are
+// mounted inside the real <metre-app> 总谱 pane (reached the way the topbar
+// does it, never by poking the component directly).
+describe("board-button-contract: wired into metre-app", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  async function openScorePane(model: MetreAppModel): Promise<MetreApp> {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = model;
+    document.body.appendChild(app);
+    await app.updateComplete;
+    app.shadowRoot!.querySelector("metre-topbar")!.dispatchEvent(
+      new CustomEvent("metre-topbar-pane-select", {
+        detail: { mode: "score" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+    return app;
+  }
+
+  it("board-pause inside the score pane calls metre.board.pause through the host controller", async () => {
+    const { rpc, calls } = makeRecordingRpc(async () => makeControlResult({ paused: true, pausedAt: 7 }));
+    const controller = new BoardActionsController(rpc, "parent-1");
+    controller.setConnected(true);
+    const app = await openScorePane({
+      sessions: [],
+      connection: "connected",
+      selectedKey: "parent-1",
+      boardActionsController: controller,
+    });
+    const controls = app.shadowRoot!.querySelector("metre-board-controls") as MetreBoardControls;
+    expect(controls).not.toBeNull();
+    expect(controls.controller).toBe(controller);
+    await controls.updateComplete;
+
+    getContractButton(controls, "board-pause").click();
+    await vi.waitFor(() => expect(controller.getSnapshot().paused).toBe(true));
+
+    expect(calls.map((call) => call.method)).toContain("metre.board.pause");
+  });
+
+  it("every B2-B5 card shows 正在读取 (never sample data) until a live snapshot arrives", async () => {
+    const app = await openScorePane({ sessions: [], connection: "connected", selectedKey: "parent-1" });
+    for (const tag of [
+      "metre-program-card",
+      "metre-waiting-card",
+      "metre-measures-patches-card",
+      "metre-tuning-rehearsal-card",
+    ]) {
+      const card = app.shadowRoot!.querySelector(tag) as (HTMLElement & { updateComplete: Promise<unknown> }) | null;
+      expect(card, tag).not.toBeNull();
+      await card!.updateComplete;
+      expect(card!.shadowRoot!.textContent, tag).toContain("正在读取");
     }
   });
 });
