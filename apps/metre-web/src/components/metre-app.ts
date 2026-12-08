@@ -146,8 +146,11 @@ import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
   ComposerSubmitEventDetail,
+  MetreComposerBar,
 } from "./composer/metre-composer-bar.js";
 import "./composer/metre-tempo-chip.js";
+import "./composer/metre-draft-stash.js";
+import type { DraftStashChangeDetail } from "./composer/metre-draft-stash.js";
 import "./telemetry/metre-telemetry-bar.js";
 import "./ensemble/metre-ensemble-board.js";
 import type {
@@ -1089,6 +1092,13 @@ export class MetreApp extends LitElement {
               slot="tempo"
               .tier=${this.model.composerLive?.tempoTier ?? "off"}
             ></metre-tempo-chip>
+            <metre-draft-stash
+              slot="stash"
+              .draft=${this.composerDraft}
+              .sessionKey=${selectedKey ?? ""}
+              @metre-draft-stash-change=${(event: CustomEvent<DraftStashChangeDetail>) =>
+                this.handleDraftStashChange(event.detail.value)}
+            ></metre-draft-stash>
             ${this.model.safety ? html`<metre-perm-chips
               slot="leading"
               .gateway=${this.model.safety.execApprovalsGateway}
@@ -1392,6 +1402,16 @@ export class MetreApp extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  /** Draft-stash stash/restore: replace the draft, then put the caret back in the composer. */
+  private handleDraftStashChange(value: string): void {
+    this.composerDraft = value;
+    void this.updateComplete.then(async () => {
+      const bar = this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar");
+      await bar?.updateComplete;
+      bar?.focusInput();
+    });
   }
 
   private handleComposerAbort(): void {
