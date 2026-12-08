@@ -30,6 +30,7 @@ export class MetreDiffTree extends LitElement {
     :host {
       display: block;
       overflow: auto;
+      background: var(--metre-sidebar);
     }
     ul {
       list-style: none;
@@ -44,19 +45,23 @@ export class MetreDiffTree extends LitElement {
       align-items: center;
       gap: 6px;
       width: 100%;
-      border: 0;
+      border: 1px solid transparent;
+      border-radius: 8px;
       background: transparent;
       text-align: left;
-      padding: 4px 8px;
+      padding: 6px 10px;
       cursor: pointer;
       color: var(--metre-text);
       font-size: 13px;
+      box-sizing: border-box;
     }
     .row:hover {
       background: var(--metre-sidebar-hover);
     }
     .row[aria-current="true"] {
-      background: var(--metre-sidebar-active);
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-line);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
     }
     .name {
       flex: 1 1 auto;
@@ -78,9 +83,10 @@ export class MetreDiffTree extends LitElement {
     .badge {
       flex: 0 0 auto;
       font-size: 10px;
-      border-radius: 3px;
-      padding: 0 4px;
+      border-radius: 999px;
+      padding: 1px 6px;
       border: 1px solid var(--metre-line-strong);
+      background: var(--metre-card);
     }
     .status-added {
       color: var(--metre-v2);
