@@ -4,9 +4,12 @@
 //   laolao-settings-user.css
 // is answered with an empty 200, so any style on the settings popover comes from
 // cle-core's styles.css. The legacy .js still draws the popover DOM (that wiring is
-// 17a, not this change). The script fails unless the css was requested and blocked,
-// and unless the popover's computed style proves the native rules applied
-// (position: fixed on #laolao-user-settings, overflow auto on the scroll area).
+// 17a, not this change). Metre mode, 1440 and 820 (820 opens the collapsed nav
+// first), day / night. The script fails unless, once the popover is open, the css
+// was requested and blocked, the popover's computed style proves the native rules
+// applied (position: fixed on #laolao-user-settings, overflow auto on the scroll
+// area), and every [hidden] node inside it computes to display: none (the native
+// file has no !important; [hidden][hidden] carries the override instead).
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -90,7 +93,6 @@ await captureShots({
   name: "k6-settings-user-css",
   route: "chat",
   scenario,
-  widths: [1440],
   async setup({ page }) {
     let blockedCss = 0;
     await page.route(BLOCKED_RE, (route) => {
@@ -111,23 +113,43 @@ await captureShots({
     await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
     await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
     await page.getByText("单测全过了。", { exact: true }).first().waitFor({ timeout: 30_000 });
+    const settings = page.locator('a.sidebar-footer-icon[aria-label="设置"]');
+    if (!(await settings.isVisible())) {
+      // 820: the nav is collapsed; open it the way a user would.
+      await page
+        .locator(".topbar-nav-toggle:visible, .nav-collapse-toggle:visible")
+        .first()
+        .click({ timeout: 30_000 });
+    }
+    await settings.click({ timeout: 30_000 });
+    const panel = page.locator("#laolao-user-settings:not([hidden])");
+    await panel.waitFor({ timeout: 30_000 });
+    // Checked only once the popover is open: the legacy <link> may load lazily.
     if (blockedCss < 1) {
       throw new Error("legacy laolao-settings-user.css was not requested/blocked");
     }
-    await page.locator('a.sidebar-footer-icon[aria-label="设置"]').click({ timeout: 30_000 });
-    const panel = page.locator("#laolao-user-settings:not([hidden])");
-    await panel.waitFor({ timeout: 30_000 });
     const styles = await page.evaluate(() => {
       const root = document.querySelector("#laolao-user-settings");
       const scroll = root?.querySelector(".pinkie-user-settings__scroll");
+      const hidden = root
+        ? [...root.querySelectorAll("[hidden]")].filter(
+            (node) => getComputedStyle(node).display !== "none",
+          )
+        : [];
       return {
         position: root ? getComputedStyle(root).position : null,
         overflowY: scroll ? getComputedStyle(scroll).overflowY : null,
+        hiddenCount: root ? root.querySelectorAll("[hidden]").length : 0,
+        hiddenShown: hidden.map((node) => node.className || node.tagName),
       };
     });
     if (styles.position !== "fixed" || styles.overflowY !== "auto") {
       throw new Error(`native settings-user css not applied: ${JSON.stringify(styles)}`);
     }
+    if (styles.hiddenShown.length) {
+      throw new Error(`[hidden] nodes still displayed: ${styles.hiddenShown.join(", ")}`);
+    }
+    console.log(`[k6-settings-user-css] [hidden] nodes in popover: ${styles.hiddenCount}`);
     await page.waitForTimeout(300);
   },
 });

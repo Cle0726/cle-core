@@ -1,13 +1,14 @@
 /* K6: settings-user (常用设置弹层 #laolao-user-settings) 的版式，迁移自 super-pinkie
  * ui/injections/laolao-settings-user.css（17b，仅样式，不含 17a 的设置页接线）。
- * 旧注入仍在时它加载同一份规则，选择器相同、后到者同值覆盖，不会改变渲染。 */
+ * 旧注入仍在时它加载同值规则（旧版带强制标记先赢，值相同，不改变渲染）；本文件不用强制标记，
+ * 改靠优先级：[hidden][hidden] 压过同元素的 display，减弱动效块用双 ID 压过文件内全部 transition。 */
 /* 来啦～老弟 · 常用设置。独立于原生页面的 Lit 节点。 */
 body[data-pinkie-user-settings="1"] .qs-container,
 body[data-pinkie-user-settings="1"] .config-view-toggle-row {
-  display: none !important;
+  display: none;
 }
 
-body[data-pinkie-user-settings="1"] .content-header .page-sub { display: none !important; }
+body[data-pinkie-user-settings="1"] .content-header .page-sub { display: none; }
 html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [data-color-scheme="dark"]) main.content:has(.config-view-toggle) .content-header .page-title { color: color-mix(in srgb, var(--accent) 70%, var(--text-strong)); }   /* B11 S8：原生标题 --accent / 未选中分段键 --muted 日间只有 3.5 / 4.13:1，各模式压到 ≥4.5 */
 html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [data-color-scheme="dark"]) main.content .config-view-toggle .qs-segmented__btn:not(.qs-segmented__btn--active, :hover, :focus-visible) { color: color-mix(in srgb, var(--muted-strong) 80%, var(--text-strong)); }
 
@@ -29,7 +30,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
   font: inherit;
 }
 
-#laolao-user-settings[hidden] { display: none !important; }
+#laolao-user-settings[hidden][hidden] { display: none; }
 
 #laolao-user-settings,
 #laolao-user-settings * { box-sizing: border-box; }
@@ -181,7 +182,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
 }
 #laolao-user-settings .pinkie-user-settings__wechat[hidden],
 #laolao-user-settings .pinkie-user-settings__wechat [hidden],
-#laolao-user-settings .pinkie-user-settings__wechat-account[hidden] { display: none !important; }
+#laolao-user-settings .pinkie-user-settings__wechat-account[hidden][hidden] { display: none; }
 #laolao-user-settings .pinkie-user-settings__wechat-qr {
   display: block;
   width: min(280px, 100%);
@@ -214,7 +215,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
 }
 
 #laolao-user-settings .pinkie-user-settings__messaging-connection { margin-top: 10px; }
-#laolao-user-settings .pinkie-user-settings__messaging-connection [hidden] { display: none !important; }
+#laolao-user-settings .pinkie-user-settings__messaging-connection [hidden][hidden] { display: none; }
 #laolao-user-settings .pinkie-user-settings__messaging-panel {
   display: grid;
   justify-items: center;
@@ -311,7 +312,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
   border-radius: 14px;
   background: var(--pinkie-settings-soft);
 }
-#laolao-user-settings .pinkie-user-settings__model-menu[hidden] { display: none !important; }
+#laolao-user-settings .pinkie-user-settings__model-menu[hidden][hidden] { display: none; }
 #laolao-user-settings .pinkie-user-settings__brand-row {
   display: flex; flex-wrap: wrap; gap: 6px;
   overflow: visible;
@@ -340,7 +341,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
   text-align: left;
   cursor: pointer;
 }
-#laolao-user-settings .pinkie-user-settings__model-choice[hidden] { display: none !important; }
+#laolao-user-settings .pinkie-user-settings__model-choice[hidden][hidden] { display: none; }
 #laolao-user-settings .pinkie-user-settings__model-choice:hover { border-color: var(--pinkie-settings-accent); }
 #laolao-user-settings .pinkie-user-settings__model-choice.is-selected { border-color: var(--pinkie-settings-accent); background: var(--pinkie-settings-accent-soft, rgba(214, 92, 150, .14)); color: var(--pinkie-settings-accent); font-weight: 600; }
 
@@ -379,7 +380,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
   color: var(--pinkie-settings-custom-ink);
   font-size: 12px;
 }
-#laolao-user-settings .pinkie-user-settings__custom[hidden] { display: none !important; }
+#laolao-user-settings .pinkie-user-settings__custom[hidden][hidden] { display: none; }
 
 #laolao-user-settings .pinkie-user-settings__button { min-height: 35px; padding: 7px 14px; border-color: var(--pinkie-settings-button-edge, var(--pinkie-settings-border)); }
 #laolao-user-settings .pinkie-user-settings__button--primary {
@@ -439,7 +440,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
   background: rgba(255, 248, 230, .98);
   color: #705a36;
 }
-#laolao-user-settings .pinkie-user-settings__warning[hidden] { display: none !important; }
+#laolao-user-settings .pinkie-user-settings__warning[hidden][hidden] { display: none; }
 #laolao-user-settings .pinkie-user-settings__warning-icon { font-size: 17px; }
 #laolao-user-settings .pinkie-user-settings__warning-text { margin: 0; font-size: 11px; line-height: 1.5; }
 
@@ -513,9 +514,9 @@ html[data-color-scheme="dark"] #laolao-user-settings .pinkie-user-settings__warn
   #laolao-user-settings .pinkie-user-settings__warning .pinkie-user-settings__button { grid-column: 2; justify-self: start; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #laolao-user-settings *, #laolao-user-settings *::before, #laolao-user-settings *::after {
-    scroll-behavior: auto !important;
-    transition-duration: .01ms !important;
+  #laolao-user-settings#laolao-user-settings *, #laolao-user-settings#laolao-user-settings *::before, #laolao-user-settings#laolao-user-settings *::after {
+    scroll-behavior: auto;
+    transition-duration: .01ms;
   }
 }
 
