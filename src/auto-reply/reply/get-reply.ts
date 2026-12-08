@@ -810,6 +810,8 @@ export async function getReplyFromConfig(
       provider,
       model,
       hasOneTurnModelOverride,
+      oneTurnModelOverrideUnrestricted:
+        hasOneTurnModelOverride && opts?.modelOverrideUnrestricted === true,
       hasResolvedHeartbeatModelOverride,
       typing,
       opts: withExtractedFileImages(resolvedOpts, extractedFileImages),

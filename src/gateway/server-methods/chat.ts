@@ -4872,6 +4872,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                   imageOrder: imageOrder.length > 0 ? imageOrder : undefined,
                   thinkingLevelOverride: p.thinking,
                   modelOverride: p.model,
+                  modelOverrideUnrestricted: p.model ? hasGatewayAdminScope(client) : undefined,
                   fastModeOverride: p.fastMode,
                   userTurnTranscriptRecorder: userTurnRecorder,
                   fastModeAutoOnSecondsOverride: p.fastAutoOnSeconds,

@@ -110,6 +110,10 @@ export type GetReplyOptions = {
   thinkingLevelOverride?: string;
   /** One-shot provider/model override for this run; does not persist to the session. */
   modelOverride?: string;
+  /** True when the caller holds operator.admin: `modelOverride` may then pick any model, matching
+   *  the `agent` RPC. Otherwise it is limited to the configured agents.defaults.models allowlist,
+   *  or to the default model when no allowlist is configured. */
+  modelOverrideUnrestricted?: boolean;
   /** One-shot fast-mode override for this run; does not persist to the session. */
   fastModeOverride?: FastMode;
   /** One-shot auto fast-mode cutoff override in seconds; does not persist to the session. */
