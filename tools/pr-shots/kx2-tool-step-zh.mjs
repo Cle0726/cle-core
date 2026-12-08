@@ -1,7 +1,8 @@
-// 碧琪步骤行中文化：历史里的 web_search 行没有存下参数，合并行头会退回去读
-// 工具行说明（英文共用显示层给的 `for "…"`）。修好后应显示
-// 「搜了 1 次网页：上海今天天气」，不再是「搜了 1 次网页 for "上海今天天气"」。
-// 改动在 ui/src/lib/cle-signature/tool-detail-zh.ts + stage-controller.ts。
+// 碧琪步骤行中文化：合并行头（碧琪模式下由注入 laolao-cle-stage.js 画）抄工具行
+// `.chat-tool-msg-summary__names` 的说明，那段出自英文共用显示层（`for "…" (top 3)`）。
+// 修好后行头和工具行都是「上海 明天 降雨概率（前 3 条）」，不再带 for / (top N)。
+// 改动：工具行在 zh 下经 phrases.ts localizedToolDetail（规则在 cle-signature/tool-detail-zh.ts）；
+// 原生 stage-controller.ts 同用这套规则，但它还没接线，不在本图里。
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
@@ -87,7 +88,17 @@ await captureShots({
       `no search run head: ${texts}`,
     );
     for (const t of texts) {
-      assert.doesNotMatch(t, /\bfor\b|\boutput\b/, `run head still has English: ${t}`);
+      assert.doesNotMatch(t, /\bfor\b|\boutput\b|\(top \d+\)/, `run head still has English: ${t}`);
+    }
+    assert.ok(
+      texts.some((t) => t.includes("上海 明天 降雨概率（前 3 条）")),
+      `run head lacks the Chinese search detail: ${texts}`,
+    );
+    const names = (await page.locator(".chat-tool-msg-summary__names").allTextContents()).map((t) =>
+      t.trim(),
+    );
+    for (const t of names) {
+      assert.doesNotMatch(t, /^for |\(top \d+\)/, `tool row still has English: ${t}`);
     }
     await heads.first().scrollIntoViewIfNeeded();
   },
