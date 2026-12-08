@@ -30,6 +30,7 @@ import {
   deriveConnectionModel,
   MetreApp,
   MetreThreadBridge,
+  nextSidebarToggle,
   nextTopbarPaneMode,
   projectLiveEnsembleBoardModel,
   resolveCommandPaletteAction,
@@ -40,6 +41,7 @@ import {
   resolveSplitModeFromMedia,
   resolveWorkspaceShortcut,
   safetyControllerCacheKeyChanged,
+  sidebarYieldsToWorkbench,
   stripTempoArrow,
   toggleLiveOverlay,
   toThreadTurnItem,
@@ -506,6 +508,31 @@ describe("resolveSplitMode & resolveSplitModeFromMedia", () => {
   it("maps narrow matchMedia matches boolean onto SplitMode", () => {
     expect(resolveSplitModeFromMedia(true)).toBe("overlay");
     expect(resolveSplitModeFromMedia(false)).toBe("dock");
+  });
+});
+
+describe("narrow sidebar yields to an open workbench", () => {
+  it("only yields in overlay mode while the workbench is open", () => {
+    expect(sidebarYieldsToWorkbench("overlay", true)).toBe(true);
+    expect(sidebarYieldsToWorkbench("overlay", false)).toBe(false);
+    expect(sidebarYieldsToWorkbench("dock", true)).toBe(false);
+    expect(sidebarYieldsToWorkbench("dock", false)).toBe(false);
+  });
+
+  it("brings a yielded sidebar back by closing the workbench, not by collapsing it", () => {
+    for (const collapsed of [false, true]) {
+      expect(nextSidebarToggle(collapsed, "overlay", true)).toEqual({
+        sidebarCollapsed: false,
+        closeWorkbench: true,
+      });
+    }
+  });
+
+  it("keeps the plain collapse/expand toggle everywhere else", () => {
+    expect(nextSidebarToggle(false, "overlay", false)).toEqual({ sidebarCollapsed: true, closeWorkbench: false });
+    expect(nextSidebarToggle(true, "overlay", false)).toEqual({ sidebarCollapsed: false, closeWorkbench: false });
+    expect(nextSidebarToggle(false, "dock", true)).toEqual({ sidebarCollapsed: true, closeWorkbench: false });
+    expect(nextSidebarToggle(true, "dock", false)).toEqual({ sidebarCollapsed: false, closeWorkbench: false });
   });
 });
 

@@ -350,17 +350,17 @@ function createMockThree(options: { throwOnRenderer?: boolean } = {}) {
     Vector2: MockVector2,
     Vector3: MockVector3,
     Color: MockColor,
-    Sphere: MockSphere,
+    Sphere: MockSphere as unknown as ThreeNamespace["Sphere"],
     WebGLRenderer: MockWebGLRenderer,
     Scene: MockScene,
     PerspectiveCamera: MockPerspectiveCamera,
     Group: MockGroup,
-    BufferGeometry: MockBufferGeometry,
+    BufferGeometry: MockBufferGeometry as unknown as ThreeNamespace["BufferGeometry"],
     BufferAttribute: MockBufferAttribute,
     ShaderMaterial: MockShaderMaterial,
-    Points: MockPoints,
+    Points: MockPoints as unknown as ThreeNamespace["Points"],
     PlaneGeometry: MockPlaneGeometry,
-    Mesh: MockMesh,
+    Mesh: MockMesh as unknown as ThreeNamespace["Mesh"],
     DynamicDrawUsage: 35048,
     AdditiveBlending: 2,
     NormalBlending: 1,
@@ -1365,7 +1365,7 @@ describe("stage-controller", () => {
     const loadSignatureSpy = vi.fn<() => Promise<void>>(async () => {});
     const spaceSetSpy = vi.fn<(kind: string) => void>();
     const spaceDisposeSpy = vi.fn<() => void>();
-    let resolveLoader: ((value: CleSpaceInstance | null) => void) | null = null;
+    let resolveLoader = null as ((value: CleSpaceInstance | null) => void) | null;
 
     const controller = createCleStageController({
       reducedMotion: false,
@@ -1468,7 +1468,7 @@ describe("stage-controller", () => {
 
     // Dispose while async loader is still in flight disposes the late-arriving space
     const { details: lateDetails } = buildProcessCardDom({ live: true, withStopButton: true });
-    let resolveLate: ((value: CleSpaceInstance | null) => void) | null = null;
+    let resolveLate = null as ((value: CleSpaceInstance | null) => void) | null;
     const lateDisposeSpy = vi.fn<() => void>();
     const lateController = createCleStageController({
       reducedMotion: false,
