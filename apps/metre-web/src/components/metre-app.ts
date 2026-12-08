@@ -126,9 +126,14 @@ import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
 import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
-import type { TopbarPaneMode } from "./topbar/topbar-state.js";
+import type { PaneMode } from "../controllers/pane-controller.js";
 import "./workbench/metre-workbench-pane.js";
+import type { WorkbenchTab } from "./workbench/workbench-tabs-store.js";
 import "./diff/metre-diff-panel.js";
+import "./panes/metre-all-sessions-board.js";
+import type { AllSessionsUsageStat } from "./panes/metre-all-sessions-board.js";
+import { buildAllSessionsView } from "./panes/all-sessions-store.js";
+import type { SessionFilter } from "../state/session-tree-store.js";
 import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
@@ -138,8 +143,11 @@ import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
   ComposerSubmitEventDetail,
+  MetreComposerBar,
 } from "./composer/metre-composer-bar.js";
 import "./composer/metre-tempo-chip.js";
+import "./composer/metre-draft-stash.js";
+import type { DraftStashChangeDetail } from "./composer/metre-draft-stash.js";
 import "./telemetry/metre-telemetry-bar.js";
 import "./ensemble/metre-ensemble-board.js";
 import type {
@@ -225,6 +233,22 @@ export interface MetreTelemetrySummary {
   readonly context: ContextCapacity | null;
 }
 
+/** Composer usage-ring fill in [0, 1]: context tokens used / limit, or 0
+ * while no context reading has been wired through yet. */
+export function composerUsageRatio(summary: MetreTelemetrySummary | null | undefined): number {
+  const context = summary?.context;
+  if (!context || !(context.limit > 0) || !Number.isFinite(context.used)) {
+    return 0;
+  }
+  return Math.min(1, Math.max(0, context.used / context.limit));
+}
+
+/** Composer status dot: the bar only distinguishes online / offline, so a
+ * reconnect attempt in progress reads as offline (writes are guarded too). */
+export function composerConnectionState(status: ConnectionModel["status"]): "online" | "offline" {
+  return status === "online" ? "online" : "offline";
+}
+
 export interface MetreAppModel {
   readonly sessions: readonly SessionRow[];
   readonly connection: GatewayConnectionState;
@@ -260,6 +284,12 @@ export interface MetreAppModel {
   /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
    * empty string (renders an empty diff panel) when absent. */
   readonly diffText?: string;
+  /** Optional live workbench tabs for `<metre-workbench-pane>`. */
+  readonly workbenchTabs?: readonly WorkbenchTab[];
+  /** Active tab id inside `<metre-workbench-pane>`. */
+  readonly workbenchActiveTabId?: string | null;
+  /** Active tab text content rendered inside `<metre-workbench-pane>`'s default slot. */
+  readonly workbenchActiveContent?: string | null;
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
@@ -298,6 +328,18 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Per-session usage stats for the all-sessions board's inline usage
+   * expansion (W9-W10-WIRE item ②). Absent/empty means "not loaded yet",
+   * matching `recap`/`telemetrySummary`'s own not-wired-yet contract --
+   * the board itself already renders a "暂无用量数据" fallback for a
+   * missing entry, so an empty map here is never mistaken for zero usage. */
+  readonly allSessionsUsageByKey?: ReadonlyMap<string, AllSessionsUsageStat>;
+  readonly allSessionsUsageLoadingKeys?: ReadonlySet<string>;
+  readonly allSessionsUsageErrorsByKey?: ReadonlyMap<string, string>;
+  /** Invoked when the user expands a row's usage panel in the all-sessions
+   * board; optional so existing callers/tests that don't wire real
+   * `sessions.usage` loading keep working unchanged. */
+  readonly onExpandAllSessionsUsage?: ((sessionKey: string) => void) | null;
   /** Optional active background jobs for the selected session (`thread.background.list`). */
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
   /** Optional live project-memory editor snapshot backed by `pinkie.metre.memory`. */
@@ -463,9 +505,18 @@ export class MetreApp extends LitElement {
   @state() private items: readonly ThreadTurnItem[] = [];
   @state() private sidebarCollapsed = false;
   @state() private connectionModel: ConnectionModel = INITIAL_CONNECTION_MODEL;
-  /** Which of 总谱/差异/工作台 occupies the right-hand workbench slot; null
-   * keeps the workbench slot closed. Toggled by the topbar's pane buttons. */
-  @state() private activePaneMode: TopbarPaneMode | null = null;
+  /** Which pane occupies the right-hand workbench slot; null keeps the
+   * workbench slot closed. The topbar's own three buttons (总谱/差异/工作台)
+   * toggle this via `handleTopbarPaneSelect`; `sessions` (W9-W10-WIRE item
+   * ②'s "全部会话" sidebar-footer entry) and `compare` (item ③) are opened
+   * directly by their own triggers instead, since neither is part of the
+   * topbar's mutually-exclusive three-button group (`topbar-state.ts`'s
+   * `TopbarPaneMode` deliberately excludes them -- see that file's header). */
+  @state() private activePaneMode: PaneMode | null = null;
+  /** Local filter pill selection for the all-sessions board (W9-W10-WIRE
+   * item ②). Kept here rather than in `MetreAppModel` since it is pure
+   * client-side UI state with no gateway round-trip, same as `composerDraft`. */
+  @state() private allSessionsFilter: SessionFilter = "all";
   /** Active mutually-exclusive live-mode overlay (`palette` / `shortcuts-help` /
    * `settings` / `export`), or null when all overlays are closed. */
   @state() private activeOverlay: ActiveLiveOverlay = null;
@@ -544,10 +595,50 @@ export class MetreApp extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
     }
+    /* Slotted into <metre-sidebar-panel>'s narrow, overflow-hidden
+     * .footer-slot (~59px at the 240px sidebar, shared with the METRE mode
+     * switcher, status dot and settings/more actions). Any padding/gap or a
+     * visible connection label here squeezes the mode switcher below its
+     * content width (its wordmark then slides under the status dot) and clips
+     * the 全部会话 button. The connection text stays in this role="status"
+     * container for screen readers; visually, the panel's own status dot and
+     * <metre-offline-banner> already carry the connection state. */
     .sidebar-footer {
-      padding: 4px 10px 8px;
+      padding: 0;
       color: var(--metre-sidebar-muted);
       font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 0;
+    }
+    .sidebar-footer-status {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .sidebar-footer-all-sessions {
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      border-radius: 6px;
+      padding: 2px 4px;
+      flex: none;
+      white-space: nowrap;
+      font: inherit;
+      font-size: 12px;
+    }
+    .sidebar-footer-all-sessions:hover {
+      background: var(--metre-sidebar-hover);
+    }
+    .sidebar-footer-all-sessions[aria-pressed="true"] {
+      background: var(--metre-accent-soft);
+      color: var(--metre-accent);
+      font-weight: 600;
     }
     .composer-dock {
       padding: 10px 14px;
@@ -558,6 +649,16 @@ export class MetreApp extends LitElement {
       min-height: 0;
       display: flex;
       flex-direction: column;
+    }
+    .workbench-content {
+      margin: 0;
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--metre-text);
     }
     .overlay-backdrop {
       position: fixed;
@@ -636,6 +737,15 @@ export class MetreApp extends LitElement {
       background: var(--metre-surface);
       min-height: 0;
       overflow: hidden;
+    }
+    .scenario-summary-nav-toggle {
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+      cursor: pointer;
     }
     @media (max-width: 919px) {
       .scenario-workbench {
@@ -968,7 +1078,15 @@ export class MetreApp extends LitElement {
           @metre-sidebar-close=${() => this.setSidebarCollapsed(true)}
         >
           <div class="sidebar-footer" slot="footer" role="status">
-            ${connectionLabel(this.model.connection)}
+            <span class="sidebar-footer-status">${connectionLabel(this.model.connection)}</span>
+            <button
+              type="button"
+              class="sidebar-footer-all-sessions"
+              aria-pressed=${this.activePaneMode === "sessions"}
+              @click=${() => this.toggleAllSessionsBoard()}
+            >
+              全部会话
+            </button>
           </div>
         </metre-sidebar-panel>
         <div slot="stage">${this.renderLiveStage(selectedKey, guard)}</div>
@@ -977,6 +1095,8 @@ export class MetreApp extends LitElement {
             .value=${this.composerDraft}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled}
+            usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
+            connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
             }}
@@ -996,6 +1116,18 @@ export class MetreApp extends LitElement {
                 ></metre-engine-menu>`
               : nothing}
             <metre-tempo-chip slot="tempo"></metre-tempo-chip>
+            <metre-draft-stash
+              slot="stash"
+              .draft=${this.composerDraft}
+              .sessionKey=${selectedKey ?? ""}
+              @metre-draft-stash-change=${(event: CustomEvent<DraftStashChangeDetail>) =>
+                this.handleDraftStashChange(event.detail.value)}
+            ></metre-draft-stash>
+            ${this.model.safety ? html`<metre-perm-chips
+              slot="leading"
+              .gateway=${this.model.safety.execApprovalsGateway}
+              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
+            ></metre-perm-chips>` : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
@@ -1229,10 +1361,34 @@ export class MetreApp extends LitElement {
 
   private renderWorkbenchSlot(): TemplateResult | typeof nothing {
     switch (this.activePaneMode) {
+      case "sessions":
+        return html`<metre-all-sessions-board
+          .view=${buildAllSessionsView(this.model.sessions, this.allSessionsFilter)}
+          .filter=${this.allSessionsFilter}
+          .selectedKey=${this.model.selectedKey}
+          .usageByKey=${this.model.allSessionsUsageByKey ?? new Map()}
+          .usageLoadingKeys=${this.model.allSessionsUsageLoadingKeys ?? new Set()}
+          .usageErrorsByKey=${this.model.allSessionsUsageErrorsByKey ?? new Map()}
+          @metre-all-sessions-filter=${(event: CustomEvent<{ filter: SessionFilter }>) => {
+            this.allSessionsFilter = event.detail.filter;
+          }}
+          @metre-all-sessions-select=${(event: CustomEvent<{ sessionKey: string }>) =>
+            this.emitSessionJump(event.detail.sessionKey)}
+          @metre-all-sessions-expand-usage=${(event: CustomEvent<{ sessionKey: string; expanded: boolean }>) => {
+            if (event.detail.expanded) {
+              this.model.onExpandAllSessionsUsage?.(event.detail.sessionKey);
+            }
+          }}
+        ></metre-all-sessions-board>`;
       case "diff":
         return html`<metre-diff-panel .diffText=${this.model.diffText ?? ""}></metre-diff-panel>`;
       case "workbench":
-        return html`<metre-workbench-pane .tabs=${[]} .activeTabId=${null}></metre-workbench-pane>`;
+        return html`<metre-workbench-pane
+          .tabs=${this.model.workbenchTabs ?? []}
+          .activeTabId=${this.model.workbenchActiveTabId ?? null}
+        >${this.model.workbenchActiveContent != null
+          ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
+          : nothing}</metre-workbench-pane>`;
       case "score":
         return html`<metre-ensemble-board
           .model=${this.ensembleBoardModel()}
@@ -1279,7 +1435,21 @@ export class MetreApp extends LitElement {
   }
 
   private handleTopbarPaneSelect(event: TopbarPaneSelectEvent): void {
-    this.activePaneMode = nextTopbarPaneMode(this.activePaneMode, event.detail.mode);
+    // Inlines `nextTopbarPaneMode`'s own toggle rule (same-pane re-select
+    // closes the slot) rather than calling it directly: that helper's
+    // signature only accepts `TopbarPaneMode`, but `activePaneMode` is now
+    // the wider `PaneMode` so it can also hold `sessions`/`compare` --
+    // `nextTopbarPaneMode` itself stays unchanged (and still exported/tested
+    // on its own `TopbarPaneMode` contract) for `topbar-state.ts`'s own callers.
+    const { mode } = event.detail;
+    this.activePaneMode = this.activePaneMode === mode ? null : mode;
+  }
+
+  /** Opens the all-sessions board (W9-W10-WIRE item ②'s sidebar-footer entry).
+   * Re-selecting it while already open closes the workbench slot, matching
+   * the topbar's own three-button toggle rule in `handleTopbarPaneSelect`. */
+  private toggleAllSessionsBoard(): void {
+    this.activePaneMode = this.activePaneMode === "sessions" ? null : "sessions";
   }
 
   private handleComposerSubmit(event: CustomEvent<ComposerSubmitEventDetail>): void {
@@ -1292,6 +1462,16 @@ export class MetreApp extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  /** Draft-stash stash/restore: replace the draft, then put the caret back in the composer. */
+  private handleDraftStashChange(value: string): void {
+    this.composerDraft = value;
+    void this.updateComplete.then(async () => {
+      const bar = this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar");
+      await bar?.updateComplete;
+      bar?.focusInput();
+    });
   }
 
   private handleComposerAbort(): void {

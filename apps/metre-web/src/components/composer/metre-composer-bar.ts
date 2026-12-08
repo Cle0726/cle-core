@@ -169,20 +169,9 @@ export class MetreComposerBar extends LitElement {
       box-sizing: border-box;
       font-family: var(--metre-sans);
       color: var(--metre-text);
-      /* 像素资产权威配色（抄 laolao-metre-backdrop.js 的 PALETTES），只在本组件的
-         悬浮卡片/控制条/送出圆按钮这几处局部语义变量上用，tokens.css 是禁区。 */
-      --metre-composer-card-bg: #ffffff;
-      --metre-composer-card-border: var(--metre-line);
-      --metre-composer-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-      --metre-composer-send-bg: var(--metre-accent, #2f4bb0);
-      --metre-composer-send-ink: #ffffff;
-    }
-    :host-context([data-theme="dark"]) {
-      --metre-composer-card-bg: #1f1f1d;
-      --metre-composer-card-border: var(--metre-line-strong);
-      --metre-composer-card-shadow: none;
-      --metre-composer-send-bg: var(--metre-accent, #93a5ee);
-      --metre-composer-send-ink: #151514;
+      /* 悬浮卡片/送出圆按钮的日夜配色定义在 tokens.css 的 :root / :root[data-theme="dark"]，
+         自定义属性穿透 Shadow DOM 继承进来；WebKit/WKWebView 不支持 host-context 伪类，
+         这里不再按主题重设，只在用处留日间兜底值。 */
     }
     .shell {
       display: flex;
@@ -222,10 +211,10 @@ export class MetreComposerBar extends LitElement {
       flex-direction: column;
       gap: 8px;
       padding: 10px 14px;
-      border: 1px solid var(--metre-composer-card-border);
+      border: 1px solid var(--metre-composer-card-border, var(--metre-line));
       border-radius: 18px;
-      background: var(--metre-composer-card-bg);
-      box-shadow: var(--metre-composer-card-shadow);
+      background: var(--metre-composer-card-bg, #ffffff);
+      box-shadow: var(--metre-composer-card-shadow, 0 2px 10px rgba(0, 0, 0, 0.05));
       transition: border-color var(--motion-fast, 150ms) ease;
     }
     .card:focus-within {
@@ -320,8 +309,8 @@ export class MetreComposerBar extends LitElement {
       padding: 0;
       border: 1px solid transparent;
       border-radius: 50%;
-      background: var(--metre-composer-send-bg);
-      color: var(--metre-composer-send-ink);
+      background: var(--metre-composer-send-bg, var(--metre-accent, #2f4bb0));
+      color: var(--metre-composer-send-ink, #ffffff);
       font-size: 0;
       line-height: 0;
       display: inline-flex;
@@ -416,6 +405,13 @@ export class MetreComposerBar extends LitElement {
         var(--metre-line) 0deg
       );
     }
+    .usage-label {
+      flex: none;
+      margin-left: -8px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--metre-muted);
+    }
     .status-dot {
       flex: none;
       width: 8px;
@@ -485,6 +481,16 @@ export class MetreComposerBar extends LitElement {
     el.style.height = `${next}px`;
   }
 
+  /** Focus the textarea with the caret at the end (e.g. after a draft-stash restore). */
+  focusInput(): void {
+    const el = this.renderRoot.querySelector<HTMLTextAreaElement>(".input");
+    if (!el) {
+      return;
+    }
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }
+
   /** Opens/updates or closes the slash menu to match the current draft + command set.
    * Only active while the user is still typing the command token itself (no whitespace yet),
    * so entering arguments like `/help foo` after selecting a command never re-opens the menu. */
@@ -509,6 +515,8 @@ export class MetreComposerBar extends LitElement {
   override render(): TemplateResult {
     const hasText = this.value.trim().length > 0;
     const submitDisabled = !this.streaming && (this.disabled || !hasText);
+    const usageRatio = Number.isFinite(this.usageRatio) ? Math.min(1, Math.max(0, this.usageRatio)) : 0;
+    const usagePercent = Math.round(usageRatio * 100);
     return html`
       <div class="shell" part="bar">
         <div class="stagefx" aria-hidden="true">
@@ -554,6 +562,7 @@ export class MetreComposerBar extends LitElement {
               @keydown=${this.handleKeydown}
             ></textarea>
             ${this.hintLabel ? html`<span class="hint">${this.hintLabel}</span>` : nothing}
+            <slot name="stash"></slot>
             <input
               class="file-input"
               type="file"
@@ -608,9 +617,12 @@ export class MetreComposerBar extends LitElement {
             <span
               class="usage-ring"
               role="img"
-              aria-label="用量 ${Math.round(this.usageRatio * 100)}%"
-              style=${`--metre-composer-usage-ratio: ${this.usageRatio}`}
+              aria-label="用量 ${usagePercent}%"
+              style=${`--metre-composer-usage-ratio: ${usageRatio}`}
             ></span>
+            ${usageRatio > 0
+              ? html`<span class="usage-label" aria-hidden="true">${usagePercent}%</span>`
+              : nothing}
             <span class="status-dot" data-state=${this.connectionState} role="status"></span>
             <button type="button" class="more" aria-label="更多" @click=${this.handleMoreClick}>
               ···
