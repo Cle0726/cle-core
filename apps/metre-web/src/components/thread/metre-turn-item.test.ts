@@ -652,6 +652,72 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
     expect(el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop"]')).toBeNull();
   });
 
+  it("does not show a stop button when childThreadId is a tool-use id (toolu_)", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "sub-toolu",
+      sequence: 32,
+      threadId: "t1",
+      kind: "subagent.updated",
+      envelope: {
+        sequence: 32,
+        threadId: "t1",
+        kind: "subagent.updated",
+        payload: { childThreadId: "toolu_01", title: "x", status: "running" },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop"]')).toBeNull();
+  });
+
+  it("disables stop while the request is in flight and shows why it did not stop", async () => {
+    const settles: ((notice: string | null) => void)[] = [];
+    const onStop = (event: Event) => {
+      const settle = (event as CustomEvent<{ settle?: (notice: string | null) => void }>).detail.settle;
+      if (settle) {
+        settles.push(settle);
+      }
+    };
+    document.body.addEventListener("metre-subagent-stop", onStop);
+    try {
+      const { el } = await mountItem({
+        type: "event",
+        id: "sub-busy",
+        sequence: 33,
+        threadId: "t1",
+        kind: "subagent.updated",
+        envelope: {
+          sequence: 33,
+          threadId: "t1",
+          kind: "subagent.updated",
+          payload: { childThreadId: "agent:metre:main:subagent:w3", title: "x", status: "running" },
+        },
+      });
+      const btn = () => el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="turn-subagent-stop"]')!;
+      const notice = () => el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop-notice"]');
+      btn().click();
+      await el.updateComplete;
+      expect(btn().disabled).toBe(true);
+      btn().click();
+      expect(settles).toHaveLength(1);
+
+      settles[0]("子任务没有停下来");
+      await el.updateComplete;
+      expect(btn().disabled).toBe(false);
+      expect(notice()?.textContent?.trim()).toBe("子任务没有停下来");
+
+      btn().click();
+      await el.updateComplete;
+      expect(notice()).toBeNull();
+      settles[1](null);
+      await el.updateComplete;
+      expect(btn().disabled).toBe(false);
+      expect(notice()).toBeNull();
+    } finally {
+      document.body.removeEventListener("metre-subagent-stop", onStop);
+    }
+  });
+
   it("shows a stop button on running subagent cards and emits metre-subagent-stop", async () => {
     const stopped: string[] = [];
     const onStop = (event: Event) => {

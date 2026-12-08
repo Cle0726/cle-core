@@ -43,6 +43,7 @@ import {
   planStepStatusGlyph,
   planStepStatusLabelZh,
 } from "./turn-item-formatters.js";
+import type { SubagentStopDetail } from "./subagent-stop.js";
 
 const EVENT_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
   assistant_message: "消息",
@@ -264,6 +265,10 @@ export class MetreTurnItem extends LitElement {
   @property({ attribute: false }) pinned = false;
 
   @state() private pinFlash = false;
+  /** A metre.subagent.stop request from this card is in flight. */
+  @state() private stopBusy = false;
+  /** Why the last stop did not take effect; null after a successful stop. */
+  @state() private stopNotice: string | null = null;
 
   /** Focus this message's pin button (used after the last pin is removed from the bar). */
   focusPinButton(): void {
@@ -509,6 +514,14 @@ export class MetreTurnItem extends LitElement {
       color: var(--metre-danger, #d14343);
       cursor: pointer;
       font: inherit;
+    }
+    .subagent-stop:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+    .subagent-stop-notice {
+      color: var(--metre-danger, #d14343);
+      font-size: 12.5px;
     }
 
     .subagent-jump {
@@ -793,6 +806,8 @@ export class MetreTurnItem extends LitElement {
                   type="button"
                   class="subagent-stop"
                   data-testid="turn-subagent-stop"
+                  ?disabled=${this.stopBusy}
+                  aria-busy=${this.stopBusy ? "true" : "false"}
                   @click=${() => this.emitSubagentStop(parsed.stopThreadId!)}
                 >
                   停止
@@ -801,14 +816,33 @@ export class MetreTurnItem extends LitElement {
           </div>
         </div>
         ${parsed.summary ? html`<div class="subagent-summary">${parsed.summary}</div>` : nothing}
+        ${this.stopNotice
+          ? html`<div class="subagent-stop-notice" role="alert" data-testid="turn-subagent-stop-notice">
+              ${this.stopNotice}
+            </div>`
+          : nothing}
       </div>
     `;
   }
 
   private emitSubagentStop(childThreadId: string): void {
+    if (this.stopBusy) {
+      return;
+    }
+    this.stopBusy = true;
+    this.stopNotice = null;
+    let settled = false;
+    const settle = (notice: string | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      this.stopBusy = false;
+      this.stopNotice = notice;
+    };
     this.dispatchEvent(
-      new CustomEvent<{ childThreadId: string }>("metre-subagent-stop", {
-        detail: { childThreadId },
+      new CustomEvent<SubagentStopDetail>("metre-subagent-stop", {
+        detail: { childThreadId, settle },
         bubbles: true,
         composed: true,
       }),
