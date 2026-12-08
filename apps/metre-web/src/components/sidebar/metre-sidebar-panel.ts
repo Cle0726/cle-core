@@ -292,6 +292,9 @@ export class MetreSidebarPanel extends LitElement {
       font-size: 12.5px;
       padding: 5px 26px 5px 8px;
     }
+    .filter-input::placeholder {
+      color: var(--metre-muted);
+    }
     .filter-input:focus {
       outline: none;
       border-color: var(--metre-accent);
@@ -658,6 +661,9 @@ export class MetreSidebarPanel extends LitElement {
       overflow: hidden;
       clip: rect(0 0 0 0);
       white-space: nowrap;
+      background: transparent;
+      color: var(--metre-sidebar-muted);
+      border: none;
     }
     .context-menu {
       position: fixed;
