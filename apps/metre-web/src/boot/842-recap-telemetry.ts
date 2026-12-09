@@ -1,7 +1,10 @@
-import type { ReactiveController, ReactiveControllerHost } from "lit";
+import { unsafeCSS, type ReactiveController, type ReactiveControllerHost } from "lit";
+import recapTelemetryCss from "../styles/boot/842-recap-telemetry.css?inline";
 import type { MetreAppModel } from "../components/metre-app.js";
 import { bindRecapTelemetryLive, type RecapTelemetryWireHandle } from "../controllers/recap-telemetry-wire.js";
 import type { StorageLike } from "../state/workspace-prefs-bridge.js";
+
+export const recapTelemetryStyles = unsafeCSS(recapTelemetryCss);
 
 interface RecapHost extends ReactiveControllerHost {
   readonly model: Pick<MetreAppModel, "connection" | "lockStatus" | "rpc" | "sessions">;

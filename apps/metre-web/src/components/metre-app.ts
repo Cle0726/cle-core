@@ -83,7 +83,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { install as installRecapTelemetry } from "../boot/842-recap-telemetry.js";
+import { install as installRecapTelemetry, recapTelemetryStyles } from "../boot/842-recap-telemetry.js";
 import {
   FocusManager,
   ShortcutRouter,
@@ -779,18 +779,7 @@ export class MetreApp extends LitElement {
       padding: 10px 14px 0;
       box-sizing: border-box;
     }
-    /* Empty-stage recap bar: inset from the stage edges, and the home stage
-     * below it is pushed down so the bar's border/shadow never touches the
-     * METRE mark. Only applied while a recap is shown, so the plain empty
-     * stage keeps its existing layout. */
-    .live-home-recap {
-      padding: 12px 20px 0;
-      box-sizing: border-box;
-    }
-    .live-home-stage {
-      display: block;
-      padding-top: 28px;
-    }
+    ${recapTelemetryStyles}
     .live-compare-dock {
       padding: 10px 14px 0;
       box-sizing: border-box;
