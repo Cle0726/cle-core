@@ -4690,10 +4690,12 @@ html[data-pinkie-desk-split] .pk-tonight-main > i {
   width: 26px;
   height: 26px;
 }
+/* The rail sits on the window's left edge: a tip popping out to the left is cut off at x=0.
+   Pop it out to the right over the page, 10px clear of the tab whatever its width. */
 #pinkie-study-desk.pk-ink .rail-nav button .nav-tip {
-  left: auto;
-  right: 80px;
-  transform: translate(4px, -50%);
+  left: calc(100% + 10px);
+  right: auto;
+  transform: translate(-4px, -50%);
 }
 #pinkie-study-desk.pk-ink .rail-nav button:is(:hover, :focus-visible) .nav-tip {
   transform: translate(0, -50%);
