@@ -282,6 +282,7 @@ export function projectBoardStateToEnsembleModel(state: BoardControllerState): E
     pendingCount: state.snapshot?.pending.length ?? 0,
     loading: state.status === "loading",
     stale: state.status === "stale",
+    error: state.status === "error",
   };
 }
 
