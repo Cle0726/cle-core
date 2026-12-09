@@ -1,14 +1,14 @@
 /**
- * K6 metre-engine boot (1/3: engine menu). Native replacement for the menu
- * half of super-pinkie `ui/injections/laolao-metre-engine.js` (+ `.css`); the
- * engine stage and the changes drawer follow in their own PRs, and the
- * injection is deleted only after all three are in.
+ * K6 metre-engine boot (1/3 engine menu, 2/3 engine stage). Native
+ * replacement for super-pinkie `ui/injections/laolao-metre-engine.js` (+ `.css`)
+ * minus the changes drawer, which follows in its own PR; the injection is
+ * deleted only after all three are in.
  *
  * Coexistence: the injection publishes no global and has no guard, so it is
  * detected by its own `<script src="…/laolao-metre-engine.js">` tag (as
  * live-voice-native does). While that tag is on the page this layer draws
  * nothing and calls nothing — the injection keeps the chip, the menu, the
- * settings switch and the stage, so nothing is drawn twice. The check runs at
+ * settings switch, the stage and the sidebar labels, so nothing is drawn twice. The check runs at
  * every paint, so a tag removed later hands over without a reload.
  *
  * Wiring (same events and cadence as the injection):
@@ -16,14 +16,22 @@
  * - toast: `window.__laolaoToast`, else `__laolaoSidebar.toast`;
  * - `pinkie:composer-chips` → repaint the chip; `laolao:modechange`,
  *   `popstate`, `visibilitychange` → re-read the session's engine choice;
- * - `pinkie:settings-engines` (+ slots already built) → the settings switch.
+ * - `pinkie:settings-engines` (+ slots already built) → the settings switch;
+ * - stage: refresh every 1s running / 2s waiting / 4s idle (5s on Metre);
+ *   `__laolaoSidebar.navigateSession` for 「回到 Metre」; the C.le. space module
+ *   through `__pinkieAsset("./laolao-cle-space.js")` after
+ *   `__pinkieQuiet.loadSignature()`, the same module cle-stage loads;
+ * - sidebar labels: `pinkie.engines.sessions` → `<style id="pk-eng-side">`.
  *
- * Publishes `Pinkie.metreEngine = { store, menu }` for the stage PR; inert
- * when that slot is already taken.
+ * Publishes `Pinkie.metreEngine = { store, menu, stage }` for the drawer PR;
+ * inert when that slot is already taken.
  */
 
+import type { CleSpaceCtor } from "./metre-engine-cle.ts";
 import { createEngineMenu, type EngineMenu } from "./metre-engine-menu.ts";
 import { mountEngineSettings, type SettingsHost } from "./metre-engine-settings.ts";
+import { createSideLabels } from "./metre-engine-side.ts";
+import { createEngineStage, type EngineStage } from "./metre-engine-stage.ts";
 import { createEngineStore, type EngineStore, type Rpc } from "./metre-engine-store.ts";
 
 export const LEGACY_SCRIPT_SELECTOR = 'script[src*="laolao-metre-engine.js"]';
@@ -31,6 +39,9 @@ const NO_GATEWAY = "还没连上本机服务";
 const SETTINGS_SLOT = ".pinkie-user-settings__engines";
 const SIDEBAR_KEY = "__laolaoSidebar";
 const TOAST_KEY = "__laolaoToast";
+const ASSET_KEY = "__pinkieAsset";
+const QUIET_KEY = "__pinkieQuiet";
+const CLE_SPACE = "./laolao-cle-space.js";
 
 type Target = Record<string, unknown> & {
   document?: Document;
@@ -48,6 +59,7 @@ export function isLegacyMetreEngineInstalled(doc: Pick<Document, "querySelector"
 export interface MetreEngineBoot {
   store: EngineStore;
   menu: EngineMenu;
+  stage: EngineStage;
   /** Native layer is drawing (Metre-independent: legacy absent). */
   active(): boolean;
   refresh(): Promise<void>;
@@ -111,9 +123,41 @@ export function installMetreEngine(
   const repaint = () => {
     if (active()) {
       menu.paintComposerChip();
+      stage.paint();
     }
   };
   const menu = createEngineMenu({ doc, win, store, isMetre, repaint });
+  // Same content-hashed module as laolao-cle-stage (one copy of the space).
+  const loadSpace = async (): Promise<CleSpaceCtor | null> => {
+    const quiet = asObject(target[QUIET_KEY]);
+    if (typeof quiet?.loadSignature === "function") {
+      await (quiet.loadSignature as () => unknown).call(quiet);
+    }
+    const asset = target[ASSET_KEY];
+    const url =
+      typeof asset === "function"
+        ? String((asset as (p: string) => unknown)(CLE_SPACE))
+        : CLE_SPACE;
+    const mod = (await import(/* @vite-ignore */ url)) as { CleSpace?: CleSpaceCtor };
+    return mod?.CleSpace ?? null;
+  };
+  const stage = createEngineStage({
+    doc,
+    win,
+    store,
+    menu,
+    isMetre,
+    repaint,
+    schedule: (ms) => schedule(ms),
+    loadSpace,
+    navigateSession: (key) => {
+      const sidebar = asObject(target[SIDEBAR_KEY]);
+      if (typeof sidebar?.navigateSession === "function") {
+        (sidebar.navigateSession as (k: string) => void).call(sidebar, key);
+      }
+    },
+  });
+  const side = createSideLabels({ doc, rpc, isMetre, active });
   const settingsDeps = { doc, store, repaint };
   const mountSettings = (host: unknown) => {
     if (active()) {
@@ -154,6 +198,9 @@ export function installMetreEngine(
       schedule(4000);
       return;
     }
+    if (key !== store.key) {
+      stage.reset();
+    }
     if (loading) {
       schedule(500);
       return;
@@ -161,12 +208,16 @@ export function installMetreEngine(
     loading = true;
     try {
       await store.loadView();
+      if (stage.external()) {
+        await store.loadCatalog(false);
+      }
     } finally {
       loading = false;
     }
-    // The stage (next PR) polls faster while an external engine runs; the
-    // menu alone only needs the injection's idle cadence.
-    schedule(5000);
+    if (store.key === key) {
+      repaint();
+    }
+    schedule(stage.cadence());
   }
 
   const unsubscribe = store.onChange((reason) => {
@@ -180,6 +231,7 @@ export function installMetreEngine(
     if (isMetre()) {
       schedule(20);
       repaint();
+      side.soon(150);
     } else {
       store.key = "";
       store.view = null;
@@ -187,10 +239,14 @@ export function installMetreEngine(
       repaint();
     }
   };
-  const onPop = () => schedule(50);
+  const onPop = () => {
+    schedule(50);
+    side.soon(300);
+  };
   const onVisible = () => {
     if (!doc.hidden) {
       schedule(50);
+      void side.refresh();
     }
   };
   win.addEventListener("pinkie:settings-engines", onSettings);
@@ -201,10 +257,12 @@ export function installMetreEngine(
   menu.attach();
   scanSettings(); // the settings page may already be built
   schedule(800);
+  side.soon(1200);
 
   const boot: MetreEngineBoot = {
     store,
     menu,
+    stage,
     active,
     refresh,
     dispose() {
@@ -212,6 +270,8 @@ export function installMetreEngine(
       clearTimeout(timer);
       unsubscribe();
       menu.detach();
+      stage.unmount();
+      side.dispose();
       win.removeEventListener("pinkie:settings-engines", onSettings);
       win.removeEventListener("pinkie:composer-chips", onChips);
       win.removeEventListener("laolao:modechange", onMode);
@@ -223,6 +283,6 @@ export function installMetreEngine(
   if (pinkie !== pinkieIn) {
     target.Pinkie = pinkie;
   }
-  pinkie.metreEngine = { store, menu };
+  pinkie.metreEngine = { store, menu, stage };
   return boot;
 }
