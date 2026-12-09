@@ -1709,6 +1709,10 @@ export class MetreApp extends LitElement {
     const boardState = this.ensembleBoardLive.getState();
     const supplied = this.model.boardSnapshot;
     const raw = supplied && "plan" in supplied ? supplied : null;
+    // Consumers with only the existing thin/legacy projection retain its
+    // pending filter and controls. The genuine facade and full snapshot
+    // callers get the single detailed pane in place of those placeholders.
+    const useLiveDetails = locked || Boolean(boardState || raw || !supplied);
     const snapshot = locked ? null : (boardState?.snapshot ?? raw);
     const loading = !locked && (boardState?.status === "loading" || (!boardState && !snapshot));
     const actions = this.ensembleBoardLive.getActions();
@@ -1717,55 +1721,59 @@ export class MetreApp extends LitElement {
     return html`
       <metre-ensemble-board
         .model=${locked ? projectLiveEnsembleBoardModel(null) : this.ensembleBoardModel()}
-        .useLiveDetails=${true}
+        .useLiveDetails=${useLiveDetails}
         @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
           this.emitSessionJump(event.detail.threadId)}
         @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
           this.emitSessionJump(event.detail.threadId)}
       >
-        <div slot="live-details" class="score-live-details">
-          ${actions
-            ? html`<metre-board-controls
-                .controller=${actions}
-                .voices=${projectBoardControlVoices(snapshot)}
-                @metre-board-open-voice=${(event: CustomEvent<{ threadId: string }>) =>
-                  this.emitSessionJump(event.detail.threadId)}
-              ></metre-board-controls>`
-            : nothing}
-          <metre-program-card
-            .steps=${projectProgramSteps(snapshot)}
-            .voices=${projectProgramVoiceMetrics(snapshot)}
-            ?loading=${loading}
-          ></metre-program-card>
-          <metre-waiting-card
-            .items=${projectWaitingCardItems(snapshot)}
-            ?loading=${loading}
-            ?disabled=${locked}
-            .disabledReason=${locked ? "已锁定" : ""}
-            @metre-waiting-answer=${(event: CustomEvent<WaitingAnswerDetail>) =>
-              this.emitSessionJump(event.detail.threadId)}
-          ></metre-waiting-card>
-          <metre-measures-patches-card
-            .measures=${change.measures}
-            .changes=${change.changes}
-            .voiceTitles=${buildVoiceTitleMap(snapshot)}
-            ?loading=${loading}
-            @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
-              this.emitSessionJump(event.detail.threadId)}
-          ></metre-measures-patches-card>
-          <metre-tuning-rehearsal-card
-            .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, actions?.getSnapshot().paused)}
-            .memoryEntries=${projectMemoryEntries(memory?.items ?? [])}
-            .memoryError=${memory?.error ?? null}
-            ?loading=${loading}
-            @metre-board-open-memory=${() => {
-              if (!locked) {
-                this.activeOverlay = "memory";
-                this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
-              }
-            }}
-          ></metre-tuning-rehearsal-card>
-        </div>
+        ${useLiveDetails
+          ? html`
+              <div slot="live-details" class="score-live-details">
+                ${actions
+                  ? html`<metre-board-controls
+                      .controller=${actions}
+                      .voices=${projectBoardControlVoices(snapshot)}
+                      @metre-board-open-voice=${(event: CustomEvent<{ threadId: string }>) =>
+                        this.emitSessionJump(event.detail.threadId)}
+                    ></metre-board-controls>`
+                  : nothing}
+                <metre-program-card
+                  .steps=${projectProgramSteps(snapshot)}
+                  .voices=${projectProgramVoiceMetrics(snapshot)}
+                  ?loading=${loading}
+                ></metre-program-card>
+                <metre-waiting-card
+                  .items=${projectWaitingCardItems(snapshot)}
+                  ?loading=${loading}
+                  ?disabled=${locked}
+                  .disabledReason=${locked ? "已锁定" : ""}
+                  @metre-waiting-answer=${(event: CustomEvent<WaitingAnswerDetail>) =>
+                    this.emitSessionJump(event.detail.threadId)}
+                ></metre-waiting-card>
+                <metre-measures-patches-card
+                  .measures=${change.measures}
+                  .changes=${change.changes}
+                  .voiceTitles=${buildVoiceTitleMap(snapshot)}
+                  ?loading=${loading}
+                  @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
+                    this.emitSessionJump(event.detail.threadId)}
+                ></metre-measures-patches-card>
+                <metre-tuning-rehearsal-card
+                  .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, actions?.getSnapshot().paused)}
+                  .memoryEntries=${projectMemoryEntries(memory?.items ?? [])}
+                  .memoryError=${memory?.error ?? null}
+                  ?loading=${loading}
+                  @metre-board-open-memory=${() => {
+                    if (!locked) {
+                      this.activeOverlay = "memory";
+                      this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
+                    }
+                  }}
+                ></metre-tuning-rehearsal-card>
+              </div>
+            `
+          : nothing}
       </metre-ensemble-board>
     `;
   }
