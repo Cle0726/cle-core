@@ -150,6 +150,7 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       phase: "started",
       phaseLabelZh: "子会话开始",
       summary: null,
+      stopThreadId: "agent:metre:sub-42",
     });
 
     expect(
@@ -165,6 +166,7 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       phase: "completed",
       phaseLabelZh: "子会话回报",
       summary: "全部 12 条用例通过",
+      stopThreadId: "agent:metre:sub-42",
     });
   });
 
@@ -187,5 +189,16 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       jobId: "bg-1",
       detail: null,
     });
+  });
+});
+
+describe("parseSubagentPayload: childThreadId only from explicit keys", () => {
+  it("does not fall back to parent threadId or toolu_ ids", () => {
+    expect(parseSubagentPayload("subagent.updated", { threadId: "agent:main", id: "toolu_01", status: "running" })?.childThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childThreadId: "toolu_01", status: "running" })?.childThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childThreadId: "toolu_01", status: "running" })?.stopThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childSessionKey: "agent:x:sub", status: "running" })?.stopThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { sessionKey: "agent:x:sub", status: "running" })?.childThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childThreadId: "agent:main:sub:1", status: "running" })?.childThreadId).toBe("agent:main:sub:1");
   });
 });

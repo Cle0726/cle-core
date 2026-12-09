@@ -11,7 +11,20 @@ import {
   translateTextNode,
 } from "./phrases.ts";
 
-const el = (tag: string, className = "", parent?: unknown): Record<string, unknown> => ({
+type FakeEl = {
+  nodeType: number;
+  tagName: string;
+  dataset: Record<string, string | undefined>;
+  classSet: Set<string>;
+  parentElement: unknown;
+  attrs: Map<string, string>;
+  readonly classList: { contains: (name: string) => boolean };
+  matches: (selector: string) => boolean;
+  closest: (selector: string) => FakeEl | null;
+  getAttribute: (name: string) => string | null;
+};
+
+const el = (tag: string, className = "", parent?: unknown): FakeEl => ({
   nodeType: 1,
   tagName: tag.toUpperCase(),
   dataset: {},
@@ -24,26 +37,27 @@ const el = (tag: string, className = "", parent?: unknown): Record<string, unkno
   matches(selector: string) {
     return selector.split(",").some((alt) => {
       const m = /^([a-z]*)((?:\.[\w-]+)*)$/i.exec(alt.trim());
-      if (!m) return false;
-      if (m[1] && m[1].toUpperCase() !== this.tagName) return false;
+      if (!m) {
+        return false;
+      }
+      if (m[1] && m[1].toUpperCase() !== this.tagName) {
+        return false;
+      }
       return m[2]
         .split(".")
         .filter(Boolean)
         .every((n) => this.classSet.has(n));
     });
   },
-  closest(selector: string) {
-    for (
-      let cur: Record<string, unknown> | undefined = this;
-      cur;
-      cur = cur.parentElement as Record<string, unknown> | undefined
-    ) {
-      if (cur.matches(selector)) return cur;
+  closest(selector: string): FakeEl | null {
+    if (this.matches(selector)) {
+      return this;
     }
-    return null;
+    const up = this.parentElement as FakeEl | undefined;
+    return up ? up.closest(selector) : null;
   },
   getAttribute(name: string) {
-    return this.attrs.has(name) ? this.attrs.get(name) : null;
+    return this.attrs.get(name) ?? null;
   },
 });
 
