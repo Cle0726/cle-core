@@ -1,0 +1,119 @@
+name: B82 exact train5 artifact probe
+
+# Experiment only. Never merge this workflow into main or a train.
+on:
+  push:
+    branches: [dot/b82-train5-artifact-probe]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  b82:
+    if: github.repository == 'Cle0726/cle-core' && github.ref == 'refs/heads/dot/b82-train5-artifact-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE_RUN: "48259457642"
+      CORE_ARTIFACT: "16262308116"
+      CORE_HEAD: 9e68743c8d17bef7833b7c8e62badf3a98edabae
+      # Linux job 148170311992 built refs/pull/759/merge, not the bare head.
+      CORE_BUILT_SHA: 0267efd31b2f142b1c44c0f62604c9957dfd66c7
+      ARCHIVE_SHA256: aef5855d0a41a5c404bea30e0a1df6d400310097444fbf95b7dbdd25c55f7794
+      TARBALL_SHA256: 11eaa03adb4964ecb8179a6d71646330f89761b26f680e2d62dcc0702c3d65ae
+      SP_BASE: 2e15d1b7745c2e484974534289ba78ea8c7494b2
+      SP_PROBE: 8206458b919320f284820b8b623544acd26c9185
+      SP_TEST_BLOB: c42a965a8e535821b3d6d8091afb33f6e53bec69
+      B82_TEST: tests/b82-live-theme-switch-real.test.mjs
+    steps:
+      - name: Verify and download the existing C7 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$CORE_RUN" | jq -e --arg id "$CORE_RUN" --arg head "$CORE_HEAD" \
+            '.id == ($id | tonumber) and .head_sha == $head and .event == "pull_request" and .run_attempt >= 2' >/dev/null
+          gh api "$api/artifacts/$CORE_ARTIFACT" | jq -e \
+            --arg id "$CORE_ARTIFACT" --arg run "$CORE_RUN" --arg head "$CORE_HEAD" \
+            --arg digest "sha256:$ARCHIVE_SHA256" \
+            '.id == ($id | tonumber) and .name == "cle-core-pack-linux" and .expired == false
+             and .workflow_run.id == ($run | tonumber) and .workflow_run.head_sha == $head and .digest == $digest' >/dev/null
+          pack="$RUNNER_TEMP/train5-pack"
+          mkdir -p "$pack"
+          # curl follows the GitHub redirect without forwarding Authorization to the storage host.
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --output "$pack/pack.zip" "$GITHUB_API_URL/$api/artifacts/$CORE_ARTIFACT/zip"
+          (
+            cd "$pack"
+            printf '%s  pack.zip\n' "$ARCHIVE_SHA256" | sha256sum --strict --check
+            tarball=cle-core-v2027.1.1-c.0-ci.tgz
+            unzip -q pack.zip "$tarball" "$tarball.sha256"
+            sha256sum --strict --check "$tarball.sha256"
+            printf '%s  %s\n' "$TARBALL_SHA256" "$tarball" | sha256sum --strict --check
+          )
+          printf 'PINKIE_CLE_CORE_TARBALL=%s/cle-core-v2027.1.1-c.0-ci.tgz\n' "$pack" >> "$GITHUB_ENV"
+          printf 'Using existing run=%s artifact=%s head=%s build=%s\n' "$CORE_RUN" "$CORE_ARTIFACT" "$CORE_HEAD" "$CORE_BUILT_SHA"
+
+      - name: Check out the exact public Super Pinkie probe commit
+        run: |
+          set -euo pipefail
+          sp="$RUNNER_TEMP/b82-super-pinkie"
+          git init -q "$sp"
+          git -C "$sp" fetch -q --no-tags --depth=2 https://github.com/Cle0726/super-pinkie.git "$SP_PROBE"
+          git -C "$sp" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$sp" rev-parse HEAD)" = "$SP_PROBE"
+          test "$(git -C "$sp" rev-list --parents -n 1 HEAD)" = "$SP_PROBE $SP_BASE"
+          test "$(git -C "$sp" diff --name-only "$SP_BASE" HEAD)" = "$B82_TEST"
+          test "$(git -C "$sp" rev-parse "HEAD:$B82_TEST")" = "$SP_TEST_BLOB"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.20.0"
+          package-manager-cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install C7 browser prerequisites
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/b82-super-pinkie"
+          deps="$RUNNER_TEMP/pinkie-ci-deps"
+          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
+          printf 'NODE_PATH=%s/node_modules\n' "$deps" >> "$GITHUB_ENV"
+
+      - name: Run exact B82 on Chromium and WebKit without skips
+        env:
+          PINKIE_CORE: cle
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/b82-super-pinkie"
+          report="$RUNNER_TEMP/b82-junit.xml"
+          node --test --test-reporter=spec --test-reporter=junit \
+            --test-reporter-destination=stdout --test-reporter-destination="$report" "$B82_TEST"
+          python - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse(sys.argv[1]).getroot()
+          for engine in ("chromium", "webkit"):
+              suites = [suite for suite in root.iter("testsuite") if suite.get("name") == engine]
+              if len(suites) != 1:
+                  sys.exit(f"B82 {engine}: expected exactly one executed engine suite; missing/skip is failure")
+              suite = suites[0]
+              if any(suite.get(attr) != "0" for attr in ("failures", "errors", "skipped", "disabled")):
+                  sys.exit(f"B82 {engine}: unexpected non-passing case: {suite.attrib}")
+              cases = sorted(case.get("name", "")[:2] for case in suite.findall("testcase"))
+              if cases != ["反例", "正例"]:
+                  sys.exit(f"B82 {engine}: expected system and fixed-light cases, got {cases}")
+          print("B82 verified: Chromium + WebKit; system + fixed-light; no skips")
+          PY
