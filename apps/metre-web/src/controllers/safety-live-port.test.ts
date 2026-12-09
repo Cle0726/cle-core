@@ -21,7 +21,7 @@ describe("live safety port", () => {
   });
 
   it("blocks locked or disconnected writes before the RPC", async () => {
-    const request = vi.fn(async () => ({ exists: true, hash: "hash", file: { version: 1 } }));
+    const request = vi.fn(async (_method: string, _params?: unknown) => ({ exists: true, hash: "hash", file: { version: 1 } }));
     let locked = true;
     let connected = true;
     const safety = createSafetyLivePort({ rpc: { request }, getConnectionState: () => connected ? "connected" : "disconnected" }, () => locked);

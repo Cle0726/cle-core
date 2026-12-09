@@ -292,6 +292,178 @@ describe("metre-live-layout narrow overlay clearance contract", () => {
   });
 });
 
+/** Every rule body inside the `(max-width: 919px)` block whose selector list ends in `selector`. */
+function overlayRuleBodies(selector: string): string[] {
+  const cssText = layoutStylesCssText();
+  const start = cssText.search(/@media\s*\(max-width:\s*919px\)/);
+  expect(start, "missing the narrow overlay media block").toBeGreaterThanOrEqual(0);
+  const media = cssText.slice(start);
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(media.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g")), (m) => m[1] ?? "");
+}
+
+function someBody(bodies: readonly string[], pattern: RegExp): boolean {
+  return bodies.some((body) => pattern.test(body));
+}
+
+describe("metre-live-layout narrow overlay drawers never stack on each other", () => {
+  const sidebar = '.shell[data-split-mode="overlay"] .stack-sidebar';
+  const workbench = '.shell[data-split-mode="overlay"] .stack-workbench';
+
+  it("anchors the sidebar drawer to the left edge with a bounded width", () => {
+    const bodies = overlayRuleBodies(sidebar);
+    expect(someBody(bodies, /left\s*:\s*0\s*;/)).toBe(true);
+    expect(someBody(bodies, /right\s*:\s*auto\s*;/)).toBe(true);
+    expect(someBody(bodies, /width\s*:\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\s*;/)).toBe(true);
+  });
+
+  it("anchors the workbench drawer to the right edge with a bounded width", () => {
+    const bodies = overlayRuleBodies(workbench);
+    expect(someBody(bodies, /right\s*:\s*0\s*;/)).toBe(true);
+    expect(someBody(bodies, /left\s*:\s*auto\s*;/)).toBe(true);
+    expect(someBody(bodies, /width\s*:\s*min\(360px,\s*85vw\)\s*;/)).toBe(true);
+  });
+
+  it("no longer stretches either drawer across the full width (left: 0 and right: 0 together)", () => {
+    for (const selector of [sidebar, workbench]) {
+      for (const body of overlayRuleBodies(selector)) {
+        const fullWidth = /left\s*:\s*0\s*;/.test(body) && /right\s*:\s*0\s*;/.test(body);
+        expect(fullWidth, `${selector} stretches edge to edge`).toBe(false);
+      }
+    }
+  });
+
+  it("paints both drawers opaque with a hairline edge so nothing shows through", () => {
+    const side = overlayRuleBodies(sidebar);
+    expect(someBody(side, /background\s*:\s*var\(--metre-sidebar\)\s*;/)).toBe(true);
+    expect(someBody(side, /border-right\s*:\s*1px solid var\(--metre-line\)\s*;/)).toBe(true);
+    const bench = overlayRuleBodies(workbench);
+    expect(someBody(bench, /background\s*:\s*var\(--metre-bg\)\s*;/)).toBe(true);
+    expect(someBody(bench, /border-left\s*:\s*1px solid var\(--metre-line\)\s*;/)).toBe(true);
+  });
+
+  it("hides the sidebar drawer while the workbench drawer is open, so the chat keeps its width", () => {
+    const bodies = overlayRuleBodies(`:host([sidebar-open][workbench-open]) ${sidebar}`);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatch(/display\s*:\s*none\s*;/);
+  });
+
+  it("no longer squeezes three columns by capping the workbench to the sidebar's leftover room", () => {
+    expect(overlayRuleBodies(`:host([sidebar-open]) ${workbench}`)).toHaveLength(0);
+  });
+
+  it("reflects sidebar-open onto the host so the cap selector can match", async () => {
+    const { el } = await mountLayout({ sidebarOpen: true, workbenchOpen: true, splitMode: "overlay" });
+    expect(el.hasAttribute("sidebar-open")).toBe(true);
+    expect(el.hasAttribute("workbench-open")).toBe(true);
+    expect(shadowRoot(el).querySelector(".shell")?.getAttribute("data-split-mode")).toBe("overlay");
+  });
+});
+
+interface CssRule {
+  readonly selectors: readonly string[];
+  readonly body: string;
+}
+
+/** Inner text of the first `@media` block whose header matches `header`, brace-balanced. */
+function mediaBlockInner(cssText: string, header: RegExp): string {
+  const match = header.exec(cssText);
+  expect(match, `missing media block ${String(header)}`).not.toBeNull();
+  const open = cssText.indexOf("{", match?.index ?? 0);
+  let depth = 0;
+  for (let i = open; i < cssText.length; i += 1) {
+    const ch = cssText[i];
+    if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return cssText.slice(open + 1, i);
+      }
+    }
+  }
+  return cssText.slice(open + 1);
+}
+
+/** Flat rules of a media block, with each selector list split and whitespace-normalized. */
+function mediaRules(inner: string): CssRule[] {
+  const stripped = inner.replace(/\/\*[\s\S]*?\*\//g, "");
+  return Array.from(stripped.matchAll(/([^{}]+)\{([^}]*)\}/g), (m) => ({
+    selectors: (m[1] ?? "").split(",").map((s) => s.trim().replace(/\s+/g, " ")),
+    body: m[2] ?? "",
+  }));
+}
+
+const TABLET_REFLOW_HEADER = /@media\s*\(min-width:\s*600px\)\s*and\s*\(max-width:\s*919px\)/;
+const NARROW_OVERLAY_HEADER = /@media\s*\(max-width:\s*919px\)/;
+const SIDEBAR_INSET = /padding-left\s*:\s*min\(var\(--metre-sidebar-width,\s*240px\),\s*85vw\)\s*;/;
+const CHAT_FLOOR_WIDTH = /min\(360px,\s*calc\(100%\s*-\s*360px\)\)\s*;/;
+const WORKBENCH_INSET = /padding-right\s*:\s*min\(360px,\s*calc\(100%\s*-\s*360px\)\)\s*;/;
+
+function tabletRuleFor(hostPrefix: string, target: string): CssRule | undefined {
+  const selector = `${hostPrefix} .shell[data-split-mode="overlay"] ${target}`;
+  return mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER)).find((rule) =>
+    rule.selectors.includes(selector),
+  );
+}
+
+describe("metre-live-layout tablet overlay reflows the chat column between open drawers", () => {
+  const targets = [".stack-stage", ".row-composer"] as const;
+
+  it("insets the stage and composer by the open sidebar drawer's width (sidebar alone)", () => {
+    for (const target of targets) {
+      const rule = tabletRuleFor(":host([sidebar-open]:not([workbench-open]))", target);
+      expect(rule, `no sidebar-open inset for ${target}`).toBeDefined();
+      expect(rule?.body).toMatch(SIDEBAR_INSET);
+    }
+  });
+
+  it("insets the stage and composer by the open workbench drawer's width", () => {
+    for (const target of targets) {
+      const rule = tabletRuleFor(":host([workbench-open])", target);
+      expect(rule, `no workbench-open inset for ${target}`).toBeDefined();
+      expect(rule?.body).toMatch(WORKBENCH_INSET);
+    }
+  });
+
+  it("caps the workbench drawer so the chat column always keeps at least 360px", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER));
+    const bench = rules.find((rule) =>
+      rule.selectors.includes('.shell[data-split-mode="overlay"] .stack-workbench'),
+    );
+    expect(bench, "no tablet workbench width cap").toBeDefined();
+    expect(bench?.body).toMatch(new RegExp(`(^|[;\\s])width\\s*:\\s*${CHAT_FLOOR_WIDTH.source}`));
+  });
+
+  it("drops the left inset once the open workbench pushes the sidebar away", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER));
+    for (const rule of rules) {
+      if (rule.selectors.some((s) => s.includes("[workbench-open]") && !s.includes(":not([workbench-open])"))) {
+        expect(rule.body).not.toMatch(/padding-left\s*:/);
+      }
+    }
+  });
+
+  it("never insets the topbar, so the hamburger button keeps its place", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), TABLET_REFLOW_HEADER));
+    for (const rule of rules) {
+      expect(rule.selectors.some((s) => s.includes(".row-topbar"))).toBe(false);
+    }
+  });
+
+  it("leaves phone widths (< 600px) as plain covering drawers with no reflow padding", () => {
+    const rules = mediaRules(mediaBlockInner(layoutStylesCssText(), NARROW_OVERLAY_HEADER));
+    for (const rule of rules) {
+      const touchesCenter = rule.selectors.some(
+        (s) => s.endsWith(".stack-stage") || s.endsWith(".row-composer"),
+      );
+      if (touchesCenter) {
+        expect(rule.body).not.toMatch(/padding-(left|right)\s*:/);
+      }
+    }
+  });
+});
+
 describe("metre-live-layout overlay pointer-events contract", () => {
   it("keeps the empty overlay layer itself transparent to clicks", () => {
     const cssText = layoutStylesCssText();

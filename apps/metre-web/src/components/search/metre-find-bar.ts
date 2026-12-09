@@ -1,7 +1,7 @@
 // In-thread find bar (<metre-find-bar>) for Ctrl/Cmd+F (K8-3 T2 gap fix).
 //
 // Visual parity with legacy `laolao-metre-find.css` / `laolao-metre-find.js`:
-// a compact solid-surface floating bar anchored at the top-right of the
+// a compact solid-surface bar in its own row above the
 // timeline, containing only the search input, match counter (`n/m` or `无匹配`),
 // and prev / next / close icon buttons -- no extra explanatory copy.
 // Highlighting uses CSS Custom Highlight API (`::highlight`) via
@@ -15,12 +15,10 @@ import {
   applyThreadHighlights,
   clearThreadHighlights,
   collectThreadRanges,
-  computeFindBarPosition,
   findFirstVisibleMatchIndex,
   formatFindCountLabel,
   readSelectedFindSeed,
   revealMatchRange,
-  type FindBarPosition,
 } from "./thread-find-engine.js";
 
 export const METRE_FIND_CLOSE_EVENT = "metre-find-close";
@@ -54,32 +52,26 @@ export class MetreFindBar extends LitElement {
   @state() private query = "";
   @state() private totalMatches = 0;
   @state() private currentIndex = -1;
-  @state() private position: FindBarPosition | null = null;
 
   private matchRanges: readonly Range[] = [];
   private shadowRoots: readonly ShadowRoot[] = [];
-  private listeningResize = false;
-
-  private readonly handleResize = (): void => {
-    if (this.open) {
-      this.updatePosition();
-    }
-  };
-
   static override styles = css`
     :host {
-      display: contents;
+      display: none;
+    }
+    :host([open]) {
+      display: flex;
+      justify-content: flex-end;
+      min-width: 0;
+      padding: 8px 16px;
+      box-sizing: border-box;
     }
     .find-bar {
-      position: fixed;
-      z-index: var(--metre-z-narrow-overlay, 60);
-      top: 64px;
-      right: 24px;
       display: flex;
       align-items: center;
       gap: 2px;
       box-sizing: border-box;
-      width: min(360px, calc(100vw - 32px));
+      width: min(360px, 100%);
       height: 38px;
       padding: 0 4px 0 10px;
       border: 1px solid var(--metre-line-strong);
@@ -161,7 +153,6 @@ export class MetreFindBar extends LitElement {
   `;
 
   override disconnectedCallback(): void {
-    this.detachResize();
     this.resetMatches();
     super.disconnectedCallback();
   }
@@ -174,7 +165,6 @@ export class MetreFindBar extends LitElement {
           this.query = seed;
         }
       } else {
-        this.detachResize();
         this.resetMatches();
       }
     }
@@ -185,8 +175,6 @@ export class MetreFindBar extends LitElement {
       return;
     }
     if (changed.has("open")) {
-      this.attachResize();
-      this.updatePosition();
       this.runSearch(true);
       this.focusInput();
       return;
@@ -238,7 +226,6 @@ export class MetreFindBar extends LitElement {
     if (!this.open) {
       return;
     }
-    this.updatePosition();
     this.runSearch(false);
   }
 
@@ -266,17 +253,12 @@ export class MetreFindBar extends LitElement {
     );
     const hasMatches = this.totalMatches > 0;
     const isInvalid = this.query.trim().length > 0 && !hasMatches;
-    const inlinePos = this.position
-      ? `top:${this.position.top}px;right:${this.position.right}px`
-      : "";
-
     return html`
       <div
         class="find-bar"
         role="search"
         aria-label="在会话中查找"
         data-state=${display.state}
-        style=${inlinePos}
       >
         <input
           type="text"
@@ -364,17 +346,6 @@ export class MetreFindBar extends LitElement {
     return this.scopeResolver?.() ?? null;
   }
 
-  private updatePosition(): void {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const scope = this.resolveScope();
-    const next = computeFindBarPosition(scope?.getBoundingClientRect?.(), window.innerWidth || 0);
-    if (next?.top !== this.position?.top || next?.right !== this.position?.right) {
-      this.position = next;
-    }
-  }
-
   private runSearch(fresh: boolean): void {
     const scope = this.resolveScope();
     if (!scope || this.query.trim().length === 0) {
@@ -421,22 +392,6 @@ export class MetreFindBar extends LitElement {
     this.totalMatches = 0;
     this.currentIndex = -1;
     clearThreadHighlights();
-  }
-
-  private attachResize(): void {
-    if (this.listeningResize || typeof window === "undefined") {
-      return;
-    }
-    window.addEventListener("resize", this.handleResize);
-    this.listeningResize = true;
-  }
-
-  private detachResize(): void {
-    if (!this.listeningResize || typeof window === "undefined") {
-      return;
-    }
-    window.removeEventListener("resize", this.handleResize);
-    this.listeningResize = false;
   }
 }
 

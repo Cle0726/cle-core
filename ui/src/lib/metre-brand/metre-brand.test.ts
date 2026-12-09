@@ -8,7 +8,7 @@ import {
   type MetreBrandMutationRecord,
   type MetreBrandObserveOptions,
   type MetreBrandWindow,
-} from "./metre-brand";
+} from "./metre-brand.ts";
 
 function createDeps() {
   const realDoc = document.implementation.createHTMLDocument("metre-brand-test");
