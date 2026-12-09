@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createChatResumeController,
   DEFAULT_LIVE_WINDOW,
+  resetNativeResumeDispatchStateForTest,
   startChatResume,
   type ChatResumeController,
   type ChatResumeOptions,
@@ -32,6 +33,13 @@ type Harness = {
 };
 
 let activeController: ChatResumeController | null = null;
+// Every controller any test creates, including ones a multi-harness test
+// never assigns to `activeController` (e.g. a "two panes" test keeps both
+// `first` and `second` alive). `afterEach` disposes all of them so a
+// leaked listener from an earlier harness can never observe a later test's
+// events -- `dispose()` is idempotent, so re-disposing one already disposed
+// manually in a test body is a no-op.
+const allControllers: ChatResumeController[] = [];
 
 function makeHarness(overrides: Partial<ChatResumeOptions> = {}): Harness {
   let visibility: DocumentVisibilityState = "visible";
@@ -56,6 +64,7 @@ function makeHarness(overrides: Partial<ChatResumeOptions> = {}): Harness {
   const controller = createChatResumeController(options);
   controller.start();
   activeController = controller;
+  allControllers.push(controller);
 
   return {
     controller,
@@ -120,6 +129,10 @@ beforeEach(() => {
 afterEach(() => {
   activeController?.dispose();
   activeController = null;
+  for (const controller of allControllers.splice(0)) {
+    controller.dispose();
+  }
+  resetNativeResumeDispatchStateForTest();
   const g = globalThis as {
     Pinkie?: unknown;
     __pinkieActiveChatRuns?: unknown;
@@ -199,7 +212,9 @@ describe("chat-resume foreground recovery", () => {
     expect(reload).toHaveBeenCalledTimes(1);
 
     deferred.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
 
     h.advance(5000);
     h.fireOnline();
@@ -739,5 +754,92 @@ describe("K6-1b compat bridge: native takeover mode (legacy laolao-resume.js abs
       chatResume?: { createChatResumeController?: unknown };
     };
     expect(typeof engines?.chatResume?.createChatResumeController).toBe("function");
+  });
+});
+
+describe("K6-1d native pinkie:* event dispatch", () => {
+  it("dispatches pinkie:gateway-reconnected once on a first connect, and again only on a true reconnect", () => {
+    const h = makeHarness();
+    const seen: string[] = [];
+    const onReconnected = () => seen.push("gateway-reconnected");
+    window.addEventListener("pinkie:gateway-reconnected", onReconnected);
+    try {
+      h.controller.onConnectionChange(true);
+      expect(seen).toEqual(["gateway-reconnected"]);
+
+      // Still connected: no duplicate dispatch.
+      h.controller.onConnectionChange(true);
+      expect(seen).toEqual(["gateway-reconnected"]);
+
+      h.controller.onConnectionChange(false);
+      expect(seen).toEqual(["gateway-reconnected"]);
+
+      h.controller.onConnectionChange(true);
+      expect(seen).toEqual(["gateway-reconnected", "gateway-reconnected"]);
+    } finally {
+      window.removeEventListener("pinkie:gateway-reconnected", onReconnected);
+    }
+  });
+
+  it("dispatches pinkie:gateway-reconnected only once across two panes sharing one transition", () => {
+    const first = makeHarness();
+    const second = makeHarness();
+    const seen: string[] = [];
+    const onReconnected = () => seen.push("gateway-reconnected");
+    window.addEventListener("pinkie:gateway-reconnected", onReconnected);
+    try {
+      first.controller.onConnectionChange(false);
+      second.controller.onConnectionChange(false);
+      first.controller.onConnectionChange(true);
+      second.controller.onConnectionChange(true);
+      expect(seen).toEqual(["gateway-reconnected"]);
+    } finally {
+      window.removeEventListener("pinkie:gateway-reconnected", onReconnected);
+    }
+  });
+
+  it("dispatches pinkie:app-background exactly once per not-hidden -> hidden transition", () => {
+    const h = makeHarness();
+    const seen: string[] = [];
+    const onBackground = () => seen.push("app-background");
+    window.addEventListener("pinkie:app-background", onBackground);
+    try {
+      h.setVisibility("hidden");
+      h.fireVisibility();
+      expect(seen).toEqual(["app-background"]);
+
+      // Still hidden: no duplicate dispatch.
+      h.fireVisibility();
+      expect(seen).toEqual(["app-background"]);
+
+      h.setVisibility("visible");
+      h.fireVisibility();
+      expect(seen).toEqual(["app-background"]);
+
+      h.setVisibility("hidden");
+      h.fireVisibility();
+      expect(seen).toEqual(["app-background", "app-background"]);
+    } finally {
+      window.removeEventListener("pinkie:app-background", onBackground);
+    }
+  });
+
+  it("never dispatches pinkie:gateway-reconnected or pinkie:app-background while legacy laolao-resume.js is active", () => {
+    const h = makeHarness({ isLegacyResumeActive: () => true });
+    const seen: string[] = [];
+    const record = (name: string) => () => seen.push(name);
+    const onReconnected = record("gateway-reconnected");
+    const onBackground = record("app-background");
+    window.addEventListener("pinkie:gateway-reconnected", onReconnected);
+    window.addEventListener("pinkie:app-background", onBackground);
+    try {
+      h.controller.onConnectionChange(true);
+      h.setVisibility("hidden");
+      h.fireVisibility();
+      expect(seen).toEqual([]);
+    } finally {
+      window.removeEventListener("pinkie:gateway-reconnected", onReconnected);
+      window.removeEventListener("pinkie:app-background", onBackground);
+    }
   });
 });

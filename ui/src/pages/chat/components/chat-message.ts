@@ -2,6 +2,7 @@
 import { html, nothing } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { until } from "lit/directives/until.js";
+import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { resolveLocalUserName } from "../../../app/user-identity.ts";
 import { renderCopyAsMarkdownButton, renderCopyButton } from "../../../components/copy-button.ts";
 import { icons, type IconName } from "../../../components/icons.ts";
@@ -40,8 +41,8 @@ import { resolveToolDisplay } from "../../../lib/chat/tool-display.ts";
 import { resolveUiHourCycleOptions } from "../../../lib/format.ts";
 import { formatCompactTokenCount } from "../../../lib/format.ts";
 import { openExternalUrlSafe } from "../../../lib/open-external-url.ts";
-import "../../../components/tooltip.ts";
 import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
+import "../../../components/tooltip.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
@@ -52,8 +53,10 @@ import {
   joinMessagesMarkdown,
   markdownToPlainText,
 } from "../message-actions-helpers.ts";
+import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { formatChatModelLabel } from "../model-display.ts";
-import { localizedChromeLabel } from "../phrases.ts";
+import { localizedToolDetail } from "../phrases.ts";
+import { STREAM_CURSOR_CLASS } from "../stream-fx.ts";
 import {
   resolveToolRowKind,
   shouldShowToolLiveBadge,
@@ -65,9 +68,11 @@ import {
   renderRawOutputToggle,
   renderToolCard,
   renderToolPreview,
+  renderToolStreamRowDecor,
   resolveCollapsedToolDetail,
   shouldToggleSelectableDisclosure,
 } from "./chat-tool-cards.ts";
+import { renderNativeAssistantActions } from "./message-actions-view.ts";
 
 function renderChatIcon(name: string) {
   return icons[name as IconName] ?? icons.zap;
@@ -688,6 +693,9 @@ export function renderStreamGroup(parts: StreamGroupPart[], opts: StreamGroupOpt
 }
 
 export type RenderMessageGroupOptions = {
+  messageActions?: MessageActionsRuntime;
+  messageActionModels?: ModelCatalogEntry[];
+  precedingUserEntryId?: string;
   onOpenSidebar?: (content: SidebarContent) => void;
   sessionKey?: string;
   agentId?: string;
@@ -716,7 +724,11 @@ export type RenderMessageGroupOptions = {
   onDelete?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>;
 };
 
 type GroupedMessageRenderOptions = Parameters<typeof renderGroupedMessage>[2];
@@ -751,6 +763,7 @@ export function buildGroupedMessageRenderOptions(
     deepThinkTier: opts.deepThinkTier ?? null,
     isPaneBusy: opts.isPaneBusy,
     onEditMessage: opts.onEditMessage,
+    messageActions: opts.messageActions,
   };
 }
 
@@ -900,6 +913,29 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
     group.messages.length > 1 && normalizedRole === "assistant"
       ? joinMessagesMarkdown(group.messages.map((item) => item.message))
       : null;
+  // K6-6: regenerate / model-switch-regenerate / thumbs feedback target the
+  // last entry id in the assistant turn, matching the preceding user turn
+  // (same pairing the Pinkie injection used before the gateway owned it).
+  let assistantOwnEntryId = "";
+  if (normalizedRole === "assistant") {
+    for (let index = group.messages.length - 1; index >= 0; index -= 1) {
+      const candidate = entryIdOf(group.messages[index]?.message);
+      if (candidate) {
+        assistantOwnEntryId = candidate;
+        break;
+      }
+    }
+  }
+  const assistantUserEntryId = opts.precedingUserEntryId ?? "";
+  const showNativeAssistantActions =
+    normalizedRole === "assistant" &&
+    Boolean(opts.messageActions) &&
+    !group.isStreaming &&
+    Boolean(assistantOwnEntryId);
+  const assistantActionMarkdown =
+    wholeTurnMarkdown ??
+    footerActionDetails?.markdown ??
+    joinMessagesMarkdown(group.messages.map((item) => item.message));
 
   return html`
     <div class="chat-group ${roleClass}">
@@ -943,20 +979,44 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
             <span class="chat-sender-name">${who}</span>
             ${renderMessageMeta(group.timestamp, meta, opts.deepThinkTier)}
           </div>
-          ${wholeTurnMarkdown || footerActionDetails || (opts.onDelete && normalizedRole !== "user")
+          ${showNativeAssistantActions ||
+          wholeTurnMarkdown ||
+          footerActionDetails ||
+          (opts.onDelete && normalizedRole !== "user")
             ? html`
                 <div class="chat-group-footer-actions">
                   ${opts.onDelete && normalizedRole !== "user"
                     ? renderDeleteButton(opts.onDelete, "right")
                     : nothing}
-                  ${wholeTurnMarkdown
-                    ? html`
-                        ${renderCopyButton(markdownToPlainText(wholeTurnMarkdown), "复制")}
-                        ${renderCopyButton(wholeTurnMarkdown, "复制为 Markdown")}
-                      `
-                    : footerActionDetails
-                      ? renderMessageActionButtons(footerActionDetails, opts, opts.onOpenSidebar)
-                      : nothing}
+                  ${footerActionDetails && opts.onOpenSidebar
+                    ? renderExpandButton(footerActionDetails.markdown, opts.onOpenSidebar, {
+                        sessionKey: opts.sessionKey,
+                        agentId: opts.agentId,
+                        messageId: footerActionDetails.shouldFetchFullMessage
+                          ? footerActionDetails.messageId
+                          : undefined,
+                      })
+                    : nothing}
+                  ${showNativeAssistantActions
+                    ? renderNativeAssistantActions({
+                        runtime: opts.messageActions!,
+                        userId: assistantUserEntryId,
+                        ownId: assistantOwnEntryId,
+                        markdown: assistantActionMarkdown,
+                        busy: Boolean(opts.isPaneBusy),
+                        editable:
+                          Boolean(assistantUserEntryId) && !isReadonlySessionKey(opts.sessionKey),
+                        models: opts.messageActionModels ?? [],
+                        sessionKey: opts.sessionKey,
+                      })
+                    : wholeTurnMarkdown
+                      ? html`
+                          ${renderCopyButton(markdownToPlainText(wholeTurnMarkdown), "复制")}
+                          ${renderCopyButton(wholeTurnMarkdown, "复制为 Markdown")}
+                        `
+                      : footerActionDetails
+                        ? renderCopyAsMarkdownButton(footerActionDetails.markdown)
+                        : nothing}
                 </div>
               `
             : nothing}
@@ -2149,6 +2209,66 @@ function renderMessageActionButtons(
 
 const editingMessageKeysBySession = new Map<string, Set<string>>();
 
+function showMessageActionError(error: unknown) {
+  let toast = document.querySelector<HTMLElement>(".pinkie-msg-toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.className = "pinkie-msg-toast";
+    toast.setAttribute("role", "status");
+    document.body.append(toast);
+  }
+  toast.textContent = error instanceof Error ? error.message : "没改成，请稍后再试";
+  toast.dataset.show = "1";
+  const node = toast;
+  setTimeout(() => {
+    delete node.dataset.show;
+  }, 2600);
+}
+
+function renderMessageVariants(
+  runtime: MessageActionsRuntime | undefined,
+  entryId: string,
+  busy: boolean,
+) {
+  const variant = runtime?.variant(entryId);
+  if (!runtime || !variant || variant.total <= 1) {
+    return nothing;
+  }
+  const go = (offset: number) => {
+    const target = variant.siblings[variant.index - 1 + offset];
+    if (target) {
+      void runtime.act("pinkie.chat.switch", { entryId: target }).catch(showMessageActionError);
+    }
+  };
+  return html`<span class="pinkie-msg-variants">
+    <button
+      type="button"
+      class="pinkie-msg-btn pinkie-msg-variants__step"
+      aria-label="上一版"
+      title="上一版"
+      ?disabled=${busy || variant.index <= 1}
+      @click=${() => go(-1)}
+    >
+      ‹
+    </button>
+    <span class="pinkie-msg-variants__count">${variant.index} / ${variant.total}</span>
+    <button
+      type="button"
+      class="pinkie-msg-btn pinkie-msg-variants__step"
+      aria-label="下一版"
+      title="下一版"
+      ?disabled=${busy || variant.index >= variant.total}
+      @click=${() => go(1)}
+    >
+      ›
+    </button>
+  </span>`;
+}
+
+export function editingMessageSignature(sessionKey: string): string {
+  return JSON.stringify([...(editingMessageKeysBySession.get(sessionKey) ?? [])].toSorted());
+}
+
 function getEditingMessageKeys(sessionKey: string): Set<string> {
   let keys = editingMessageKeysBySession.get(sessionKey);
   if (!keys) {
@@ -2206,7 +2326,11 @@ function renderEditBox(
   entryId: string,
   text: string,
   busy: boolean,
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void,
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>,
   onRequestUpdate?: () => void,
 ) {
   const close = () => {
@@ -2214,15 +2338,38 @@ function renderEditBox(
     onRequestUpdate?.();
   };
   const submit = (area: HTMLTextAreaElement | null) => {
-    if (busy) {
+    const send = area
+      ?.closest(".chat-edit-box")
+      ?.querySelector<HTMLButtonElement>(".chat-edit-box__send");
+    if (busy || send?.disabled) {
       return;
     }
     const value = area?.value ?? "";
     if (!value.trim()) {
       return;
     }
-    onEditMessage?.({ messageKey, entryId, text: value });
-    close();
+    const result = onEditMessage?.({ messageKey, entryId, text: value });
+    if (result instanceof Promise) {
+      if (send) {
+        send.disabled = true;
+      }
+      void result.then(
+        (ok) => {
+          if (ok) {
+            close();
+          } else if (send) {
+            send.disabled = false;
+          }
+        },
+        () => {
+          if (send) {
+            send.disabled = false;
+          }
+        },
+      );
+    } else if (result !== false) {
+      close();
+    }
   };
   return html`
     <div class="chat-edit-box">
@@ -2264,6 +2411,7 @@ export function renderGroupedMessage(
   message: unknown,
   messageKey: string,
   opts: {
+    messageActions?: MessageActionsRuntime;
     isStreaming: boolean;
     sessionKey?: string;
     agentId?: string;
@@ -2290,7 +2438,11 @@ export function renderGroupedMessage(
     deepThinkTier?: string | null;
     /** True while the chat pane has a run in flight; disables edit affordances. */
     isPaneBusy?: boolean;
-    onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+    onEditMessage?: (detail: {
+      messageKey: string;
+      entryId: string;
+      text: string;
+    }) => void | boolean | Promise<boolean>;
   },
   onOpenSidebar?: (content: SidebarContent) => void,
 ) {
@@ -2448,6 +2600,7 @@ export function renderGroupedMessage(
       class="${bubbleClasses}"
       data-message-id=${messageKey}
       data-message-text=${extractedText || nothing}
+      data-pinkie-streaming=${opts.isStreaming ? "true" : nothing}
     >
       ${renderReplyPill(normalizedMessage.replyTarget)}
       ${isStandaloneToolMessage
@@ -2471,16 +2624,13 @@ export function renderGroupedMessage(
                   }
                 }}
               >
-                ${opts.toolRowLive
-                  ? html`<span class="chat-tool-live-badge"
-                      >${localizedChromeLabel("Running")}</span
-                    >`
-                  : nothing}
-                <span class="chat-tool-dot" data-kind=${standaloneToolRowKind.kind}></span>
+                ${renderToolStreamRowDecor(standaloneToolRowKind.kind, opts.toolRowLive)}
                 <span class="chat-tool-msg-summary__icon">${toolMessageIcon}</span>
                 <span class="chat-tool-msg-summary__label">${toolMessageLabel}</span>
                 ${toolSummaryLabel
-                  ? html`<span class="chat-tool-msg-summary__names">${toolSummaryLabel}</span>`
+                  ? html`<span class="chat-tool-msg-summary__names"
+                      >${localizedToolDetail(toolSummaryLabel)}</span
+                    >`
                   : toolPreview
                     ? html`<span class="chat-tool-msg-summary__preview">${toolPreview}</span>`
                     : nothing}
@@ -2594,7 +2744,10 @@ export function renderGroupedMessage(
             )}
           `}
       ${sourceRole === "user" && extractedText
-        ? html`<div class="chat-message-actions-row chat-message-actions-row--user">
+        ? html`<div
+            class="chat-message-actions-row chat-message-actions-row--user pinkie-msg-row pinkie-msg-row--user"
+          >
+            ${renderMessageVariants(opts.messageActions, userEntryId, Boolean(opts.isPaneBusy))}
             ${renderCopyButton(extractedText, "复制")}
             ${canEditUserMessage
               ? renderEditButton(
@@ -2624,6 +2777,11 @@ export function renderGroupedMessage(
           >
             ×${duplicateCount}
           </div>`
+        : nothing}
+      ${opts.isStreaming
+        ? // K6 stream-fx: the breathing cursor laolao-stream-fx.js appended with a
+          // MutationObserver, rendered by the host as the bubble's last child.
+          html`<span class=${STREAM_CURSOR_CLASS} data-cle-cursor aria-hidden="true"></span>`
         : nothing}
     </div>
   `;

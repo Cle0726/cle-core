@@ -55,6 +55,14 @@ export class TopbarShortcutsHelpEvent extends Event {
   }
 }
 
+/** Fired when the user activates the topbar settings entry to open `<metre-settings-panel>`. */
+export class TopbarSettingsEvent extends Event {
+  static readonly type = "metre-open-settings";
+  constructor() {
+    super(TopbarSettingsEvent.type, { bubbles: true, composed: true });
+  }
+}
+
 @customElement("metre-topbar")
 export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   @property({ attribute: false }) sessionLabel: string | undefined = undefined;
@@ -73,8 +81,8 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       height: 100%;
       padding: 0 12px;
       box-sizing: border-box;
-      background: var(--metre-surface);
-      border-bottom: 1px solid var(--metre-line);
+      background: var(--metre-bg);
+      border-bottom: none;
       color: var(--metre-text);
     }
     button {
@@ -82,7 +90,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       background: transparent;
       color: inherit;
       cursor: pointer;
-      border-radius: 6px;
+      border-radius: 8px;
       padding: 6px 8px;
       font-size: 13px;
     }
@@ -106,7 +114,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 500;
     }
     .running-pill {
       flex: 0 0 auto;
@@ -161,6 +169,10 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
 
   private onShortcutsHelpClick(): void {
     this.dispatchEvent(new TopbarShortcutsHelpEvent());
+  }
+
+  private onSettingsClick(): void {
+    this.dispatchEvent(new TopbarSettingsEvent());
   }
 
   private renderPaneGroup(writeDisabled: boolean, activeTopbarPane: TopbarPaneMode | null): TemplateResult {
@@ -221,6 +233,14 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
           ${this.theme === "dark" ? "☀" : "☽"}
         </button>
         <button type="button" aria-label="锁定 Metre" @click=${this.onLockClick}>\u{1F512}</button>
+        <button
+          type="button"
+          data-testid="topbar-settings"
+          aria-label="打开设置"
+          @click=${this.onSettingsClick}
+        >
+          ⚙
+        </button>
         <button type="button" aria-label="快捷键一览" @click=${this.onShortcutsHelpClick}>?</button>
       </div>
     `;

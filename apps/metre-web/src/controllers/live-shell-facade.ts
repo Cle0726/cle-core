@@ -93,7 +93,12 @@ export function mapTransportStatusToBackend(status: TransportProviderStatus): Pr
 export function toControllerProviderSnapshot(
   snapshot: TransportProviderSnapshot,
 ): ControllerProviderSnapshot {
-  return { provider: snapshot.provider, status: mapTransportStatusToBackend(snapshot.status) };
+  return {
+    provider: snapshot.provider,
+    status: mapTransportStatusToBackend(snapshot.status),
+    models: snapshot.models,
+    capabilities: snapshot.capabilities,
+  };
 }
 
 /** Minimal shape needed from #330 `ProviderAvailabilityClient` for DI and unit tests. */
@@ -305,10 +310,10 @@ export class LiveShellFacade {
     this.providerController = new ProviderAvailabilityController(providerCtrlOptions);
 
     const boardClient = new MetreBoardClient({ rpc: options.rpc });
-    const boardAdapterOptions: MetreBoardPortAdapterOptions = { connection: options.connection };
-    if (options.now !== undefined) {
-      boardAdapterOptions.now = options.now;
-    }
+    const boardAdapterOptions: MetreBoardPortAdapterOptions = {
+      connection: options.connection,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    };
     const boardPort = createMetreBoardPort(boardClient, boardAdapterOptions);
 
     const internalHost: ReactiveControllerHost = {

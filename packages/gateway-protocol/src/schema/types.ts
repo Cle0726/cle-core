@@ -117,6 +117,8 @@ export type SessionCompactionCheckpoint = SchemaType<"SessionCompactionCheckpoin
 export type SessionOperationEvent = SchemaType<"SessionOperationEvent">;
 export type SessionsCompactionListParams = SchemaType<"SessionsCompactionListParams">;
 export type SessionsCompactionGetParams = SchemaType<"SessionsCompactionGetParams">;
+export type SessionsCheckpointRollbackPlanParams =
+  SchemaType<"SessionsCheckpointRollbackPlanParams">;
 export type SessionsCompactionBranchParams = SchemaType<"SessionsCompactionBranchParams">;
 export type SessionsCompactionRestoreParams = SchemaType<"SessionsCompactionRestoreParams">;
 export type SessionsCompactionListResult = SchemaType<"SessionsCompactionListResult">;
@@ -357,6 +359,7 @@ export type DeviceTokenRotateParams = SchemaType<"DeviceTokenRotateParams">;
 export type DeviceTokenRevokeParams = SchemaType<"DeviceTokenRevokeParams">;
 export type ChatAbortParams = SchemaType<"ChatAbortParams">;
 export type ChatInjectParams = SchemaType<"ChatInjectParams">;
+export type QueuedMessagePromoteToSteerParams = SchemaType<"QueuedMessagePromoteToSteerParams">;
 export type ChatEvent = SchemaType<"ChatEvent">;
 
 /** Gateway update and process lifecycle event payloads. */

@@ -17,13 +17,33 @@
 //    normalizer (below) that accepts either a plain string payload (the
 //    scenario/fixture shape) or a structured object payload (the real
 //    gateway shape) -- never throws, never assumes more than it checks.
+//
+// Visual parity pass (1:1 chat-bubble rebuild): the `.kind` label is kept in
+// the DOM for every event (tests assert its text unconditionally) but is
+// visually hidden via `.sr-only` for conversational bubbles (assistant /
+// user / agent_item) -- the real baseline shows no debug label over chat
+// bubbles, and screen readers still get it. Non-conversational kinds
+// (thinking/tool/code/fallback JSON) keep their visible label unchanged.
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
 import "../thinking/metre-thinking-block.js";
 import "../tool-cards/metre-tool-card.js";
 import "../code-block/metre-code-block.js";
+import {
+  parseApprovalPayload,
+  parseBackgroundPayload,
+  parseErrorPayload,
+  parseLifecyclePayload,
+  parsePatchPayload,
+  parsePlanPayload,
+  parseSubagentPayload,
+  patchStatusLabelZh,
+  planStepStatusGlyph,
+  planStepStatusLabelZh,
+} from "./turn-item-formatters.js";
+import type { SubagentStopDetail } from "./subagent-stop.js";
 
 const EVENT_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
   assistant_message: "消息",
@@ -35,8 +55,47 @@ const EVENT_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
   agent_patch: "改文件",
   agent_error: "出错",
   agent_lifecycle: "状态",
+  lifecycle: "状态",
+  "run.started": "状态",
+  "run.completed": "状态",
+  "run.aborted": "状态",
+  "run.failed": "状态",
+  turn_completed: "状态",
+  turn_failed: "状态",
+  session_closed: "状态",
   "plan.updated": "计划",
+  approval_request: "审批",
+  pending_request: "审批",
+  "subagent.updated": "子会话",
+  "subagent.started": "子会话",
+  "subagent.completed": "子会话",
+  "subagent.failed": "子会话",
+  subagent_spawn: "子会话",
+  subagent_report: "子会话",
+  background_work: "后台任务",
+  continuation_cancelled: "后台任务",
 });
+
+const LIFECYCLE_KINDS: ReadonlySet<string> = new Set([
+  "agent_lifecycle",
+  "lifecycle",
+  "run.started",
+  "run.completed",
+  "run.aborted",
+  "run.failed",
+  "turn_completed",
+  "turn_failed",
+  "session_closed",
+]);
+
+const SUBAGENT_KINDS: ReadonlySet<string> = new Set([
+  "subagent.updated",
+  "subagent.started",
+  "subagent.completed",
+  "subagent.failed",
+  "subagent_spawn",
+  "subagent_report",
+]);
 
 export interface ReadableTurnMessage {
   readonly label: string;
@@ -71,15 +130,22 @@ export function extractReadableMessage(
   if (!isRecord(payload)) {
     return null;
   }
+  const nested = isRecord(payload.data) ? payload.data : null;
   const text =
     readOptionalString(payload, "text") ??
     readOptionalString(payload, "content") ??
     readOptionalString(payload, "message") ??
-    readOptionalString(payload, "delta");
+    readOptionalString(payload, "delta") ??
+    (nested
+      ? (readOptionalString(nested, "text") ??
+        readOptionalString(nested, "content") ??
+        readOptionalString(nested, "message") ??
+        readOptionalString(nested, "delta"))
+      : null);
   if (!text || text.length === 0) {
     return null;
   }
-  const rawRole = readOptionalString(payload, "role");
+  const rawRole = readOptionalString(payload, "role") ?? (nested ? readOptionalString(nested, "role") : null);
   const role: "user" | "assistant" | null =
     rawRole === "user" || kind === "user_message"
       ? "user"
@@ -111,6 +177,9 @@ export function normalizeThinkingPayload(payload: unknown): unknown {
   if (typeof payload === "string") {
     return payload.length > 0 ? { text: payload } : payload;
   }
+  if (isRecord(payload) && isRecord(payload.data) && payload.text === undefined) {
+    return { ...payload, ...payload.data };
+  }
   return payload;
 }
 
@@ -123,6 +192,9 @@ export function normalizeThinkingPayload(payload: unknown): unknown {
 export function normalizeToolCardPayload(payload: unknown): unknown {
   if (typeof payload === "string") {
     return payload.length > 0 ? { name: payload } : payload;
+  }
+  if (isRecord(payload) && isRecord(payload.data) && payload.name === undefined && payload.toolName === undefined) {
+    return { ...payload, ...payload.data };
   }
   return payload;
 }
@@ -153,24 +225,79 @@ export function normalizeCodeBlockPayload(payload: unknown): NormalizedCodeBlock
   if (!isRecord(payload)) {
     return { code: "", language: null };
   }
+  const nested = isRecord(payload.data) ? payload.data : null;
   const code =
     readOptionalString(payload, "code") ??
     readOptionalString(payload, "text") ??
     readOptionalString(payload, "output") ??
     readOptionalString(payload, "stdout") ??
     readOptionalString(payload, "stderr") ??
+    (nested
+      ? (readOptionalString(nested, "code") ??
+        readOptionalString(nested, "text") ??
+        readOptionalString(nested, "output") ??
+        readOptionalString(nested, "stdout") ??
+        readOptionalString(nested, "stderr"))
+      : null) ??
     "";
-  return { code, language: readOptionalString(payload, "language") };
+  return {
+    code,
+    language:
+      readOptionalString(payload, "language") ??
+      (nested ? readOptionalString(nested, "language") : null),
+  };
+}
+
+/** Fired (bubbles, composed) when a message's pin button is pressed. */
+export const TURN_PIN_TOGGLE_EVENT = "metre-turn-pin-toggle";
+
+export interface TurnPinToggleDetail {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
 }
 
 @customElement("metre-turn-item")
 export class MetreTurnItem extends LitElement {
   @property({ attribute: false }) item!: ThreadTurnItem;
+  /** Stable pin id for a conversational message; empty means no pin button. */
+  @property({ attribute: false }) pinId = "";
+  @property({ attribute: false }) pinned = false;
+
+  @state() private pinFlash = false;
+  /** A metre.subagent.stop request from this card is in flight. */
+  @state() private stopBusy = false;
+  /** Why the last stop did not take effect; null after a successful stop. */
+  @state() private stopNotice: string | null = null;
+
+  /** Focus this message's pin button (used after the last pin is removed from the bar). */
+  focusPinButton(): void {
+    this.renderRoot.querySelector<HTMLButtonElement>(".pin")?.focus({ preventScroll: true });
+  }
+
+  /** Briefly highlight this message after jumping to it from the pinned list. */
+  flashPin(): void {
+    this.pinFlash = false;
+    void this.updateComplete.then(() => {
+      this.pinFlash = true;
+    });
+  }
 
   static override styles = css`
     :host {
       display: block;
-      padding: 6px 12px;
+      padding: 4px 0;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }
     .banner {
       display: flex;
@@ -212,17 +339,199 @@ export class MetreTurnItem extends LitElement {
     .message-body {
       margin: 0;
       font-family: var(--metre-sans);
-      font-size: 14px;
-      line-height: 1.6;
+      font-size: 15px;
+      line-height: 1.7;
       white-space: pre-wrap;
       word-break: break-word;
       color: var(--metre-text);
+      max-width: 100%;
+      background: transparent;
+      border: none;
+      padding: 4px 0;
     }
     .message-body--user {
+      align-self: flex-end;
+      margin-left: auto;
+      width: fit-content;
+      max-width: min(85%, 600px);
+      padding: 9px 16px;
+      border-radius: 14px;
+      background: var(--metre-sidebar-active);
+      border: none;
+    }
+    .event:has(.message-body--user) {
+      align-items: flex-end;
+    }
+    .pin-footer {
+      display: flex;
+    }
+    .pin {
+      margin-left: -5px;
+      padding: 0 5px;
+      min-height: 22px;
+      border: 0;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--metre-muted);
+      font: 11px/1.2 var(--metre-sans);
+      cursor: pointer;
+      opacity: 0;
+    }
+    :host(:hover) .pin,
+    :host(:focus-within) .pin,
+    .pin[aria-pressed="true"] {
+      opacity: 1;
+    }
+    .pin[aria-pressed="true"] {
+      color: var(--metre-accent);
+    }
+    .pin:is(:hover, :focus-visible) {
+      background: var(--metre-sidebar-hover);
+      color: var(--metre-text);
+      opacity: 1;
+    }
+    .event.pin-flash {
+      animation: pin-flash 1.2s ease-out;
+    }
+    @keyframes pin-flash {
+      from {
+        box-shadow: inset 2px 0 0 var(--metre-accent);
+      }
+      to {
+        box-shadow: inset 2px 0 0 transparent;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .event.pin-flash {
+        animation-duration: 1ms;
+      }
+    }
+    .patch-card,
+    .plan-card,
+    .subagent-card,
+    .error-inline {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
       padding: 8px 12px;
-      border-radius: 8px;
-      background: var(--metre-surface);
+      border-radius: 6px;
       border: 1px solid var(--metre-line);
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      font-size: 13px;
+    }
+    .error-inline {
+      border-color: var(--metre-danger);
+    }
+    .error-inline__title {
+      font-weight: 600;
+      color: var(--metre-danger);
+    }
+    .error-inline__suggestion {
+      color: var(--metre-muted);
+      font-size: 12.5px;
+    }
+    .error-inline__detail {
+      color: var(--metre-text);
+      font-family: var(--metre-mono);
+      font-size: 12px;
+      word-break: break-word;
+    }
+    .patch-list,
+    .plan-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .patch-file,
+    .plan-step {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+    .patch-path {
+      font-family: var(--metre-mono);
+      word-break: break-all;
+    }
+    .patch-tag,
+    .plan-progress,
+    .subagent-phase {
+      font-size: 11.5px;
+      color: var(--metre-accent);
+      font-weight: 600;
+    }
+    .patch-stats {
+      font-family: var(--metre-mono);
+      font-size: 11.5px;
+      color: var(--metre-muted);
+    }
+    .patch-summary,
+    .subagent-summary {
+      color: var(--metre-muted);
+      font-size: 12.5px;
+    }
+    .status-strip {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-surface);
+      color: var(--metre-muted);
+      font-size: 12.5px;
+    }
+    .status-strip--fail {
+      border-color: var(--metre-danger);
+      color: var(--metre-danger);
+    }
+    .status-strip--done {
+      color: var(--metre-text);
+    }
+    .plan-header,
+    .subagent-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .subagent-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .subagent-stop {
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--metre-danger, #d14343);
+      background: transparent;
+      color: var(--metre-danger, #d14343);
+      cursor: pointer;
+      font: inherit;
+    }
+    .subagent-stop:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+    .subagent-stop-notice {
+      color: var(--metre-danger, #d14343);
+      font-size: 12.5px;
+    }
+
+    .subagent-jump {
+      border: 1px solid var(--metre-line-strong);
+      background: transparent;
+      color: var(--metre-accent);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 12px;
+      cursor: pointer;
     }
   `;
 
@@ -260,12 +569,46 @@ export class MetreTurnItem extends LitElement {
   private renderEvent(): TemplateResult {
     const item = this.item as Extract<ThreadTurnItem, { type: "event" }>;
     const readable = extractReadableMessage(item.kind, item.envelope.payload);
+    const kindClass = readable?.role ? "kind sr-only" : "kind";
     return html`
-      <div class="event">
-        <span class="kind">${readable ? readable.label : describeEventKind(item.kind)}</span>
+      <div
+        class=${this.pinFlash ? "event pin-flash" : "event"}
+        @animationend=${(event: AnimationEvent) => {
+          if (event.animationName === "pin-flash") {
+            this.pinFlash = false;
+          }
+        }}
+      >
+        <span class=${kindClass}>${readable ? readable.label : describeEventKind(item.kind)}</span>
         ${this.renderEventBody(item, readable)}
+        ${readable?.role && this.pinId ? this.renderPinFooter(readable.role, readable.text) : nothing}
       </div>
     `;
+  }
+
+  private renderPinFooter(role: "user" | "assistant", text: string): TemplateResult {
+    const on = this.pinned;
+    return html`
+      <div class="pin-footer">
+        <button
+          type="button"
+          class="pin"
+          aria-pressed=${String(on)}
+          aria-label=${on ? "取消置顶这条" : "置顶这条"}
+          @click=${() => this.emitPinToggle(role, text)}
+        >${on ? "已置顶" : "置顶"}</button>
+      </div>
+    `;
+  }
+
+  private emitPinToggle(role: "user" | "assistant", text: string): void {
+    this.dispatchEvent(
+      new CustomEvent<TurnPinToggleDetail>(TURN_PIN_TOGGLE_EVENT, {
+        detail: { id: this.pinId, role, text },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private renderEventBody(
@@ -287,7 +630,61 @@ export class MetreTurnItem extends LitElement {
         const { code, language } = normalizeCodeBlockPayload(item.envelope.payload);
         return html`<metre-code-block .code=${code} .language=${language}></metre-code-block>`;
       }
+      case "agent_patch": {
+        const parsed = parsePatchPayload(item.envelope.payload);
+        if (!parsed) {
+          const printable = toPrintablePayload(item.envelope.payload);
+          return printable ? html`<pre>${printable}</pre>` : nothing;
+        }
+        return this.renderPatchCard(parsed);
+      }
+      case "agent_error":
+        return this.renderErrorInline(item.envelope.payload);
+      case "plan.updated": {
+        const parsed = parsePlanPayload(item.envelope.payload);
+        if (!parsed) {
+          const printable = toPrintablePayload(item.envelope.payload);
+          return printable ? html`<pre>${printable}</pre>` : nothing;
+        }
+        return this.renderPlanCard(parsed);
+      }
+      case "approval_request":
+      case "pending_request": {
+        const parsed = parseApprovalPayload(item.envelope.payload);
+        if (!parsed) {
+          return nothing;
+        }
+        return html`
+          <div class="status-strip" role="status">
+            <span>${parsed.statusLabelZh}</span>
+            ${parsed.detail ? html`<span>· ${parsed.detail}</span>` : nothing}
+          </div>
+        `;
+      }
+      case "background_work":
+      case "continuation_cancelled": {
+        const parsed = parseBackgroundPayload(item.kind, item.envelope.payload);
+        if (!parsed) {
+          return nothing;
+        }
+        return html`
+          <div class="hint" role="status">
+            <span>${parsed.statusLabelZh}</span>
+            ${parsed.jobId ? html`<span>· ${parsed.jobId}</span>` : nothing}
+            ${parsed.detail ? html`<span>· ${parsed.detail}</span>` : nothing}
+          </div>
+        `;
+      }
       default: {
+        if (LIFECYCLE_KINDS.has(item.kind)) {
+          return this.renderLifecycleStrip(item.kind, item.envelope.payload);
+        }
+        if (SUBAGENT_KINDS.has(item.kind)) {
+          const parsed = parseSubagentPayload(item.kind, item.envelope.payload);
+          if (parsed) {
+            return this.renderSubagentCard(parsed);
+          }
+        }
         if (readable) {
           const cls = readable.role === "user" ? "message-body message-body--user" : "message-body";
           return html`<div class=${cls}>${readable.text}</div>`;
@@ -296,6 +693,170 @@ export class MetreTurnItem extends LitElement {
         return printable ? html`<pre>${printable}</pre>` : nothing;
       }
     }
+  }
+
+  private renderPatchCard(parsed: NonNullable<ReturnType<typeof parsePatchPayload>>): TemplateResult {
+    const hasTotals = parsed.totalInsertions !== null || parsed.totalDeletions !== null;
+    return html`
+      <div class="patch-card" data-testid="turn-patch-card">
+        ${parsed.summary ? html`<div class="patch-summary">${parsed.summary}</div>` : nothing}
+        ${hasTotals
+          ? html`<div class="patch-stats">
+              ${parsed.totalInsertions !== null ? `+${parsed.totalInsertions}` : ""}
+              ${parsed.totalDeletions !== null ? ` -${parsed.totalDeletions}` : ""}
+            </div>`
+          : nothing}
+        ${parsed.files.length > 0
+          ? html`<ul class="patch-list">
+              ${parsed.files.map(
+                (file) => html`
+                  <li class="patch-file">
+                    <span class="patch-tag">${patchStatusLabelZh(file.status)}</span>
+                    <span class="patch-path">${file.path}</span>
+                    ${file.insertions !== null || file.deletions !== null
+                      ? html`<span class="patch-stats">
+                          ${file.insertions !== null ? `+${file.insertions}` : ""}
+                          ${file.deletions !== null ? ` -${file.deletions}` : ""}
+                        </span>`
+                      : nothing}
+                  </li>
+                `,
+              )}
+            </ul>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  private renderErrorInline(payload: unknown): TemplateResult {
+    const mapped = parseErrorPayload(payload);
+    return html`
+      <div class="error-inline" role="alert" data-testid="turn-error-card">
+        <div class="error-inline__title">${mapped.title}</div>
+        <div class="error-inline__suggestion">${mapped.suggestion}</div>
+        ${mapped.sanitizedDetail !== "无可用详情"
+          ? html`<div class="error-inline__detail">${mapped.sanitizedDetail}</div>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  private renderLifecycleStrip(kind: string, payload: unknown): TemplateResult {
+    const parsed = parseLifecyclePayload(kind, payload);
+    const toneClass =
+      parsed.tone === "fail"
+        ? "status-strip status-strip--fail"
+        : parsed.tone === "done"
+          ? "status-strip status-strip--done"
+          : "status-strip";
+    return html`
+      <div class=${toneClass} role="status" data-testid="turn-lifecycle-strip" data-tone=${parsed.tone}>
+        <span>${parsed.labelZh}</span>
+        ${parsed.durationZh ? html`<span>· 用时 ${parsed.durationZh}</span>` : nothing}
+        ${parsed.detailZh ? html`<span>· ${parsed.detailZh}</span>` : nothing}
+      </div>
+    `;
+  }
+
+  private renderPlanCard(parsed: NonNullable<ReturnType<typeof parsePlanPayload>>): TemplateResult {
+    return html`
+      <div class="plan-card" data-testid="turn-plan-card">
+        <div class="plan-header">
+          <span>${parsed.title ?? "执行计划"}</span>
+          ${parsed.steps.length > 0
+            ? html`<span class="plan-progress">${parsed.completedCount}/${parsed.steps.length}</span>`
+            : nothing}
+        </div>
+        ${parsed.steps.length > 0
+          ? html`<ul class="plan-list">
+              ${parsed.steps.map(
+                (step) => html`
+                  <li class="plan-step" data-status=${step.status}>
+                    <span aria-label=${planStepStatusLabelZh(step.status)}>${planStepStatusGlyph(step.status)}</span>
+                    <span>${step.text}</span>
+                  </li>
+                `,
+              )}
+            </ul>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  private renderSubagentCard(parsed: NonNullable<ReturnType<typeof parseSubagentPayload>>): TemplateResult {
+    return html`
+      <div class="subagent-card" data-testid="turn-subagent-card" data-phase=${parsed.phase}>
+        <div class="subagent-header">
+          <div>
+            <span class="subagent-phase">${parsed.phaseLabelZh}</span>
+            <span> · ${parsed.title}</span>
+          </div>
+          <div class="subagent-actions">
+            ${parsed.childThreadId
+              ? html`<button
+                  type="button"
+                  class="subagent-jump"
+                  @click=${() => this.emitSessionJump(parsed.childThreadId!)}
+                >
+                  打开子会话
+                </button>`
+              : nothing}
+            ${parsed.stopThreadId && (parsed.phase === "started" || parsed.phase === "running")
+              ? html`<button
+                  type="button"
+                  class="subagent-stop"
+                  data-testid="turn-subagent-stop"
+                  ?disabled=${this.stopBusy}
+                  aria-busy=${this.stopBusy ? "true" : "false"}
+                  @click=${() => this.emitSubagentStop(parsed.stopThreadId!)}
+                >
+                  停止
+                </button>`
+              : nothing}
+          </div>
+        </div>
+        ${parsed.summary ? html`<div class="subagent-summary">${parsed.summary}</div>` : nothing}
+        ${this.stopNotice
+          ? html`<div class="subagent-stop-notice" role="alert" data-testid="turn-subagent-stop-notice">
+              ${this.stopNotice}
+            </div>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  private emitSubagentStop(childThreadId: string): void {
+    if (this.stopBusy) {
+      return;
+    }
+    this.stopBusy = true;
+    this.stopNotice = null;
+    let settled = false;
+    const settle = (notice: string | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      this.stopBusy = false;
+      this.stopNotice = notice;
+    };
+    this.dispatchEvent(
+      new CustomEvent<SubagentStopDetail>("metre-subagent-stop", {
+        detail: { childThreadId, settle },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private emitSessionJump(key: string): void {
+    this.dispatchEvent(
+      new CustomEvent<{ key: string }>("metre-session-jump", {
+        detail: { key },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 }
 

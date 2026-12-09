@@ -3720,6 +3720,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionId?: string;
       message: string;
       thinking?: string;
+      model?: string;
       fastMode?: FastMode;
       fastAutoOnSeconds?: number;
       deliver?: boolean;
@@ -4244,6 +4245,18 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionKey,
       sessionId: admittedSessionId,
       lifecycleGeneration,
+    });
+    // K8-3 K1: this is a genuinely new, admitted send (not a cached/in-flight
+    // reply or a stop command, which both return earlier) -- broadcast once so
+    // the thread-events gateway bridge can project the user's own turn into
+    // the live timeline. Dedicated event name (not "chat") so it never enters
+    // the chat bridge's delta/final run-state machine.
+    context.broadcast("chat.user_message", {
+      sessionKey,
+      runId: clientRunId,
+      text: rawMessage,
+      messageId: `${clientRunId}:user`,
+      ...(agentId ? { agentId } : {}),
     });
     const explicitOriginTargetsPlugin = explicitOriginTargetsPluginBinding(
       explicitOriginResult.value,
@@ -4858,6 +4871,8 @@ export const chatHandlers: GatewayRequestHandlers = {
                   images: replyOptionImages,
                   imageOrder: imageOrder.length > 0 ? imageOrder : undefined,
                   thinkingLevelOverride: p.thinking,
+                  modelOverride: p.model,
+                  modelOverrideUnrestricted: p.model ? hasGatewayAdminScope(client) : undefined,
                   fastModeOverride: p.fastMode,
                   userTurnTranscriptRecorder: userTurnRecorder,
                   fastModeAutoOnSecondsOverride: p.fastAutoOnSeconds,

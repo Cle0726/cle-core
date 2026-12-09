@@ -95,6 +95,14 @@ const loadChatHandlers = lazyHandlerModule(
   () => import("./server-methods/chat.js"),
   (module) => module.chatHandlers,
 );
+const loadQueuedMessageHandlers = lazyHandlerModule(
+  () => import("./server-methods/queued-message.js"),
+  (module) => module.queuedMessageHandlers,
+);
+const loadCheckpointRollbackHandlers = lazyHandlerModule(
+  () => import("./server-methods/checkpoint-rollback.js"),
+  (module) => module.checkpointRollbackHandlers,
+);
 const loadCommandsHandlers = lazyHandlerModule(
   () => import("./server-methods/commands.js"),
   (module) => module.commandsHandlers,
@@ -235,6 +243,10 @@ const loadMetreBoardHandlers = lazyHandlerModule(
   () => import("./server-methods/metre-board.js"),
   (module) => module.metreBoardHandlers,
 );
+const loadMetreWebPreferenceHandlers = lazyHandlerModule(
+  () => import("./server-methods/metre-web-preference.js"),
+  (module) => module.metreWebPreferenceHandlers,
+);
 const loadToolsCatalogHandlers = lazyHandlerModule(
   () => import("./server-methods/tools-catalog.js"),
   (module) => module.toolsCatalogHandlers,
@@ -371,6 +383,14 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
       "chat.inject",
     ],
     loadHandlers: loadChatHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["queued-message.promote-to-steer"],
+    loadHandlers: loadQueuedMessageHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["sessions.checkpoint.rollback-plan"],
+    loadHandlers: loadCheckpointRollbackHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["commands.list"],
@@ -559,8 +579,20 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
     loadHandlers: loadAgentsBridgeAvailabilityHandlers,
   }),
   ...createLazyCoreHandlers({
-    methods: ["metre.board.snapshot", "metre.board.pendingCount", "metre.board.externalVoices"],
+    methods: [
+      "metre.board.snapshot",
+      "metre.board.pendingCount",
+      "metre.board.externalVoices",
+      "metre.board.pause",
+      "metre.board.stopAll",
+      "metre.board.resume",
+      "metre.subagent.stop",
+    ],
     loadHandlers: loadMetreBoardHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["pinkie.metreWeb.status", "pinkie.metreWeb.set"],
+    loadHandlers: loadMetreWebPreferenceHandlers,
   }),
   ...createLazyCoreHandlers({
     methods: ["tools.catalog"],

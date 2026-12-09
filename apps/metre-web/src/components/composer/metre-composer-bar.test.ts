@@ -4,18 +4,24 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-composer-bar.ts";
 import type { MetreComposerBar } from "./metre-composer-bar.ts";
 import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
+import type { ComposerQueueItem } from "../../state/composer-queue-store.ts";
+import type { SendKeyPreference } from "../settings/settings-store.ts";
 import { NO_QUOTED_REPLY, type QuoteReplyState } from "../assist/quote-reply-store.ts";
 import type { SlashCommand } from "../assist/slash-menu-state.ts";
 
 function keydownEvent(init: {
   key: string;
   shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
   isComposing?: boolean;
   keyCode?: number;
 }): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
     key: init.key,
     shiftKey: init.shiftKey ?? false,
+    ctrlKey: init.ctrlKey ?? false,
+    metaKey: init.metaKey ?? false,
     bubbles: true,
     cancelable: true,
   });
@@ -34,6 +40,8 @@ const SAMPLE_SLASH_COMMANDS: readonly SlashCommand[] = [
 async function mountComposerBar(
   props: Partial<
     Pick<MetreComposerBar, "value" | "streaming" | "disabled" | "queuedCount"> & {
+      sendKey: SendKeyPreference;
+      queuedItems: readonly ComposerQueueItem[];
       attachments: AttachmentModel;
       quotedReply: QuoteReplyState;
       slashCommands: readonly SlashCommand[];
@@ -47,7 +55,9 @@ async function mountComposerBar(
       .value=${props.value ?? ""}
       ?streaming=${props.streaming ?? false}
       ?disabled=${props.disabled ?? false}
+      .sendKey=${props.sendKey ?? "enter"}
       .queuedCount=${props.queuedCount ?? 0}
+      .queuedItems=${props.queuedItems ?? []}
       .attachments=${props.attachments ?? INITIAL_ATTACHMENT_MODEL}
       .quotedReply=${props.quotedReply ?? NO_QUOTED_REPLY}
       .slashCommands=${props.slashCommands ?? []}
@@ -160,6 +170,74 @@ describe("metre-composer-bar submit via Enter", () => {
     textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
 
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("honors sendKey='modifier-enter': plain Enter does not submit, Ctrl+Enter and Cmd+Enter submit", async () => {
+    const { el } = await mountComposerBar({ value: "多行内容", sendKey: "modifier-enter" });
+    const handler = vi.fn();
+    el.addEventListener("metre-composer-submit", handler);
+
+    const plainEnter = keydownEvent({ key: "Enter" });
+    textarea(el).dispatchEvent(plainEnter);
+    expect(handler).not.toHaveBeenCalled();
+    expect(plainEnter.defaultPrevented).toBe(false);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter", ctrlKey: true }));
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter", metaKey: true }));
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders the compact queue strip and enqueue button when streaming with draft", async () => {
+    const { el } = await mountComposerBar({
+      value: "下一条",
+      streaming: true,
+      queuedItems: [{ id: "q1", text: "排队消息" }],
+    });
+    expect(el.shadowRoot!.querySelector("metre-queue-strip")).not.toBeNull();
+    const enqueueBtn = el.shadowRoot!.querySelector(".enqueue") as HTMLButtonElement;
+    expect(enqueueBtn).not.toBeNull();
+
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    enqueueBtn.click();
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows submitting attachments without text", async () => {
+    const { el } = await mountComposerBar({
+      value: "",
+      attachments: {
+        entries: [
+          {
+            file: { id: "a1", name: "spec.md", size: 42 },
+            kind: "document",
+            displayName: "spec.md",
+          },
+        ],
+      },
+    });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    expect(submitButton(el).disabled).toBe(false);
+    submitButton(el).click();
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops streaming on single Escape and clears draft on double Escape when idle", async () => {
+    const { el: streamingEl } = await mountComposerBar({ value: "草稿", streaming: true });
+    const abortHandler = vi.fn();
+    streamingEl.addEventListener("metre-composer-abort", abortHandler);
+    textarea(streamingEl).dispatchEvent(keydownEvent({ key: "Escape", keyCode: 27 }));
+    expect(abortHandler).toHaveBeenCalledTimes(1);
+
+    const { el: idleEl } = await mountComposerBar({ value: "清空我", streaming: false });
+    const inputHandler = vi.fn();
+    idleEl.addEventListener("metre-composer-input", inputHandler);
+    textarea(idleEl).dispatchEvent(keydownEvent({ key: "Escape", keyCode: 27 }));
+    expect(idleEl.value).toBe("清空我");
+    textarea(idleEl).dispatchEvent(keydownEvent({ key: "Escape", keyCode: 27 }));
+    expect(idleEl.value).toBe("");
+    expect(inputHandler).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -478,13 +556,51 @@ describe("metre-composer-bar slash command menu", () => {
     expect(event.detail.value).toBe("/nonexistent");
   });
 
-  it("does not hijack Escape/Arrow keys in the slash menu during IME composition", async () => {
+  it("does not hijack Escape in the slash menu during IME composition", async () => {
     const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
     const esc = keydownEvent({ key: "Escape", isComposing: true });
     textarea(el).dispatchEvent(esc);
     await el.updateComplete;
 
     expect(esc.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack ArrowDown in the slash menu during IME composition", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const arrowDown = keydownEvent({ key: "ArrowDown", isComposing: true });
+    textarea(el).dispatchEvent(arrowDown);
+    await el.updateComplete;
+
+    expect(arrowDown.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack Enter in the slash menu during IME composition, and does not fill or submit", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    const enter = keydownEvent({ key: "Enter", isComposing: true });
+    textarea(el).dispatchEvent(enter);
+    await el.updateComplete;
+
+    expect(enter.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
+  });
+
+  it("does not hijack the IME commit keydown (keyCode 229) in the slash menu", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    const enter229 = keydownEvent({ key: "Enter", keyCode: 229 });
+    textarea(el).dispatchEvent(enter229);
+    await el.updateComplete;
+
+    expect(enter229.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
+    expect(el.value).toBe("/");
     expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).not.toBeNull();
   });
 });
@@ -527,3 +643,34 @@ describe("metre-composer-bar brand hygiene", () => {
 function metreComposerBarCtor(): { styles: unknown } {
   return customElements.get("metre-composer-bar") as unknown as { styles: unknown };
 }
+
+describe("metre-composer-bar usage ring label", () => {
+  it("shows no percentage label while there is no usage reading", async () => {
+    const { el } = await mountComposerBar();
+
+    expect(el.shadowRoot!.querySelector(".usage-label")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".usage-ring")?.getAttribute("aria-label")).toBe("用量 0%");
+  });
+
+  it("renders the rounded percentage next to the ring once usage is wired", async () => {
+    const { el } = await mountComposerBar();
+    el.usageRatio = 0.131;
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".usage-label")?.textContent).toBe("13%");
+    expect(el.shadowRoot!.querySelector(".usage-ring")?.getAttribute("aria-label")).toBe("用量 13%");
+  });
+
+  it("clamps an out-of-range ratio before drawing it", async () => {
+    const { el } = await mountComposerBar();
+    el.usageRatio = 4;
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".usage-label")?.textContent).toBe("100%");
+    expect(
+      (el.shadowRoot!.querySelector(".usage-ring") as HTMLElement).style.getPropertyValue(
+        "--metre-composer-usage-ratio",
+      ),
+    ).toBe("1");
+  });
+});

@@ -54,15 +54,14 @@ async function openProcessCards(page) {
   }
 }
 
-// The tool row for one kind must be on screen; its native kind dot must be
-// visible in bare mode, and present (under the skin's own ::before marker) in
-// pinkie mode.
+// The native marker is visible when it owns decoration. With the real legacy
+// script loaded, the native marker gives way to the skin's timeline marker.
 // In pinkie mode the live card's run is shaped (and folded) by the skin
 // after openProcessCards' one-off pass, and re-renders can fold it again, so
 // keep unfolding on every poll until a row of this kind is on screen. Only
 // runs with aria-expanded="false" are clicked, so an open run is never
 // toggled shut.
-async function waitForKind(page, kind) {
+async function waitForKind(page, kind, coexistence) {
   const selector = `.chat-tool-msg-summary[data-tool-kind="${kind}"]`;
   if (PINKIE) {
     await page.waitForFunction(
@@ -89,7 +88,30 @@ async function waitForKind(page, kind) {
   }
   const row = page.locator(`${selector}:visible`).first();
   await row.waitFor();
-  await row.locator(".chat-tool-dot").waitFor({ state: PINKIE ? "attached" : "visible" });
+  const dot = row.locator(".chat-tool-dot");
+  if (coexistence) {
+    await dot.waitFor({ state: "detached" });
+    const legacyPaint = await row.evaluate((el) => {
+      const pseudo = getComputedStyle(el, "::before");
+      return (
+        el.querySelector(".laolao-tool-dot") !== null ||
+        (pseudo.content !== "none" && pseudo.content !== "normal" && pseudo.display !== "none")
+      );
+    });
+    if (!legacyPaint) {
+      throw new Error(`missing legacy marker for ${kind}`);
+    }
+    return;
+  }
+  await dot.waitFor({ state: "visible" });
+  if (PINKIE) {
+    const duplicate = await row.evaluate(
+      (el) => getComputedStyle(el, "::before").display !== "none",
+    );
+    if (duplicate) {
+      throw new Error(`native and skin markers both paint for ${kind}`);
+    }
+  }
 }
 
 const scenario = {
@@ -178,82 +200,101 @@ const scenario = {
   },
 };
 
-await captureShots({
-  name: "k6-4d-tool-stream",
-  route: "chat",
-  scenario,
-  async prepare({ page, pinkie }) {
-    if (!pinkie) {
-      return;
-    }
-    for (const [file, contentType] of BLOCKED_INJECTIONS) {
-      // Injections load as `/<file>?v=<hash>`; match the path with or without the query.
-      const pattern = new RegExp(`/${file.replaceAll(".", "\\.")}(?:\\?.*)?$`);
-      await page.route(pattern, (route) => route.fulfill({ status: 200, contentType, body: "" }));
-    }
-  },
-  async setup({ page, gateway }) {
-    await page
-      .getByText("已经查完了：有 3 条相关改动，说明文件也确认过了。", { exact: true })
-      .waitFor({ timeout: 30_000 });
-    await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
-
-    // Each history tool call (assistant turn with one inline tool call, then
-    // its own result) renders as its own standalone chat-tool-msg-summary
-    // button inside a pinkie-process <details> card. Finished cards render
-    // closed, so the rows (and their kind dots) are hidden until the card is
-    // opened. In pinkie mode laolao-cle-stage.js swallows summary clicks once
-    // it has painted a .cle-status line, so open the cards directly instead of
-    // clicking. The skin also paints its own kind marker (summary ::before),
-    // so there the native dot only has to be present; bare mode shows it.
-    await openProcessCards(page);
-    await waitForKind(page, "search");
-    await waitForKind(page, "read");
-
-    await page.locator(".agent-chat__input textarea").fill("再跑一条命令确认一下结果。");
-    await page.locator(".agent-chat__input .chat-send-btn").click();
-    const request = await gateway.waitForRequest("chat.send");
-    await gateway.emitGatewayEvent("agent", {
-      runId: request.params.idempotencyKey,
-      sessionKey: scenario.sessionKey,
-      stream: "lifecycle",
-      data: { phase: "start" },
-    });
-    await gateway.emitGatewayEvent("agent", {
-      runId: request.params.idempotencyKey,
-      sessionKey: scenario.sessionKey,
-      stream: "tool",
-      data: { phase: "start", name: "run_command", toolCallId: "exec-live-1" },
-    });
-
-    // The in-progress run renders as its own pinkie-process timeline card,
-    // appended after the two history cards (search, read) — not the
-    // activity-group live badge (see note above). .last() is the new live
-    // card; .first() would still be the earlier search-history card, which
-    // has no exec kind dot and never resolves.
-    const card = page.locator(".pinkie-process").last();
-    await card.waitFor();
-    if (PINKIE) {
-      await card.locator(".cle-status").first().waitFor();
-    }
-    // Re-open every card: the send re-renders the thread and the history
-    // cards come back closed.
-    await openProcessCards(page);
-    await waitForKind(page, "exec");
-    await waitForKind(page, "search");
-    await waitForKind(page, "read");
-    // In bare mode .pinkie-process__status is an empty native placeholder —
-    // the super-pinkie skin is what paints a visible cue into it (.cle-status
-    // above). The native live cue lives on the composer instead, same as
-    // chat-basics.mjs's equivalent wait. In pinkie mode the skin hides that
-    // native badge (laolao-redesign.css) and its own run-status bar only
-    // appears off pinkie.run.status / gateway views, so the .cle-status wait
-    // above is the live cue there.
-    if (!PINKIE) {
+async function captureToolStream(coexistence) {
+  await captureShots({
+    name: coexistence ? "k6-4d-tool-stream-coexistence" : "k6-4d-tool-stream",
+    route: "chat",
+    scenario,
+    async prepare({ page, pinkie }) {
+      if (!pinkie || coexistence) {
+        return;
+      }
+      for (const [file, contentType] of BLOCKED_INJECTIONS) {
+        // Injections load as `/<file>?v=<hash>`; match the path with or without the query.
+        const pattern = new RegExp(`/${file.replaceAll(".", "\\.")}(?:\\?.*)?$`);
+        await page.route(pattern, (route) => route.fulfill({ status: 200, contentType, body: "" }));
+      }
+    },
+    async setup({ page, gateway }) {
+      if (PINKIE) {
+        await page.waitForFunction(
+          (legacy) => Boolean(Reflect.get(window, "__laolaoToolStream")?.refresh) === legacy,
+          coexistence,
+          { timeout: 15000 },
+        );
+      }
       await page
-        .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
-        .waitFor();
-    }
-    await page.waitForTimeout(300);
-  },
-});
+        .getByText("已经查完了：有 3 条相关改动，说明文件也确认过了。", { exact: true })
+        .waitFor({ timeout: 30_000 });
+      await page.locator(".sidebar-recent-session").first().waitFor({ state: "attached" });
+
+      // Each history tool call (assistant turn with one inline tool call, then
+      // its own result) renders as its own standalone chat-tool-msg-summary
+      // button inside a pinkie-process <details> card. Finished cards render
+      // closed, so the rows (and their kind dots) are hidden until the card is
+      // opened. In pinkie mode laolao-cle-stage.js swallows summary clicks once
+      // it has painted a .cle-status line, so open the cards directly instead of
+      // clicking. Check the native dot in the migration case and the skin's
+      // marker instead when the real legacy stream owns the row.
+      await openProcessCards(page);
+      await waitForKind(page, "search", coexistence);
+      await waitForKind(page, "read", coexistence);
+
+      await page.locator(".agent-chat__input textarea").fill("再跑一条命令确认一下结果。");
+      await page.locator(".agent-chat__input .chat-send-btn").click();
+      const request = await gateway.waitForRequest("chat.send");
+      await gateway.emitGatewayEvent("agent", {
+        runId: request.params.idempotencyKey,
+        sessionKey: scenario.sessionKey,
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      await gateway.emitGatewayEvent("agent", {
+        runId: request.params.idempotencyKey,
+        sessionKey: scenario.sessionKey,
+        stream: "tool",
+        data: { phase: "start", name: "run_command", toolCallId: "exec-live-1" },
+      });
+
+      // The in-progress run renders as its own pinkie-process timeline card,
+      // appended after the two history cards (search, read) — not the
+      // activity-group live badge (see note above). .last() is the new live
+      // card; .first() would still be the earlier search-history card, which
+      // has no exec kind dot and never resolves.
+      const card = page.locator(".pinkie-process").last();
+      await card.waitFor();
+      if (PINKIE) {
+        await card.locator(".cle-status").first().waitFor();
+      }
+      // Re-open every card: the send re-renders the thread and the history
+      // cards come back closed.
+      await openProcessCards(page);
+      await waitForKind(page, "exec", coexistence);
+      await waitForKind(page, "search", coexistence);
+      await waitForKind(page, "read", coexistence);
+      // In bare mode .pinkie-process__status is an empty native placeholder —
+      // the super-pinkie skin is what paints a visible cue into it (.cle-status
+      // above). The native live cue lives on the composer instead, same as
+      // chat-basics.mjs's equivalent wait. In pinkie mode the skin hides that
+      // native badge (laolao-redesign.css) and its own run-status bar only
+      // appears off pinkie.run.status / gateway views, so the .cle-status wait
+      // above is the live cue there.
+      if (!PINKIE) {
+        await page
+          .locator(".agent-chat__composer-run-status .agent-chat__run-status--in-progress")
+          .waitFor();
+      }
+      if (coexistence) {
+        const decorations = await page.locator(".chat-tool-dot, .chat-tool-live-badge").count();
+        if (decorations !== 0) {
+          throw new Error(`found ${decorations} native decorations alongside legacy tool stream`);
+        }
+      }
+    },
+  });
+}
+
+await captureToolStream(false);
+if (PINKIE) {
+  await captureToolStream(true);
+}

@@ -12,6 +12,18 @@ export interface SessionTreeNode {
   readonly depth: number;
 }
 
+/**
+ * Pure session-label lookup shared by the topbar title and the command
+ * palette's session candidates: resolves `key`'s label from `sessions`,
+ * falling back to the raw key itself when the matching row carries no (or
+ * an empty) label, or when no row matches at all -- the key the caller
+ * asked about is always a safe, non-empty string to show, never a crash.
+ */
+export function resolveSessionLabel(sessions: readonly SessionRow[], key: string): string {
+  const row = sessions.find((session) => session.key === key);
+  return row?.label || key;
+}
+
 export function inferParentKey(row: SessionRow): string | null {
   if (row.parentSessionKey && row.parentSessionKey !== row.key) {
     return row.parentSessionKey;
