@@ -51,6 +51,7 @@ import { DEFAULT_METRE_SETTINGS, type MetreSettingsState } from "./settings/sett
 import type { MetreSettingsPanel } from "./settings/metre-settings-panel.js";
 import type { MetreApprovalModal } from "./approval/metre-approval-modal.js";
 import type { MetreLockGate } from "./approval/metre-lock-gate.js";
+import type { MetreSessionMeta } from "./session-meta/metre-session-meta.js";
 import { ApprovalController } from "./approval/approval-controller.js";
 import { MetreLockController } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
@@ -267,7 +268,30 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "toggle-shortcuts-help" });
   });
 
-  it.each(["escape", "submit", "new-session", "none"] as const)(
+  it("resolves new-session to new-session, regardless of session state", () => {
+    const effect = resolveWorkspaceShortcut("new-session", baseEvent, {
+      visibleSessionKeys: [],
+      selectedKey: null,
+    });
+    expect(effect).toEqual({ kind: "new-session" });
+  });
+
+  it("resolves find-in-thread to open-find-bar only when a session is selected", () => {
+    expect(
+      resolveWorkspaceShortcut("find-in-thread", baseEvent, {
+        visibleSessionKeys: ["s1"],
+        selectedKey: "s1",
+      }),
+    ).toEqual({ kind: "open-find-bar" });
+    expect(
+      resolveWorkspaceShortcut("find-in-thread", baseEvent, {
+        visibleSessionKeys: ["s1"],
+        selectedKey: null,
+      }),
+    ).toEqual({ kind: "none" });
+  });
+
+  it.each(["escape", "submit", "none"] as const)(
     "resolves %s to none -- handled by higher layers or not claimed by workspace",
     (action) => {
       const effect = resolveWorkspaceShortcut(action, baseEvent, {
@@ -553,10 +577,18 @@ describe("toggleLiveOverlay & closeLiveOverlay", () => {
     expect(toggleLiveOverlay("export", "export")).toBeNull();
   });
 
+  it("switches exclusively into and out of the notifications overlay (W12 wiring)", () => {
+    expect(toggleLiveOverlay(null, "notifications")).toBe("notifications");
+    expect(toggleLiveOverlay("shortcuts-help", "notifications")).toBe("notifications");
+    expect(toggleLiveOverlay("notifications", "notifications")).toBeNull();
+  });
+
   it("closes only the matching overlay when a target is given, or any overlay when omitted", () => {
     expect(closeLiveOverlay("settings", "export")).toBe("settings");
     expect(closeLiveOverlay("settings", "settings")).toBeNull();
     expect(closeLiveOverlay("palette")).toBeNull();
+    expect(closeLiveOverlay("notifications", "notifications")).toBeNull();
+    expect(closeLiveOverlay("notifications", "export")).toBe("notifications");
   });
 });
 
@@ -763,6 +795,44 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
 
     expect(onSettingsChange).toHaveBeenLastCalledWith(DEFAULT_METRE_SETTINGS);
     expect(panel!.model).toEqual(DEFAULT_METRE_SETTINGS);
+  });
+
+  it("mounts metre-session-meta with the selected session's title/lock state, forwards a rename as metre-session-rename, and omits the card with no selection", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [{ key: "t1", label: "旧标题" }],
+      connection: "connected",
+      selectedKey: null,
+      locked: true,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    // No session selected: the card must not mount (nothing to rename).
+    expect(app.shadowRoot!.querySelector("metre-session-meta")).toBeNull();
+
+    app.model = { ...app.model, selectedKey: "t1" };
+    await app.updateComplete;
+
+    const meta = app.shadowRoot!.querySelector<MetreSessionMeta>("metre-session-meta");
+    expect(meta).not.toBeNull();
+    expect(meta!.model).toEqual({ title: "旧标题", pinnedSummary: "", locked: true });
+
+    const onRename = vi.fn();
+    app.addEventListener("metre-session-rename", onRename);
+    meta!.dispatchEvent(
+      new CustomEvent("metre-session-meta-rename", {
+        detail: { title: "新标题" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect((onRename.mock.calls[0]![0] as CustomEvent).detail).toEqual({
+      key: "t1",
+      title: "新标题",
+    });
   });
 
   it("wires approvalController and onApprovalQueueChanged to metre-approval-modal, and omits modal without controller", async () => {
@@ -1037,17 +1107,37 @@ describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
     // "主对话" tab, which leaves `<metre-workbench-pane>`'s default slot
     // empty (its content div only paints while a tab is selected -- see
     // that component's `renderBody()`), so every past screenshot of this
-    // column was an empty tab shell. This asserts real summary content is
-    // actually present in the slot, not just the tab's metadata.
+    // column was an empty tab shell.
+    //
+    // VP-BOARD: the slot now mounts the real `<metre-ensemble-board>`
+    // skeleton (not bare text), so the presence check is on the board
+    // element and its (empty, non-fabricated) model -- `textContent` can't
+    // see into the board's own shadow root.
     const workbenchPane = app.shadowRoot!.querySelector("metre-workbench-pane");
     expect(workbenchPane).not.toBeNull();
     const summaryBody = workbenchPane!.querySelector('[data-testid="scenario-summary-body"]');
     expect(summaryBody).not.toBeNull();
-    expect(summaryBody!.textContent?.trim().length).toBeGreaterThan(0);
+    const board = summaryBody!.querySelector("metre-ensemble-board");
+    expect(board).not.toBeNull();
+    expect(summaryBody!.querySelector("h3, p, button")).toBeNull();
+    expect((board as unknown as { model: unknown }).model).toEqual(
+      projectLiveEnsembleBoardModel(null),
+    );
+    await board!.updateComplete;
+    expect(
+      Array.from(board!.shadowRoot!.querySelectorAll(".stat-label"), (cell) =>
+        cell.textContent?.trim(),
+      ),
+    ).toEqual(["此刻", "奏了多久", "在奏 / 上限", "交回 · 出错"]);
+    expect(
+      Array.from(board!.shadowRoot!.querySelectorAll(".board-card__title"), (card) =>
+        card.textContent?.trim(),
+      ),
+    ).toEqual(["节目单", "声部", "等你", "小节", "改谱"]);
     // The single active tab is the summary itself -- never a tab that
     // switches back to "主对话", which already owns its own column here.
     expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
-    expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
+    expect(app.shadowRoot!.querySelector("metre-diff-panel")).toBeNull();
   });
 });
 
