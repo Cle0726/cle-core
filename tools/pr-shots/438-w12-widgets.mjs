@@ -6,9 +6,8 @@ import { createServer } from "vite";
 // K8-3 W12 widgets: the topbar bell and its notification dropdown, closed and
 // open, day and night (after #449's new look). The dropdown hangs from the
 // bell, right-aligned to it; each row is source + title + count only.
-// Side-ask card, version switcher, metre-memory-editor and the onboarding
-// card were deleted (no backend RPC / no explainer copy in Metre) -- nothing
-// left to screenshot for those.
+// This change wires notification events to the bell. Existing side-ask, version
+// switching, memory editor, and onboarding modules remain outside its scope.
 //
 // No legacy injection is blocked: apps/metre-web is served on its own and
 // loads no laolao-*.js / .css, and this PR migrates none.
