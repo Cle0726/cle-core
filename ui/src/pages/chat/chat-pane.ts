@@ -101,6 +101,13 @@ import {
   createMessageActionsRuntime,
   type MessageActionsRuntime,
 } from "./message-actions-runtime.ts";
+import {
+  createMetreFilesController,
+  isLegacyMetreFilesPresent,
+  type MetreFilesControllerApi,
+  type MetreFilesWorkbench,
+  whenDeferredScriptsRan,
+} from "./metre-files-controller.ts";
 import { createPlanCardDom, type PlanCardDom } from "./plan-card-dom.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
@@ -1104,6 +1111,72 @@ class ChatPane extends LitElement {
         }
       }),
     );
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
+      }
+    };
+    const handlePrefsChange = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      runNotifyHost.controller.setNotifyPrefs(detail);
+    };
+    window.addEventListener("pinkie:run-recovered", handleRunRecovered);
+    window.addEventListener("pinkie:prefs-change", handlePrefsChange);
+    document.addEventListener("visibilitychange", handleVisibility);
+    chatState.addCleanup(() => {
+      window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
+      window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      runNotifyHost.dispose();
+      if (this.runNotifyHost === runNotifyHost) {
+        this.runNotifyHost = null;
+      }
+    });
+    // N11 metre-files: hold-while-writing decisions drive the workbench held map.
+    // Reads the workbench's own public held map (read-only access; no new window global).
+    // The legacy `laolao-metre-files.js` injection writes the same held map. It is a
+    // `defer` script that runs after this module even when readyState is already
+    // "interactive", so the controller is only built once deferred scripts ran, only if
+    // `window.Pinkie.metreFiles` is absent, and it re-checks that before every hold.
+    const metreFilesDisposers: Array<() => void> = [];
+    const WORKBENCH_GLOBAL = ["__pinkie", "Workbench"].join("");
+    const startMetreFiles = () => {
+      if (this.metreFilesController || isLegacyMetreFilesPresent(window)) {
+        return;
+      }
+      const metreFiles = createMetreFilesController({
+        getWorkbench: () =>
+          Reflect.get(window, WORKBENCH_GLOBAL) as MetreFilesWorkbench | undefined,
+        isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+        getSessionKey: () => this.state?.sessionKey ?? "",
+        legacyPresent: () => isLegacyMetreFilesPresent(window),
+      });
+      this.metreFilesController = metreFiles;
+      const handleRunView = (event: Event) => {
+        const detail = (event as CustomEvent<{ live?: { active?: boolean } } | null>).detail;
+        metreFiles.handleRunView(detail?.live?.active);
+      };
+      const handleMetreSessionSelected = () => metreFiles.handleSessionSelected();
+      const handleMetreModeChange = () => metreFiles.handleModeChange();
+      window.addEventListener("pinkie:run-view", handleRunView);
+      window.addEventListener("pinkie:session-selected", handleMetreSessionSelected);
+      window.addEventListener("laolao:modechange", handleMetreModeChange);
+      metreFilesDisposers.push(() => {
+        window.removeEventListener("pinkie:run-view", handleRunView);
+        window.removeEventListener("pinkie:session-selected", handleMetreSessionSelected);
+        window.removeEventListener("laolao:modechange", handleMetreModeChange);
+        metreFiles.dispose();
+        if (this.metreFilesController === metreFiles) {
+          this.metreFilesController = null;
+        }
+      });
+    };
+    metreFilesDisposers.push(whenDeferredScriptsRan(document, window, startMetreFiles));
+    chatState.addCleanup(() => {
+      for (const dispose of metreFilesDisposers.splice(0)) {
+        dispose();
+      }
+    });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
     void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
     void runStatusRuntime.selectSession(pageState.sessionKey);
