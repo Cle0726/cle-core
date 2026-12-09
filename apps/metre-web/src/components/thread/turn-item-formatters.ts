@@ -54,6 +54,8 @@ export type SubagentPhase = "started" | "running" | "completed" | "failed";
 
 export interface ParsedSubagentPayload {
   readonly childThreadId: string | null;
+  /** Explicit `childThreadId` only (no fallback chain); gates the stop button. */
+  readonly stopThreadId: string | null;
   readonly title: string;
   readonly phase: SubagentPhase;
   readonly phaseLabelZh: string;
@@ -528,6 +530,7 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
           : "started";
     return {
       childThreadId: null,
+      stopThreadId: null,
       title: trimmed,
       phase,
       phaseLabelZh: subagentPhaseLabelZh(phase),
@@ -542,6 +545,10 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
   // parent threadId, and never treat a tool-use id (toolu_...) as a session.
   const explicitChildKey =
     readFieldStr(payload, "childThreadId") ?? readFieldStr(payload, "childSessionKey");
+  // Stop needs an explicit childThreadId, with the same toolu_ guard as navigation.
+  const explicitStopId = readFieldStr(payload, "childThreadId");
+  const stopThreadId =
+    explicitStopId && !explicitStopId.startsWith("toolu_") ? explicitStopId : null;
   const childThreadId =
     explicitChildKey && !explicitChildKey.startsWith("toolu_") ? explicitChildKey : null;
   const title =
@@ -582,6 +589,7 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
 
   return {
     childThreadId,
+    stopThreadId,
     title,
     phase,
     phaseLabelZh: subagentPhaseLabelZh(phase),

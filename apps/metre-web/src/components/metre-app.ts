@@ -100,7 +100,7 @@ import {
 // directly from "./metre-app.js"); the implementation itself now lives in
 // state/connection-state.ts alongside the other pure ConnectionModel logic.
 export { deriveConnectionModel };
-import { buildSessionTree, flattenSessionTree } from "../state/session-tree-store.js";
+import { buildSessionTree, flattenSessionTree, type SessionFilter } from "../state/session-tree-store.js";
 import {
   projectTurnItems,
   ThreadHistoryState,
@@ -111,12 +111,17 @@ import { ChatHistoryLoader } from "../transport/chat-history-client.js";
 import type { BackgroundWorkRecord, SessionRow, ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { ThreadStreamClient, type ThreadRpc } from "../transport/thread-stream-client.js";
 import { SafetyAndA11yController, type SafetyControllerPorts } from "../controllers/safety-controller.js";
+import type { ComposerLiveState } from "../controllers/composer-live-wiring.js";
+import { INITIAL_ATTACHMENT_MODEL } from "../state/attachment-state.js";
+import { NO_QUOTED_REPLY } from "./assist/quote-reply-store.js";
 import { nthVisibleSessionKey, stepSessionKey, type StepDirection } from "./sidebar/index.js";
 import "./offline/metre-offline-banner.js";
 import "./shell/index.js";
 import type { HomeStageModel, RecapBarModel } from "./shell/index.js";
 import type { ContextCapacity, LatencySummary, UsageTotals } from "./telemetry/index.js";
 import "./thread/metre-timeline.js";
+import "./compare/metre-compare.js";
+import type { CompareModel } from "../state/compare-state.js";
 import "./engine-menu/metre-engine-menu.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import "./approval/metre-approval-modal.js";
@@ -124,6 +129,8 @@ import type { ApprovalController } from "./approval/approval-controller.js";
 import "./approval/metre-lock-gate.js";
 import type { MetreLockController, MetreLockStatus } from "./approval/metre-lock-controller.js";
 import type { ApprovalQueue } from "./approval/approval-queue-store.js";
+import { resolveLivePermChipsProps } from "./permissions/external-perm-wiring.js";
+import type { RuntimeModeId } from "./permissions/perm-policy.js";
 import "./topbar/metre-topbar.js";
 import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
 import type { PaneMode } from "../controllers/pane-controller.js";
@@ -133,18 +140,25 @@ import "./diff/metre-diff-panel.js";
 import "./panes/metre-all-sessions-board.js";
 import type { AllSessionsUsageStat } from "./panes/metre-all-sessions-board.js";
 import { buildAllSessionsView } from "./panes/all-sessions-store.js";
-import type { SessionFilter } from "../state/session-tree-store.js";
 import "./shell/metre-live-layout.js";
 import { renderScenario } from "./metre-app-scenario.js";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type SplitMode } from "./shell/metre-live-layout.js";
 import "./sidebar/metre-sidebar-panel.js";
-import type { SidebarSessionEventDetail } from "./sidebar/metre-sidebar-panel.js";
+import type {
+  SidebarFilterChangeEventDetail,
+  SidebarRenameEventDetail,
+  SidebarSessionEventDetail,
+  SidebarSessionMeta,
+} from "./sidebar/metre-sidebar-panel.js";
 import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
   ComposerSubmitEventDetail,
+  MetreComposerBar,
 } from "./composer/metre-composer-bar.js";
 import "./composer/metre-tempo-chip.js";
+import "./composer/metre-draft-stash.js";
+import type { DraftStashChangeDetail } from "./composer/metre-draft-stash.js";
 import "./telemetry/metre-telemetry-bar.js";
 import "./ensemble/metre-ensemble-board.js";
 import type {
@@ -153,24 +167,14 @@ import type {
   EnsembleBoardSelectThreadDetail,
 } from "./ensemble/metre-ensemble-board.js";
 import type { MetreBoardSnapshotView } from "../controllers/board-controller.js";
-// W-B-WIRE: real-data wiring for the B2-B5 ensemble cards -- five standalone
-// Lit elements (#425/#429/#430), each already unit-tested in isolation and
-// never before mounted into this file (see their own "this file and its
-// test are the full extent of this PR" scope notes). `board-cards-projection.js`
-// supplies the pure `BoardControllerState -> card props` mappings so this file
-// stays a thin assembly layer, matching `ensembleBoardModel()`'s existing split.
+import { install as installEnsembleBoard } from "../boot/844-ensemble-board.js";
 import "./ensemble/metre-program-card.js";
 import "./ensemble/metre-waiting-card.js";
 import type { WaitingAnswerDetail } from "./ensemble/metre-waiting-card.js";
 import "./ensemble/metre-measures-patches-card.js";
 import type { MetreBoardOpenPatchDetail } from "./ensemble/metre-measures-patches-card.js";
 import "./ensemble/metre-board-controls.js";
-import type { BoardActionsController } from "../controllers/board-actions-controller.js";
 import "./ensemble/metre-tuning-rehearsal-card.js";
-import type { EnsembleRehearsalItem } from "./ensemble/metre-tuning-rehearsal-card.js";
-import "./memory-editor/metre-memory-editor.js";
-import type { MemoryEditCommittedEventDetail } from "./memory-editor/metre-memory-editor.js";
-import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
 import {
   buildVoiceTitleMap,
   projectBoardControlVoices,
@@ -222,12 +226,16 @@ import {
   closeLiveOverlay,
   toggleLiveOverlay,
 } from "./metre-app/live-overlays.js";
+import "./memory-editor/metre-memory-editor.js";
+import { install as installMemoryEditor } from "../boot/843-memory-editor.js";
+import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
 import {
   type CommandPaletteSelection,
   resolveCommandPaletteAction,
   PALETTE_ACTION_SHORTCUTS_HELP,
   PALETTE_ACTION_SETTINGS,
   PALETTE_ACTION_EXPORT,
+  PALETTE_ACTION_MEMORY,
 } from "./search/command-palette-actions.js";
 import { projectLiveEnsembleBoardModel } from "./ensemble/board-projection.js";
 import { resolveEffectiveSettings } from "./settings/settings-resolve.js";
@@ -306,6 +314,12 @@ export interface MetreAppModel {
   /** Raw unified diff text for the workbench's "差异" pane. Defaults to the
    * empty string (renders an empty diff panel) when absent. */
   readonly diffText?: string;
+  /** Optional live side-by-side answer comparison model for `<metre-compare>`. */
+  readonly compareModel?: CompareModel | null;
+  /** True while an active comparison locks normal message sends and attachments. */
+  readonly compareSendLocked?: boolean;
+  /** True while a side-by-side comparison run is actively streaming. */
+  readonly compareActive?: boolean;
   /** Optional live workbench tabs for `<metre-workbench-pane>`. */
   readonly workbenchTabs?: readonly WorkbenchTab[];
   /** Active tab id inside `<metre-workbench-pane>`. */
@@ -317,26 +331,14 @@ export interface MetreAppModel {
   readonly engineMenuState?: EngineMenuState | null;
   /** Optional host callback invoked when the user picks an engine or model. */
   readonly onEngineMenuChange?: ((state: EngineMenuState) => void) | null;
+  /** Optional selected runtime permission mode for `<metre-perm-chips>`. */
+  readonly selectedRuntimeMode?: RuntimeModeId | null;
+  /** Optional host callback invoked when the user picks a runtime mode. */
+  readonly onRuntimeModeChange?: ((modeId: RuntimeModeId) => void) | null;
   /** Optional live ensemble board data -- accepts either the raw
    * `MetreBoardSnapshotView` from `#342`/`#349` or a pre-built
    * `EnsembleBoardModel`. Absent/null renders the empty board safely. */
   readonly boardSnapshot?: MetreBoardSnapshotView | EnsembleBoardModel | null;
-  /** Controller backing the B2-B5 ensemble cards' header controls and
-   * per-voice actions (`<metre-board-controls>`). Absent/null keeps that
-   * card's write buttons unmounted rather than wired to nothing. */
-  readonly boardActionsController?: BoardActionsController | null;
-  /** Optional live project-memory snapshot for 调音卡's memory list and the
-   * memory-editor overlay. Absent/null means "not wired yet", same contract
-   * as `recap`/`telemetrySummary` above -- never fabricated here. */
-  readonly memoryEditor?: MemoryEditorBridgeSnapshot | null;
-  /** Optional host callback invoked on a successful inline memory edit. */
-  readonly onMemoryEdit?: ((id: string, text: string) => void) | null;
-  /** Optional host callback invoked when a memory's pinned state is toggled. */
-  readonly onMemoryPin?: ((id: string, pinned: boolean) => void) | null;
-  /** Optional host callback invoked when a memory is deleted. */
-  readonly onMemoryDelete?: ((id: string) => void) | null;
-  /** Optional host callback invoked to dismiss the memory bridge's current error. */
-  readonly onMemoryClearError?: (() => void) | null;
   /** Optional controlled settings snapshot for `<metre-settings-panel>`;
    * falls back to `DEFAULT_METRE_SETTINGS` when the panel is opened. */
   readonly settings?: MetreSettingsState | null;
@@ -366,6 +368,8 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Optional live composer snapshot (sendKey/tempo/queue/attachments/quote/slash). */
+  readonly composerLive?: ComposerLiveState | null;
   /** Per-session usage stats for the all-sessions board's inline usage
    * expansion (W9-W10-WIRE item ②). Absent/empty means "not loaded yet",
    * matching `recap`/`telemetrySummary`'s own not-wired-yet contract --
@@ -380,13 +384,42 @@ export interface MetreAppModel {
   readonly onExpandAllSessionsUsage?: ((sessionKey: string) => void) | null;
   /** Optional active background jobs for the selected session (`thread.background.list`). */
   readonly backgroundJobs?: readonly BackgroundWorkRecord[] | null;
+  /** Optional live project-memory editor snapshot backed by `pinkie.metre.memory`. */
+  readonly memoryEditor?: MemoryEditorBridgeSnapshot | null;
+  /** Optional sidebar management actions (pin/archive/rename/delete/filter),
+   * backed by `SidebarManagementBridge` (#426, W7-WIRE). Absent/null keeps
+   * every row action and the status filter unmounted -- same
+   * absent-means-not-wired-yet contract as `recap`/`telemetrySummary`. */
+  readonly sidebarActions?: SidebarActionsPort | null;
+}
+
+/**
+ * Minimal port this file needs from `SidebarManagementBridge` to drive the
+ * sidebar's pin/archive/rename/delete/filter actions and reflect their
+ * live state (pending keys, per-row error, current filter) back into the
+ * panel. Structurally compatible with `SidebarManagementSnapshot` plus the
+ * bridge's five mutating methods -- this file never imports the bridge
+ * class itself, only this port shape, so main.ts stays the single place
+ * that constructs the real bridge.
+ */
+export interface SidebarActionsPort {
+  readonly filter: SessionFilter;
+  readonly metaByKey: ReadonlyMap<string, SidebarSessionMeta>;
+  readonly pendingKeys: ReadonlySet<string>;
+  readonly lastErrorByKey: ReadonlyMap<string, string>;
+  setFilter(filter: SessionFilter): void;
+  togglePin(key: string): void;
+  toggleArchive(key: string): void;
+  renameSession(key: string, label: string | null): void;
+  deleteSession(key: string): void;
 }
 
 /** Static copy for the empty (no session selected) stage. No live data is
  * wired into the cat status / guide text yet -- see file header. */
-const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
+export const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
   catStatus: "idle",
-  guideText: "选择左侧的会话开始阅读，或等待新会话出现。",
+  // Metre has no explanatory copy: the empty stage keeps only its status pills.
+  guideText: "",
 };
 
 export interface MetreThreadBridgePorts {
@@ -525,6 +558,29 @@ export function resolveSplitModeFromMedia(matchesNarrow: boolean): SplitMode {
   return matchesNarrow ? "overlay" : "dock";
 }
 
+/** Whether an open workbench pushes the (non-collapsed) sidebar out of view.
+ * Mirrors `<metre-live-layout>`'s overlay rule that hides the sidebar drawer
+ * while the workbench drawer is open, so the narrow chat column keeps its
+ * width; the topbar's hamburger state and the sidebar toggle follow it. */
+export function sidebarYieldsToWorkbench(splitMode: SplitMode, workbenchOpen: boolean): boolean {
+  return splitMode === "overlay" && workbenchOpen;
+}
+
+/** Next `{ sidebarCollapsed, workbench closed? }` for a sidebar toggle. While the
+ * workbench holds the narrow room the sidebar can't be seen (collapsed or
+ * not), so the toggle always means "show the sidebar": expand it and close
+ * the workbench, which is the "back to the conversation" path. */
+export function nextSidebarToggle(
+  sidebarCollapsed: boolean,
+  splitMode: SplitMode,
+  workbenchOpen: boolean,
+): { readonly sidebarCollapsed: boolean; readonly closeWorkbench: boolean } {
+  if (sidebarYieldsToWorkbench(splitMode, workbenchOpen)) {
+    return { sidebarCollapsed: false, closeWorkbench: true };
+  }
+  return { sidebarCollapsed: !sidebarCollapsed, closeWorkbench: false };
+}
+
 @customElement("metre-app")
 export class MetreApp extends LitElement {
   @property({ attribute: false }) model: MetreAppModel = {
@@ -573,6 +629,14 @@ export class MetreApp extends LitElement {
 
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
+
+  private readonly ensembleBoardLive = installEnsembleBoard(() => this.requestUpdate());
+  private scoreMemorySession: string | null = null;
+  private readonly memoryEditorLive = installMemoryEditor({
+    target: this,
+    getConnectionState: () => this.model.connection,
+    onChange: () => this.requestUpdate(),
+  });
 
   private bridge: MetreThreadBridge | null = null;
   private bridgeRpc: ThreadRpc | null = null;
@@ -680,6 +744,22 @@ export class MetreApp extends LitElement {
       padding: 10px 14px;
       box-sizing: border-box;
     }
+    /* Thread stage: fill .stack-stage so <metre-timeline>'s height: 100% (and
+       its centred empty state) resolves against the stage, not a 21px block.
+       Bars above/below the timeline keep their natural height. */
+    .live-stage--thread {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .live-stage--thread > * {
+      flex: none;
+    }
+    .live-stage--thread > metre-timeline {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
     .workbench-slot {
       height: 100%;
       min-height: 0;
@@ -707,35 +787,44 @@ export class MetreApp extends LitElement {
       padding: 16px;
       box-sizing: border-box;
     }
-    .memory-editor-panel {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      background: var(--metre-card);
-      border: 1px solid var(--metre-line);
-      border-radius: 8px;
-      padding: 16px;
-      min-width: 280px;
-      max-width: 420px;
-      max-height: 70vh;
-      overflow-y: auto;
-      box-sizing: border-box;
+    .score-live-details {
+      display: grid;
+      gap: 12px;
+      min-width: 0;
     }
-    .memory-editor-error {
-      margin: 0;
-      color: var(--metre-danger);
-      font-size: 12.5px;
-    }
-    .memory-editor-close {
-      align-self: flex-end;
-      border: 1px solid var(--metre-line-strong);
+    .memory-overlay-card {
+      width: min(560px, 100%);
+      max-height: 80vh;
+      overflow: auto;
       background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 4px 12px;
-      cursor: pointer;
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 16px;
+      box-sizing: border-box;
       color: var(--metre-text);
     }
+    .memory-overlay-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .memory-overlay-status {
+      margin: 0 0 8px;
+      color: var(--metre-muted);
+      font-size: 0.9em;
+    }
+    .memory-overlay-error {
+      margin: 0 0 8px;
+      color: var(--metre-danger);
+      font-size: 0.9em;
+    }
     .live-error-banner {
+      padding: 10px 14px 0;
+      box-sizing: border-box;
+    }
+    .live-compare-dock {
       padding: 10px 14px 0;
       box-sizing: border-box;
     }
@@ -774,6 +863,28 @@ export class MetreApp extends LitElement {
       min-height: 0;
       overflow: hidden;
     }
+    /* 总谱面板正文与 .workbench-content 同一内边距，不贴面板左边框。 */
+    .scenario-summary-body {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px 14px;
+      box-sizing: border-box;
+    }
+    .scenario-summary-body h3,
+    .scenario-summary-body p {
+      margin: 0;
+    }
+    .scenario-summary-nav-toggle {
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
     @media (max-width: 919px) {
       .scenario-workbench {
         position: absolute;
@@ -801,6 +912,27 @@ export class MetreApp extends LitElement {
     .scenario-diff metre-diff-panel {
       flex: 1 1 auto;
       min-height: 0;
+    }
+    .compare-trigger-btn,
+    .compare-close-btn {
+      background: var(--metre-surface);
+      color: var(--metre-text);
+      border: 1px solid var(--metre-line-strong);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+    .compare-trigger-btn:disabled {
+      color: var(--metre-muted);
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+    .live-compare-actions {
+      display: flex;
+      justify-content: flex-end;
+      padding: 6px 0 0;
     }
     .scenario-compare {
       flex: 1 1 auto;
@@ -883,6 +1015,9 @@ export class MetreApp extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.syncMemoryEditor();
+    this.syncEnsembleBoard();
+    this.requestUpdate();
     this.unregisterWorkspaceLayer = this.shortcutRouter.registerLayer({
       id: "workspace",
       isActive: () => true,
@@ -923,6 +1058,9 @@ export class MetreApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.memoryEditorLive.dispose();
+    this.ensembleBoardLive.dispose();
+    this.scoreMemorySession = null;
     window.removeEventListener("keydown", this.handleWindowKeydown, true);
     this.removeEventListener("metre-open-settings", this.handleOpenSettingsEvent);
     this.removeEventListener("metre-open-export", this.handleOpenExportEvent);
@@ -940,8 +1078,52 @@ export class MetreApp extends LitElement {
     super.disconnectedCallback();
   }
 
+  private syncMemoryEditor(): void {
+    this.memoryEditorLive.sync({
+      rpc: this.model.rpc ?? null,
+      sessionKey: this.model.selectedKey,
+      locked: Boolean(this.model.locked || this.model.lockStatus?.locked),
+    });
+  }
+
+  private syncEnsembleBoard(): void {
+    this.ensembleBoardLive.sync({
+      rpc: this.model.rpc ?? null,
+      sessionKey: this.model.selectedKey,
+      connected: this.model.connection === "connected",
+      locked: Boolean(this.model.locked || this.model.lockStatus?.locked),
+    });
+  }
+
+  private loadScoreMemory(): void {
+    const session = this.model.selectedKey;
+    if (
+      this.activePaneMode !== "score" ||
+      this.model.connection !== "connected" ||
+      this.model.locked ||
+      this.model.lockStatus?.locked ||
+      !session
+    ) {
+      this.scoreMemorySession = null;
+      return;
+    }
+    if (this.scoreMemorySession !== session) {
+      this.scoreMemorySession = session;
+      void this.memoryEditorLive.loadIfConnected();
+    }
+  }
+
   override willUpdate(changed: PropertyValues): void {
     this.maybeLoadScenarioFromUrl();
+    if (this.isConnected) {
+      if (changed.has("model")) {
+        this.syncMemoryEditor();
+        this.syncEnsembleBoard();
+      }
+      if (changed.has("model") || changed.has("activePaneMode")) {
+        this.loadScoreMemory();
+      }
+    }
     if (changed.has("model")) {
       if (this.model.settings !== this.lastModelSettingsRef) {
         this.lastModelSettingsRef = this.model.settings;
@@ -978,6 +1160,11 @@ export class MetreApp extends LitElement {
         this.items = items;
       }
     });
+  }
+
+  /** Restores draft text into the composer (e.g. when editing a queued item). */
+  setComposerDraft(text: string): void {
+    this.composerDraft = text;
   }
 
   /** Called by the bootstrap right before `chat.send` to echo the user message optimistically. */
@@ -1066,6 +1253,7 @@ export class MetreApp extends LitElement {
   private renderLive(): TemplateResult {
     const roots = buildSessionTree(this.model.sessions);
     const guard = writeGuard(this.connectionModel.status);
+    const compareModels = this.resolveCompareModels();
     const selectedKey = this.model.selectedKey;
     const runningCount = this.model.sessions.filter((session) => session.hasActiveRun === true).length;
 
@@ -1087,7 +1275,8 @@ export class MetreApp extends LitElement {
           .activePaneMode=${this.activePaneMode}
           .locked=${Boolean(this.model.locked || this.model.lockStatus?.locked)}
           .theme=${this.model.theme ?? "light"}
-          ?sidebar-expanded=${!this.sidebarCollapsed}
+          ?sidebar-expanded=${!this.sidebarCollapsed &&
+          !sidebarYieldsToWorkbench(this.splitMode, this.activePaneMode !== null)}
           @metre-topbar-sidebar-toggle=${() => this.toggleSidebar()}
           @metre-topbar-pane-select=${(event: TopbarPaneSelectEvent) => this.handleTopbarPaneSelect(event)}
           @metre-topbar-shortcuts-help=${() => {
@@ -1098,11 +1287,25 @@ export class MetreApp extends LitElement {
           slot="sidebar"
           .roots=${roots}
           .selectedKey=${selectedKey}
+          .filter=${this.model.sidebarActions?.filter ?? "all"}
+          .metaByKey=${this.model.sidebarActions?.metaByKey ?? new Map()}
+          .pendingSessionKeys=${this.model.sidebarActions?.pendingKeys ?? new Set()}
+          .lastErrorByKey=${this.model.sidebarActions?.lastErrorByKey ?? new Map()}
           @metre-sidebar-select=${(event: CustomEvent<SidebarSessionEventDetail>) =>
             this.emitSessionJump(event.detail.key)}
           @metre-sidebar-new=${() =>
             this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }))}
           @metre-sidebar-close=${() => this.setSidebarCollapsed(true)}
+          @metre-sidebar-toggle-pin=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.togglePin(event.detail.key)}
+          @metre-sidebar-toggle-archive=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.toggleArchive(event.detail.key)}
+          @metre-sidebar-rename=${(event: CustomEvent<SidebarRenameEventDetail>) =>
+            this.model.sidebarActions?.renameSession(event.detail.key, event.detail.label)}
+          @metre-sidebar-delete=${(event: CustomEvent<SidebarSessionEventDetail>) =>
+            this.model.sidebarActions?.deleteSession(event.detail.key)}
+          @metre-sidebar-filter-change=${(event: CustomEvent<SidebarFilterChangeEventDetail>) =>
+            this.model.sidebarActions?.setFilter(event.detail.filter)}
         >
           <div class="sidebar-footer" slot="footer" role="status">
             <span class="sidebar-footer-status">${connectionLabel(this.model.connection)}</span>
@@ -1116,12 +1319,19 @@ export class MetreApp extends LitElement {
             </button>
           </div>
         </metre-sidebar-panel>
-        <div slot="stage">${this.renderLiveStage(selectedKey, guard)}</div>
+        <div slot="stage" class=${selectedKey ? "live-stage live-stage--thread" : "live-stage"}>
+          ${this.renderLiveStage(selectedKey, guard)}
+        </div>
         <div slot="composer" class="composer-dock">
           <metre-composer-bar
             .value=${this.composerDraft}
+            .sendKey=${this.localSettingsDraft?.sendKey ?? this.model.composerLive?.sendKey ?? this.model.settings?.sendKey ?? "enter"}
+            .queuedItems=${this.model.composerLive?.queuedItems ?? []}
+            .attachments=${this.model.composerLive?.attachments ?? INITIAL_ATTACHMENT_MODEL}
+            .quotedReply=${this.model.composerLive?.quotedReply ?? NO_QUOTED_REPLY}
+            .slashCommands=${this.model.composerLive?.slashCommands ?? []}
             ?streaming=${Boolean(this.model.streaming)}
-            ?disabled=${guard.disabled}
+            ?disabled=${guard.disabled || Boolean(this.model.compareSendLocked)}
             usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
             connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
@@ -1142,12 +1352,66 @@ export class MetreApp extends LitElement {
                     this.handleEngineMenuUpdate(event.detail.state)}
                 ></metre-engine-menu>`
               : nothing}
-            <metre-tempo-chip slot="tempo"></metre-tempo-chip>
-            ${this.model.safety ? html`<metre-perm-chips
-              slot="leading"
-              .gateway=${this.model.safety.execApprovalsGateway}
-              .disabled=${guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false || (this.model.engineMenuState?.selectedEngineId ?? "built-in") !== "built-in"}
-            ></metre-perm-chips>` : nothing}
+            ${selectedKey && !this.model.compareModel && !this.model.compareActive
+              ? html`<button
+                  type="button"
+                  slot="leading"
+                  class="compare-trigger-btn"
+                  data-testid="compare-start-btn"
+                  ?disabled=${guard.disabled ||
+                  this.composerDraft.trim().length === 0 ||
+                  compareModels === null}
+                  title=${compareModels === null
+                    ? "需要至少两个可用模型才能并排对比"
+                    : "用两个模型并排对比回答"}
+                  @click=${() => this.handleCompareStart(selectedKey)}
+                >并排答</button>`
+              : nothing}
+            ${this.model.compareActive
+              ? html`<button
+                  type="button"
+                  slot="leading"
+                  class="compare-trigger-btn"
+                  data-testid="compare-abort-btn"
+                  @click=${() =>
+                    this.dispatchEvent(
+                      new CustomEvent("metre-compare-abort", { bubbles: true, composed: true, detail: {} }),
+                    )}
+                >停止对比</button>`
+              : nothing}
+            <metre-tempo-chip
+              slot="tempo"
+              .tier=${this.model.composerLive?.tempoTier ?? "off"}
+            ></metre-tempo-chip>
+            <metre-draft-stash
+              slot="stash"
+              .draft=${this.composerDraft}
+              .sessionKey=${selectedKey ?? ""}
+              @metre-draft-stash-change=${(event: CustomEvent<DraftStashChangeDetail>) =>
+                this.handleDraftStashChange(event.detail.value)}
+            ></metre-draft-stash>
+            ${this.model.safety
+              ? ((safety) => {
+                  const permProps = resolveLivePermChipsProps({
+                    selectedEngineId: this.model.engineMenuState?.selectedEngineId,
+                    shellDisabled:
+                      guard.disabled || this.model.locked || this.model.lockStatus?.locked !== false,
+                    safetyRuntimePolicy: safety.runtimePolicy,
+                    execApprovalsGateway: safety.execApprovalsGateway,
+                    selectedRuntimeMode: this.model.selectedRuntimeMode,
+                  });
+                  return html`<metre-perm-chips
+                    slot="leading"
+                    .gateway=${permProps.gateway}
+                    .runtimePolicy=${permProps.runtimePolicy}
+                    .externalOnly=${permProps.externalOnly}
+                    .runtimeMode=${permProps.runtimeMode}
+                    .disabled=${permProps.disabled}
+                    @metre-runtime-mode-change=${(event: CustomEvent<{ modeId: RuntimeModeId }>) =>
+                      this.model.onRuntimeModeChange?.(event.detail.modeId)}
+                  ></metre-perm-chips>`;
+                })(this.model.safety)
+              : nothing}
           </metre-composer-bar>
         </div>
         ${this.activePaneMode !== null
@@ -1167,17 +1431,12 @@ export class MetreApp extends LitElement {
   }
 
   private renderLiveOverlays(selectedKey: string | null): TemplateResult {
+    const memoryEditor = this.model.memoryEditor ?? this.memoryEditorLive.getSnapshot();
     const approvalQueue = this.model.approvalQueue ?? null;
     const approvalController = this.model.approvalController ?? null;
     const lockStatus = this.model.lockStatus ?? null;
     const lockController = this.model.lockController ?? null;
     const toasts = this.model.toasts ?? [];
-    // W-B-WIRE: project-memory overlay opened by <metre-tuning-rehearsal-card>'s
-    // "编辑记忆" button (BOARD_OPEN_MEMORY_EVENT). Only inline-edit is wired here --
-    // no card in this repo exposes pin/delete affordances yet (metre-tuning-rehearsal-card
-    // ships only the edit button per its own PR scope), so `onMemoryPin`/`onMemoryDelete`
-    // stay defined on the model for a future UI without being exercised by dead buttons here.
-    const memoryEditor = this.model.memoryEditor ?? null;
 
     return html`
       ${this.activeOverlay === "palette"
@@ -1238,35 +1497,39 @@ export class MetreApp extends LitElement {
             }}
           ></metre-export-dialog>`
         : nothing}
-      ${this.activeOverlay === "memory-editor"
+      ${this.activeOverlay === "memory"
         ? html`<div
             slot="overlay"
             class="overlay-backdrop"
-            @click=${(event: MouseEvent) => {
+            @click=${(event: Event) => {
               if (event.target === event.currentTarget) {
-                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory-editor");
+                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory");
               }
             }}
           >
-            <div class="memory-editor-panel">
-              ${memoryEditor?.error
-                ? html`<p class="memory-editor-error" role="alert">${memoryEditor.error}</p>`
+            <section class="memory-overlay-card" role="dialog" aria-label="项目记忆">
+              <header class="memory-overlay-head">
+                <strong>项目记忆</strong>
+                <button
+                  type="button"
+                  aria-label="关闭项目记忆"
+                  @click=${() => {
+                    this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory");
+                  }}
+                >
+                  关闭
+                </button>
+              </header>
+              ${memoryEditor?.loading
+                ? html`<p class="memory-overlay-status" role="status">正在加载项目记忆…</p>`
                 : nothing}
-              <metre-memory-editor
-                .items=${memoryEditor?.items ?? []}
-                @memory-edit-committed=${(event: CustomEvent<MemoryEditCommittedEventDetail>) =>
-                  this.model.onMemoryEdit?.(event.detail.id, event.detail.text)}
-              ></metre-memory-editor>
-              <button
-                type="button"
-                class="memory-editor-close"
-                @click=${() => {
-                  this.activeOverlay = closeLiveOverlay(this.activeOverlay, "memory-editor");
-                }}
-              >
-                关闭
-              </button>
-            </div>
+              ${memoryEditor?.error
+                ? html`<p class="memory-overlay-error" role="alert">${memoryEditor.error}</p>`
+                : nothing}
+              ${memoryEditor?.supported === false
+                ? html`<p class="memory-overlay-status" role="status">当前网关未启用项目记忆服务</p>`
+                : html`<metre-memory-editor .items=${memoryEditor?.items ?? []}></metre-memory-editor>`}
+            </section>
           </div>`
         : nothing}
       ${canRenderLiveApprovalModal(approvalQueue, approvalController)
@@ -1377,7 +1640,26 @@ export class MetreApp extends LitElement {
         .backgroundJobs=${this.model.backgroundJobs ?? []}
         .sessionKey=${selectedKey}
       ></metre-timeline>
+      ${this.model.compareModel
+        ? html`<div class="live-compare-dock">
+            <metre-compare .model=${this.model.compareModel}></metre-compare>
+            ${!this.model.compareActive
+              ? html`<div class="live-compare-actions">
+                  <button
+                    type="button"
+                    class="compare-close-btn"
+                    data-testid="compare-reset-btn"
+                    @click=${() =>
+                      this.dispatchEvent(new CustomEvent("metre-compare-reset", { bubbles: true, composed: true }))}
+                  >关闭对比</button>
+                </div>`
+              : nothing}
+          </div>`
+        : nothing}
       ${guard.disabled ? html`<p class="write-guard" role="status">${guard.reason}</p>` : nothing}
+      ${!guard.disabled && this.model.compareSendLocked
+        ? html`<p class="write-guard" role="status">并排对比进行中，暂不可发送普通消息或附件</p>`
+        : nothing}
     `;
   }
 
@@ -1422,70 +1704,69 @@ export class MetreApp extends LitElement {
     return projectLiveEnsembleBoardModel(this.model.boardSnapshot);
   }
 
-  /** Raw snapshot backing the B2-B5 per-session cards -- `null` whenever the
-   * host only ever supplied a pre-built `EnsembleBoardModel` (scenario/test
-   * callers), since there is no real snapshot to project card props from. */
-  private liveBoardSnapshot(): MetreBoardSnapshotView | null {
-    const source = this.model.boardSnapshot;
-    return source && "plan" in source ? source : null;
-  }
-
-  /** Assembles the K8-4 总谱 detail cards (节目单/等你/小节·改谱/调音·记忆·排练 +
-   * header controls) below the existing all-sessions `<metre-ensemble-board>`,
-   * each fed by `board-cards-projection.ts`'s pure mappings over the same
-   * snapshot/controller/bridge the host already wires through `main.ts`. */
   private renderScoreSlot(): TemplateResult {
-    const snapshot = this.liveBoardSnapshot();
-    const voiceTitles = buildVoiceTitleMap(snapshot);
-    const measuresAndPatches = projectMeasuresAndPatches(snapshot);
-    const boardActionsController = this.model.boardActionsController ?? null;
-    const memoryEditor = this.model.memoryEditor ?? null;
-    const boardLoading = snapshot === null;
+    const locked = Boolean(this.model.locked || this.model.lockStatus?.locked);
+    const boardState = this.ensembleBoardLive.getState();
+    const supplied = this.model.boardSnapshot;
+    const raw = supplied && "plan" in supplied ? supplied : null;
+    const snapshot = locked ? null : (boardState?.snapshot ?? raw);
+    const loading = !locked && (boardState?.status === "loading" || (!boardState && !snapshot));
+    const actions = this.ensembleBoardLive.getActions();
+    const memory = locked ? null : (this.model.memoryEditor ?? this.memoryEditorLive.getSnapshot());
+    const change = projectMeasuresAndPatches(snapshot);
     return html`
       <metre-ensemble-board
-        .model=${this.ensembleBoardModel()}
+        .model=${locked ? projectLiveEnsembleBoardModel(null) : this.ensembleBoardModel()}
+        .useLiveDetails=${true}
         @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
           this.emitSessionJump(event.detail.threadId)}
         @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
           this.emitSessionJump(event.detail.threadId)}
-      ></metre-ensemble-board>
-      <metre-board-controls
-        .controller=${boardActionsController}
-        .voices=${projectBoardControlVoices(snapshot)}
-        @metre-board-open-voice=${(event: CustomEvent<{ threadId: string }>) =>
-          this.emitSessionJump(event.detail.threadId)}
-      ></metre-board-controls>
-      <metre-program-card
-        .steps=${projectProgramSteps(snapshot)}
-        .voices=${projectProgramVoiceMetrics(snapshot)}
-        ?loading=${boardLoading}
-      ></metre-program-card>
-      <metre-waiting-card
-        .items=${projectWaitingCardItems(snapshot)}
-        ?loading=${boardLoading}
-        ?disabled=${Boolean(this.model.locked)}
-        .disabledReason=${this.model.locked ? "Metre 已锁定，解锁后才能回答" : ""}
-        @metre-waiting-answer=${(event: CustomEvent<WaitingAnswerDetail>) =>
-          this.emitSessionJump(event.detail.threadId)}
-      ></metre-waiting-card>
-      <metre-measures-patches-card
-        .measures=${measuresAndPatches.measures}
-        .changes=${measuresAndPatches.changes}
-        .voiceTitles=${voiceTitles}
-        ?loading=${boardLoading}
-        @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
-          this.emitSessionJump(event.detail.threadId)}
-      ></metre-measures-patches-card>
-      <metre-tuning-rehearsal-card
-        .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, boardActionsController?.getSnapshot().paused)}
-        .memoryEntries=${memoryEditor ? projectMemoryEntries(memoryEditor.items) : []}
-        .memoryError=${memoryEditor?.error ?? null}
-        .rehearsals=${[] as readonly EnsembleRehearsalItem[]}
-        ?loading=${boardLoading}
-        @metre-board-open-memory=${() => {
-          this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "memory-editor");
-        }}
-      ></metre-tuning-rehearsal-card>
+      >
+        <div slot="live-details" class="score-live-details">
+          ${actions
+            ? html`<metre-board-controls
+                .controller=${actions}
+                .voices=${projectBoardControlVoices(snapshot)}
+                @metre-board-open-voice=${(event: CustomEvent<{ threadId: string }>) =>
+                  this.emitSessionJump(event.detail.threadId)}
+              ></metre-board-controls>`
+            : nothing}
+          <metre-program-card
+            .steps=${projectProgramSteps(snapshot)}
+            .voices=${projectProgramVoiceMetrics(snapshot)}
+            ?loading=${loading}
+          ></metre-program-card>
+          <metre-waiting-card
+            .items=${projectWaitingCardItems(snapshot)}
+            ?loading=${loading}
+            ?disabled=${locked}
+            .disabledReason=${locked ? "已锁定" : ""}
+            @metre-waiting-answer=${(event: CustomEvent<WaitingAnswerDetail>) =>
+              this.emitSessionJump(event.detail.threadId)}
+          ></metre-waiting-card>
+          <metre-measures-patches-card
+            .measures=${change.measures}
+            .changes=${change.changes}
+            .voiceTitles=${buildVoiceTitleMap(snapshot)}
+            ?loading=${loading}
+            @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
+              this.emitSessionJump(event.detail.threadId)}
+          ></metre-measures-patches-card>
+          <metre-tuning-rehearsal-card
+            .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, actions?.getSnapshot().paused)}
+            .memoryEntries=${projectMemoryEntries(memory?.items ?? [])}
+            .memoryError=${memory?.error ?? null}
+            ?loading=${loading}
+            @metre-board-open-memory=${() => {
+              if (!locked) {
+                this.activeOverlay = "memory";
+                this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
+              }
+            }}
+          ></metre-tuning-rehearsal-card>
+        </div>
+      </metre-ensemble-board>
     `;
   }
 
@@ -1499,6 +1780,7 @@ export class MetreApp extends LitElement {
       { id: PALETTE_ACTION_SHORTCUTS_HELP, kind: "action", label: "快捷键一览" },
       { id: PALETTE_ACTION_SETTINGS, kind: "action", label: "偏好设置" },
       { id: PALETTE_ACTION_EXPORT, kind: "action", label: "导出当前会话" },
+      { id: PALETTE_ACTION_MEMORY, kind: "action", label: "项目记忆" },
     ];
     return [...sessions, ...actions];
   }
@@ -1509,7 +1791,11 @@ export class MetreApp extends LitElement {
   }
 
   private toggleSidebar(): void {
-    this.sidebarCollapsed = !this.sidebarCollapsed;
+    const next = nextSidebarToggle(this.sidebarCollapsed, this.splitMode, this.activePaneMode !== null);
+    this.sidebarCollapsed = next.sidebarCollapsed;
+    if (next.closeWorkbench) {
+      this.activePaneMode = null;
+    }
   }
 
   private setSidebarCollapsed(collapsed: boolean): void {
@@ -1534,6 +1820,51 @@ export class MetreApp extends LitElement {
     this.activePaneMode = this.activePaneMode === "sessions" ? null : "sessions";
   }
 
+  private resolveCompareModels(): readonly [
+    { model: string; label: string },
+    { model: string; label: string },
+  ] | null {
+    const menu = this.localEngineMenuDraft ?? this.model.engineMenuState;
+    let first: { model: string; label: string } | null = null;
+    for (const engine of menu?.engines ?? []) {
+      if (!engine.available) {
+        continue;
+      }
+      for (const option of engine.models) {
+        if (!option.id) {
+          continue;
+        }
+        const entry = { model: option.id, label: option.label };
+        if (first === null) {
+          first = entry;
+        } else if (entry.model !== first.model) {
+          return [first, entry];
+        }
+      }
+    }
+    return null;
+  }
+
+  private handleCompareStart(sessionKey: string): void {
+    const prompt = this.composerDraft.trim();
+    if (!prompt) {
+      return;
+    }
+    const pair = this.resolveCompareModels();
+    if (!pair) {
+      return;
+    }
+    const [sideA, sideB] = pair;
+    this.composerDraft = "";
+    this.dispatchEvent(
+      new CustomEvent("metre-compare-start", {
+        bubbles: true,
+        composed: true,
+        detail: { sessionKey, prompt, sideA, sideB },
+      }),
+    );
+  }
+
   private handleComposerSubmit(event: CustomEvent<ComposerSubmitEventDetail>): void {
     const text = event.detail.value;
     this.composerDraft = "";
@@ -1544,6 +1875,16 @@ export class MetreApp extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  /** Draft-stash stash/restore: replace the draft, then put the caret back in the composer. */
+  private handleDraftStashChange(value: string): void {
+    this.composerDraft = value;
+    void this.updateComplete.then(async () => {
+      const bar = this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar");
+      await bar?.updateComplete;
+      bar?.focusInput();
+    });
   }
 
   private handleComposerAbort(): void {
@@ -1560,6 +1901,9 @@ export class MetreApp extends LitElement {
     const selection = resolveCommandPaletteAction(event.detail.commandId);
     if (selection.kind === "open-overlay") {
       this.activeOverlay = selection.overlay;
+      if (selection.overlay === "memory") {
+        this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
+      }
       return;
     }
     this.activeOverlay = null;
@@ -1573,7 +1917,7 @@ export class MetreApp extends LitElement {
     });
     switch (effect.kind) {
       case "toggle-sidebar":
-        this.sidebarCollapsed = !this.sidebarCollapsed;
+        this.toggleSidebar();
         return true;
       case "toggle-palette":
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "palette");

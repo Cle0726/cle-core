@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "../components/ensemble/metre-board-controls";
 import "../components/metre-app";
 import type { MetreApp, MetreAppModel } from "../components/metre-app";
+import { LiveShellFacade } from "../controllers/live-shell-facade.js";
 import {
   MetreBoardControls,
   type BoardControlVoice,
@@ -431,25 +432,74 @@ describe("board-button-contract: wired into metre-app", () => {
     return app;
   }
 
-  it("board-pause inside the score pane calls metre.board.pause through the host controller", async () => {
-    const { rpc, calls } = makeRecordingRpc(async () => makeControlResult({ paused: true, pausedAt: 7 }));
-    const controller = new BoardActionsController(rpc, "parent-1");
-    controller.setConnected(true);
-    const app = await openScorePane({
-      sessions: [],
-      connection: "connected",
-      selectedKey: "parent-1",
-      boardActionsController: controller,
+  it("uses the facade's raw RPC snapshot, one set of cards and the app-owned pause controller", async () => {
+    const now = 10_000;
+    const snapshot = {
+      generatedAt: now,
+      rawCount: 1,
+      lastSequence: 1,
+      voices: [],
+      plan: [{ id: "one", text: "核对接口", state: "active" }],
+      pending: [{ id: "wait", threadId: "parent-1", source: "user_question", summary: "先确认字段", createdAt: now }],
+      changes: [{ threadId: "parent-1", path: "src/board.ts", added: 2, removed: 1, at: now }],
+      measures: [],
+      errors: [],
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2, points: 0 },
+    };
+    const { rpc, calls } = makeRecordingRpc(async (method) => {
+      if (method === "metre.board.snapshot") {
+        return snapshot;
+      }
+      if (method === "metre.board.pendingCount") {
+        return { count: 1 };
+      }
+      if (method === "metre.board.externalVoices") {
+        return { voices: [] };
+      }
+      if (method === "pinkie.metre.memory") {
+        return { ok: true, items: [] };
+      }
+      if (method === "metre.board.pause") {
+        return makeControlResult({ paused: true, pausedAt: 7 });
+      }
+      return {};
     });
-    const controls = app.shadowRoot!.querySelector("metre-board-controls") as MetreBoardControls;
-    expect(controls).not.toBeNull();
-    expect(controls.controller).toBe(controller);
-    await controls.updateComplete;
+    const facade = new LiveShellFacade({
+      rpc,
+      connection: { getState: () => "connected", onState: () => () => {} },
+    });
+    try {
+      await facade.refreshBoard();
+      expect(facade.getBoardState().snapshot?.plan[0]?.text).toBe("核对接口");
+      const app = await openScorePane({
+        sessions: [],
+        connection: "connected",
+        selectedKey: "parent-1",
+        rpc,
+        // This is the lossy shape bootstrap still supplies for the overview.
+        boardSnapshot: { voices: [], pendingCount: 1, loading: false, stale: false },
+      });
+      const root = app.shadowRoot!;
+      const controls = root.querySelector("metre-board-controls") as MetreBoardControls;
+      const ensemble = root.querySelector("metre-ensemble-board")!;
+      const card = root.querySelector("metre-program-card")!;
+      await card.updateComplete;
+      expect(card.shadowRoot?.textContent).toContain("核对接口");
+      expect(root.querySelectorAll("metre-program-card")).toHaveLength(1);
+      expect(ensemble.shadowRoot?.querySelector('[data-section="programme"]')).toBeNull();
+      expect(ensemble.shadowRoot?.querySelector(".action-btn--pause")).toBeNull();
 
-    getContractButton(controls, "board-pause").click();
-    await vi.waitFor(() => expect(controller.getSnapshot().paused).toBe(true));
+      getContractButton(controls, "board-pause").click();
+      await vi.waitFor(() => expect(controls.controller?.getSnapshot().paused).toBe(true));
+      expect(calls.map((call) => call.method)).toContain("metre.board.pause");
 
-    expect(calls.map((call) => call.method)).toContain("metre.board.pause");
+      app.model = { ...app.model, locked: true };
+      await app.updateComplete;
+      await card.updateComplete;
+      expect(card.shadowRoot?.textContent).not.toContain("核对接口");
+    } finally {
+      facade.dispose();
+    }
   });
 
   it("every B2-B5 card shows 正在读取 (never sample data) until a live snapshot arrives", async () => {
