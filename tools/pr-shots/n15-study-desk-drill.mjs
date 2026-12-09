@@ -146,6 +146,36 @@ async function openDrill({ page, theme }) {
     "no transient toast when the drill screen is captured",
   );
 
+  // Real hover: the rail tooltip must be fully on screen and not covered (it used to pop
+  // out to the left of the rail and lose half of 对话 at x=0). Then park the pointer so the
+  // captured drill frame carries no hover state.
+  await chatButton.hover();
+  const tip = chatButton.locator(".nav-tip");
+  await page.waitForFunction(
+    (el) => getComputedStyle(el).opacity === "1",
+    await tip.elementHandle(),
+  );
+  const box = await tip.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    // .nav-tip is pointer-events: none, which hit-testing skips; lift it for the probe.
+    el.style.pointerEvents = "auto";
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    el.style.pointerEvents = "";
+    return {
+      text: el.textContent,
+      left: r.left,
+      right: r.right,
+      vw: window.innerWidth,
+      onTop: Boolean(hit && el.contains(hit)),
+    };
+  });
+  assert.ok(
+    box.left >= 0 && box.right <= box.vw,
+    `rail tooltip is clipped: ${JSON.stringify(box)}`,
+  );
+  assert.ok(box.onTop, `rail tooltip is covered: ${JSON.stringify(box)}`);
+  await page.mouse.move(box.vw - 4, 896);
+
   const stem = page.locator("#pinkie-study-desk .pk-drill .pk-drill-stem");
   await stem.waitFor({ timeout: 30_000 });
   assert.ok(((await stem.textContent()) || "").trim().length > 0, "drill stem must render");
