@@ -13,6 +13,9 @@
  * - Wires the native desk kit (`createDeskKit`, one instance per boot) into the controller
  *   via `deskKit`; no `window.__*` is published for it. Created after the inert check;
  *   the kit is lazy (`#pk-sprite` is appended on the first star), so creating it adds no DOM.
+ * - Wires desk-chat: `createDeskConversationController` (split chat card / full view) and
+ *   `createDeskChatController` (receipts, strip, selection menu); the controller's
+ *   send / open-split / reveal callbacks route to them. All are torn down with the host.
  * - Inert when the DOM already carries the legacy `laolao-study-desk.js` script entry
  *   (the head fragment ships it as type="application/x-pinkie-legacy" until
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
@@ -34,6 +37,10 @@ import type { StudyDeskRequestFn } from "./types.ts";
 const LEGACY_DESK_SCRIPT = 'script[src*="/laolao-study-desk.js"]';
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 
+// One live boot per target (module-level, no `window.__*`): a second install returns the
+// first instead of stacking a second split button, ⌘J listener and chat controller.
+const live = new WeakMap<object, StudyDeskBoot>();
+
 type Rpc = (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
 
 export type StudyDeskBootTarget = Record<string, unknown> & {
@@ -43,8 +50,8 @@ export type StudyDeskBootTarget = Record<string, unknown> & {
 
 export interface StudyDeskBoot {
   controller: StudyDeskController;
-  chat: DeskChatController;
   split: DeskSplitController;
+  chat: DeskChatController;
   dispose: () => void;
 }
 
@@ -55,6 +62,10 @@ export function installStudyDesk(
   const doc = target.document;
   if (!doc || doc.querySelector(LEGACY_DESK_SCRIPT)) {
     return null;
+  }
+  const existing = live.get(target);
+  if (existing) {
+    return existing;
   }
   const gwRequest: StudyDeskRequestFn = (async (
     method: string,
@@ -70,43 +81,48 @@ export function installStudyDesk(
 
   const win = target as unknown as Window;
   const kit = createDeskKit({ document: doc });
-  let controller: StudyDeskController | null = null;
-  const split = createDeskSplitController({
-    desk: () => controller,
-    document: doc,
-    window: win,
-  });
-  const conversation = createDeskConversationController({
-    desk: () => controller,
-    isSplitOpen: () => split.isOpen(),
-    openSplit: () => split.open(),
-    closeSplit: () => split.close(),
-    document: doc,
-    window: win,
-  });
-  const chat = createDeskChatController({
-    kit: () => kit,
-    desk: () => controller,
-    conversation: () => conversation,
-    openSplit: () => split.open(),
-    document: doc,
-    window: win,
-  });
+  // Built after the controller (split reads desk() while constructing); the controller's
+  // callbacks only run later, from user actions, and tolerate the not-yet-built case.
+  let split: DeskSplitController | null = null;
+  let chat: DeskChatController | null = null;
 
-  controller = createStudyDeskController({
+  const controller = createStudyDeskController({
     gwRequest,
     deskKit: () => kit,
     onApplyNightTheme: syncNightMode,
-    onSendDeskChat: (text) => chat.send(text),
-    onOpenSplit: () => split.open(),
+    onSendDeskChat: (text) => chat?.send(text) ?? Promise.resolve(undefined),
+    onOpenSplit: () => split?.open(),
     onRevealOrigin: (origin) => {
-      chat.reveal(origin);
+      chat?.reveal(origin);
     },
     document: doc,
     window: win,
     ...overrides,
   });
-  const desk = controller;
+
+  const deskSplit = createDeskSplitController({
+    desk: () => controller,
+    document: doc,
+    window: win,
+  });
+  split = deskSplit;
+  const conversation = createDeskConversationController({
+    desk: () => controller,
+    isSplitOpen: () => deskSplit.isOpen(),
+    openSplit: () => deskSplit.open(),
+    closeSplit: () => deskSplit.close(),
+    document: doc,
+    window: win,
+  });
+  const deskChat = createDeskChatController({
+    kit: () => kit,
+    desk: () => controller,
+    conversation: () => conversation,
+    openSplit: () => deskSplit.open(),
+    document: doc,
+    window: win,
+  });
+  chat = deskChat;
 
   let disposed = false;
   const teardown = (): void => {
@@ -114,10 +130,12 @@ export function installStudyDesk(
       return;
     }
     disposed = true;
-    chat.destroy();
+    live.delete(target);
+    doc.removeEventListener("DOMContentLoaded", onReady);
+    deskChat.destroy();
     conversation.destroy();
-    split.destroy();
-    desk.destroy();
+    deskSplit.destroy();
+    controller.destroy();
   };
   const onReady = (): void => {
     if (disposed) {
@@ -129,22 +147,21 @@ export function installStudyDesk(
       teardown();
       return;
     }
-    desk.reconcile();
-    split.addButton();
+    controller.reconcile();
+    deskSplit.addButton();
     conversation.sync();
   };
+  const boot: StudyDeskBoot = {
+    controller,
+    split: deskSplit,
+    chat: deskChat,
+    dispose: teardown,
+  };
+  live.set(target, boot);
   if (doc.readyState === "loading") {
     doc.addEventListener("DOMContentLoaded", onReady, { once: true });
   } else {
     onReady();
   }
-  return {
-    controller: desk,
-    chat,
-    split,
-    dispose: () => {
-      doc.removeEventListener("DOMContentLoaded", onReady);
-      teardown();
-    },
-  };
+  return disposed ? null : boot;
 }

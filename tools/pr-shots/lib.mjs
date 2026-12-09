@@ -91,10 +91,10 @@ export async function captureShots({
           await prepare?.({ page, gateway, width, theme, pinkie });
           if (pinkie)
             await page.addInitScript(
-              ({ theme, sessionKey }) => {
+              ({ theme, sessionKey, activeMode }) => {
                 localStorage.setItem("openclaw.i18n.locale", "zh-CN");
-                localStorage.setItem("laolao:active-mode", "project");
-                localStorage.setItem("laolao.workspaceMode.v1", "project");
+                localStorage.setItem("laolao:active-mode", activeMode);
+                localStorage.setItem("laolao.workspaceMode.v1", activeMode);
                 localStorage.setItem("laolao:motion-preference", "reduce");
                 sessionStorage.setItem("laolao:startup-home-seen", "1");
                 const gatewayUrl = location.origin.replace(/^http/, "ws");
@@ -109,7 +109,11 @@ export async function captureShots({
                 localStorage.setItem("openclaw.control.settings.v1", settings);
                 localStorage.setItem(`openclaw.control.settings.v1:${gatewayUrl}`, settings);
               },
-              { theme, sessionKey: scenario.sessionKey || "main" },
+              {
+                theme,
+                sessionKey: scenario.sessionKey || "main",
+                activeMode: scenario.activeMode || "project",
+              },
             );
           await page.goto(new URL(route.replace(/^\//, ""), server.baseUrl).href);
           try {
