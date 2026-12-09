@@ -118,6 +118,25 @@ describe("installStudyDesk", () => {
     await expect(bare("m")).rejects.toThrow("网关未连接");
   });
 
+  it("wires a native desk kit into the controller without globals", () => {
+    const target = makeTarget() as Record<string, unknown>;
+    install(target as never);
+    const getKit = created.at(-1)?.deskKit as () => Record<string, unknown>;
+    const kit = getKit();
+    expect(typeof kit.star).toBe("function");
+    expect(typeof kit.receipt).toBe("function");
+    expect(getKit()).toBe(kit);
+    expect(Object.hasOwn(target, "__pinkieDeskKit")).toBe(false);
+    expect(Object.hasOwn(target, "__laolaoDeskKit")).toBe(false);
+    expect((target as Record<string, unknown>)["__pinkieDeskKit"]).toBeUndefined();
+  });
+
+  it("creates no desk kit DOM when yielding to the legacy entry", () => {
+    addLegacyScript();
+    expect(install(makeTarget())).toBeNull();
+    expect(document.getElementById("pk-sprite")).toBeNull();
+  });
+
   it("publishes no window globals", () => {
     const target = makeTarget() as Record<string, unknown>;
     const before = Object.keys(target).toSorted();
