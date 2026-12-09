@@ -34,6 +34,68 @@ const BLOCKED = [
 const now = Date.now();
 const text = (t) => [{ type: "text", text: t }];
 const hitsByPage = new WeakMap();
+const legacyPorts = BLOCKED.slice(0, 2);
+
+async function blockCss(page, files, hits) {
+  for (const file of files) {
+    await page.route(`**/${file}*`, async (route) => {
+      hits.set(file, hits.get(file) + 1);
+      await route.fulfill({ status: 200, contentType: "text/css", body: "" });
+    });
+  }
+}
+
+async function waitForChatLayout(page) {
+  await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
+  await page.locator("#laolao-session-manager").waitFor({ timeout: 30000 });
+  await page.locator(".chat-thread-inner > .chat-group.user").nth(1).waitFor({ timeout: 30000 });
+  await page.locator(".chat-group.assistant .msg-meta__model").first().waitFor({ timeout: 30000 });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+async function readFooterLayout(page) {
+  return page.evaluate(() => {
+    const group = document.querySelector(".chat-thread-inner > .chat-group.assistant");
+    const els = {
+      body: group?.querySelector(".chat-bubble:not(.chat-bubble--tool-shell) .chat-text"),
+      model: group?.querySelector(".chat-group-footer .msg-meta__model"),
+      timestamp: group?.querySelector(".chat-group-footer .chat-group-timestamp"),
+      summary: group?.querySelector(".chat-group-footer .msg-meta__summary"),
+      footer: group?.querySelector(".chat-group-footer"),
+    };
+    const read = (el) => {
+      if (!el) {
+        return null;
+      }
+      const css = getComputedStyle(el);
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let wordX = null;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const first = node.textContent?.search(/\S/) ?? -1;
+        if (first >= 0) {
+          const range = document.createRange();
+          range.setStart(node, first);
+          range.setEnd(node, first + 1);
+          wordX = range.getBoundingClientRect().left;
+          break;
+        }
+      }
+      return {
+        x: el.getBoundingClientRect().left,
+        wordX,
+        display: css.display,
+        position: css.position,
+        paddingLeft: css.paddingLeft,
+        marginLeft: css.marginLeft,
+        left: css.left,
+        transform: css.transform,
+        gridColumn: css.gridColumn,
+        order: css.order,
+      };
+    };
+    return Object.fromEntries(Object.entries(els).map(([key, el]) => [key, read(el)]));
+  });
+}
 
 await captureShots({
   name: SHOT_NAME,
@@ -71,19 +133,37 @@ await captureShots({
   async prepare({ page }) {
     const hits = new Map(BLOCKED.map((file) => [file, 0]));
     hitsByPage.set(page, hits);
-    for (const file of BLOCKED) {
-      await page.route(`**/${file}*`, async (route) => {
-        hits.set(file, hits.get(file) + 1);
-        await route.fulfill({ status: 200, contentType: "text/css", body: "" });
-      });
-    }
+    await blockCss(page, BLOCKED, hits);
   },
-  async setup({ page, theme }) {
-    await page.locator(".chat-thread-inner > .chat-group.user").nth(1).waitFor({ timeout: 30_000 });
+  async setup({ page, theme, width }) {
+    await waitForChatLayout(page);
     const hits = hitsByPage.get(page);
     for (const [file, n] of hits) {
       assert.ok(n > 0, `${file} was never requested (block not exercised)`);
     }
+    if (width === 1440 && theme === "light") {
+      for (const file of legacyPorts) {
+        await page.unroute(`**/${file}*`);
+      }
+      const legacyResponses = legacyPorts.map((file) =>
+        page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/${file}`)),
+      );
+      await page.reload();
+      const responses = await Promise.all(legacyResponses);
+      assert.ok(
+        responses.every((response) => response.ok()),
+        "legacy stylesheets restored",
+      );
+      await waitForChatLayout(page);
+      console.log(
+        `[${SHOT_NAME}] 1440 day legacy footer: ${JSON.stringify(await readFooterLayout(page))}`,
+      );
+      await blockCss(page, legacyPorts, hits);
+      await page.reload();
+      await waitForChatLayout(page);
+    }
+    const footer = await readFooterLayout(page);
+    console.log(`[${SHOT_NAME}] ${width} ${theme} boot footer: ${JSON.stringify(footer)}`);
     const got = await page.evaluate(() => {
       const thread =
         document.querySelector(".chat-main > .chat-thread") ||
@@ -139,12 +219,12 @@ await captureShots({
     // cle-core#702 coordinator 09:25: the footer model chip starts at the reply text's left edge,
     // not after the hover-only (opacity 0, still laid out) timestamp.
     assert.ok(
-      got.textLeft !== null && got.modelLeft !== null,
+      footer.body?.wordX != null && footer.model?.wordX != null,
       "assistant text + model chip rendered",
     );
     assert.ok(
-      Math.abs(got.modelLeft - got.textLeft) <= 6,
-      `model chip x=${got.modelLeft} must align with reply text x=${got.textLeft}`,
+      Math.abs(footer.model.wordX - footer.body.wordX) <= 2,
+      `model label text x=${footer.model.wordX} must align within 2px of reply text x=${footer.body.wordX}`,
     );
     console.log(
       `[${SHOT_NAME}] blocked ${[...hits.keys()].join(", ")}; checks ok ${JSON.stringify(got)}`,
