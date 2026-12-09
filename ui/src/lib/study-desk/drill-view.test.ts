@@ -119,6 +119,12 @@ describe("N15 study-desk drill wiring", () => {
     expect(src).toBe(`/s/${getStickerSrc.mock.calls[0]?.[0]}.webp`);
   });
 
+  it("paints no sticker box when no sticker source is wired", () => {
+    const { host } = mountSpec({});
+    expect(host.querySelector(".pk-drill-sticker")).not.toBeNull();
+    expect(host.querySelector(".pk-drill-sticker img")).toBeNull();
+  });
+
   it("createDrillViewSpec adapts focus, back label and model picker without globals", () => {
     const openBuiltinModel = vi.fn();
     const { spec, host, state } = mountSpec({
