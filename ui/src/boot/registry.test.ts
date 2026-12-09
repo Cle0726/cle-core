@@ -137,6 +137,7 @@ describe("boot registry", () => {
       "743-metre-outputs.ts",
       "745-deep-think.ts",
       "746-session-board-data.ts",
+      "758-session-tools.ts",
       "760-ask-user.ts",
       "770-metre-suggest.ts",
       "780-metre-find.ts",
