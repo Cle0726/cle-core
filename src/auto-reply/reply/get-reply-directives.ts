@@ -182,6 +182,7 @@ export async function resolveReplyDirectives(params: {
   provider: string;
   model: string;
   hasOneTurnModelOverride?: boolean;
+  oneTurnModelOverrideUnrestricted?: boolean;
   skipStoredModelOverride?: boolean;
   hasResolvedHeartbeatModelOverride: boolean;
   typing: TypingController;
@@ -213,6 +214,7 @@ export async function resolveReplyDirectives(params: {
     provider: initialProvider,
     model: initialModel,
     hasOneTurnModelOverride,
+    oneTurnModelOverrideUnrestricted,
     skipStoredModelOverride,
     hasResolvedHeartbeatModelOverride,
     typing,
@@ -547,6 +549,7 @@ export async function resolveReplyDirectives(params: {
           model,
           hasModelDirective: directives.hasModelDirective,
           hasOneTurnModelOverride,
+          oneTurnModelOverrideUnrestricted,
           skipStoredModelOverride,
           hasResolvedHeartbeatModelOverride,
           isHeartbeat: opts?.isHeartbeat === true,
