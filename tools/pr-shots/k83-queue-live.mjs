@@ -144,6 +144,8 @@ function installMockGatewaySocket({ selectedKey, history }) {
         },
       },
     }),
+    // The shell checks external ownership before routing a built-in turn to chat.abort.
+    "agents.bridge.getSession": () => ({ session: null }),
     "chat.abort": (params) => {
       state.aborts.push(params.sessionKey);
       // The acknowledgment and the later session update are separate events.
