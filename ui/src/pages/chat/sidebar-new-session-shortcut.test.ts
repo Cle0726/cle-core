@@ -5,7 +5,10 @@
 // `insideEditor` flag, so there is no DOM/window global here.
 
 import { describe, expect, it } from "vitest";
-import { isNewSessionShortcutEvent, type ShortcutEventInput } from "./sidebar-new-session-shortcut";
+import {
+  isNewSessionShortcutEvent,
+  type ShortcutEventInput,
+} from "./sidebar-new-session-shortcut.ts";
 
 function event(overrides: Partial<ShortcutEventInput> = {}): ShortcutEventInput {
   return {

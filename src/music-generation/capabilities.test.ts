@@ -75,4 +75,30 @@ describe("music-generation capabilities", () => {
       capabilities: undefined,
     });
   });
+
+  it("lists edit mode after generate when edit is enabled", () => {
+    const provider = createProvider({ edit: { enabled: true } });
+    expect(listSupportedMusicGenerationModes(provider)).toEqual(["generate", "edit"]);
+  });
+
+  it("does not advertise edit mode when edit is explicitly disabled", () => {
+    const provider = createProvider({ edit: { enabled: false } });
+    expect(listSupportedMusicGenerationModes(provider)).toEqual(["generate"]);
+  });
+
+  it("returns the generate block for prompt-only requests", () => {
+    const provider = createProvider({ generate: { maxTracks: 2 }, edit: { enabled: true } });
+    expect(resolveMusicGenerationModeCapabilities({ provider })).toEqual({
+      mode: "generate",
+      capabilities: { maxTracks: 2 },
+    });
+  });
+
+  it("returns undefined capabilities when no provider is given", () => {
+    expect(resolveMusicGenerationModeCapabilities({ inputImageCount: 1 })).toEqual({
+      mode: "edit",
+      capabilities: undefined,
+    });
+    expect(resolveMusicGenerationMode({})).toBe("generate");
+  });
 });

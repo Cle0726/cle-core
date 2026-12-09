@@ -1,0 +1,1071 @@
+// Control UI bootstrap for the mode-switch transition FX, migrated from the
+// legacy laolao-mode-transition-fx.js injection: the playback controller
+// (`supported`, `warm`, `play`, `assetUrls`, `modes`), the overlay DOM, the
+// shared-stage warm queue, and `installModeTransitionFx()`, which publishes
+// the frozen API on `window.PinkieModeTransitionFx` for laolao-mode-switcher.js.
+// When WebGL is missing, assets fail to load, or reduced motion is requested,
+// `play()` returns null and the switcher falls back to its plain transition.
+import {
+  TRANSITION_MODES,
+  TRANSITION_MODE_IDS,
+  assetUrls,
+  clamp,
+  easeInOutCubic,
+  easeInQuad,
+  easeOutCubic,
+  easeOutQuart,
+  lerp,
+  makeParticles,
+  smooth,
+  type TransitionMode,
+  type TransitionModeId,
+  type TransitionMotionState,
+} from "./mode-transition-fx.ts";
+import { paintTransitionParticles } from "./mode-transition-particles.ts";
+import {
+  bindTransitionMode,
+  createTransitionStage,
+  stageTransitionMode,
+  webglAvailable,
+  withTimeout,
+  type TransitionWebGLStage,
+} from "./mode-transition-webgl.ts";
+
+export interface TransitionPlayMode {
+  id: string;
+  label?: string;
+  phrases?: readonly string[];
+  transition?: string;
+}
+
+export interface TransitionPlayHooks {
+  onReady?: () => void;
+}
+
+export interface TransitionPlayHandle {
+  done: Promise<void>;
+  finish: () => Promise<void>;
+  waiting: (text: string) => void;
+  abort: () => void;
+}
+
+export interface PinkieModeTransitionFxApi {
+  supported: (id: string) => boolean;
+  warm: (id: string, opts?: { soon?: boolean }) => void;
+  play: (mode: TransitionPlayMode, hooks?: TransitionPlayHooks) => TransitionPlayHandle | null;
+  assetUrls: (id: TransitionModeId) => ReturnType<typeof assetUrls>;
+  modes: readonly TransitionModeId[];
+}
+
+export interface InstallModeTransitionFxOptions {
+  win?: Window & Record<string, unknown>;
+  doc?: Document;
+}
+
+export interface ModeTransitionFxBootHandle {
+  publicApi: Readonly<PinkieModeTransitionFxApi>;
+  dispose: () => void;
+}
+
+const FINISH = 380; // progress run-out once the destination is ready
+const EXIT = 460; // exit duration
+const PHRASE_EVERY = 600; // minimum time each phrase stays up
+const COPY_DELAY = 200; // copy appears this long after the reveal starts
+const EXPECTED_WAIT = 1500; // progress reaches 72% over this, then creeps
+const LOAD_TIMEOUT = 2500;
+const MAX_STEP = 40; // max animation time per frame: a stalled main thread pauses, never skips
+const AFTER_SPLASH = 700; // wait after the splash clears before warming the stage
+const SPLASH_FALLBACK = 15_000; // warm anyway if the splash never signals
+const WAITING_TRACK = 15_000;
+
+const STAR_TILT = -0.25;
+const cloudOrigin = (view: TransitionView) => ({ x: view.w * 0.41, y: view.h * 0.33 });
+const starOrigin = (view: TransitionView) => ({ x: view.w * 0.43, y: view.h * 0.37 });
+
+interface TransitionView {
+  w: number;
+  h: number;
+  glScale: number;
+  fxScale: number;
+}
+
+interface TransitionFrameState extends TransitionMotionState {
+  zoom: number;
+  panX: number;
+  fade: number;
+  exit: number;
+  blurChar: number;
+  blurBg: number;
+  haze: number;
+}
+
+interface RevealState {
+  o: readonly [number, number];
+  z: number;
+  b: readonly [number, number, number];
+  rimFade: number;
+}
+
+interface ProgressFrame {
+  offset: number;
+  fill: string;
+  surface: string;
+  tip: string;
+}
+
+interface TransitionOverlayUi {
+  overlay: HTMLElement;
+  glCanvas: HTMLCanvasElement | null;
+  fxCanvas: HTMLCanvasElement;
+  content: HTMLElement;
+  progress: HTMLElement;
+  fill: HTMLElement;
+  fillSurface: HTMLElement;
+  tip: HTMLElement;
+  litViewport: HTMLElement;
+  lit: HTMLElement;
+  messages: readonly HTMLElement[];
+  percentage: HTMLElement;
+}
+
+interface RainParticle {
+  at: number;
+  x: number;
+  vy: number;
+  sway: number;
+  phase: number;
+  freq: number;
+}
+
+interface DoneBurstFrame {
+  at: number;
+  x: number;
+  y: number;
+}
+
+interface LiveScene {
+  stage: TransitionWebGLStage;
+  canvas: HTMLCanvasElement;
+  fx: CanvasRenderingContext2D;
+  size: { w: number; h: number };
+}
+
+type AssetHook = (path: string) => unknown;
+type Callback = () => unknown;
+interface QuietRegistry {
+  register: (name: string, handlers: { suspend: () => void }) => unknown;
+}
+
+const isCallback = (value: unknown): value is Callback => typeof value === "function";
+const isAssetHook = (value: unknown): value is AssetHook => typeof value === "function";
+const isQuietRegistry = (value: unknown): value is QuietRegistry =>
+  typeof value === "object" &&
+  value !== null &&
+  "register" in value &&
+  typeof value.register === "function";
+const isModeId = (id: string): id is TransitionModeId =>
+  (TRANSITION_MODE_IDS as readonly string[]).includes(id);
+
+export function installModeTransitionFx(
+  options: InstallModeTransitionFxOptions = {},
+): ModeTransitionFxBootHandle | null {
+  const win =
+    options.win ??
+    (typeof window === "undefined" ? undefined : (window as Window & Record<string, unknown>));
+  if (!win) {
+    return null;
+  }
+  if (win["PinkieModeTransitionFx"]) {
+    return null;
+  }
+  const doc = options.doc ?? win.document;
+
+  let disposed = false;
+  const timers = new Set<number>();
+  const later = (fn: () => void, ms: number): number => {
+    const handle = win.setTimeout(() => {
+      timers.delete(handle);
+      fn();
+    }, ms);
+    timers.add(handle);
+    return handle;
+  };
+  const cancelLater = (handle: number) => {
+    if (handle) {
+      win.clearTimeout(handle);
+      timers.delete(handle);
+    }
+  };
+
+  const asset = (path: string): string => {
+    const hook = win["__pinkieAsset"];
+    return isAssetHook(hook) ? String(hook(path)) : path;
+  };
+
+  // ---------- support / warm-up ----------
+  const reduced = () =>
+    typeof win.matchMedia === "function" &&
+    win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const optedOut = () => {
+    try {
+      return win.localStorage.getItem("laolao:mode-transition-fx") === "off";
+    } catch {
+      return false;
+    }
+  };
+  const supported = (id: string): boolean =>
+    isModeId(id) && !reduced() && webglAvailable(doc) && !optedOut();
+
+  // One shared WebGL stage for the whole app: shaders compile once and each
+  // mode's textures are uploaded during idle time after the splash.
+  let stage: TransitionWebGLStage | null = null;
+  const ensureStage = (): TransitionWebGLStage | null => {
+    if (disposed) {
+      return null;
+    }
+    if (stage && !stage.lost) {
+      return stage;
+    }
+    stage = createTransitionStage(doc);
+    return stage;
+  };
+
+  let idleGate: Promise<void> | null = null;
+  let splashListener: (() => void) | null = null;
+  const appIdle = (): Promise<void> =>
+    (idleGate ??= new Promise<void>((resolve) => {
+      let started = false;
+      const go = () => {
+        if (!started) {
+          started = true;
+          if (splashListener) {
+            win.removeEventListener("laolao:splash-cleared", splashListener);
+            splashListener = null;
+          }
+          later(resolve, AFTER_SPLASH);
+        }
+      };
+      if (!doc.getElementById("laolao-splash")) {
+        go();
+      } else {
+        splashListener = go;
+        win.addEventListener("laolao:splash-cleared", go, { once: true });
+      }
+      later(go, SPLASH_FALLBACK);
+    }));
+
+  const warmQueue: TransitionModeId[] = [];
+  const isMetre = () => doc.documentElement.getAttribute("data-laolao-mode") === "metre";
+  const releaseWarmStage = () => {
+    warmQueue.length = 0;
+    if (!stage || stage.busy) {
+      return;
+    }
+    const idle = stage;
+    stage = null;
+    idle.lost = true;
+    idle.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  };
+
+  let unregisterQuiet: Callback | null = null;
+  const quiet = win["__pinkieQuiet"];
+  if (isQuietRegistry(quiet)) {
+    const unregister = quiet.register("mode-transition-fx", { suspend: releaseWarmStage });
+    if (isCallback(unregister)) {
+      unregisterQuiet = unregister;
+    }
+  }
+
+  // The current mode goes last (you cannot switch into it); `soon` (hover)
+  // moves a mode to the front.
+  let warming = false;
+  const warm = (id: string, { soon = false }: { soon?: boolean } = {}): void => {
+    if (disposed || isMetre() || !isModeId(id) || !supported(id) || stage?.modes.has(id)) {
+      return;
+    }
+    const at = warmQueue.indexOf(id);
+    if (at >= 0 && soon) {
+      warmQueue.splice(at, 1);
+    }
+    if (at < 0 || soon) {
+      if (soon) {
+        warmQueue.unshift(id);
+      } else {
+        warmQueue.push(id);
+      }
+    }
+    if (warming) {
+      return;
+    }
+    warming = true;
+    void (async () => {
+      try {
+        await appIdle();
+        // dispose() empties the queue and ensureStage() returns null once disposed.
+        while (warmQueue.length > 0 && !isMetre()) {
+          const current = doc.documentElement.getAttribute("data-laolao-mode");
+          const index = Math.max(
+            0,
+            warmQueue.findIndex((queued) => queued !== current),
+          );
+          const [next] = warmQueue.splice(index, 1);
+          const target = ensureStage();
+          if (!target || next === undefined) {
+            break;
+          }
+          try {
+            await stageTransitionMode(target, next, { urgent: false, resolveAsset: asset });
+          } catch {
+            // Background warm-up is best-effort; play() retries on demand.
+          }
+        }
+      } finally {
+        warming = false;
+      }
+    })();
+  };
+
+  // ---------- overlay DOM ----------
+  const el = <K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    className = "",
+    attrs: Record<string, string> = {},
+  ): HTMLElementTagNameMap[K] => {
+    const node = doc.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    for (const [key, value] of Object.entries(attrs)) {
+      node.setAttribute(key, value);
+    }
+    return node;
+  };
+
+  const buildOverlay = (id: TransitionModeId, label: string): TransitionOverlayUi => {
+    const overlay = el(
+      "section",
+      `laolao-mode-transition laolao-mode-transition--fx laolao-mode-transition--${id}`,
+      { role: "status", "aria-live": "polite", "aria-label": `正在切换到${label}` },
+    );
+    const veil = el("div", "laolao-mode-transition__veil");
+    const content = el("div", "laolao-mode-transition__content");
+    const eyebrow = el("p", "laolao-mode-transition__eyebrow");
+    eyebrow.textContent = "碧琪的模式切换";
+    const title = el("h2", "laolao-mode-transition__title", { "aria-label": label });
+    [...label].forEach((char, i) => {
+      const span = el("span", "", { "aria-hidden": "true" });
+      span.style.setProperty("--i", String(i));
+      span.textContent = char;
+      title.append(span);
+    });
+    const progress = el("div", "laolao-mode-transition__progress", {
+      role: "progressbar",
+      "aria-valuemin": "0",
+      "aria-valuemax": "100",
+      "aria-valuenow": "8",
+    });
+    const fill = el("span", "laolao-mode-transition__fill laolao-mode-transition__fill-viewport");
+    const fillSurface = el(
+      "span",
+      "laolao-mode-transition__fill laolao-mode-transition__fill-surface",
+    );
+    fillSurface.append(
+      el("span", "laolao-mode-transition__gloss"),
+      el("span", "laolao-mode-transition__dots"),
+    );
+    fill.append(fillSurface);
+    const tip = el("span", "laolao-mode-transition__tip", { "aria-hidden": "true" });
+    tip.append(el("i", "laolao-mode-transition__star"), el("i", "laolao-mode-transition__star"));
+    const message = el("span", "laolao-mode-transition__message");
+    const msg = el("span", "laolao-mode-transition__msg");
+    message.append(msg);
+    const litViewport = el("span", "laolao-mode-transition__message--lit-viewport", {
+      "aria-hidden": "true",
+    });
+    const lit = el("span", "laolao-mode-transition__message laolao-mode-transition__message--lit");
+    const litMsg = el("span", "laolao-mode-transition__msg");
+    lit.append(litMsg);
+    litViewport.append(lit);
+    const percentage = el("span", "laolao-mode-transition__percentage");
+    const flash = el("span", "laolao-mode-transition__flash", { "aria-hidden": "true" });
+    progress.append(fill, tip, message, litViewport, percentage, flash);
+    content.append(eyebrow, title, progress);
+    const fxCanvas = el("canvas", "laolao-mode-transition__particles", { "aria-hidden": "true" });
+    overlay.append(veil, content, fxCanvas);
+    return {
+      overlay,
+      glCanvas: null,
+      fxCanvas,
+      content,
+      progress,
+      fill,
+      fillSurface,
+      tip,
+      litViewport,
+      lit,
+      messages: [msg, litMsg],
+      percentage,
+    };
+  };
+
+  // ---------- one playback ----------
+  const activePlays = new Set<() => void>();
+
+  const play = (
+    mode: TransitionPlayMode,
+    hooks: TransitionPlayHooks = {},
+  ): TransitionPlayHandle | null => {
+    if (disposed || !isModeId(mode.id) || !supported(mode.id)) {
+      return null;
+    }
+    const id = mode.id;
+    const m: TransitionMode = TRANSITION_MODES[id];
+    const POP = m.pop;
+    const REVEAL = m.reveal;
+    const HOP = POP + m.hop;
+    const COPY_IN = POP + COPY_DELAY;
+    const ui = buildOverlay(id, mode.label ?? "");
+    const parts = makeParticles(id);
+    const view: TransitionView = { w: 1, h: 1, glScale: 1, fxScale: 1 };
+    const phrases: readonly string[] = mode.phrases?.length ? mode.phrases : [""];
+    const readyPhrase = mode.transition ?? "";
+
+    let live: LiveScene | null = null;
+    let s: TransitionWebGLStage | null = null;
+    let clock = 0;
+    let lastNow = 0;
+    let readyAt = Infinity;
+    let readyProgress = 0.72;
+    let exitAt = Infinity;
+    let raf = 0;
+    let phraseKey = "";
+    let copyStep = 0;
+    let waitingText = "";
+    let finished = false;
+    let destroyed = false;
+    let doneOrigin: { x: number; y: number } | null = null;
+    let finishTimer = 0;
+    let resolveFinished: () => void = () => {};
+    const done = new Promise<void>((resolve) => {
+      resolveFinished = resolve;
+    });
+
+    const resize = () => {
+      const rect = ui.overlay.getBoundingClientRect();
+      doneOrigin = null;
+      view.w = Math.max(1, rect.width);
+      view.h = Math.max(1, rect.height);
+      const dpr = win.devicePixelRatio || 1;
+      // The assets are only 1672px wide; a bigger canvas is not sharper, so cap it.
+      view.glScale = Math.min(dpr, Math.max(1, 2000 / view.w), 2);
+      view.fxScale = Math.min(dpr, 2);
+      if (!ui.glCanvas) {
+        return;
+      }
+      ui.glCanvas.width = Math.round(view.w * view.glScale);
+      ui.glCanvas.height = Math.round(view.h * view.glScale);
+      ui.fxCanvas.width = Math.round(view.w * view.fxScale);
+      ui.fxCanvas.height = Math.round(view.h * view.fxScale);
+      live?.stage.gl.viewport(0, 0, ui.glCanvas.width, ui.glCanvas.height);
+    };
+
+    // Progress: starts at 8% when the copy appears, approaches 72% while
+    // waiting, then creeps; runs out over FINISH once the destination is ready.
+    const waitingProgress = (t: number) => {
+      const w = t - COPY_IN;
+      if (w <= EXPECTED_WAIT) {
+        return 0.08 + 0.64 * easeOutCubic(clamp(w / EXPECTED_WAIT));
+      }
+      return 0.72 + 0.22 * (1 - Math.exp(-(w - EXPECTED_WAIT) / 4000));
+    };
+    const progressAt = (t: number) =>
+      t < readyAt
+        ? waitingProgress(t)
+        : lerp(readyProgress, 1, easeOutCubic(clamp((t - readyAt) / FINISH)));
+
+    let progressAnimations: Animation[] = [];
+    let progressBox = { w: 0, h: 0 };
+    let compositorProgress = 0.08;
+    let lateFrame = false;
+    const fillScale = (p: number) => {
+      const { w, h } = progressBox;
+      return w > 0 ? (h + (w - h) * clamp(p)) / w : clamp(p);
+    };
+    const valueFromTransform = (element: HTMLElement, inverse = false) => {
+      let transform = "";
+      try {
+        transform = win.getComputedStyle(element).transform;
+      } catch {
+        // Detached element: fall back to the last known progress.
+      }
+      const match = /^matrix(?:3d)?\(([^)]+)\)/.exec(transform);
+      const scale = Number(match?.[1]?.split(",")[0] ?? Number.NaN);
+      if (!Number.isFinite(scale)) {
+        return compositorProgress;
+      }
+      const visualScale = inverse ? 1 / scale : scale;
+      const min = progressBox.w > 0 ? progressBox.h / progressBox.w : 0.08;
+      return clamp((visualScale - min) / (1 - min));
+    };
+    const frameAt = (offset: number, p: number): ProgressFrame => {
+      const scale = fillScale(p);
+      const filled = progressBox.h + (progressBox.w - progressBox.h) * p;
+      return {
+        offset,
+        fill: `scaleX(${scale})`,
+        surface: `scaleX(${1 / Math.max(0.001, scale)})`,
+        tip: `translateX(${filled}px)`,
+      };
+    };
+    const progressTrack = (
+      from: number,
+      to: number,
+      duration: number,
+      easing: (x: number) => number = easeOutCubic,
+      step = 32,
+    ): ProgressFrame[] => {
+      const times = [0];
+      for (let t = step; t < duration; t += step) {
+        times.push(t);
+      }
+      if (duration > 0) {
+        times.push(duration);
+      }
+      return times.map((t) => {
+        const ratio = duration ? t / duration : 1;
+        return frameAt(ratio, lerp(from, to, easing(ratio)));
+      });
+    };
+    const startProgressTracks = (
+      frames: readonly ProgressFrame[],
+      duration: number,
+      waiting = false,
+    ) => {
+      const add = (element: HTMLElement, property: "fill" | "surface" | "tip") => {
+        if (typeof element.animate !== "function") {
+          return;
+        }
+        const keyframes = frames.map((frame) => ({
+          offset: frame.offset,
+          transform: frame[property],
+        }));
+        progressAnimations.push(
+          element.animate(keyframes, { duration, easing: "linear", fill: "forwards" }),
+        );
+      };
+      add(ui.fill, "fill");
+      add(ui.fillSurface, "surface");
+      add(ui.litViewport, "fill");
+      add(ui.lit, "surface");
+      add(ui.tip, "tip");
+      if (waiting && frames.length > 0) {
+        compositorProgress = 0.08;
+      }
+    };
+    // Write the first frame directly so it is on screen before the animations start.
+    const applyFrame = (frame: ProgressFrame | undefined) => {
+      if (!frame) {
+        return;
+      }
+      ui.fill.style.transform = frame.fill;
+      ui.fillSurface.style.transform = frame.surface;
+      ui.litViewport.style.transform = frame.fill;
+      ui.lit.style.transform = frame.surface;
+      ui.tip.style.transform = frame.tip;
+    };
+    const startWaitingProgress = () => {
+      progressBox = { w: ui.progress.clientWidth, h: ui.progress.clientHeight };
+      if (!progressBox.w || typeof ui.fill.animate !== "function") {
+        lastNow = win.performance.now();
+        return false;
+      }
+      const times = [0];
+      for (let t = 32; t < WAITING_TRACK; t += t < COPY_IN + EXPECTED_WAIT ? 32 : 160) {
+        times.push(t);
+      }
+      times.push(WAITING_TRACK);
+      const frames = times.map((t) => frameAt(t / WAITING_TRACK, waitingProgress(t)));
+      applyFrame(frames[0]);
+      lastNow = win.performance.now();
+      startProgressTracks(frames, WAITING_TRACK, true);
+      return progressAnimations.length > 0;
+    };
+    const finishProgressTracks = () => {
+      if (progressAnimations.length === 0) {
+        return;
+      }
+      const start = valueFromTransform(ui.fill);
+      readyProgress = start;
+      for (const animation of progressAnimations) {
+        animation.cancel();
+      }
+      progressAnimations = [];
+      const frames = progressTrack(start, 1, FINISH, easeOutCubic, 16);
+      applyFrame(frames[0]);
+      startProgressTracks(frames, FINISH);
+      compositorProgress = start;
+    };
+
+    const revealAt = (t: number): RevealState => {
+      const W = view.w * view.glScale;
+      const H = view.h * view.glScale;
+      const d = view.glScale;
+      const k = clamp((t - POP) / REVEAL);
+      const started = t >= POP;
+      const far = (x: number, y: number) =>
+        Math.max(
+          Math.hypot(x, y),
+          Math.hypot(W - x, y),
+          Math.hypot(x, H - y),
+          Math.hypot(W - x, H - y),
+        );
+      const rimFade = 1 - smooth(clamp((k - 0.7) / 0.3));
+      if (m.revealType === 0) {
+        return {
+          o: [view.w * 0.3 * d, view.h * 0.58 * d],
+          z: started ? easeOutQuart(k) * Math.hypot(W, H) * 1.05 : 0,
+          b: [0, 0, 0],
+          rimFade,
+        };
+      }
+      if (m.revealType === 1) {
+        const grid = 0.5 * (1 - smooth(clamp((t - POP - REVEAL * 0.55) / 700)));
+        return {
+          o: [0, H * 0.5],
+          z: started ? easeOutCubic(k) * 1.25 : -1,
+          b: [64 * d, far(0, H * 0.5), grid],
+          rimFade,
+        };
+      }
+      if (m.revealType === 2) {
+        const c = cloudOrigin(view);
+        const o = [c.x * d, (view.h - c.y) * d] as const;
+        return {
+          o,
+          z: started ? 44 * d + easeOutQuart(k) * far(o[0], o[1]) * 1.02 : 0,
+          b: [0, 0, 0],
+          rimFade,
+        };
+      }
+      if (m.revealType === 3) {
+        const c = starOrigin(view);
+        const o = [c.x * d, (view.h - c.y) * d] as const;
+        const z = started
+          ? 56 * d + (easeInOutCubic(k) * 0.7 + easeOutQuart(k) * 0.3) * far(o[0], o[1]) * 3
+          : 0;
+        return { o, z, b: [STAR_TILT * (1 - k) + Math.sin(t / 900) * 0.04, 0, 0], rimFade };
+      }
+      const ang = 0.32;
+      const n = [Math.cos(ang), Math.sin(ang)] as const;
+      const band = 58 * d;
+      const total = W * n[0] + H * n[1] + band + 4;
+      return {
+        o: [0, 0],
+        z: started ? easeInOutCubic(k) * total : -band - 10,
+        b: [n[0], n[1], band],
+        rimFade,
+      };
+    };
+
+    const state = (t: number): TransitionFrameState => {
+      const tRel = t - POP;
+      const exit = clamp((t - exitAt) / EXIT);
+      const zoom =
+        tRel < 0
+          ? 1.09
+          : lerp(1.09, 1, easeOutCubic(clamp(tRel / 1500))) + 0.006 * Math.sin(t / 1400);
+      const panX =
+        tRel < 0
+          ? 0.025
+          : lerp(0.025, 0, easeOutCubic(clamp(tRel / 1500))) + 0.003 * Math.sin(t / 1700);
+      // Focus pull: hazy first, Pinkie sharpens before the background; a slight
+      // defocus on exit.
+      const blurChar = Math.max(1 - smooth(clamp((t - (POP + 120)) / 620)), exit * 0.7);
+      const blurBg = Math.max(1 - smooth(clamp((t - (POP + 260)) / 900)), exit * 0.8);
+      const haze = Math.max(t < POP ? 1 : 1 - easeOutCubic(clamp(tRel / 820)), exit * 0.35);
+      return {
+        zoom: zoom + exit * 0.05,
+        panX,
+        ...m.motion(t, t - HOP, POP),
+        fade: 1 - easeInQuad(exit),
+        exit,
+        blurChar,
+        blurBg,
+        haze,
+      };
+    };
+
+    // Screen position of an image point (`char` follows Pinkie, `plate` the background).
+    const toScreen = (
+      ix: number,
+      iy: number,
+      fs: TransitionFrameState,
+      layer: "char" | "plate" = "char",
+    ) => {
+      const size = live?.size ?? { w: 1, h: 1 };
+      let u = ix;
+      let v = 1 - iy;
+      let p0: [number, number];
+      const ia = size.w / size.h;
+      if (layer === "char") {
+        const rx = (u - m.anchor[0]) * fs.sx * ia;
+        const ry = (v - (1 - m.anchor[1])) * fs.sy;
+        const c = Math.cos(fs.rot);
+        const sn = Math.sin(fs.rot);
+        const qx = c * rx - sn * ry;
+        const qy = sn * rx + c * ry;
+        u = m.anchor[0] + qx / ia;
+        v = 1 - m.anchor[1] + qy + fs.ty;
+        const zc = 1 + (fs.zoom - 1) * m.charDepth;
+        p0 = [0.5 + (u - 0.5 - fs.panX * m.charDepth) * zc, 0.5 + (v - 0.5) * zc];
+      } else {
+        const depth = lerp(0.35, 1, 1 - smooth(clamp((v - 0.05) / 0.5)));
+        const zb = lerp(1, fs.zoom, depth);
+        p0 = [0.5 + (u - 0.5 - fs.panX * depth) * zb, 0.5 + (v - 0.5) * zb];
+      }
+      const sa = view.w / view.h;
+      let [x, y] = p0;
+      if (sa > ia) {
+        y = (y - 0.5) / (ia / sa) + 0.5;
+      } else {
+        x = (x - 0.5) / (sa / ia) + 0.5;
+      }
+      return { x: x * view.w, y: (1 - y) * view.h };
+    };
+    const fallRain = <P extends RainParticle>(
+      t: number,
+      list: readonly P[],
+      draw: (x: number, y: number, p: P, dt: number) => void,
+    ) => {
+      for (const p of list) {
+        const dt = t - POP - p.at;
+        if (dt < 0) {
+          continue;
+        }
+        const y = -20 + p.vy * dt;
+        if (y > view.h + 20) {
+          continue;
+        }
+        draw(p.x * view.w + Math.sin(p.phase + dt * p.freq) * p.sway, y, p, dt);
+      }
+    };
+    const env: {
+      view: TransitionView;
+      parts: ReturnType<typeof makeParticles>;
+      POP: number;
+      HOP: number;
+      REVEAL: number;
+      m: TransitionMode;
+      toScreen: typeof toScreen;
+      fallRain: typeof fallRain;
+      done: DoneBurstFrame | null;
+    } = { view, parts, POP, HOP, REVEAL, m, toScreen, fallRain, done: null };
+
+    const render = (t: number) => {
+      if (!live) {
+        return;
+      }
+      const { gl, U } = live.stage;
+      const { canvas, fx } = live;
+      const fs = state(t);
+      const rv = revealAt(t);
+      gl.uniform2f(U.uRes, canvas.width, canvas.height);
+      gl.uniform1f(U.uPx, view.glScale);
+      gl.uniform1f(U.uTime, t / 1000);
+      gl.uniform1f(U.uZoom, fs.zoom);
+      gl.uniform2f(U.uPan, fs.panX, 0);
+      gl.uniform2f(U.uHopT, 0, fs.ty);
+      gl.uniform2f(U.uHopS, fs.sx, fs.sy);
+      gl.uniform1f(U.uRot, fs.rot);
+      gl.uniform1f(U.uFade, fs.fade);
+      gl.uniform1f(U.uWobble, clamp((t - POP) / 600));
+      gl.uniform1f(U.uBlurBg, fs.blurBg);
+      gl.uniform1f(U.uBlurChar, fs.blurChar);
+      gl.uniform1f(U.uHaze, fs.haze);
+      gl.uniform3f(U.uReveal, rv.o[0], rv.o[1], rv.z);
+      gl.uniform4f(U.uRevealB, rv.b[0], rv.b[1], rv.b[2], m.shadow ? m.shadow[4] : 0);
+      gl.uniform1f(U.uRimFade, rv.rimFade);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Loaded: the confetti burst fires off the end of the progress bar.
+      const doneAt = t - (readyAt + FINISH);
+      if (doneAt > 0) {
+        // The bar is static while finishing: measure once, not every frame
+        // (measuring right after style writes forces a relayout).
+        if (!doneOrigin) {
+          const bar = ui.progress.getBoundingClientRect();
+          const box = ui.overlay.getBoundingClientRect();
+          doneOrigin = { x: bar.right - box.left - 14, y: bar.top - box.top + bar.height / 2 };
+        }
+        env.done = { at: doneAt, x: doneOrigin.x, y: doneOrigin.y };
+      } else {
+        env.done = null;
+      }
+      fx.setTransform(view.fxScale, 0, 0, view.fxScale, 0, 0);
+      fx.clearRect(0, 0, view.w, view.h);
+      fx.globalAlpha = fs.fade;
+      paintTransitionParticles(fx, id, t, fs, env);
+    };
+
+    const setMessage = (text: string, ready = false) => {
+      ui.progress.classList.toggle("is-done", ready);
+      for (const node of ui.messages) {
+        node.textContent = text;
+        node.classList.remove("is-swapping");
+        // Force a reflow so the swap animation restarts.
+        void node.offsetWidth;
+        node.classList.add("is-swapping");
+      }
+    };
+
+    const syncDom = (t: number) => {
+      if (copyStep === 0 && t >= COPY_IN) {
+        ui.overlay.classList.add("is-copy-in");
+        copyStep = 1;
+      }
+      const p = progressAt(t);
+      const ready = t >= readyAt + FINISH;
+      const visualProgress =
+        progressAnimations.length > 0
+          ? lateFrame
+            ? valueFromTransform(ui.fill)
+            : Math.max(compositorProgress, p)
+          : p;
+      compositorProgress = Math.max(compositorProgress, visualProgress);
+      const w = ui.progress.clientWidth;
+      const h = ui.progress.clientHeight;
+      const filled = h + (w - h) * visualProgress;
+      if (progressAnimations.length > 0) {
+        const scale = fillScale(visualProgress);
+        // Keep the capsule's rounded end and the mode-specific gradient scale
+        // aligned with the compositor-driven clip while the page is responsive.
+        if (scale > 0) {
+          ui.fill.style.borderRadius = `${(h / 2 / scale).toFixed(2)}px / ${(h / 2).toFixed(2)}px`;
+        }
+        const backgroundScale = id === "chat" || id === "thinking" || id === "learning" ? 180 : 100;
+        ui.fillSurface.style.backgroundSize = `${(backgroundScale * scale).toFixed(2)}% 100%`;
+      } else {
+        // Older WebKit builds without Web Animations keep the pixel-perfect
+        // width path as a compatibility fallback.
+        ui.fill.style.width = `${filled.toFixed(1)}px`;
+        ui.lit.style.clipPath = `inset(0 ${(w - filled).toFixed(1)}px 0 0)`;
+        ui.tip.style.translate = `${filled.toFixed(1)}px 0`;
+      }
+      ui.progress.style.setProperty("--laolao-progress", visualProgress.toFixed(3));
+      ui.progress.style.setProperty(
+        "--laolao-progress-scale",
+        fillScale(visualProgress).toFixed(5),
+      );
+      const value = String(Math.round(visualProgress * 100));
+      if (ui.progress.getAttribute("aria-valuenow") !== value) {
+        ui.progress.setAttribute("aria-valuenow", value);
+      }
+      const index = Math.floor(Math.max(0, t - COPY_IN) / PHRASE_EVERY);
+      const key = ready
+        ? "ready"
+        : index >= phrases.length + 3 && waitingText
+          ? "waiting"
+          : String(Math.min(phrases.length - 1, index));
+      if (key !== phraseKey) {
+        phraseKey = key;
+        if (key === "ready") {
+          setMessage(readyPhrase, true);
+        } else if (key === "waiting") {
+          setMessage(waitingText);
+        } else {
+          setMessage(phrases[Number(key)] ?? "");
+        }
+      }
+      if (t >= readyAt && exitAt === Infinity) {
+        exitAt = Math.max(readyAt + FINISH + 300, HOP + 820, POP + REVEAL + 200);
+      }
+      if (t >= exitAt && copyStep === 1) {
+        copyStep = 2;
+        ui.overlay.classList.add("is-leaving");
+      }
+      lateFrame = false;
+    };
+
+    const cleanup = () => {
+      if (destroyed) {
+        return;
+      }
+      destroyed = true;
+      activePlays.delete(cleanup);
+      win.cancelAnimationFrame(raf);
+      cancelLater(finishTimer);
+      finishTimer = 0;
+      doc.removeEventListener("visibilitychange", onVisibility);
+      for (const animation of progressAnimations) {
+        animation.cancel();
+      }
+      progressAnimations = [];
+      win.removeEventListener("resize", resize);
+      if (s) {
+        // Drop the full-screen drawing buffer; the textures stay for next time.
+        s.busy = false;
+        s.canvas.remove();
+        s.canvas.width = 2;
+        s.canvas.height = 2;
+        if (s === stage && isMetre()) {
+          releaseWarmStage();
+        } else if (s !== stage) {
+          try {
+            s.gl.getExtension("WEBGL_lose_context")?.loseContext();
+          } catch {
+            // Context already gone.
+          }
+        }
+      }
+      live = null;
+      ui.overlay.remove();
+      resolveFinished();
+    };
+    // The animation clock stops while hidden: never leave a finished overlay up.
+    const onVisibility = () => {
+      if (doc.hidden && finished) {
+        cleanup();
+      }
+    };
+
+    const tick = (now: number) => {
+      if (destroyed) {
+        return;
+      }
+      if (s?.lost) {
+        cleanup();
+        return;
+      }
+      // When the main thread is busy (e.g. rendering the destination), pause
+      // and resume rather than skipping ahead.
+      const elapsed = Math.max(0, now - lastNow);
+      lateFrame = elapsed > MAX_STEP;
+      clock += Math.min(elapsed, MAX_STEP);
+      lastNow = now;
+      const t = clock;
+      syncDom(t);
+      render(t);
+      if (t >= exitAt + EXIT) {
+        cleanup();
+        return;
+      }
+      raf = win.requestAnimationFrame(tick);
+    };
+
+    activePlays.add(cleanup);
+    const ready = (async () => {
+      let target = ensureStage();
+      // The shared stage is held by another playback (should not happen):
+      // open a throwaway one.
+      if (target?.busy) {
+        target = createTransitionStage(doc);
+      }
+      if (!target) {
+        throw new Error("webgl");
+      }
+      s = target;
+      target.busy = true;
+      const tex = await withTimeout(
+        stageTransitionMode(target, id, { urgent: true, resolveAsset: asset }),
+        LOAD_TIMEOUT,
+      );
+      if (destroyed || target.lost) {
+        throw new Error("aborted");
+      }
+      const fx = ui.fxCanvas.getContext("2d");
+      if (!fx) {
+        throw new Error("canvas");
+      }
+      live = { stage: target, canvas: target.canvas, fx, size: { w: tex.w, h: tex.h } };
+      ui.glCanvas = target.canvas;
+      ui.overlay.prepend(target.canvas);
+      doc.body.append(ui.overlay);
+      resize();
+      startWaitingProgress();
+      bindTransitionMode(target, tex, m);
+      win.addEventListener("resize", resize);
+      setMessage(phrases[0] ?? "");
+      syncDom(clock);
+      render(clock);
+      doc.addEventListener("visibilitychange", onVisibility);
+      raf = win.requestAnimationFrame(tick);
+      try {
+        hooks.onReady?.();
+      } catch {
+        // A failing hook must not tear down the transition.
+      }
+    })();
+    ready.catch(() => {
+      cleanup();
+    });
+
+    return {
+      done,
+      // Destination ready: run out the progress, play the done burst, exit,
+      // then remove the overlay.
+      finish: () => {
+        if (!finished && !destroyed) {
+          finished = true;
+          const t = clock;
+          readyProgress =
+            progressAnimations.length > 0 ? valueFromTransform(ui.fill) : waitingProgress(t);
+          readyAt = Math.max(t, COPY_IN);
+          finishProgressTracks();
+          // The animation clock stops while hidden; do not leave the overlay up.
+          if (doc.hidden) {
+            cleanup();
+          } else {
+            finishTimer = later(
+              cleanup,
+              Math.max(readyAt + FINISH + 300, HOP + 820) - t + EXIT + 1500,
+            );
+          }
+        }
+        return done;
+      },
+      waiting: (text: string) => {
+        waitingText = text;
+      },
+      abort: cleanup,
+    };
+  };
+
+  const publicApi: Readonly<PinkieModeTransitionFxApi> = Object.freeze({
+    supported,
+    warm,
+    play,
+    assetUrls: (id: TransitionModeId) => assetUrls(id, asset),
+    modes: TRANSITION_MODE_IDS,
+  });
+  win["PinkieModeTransitionFx"] = publicApi;
+
+  const dispose = () => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    for (const abort of Array.from(activePlays)) {
+      abort();
+    }
+    for (const handle of timers) {
+      win.clearTimeout(handle);
+    }
+    timers.clear();
+    if (splashListener) {
+      win.removeEventListener("laolao:splash-cleared", splashListener);
+      splashListener = null;
+    }
+    releaseWarmStage();
+    if (unregisterQuiet) {
+      unregisterQuiet();
+      unregisterQuiet = null;
+    }
+    if (win["PinkieModeTransitionFx"] === publicApi) {
+      delete win["PinkieModeTransitionFx"];
+    }
+  };
+
+  return { publicApi, dispose };
+}
