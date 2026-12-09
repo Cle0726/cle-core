@@ -363,6 +363,14 @@ async function capture(shot) {
     await paletteItem.click();
     const overlay = page.locator("section.memory-overlay-card");
     await overlay.waitFor({ state: "visible", timeout: 15_000 });
+    const [sizing, overflow, headerLayout] = await overlay.evaluate((card) => {
+      const style = getComputedStyle(card);
+      const header = card.querySelector(".memory-overlay-head");
+      return [style.boxSizing, style.overflowY, header ? getComputedStyle(header).display : ""];
+    });
+    if (sizing !== "border-box" || overflow !== "auto" || headerLayout !== "flex") {
+      throw new Error("the app-local memory overlay stylesheet is not applied");
+    }
     if (shot.unavailable) {
       const alert = overlay.getByRole("alert");
       await alert.waitFor();
