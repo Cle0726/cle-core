@@ -4,13 +4,11 @@
 //
 // The legacy laolao-settings-user.js/.css are stubbed (200, empty) so the shots show the
 // native row. Asserts in the real browser that:
-// - a config that matches no preset shows no active button and the custom hint;
+// - a config that matches no preset shows no active button or explanatory copy;
 // - clicking a preset saves at once (config.get → config.apply with the snapshot hash, like
 //   the legacy card); a rejected save rolls the highlight back and shows the error, a
-//   successful one keeps the preset active and drops the hint;
+//   successful one keeps the preset active and clears the error;
 // - the row yields while the legacy flag __laolaoUserSettingsPageLoaded is set.
-// The project-folder bridge is not installed in this PR (no consumer yet), so it is not
-// asserted here; in Pinkie mode window.__laolaoProjectFolderResult is laolao-sidebar.js's.
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -68,7 +66,7 @@ await captureShots({
         active: document.querySelectorAll(
           '[data-testid="qs-permission-presets"] .qs-segmented__btn--active',
         ).length,
-        custom: Boolean(document.querySelector('[data-testid="qs-permission-presets-custom"]')),
+        custom: Boolean(document.querySelector('[data-testid="qs-permission-presets"] .muted')),
       }),
       LEGACY_FLAG,
     );
@@ -76,8 +74,10 @@ await captureShots({
     if (before.legacy !== null) {
       throw new Error(`legacy settings-user still ran: ${JSON.stringify(before)}`);
     }
-    if (before.buttons !== 3 || before.active !== 0 || !before.custom) {
-      throw new Error(`custom config not shown as custom: ${JSON.stringify(before)}`);
+    if (before.buttons !== 3 || before.active !== 0 || before.custom) {
+      throw new Error(
+        `custom config unexpectedly highlighted or annotated: ${JSON.stringify(before)}`,
+      );
     }
 
     // A preset click saves at once (config.get → config.apply, like the legacy card); the
@@ -89,7 +89,7 @@ await captureShots({
           active: [...(node?.querySelectorAll(".qs-segmented__btn--active") ?? [])].map((b) =>
             b.textContent.trim(),
           ),
-          custom: Boolean(node?.querySelector('[data-testid="qs-permission-presets-custom"]')),
+          custom: Boolean(node?.querySelector(".muted")),
           error:
             node
               ?.querySelector('[data-testid="qs-permission-presets-error"]')
@@ -131,7 +131,7 @@ await captureShots({
     console.log(`k6-settings-user: failed ${JSON.stringify(failed)}`);
     if (
       failed.active.length !== 0 ||
-      !failed.custom ||
+      failed.custom ||
       !failed.error?.includes("mock gateway offline")
     ) {
       throw new Error(`failed save did not roll back: ${JSON.stringify(failed)}`);
@@ -171,7 +171,7 @@ await captureShots({
     });
     await page.waitForFunction(
       () =>
-        !document.querySelector('[data-testid="qs-permission-presets-custom"]') &&
+        !document.querySelector('[data-testid="qs-permission-presets"] .muted') &&
         !document.querySelector('[data-testid="qs-permission-presets-error"]'),
       undefined,
       { timeout: 10_000 },

@@ -550,11 +550,6 @@ function renderPermissionPresetRow(
           `,
         )}
       </div>
-      ${active === null
-        ? html`<span class="muted" data-testid="qs-permission-presets-custom"
-            >${t("quickSettings.security.permissionPresetCustom")}</span
-          >`
-        : nothing}
       ${error
         ? html`<div class="callout danger" role="alert" data-testid="qs-permission-presets-error">
             ${t("quickSettings.security.permissionPresetSaveFailed", { error })}

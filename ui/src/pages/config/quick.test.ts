@@ -602,7 +602,7 @@ describe("renderQuickSettings", () => {
     const row = (container: Element) =>
       container.querySelector('[data-testid="qs-permission-presets"]');
 
-    it("shows the three presets with no active one and the custom hint when none match", () => {
+    it("shows the three presets with no active one or explanatory copy when none match", () => {
       const container = document.createElement("div");
       render(
         renderQuickSettings(
@@ -614,10 +614,10 @@ describe("renderQuickSettings", () => {
       const presets = row(container);
       expect(presets?.querySelectorAll("button")).toHaveLength(3);
       expect(presets?.querySelectorAll(".qs-segmented__btn--active")).toHaveLength(0);
-      expect(presets?.querySelector('[data-testid="qs-permission-presets-custom"]')).not.toBeNull();
+      expect(presets?.querySelector(".muted")).toBeNull();
     });
 
-    it("marks the matching preset, hides the custom hint and reports clicks", () => {
+    it("marks the matching preset and reports clicks", () => {
       const onPermissionPresetChange = vi.fn();
       const container = document.createElement("div");
       render(
@@ -627,7 +627,7 @@ describe("renderQuickSettings", () => {
 
       const active = row(container)?.querySelectorAll(".qs-segmented__btn--active");
       expect([...(active ?? [])].map((b) => b.textContent?.trim())).toEqual(["能帮忙干活"]);
-      expect(container.querySelector('[data-testid="qs-permission-presets-custom"]')).toBeNull();
+      expect(row(container)?.querySelector(".muted")).toBeNull();
       expectButtonByText(container, "完全放开").click();
       expect(onPermissionPresetChange).toHaveBeenCalledWith("open");
     });
