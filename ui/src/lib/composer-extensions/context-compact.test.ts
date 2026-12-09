@@ -275,6 +275,7 @@ describe("createContextCompactDom — confirm popover + compact", () => {
     expect(button.classList.contains("is-running")).toBe(false);
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-label")).toBe("手动整理上下文");
+    expect(button.hasAttribute("title")).toBe(false);
   });
 
   it("shows a toast and skips compacting when no session is connected", async () => {
@@ -509,7 +510,7 @@ describe("createContextCompactDom — compaction notice", () => {
     );
     const note = notice.querySelector(".laolao-compaction-notice__note") as HTMLElement;
     expect(note.textContent).toBe("保留最近的工作");
-    expect(note.title).toBe("保留最近的工作");
+    expect(note.hasAttribute("title")).toBe(false);
     expect(notice.querySelector(".laolao-compaction-notice__elapsed")?.textContent).toBe("3s");
   });
 
@@ -542,8 +543,8 @@ describe("createContextCompactDom — compaction divider localization", () => {
     mountDom(makeController());
     const label = document.querySelector(".chat-divider__label") as HTMLElement;
     const rule = document.querySelector(".chat-divider__rule") as HTMLElement;
-    expect(label.textContent).toBe("前面的对话已整理，原始记录仍保留");
-    expect(rule.getAttribute("aria-label")).toBe("前面的对话已整理，原始记录仍保留");
+    expect(label.textContent).toBe("已整理");
+    expect(rule.getAttribute("aria-label")).toBe("已整理");
   });
 });
 

@@ -179,7 +179,6 @@ export function createContextCompactDom(
     button.className = BUTTON_CLASS;
     button.setAttribute("aria-label", "手动整理上下文");
     button.setAttribute("aria-expanded", "false");
-    button.title = "手动整理上下文";
     button.innerHTML =
       "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 8h5V3M19 16h-5v5M10 8 4 2M14 16l6 6'/><path d='M14 8h5V3M10 16H5v5'/></svg>";
     button.addEventListener("click", () => openPopover(button));
@@ -483,7 +482,6 @@ export function createContextCompactDom(
     }
     if (note.textContent !== notice.description) {
       note.textContent = notice.description;
-      note.title = notice.description;
     }
     if (elapsed.textContent !== notice.elapsed) {
       elapsed.textContent = notice.elapsed;
@@ -493,7 +491,7 @@ export function createContextCompactDom(
   // ---- chat-divider label localization ------------------------------------
 
   const localizeCompactionDividers = (): void => {
-    const labelText = "前面的对话已整理，原始记录仍保留";
+    const labelText = "已整理";
     doc.querySelectorAll(".chat-divider").forEach((divider) => {
       const label = divider.querySelector(".chat-divider__label");
       if (!label) {

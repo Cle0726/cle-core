@@ -35,6 +35,15 @@ for (const view of ["ring", "details", "confirm"]) {
         },
       },
       historyMessages: [
+        ...(view === "ring"
+          ? [
+              {
+                role: "system",
+                timestamp: now - 5000,
+                __openclaw: { kind: "compaction", id: "previous" },
+              },
+            ]
+          : []),
         {
           role: "user",
           content: [{ type: "text", text: "周六几点出门？" }],
@@ -63,6 +72,22 @@ for (const view of ["ring", "details", "confirm"]) {
       const ring = page.locator(".agent-chat__composer-meta .laolao-context-viewer");
       const anchor = page.locator(".agent-chat__composer-actions .laolao-context-compact-btn");
       await anchor.waitFor({ state: "attached" });
+      if (
+        (await anchor.getAttribute("aria-label")) !== "手动整理上下文" ||
+        (await anchor.getAttribute("title")) !== null
+      ) {
+        throw new Error(
+          "The manual action must keep its accessible label without duplicating it as a tooltip",
+        );
+      }
+      if (view === "ring") {
+        const divider = page
+          .locator(".chat-divider")
+          .filter({ has: page.getByText("已整理", { exact: true }) });
+        await divider
+          .locator('.chat-divider__rule[aria-label="已整理"]')
+          .waitFor({ state: "visible" });
+      }
       if (view === "confirm") {
         // Project mode normally goes straight through the ring action. Exercise the
         // actual native dialog's separate anchor without changing the skin or its CSS.
