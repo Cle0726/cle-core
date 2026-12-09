@@ -1,23 +1,28 @@
-// Run with: node --import tsx tools/pr-shots/k6-study-desk-notes.mjs --out shots
-// K6: Study Desk notebook (ported from laolao-study-desk-notes.js + .css). The view now
-// mounts from ui/src/lib/study-desk-views/notes.ts via the native controller's
-// registerView("notes", ...), styled by ui/src/styles/study-desk-views.css.
-// Note: installStudyDesk() is not yet called from ui/src/main.ts, so until that lands
-// these shots show what the notebook page renders with the legacy notes files blocked.
+// Exercise the real 660 study-desk boot with its 260 boot stylesheet,
+// and compare that notebook with the normal legacy-yield path.
+import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
-const sessionKey = "agent:learning:main";
-
+const LEGACY_TAG = /<script\b[^>]*\/laolao-study-desk\.js[^>]*>\s*<\/script>[^\S\n]*\n?/g;
+const NOTE = "do-while 的条件在循环体执行之后判断";
 const scenario = {
   assistantName: "Pinkie",
-  sessionKey,
-  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+  sessionKey: "agent:learning:main",
+  activeMode: "learning",
   historyMessages: [],
+  models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
   methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
     "pinkie.learning.focus.status": { active: false },
     "pinkie.learning.notes.toc": {
       inbox: 1,
-      today: { count: 2 },
+      today: { count: 0 },
       resting: 0,
       mistakes: 0,
       moved: 0,
@@ -26,53 +31,81 @@ const scenario = {
     "pinkie.learning.notes.list": {
       notes: [
         {
-          id: "n1",
-          content: "do-while 至少执行一次",
-          suggestion: { exam: "other", subject: "C 语言", noteType: "规则" },
+          id: "note-control-flow",
+          title: "循环条件",
+          content: NOTE,
+          suggestion: { exam: "other", subject: "程序设计", topic: "循环", noteType: "概念" },
         },
       ],
       triage: { state: "idle" },
     },
+    "pinkie.learning.vocab.fromNotes.preview": { words: [], notes: [] },
   },
 };
 
-await captureShots({
-  name: "k6-study-desk-notes",
-  route: "chat",
-  widths: [1440, 820],
-  scenario,
-  async setup({ page }) {
-    // Blocked legacy injection files (200, empty body): laolao-study-desk-notes.js and
-    // laolao-study-desk-notes.css. The notebook and its styles can then only come from
-    // the native study-desk modules.
-    await page.route(/\/laolao-study-desk-notes\.(?:js|css)(?:\?|$)/, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
-        body: "",
-      }),
-    );
-    // captureShots seeds project mode; this init script runs after it, so the reload
-    // boots straight into learning mode, where the Study Desk mounts.
-    await page.addInitScript(() => {
-      localStorage.setItem("laolao:active-mode", "learning");
-      localStorage.setItem("laolao.workspaceMode.v1", "learning");
-      const markLearning = () =>
-        document.documentElement?.setAttribute("data-laolao-mode", "learning");
-      markLearning();
-      document.addEventListener("readystatechange", () => {
-        if (document.readyState === "interactive") {
-          markLearning();
-        }
+function captureNotebook(legacy) {
+  return captureShots({
+    name: legacy ? "k6-study-desk-notes-coexistence" : "k6-study-desk-notes",
+    route: "chat",
+    scenario,
+    ready: "#pinkie-study-desk",
+    async prepare({ page, pinkie }) {
+      if (!pinkie || legacy) {
+        return;
+      }
+      await page.route(/\/laolao-study-desk[^/]*\.(js|css)(\?.*)?$/, (route) => {
+        const css = new URL(route.request().url()).pathname.endsWith(".css");
+        return route.fulfill({
+          status: 200,
+          contentType: css ? "text/css" : "text/javascript",
+          body: "",
+        });
       });
-    });
-    await page.reload();
-    await page.locator('html[data-laolao-mode="learning"]').waitFor({ state: "attached" });
-    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
-    await page.locator("#pinkie-study-desk").waitFor({ timeout: 30_000 });
-    await page.locator('#pinkie-study-desk [data-go="notes"]').first().click();
-    await page
-      .locator('#pinkie-study-desk .view[data-view="notes"]')
-      .waitFor({ state: "attached", timeout: 30_000 });
-  },
-});
+      await page.route("**/*", async (route) => {
+        if (route.request().resourceType() !== "document") {
+          await route.fallback();
+          return;
+        }
+        const response = await route.fetch();
+        const html = await response.text();
+        const body = html.replace(LEGACY_TAG, "");
+        assert.notEqual(
+          body,
+          html,
+          "the legacy host script tag must be stripped, not just stubbed",
+        );
+        await route.fulfill({ response, body });
+      });
+    },
+    async setup({ page, theme }) {
+      const desk = page.locator("#pinkie-study-desk");
+      await desk.waitFor();
+      await page.locator("#laolao-splash").waitFor({ state: "hidden" });
+      const legacyDesk = await page.locator('script[src*="/laolao-study-desk.js"]').count();
+      assert.equal(
+        legacyDesk > 0,
+        legacy,
+        "the legacy host must yield naturally in the comparison and be absent in the native shot",
+      );
+      await desk.locator('[data-go="notes"]').first().click();
+      const notebook = desk.locator(".pinkie-desk-notes:visible");
+      await notebook.getByText(NOTE, { exact: true }).first().waitFor();
+      assert.equal(await notebook.count(), 1, "the notebook must be mounted exactly once");
+      assert.equal(
+        await notebook.locator(".n-main").evaluate((el) => getComputedStyle(el).display),
+        "flex",
+        "notebook styling must be present",
+      );
+      assert.equal(
+        await page.evaluate(() => document.documentElement.hasAttribute("data-pinkie-night")),
+        theme === "dark",
+        "day/night must match the root theme",
+      );
+    },
+  });
+}
+
+await captureNotebook(false);
+if ((process.env.SHOTS_MODE || "pinkie") === "pinkie") {
+  await captureNotebook(true);
+}

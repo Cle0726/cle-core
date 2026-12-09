@@ -55,6 +55,14 @@ export class TopbarShortcutsHelpEvent extends Event {
   }
 }
 
+/** Fired when the user activates the topbar settings entry to open `<metre-settings-panel>`. */
+export class TopbarSettingsEvent extends Event {
+  static readonly type = "metre-open-settings";
+  constructor() {
+    super(TopbarSettingsEvent.type, { bubbles: true, composed: true });
+  }
+}
+
 @customElement("metre-topbar")
 export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   @property({ attribute: false }) sessionLabel: string | undefined = undefined;
@@ -163,6 +171,10 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
     this.dispatchEvent(new TopbarShortcutsHelpEvent());
   }
 
+  private onSettingsClick(): void {
+    this.dispatchEvent(new TopbarSettingsEvent());
+  }
+
   private renderPaneGroup(writeDisabled: boolean, activeTopbarPane: TopbarPaneMode | null): TemplateResult {
     return html`
       <div class="pane-group" role="group" aria-label="切换右栏视图">
@@ -221,6 +233,14 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
           ${this.theme === "dark" ? "☀" : "☽"}
         </button>
         <button type="button" aria-label="锁定 Metre" @click=${this.onLockClick}>\u{1F512}</button>
+        <button
+          type="button"
+          data-testid="topbar-settings"
+          aria-label="打开设置"
+          @click=${this.onSettingsClick}
+        >
+          ⚙
+        </button>
         <button type="button" aria-label="快捷键一览" @click=${this.onShortcutsHelpClick}>?</button>
       </div>
     `;
