@@ -225,6 +225,8 @@ export function createSidebarAutohideController(
   let cardUntil = 0;
   let sidebar: HTMLElement | null = null;
   let edge: HTMLButtonElement | null = null;
+  let destroyed = false;
+  let sidebarAbort: AbortController | null = null;
 
   let movementState: MovementState = { movedAt: -1e9, moveX: -1, moveY: -1 };
   let nearX = 999;
@@ -265,8 +267,11 @@ export function createSidebarAutohideController(
       return;
     }
     internal = true;
-    button.click();
-    internal = false;
+    try {
+      button.click();
+    } finally {
+      internal = false;
+    }
   };
 
   const setAttr = (node: Element, name: string, value: string | null): void => {
@@ -282,6 +287,9 @@ export function createSidebarAutohideController(
   };
 
   const paint = (): void => {
+    if (destroyed) {
+      return;
+    }
     const active = desktopNow() && Boolean(auto);
     const attrs = computePaintAttributes({
       active,
@@ -390,21 +398,25 @@ export function createSidebarAutohideController(
   };
 
   // 菜单挂在 body 上，离开侧栏去选菜单时继续保持展开；菜单关闭后再收回。
+  const checkConceal = (): void => {
+    if (destroyed) {
+      return;
+    }
+    const focused = doc.activeElement;
+    const typable =
+      focused !== null && (keyboard || focused.matches('input,textarea,[contenteditable="true"]'));
+    if (sidebar?.matches(":hover") || (sidebar?.contains(focused) && typable)) {
+      return;
+    }
+    if (menuOpenNow()) {
+      closeTimer.schedule(checkConceal, 180);
+      return;
+    }
+    conceal();
+  };
+
   const laterConceal = (): void => {
-    closeTimer.schedule(() => {
-      const focused = doc.activeElement;
-      const typable =
-        focused !== null &&
-        (keyboard || focused.matches('input,textarea,[contenteditable="true"]'));
-      if (sidebar?.matches(":hover") || (sidebar?.contains(focused) && typable)) {
-        return;
-      }
-      if (menuOpenNow()) {
-        closeTimer.schedule(laterConceal, 180);
-        return;
-      }
-      conceal();
-    }, 220);
+    closeTimer.schedule(checkConceal, 220);
   };
 
   const shiftFrom = (): ShiftSnapshot => {
@@ -419,7 +431,7 @@ export function createSidebarAutohideController(
   };
 
   const shiftTo = (before: ShiftSnapshot): void => {
-    if (reducedMotion()) {
+    if (destroyed || reducedMotion()) {
       return;
     }
     for (const [measure, move, left] of before) {
@@ -647,16 +659,25 @@ export function createSidebarAutohideController(
   };
 
   const reconcile = (): void => {
+    if (destroyed) {
+      return;
+    }
     const current = doc.querySelector<HTMLElement>(".shell--chat .sidebar");
     if (!current) {
       root.removeAttribute("data-pinkie-sidebar-auto");
       return;
     }
     if (sidebar !== current) {
+      if (sidebar) {
+        sidebar.inert = false;
+      }
+      sidebarAbort?.abort();
+      sidebarAbort = new AbortController();
+      const { signal } = sidebarAbort;
       sidebar = current;
-      sidebar.addEventListener("pointerenter", () => closeTimer.clear());
-      sidebar.addEventListener("pointerleave", laterConceal);
-      sidebar.addEventListener("focusout", laterConceal);
+      sidebar.addEventListener("pointerenter", () => closeTimer.clear(), { signal });
+      sidebar.addEventListener("pointerleave", laterConceal, { signal });
+      sidebar.addEventListener("focusout", laterConceal, { signal });
     }
     if (auto === null) {
       auto = collapsedNow();
@@ -688,6 +709,7 @@ export function createSidebarAutohideController(
   };
 
   const destroy = (): void => {
+    destroyed = true;
     doc.removeEventListener("click", onDocumentClick, true);
     doc.removeEventListener("keydown", onKeydown, true);
     doc.removeEventListener("pointerdown", onPointerdown, true);
@@ -704,6 +726,23 @@ export function createSidebarAutohideController(
     edge = null;
     glide?.remove();
     glide = null;
+    glideRow = null;
+    sidebarAbort?.abort();
+    sidebarAbort = null;
+    if (sidebar) {
+      sidebar.inert = false;
+    }
+    sidebar = null;
+    for (const name of [
+      "data-pinkie-sidebar-peek",
+      "data-pinkie-sidebar-auto",
+      "data-pinkie-sidebar-card",
+      "data-sb-glide",
+    ]) {
+      root.removeAttribute(name);
+    }
+    peek = false;
+    auto = null;
   };
 
   doc.addEventListener("click", onDocumentClick, true);

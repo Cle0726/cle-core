@@ -165,6 +165,9 @@ class AppSidebar extends LitElement {
   @property({ attribute: false }) sidebarMoreExpanded = false;
   @property({ attribute: false }) themeMode: ThemeMode = "system";
   @state() private runNotifyMarks: Record<string, RunNotifyMark> = {};
+  @state() private runNotifyBeats: ReadonlySet<string> = new Set();
+  // Beats also notify the store's subscribers: copy marks only when they changed.
+  private lastRunNotifyMarks: Readonly<Record<string, RunNotifyMark>> | null = null;
   @property({ attribute: false }) onOpenPalette?: () => void;
   @property({ attribute: false }) onToggleSidebar?: () => void;
   @property({ attribute: false }) onToggleMore?: () => void;
@@ -315,9 +318,16 @@ class AppSidebar extends LitElement {
       this.requestUpdate();
     });
     const runNotifyStore = getRunNotifyStore();
-    this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+    this.lastRunNotifyMarks = runNotifyStore.snapshot().marks;
+    this.runNotifyMarks = { ...this.lastRunNotifyMarks };
+    this.runNotifyBeats = runNotifyStore.beats();
     this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
-      this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+      const marks = runNotifyStore.snapshot().marks;
+      if (marks !== this.lastRunNotifyMarks) {
+        this.lastRunNotifyMarks = marks;
+        this.runNotifyMarks = { ...marks };
+      }
+      this.runNotifyBeats = runNotifyStore.beats();
     });
   }
 
@@ -1371,6 +1381,7 @@ class AppSidebar extends LitElement {
       <div
         class=${rowClass}
         data-pinkie-run=${runNotifyMark || nothing}
+        data-pinkie-beat=${this.runNotifyBeats.has(session.key) ? "1" : nothing}
         data-session-key=${session.key}
         draggable="true"
         @dragstart=${(event: DragEvent) => {
