@@ -125,6 +125,7 @@ describe("boot registry", () => {
       "710-buddy-rig.ts",
       "720-composer-dock.ts",
       "730-metre-board.ts",
+      "740-classic-shell.ts",
     ]);
   });
 
