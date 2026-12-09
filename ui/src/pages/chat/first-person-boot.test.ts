@@ -1,0 +1,161 @@
+/* @vitest-environment jsdom */
+
+// K6-15 first-person boot: DOM side of laolao-first-person.js.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  firstPersonScopeOf,
+  installFirstPerson,
+  type FirstPersonBoot,
+} from "./first-person-boot.ts";
+
+const LEGACY_KEY = "__pinkieFirstPerson";
+let boot: FirstPersonBoot | null = null;
+
+type Observed = { callback: MutationCallback; watched: Node[] };
+
+function makeTarget(extra: Record<string, unknown> = {}) {
+  const observers: Observed[] = [];
+  const listeners = new Map<string, Array<() => void>>();
+  const target: Record<string, unknown> = {
+    document,
+    Pinkie: {
+      domWatch: {
+        createObserver: (callback: MutationCallback) => {
+          const entry: Observed = { callback, watched: [] };
+          observers.push(entry);
+          return { watch: (node: Node) => entry.watched.push(node) };
+        },
+      },
+    },
+    addEventListener: (type: string, fn: () => void) =>
+      listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+    setInterval: vi.fn(() => 7),
+    clearInterval: vi.fn(),
+    ...extra,
+  };
+  return { target, observers, listeners };
+}
+
+function mount(html: string): HTMLElement {
+  const app = document.createElement("openclaw-app");
+  app.innerHTML = html;
+  document.body.append(app);
+  return app;
+}
+
+afterEach(() => {
+  boot?.dispose();
+  boot = null;
+  document.body.innerHTML = "";
+  document.documentElement.removeAttribute("data-laolao-mode");
+});
+
+describe("firstPersonScopeOf", () => {
+  it("reports ancestry facts for a text node", () => {
+    const app = mount(
+      `<div class="chat-group assistant"><p id="a">我在</p><pre id="b">我</pre><a id="c" href="#">a/b.txt</a><hr><p id="d">稿</p><hr></div><div class="chat-group tool"><span id="e">我</span></div>`,
+    );
+    const text = (id: string) => app.querySelector(`#${id}`)?.firstChild as Node;
+    expect(firstPersonScopeOf(text("a"), "chat")).toMatchObject({
+      inSpeech: true,
+      inSkippedElement: false,
+      betweenRules: false,
+    });
+    expect(firstPersonScopeOf(text("b"), "chat").inSkippedElement).toBe(true);
+    expect(firstPersonScopeOf(text("c"), "chat").pathLikeLink).toBe(true);
+    expect(firstPersonScopeOf(text("d"), "chat").betweenRules).toBe(true);
+    expect(firstPersonScopeOf(text("e"), "chat")).toMatchObject({
+      inSpeech: false,
+      inToolGroupWithoutTextRow: true,
+    });
+    expect(firstPersonScopeOf(document.createTextNode("我"), undefined).inSpeech).toBe(false);
+  });
+});
+
+describe("installFirstPerson", () => {
+  it("rewrites assistant speech on start and leaves user text, code and tool rows alone", () => {
+    const app = mount(
+      `<div class="chat-group user"><p id="u">我想要</p></div><div class="chat-group assistant"><p id="a">我觉得可以</p><code id="c">我</code></div><div class="chat-group tool"><div class="chat-timeline-text-row"><span id="t">我先看看</span></div><span id="o">我输出</span></div>`,
+    );
+    const { target, observers } = makeTarget();
+    boot = installFirstPerson(target as never);
+    expect(app.querySelector("#u")?.textContent).toBe("我想要");
+    expect(app.querySelector("#a")?.textContent).toBe("碧琪觉得可以");
+    expect(app.querySelector("#c")?.textContent).toBe("我");
+    expect(app.querySelector("#t")?.textContent).toBe("碧琪先看看");
+    expect(app.querySelector("#o")?.textContent).toBe("我输出");
+    expect(app.dataset.pinkieFirstPersonWatch).toBe("1");
+    expect(observers[0].watched).toEqual([app]);
+  });
+
+  it("renders added subtrees and characterData mutations delivered by domWatch", () => {
+    const app = mount(`<div class="chat-group assistant"><p id="a">x</p></div>`);
+    const { target, observers } = makeTarget();
+    boot = installFirstPerson(target as never);
+    const added = document.createElement("p");
+    added.textContent = "我来帮你";
+    app.querySelector(".chat-group")?.append(added);
+    const textNode = app.querySelector("#a")?.firstChild as Text;
+    textNode.nodeValue = "我知道";
+    observers[0].callback(
+      [
+        { type: "childList", addedNodes: [added] },
+        { type: "characterData", target: textNode, addedNodes: [] },
+      ] as unknown as MutationRecord[],
+      {} as MutationObserver,
+    );
+    expect(added.textContent).toBe("碧琪来帮你");
+    expect(textNode.nodeValue).toBe("碧琪知道");
+  });
+
+  it("restores the original text entering metre and rewrites again leaving it", () => {
+    const app = mount(`<div class="chat-group assistant"><p id="a">我觉得可以</p></div>`);
+    const { target, listeners } = makeTarget();
+    boot = installFirstPerson(target as never);
+    expect(app.querySelector("#a")?.textContent).toBe("碧琪觉得可以");
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    listeners.get("laolao:modechange")?.forEach((fn) => fn());
+    expect(app.querySelector("#a")?.textContent).toBe("我觉得可以");
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    listeners.get("laolao:modechange")?.forEach((fn) => fn());
+    expect(app.querySelector("#a")?.textContent).toBe("碧琪觉得可以");
+  });
+
+  it("polls until openclaw-app exists, then watches once and stops polling", () => {
+    const { target, observers } = makeTarget();
+    boot = installFirstPerson(target as never);
+    expect(target.setInterval).toHaveBeenCalledTimes(1);
+    expect(observers).toHaveLength(0);
+    mount(`<div class="chat-group assistant"><p>我在</p></div>`);
+    expect(boot?.tryWatch()).toBe(true);
+    expect(boot?.tryWatch()).toBe(false);
+    expect(observers).toHaveLength(1);
+    expect(target.clearInterval).toHaveBeenCalledWith(7);
+  });
+
+  it("renders the study desk chat on its rendered event", () => {
+    const desk = document.createElement("div");
+    desk.id = "pinkie-desk-chat";
+    desk.innerHTML = `<div class="chat-group assistant"><p>我在这</p></div>`;
+    document.body.append(desk);
+    const { target, listeners } = makeTarget();
+    boot = installFirstPerson(target as never);
+    expect(desk.textContent).toBe("碧琪在这");
+    desk.querySelector("p")!.textContent = "我又来";
+    listeners.get("pinkie:desk-conversation-rendered")?.forEach((fn) => fn());
+    expect(desk.textContent).toBe("碧琪又来");
+  });
+
+  it("publishes the bridge and is inert when legacy owns it", () => {
+    const { target } = makeTarget();
+    boot = installFirstPerson(target as never);
+    expect(target[LEGACY_KEY]).toBe(boot?.bridge);
+    expect(boot?.bridge.render("我好")).toBe("碧琪好");
+    expect(boot?.bridge.render(5)).toBe(5);
+    expect((target.Pinkie as { firstPerson: unknown }).firstPerson).toBe(boot?.bridge);
+    const legacy = makeTarget();
+    legacy.target[LEGACY_KEY] = {};
+    expect(installFirstPerson(legacy.target as never)).toBeNull();
+    expect(installFirstPerson({})).toBeNull();
+  });
+});

@@ -66,6 +66,10 @@ describe("describeUnavailable", () => {
   });
 });
 
+it("uses the supplied availability guidance", () => {
+  expect(describeUnavailable(engine({ id: "external", available: false, unavailableHint: "\u8bf7\u5148\u767b\u5f55" }))).toBe("\u8bf7\u5148\u767b\u5f55");
+});
+
 describe("selectEngine", () => {
   it("selects an available engine and defaults to its first model", () => {
     const state = createEngineMenuState([

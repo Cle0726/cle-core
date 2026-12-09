@@ -14,6 +14,8 @@
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
 import { getDefaultAgentsBridge } from "../agents-bridge-runtime.js";
 import type { AgentsBridge } from "../agents-bridge/index.js";
+import { getDefaultThreadEventsSubsystem } from "../thread-events-subsystem.js";
+import { isBoardDispatchPaused } from "./metre-board.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 function paramRecord(params: unknown): Record<string, unknown> {
@@ -78,6 +80,18 @@ export function createAgentsBridgeHandlers(bridge?: AgentsBridge): GatewayReques
       const providerThreadId = readString(input, "providerThreadId");
       const parentThreadId = readString(input, "parentThreadId");
       const title = readString(input, "title");
+      // K8-4: a paused board (metre.board.pause / stopAll) accepts no new voices.
+      if (isBoardDispatchPaused(getDefaultThreadEventsSubsystem(), parentThreadId)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "metre board is paused: new work is not dispatched",
+          ),
+        );
+        return;
+      }
       try {
         const session = await resolveBridge().startSession({
           threadId,

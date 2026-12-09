@@ -22,20 +22,73 @@ export class MetreDiffPanel extends LitElement {
     :host {
       display: grid;
       grid-template-columns: 240px 1fr;
+      grid-template-rows: auto minmax(0, 1fr);
       min-height: 0;
       height: 100%;
       border: 1px solid var(--metre-line);
-      background: var(--metre-surface);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--metre-card);
+      box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
+    }
+    /* Panel title row, same geometry as <metre-ensemble-board>'s .board-head. */
+    .board-head {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 14px 12px 18px;
+      border-bottom: 1px solid var(--metre-line);
+    }
+    .board-title {
+      margin: 0;
+      min-width: 0;
+      font: 400 22px/1.2 var(--metre-serif, Georgia, serif);
+      color: var(--metre-text, #1b1a18);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .close-btn {
+      appearance: none;
+      width: 30px;
+      height: 30px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--metre-muted, #77736b);
+      cursor: pointer;
+    }
+    .close-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+    .close-btn:hover {
+      background: var(--metre-hover, #f0eee6);
+      color: var(--metre-text, #1b1a18);
+    }
+    .close-btn:focus-visible {
+      outline: 2px solid var(--metre-accent, #2f4bb0);
+      outline-offset: 2px;
     }
     .tree-pane {
       border-right: 1px solid var(--metre-line);
       overflow: auto;
       display: flex;
       flex-direction: column;
+      background: var(--metre-sidebar);
+      padding: 8px;
+      gap: 8px;
     }
     .summary {
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--metre-line);
+      padding: 8px 10px;
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
+      background: var(--metre-card);
       font-size: 12px;
       color: var(--metre-muted);
       display: flex;
@@ -49,14 +102,17 @@ export class MetreDiffPanel extends LitElement {
       color: var(--metre-v4);
     }
     .truncated-note {
-      padding: 6px 12px;
+      padding: 8px 10px;
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
       font-size: 12px;
       color: var(--metre-danger);
-      border-bottom: 1px solid var(--metre-line);
+      background: var(--metre-card);
     }
     .view-pane {
       overflow: auto;
       min-width: 0;
+      background: var(--metre-card);
     }
   `;
 
@@ -72,6 +128,27 @@ export class MetreDiffPanel extends LitElement {
       null;
 
     return html`
+      <div class="board-head">
+        <h2 class="board-title">差异</h2>
+        <button
+          type="button"
+          class="close-btn"
+          aria-label="收起差异"
+          title="收起"
+          @click=${this.handleClose}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M5 5l10 10M15 5L5 15" />
+          </svg>
+        </button>
+      </div>
       <div class="tree-pane">
         <div class="summary">
           <span>共 ${summary.fileCount} 个文件</span>
@@ -94,4 +171,9 @@ export class MetreDiffPanel extends LitElement {
       </div>
     `;
   }
+
+  /** Same close contract as the 总谱 dock: the host's `.workbench-slot` listens for `workbench-close`. */
+  private readonly handleClose = (): void => {
+    this.dispatchEvent(new CustomEvent("workbench-close", { bubbles: true, composed: true }));
+  };
 }

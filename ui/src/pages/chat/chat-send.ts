@@ -15,6 +15,7 @@ import type {
 } from "../../lib/chat/chat-types.ts";
 import { isUnconfirmedQueueItem } from "../../lib/chat/chat-types.ts";
 import { parseSlashCommand } from "../../lib/chat/commands.ts";
+import { runWebGptBeforeSend } from "../../lib/composer-extensions/web-gpt-collab-send-hook.ts";
 import {
   scopedAgentIdForSession,
   visibleSessionMatches,
@@ -79,6 +80,7 @@ import {
   type ChatInputHistoryKeyResult,
   type ChatInputHistoryState,
 } from "./input-history.ts";
+import { isChatPaneBusy, isReadonlySessionKey } from "./message-actions-helpers.ts";
 import { controlUiNowMs, roundedControlUiDurationMs } from "./performance.ts";
 import {
   handleAbortChat,
@@ -1279,6 +1281,32 @@ export async function handleSendChat(
   const replyTarget = host.chatReplyTarget;
   const effectiveMessage = replyTarget ? prependReplyQuote(message, replyTarget) : message;
 
+  if (messageOverride == null && shouldInterpretChatCommands && effectiveMessage) {
+    const webGptOutcome = await runWebGptBeforeSend({
+      sessionKey: submittedSessionKey,
+      message: effectiveMessage,
+      hasAttachments,
+      isCurrent: () => host.sessionKey === submittedSessionKey,
+    });
+    if (webGptOutcome === "cancelled" || webGptOutcome === "blocked") {
+      return;
+    }
+    if (webGptOutcome === "web-direct") {
+      if (host.sessionKey === submittedSessionKey) {
+        recordNonTranscriptInputHistory(host, message);
+        if (host.chatMessage === previousDraft) {
+          host.chatMessage = "";
+        }
+        if (host.chatReplyTarget === replyTarget) {
+          host.chatReplyTarget = null;
+        }
+        resetChatInputHistoryNavigation(host);
+        await loadChatHistory(host as unknown as ChatState);
+      }
+      return;
+    }
+  }
+
   const refreshSessions = shouldInterpretChatCommands && isChatResetCommand(message);
   const submitKey = chatSubmitKey(
     host,
@@ -1393,28 +1421,41 @@ function escapeMarkdownInline(value: string): string {
 
 export const flushChatQueueForEvent = flushChatQueue;
 
-/**
- * Edit a user message and resend it. The backend `chat.edit` method is not
- * wired yet (tracked separately); this calls it so the request shape is
- * final and ready, and surfaces a connect-style error until it lands.
- */
+/** Edit a transcript branch through the Pinkie gateway and refresh its history. */
 export async function handleEditChatMessage(
   state: ChatHost,
   detail: { messageKey: string; entryId: string; text: string },
-): Promise<void> {
-  const text = detail.text.trim();
-  if (!text || !state.client) {
-    return;
+): Promise<boolean> {
+  const key = state.sessionKey;
+  if (
+    !detail.text.trim() ||
+    !detail.entryId ||
+    !state.client ||
+    isChatPaneBusy(state) ||
+    isReadonlySessionKey(key)
+  ) {
+    return false;
   }
-  const routing = resolveChatSendRouting(state, {});
   try {
-    await state.client.request("chat.edit", {
-      sessionKey: routing.sessionKey,
-      ...(routing.sessionId ? { sessionId: routing.sessionId } : {}),
-      entryId: detail.entryId,
-      text,
-    });
+    const result = await state.client.request<{ ok?: boolean; error?: string }>(
+      "pinkie.chat.edit",
+      {
+        key,
+        entryId: detail.entryId,
+        text: detail.text,
+      },
+    );
+    if (!result?.ok) {
+      throw new Error(result?.error || "\u6ca1\u6539\u6210\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5");
+    }
+    if (state.sessionKey === key) {
+      await loadChatHistory(state as unknown as ChatState);
+    }
+    return true;
   } catch (err) {
-    setChatError(state, formatConnectError(err));
+    if (state.sessionKey === key) {
+      setChatError(state, formatConnectError(err));
+    }
+    return false;
   }
 }

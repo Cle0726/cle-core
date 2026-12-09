@@ -2,7 +2,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { styleMap } from "lit/directives/style-map.js";
-import type { SessionsListResult } from "../../api/types.ts";
+import type { ModelCatalogEntry, SessionsListResult } from "../../api/types.ts";
 import type { ChatSendShortcut } from "../../app/settings.ts";
 import { icons } from "../../components/icons.ts";
 import type { ProviderQuotaPillProps } from "../../components/provider-quota-pill.ts";
@@ -19,6 +19,7 @@ import {
   handleChatAttachmentDrop,
   renderChatComposer,
   resetChatComposerState,
+  type ChatComposerResearch,
 } from "./components/chat-composer.ts";
 import {
   renderSessionWorkspaceRail,
@@ -39,6 +40,8 @@ import {
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
+import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
+import type { QueueSteerView } from "./queue-steer-native.ts";
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
 import type { ChatRunUiStatus } from "./run-lifecycle.ts";
@@ -121,6 +124,8 @@ export type ChatProps = {
   onQueueRemove: (id: string) => void;
   onQueueRetry?: (id: string) => void;
   onQueueSteer?: (id: string) => void;
+  /** K6 queue-steer: follow-up toggle + queue row labels. */
+  followUp?: QueueSteerView | null;
   onGoalCommand?: (command: string) => void;
   onDismissSideResult?: () => void;
   onNewSession: () => void;
@@ -142,12 +147,21 @@ export type ChatProps = {
   onChatScroll?: (event: Event) => void;
   basePath?: string;
   composerControls?: TemplateResult | typeof nothing;
+  /** K6 composer-tray: the 「深度研究」 switch; omitted when the pane has no gateway. */
+  research?: ChatComposerResearch;
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
   onClearReply?: () => void;
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>;
+  messageActions?: MessageActionsRuntime;
+  messageActionsVersion?: number;
+  messageActionModels?: ModelCatalogEntry[];
   sessionWorkspace?: SessionWorkspaceProps;
 };
 
@@ -202,6 +216,9 @@ export function renderChat(props: ChatProps) {
     onSetReply: props.onSetReply,
     isPaneBusy: props.isPaneBusy,
     onEditMessage: props.onEditMessage,
+    messageActions: props.messageActions,
+    messageActionsVersion: props.messageActionsVersion,
+    messageActionModels: props.messageActionModels,
     onFocusComposer: () =>
       chatSection
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
@@ -239,6 +256,7 @@ export function renderChat(props: ChatProps) {
     realtimeTalkDetail: props.realtimeTalkDetail,
     realtimeTalkConversation: props.realtimeTalkConversation,
     composerControls: props.composerControls,
+    research: props.research,
     getDraft: props.getDraft,
     onDraftChange: props.onDraftChange,
     onRequestUpdate: requestUpdate,
@@ -252,6 +270,7 @@ export function renderChat(props: ChatProps) {
     onQueueRemove: props.onQueueRemove,
     onQueueRetry: props.onQueueRetry,
     onQueueSteer: props.onQueueSteer,
+    followUp: props.followUp,
     onGoalCommand: props.onGoalCommand,
     onDismissSideResult: props.onDismissSideResult,
     onNewSession: props.onNewSession,

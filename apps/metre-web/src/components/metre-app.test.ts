@@ -30,6 +30,7 @@ import {
   deriveConnectionModel,
   MetreApp,
   MetreThreadBridge,
+  nextSidebarToggle,
   nextTopbarPaneMode,
   projectLiveEnsembleBoardModel,
   resolveCommandPaletteAction,
@@ -40,6 +41,7 @@ import {
   resolveSplitModeFromMedia,
   resolveWorkspaceShortcut,
   safetyControllerCacheKeyChanged,
+  sidebarYieldsToWorkbench,
   stripTempoArrow,
   toggleLiveOverlay,
   toThreadTurnItem,
@@ -56,6 +58,10 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import type { CompareModel } from "../state/compare-state.js";
+import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
+import { loadScenarioFixture } from "../testing/scenario-loader.js";
+import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
 const THREAD_ID = "t1";
 
@@ -507,6 +513,31 @@ describe("resolveSplitMode & resolveSplitModeFromMedia", () => {
   });
 });
 
+describe("narrow sidebar yields to an open workbench", () => {
+  it("only yields in overlay mode while the workbench is open", () => {
+    expect(sidebarYieldsToWorkbench("overlay", true)).toBe(true);
+    expect(sidebarYieldsToWorkbench("overlay", false)).toBe(false);
+    expect(sidebarYieldsToWorkbench("dock", true)).toBe(false);
+    expect(sidebarYieldsToWorkbench("dock", false)).toBe(false);
+  });
+
+  it("brings a yielded sidebar back by closing the workbench, not by collapsing it", () => {
+    for (const collapsed of [false, true]) {
+      expect(nextSidebarToggle(collapsed, "overlay", true)).toEqual({
+        sidebarCollapsed: false,
+        closeWorkbench: true,
+      });
+    }
+  });
+
+  it("keeps the plain collapse/expand toggle everywhere else", () => {
+    expect(nextSidebarToggle(false, "overlay", false)).toEqual({ sidebarCollapsed: true, closeWorkbench: false });
+    expect(nextSidebarToggle(true, "overlay", false)).toEqual({ sidebarCollapsed: false, closeWorkbench: false });
+    expect(nextSidebarToggle(false, "dock", true)).toEqual({ sidebarCollapsed: true, closeWorkbench: false });
+    expect(nextSidebarToggle(true, "dock", false)).toEqual({ sidebarCollapsed: false, closeWorkbench: false });
+  });
+});
+
 describe("toggleLiveOverlay & closeLiveOverlay", () => {
   it("opens from null, switches exclusively between overlays, and closes on repeat toggle", () => {
     expect(toggleLiveOverlay(null, "shortcuts-help")).toBe("shortcuts-help");
@@ -651,37 +682,28 @@ describe("resolveEffectiveSettings & live safety overlay gates", () => {
   it("gates approval modal and lock gate on having both active state AND a controller", () => {
     const queueWithPrimary: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
       queued: [],
     };
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     expect(canRenderLiveApprovalModal(queueWithPrimary, null)).toBe(false);
     expect(canRenderLiveApprovalModal({ primary: null, queued: [] }, approvalController)).toBe(false);
     expect(canRenderLiveApprovalModal(queueWithPrimary, approvalController)).toBe(true);
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, null)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: false, configured: true }, lockController)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, lockController)).toBe(true);
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, null)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: false, required: true, unlocked: true, lockedUntil: 0, configured: true }, lockController)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, lockController)).toBe(true);
   });
 });
 
@@ -739,11 +761,11 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
   it("wires approvalController and onApprovalQueueChanged to metre-approval-modal, and omits modal without controller", async () => {
     const queue: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
@@ -763,12 +785,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(app.shadowRoot!.querySelector("metre-approval-modal")).toBeNull();
 
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     const onApprovalQueueChanged = vi.fn();
@@ -792,7 +809,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
       sessions: [],
       connection: "connected",
       selectedKey: null,
-      lockStatus: { locked: true, configured: true },
+      lockStatus: { locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true },
     };
     document.body.appendChild(app);
     await app.updateComplete;
@@ -800,11 +817,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     // Without lockController, an un-unlockable dead-end gate must not mount.
     expect(app.shadowRoot!.querySelector("metre-lock-gate")).toBeNull();
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
     const onLockUnlocked = vi.fn();
     app.model = {
       ...app.model,
@@ -874,5 +887,285 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     };
     expect(timeline.items).toHaveLength(3);
     expect(timeline.items[2]?.envelope?.payload?.text).toBe("刚发出的消息");
+  });
+
+  it("forwards model.backgroundJobs to metre-timeline and exposes syncThread for background catch-up", async () => {
+    const rpc: ThreadRpc = {
+      request: vi.fn(async (method: string, params: Readonly<Record<string, unknown>>) => {
+        if (method === "chat.history") {
+          return { sessionKey: String(params.sessionKey ?? ""), messages: [] };
+        }
+        return {
+          threadId: String(params.threadId ?? ""),
+          mode: "snapshot",
+          events: [
+            {
+              sequence: 1,
+              threadId: String(params.threadId ?? ""),
+              kind: "assistant_message",
+              payload: { role: "assistant", text: `已补齐 ${String(params.threadId ?? "")}` },
+            },
+          ],
+          lastSequence: 1,
+          synchronized: true,
+        };
+      }),
+    };
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [
+        { key: "agent:metre:a", label: "A" },
+        { key: "agent:metre:b", label: "B" },
+      ],
+      connection: "connected",
+      selectedKey: "agent:metre:a",
+      rpc,
+      backgroundJobs: [{ jobId: "bg-1", detail: "后台编译", startedAt: 100 }],
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const timeline = app.shadowRoot!.querySelector("metre-timeline") as HTMLElement & {
+      backgroundJobs: ReadonlyArray<{ jobId: string }>;
+    };
+    expect(timeline.backgroundJobs).toEqual([{ jobId: "bg-1", detail: "后台编译", startedAt: 100 }]);
+
+    const syncedB = await app.syncThread("agent:metre:b");
+    expect(syncedB).toHaveLength(1);
+    expect(
+      (syncedB[0] as { type: "event"; envelope: { payload: { text?: string } } }).envelope.payload.text,
+    ).toBe("已补齐 agent:metre:b");
+  });
+});
+
+// K8-3 complete-shell scenario render (this file's own addition): `mw-split-board`
+// is the one §5.3 scenario that assembles the genuine `<metre-live-layout>`
+// three-column shell (see metre-app.ts's `renderFullShellScenario`) instead of
+// the separate `.scenario-*` markup every other scenario still renders.
+describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("mounts the real three-column shell with sidebar rows, timeline, composer draft, and workbench pane", async () => {
+    const snapshot = buildScenarioAppSnapshot(loadScenarioFixture("mw-split-board"));
+    const app = document.createElement("metre-app") as MetreApp;
+    app.scenarioSnapshot = snapshot;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    // The real shell mounts -- not the separate `.scenario-workbench`/
+    // `.scenario-bar` markup the other 11 scenarios still render.
+    expect(app.shadowRoot!.querySelector("metre-live-layout")).not.toBeNull();
+    expect(app.shadowRoot!.querySelector(".scenario-workbench")).toBeNull();
+    expect(app.shadowRoot!.querySelector(".scenario-bar")).toBeNull();
+
+    const sidebar = app.shadowRoot!.querySelector("metre-sidebar-panel");
+    expect(sidebar).not.toBeNull();
+    expect((sidebar as unknown as { roots: readonly unknown[] }).roots.length).toBeGreaterThan(0);
+
+    const timeline = app.shadowRoot!.querySelector("metre-timeline");
+    expect(timeline).not.toBeNull();
+    expect((timeline as unknown as { items: readonly unknown[] }).items.length).toBeGreaterThan(0);
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar");
+    expect(composer).not.toBeNull();
+    expect((composer as unknown as { value: string }).value.length).toBeGreaterThan(0);
+
+    // Workbench slot renders the dedicated `renderFullShellSummaryPane` helper,
+    // NOT the shared `renderScenarioWorkbenchPane` the narrow/floating
+    // `.scenario-workbench` path still uses elsewhere in this file -- that
+    // shared helper's two-tab "主对话"/summary switcher defaults to the
+    // "主对话" tab, which leaves `<metre-workbench-pane>`'s default slot
+    // empty (its content div only paints while a tab is selected -- see
+    // that component's `renderBody()`), so every past screenshot of this
+    // column was an empty tab shell. This asserts real summary content is
+    // actually present in the slot, not just the tab's metadata.
+    const workbenchPane = app.shadowRoot!.querySelector("metre-workbench-pane");
+    expect(workbenchPane).not.toBeNull();
+    const summaryBody = workbenchPane!.querySelector('[data-testid="scenario-summary-body"]');
+    expect(summaryBody).not.toBeNull();
+    expect(summaryBody!.textContent?.trim().length).toBeGreaterThan(0);
+    // The single active tab is the summary itself -- never a tab that
+    // switches back to "主对话", which already owns its own column here.
+    expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
+    expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
+  });
+});
+
+describe("MetreApp W10 live compare entry/abort/reset buttons", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  const completedCompareModel: CompareModel = {
+    sides: [
+      { id: "a", label: "方案一", status: "complete", text: "答案一" },
+      { id: "b", label: "方案二", status: "complete", text: "答案二" },
+    ],
+    resolution: null,
+  };
+
+  const twoModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [
+          { id: "model-alpha", label: "Model Alpha" },
+          { id: "model-beta", label: "Model Beta" },
+        ],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
+  const oneModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [{ id: "model-alpha", label: "Model Alpha" }],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
+  it("enables compare-start-btn once a draft is typed and dispatches metre-compare-start with the draft", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "agent:metre:main",
+      engineMenuState: twoModelEngineMenuState,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const startBtn = () =>
+      app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-start-btn"]');
+    expect(startBtn()).not.toBeNull();
+    expect(startBtn()!.disabled).toBe(true);
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+    composer.dispatchEvent(
+      new CustomEvent("metre-composer-input", {
+        detail: { value: "  比较两种写法  " },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+    expect(startBtn()!.disabled).toBe(false);
+
+    const onStart = vi.fn();
+    document.body.addEventListener("metre-compare-start", onStart);
+    startBtn()!.click();
+    await app.updateComplete;
+    document.body.removeEventListener("metre-compare-start", onStart);
+
+    expect(onStart).toHaveBeenCalledTimes(1);
+    const event = onStart.mock.calls[0]![0] as CustomEvent;
+    expect(event.bubbles).toBe(true);
+    expect(event.composed).toBe(true);
+    expect(event.detail).toMatchObject({
+      sessionKey: "agent:metre:main",
+      prompt: "比较两种写法",
+    });
+    // Mirrors CompareLiveController.startCompare's guard: both models set and distinct.
+    const { sideA, sideB } = event.detail as { sideA: { model: unknown }; sideB: { model: unknown } };
+    expect(sideA.model).toBe("model-alpha");
+    expect(sideB.model).toBe("model-beta");
+    expect((composer as unknown as { value: string }).value).toBe("");
+  });
+
+  it("keeps compare-start-btn disabled with tooltip when fewer than two distinct models are available", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "agent:metre:main",
+      engineMenuState: oneModelEngineMenuState,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const startBtn = () =>
+      app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-start-btn"]');
+    expect(startBtn()).not.toBeNull();
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+    composer.dispatchEvent(
+      new CustomEvent("metre-composer-input", {
+        detail: { value: "比较两种写法" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+
+    expect(startBtn()!.disabled).toBe(true);
+    expect(startBtn()!.title).toContain("两个可用模型");
+
+    const onStart = vi.fn();
+    document.body.addEventListener("metre-compare-start", onStart);
+    startBtn()!.click();
+    await app.updateComplete;
+    document.body.removeEventListener("metre-compare-start", onStart);
+
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("renders compare-abort-btn while compareActive and dispatches metre-compare-abort", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    const model = {
+      sessions: [],
+      connection: "connected" as const,
+      selectedKey: "agent:metre:main",
+      compareActive: true,
+    };
+    app.model = model;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector('[data-testid="compare-start-btn"]')).toBeNull();
+    const abortBtn = app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-abort-btn"]');
+    expect(abortBtn).not.toBeNull();
+
+    const onAbort = vi.fn();
+    app.addEventListener("metre-compare-abort", onAbort);
+    abortBtn!.click();
+    expect(onAbort).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders compare-reset-btn inside .live-compare-dock once compare is done and dispatches metre-compare-reset", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    const model = {
+      sessions: [],
+      connection: "connected" as const,
+      selectedKey: "agent:metre:main",
+      compareModel: completedCompareModel,
+      compareActive: false,
+    };
+    app.model = model;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector('[data-testid="compare-abort-btn"]')).toBeNull();
+    const resetBtn = app.shadowRoot!.querySelector<HTMLButtonElement>(
+      '.live-compare-dock [data-testid="compare-reset-btn"]',
+    );
+    expect(resetBtn).not.toBeNull();
+
+    const onReset = vi.fn();
+    app.addEventListener("metre-compare-reset", onReset);
+    resetBtn!.click();
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 });

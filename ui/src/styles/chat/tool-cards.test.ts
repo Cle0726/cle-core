@@ -6,10 +6,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(join(import.meta.dirname, "tool-cards.css"), "utf8").replace(
-  /\/\*[\s\S]*?\*\//g,
-  "",
-);
+const css = readFileSync(
+  join(import.meta.dirname, "..", "boot", "834-tool-stream.css"),
+  "utf8",
+).replace(/\/\*[\s\S]*?\*\//g, "");
 const skinCss = readFileSync(join(import.meta.dirname, "..", "skin-theme.css"), "utf8").replace(
   /\/\*[\s\S]*?\*\//g,
   "",

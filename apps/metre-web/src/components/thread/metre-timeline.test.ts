@@ -62,6 +62,30 @@ describe("metre-timeline: empty and populated rendering", () => {
     expect((rendered[0] as MetreTurnItem).item).toEqual(items[0]);
     expect((rendered[2] as MetreTurnItem).item).toEqual(items[2]);
   });
+
+  it("wraps rendered items in the centered reading column, omitted entirely in the empty state", async () => {
+    const { el: empty } = await mountTimeline([]);
+    expect(empty.shadowRoot!.querySelector(".column")).toBeNull();
+
+    const { el: populated } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const column = populated.shadowRoot!.querySelector(".column");
+    expect(column).not.toBeNull();
+    expect(column!.querySelectorAll("metre-turn-item").length).toBe(2);
+  });
+});
+
+describe("metre-timeline: stylesheet", () => {
+  // A single backslash before a digit (e.g. content: "\2193") is an invalid
+  // template-literal escape: the cooked string is undefined, Lit's css tag
+  // stringifies it to "undefined", and the live shell renders the timeline
+  // with no .column padding -- assistant text flush against the sidebar.
+  it("ships the real css text, including the reading column's inset and the back-to-bottom arrow", () => {
+    const ctor = customElements.get("metre-timeline") as unknown as { styles: { cssText: string } };
+    const cssText = String(ctor.styles.cssText);
+    expect(cssText).not.toBe("undefined");
+    expect(cssText).toMatch(/\.column\s*\{[^}]*max-width:\s*760px[^}]*padding:\s*20px 28px 36px/);
+    expect(cssText).toContain('content: "\\2193"');
+  });
 });
 
 describe("metre-timeline: scroll anchor and back-to-bottom", () => {
@@ -224,5 +248,65 @@ describe("metre-timeline: unread count", () => {
 
     expect(el.shadowRoot!.querySelector(".back-to-bottom")).toBeNull();
     expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+  });
+
+  it("resets the stale unread count when the item list shrinks while locked away from the bottom (session switch)", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 0;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    el.items = [makeEventItem(1), makeEventItem(2), makeEventItem(3)];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("1");
+
+    // Switching to a different, shorter session's item list -- not new unread
+    // messages, so the stale badge from the old session must not survive.
+    el.items = [makeEventItem(101)];
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+  });
+});
+
+describe("metre-timeline: background jobs strip (W3)", () => {
+  it("omits the background strip when backgroundJobs is empty and renders active jobs when populated", async () => {
+    const { el } = await mountTimeline([makeEventItem(1)]);
+    expect(el.shadowRoot!.querySelector('[data-testid="timeline-background-strip"]')).toBeNull();
+
+    el.backgroundJobs = [
+      { jobId: "job-1", detail: "编译任务", startedAt: 100 },
+      { jobId: "job-2", startedAt: 200 },
+    ];
+    await el.updateComplete;
+
+    const strip = el.shadowRoot!.querySelector('[data-testid="timeline-background-strip"]');
+    expect(strip).not.toBeNull();
+    expect(strip?.getAttribute("role")).toBe("status");
+    expect(strip?.textContent).toContain("后台任务（2）");
+    expect(strip?.textContent).toContain("job-1 · 编译任务");
+    expect(strip?.textContent).toContain("job-2");
+  });
+});
+
+describe("metre-timeline styles (VP-EMPTY)", () => {
+  it("keeps a real stylesheet: the arrow escape must not void the css template", async () => {
+    const { MetreTimeline } = await import("./metre-timeline.ts");
+    const styles = MetreTimeline.styles as { cssText: string };
+    // A bare backslash-digit escape inside css`` makes the cooked string
+    // undefined, so Lit adopted a sheet whose whole text was "undefined".
+    expect(styles.cssText.trim()).not.toBe("undefined");
+    expect(styles.cssText).toContain(".empty");
+    expect(styles.cssText).toContain("max-width: 760px");
+    expect(styles.cssText).toContain(`content: "${String.fromCharCode(92)}2193"`);
+  });
+
+  it("renders the empty copy inside the centred empty block", async () => {
+    const { container, el } = await mountTimeline([]);
+    const empty = el.shadowRoot?.querySelector(".scroll > .empty");
+    expect(empty?.textContent?.trim()).toBe("暂无内容");
+    container.remove();
   });
 });

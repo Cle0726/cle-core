@@ -20,6 +20,7 @@ import {
   createGatewayThreadEventsBridge,
   inferApprovalThreadId,
   AGENT_BRIDGE_EVENT_KINDS,
+  CHAT_USER_MESSAGE_EVENT_KIND,
 } from "./thread-events-gateway-bridge.js";
 import { createThreadEventsSubsystem } from "./thread-events-subsystem.js";
 import { createThreadEventStore } from "./thread-events.js";
@@ -239,6 +240,91 @@ describe("K8-3 PR-0a: session changeover -> session_replaced (TDD red)", () => {
   it("exposes stable event-kind constants for the front-end contract", () => {
     expect(AGENT_BRIDGE_EVENT_KINDS.assistant).toBe("assistant_message");
     expect(AGENT_BRIDGE_EVENT_KINDS.tool).toBe("tool_call");
+  });
+});
+
+describe("K8-3 K1: chat.send user turn -> user_message thread-event", () => {
+  it("projects a chat.user_message broadcast into a user_message envelope, registering the thread", () => {
+    const subsystem = createThreadEventsSubsystem();
+    const bridge = createGatewayThreadEventsBridge(subsystem);
+
+    bridge.handleBroadcast("chat.user_message", {
+      sessionKey: "agent:main:main",
+      runId: "run-1",
+      text: "hello there",
+      messageId: "run-1:user",
+      agentId: "main",
+    });
+
+    expect(subsystem.listThreads().map((row) => row.threadId)).toEqual(["agent:main:main"]);
+    const events = replay(subsystem, "agent:main:main");
+    expect(events).toHaveLength(1);
+    expect(events[0]?.kind).toBe(CHAT_USER_MESSAGE_EVENT_KIND);
+    expect(events[0]?.kind).toBe("user_message");
+    expect(events[0]?.commandId).toBe("run-1");
+    expect(events[0]?.payload).toMatchObject({
+      text: "hello there",
+      role: "user",
+      messageId: "run-1:user",
+      agentId: "main",
+    });
+  });
+
+  it("does not re-register an already-known thread and omits agentId when absent", () => {
+    const subsystem = createThreadEventsSubsystem();
+    const bridge = createGatewayThreadEventsBridge(subsystem);
+    subsystem.registerThread({ threadId: "agent:main:main", title: "existing" });
+
+    bridge.handleBroadcast("chat.user_message", {
+      sessionKey: "agent:main:main",
+      runId: "run-2",
+      text: "no agent id here",
+      messageId: "run-2:user",
+    });
+
+    expect(subsystem.listThreads()).toEqual([{ threadId: "agent:main:main", title: "existing" }]);
+    const events = replay(subsystem, "agent:main:main");
+    expect(events[0]?.payload).toEqual({
+      text: "no agent id here",
+      role: "user",
+      messageId: "run-2:user",
+    });
+  });
+
+  it("never mutates the broadcast payload and silently drops payloads missing sessionKey/text/messageId", () => {
+    const subsystem = createThreadEventsSubsystem();
+    const bridge = createGatewayThreadEventsBridge(subsystem);
+    const payload = Object.freeze({
+      sessionKey: "agent:main:main",
+      runId: "run-3",
+      text: "frozen",
+      messageId: "run-3:user",
+    });
+    const frozenCopy = JSON.parse(JSON.stringify(payload));
+
+    bridge.handleBroadcast("chat.user_message", payload);
+    expect(payload).toEqual(frozenCopy);
+
+    const badPayloads: unknown[] = [
+      null,
+      "nope",
+      { sessionKey: "agent:main:main", text: "missing messageId" },
+      { sessionKey: "agent:main:main", messageId: "m1", text: "" },
+      { text: "missing sessionKey", messageId: "m1" },
+      Object.defineProperty({}, "sessionKey", {
+        get() {
+          throw new Error("hostile getter");
+        },
+      }),
+    ];
+    for (const bad of badPayloads) {
+      expect(() => bridge.handleBroadcast("chat.user_message", bad)).not.toThrow();
+    }
+
+    // Only the one valid broadcast above landed.
+    expect(replay(subsystem, "agent:main:main").map((event) => event.kind)).toEqual([
+      "user_message",
+    ]);
   });
 });
 
