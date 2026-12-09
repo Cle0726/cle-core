@@ -68,9 +68,15 @@ export interface LongPaste {
   editPaste(state: ChatPaneState, attachment: ChatAttachment): void;
   /** Paste + chip-click listeners on the document. */
   bind(): () => void;
+  /** Tags the composer chips of this module's pastes with `data-pinkie-paste` (styling hook). */
+  markChips(): void;
 }
 
-export function createLongPaste(kit: SessionToolsKit): LongPaste {
+/** The upstream file chip in the composer's attachment preview. */
+const FILE_CHIP = ".agent-chat__input .chat-attachment-thumb--file";
+export const PASTE_CHIP_ATTR = "data-pinkie-paste";
+
+export function createLongPaste(kit: SessionToolsKit, onChange?: () => void): LongPaste {
   const { doc, win } = kit;
   const refresh = () => kit.pane()?.requestUpdate?.();
   const stateOf = (node: Element): ChatPaneState | undefined =>
@@ -80,6 +86,7 @@ export function createLongPaste(kit: SessionToolsKit): LongPaste {
     state.chatAttachments = [...(state.chatAttachments || []), pasteAttachment(text)];
     refresh();
     state.requestUpdate?.();
+    onChange?.();
   };
 
   const pasteEntry = (state: ChatPaneState, chip: Element): ChatAttachment | undefined => {
@@ -197,5 +204,12 @@ export function createLongPaste(kit: SessionToolsKit): LongPaste {
     };
   };
 
-  return { editPaste, bind };
+  const markChips = (): void => {
+    for (const chip of doc.querySelectorAll(FILE_CHIP)) {
+      const state = stateOf(chip);
+      chip.toggleAttribute(PASTE_CHIP_ATTR, Boolean(state && pasteEntry(state, chip)));
+    }
+  };
+
+  return { editPaste, bind, markChips };
 }

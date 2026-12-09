@@ -47,6 +47,22 @@ describe("styles/boot/745-session-tools.css (laolao-session-tools.css)", () => {
     expect(rule).toContain("white-space:nowrap");
   });
 
+  it("sizes only tagged paste chips to the toolbar row and drops the toast below it", () => {
+    // kreview4 ①: the 180×60 upstream file chip truncated 「粘贴的文字 · 1,250 字」 and the
+    // shared toast covered its lower half.
+    const chip =
+      'html:not([data-laolao-mode="metre"]) .agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste] {';
+    const rule = text.split("\n").find((line) => line.startsWith(chip)) ?? "";
+    expect(rule).toContain("width:max-content");
+    expect(rule).toContain("max-width:min(360px,100%)");
+    expect(rule).toContain("height:28px");
+    expect(text).toContain(
+      'html:not([data-laolao-mode="metre"]):has(.agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste]) .laolao-toast { bottom:8px }',
+    );
+    // Untagged file chips (user-attached files) keep the upstream size.
+    expect(text).not.toMatch(/\.chat-attachment-thumb--file(?!\[data-pinkie-paste\])[^{]*\{/u);
+  });
+
   it("is auto-imported from styles/boot, not hand-imported by styles.css", () => {
     expect(readFileSync(registryUrl, "utf8")).toContain('import.meta.glob("../styles/boot/*.css"');
     expect(readFileSync(stylesUrl, "utf8")).not.toContain("session-tools.css");

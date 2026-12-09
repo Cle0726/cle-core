@@ -110,4 +110,31 @@ describe("C1 long paste", () => {
     document.querySelector<HTMLButtonElement>('[aria-label="删除这段粘贴"]')?.click();
     expect(pane.state!.chatAttachments).toHaveLength(0);
   });
+
+  it("tags only its own paste chips for the compact chip style", () => {
+    const { pane, input, ta } = composer();
+    const onChange = vi.fn();
+    const longPaste = createLongPaste(createSessionToolsKit(host), onChange);
+    dispose = longPaste.bind();
+    const text = Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join("\n");
+    paste(ta, text);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const att = pane.state!.chatAttachments![0] as { fileName: string };
+    const chip = (name: string) => {
+      const node = document.createElement("div");
+      node.className = "chat-attachment-thumb chat-attachment-thumb--file";
+      node.innerHTML = `<div class="chat-attachment-file"><span class="chat-attachment-file__name">${name}</span></div>`;
+      input.append(node);
+      return node;
+    };
+    const mine = chip(att.fileName);
+    const userFile = chip("会议纪要.txt");
+    longPaste.markChips();
+    expect(mine.hasAttribute("data-pinkie-paste")).toBe(true);
+    expect(userFile.hasAttribute("data-pinkie-paste")).toBe(false);
+    // Once the paste is removed from the state the tag goes with it.
+    pane.state!.chatAttachments = [];
+    longPaste.markChips();
+    expect(mine.hasAttribute("data-pinkie-paste")).toBe(false);
+  });
 });

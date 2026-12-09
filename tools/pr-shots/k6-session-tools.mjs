@@ -253,6 +253,38 @@ await captureShots({
       null,
       { timeout: 15000 },
     );
+    // kreview4 ①: the paste chip was truncated, taller than the toolbar row, and the shared
+    // toast covered its lower half.
+    await page
+      .locator(".agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste]")
+      .waitFor({ timeout: 15000 });
+    const chipBox = await page.evaluate(() => {
+      const chip = document.querySelector(
+        ".agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste]",
+      );
+      const name = chip.querySelector(".chat-attachment-file__name");
+      const c = chip.getBoundingClientRect();
+      const toast = [...document.querySelectorAll(".laolao-toast")]
+        .map((n) => n.getBoundingClientRect())
+        .find((r) => r.width && r.height);
+      const overlap = toast
+        ? Math.max(0, Math.min(c.right, toast.right) - Math.max(c.left, toast.left)) *
+          Math.max(0, Math.min(c.bottom, toast.bottom) - Math.max(c.top, toast.top))
+        : 0;
+      return {
+        text: name?.textContent?.trim(),
+        truncated: name ? name.scrollWidth > name.clientWidth + 1 : true,
+        height: Math.round(c.height),
+        toast: Boolean(toast),
+        overlap,
+      };
+    });
+    console.log("[session-tools] paste chip", JSON.stringify(chipBox));
+    if (chipBox.truncated || chipBox.height > 32 || chipBox.overlap > 0) {
+      throw new Error(
+        `paste chip truncated / too tall / under the toast: ${JSON.stringify(chipBox)}`,
+      );
+    }
     await input.click();
     await input.fill("总结一下，对照 @");
     await page.locator(".pinkie-mention").waitFor({ timeout: 15000 });
