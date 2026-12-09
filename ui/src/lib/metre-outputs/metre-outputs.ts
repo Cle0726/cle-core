@@ -212,3 +212,58 @@ export function mergeOutputRows(
   }
   return rows;
 }
+
+// aria-label of a row's name button; the prefix says where a click goes
+// (library viewer / workbench diff / pinned tab), same order as openRow().
+export function outputRowLabel(row: OutputRow): string {
+  const verb =
+    row.artifact && isViewerPath(row.path) ? "在作品库里看 " : row.edits ? "看改动 " : "打开 ";
+  return verb + row.path;
+}
+
+// The 「第 N 轮 · 改了 N 次」 column; library-only rows say 「作品库」.
+export function outputRowWhen(row: OutputRow): string {
+  const bits: string[] = [];
+  if (row.turns.length) {
+    bits.push(`第 ${row.turns.at(-1)} 轮`);
+  }
+  if (row.edits > 1) {
+    bits.push(`改了 ${row.edits} 次`);
+  }
+  if (!row.turns.length) {
+    bits.push("作品库");
+  }
+  if (row.artifact && row.artifact.exists === false) {
+    bits.push("原文件已不在");
+  }
+  return bits.join(" · ");
+}
+
+export interface TurnEventPayload {
+  sessionKey?: unknown;
+  stream?: unknown;
+  state?: unknown;
+  data?: { phase?: unknown } | null;
+}
+
+// A `pinkie:gateway-event` that ends a turn of `session`: agent lifecycle
+// end/error, or chat state final. Events carrying another session's key
+// (child sessions included) don't count; events without a key do.
+export function isTurnEnd(
+  name: unknown,
+  payload: TurnEventPayload | null | undefined,
+  session: string,
+): boolean {
+  if (!payload || (name !== "agent" && name !== "chat")) {
+    return false;
+  }
+  const key = String(payload.sessionKey || "");
+  if (key && key !== session) {
+    return false;
+  }
+  const phase = payload.data?.phase;
+  return (
+    (payload.stream === "lifecycle" && (phase === "end" || phase === "error")) ||
+    (name === "chat" && payload.state === "final")
+  );
+}

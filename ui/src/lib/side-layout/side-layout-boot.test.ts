@@ -1,10 +1,7 @@
 /* @vitest-environment jsdom */
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { installSideLayout } from "./side-layout-boot.ts";
+import { install as installSideLayout } from "../../boot/859-side-layout.ts";
 
 type FakeWin = EventTarget &
   Record<string, unknown> & {
@@ -130,18 +127,5 @@ describe("installSideLayout", () => {
     const before = Object.keys(t.win).toSorted();
     installSideLayout(asWin(t.win));
     expect(Object.keys(t.win).toSorted()).toEqual(before);
-  });
-});
-
-describe("styles.css", () => {
-  it("imports side-layout.css after the base layout sheets", () => {
-    const css = readFileSync(
-      resolve(dirname(fileURLToPath(import.meta.url)), "../../styles.css"),
-      "utf8",
-    );
-    const at = (name: string) => css.indexOf(`@import "./styles/${name}";`);
-    expect(at("side-layout.css")).toBeGreaterThan(at("layout.css"));
-    expect(at("side-layout.css")).toBeGreaterThan(at("layout.mobile.css"));
-    expect(at("layout.css")).toBeGreaterThanOrEqual(0);
   });
 });

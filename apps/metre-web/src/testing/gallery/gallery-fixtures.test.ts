@@ -63,7 +63,8 @@ describe("buildGalleryFixtures", () => {
     expect(f.sidebar.selectedKey.length).toBeGreaterThan(0);
     expect(f.topbar.sessionLabel.length).toBeGreaterThan(0);
     expect(f.timelineItems.length).toBeGreaterThan(0);
-    expect(f.homeStage.guideText.length).toBeGreaterThan(0);
+    // Metre has no explanatory copy on the empty stage.
+    expect(f.homeStage.guideText).toBe("");
     expect(f.ensembleBoard.voices.length).toBeGreaterThan(0);
     expect(f.approvalQueue.primary).not.toBeNull();
     expect(f.approvalQueue.queued.length).toBeGreaterThan(0);

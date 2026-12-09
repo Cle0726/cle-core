@@ -44,9 +44,14 @@ describe("classifyShortcutAction", () => {
     expect(classifyShortcutAction(key({ key: "Enter" }))).toBe("submit");
   });
 
-  it("maps bare '?' to 'shortcut-help' but not when a modifier is held", () => {
+  it("maps bare '?' to 'shortcut-help' only outside typing/editor/modal contexts without modifiers", () => {
     expect(classifyShortcutAction(key({ key: "?" }))).toBe("shortcut-help");
     expect(classifyShortcutAction(key({ key: "?", ctrlKey: true }))).not.toBe("shortcut-help");
+    expect(classifyShortcutAction(key({ key: "?", altKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", repeat: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", isTypingTarget: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", isEditorTarget: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "?", isModalOpen: true }))).toBe("none");
   });
 
   it("maps Ctrl+/ (or Cmd+/) to 'shortcut-help'", () => {
@@ -63,8 +68,19 @@ describe("classifyShortcutAction", () => {
     expect(classifyShortcutAction(key({ key: "k", metaKey: true }))).toBe("command-palette");
   });
 
-  it("maps Ctrl/Cmd+N to 'new-session'", () => {
+  it("maps Ctrl/Cmd+N to 'new-session' without Shift/Alt", () => {
     expect(classifyShortcutAction(key({ key: "n", ctrlKey: true }))).toBe("new-session");
+    expect(classifyShortcutAction(key({ key: "N", metaKey: true }))).toBe("new-session");
+    expect(classifyShortcutAction(key({ key: "n", ctrlKey: true, shiftKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "n", ctrlKey: true, altKey: true }))).toBe("none");
+  });
+
+  it("maps Ctrl/Cmd+F to 'find-in-thread' outside editors and without Shift/Alt", () => {
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true }))).toBe("find-in-thread");
+    expect(classifyShortcutAction(key({ key: "F", metaKey: true }))).toBe("find-in-thread");
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true, shiftKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true, altKey: true }))).toBe("none");
+    expect(classifyShortcutAction(key({ key: "f", ctrlKey: true, isEditorTarget: true }))).toBe("none");
   });
 
   it("maps Ctrl/Cmd+1..9 to 'jump-session' but not +0", () => {
