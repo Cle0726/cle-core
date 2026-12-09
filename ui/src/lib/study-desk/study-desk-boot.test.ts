@@ -1,15 +1,19 @@
 /* @vitest-environment jsdom */
 
 // N10 study-desk boot: host wiring. syncNightMode must reach the controller as
-// onApplyNightTheme (#805 7504139955); legacy script entry in DOM => inert; no new globals.
+// onApplyNightTheme (#805 7504139955); legacy script entry in DOM => inert; no new globals;
+// split (chat-card) toggle rides on the same host and yields with it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const created: Array<Record<string, unknown>> = [];
+let chatOpen = false;
 const controller = {
   reconcile: vi.fn(),
   destroy: vi.fn(),
-  hasChat: vi.fn(() => false),
-  toggleChat: vi.fn(),
+  hasChat: vi.fn(() => chatOpen),
+  toggleChat: vi.fn((force?: boolean) => {
+    chatOpen = typeof force === "boolean" ? force : !chatOpen;
+  }),
 };
 
 vi.mock("./study-desk.ts", () => ({
@@ -23,9 +27,10 @@ import { syncNightMode } from "../night-mode-boot.ts";
 import { installStudyDesk } from "./study-desk-boot.ts";
 
 const LEGACY_SRC = "/laolao-study-desk.js";
+const DESK_HTML = '<div id="pinkie-study-desk"><div class="rail-foot"></div></div>';
 const booted: Array<{ dispose: () => void } | null> = [];
-function install(target: never, overrides?: never) {
-  const boot = installStudyDesk(target, overrides);
+function install(target: never) {
+  const boot = installStudyDesk(target);
   booted.push(boot);
   return boot;
 }
@@ -43,6 +48,11 @@ function setReadyState(state: DocumentReadyState | null): void {
   }
   Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
 }
+function pressCmdJ(): void {
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { code: "KeyJ", metaKey: true, bubbles: true }),
+  );
+}
 
 function makeTarget(extra: Record<string, unknown> = {}) {
   return {
@@ -53,6 +63,15 @@ function makeTarget(extra: Record<string, unknown> = {}) {
     ...extra,
   } as never;
 }
+// A target whose window events really dispatch (split listens for pinkie:study-desk-mounted).
+function makeEventTarget() {
+  const events = new EventTarget();
+  return makeTarget({
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    dispatchEvent: events.dispatchEvent.bind(events),
+  }) as never as Record<string, unknown> & { dispatchEvent: (e: Event) => boolean };
+}
 
 afterEach(() => {
   for (const boot of booted.splice(0)) {
@@ -62,8 +81,10 @@ afterEach(() => {
     node.remove();
   }
   setReadyState(null);
+  document.body.innerHTML = "";
+  chatOpen = false;
   created.length = 0;
-  controller.reconcile.mockClear();
+  controller.reconcile.mockReset();
   controller.destroy.mockClear();
   controller.hasChat.mockClear();
   controller.toggleChat.mockClear();
@@ -78,18 +99,11 @@ describe("installStudyDesk", () => {
   });
 
   it("is inert when the DOM has the legacy study-desk script entry", () => {
-    const script = document.createElement("script");
-    script.type = "application/x-pinkie-legacy";
-    script.src = "/laolao-study-desk.js";
-    document.head.append(script);
-    try {
-      const target = makeTarget();
-      expect(install(target)).toBeNull();
-      expect(created).toHaveLength(0);
-      expect(Object.hasOwn(target as object, "__pinkieStudyDesk")).toBe(false);
-    } finally {
-      script.remove();
-    }
+    addLegacyScript();
+    const target = makeTarget();
+    expect(install(target)).toBeNull();
+    expect(created).toHaveLength(0);
+    expect(Object.hasOwn(target as object, "__pinkieStudyDesk")).toBe(false);
   });
 
   it("routes gwRequest through the legacy sidebar and rejects when absent", async () => {
@@ -165,5 +179,67 @@ describe("installStudyDesk", () => {
       expect(controller.reconcile).not.toHaveBeenCalled();
       removeSpy.mockRestore();
     });
+  });
+});
+
+describe("installStudyDesk split (chat-card) toggle", () => {
+  it("rail button and Cmd+J drive toggleChat", () => {
+    document.body.innerHTML = DESK_HTML;
+    const boot = install(makeTarget());
+    expect(boot && "split" in boot).toBe(true);
+    const btn = document.querySelector<HTMLButtonElement>("[data-desk-split]");
+    expect(btn).not.toBeNull();
+    btn?.click();
+    expect(controller.toggleChat).toHaveBeenLastCalledWith(true);
+    expect(btn?.getAttribute("aria-pressed")).toBe("true");
+    pressCmdJ();
+    expect(controller.toggleChat).toHaveBeenLastCalledWith(false);
+  });
+
+  it("adds the rail button once reconcile renders the desk and announces the mount", () => {
+    const target = makeEventTarget();
+    controller.reconcile.mockImplementation(() => {
+      document.body.innerHTML = DESK_HTML;
+      target.dispatchEvent(new CustomEvent("pinkie:study-desk-mounted"));
+    });
+    expect(document.querySelector("#pinkie-study-desk")).toBeNull();
+    install(target as never);
+    expect(controller.reconcile).toHaveBeenCalledTimes(1);
+    const buttons = document.querySelectorAll("[data-desk-split]");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("does not bind Cmd+J when the legacy host script entry is present", () => {
+    document.body.innerHTML = DESK_HTML;
+    addLegacyScript();
+    const addSpy = vi.spyOn(document, "addEventListener");
+    expect(install(makeTarget())).toBeNull();
+    expect(addSpy.mock.calls.some(([type]) => type === "keydown")).toBe(false);
+    addSpy.mockRestore();
+    pressCmdJ();
+    expect(controller.toggleChat).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-desk-split]")).toBeNull();
+  });
+
+  it("unbinds Cmd+J when yielding to a legacy script inserted before DOMContentLoaded", () => {
+    setReadyState("loading");
+    document.body.innerHTML = DESK_HTML;
+    install(makeTarget());
+    addLegacyScript();
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    controller.toggleChat.mockClear();
+    pressCmdJ();
+    expect(controller.toggleChat).not.toHaveBeenCalled();
+  });
+
+  it("dispose destroys the split listeners with the controller", () => {
+    document.body.innerHTML = DESK_HTML;
+    const boot = install(makeTarget());
+    boot?.dispose();
+    expect(controller.destroy).toHaveBeenCalledTimes(1);
+    controller.toggleChat.mockClear();
+    pressCmdJ();
+    expect(controller.toggleChat).not.toHaveBeenCalled();
   });
 });

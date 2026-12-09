@@ -8,15 +8,19 @@
  * - Passes `syncNightMode` as `onApplyNightTheme` so the day/night toggle
  *   (study-desk.ts `toggleTheme`) re-applies `html[data-pinkie-night]` through
  *   the single native writer (see #805 7504139955).
+ * - Wires the split (chat-card) toggle: rail button + ⌘J via `createDeskSplitController`,
+ *   destroyed together with the controller; still no `window.__*`.
  * - Inert when the DOM already carries the legacy `laolao-study-desk.js` script entry
  *   (the head fragment ships it as type="application/x-pinkie-legacy" until
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
+ *   The legacy split rides on the same host, so yielding here also keeps ⌘J from
+ *   being bound twice on `document`.
  */
 import { syncNightMode } from "../night-mode-boot.ts";
 import { createDeskConversationController } from "./conversation.ts";
 import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
 import { createDeskKit } from "./desk-kit.ts";
-import { createDeskSplitController } from "./split.ts";
+import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
   type StudyDeskController,
@@ -37,6 +41,7 @@ export type StudyDeskBootTarget = Record<string, unknown> & {
 export interface StudyDeskBoot {
   controller: StudyDeskController;
   chat: DeskChatController;
+  split: DeskSplitController;
   dispose: () => void;
 }
 
@@ -116,7 +121,7 @@ export function installStudyDesk(
       return;
     }
     // The legacy injection may have been inserted while the document was loading:
-    // yield to it instead of running two desks.
+    // yield to it instead of running two desks (and two ⌘J listeners).
     if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
       teardown();
       return;
@@ -133,6 +138,7 @@ export function installStudyDesk(
   return {
     controller: desk,
     chat,
+    split,
     dispose: () => {
       doc.removeEventListener("DOMContentLoaded", onReady);
       teardown();
