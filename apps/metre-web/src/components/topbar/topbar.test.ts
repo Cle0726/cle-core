@@ -9,6 +9,7 @@ import "./metre-topbar.ts";
 import {
   MetreTopbar,
   TopbarLockEvent,
+  TopbarNotificationsEvent,
   TopbarPaneSelectEvent,
   TopbarSettingsEvent,
   TopbarShortcutsHelpEvent,
@@ -30,6 +31,7 @@ async function mountTopbar(props: Partial<MetreTopbar> = {}): Promise<{
       .locked=${props.locked ?? false}
       .theme=${props.theme ?? "light"}
       .sidebarExpanded=${props.sidebarExpanded ?? true}
+      .unreadCount=${props.unreadCount ?? 0}
     ></metre-topbar>`,
     container,
   );
@@ -111,27 +113,43 @@ describe("metre-topbar", () => {
     expect(detail).toStrictEqual([{ mode: "workbench" }]);
   });
 
-  it("dispatches TopbarThemeToggleEvent, TopbarLockEvent, TopbarSettingsEvent, and TopbarShortcutsHelpEvent", async () => {
+  it("dispatches the notification, theme, lock, settings and help events", async () => {
     const { el } = await mountTopbar();
     const seen: string[] = [];
+    el.addEventListener(TopbarNotificationsEvent.type, () => seen.push("notifications"));
     el.addEventListener(TopbarThemeToggleEvent.type, () => seen.push("theme"));
     el.addEventListener(TopbarLockEvent.type, () => seen.push("lock"));
     el.addEventListener(TopbarSettingsEvent.type, () => seen.push("settings"));
     el.addEventListener(TopbarShortcutsHelpEvent.type, () => seen.push("help"));
 
     const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
-    expect(actionButtons).toHaveLength(4);
+    expect(actionButtons).toHaveLength(5);
     for (const button of actionButtons) {
       button.click();
     }
-    expect(seen).toStrictEqual(["theme", "lock", "settings", "help"]);
+    expect(seen).toStrictEqual(["notifications", "theme", "lock", "settings", "help"]);
+  });
+
+  it("hides the unread badge at zero and shows a capped count above 99 (W12 notification-center wiring)", async () => {
+    const { el: zero } = await mountTopbar({ unreadCount: 0 });
+    expect(zero.shadowRoot!.querySelector(".unread-badge")).toBeNull();
+
+    const { el: some } = await mountTopbar({ unreadCount: 3 });
+    expect(some.shadowRoot!.querySelector(".unread-badge")?.textContent).toBe("3");
+
+    const { el: many } = await mountTopbar({ unreadCount: 150 });
+    expect(many.shadowRoot!.querySelector(".unread-badge")?.textContent).toBe("99+");
   });
 
   it("shows a sun glyph for dark theme and a moon glyph for light theme", async () => {
     const { el: light } = await mountTopbar({ theme: "light" });
     const { el: dark } = await mountTopbar({ theme: "dark" });
-    const lightGlyph = (light.shadowRoot!.querySelector(".actions button") as HTMLButtonElement).textContent!.trim();
-    const darkGlyph = (dark.shadowRoot!.querySelector(".actions button") as HTMLButtonElement).textContent!.trim();
+    const lightGlyph = (
+      light.shadowRoot!.querySelector('[aria-label="切换日/夜主题"]') as HTMLButtonElement
+    ).textContent!.trim();
+    const darkGlyph = (
+      dark.shadowRoot!.querySelector('[aria-label="切换日/夜主题"]') as HTMLButtonElement
+    ).textContent!.trim();
     expect(lightGlyph).not.toBe(darkGlyph);
   });
 
@@ -156,9 +174,10 @@ describe("metre-topbar", () => {
       expect(buttons.every((b) => b.disabled)).toBe(true);
     });
 
-    it("keeps theme, lock, and shortcuts-help buttons enabled while locked (they carry no session data)", async () => {
+    it("keeps notifications, theme, lock, and shortcuts-help buttons enabled while locked (they carry no session data)", async () => {
       const { el } = await mountTopbar({ locked: true });
       const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
+      expect(actionButtons).toHaveLength(5);
       expect(actionButtons.every((b) => !b.disabled)).toBe(true);
     });
   });
