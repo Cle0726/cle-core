@@ -43,6 +43,8 @@ export interface EngineMenuDeps {
 export interface EngineMenu {
   open(anchor: HTMLElement, step?: MenuStep, engineId?: string): Promise<void>;
   openLevels(anchor: HTMLElement): void;
+  /** Shows a ready-made `.pk-eng-menu` at `anchor` (the stage's ··· menu), same placement and Esc / outside-click close. */
+  place(anchor: HTMLElement, node: HTMLDivElement): void;
   close(): void;
   isOpen(): boolean;
   /** A fresh chip (the composer one; the stage reuses it later). */
@@ -680,6 +682,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   return {
     open,
     openLevels,
+    place,
     close,
     isOpen: () => menu !== null,
     chip,
