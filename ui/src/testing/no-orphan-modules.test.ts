@@ -573,16 +573,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-session-manager / laolao-session-controls(源码内提及)",
     "仅被孤儿簇引用: lib/metre-workspace/index.ts",
   ],
-  [
-    "lib/metre-worktree/index.ts",
-    "laolao-metre-worktree.js (同目录推断,源码未逐文件标注)",
-    "无任何引用(桶文件/孤立)",
-  ],
-  [
-    "lib/metre-worktree/metre-worktree.ts",
-    "laolao-metre-worktree.js",
-    "仅被孤儿簇引用: lib/metre-worktree/index.ts",
-  ],
   ["lib/mode-switch/mode-session.ts", "laolao-mode-switcher.js", "无生产引用,仅 1 个测试引用"],
   [
     "lib/mode-transition/mode-transition-fx.ts",

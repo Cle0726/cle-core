@@ -1,7 +1,4 @@
-import {
-  createMetreWorktree,
-  publishMetreWorktreeBridge,
-} from "../lib/metre-worktree/metre-worktree.ts";
+import { createMetreWorktree, publishMetreWorktreeBridge } from "../lib/metre-worktree/index.ts";
 import { registerSidebarWorktree } from "../lib/metre-worktree/sidebar-port.ts";
 
 export function install(): void {
