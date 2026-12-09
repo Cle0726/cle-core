@@ -215,13 +215,14 @@ describe("installMaterialPreview", () => {
 });
 
 describe("material preview stylesheet", () => {
-  const materialCss = readFileSync(resolve(here, "../../styles/chat/material-preview.css"), "utf8");
+  const materialCss = readFileSync(
+    resolve(here, "../../styles/boot/715-material-preview.css"),
+    "utf8",
+  );
   const rootCss = readFileSync(resolve(here, "../../styles.css"), "utf8");
 
-  it("is imported from styles.css", () => {
-    expect(rootCss).toMatch(
-      /@import\s+(?:url\(\s*)?["']\.\/styles\/chat\/material-preview\.css["']/,
-    );
+  it("lives under styles/boot/ and is not imported from styles.css", () => {
+    expect(rootCss).not.toMatch(/material-preview\.css/);
   });
 
   it("contains no !important and no :host-context", () => {

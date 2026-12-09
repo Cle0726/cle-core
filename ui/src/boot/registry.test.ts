@@ -121,7 +121,7 @@ describe("boot registry", () => {
       "670-game-hud.ts",
       "680-game-loadout.ts",
       "690-classic-shell.ts",
-      "710-material-preview.ts",
+      "715-material-preview.ts",
     ]);
   });
 
