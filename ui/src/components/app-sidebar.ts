@@ -31,11 +31,8 @@ import { BRAND_NAME } from "../lib/brand.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
-import {
-  createMetreWorktree,
-  publishMetreWorktreeBridge,
-} from "../lib/metre-worktree/metre-worktree.ts";
 import { startMetreBoardBoot, type MetreBoardBoot } from "../lib/metre-board-boot.ts";
+import { mountSidebarWorktree, type SidebarWorktree } from "../lib/metre-worktree/sidebar-port.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
   buildTree,
@@ -229,19 +226,7 @@ class AppSidebar extends LitElement {
   private sessionRowsByAgent: Record<string, SessionsListResult["sessions"]> = {};
   private sessionCreatedOrder = new Map<string, number>();
   private gatewayClient: GatewayBrowserClient | null = null;
-  // K6: Metre 模式下会话行的「目录 · 分支」小字（原 laolao-metre-worktree.js）。
-  private readonly metreWorktree = createMetreWorktree({
-    doc: document,
-    win: window,
-    isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
-    gwRequest: (method, params) => {
-      const client = this.gatewayClient;
-      return client
-        ? client.request(method, params)
-        : Promise.reject(new Error("gateway not connected"));
-    },
-  });
-  private unpublishMetreWorktree: (() => void) | null = null;
+  private sidebarWorktree: SidebarWorktree | null = null;
   private disposeSidebarHandle: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
@@ -290,9 +275,8 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents?.();
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
-    this.metreWorktree.detach();
-    this.unpublishMetreWorktree?.();
-    this.unpublishMetreWorktree = null;
+    this.sidebarWorktree?.dispose();
+    this.sidebarWorktree = null;
     this.disposeSidebarHandle?.();
     this.disposeSidebarHandle = null;
     this.metreBoardBoot?.dispose();
@@ -332,13 +316,6 @@ class AppSidebar extends LitElement {
       this.requestUpdate();
     });
     this.sessionBoard.attach();
-    this.metreWorktree.attach();
-    // The legacy Metre list (still in the Pinkie skin) repaints its own rows and
-    // calls window.PinkieMetreWorktree.mark; answer it natively when no legacy owns it.
-    this.unpublishMetreWorktree ??= publishMetreWorktreeBridge(
-      window as unknown as Record<string, unknown>,
-      this.metreWorktree,
-    );
     this.metreBoardBoot = startMetreBoardBoot(globalThis as never, this.gatewayClient);
     this.sessionBoard.handleConnection(context.gateway.snapshot.connected);
     this.stopSessionBoardEvents = context.gateway.subscribeEvents((event) => {
@@ -367,9 +344,8 @@ class AppSidebar extends LitElement {
   override updated() {
     this.startSubscriptions();
     this.sessionBoard.layout(this);
-    if (this.gatewayClient) {
-      this.metreWorktree.mark(this);
-    }
+    this.sidebarWorktree ??= mountSidebarWorktree(() => this.gatewayClient);
+    this.sidebarWorktree?.mark(this);
   }
 
   private readonly updateSessions = (snapshot: {
@@ -381,7 +357,7 @@ class AppSidebar extends LitElement {
     this.sessionsAgentId = snapshot.agentId;
     this.sessionsLoading = snapshot.loading;
     this.sessionBoard.noteSessionsChanged();
-    this.metreWorktree.invalidate();
+    this.sidebarWorktree?.invalidate();
     if (snapshot.result) {
       for (const row of snapshot.result.sessions) {
         if (row.key && !this.sessionCreatedOrder.has(row.key)) {
@@ -405,7 +381,7 @@ class AppSidebar extends LitElement {
     this.sessionRowsByAgent = {};
     this.sessionCreatedOrder.clear();
     this.gatewayClient = client;
-    this.metreWorktree.invalidate();
+    this.sidebarWorktree?.invalidate();
   }
 
   private renderBrand() {

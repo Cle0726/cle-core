@@ -109,11 +109,10 @@ function fillText(doc: Document, textEl: HTMLElement, w: WorktreeInfo, text: str
   };
   // 协调者 12-08 13:1x：比整行还长的分支单行省略号；完整分支名只走 .pk-ml-wt 的
   // data-pinkie-tooltip（paint 里写），不加原生 title，免得两个提示叠在一起。
-  textEl.replaceChildren(
-    part("pk-ml-wt__dir", w.folder),
-    part("pk-ml-wt__sep", " · "),
-    part("pk-ml-wt__branch", w.branch),
-  );
+  // Keep the separator with the project when the whole prefix wraps out of view.
+  const project = part("pk-ml-wt__project", "");
+  project.append(part("pk-ml-wt__dir", w.folder), part("pk-ml-wt__sep", " · "));
+  textEl.replaceChildren(project, part("pk-ml-wt__branch", w.branch));
 }
 
 function paint(

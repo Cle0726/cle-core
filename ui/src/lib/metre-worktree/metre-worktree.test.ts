@@ -571,7 +571,12 @@ describe("tag text parts", () => {
     createMetreWorktree(makeDeps({ gwRequest })).mark(sidebar);
     await flushAsync();
     const text = row.querySelector(".pk-ml-wt__text");
-    expect([...(text?.children ?? [])].map((el) => [el.className, el.textContent])).toEqual([
+    expect(
+      [...(text?.querySelectorAll(".pk-ml-wt__project > *, .pk-ml-wt__branch") ?? [])].map((el) => [
+        el.className,
+        el.textContent,
+      ]),
+    ).toEqual([
       ["pk-ml-wt__dir", "pinkie-web"],
       ["pk-ml-wt__sep", " · "],
       ["pk-ml-wt__branch", "login-blue"],

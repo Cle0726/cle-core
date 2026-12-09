@@ -13,6 +13,7 @@
 // buildSessionTree() can actually produce from a plain SessionsListResult.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionRow, SessionsListResult } from "../api/types.ts";
+import { install as installWorktreeBoot } from "../boot/805-metre-worktree.ts";
 import type { SessionTreeNode } from "../lib/session-list-tree.ts";
 import "./app-sidebar.ts";
 
@@ -118,6 +119,7 @@ async function createWorktreeSidebar(
 ) {
   // The post-fetch repaint scans the first aside.sidebar in the document (as the original
   // injection did); earlier tests leave their sidebars mounted, so start from a clean body.
+  installWorktreeBoot();
   document.body.replaceChildren();
   const el = document.createElement("openclaw-app-sidebar") as unknown as WorktreeSidebarInternals;
   document.body.append(el);
@@ -157,6 +159,22 @@ describe("AppSidebar metre-worktree wiring", () => {
     expect(request).toHaveBeenCalledWith("worktrees.list", {});
     const tag = link.querySelector(":scope > .pk-ml-wt");
     expect(tag?.textContent).toContain("login-blue");
+  });
+
+  it("lets the legacy list use the native boot bridge and drops it when the sidebar disconnects", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const request = vi.fn().mockResolvedValue(worktreeReply);
+    const { el, link } = await createWorktreeSidebar(request);
+    const target = window as typeof window & {
+      PinkieMetreWorktree?: { mark(root: ParentNode): void };
+    };
+    expect(target.PinkieMetreWorktree).toBeDefined();
+    target.PinkieMetreWorktree?.mark(el);
+    await flushAsync();
+    expect(request).toHaveBeenCalledWith("worktrees.list", {});
+    expect(link.querySelector(".pk-ml-wt__branch")?.textContent).toBe("login-blue");
+    el.remove();
+    expect(target.PinkieMetreWorktree).toBeUndefined();
   });
 
   it("does nothing outside Metre mode", async () => {

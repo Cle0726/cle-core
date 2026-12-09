@@ -184,8 +184,48 @@ await captureShots({
               break;
             }
           }
+          const dir = clip?.querySelector(".pk-ml-wt__dir");
+          const sep = clip?.querySelector(".pk-ml-wt__sep");
+          const label = clip?.querySelector(".pk-ml-wt__text");
+          if (!dir?.firstChild || !sep || !label) {
+            throw new Error("missing project or separator on a two-part worktree label");
+          }
+          const bounds = label.getBoundingClientRect();
+          const onLine = (element) => {
+            const rect = element.getBoundingClientRect();
+            return (
+              rect.height > 0 &&
+              rect.width > 0 &&
+              rect.bottom > Math.max(bounds.top, clipBox.top) + 1 &&
+              rect.top < Math.min(bounds.bottom, clipBox.bottom) - 1
+            );
+          };
+          const dirBox = dir.getBoundingClientRect();
+          const visibleWidth = Math.max(
+            0,
+            Math.min(dirBox.right, bounds.right, clipBox.right) -
+              Math.max(dirBox.left, bounds.left, clipBox.left),
+          );
+          const projectText = dir.textContent ?? "";
+          const chars = Array.from(projectText);
+          const prefix = document.createRange();
+          prefix.setStart(dir.firstChild, 0);
+          prefix.setEnd(dir.firstChild, chars.slice(0, 5).join("").length);
+          const all = document.createRange();
+          all.selectNodeContents(dir);
+          const context = document.createElement("canvas").getContext("2d");
+          context.font = getComputedStyle(dir).font;
+          const required = prefix.getBoundingClientRect().width + context.measureText("…").width;
+          const full = visibleWidth >= all.getBoundingClientRect().width - 0.01;
           return {
             text: n.textContent,
+            project: projectText,
+            projectVisible: onLine(dir),
+            separatorVisible: onLine(sep),
+            projectReadable: full || (chars.length > 5 && visibleWidth >= required - 0.01),
+            branchVisible: onLine(n),
+            visibleWidth,
+            required,
             tip: clip ? clip.dataset.pinkieTooltip || "" : "",
             titled: clip
               ? Number(clip.hasAttribute("title")) + clip.querySelectorAll("[title]").length
@@ -218,14 +258,21 @@ await captureShots({
     if (rows.length === 0) {
       throw new Error("no native .pk-ml-wt__branch on a visible row");
     }
+    const short = rows.find((row) => row.text === "login-blue");
+    if (!short || short.cut || !short.branchVisible) {
+      throw new Error(`short branch missing or truncated at ${width}: ${JSON.stringify(short)}`);
+    }
+    for (const row of rows) {
+      if (
+        (row.projectVisible && !row.projectReadable) ||
+        row.projectVisible !== row.separatorVisible
+      ) {
+        throw new Error(
+          `partial project or stranded separator at ${width}: ${JSON.stringify(row)}`,
+        );
+      }
+    }
     if (width > 1100) {
-      const short = rows.find((row) => row.text === "login-blue");
-      if (!short) {
-        throw new Error(`no visible login-blue row at ${width}: ${JSON.stringify(rows)}`);
-      }
-      if (short.cut) {
-        throw new Error(`branch name truncated at ${width}: ${JSON.stringify(short)}`);
-      }
       for (const row of rows) {
         // Coordinator 13:1x: hover uses data-pinkie-tooltip only, never a native title.
         if (row.titled !== 0) {
