@@ -17,25 +17,30 @@ on:
         options:
           - pinkie
           - bare
+      runs_on:
+        description: 'Runner labels as JSON (e.g. ["self-hosted","cle-core"]); empty = vars.CLE_SHOTS_RUNS_ON or ubuntu-latest'
+        type: string
+        default: ""
   pull_request:
     paths:
       - "tools/pr-shots/**"
       - ".github/workflows/pr-shots.yml"
 permissions:
   contents: read
+  actions: read
 jobs:
   select:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       has_scripts: ${{ steps.select.outputs.has_scripts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.16.0"
       - id: select
@@ -50,10 +55,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
-    runs-on: ubuntu-latest
+    # Hosted runners are shared with CI and starve screenshots; the self-hosted
+    # Linux pool can take them via vars.CLE_SHOTS_RUNS_ON (or one dispatch's runs_on).
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -66,11 +73,67 @@ jobs:
         run: |
           git fetch --no-tags origin "$WORKFLOW_SHA"
           git checkout "$WORKFLOW_SHA" -- tools/pr-shots
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.16.0"
-      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      # Self-hosted runners have no write access to /usr/local: keep corepack's
+      # shims and cache under the job temp dir (works the same on hosted runners).
+      - name: Enable Corepack & pnpm 11.2.2
+        shell: bash
+        run: |
+          export COREPACK_HOME="$RUNNER_TEMP/corepack"
+          mkdir -p "$RUNNER_TEMP/bin" "$COREPACK_HOME"
+          corepack enable --install-directory "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "COREPACK_HOME=$COREPACK_HOME" >> "$GITHUB_ENV"
+          PATH="$RUNNER_TEMP/bin:$PATH" corepack prepare pnpm@11.2.2 --activate
       - run: pnpm install --frozen-lockfile
+      - name: Decide build path (ui-only fast path)
+        id: path
+        if: inputs.mode != 'bare'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ inputs.sha || github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          fast=false
+          base=""
+          git fetch --no-tags origin main
+          ui_only='^(ui/|tools/pr-shots/|\.github/workflows/(pr-shots|main-core-pack)\.yml$)'
+          # Exit 0 only when every path is ui-only. grep -v reads the whole list (no -q,
+          # so no SIGPIPE under pipefail); 1 = no non-ui line, anything else = not ui-only.
+          only_ui() {
+            local rc=0
+            grep -vE "$ui_only" >/dev/null || rc=$?
+            [ "$rc" -eq 1 ]
+          }
+          base="$(git merge-base "$TARGET_SHA" origin/main || true)"
+          if [ -n "$base" ]; then
+            changed="$(git diff --name-only "$base" "$TARGET_SHA")"
+            if [ -n "$changed" ] && printf '%s\n' "$changed" | only_ui; then
+              # newest successful main pack run at or before the merge-base
+              for sha in $(git rev-list --first-parent -n 30 "$base"); do
+                # An older pack is only valid if main changed nothing outside the UI
+                # between it and the merge-base (the control-ui rebuild covers the rest).
+                if [ "$sha" != "$base" ]; then
+                  span="$(git diff --name-only "$sha" "$base")" || break
+                  if [ -n "$span" ] && ! printf '%s\n' "$span" | only_ui; then
+                    break
+                  fi
+                fi
+                if gh run list -R "$GITHUB_REPOSITORY" --workflow main-core-pack.yml --commit "$sha" --status success --json databaseId -q '.[0].databaseId' 2>/dev/null | grep -q .; then
+                  run_id="$(gh run list -R "$GITHUB_REPOSITORY" --workflow main-core-pack.yml --commit "$sha" --status success --json databaseId -q '.[0].databaseId')"
+                  mkdir -p "$RUNNER_TEMP/main-pack"
+                  if gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n "cle-core-pack-$sha" -D "$RUNNER_TEMP/main-pack"; then
+                    fast=true; echo "pack_sha=$sha" >> "$GITHUB_OUTPUT"; break
+                  fi
+                fi
+              done
+            fi
+          fi
+          echo "fast=$fast" >> "$GITHUB_OUTPUT"
+          echo "build path: fast=$fast"
       - name: Build and install Pinkie UI
         if: inputs.mode != 'bare'
         shell: bash
@@ -78,8 +141,13 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=10240
           OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "10240"
         run: |
-          node scripts/build-cle-core.mjs
-          node --import tsx scripts/pack-cle-core.mjs --out-dir "$RUNNER_TEMP/cle-pack"
+          if [ "${{ steps.path.outputs.fast }}" = "true" ]; then
+            mkdir -p "$RUNNER_TEMP/cle-pack"
+            cp "$RUNNER_TEMP"/main-pack/*.tgz "$RUNNER_TEMP/cle-pack/"
+          else
+            node scripts/build-cle-core.mjs
+            node --import tsx scripts/pack-cle-core.mjs --out-dir "$RUNNER_TEMP/cle-pack"
+          fi
           git clone --depth=1 --branch main https://github.com/Cle0726/super-pinkie.git "$RUNNER_TEMP/super-pinkie"
           tgz="$(ls "$RUNNER_TEMP"/cle-pack/*.tgz | head -n 1)"
           prefix="$RUNNER_TEMP/cle-prefix"
@@ -99,6 +167,13 @@ jobs:
             mkdir -p "$core_root/node_modules/@openclaw"
             cp -a "$prefix/node_modules/@openclaw/ai" "$core_root/node_modules/@openclaw/ai"
           fi
+          if [ "${{ steps.path.outputs.fast }}" = "true" ]; then
+            echo "fast path: rebuilding control-ui only (main pack ${{ steps.path.outputs.pack_sha }})"
+            pnpm --filter openclaw-control-ui build
+            rm -rf "$core_root/dist/control-ui"
+            mkdir -p "$core_root/dist"
+            cp -a dist/control-ui "$core_root/dist/control-ui"
+          fi
           export PINKIE_CORE=cle PINKIE_CLE_CORE_TARBALL="$tgz"
           if [ -f "$RUNNER_TEMP/super-pinkie/tools/core/verify-cle-patches.mjs" ]; then
             node "$RUNNER_TEMP/super-pinkie/tools/core/verify-cle-patches.mjs" --openclaw-root "$core_root"
@@ -114,7 +189,10 @@ jobs:
           node "$RUNNER_TEMP/super-pinkie/tools/assets/stamp.mjs" --root "$RUNNER_TEMP/super-pinkie" --control-ui "$ui"
           python "$RUNNER_TEMP/super-pinkie/tools/ui-parity/bundle.py" check --root "$RUNNER_TEMP/super-pinkie" --control-ui "$ui"
           echo "PINKIE_CONTROL_UI=$ui" >> "$GITHUB_ENV"
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium
+        shell: bash
+        run: |
+          if sudo -n true 2>/dev/null; then pnpm exec playwright install --with-deps chromium; else pnpm exec playwright install chromium; fi
       - name: Capture
         env:
           GH_TOKEN: ${{ github.token }}
