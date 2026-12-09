@@ -31,6 +31,7 @@ import {
 } from "../../lib/sessions/session-key.ts";
 import { SessionUnreadPatchGuard } from "../../lib/sessions/unread.ts";
 import { getSafeLocalStorage } from "../../local-storage.ts";
+import { attachAskUserController } from "./ask-user-boot.ts";
 import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
 import type { AskUserCardView } from "./ask-user-controller.ts";
 import { refreshChatAvatar } from "./chat-avatar.ts";
@@ -926,7 +927,13 @@ class ChatPane extends LitElement {
       },
     });
     this.askUserController = askUserController;
+    // window.__laolaoAskUser.show/close/current (ask-user-boot.ts) forward here.
+    const detachAskUserBridge = attachAskUserController(
+      askUserController,
+      () => this.state?.sessionKey ?? "",
+    );
     chatState.addCleanup(() => {
+      detachAskUserBridge();
       askUserController.dispose();
       if (this.askUserController === askUserController) {
         this.askUserController = null;
@@ -1452,6 +1459,13 @@ class ChatPane extends LitElement {
         }
         state.requestUpdate?.();
         if (state.sessionKey === startupSessionKey) {
+          // K6-15 ask-user: a reload straight into ?session= never goes through
+          // switchPaneSession, so restore the unanswered question here as well.
+          if (this.active) {
+            this.askUserController?.restoreFromHistory(
+              state.chatMessages as Parameters<AskUserControllerApi["restoreFromHistory"]>[0],
+            );
+          }
           this.sendPendingSkillWorkshopRevision(startupSessionKey);
         }
       };
