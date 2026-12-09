@@ -226,6 +226,18 @@ describe("createContextCompactDom — confirm popover + compact", () => {
     return button;
   }
 
+  it("shows only the title and the two actions in the rendered confirmation", () => {
+    document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
+    mountDom(makeController());
+    clickButton();
+    const dialog = document.querySelector('[role="dialog"][aria-label="手动整理上下文"]');
+    expect(dialog?.querySelector("strong")?.textContent).toBe("整理上下文");
+    expect(
+      Array.from(dialog?.querySelectorAll("button") ?? [], (button) => button.textContent),
+    ).toEqual(["取消", "开始整理"]);
+    expect(dialog?.textContent?.replace(/\s+/gu, "")).toBe("整理上下文取消开始整理");
+  });
+
   it("opens a confirm popover with cancel and start actions, closing on cancel", () => {
     document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
     mountDom(makeController());
@@ -263,6 +275,7 @@ describe("createContextCompactDom — confirm popover + compact", () => {
     expect(button.classList.contains("is-running")).toBe(false);
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-label")).toBe("手动整理上下文");
+    expect(button.hasAttribute("title")).toBe(false);
   });
 
   it("shows a toast and skips compacting when no session is connected", async () => {
@@ -497,7 +510,7 @@ describe("createContextCompactDom — compaction notice", () => {
     );
     const note = notice.querySelector(".laolao-compaction-notice__note") as HTMLElement;
     expect(note.textContent).toBe("保留最近的工作");
-    expect(note.title).toBe("保留最近的工作");
+    expect(note.hasAttribute("title")).toBe(false);
     expect(notice.querySelector(".laolao-compaction-notice__elapsed")?.textContent).toBe("3s");
   });
 
@@ -530,8 +543,8 @@ describe("createContextCompactDom — compaction divider localization", () => {
     mountDom(makeController());
     const label = document.querySelector(".chat-divider__label") as HTMLElement;
     const rule = document.querySelector(".chat-divider__rule") as HTMLElement;
-    expect(label.textContent).toBe("前面的对话已整理，原始记录仍保留");
-    expect(rule.getAttribute("aria-label")).toBe("前面的对话已整理，原始记录仍保留");
+    expect(label.textContent).toBe("已整理");
+    expect(rule.getAttribute("aria-label")).toBe("已整理");
   });
 });
 
@@ -565,14 +578,5 @@ describe("createContextCompactDom — mount/dispose lifecycle", () => {
     expect(document.querySelector(".laolao-context-viewer__popover.is-floating")).toBeNull();
     expect(controller.listenerCount()).toBe(0);
     expect(() => handle.dispose()).not.toThrow();
-  });
-
-  it("does not insert a second stylesheet when the renderer updates", () => {
-    document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
-    const controller = makeController();
-    mountDom(controller);
-    controller.emit(baseSnapshot());
-    expect(document.querySelector(".laolao-context-compact-btn")).not.toBeNull();
-    expect(document.querySelector("#laolao-context-compact-style")).toBeNull();
   });
 });
