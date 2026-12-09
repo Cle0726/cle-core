@@ -865,6 +865,12 @@ html[data-theme-mode="dark"] .pk-ink .pk-taped::after,
   flex-direction: column;
   min-width: 0;
 }
+#pinkie-study-desk .home .h-left {
+  align-self: start;
+}
+#pinkie-study-desk .home-subtitle {
+  margin: 8px 0 0;
+}
 #pinkie-study-desk .date {
   font-size: 13px;
   color: var(--ink-3);
