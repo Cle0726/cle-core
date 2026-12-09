@@ -87,6 +87,7 @@ export function parseGalleryQuery(search: string): GalleryQueryResult {
 /** Local copy of `metre-app.ts`'s `toThreadTurnItem` kind mapping -- see file header for why this is not imported. */
 const TURN_KIND_MAP: Readonly<Record<AppTurnItem["kind"], string>> = Object.freeze({
   message: "assistant_message",
+  "user-message": "user_message",
   thinking: "agent_thinking",
   "tool-call": "tool_call",
   "command-output": "command_output.delta",
@@ -238,7 +239,7 @@ export function buildGalleryFixtures(): GalleryFixtures {
     composer: { value: "检查一下这段落的配器平衡", streaming: false, disabled: false },
     homeStage: {
       catStatus: "idle",
-      guideText: "选择左侧的会话开始阅读，或等待新会话出现。",
+      guideText: "",
     },
     ensembleBoard: {
       voices: [

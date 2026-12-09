@@ -95,6 +95,14 @@ const loadChatHandlers = lazyHandlerModule(
   () => import("./server-methods/chat.js"),
   (module) => module.chatHandlers,
 );
+const loadQueuedMessageHandlers = lazyHandlerModule(
+  () => import("./server-methods/queued-message.js"),
+  (module) => module.queuedMessageHandlers,
+);
+const loadCheckpointRollbackHandlers = lazyHandlerModule(
+  () => import("./server-methods/checkpoint-rollback.js"),
+  (module) => module.checkpointRollbackHandlers,
+);
 const loadCommandsHandlers = lazyHandlerModule(
   () => import("./server-methods/commands.js"),
   (module) => module.commandsHandlers,
@@ -377,6 +385,14 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
     loadHandlers: loadChatHandlers,
   }),
   ...createLazyCoreHandlers({
+    methods: ["queued-message.promote-to-steer"],
+    loadHandlers: loadQueuedMessageHandlers,
+  }),
+  ...createLazyCoreHandlers({
+    methods: ["sessions.checkpoint.rollback-plan"],
+    loadHandlers: loadCheckpointRollbackHandlers,
+  }),
+  ...createLazyCoreHandlers({
     methods: ["commands.list"],
     loadHandlers: loadCommandsHandlers,
   }),
@@ -570,6 +586,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
       "metre.board.pause",
       "metre.board.stopAll",
       "metre.board.resume",
+      "metre.subagent.stop",
     ],
     loadHandlers: loadMetreBoardHandlers,
   }),

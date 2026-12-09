@@ -3,6 +3,7 @@ import {
   isDisconnectAnomalyTransition,
   isApprovalPromptThreadEvent,
   detectTaskCompletions,
+  notificationEventTitle,
   type TaskCompletionSignal,
 } from "./notification-triggers.ts";
 import type { MetreBoardMarkView, MetreBoardVoiceView } from "../../controllers/board-controller.ts";
@@ -109,5 +110,15 @@ describe("detectTaskCompletions", () => {
       lastMark,
     );
     expect(signals).toStrictEqual([{ threadId: "t1", title: "甲" }]);
+  });
+});
+
+
+describe("notificationEventTitle", () => {
+  it("uses the board voice title or approval reason, and falls back for missing labels", () => {
+    expect(notificationEventTitle("task_complete", "  构建结束  ")).toBe("构建结束");
+    expect(notificationEventTitle("approval_prompt", "需要读取文件")).toBe("需要读取文件");
+    expect(notificationEventTitle("task_complete", "  ")).toBe("任务完成");
+    expect(notificationEventTitle("approval_prompt", undefined)).toBe("待你审批");
   });
 });

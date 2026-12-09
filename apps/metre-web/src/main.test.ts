@@ -1,7 +1,9 @@
+/* @vitest-environment jsdom */
 // K8-3 core wiring test for main.ts's own new logic.
 //
 // bootstrap() itself touches fetch/WebSocket/document and is exercised by
-// the e2e harness, not here. This file covers the pure, easy-to-get-
+// the e2e harness; here it only gets a live-mode startup smoke regression
+// (paint TDZ, see the last describe). This file covers the pure, easy-to-get-
 // silently-wrong logic main.ts adds:
 // - `resolveScenarioThemeOverride`, which decides how a §5.3 scenario query
 //   string is merged with the user's persisted theme/contrast/motion
@@ -43,6 +45,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   bindLiveShellActions,
   bindNotificationActions,
+  bootstrap,
   type LiveShellEventTarget,
   extractBootstrapToken,
   isApprovalRelatedThreadEvent,
@@ -61,6 +64,7 @@ import {
   resolveWebSocketUrl,
 } from "./main.js";
 import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
+import type { MetreApp } from "./components/metre-app.js";
 import { DEFAULT_METRE_SETTINGS } from "./components/settings/settings-store.js";
 import {
   EMPTY_NOTIFICATION_STATE,
@@ -891,7 +895,10 @@ describe("Phase 2b live-shell projections", () => {
           },
         ],
         plan: [],
-        pending: [],
+        pending: [
+          { id: "p1", threadId: "t1", source: "approval", summary: "s1", createdAt: 1 },
+          { id: "p2", threadId: "t1", source: "user_question", summary: "s2", createdAt: 2 },
+        ],
         changes: [],
         measures: [],
         errors: [],
@@ -899,11 +906,10 @@ describe("Phase 2b live-shell projections", () => {
         rawCount: 1,
         lastSequence: 2,
       },
-      pendingCount: 2,
-      lastFetchedAt: 100,
+      lastUpdatedAt: 100,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
 
     expect(projectBoardStateToEnsembleModel(baseState)).toEqual({
@@ -1046,11 +1052,10 @@ describe("Phase 2b live-shell projections", () => {
     const idleBoard: BoardControllerState = {
       status: "ready",
       snapshot: null,
-      pendingCount: 0,
-      lastFetchedAt: 0,
+      lastUpdatedAt: 0,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
     const runningVoiceBoard: BoardControllerState = {
       ...idleBoard,
@@ -1199,11 +1204,10 @@ describe("Phase 2b live-shell projections", () => {
         rawCount: 2,
         lastSequence: 2,
       },
-      pendingCount: 1,
-      lastFetchedAt: 100,
+      lastUpdatedAt: 100,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
 
     expect(resolveSecondaryPaneThreadIds(unlockedBoard, false)).toEqual([
@@ -1212,5 +1216,55 @@ describe("Phase 2b live-shell projections", () => {
     ]);
     expect(resolveSecondaryPaneThreadIds(unlockedBoard, true)).toEqual([]);
     expect(resolveSecondaryPaneThreadIds({ ...unlockedBoard, status: "locked" }, false)).toEqual([]);
+  });
+});
+
+// Regression: live-mode bootstrap() used to hit a paint TDZ `ReferenceError`
+// when `bindDiffWorkbenchLive`'s onChange / `setActiveThread(selectedKey)`
+// ran before `paint` was declared.
+describe("bootstrap (live mode)", () => {
+  class FakeWebSocket {
+    readyState = 0;
+    readonly sent: string[] = [];
+    readonly listenerTypes: string[] = [];
+    send(data: string): void {
+      this.sent.push(data);
+    }
+    close(): void {
+      this.readyState = 3;
+    }
+    addEventListener(type: string): void {
+      this.listenerTypes.push(type);
+    }
+  }
+
+  it("starts without a paint TDZ ReferenceError and paints app.model", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ metreWebEnabled: true, basePath: "/metre" }),
+        }),
+      ),
+    );
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    history.replaceState(null, "", "/metre/?session=agent:metre:main");
+    const app = document.createElement("metre-app") as MetreApp;
+    document.body.append(app);
+    try {
+      await expect(bootstrap()).resolves.toBeUndefined();
+      expect(app.model).toBeTruthy();
+      expect(app.model.connection).toBeDefined();
+    } finally {
+      window.dispatchEvent(new Event("beforeunload"));
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(window, "Pinkie");
+      history.replaceState(null, "", "/");
+      document.body.innerHTML = "";
+    }
   });
 });

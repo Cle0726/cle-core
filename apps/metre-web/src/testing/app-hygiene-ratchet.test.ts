@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const herePath = dirname(fileURLToPath(import.meta.url));
 const srcRoot = join(herePath, "..");
 
-function walk(dir, out = []) {
+function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -33,15 +33,15 @@ function walk(dir, out = []) {
   return out;
 }
 
-function relPath(absPath) {
+function relPath(absPath: string): string {
   return absPath.slice(srcRoot.length + 1).replace(/\\/g, "/");
 }
 
-function stripCssComments(css) {
+function stripCssComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-function stripTsComments(ts) {
+function stripTsComments(ts: string): string {
   return ts
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -97,7 +97,7 @@ describe("red line 2: zero third-party brand words in user-visible copy", () => 
   const KNOWN_NON_USER_FACING_LITERAL = "openclaw-control-ui";
 
   it("no source file contains a banned brand word outside the documented internal protocol id", () => {
-    const offenders = [];
+    const offenders: string[] = [];
     for (const f of [...tsFiles, ...cssFiles]) {
       const raw = readFileSync(f, "utf8");
       const stripped = f.endsWith(".css") ? stripCssComments(raw) : stripTsComments(raw);
@@ -115,12 +115,12 @@ describe("red line 2: zero third-party brand words in user-visible copy", () => 
 
 describe("red line 3: zero unsafe DOM/eval sinks", () => {
   it("no non-test source file uses innerHTML, unsafeHTML(, eval(, or new Function(", () => {
-    const offenders = [];
+    const offenders: string[] = [];
     const sinkPattern = /innerHTML|unsafeHTML\(|\beval\(|new Function\(/;
     for (const f of tsFiles) {
       const body = stripTsComments(readFileSync(f, "utf8"));
       const lines = body.split("\n");
-      lines.forEach((line, idx) => {
+      lines.forEach((line: string, idx: number) => {
         if (sinkPattern.test(line)) {
           offenders.push(`${relPath(f)}:${idx + 1}`);
         }
@@ -132,13 +132,13 @@ describe("red line 3: zero unsafe DOM/eval sinks", () => {
 
 describe("red line 4: every custom element tag name starts with metre-", () => {
   it("customElements.define(...) and @customElement(...) only register metre-* tags", () => {
-    const offenders = [];
+    const offenders: string[] = [];
     for (const f of tsFiles) {
       const body = stripTsComments(readFileSync(f, "utf8"));
       const tagPattern = /(?:customElements\.define|@customElement)\(\s*["']([^"']+)["']/g;
       let match;
       while ((match = tagPattern.exec(body)) !== null) {
-        const tag = match[1];
+        const tag = match[1] ?? "";
         if (!tag.startsWith("metre-")) {
           offenders.push(`${relPath(f)}: ${tag}`);
         }
@@ -150,12 +150,12 @@ describe("red line 4: every custom element tag name starts with metre-", () => {
 
 describe("red line 5: pure state files never touch the global window/document directly", () => {
   it("*-store.ts and *-state.ts files contain no bare window. or document. access", () => {
-    const offenders = [];
+    const offenders: string[] = [];
     const globalAccessPattern = /\bwindow\.|\bdocument\./;
     for (const f of storeStateFiles) {
       const body = stripTsComments(readFileSync(f, "utf8"));
       const lines = body.split("\n");
-      lines.forEach((line, idx) => {
+      lines.forEach((line: string, idx: number) => {
         if (globalAccessPattern.test(line)) {
           offenders.push(`${relPath(f)}:${idx + 1}`);
         }

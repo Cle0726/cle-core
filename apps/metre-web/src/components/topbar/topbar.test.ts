@@ -11,6 +11,7 @@ import {
   TopbarLockEvent,
   TopbarNotificationsEvent,
   TopbarPaneSelectEvent,
+  TopbarSettingsEvent,
   TopbarShortcutsHelpEvent,
   TopbarSidebarToggleEvent,
   TopbarThemeToggleEvent,
@@ -112,20 +113,21 @@ describe("metre-topbar", () => {
     expect(detail).toStrictEqual([{ mode: "workbench" }]);
   });
 
-  it("dispatches TopbarNotificationsEvent, TopbarThemeToggleEvent, TopbarLockEvent, and TopbarShortcutsHelpEvent", async () => {
+  it("dispatches the notification, theme, lock, settings and help events", async () => {
     const { el } = await mountTopbar();
     const seen: string[] = [];
     el.addEventListener(TopbarNotificationsEvent.type, () => seen.push("notifications"));
     el.addEventListener(TopbarThemeToggleEvent.type, () => seen.push("theme"));
     el.addEventListener(TopbarLockEvent.type, () => seen.push("lock"));
+    el.addEventListener(TopbarSettingsEvent.type, () => seen.push("settings"));
     el.addEventListener(TopbarShortcutsHelpEvent.type, () => seen.push("help"));
 
     const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
-    expect(actionButtons).toHaveLength(4);
+    expect(actionButtons).toHaveLength(5);
     for (const button of actionButtons) {
       button.click();
     }
-    expect(seen).toStrictEqual(["notifications", "theme", "lock", "help"]);
+    expect(seen).toStrictEqual(["notifications", "theme", "lock", "settings", "help"]);
   });
 
   it("hides the unread badge at zero and shows a capped count above 99 (W12 notification-center wiring)", async () => {
@@ -175,7 +177,7 @@ describe("metre-topbar", () => {
     it("keeps notifications, theme, lock, and shortcuts-help buttons enabled while locked (they carry no session data)", async () => {
       const { el } = await mountTopbar({ locked: true });
       const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
-      expect(actionButtons).toHaveLength(4);
+      expect(actionButtons).toHaveLength(5);
       expect(actionButtons.every((b) => !b.disabled)).toBe(true);
     });
   });

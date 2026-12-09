@@ -56,6 +56,7 @@ import type {
   CompareModel as ScenarioCompareModel,
   DiffModel,
   LockCurtainModel,
+  FullShellComposerEngine,
   FullShellModel,
   FullShellSessionRow,
   ScenarioAppSnapshot,
@@ -92,7 +93,7 @@ export function renderScenario(
     // `mw-split-board` only -- assembles the real three-column
     // `<metre-live-layout>` shell instead of this function's own
     // `.scenario-*` markup below (see `renderFullShellScenario`'s header).
-    return renderFullShellScenario(snapshot, connectionModel, splitMode);
+    return renderFullShellScenario(snapshot, connectionModel, splitMode, focusManager);
   }
   const voiceParts = snapshot.offline
     ? [
@@ -180,6 +181,7 @@ function renderFullShellScenario(
   snapshot: ScenarioAppSnapshot,
   connectionModel: ConnectionModel,
   splitMode: SplitMode,
+  focusManager: FocusManager,
 ): TemplateResult {
   const fullShell = snapshot.fullShell as FullShellModel;
   const workbench = snapshot.workbench as WorkbenchModel;
@@ -190,7 +192,7 @@ function renderFullShellScenario(
       <metre-topbar
         slot="topbar"
         .sessionLabel=${workbench.mainDialogTitleZh}
-        sidebar-expanded
+        ?sidebar-expanded=${splitMode !== "overlay"}
       ></metre-topbar>
       <metre-sidebar-panel
         slot="sidebar"
@@ -201,7 +203,18 @@ function renderFullShellScenario(
         <metre-timeline .items=${fullShell.turnItems.map(toThreadTurnItem)}></metre-timeline>
       </div>
       <div slot="composer" class="composer-dock">
-        <metre-composer-bar .value=${fullShell.composerDraftZh}>
+        <metre-composer-bar
+          .value=${fullShell.composerDraftZh}
+          usage-ratio=${fullShell.composerUsageRatio}
+          connection-state=${connectionModel.status === "online" ? "online" : "offline"}
+        >
+          ${fullShell.composerEngine
+            ? html`<metre-engine-menu
+                slot="leading"
+                .focusManager=${focusManager}
+                .menuState=${fullShellEngineMenuState(fullShell.composerEngine)}
+              ></metre-engine-menu>`
+            : nothing}
           <metre-tempo-chip slot="tempo"></metre-tempo-chip>
         </metre-composer-bar>
       </div>
@@ -231,6 +244,23 @@ function renderFullShellScenario(
  * ones `usesRealData`/`usesPlaceholderImage` already assert are real,
  * non-placeholder data) into the slot as actual content, instead of
  * fabricating a new content field. */
+/** Display-only engine menu state for a full-shell scenario's composer pick. */
+function fullShellEngineMenuState(engine: FullShellComposerEngine): EngineMenuState {
+  return {
+    engines: [
+      {
+        id: engine.engineId,
+        label: engine.engineLabel,
+        kind: "built-in",
+        available: true,
+        models: [{ id: engine.modelId, label: engine.modelLabel }],
+      },
+    ],
+    selectedEngineId: engine.engineId,
+    selectedModelId: engine.modelId,
+  };
+}
+
 function renderFullShellSummaryPane(model: WorkbenchModel): TemplateResult {
   const tabId = "tab-summary";
   return html`
@@ -276,7 +306,8 @@ function renderScenarioStageBody(
     data-testid="metre-stage"
     .model=${{
       catStatus: "idle",
-      guideText: snapshot.recapBar?.emptyStateHintZh ?? homeStageDefaultModel.guideText,
+      // Coordinator 12:5x: Metre never shows the scenario emptyStateHintZh.
+      guideText: homeStageDefaultModel.guideText,
     }}
   ></metre-home-stage>`;
 }

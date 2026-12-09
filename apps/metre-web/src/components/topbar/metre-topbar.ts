@@ -63,6 +63,14 @@ export class TopbarNotificationsEvent extends Event {
   }
 }
 
+/** Fired when the user activates the topbar settings entry to open `<metre-settings-panel>`. */
+export class TopbarSettingsEvent extends Event {
+  static readonly type = "metre-open-settings";
+  constructor() {
+    super(TopbarSettingsEvent.type, { bubbles: true, composed: true });
+  }
+}
+
 @customElement("metre-topbar")
 export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   @property({ attribute: false }) sessionLabel: string | undefined = undefined;
@@ -148,12 +156,13 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       gap: 2px;
     }
     .notifications-button {
-      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
     }
     .unread-badge {
-      position: absolute;
-      top: 2px;
-      right: 2px;
+      flex: none;
+      box-sizing: border-box;
       min-width: 14px;
       height: 14px;
       padding: 0 3px;
@@ -192,6 +201,10 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
 
   private onNotificationsClick(): void {
     this.dispatchEvent(new TopbarNotificationsEvent());
+  }
+
+  private onSettingsClick(): void {
+    this.dispatchEvent(new TopbarSettingsEvent());
   }
 
   private renderPaneGroup(writeDisabled: boolean, activeTopbarPane: TopbarPaneMode | null): TemplateResult {
@@ -249,7 +262,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       ${this.renderPaneGroup(model.writeDisabled, model.activeTopbarPane)}
       <div class="actions">
         <button type="button" class="notifications-button" aria-label="通知" @click=${this.onNotificationsClick}>
-          \u{1F514}
+          <span class="bell-glyph" aria-hidden="true">\u{1F514}</span>
           ${this.unreadCount > 0
             ? html`<span class="unread-badge">${this.unreadCount > 99 ? "99+" : this.unreadCount}</span>`
             : nothing}
@@ -258,6 +271,14 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
           ${this.theme === "dark" ? "☀" : "☽"}
         </button>
         <button type="button" aria-label="锁定 Metre" @click=${this.onLockClick}>\u{1F512}</button>
+        <button
+          type="button"
+          data-testid="topbar-settings"
+          aria-label="打开设置"
+          @click=${this.onSettingsClick}
+        >
+          ⚙
+        </button>
         <button type="button" aria-label="快捷键一览" @click=${this.onShortcutsHelpClick}>?</button>
       </div>
     `;
