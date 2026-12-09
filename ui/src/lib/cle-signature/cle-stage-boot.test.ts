@@ -13,15 +13,17 @@ const TOOL_LABELS_KEY = "__pinkieToolLabels";
 let installed: CleStageController | null = null;
 
 function makeTarget(extra: Record<string, unknown> = {}): CleStageTarget {
+  // Own EventTarget: listeners (pagehide) must not pile up on the shared jsdom window.
+  const events = new EventTarget();
   return {
     document,
     localStorage: window.localStorage,
     devicePixelRatio: 1,
     matchMedia: (query: string) =>
       ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as never,
-    addEventListener: window.addEventListener.bind(window),
-    removeEventListener: window.removeEventListener.bind(window),
-    dispatchEvent: window.dispatchEvent.bind(window),
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    dispatchEvent: events.dispatchEvent.bind(events),
     ...extra,
   } as CleStageTarget;
 }
@@ -151,6 +153,26 @@ describe("installCleStage", () => {
     attach();
     expect(disconnect).toHaveBeenCalled();
     expect(watch).toHaveBeenCalledTimes(2);
+  });
+
+  it("dispose() stops the re-attach poll and disconnects the thread observer", () => {
+    mountProcessCard();
+    const disconnect = vi.fn();
+    const stop = vi.fn();
+    const target = makeTarget({
+      Pinkie: {
+        domWatch: {
+          createObserver: () => ({ watch: vi.fn(), disconnect }),
+          poll: vi.fn(() => ({ stop })),
+        },
+      },
+    });
+    const controller = install(target) as CleStageController;
+    disconnect.mockClear();
+    controller.dispose();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(controller.disposed).toBe(true);
   });
 
   it("looks up __pinkieQuiet at call time and registers the cle-space hooks", () => {

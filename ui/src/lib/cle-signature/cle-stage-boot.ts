@@ -20,7 +20,7 @@ import { createCleSpaceFactory, type ThreeNamespace } from "./space.ts";
  *
  * Claims `window.__laolaoCleStage` (the injection's run-once guard, so a later legacy copy
  * stays inert) and publishes the read-only `window.__cleStage` debug bridge. Inert when a
- * legacy injection already owns the guard. Styles: `ui/src/styles/cle-stage.css`.
+ * legacy injection already owns the guard. Styles: `ui/src/styles/boot/659-cle-stage.css`.
  */
 import {
   createCleStageController,
@@ -218,8 +218,20 @@ export function installCleStage(
     }
     controller.schedule();
   };
-  domWatch?.poll?.(attach, ATTACH_POLL_MS);
+  const pollHandle = domWatch?.poll?.(attach, ATTACH_POLL_MS) as
+    | { stop?: () => void }
+    | null
+    | undefined;
   attach();
   target.addEventListener?.("pagehide", () => observer?.disconnect());
+  const disposeController = controller.dispose;
+  controller.dispose = () => {
+    if (typeof pollHandle?.stop === "function") {
+      pollHandle.stop();
+    }
+    observer?.disconnect();
+    host = null;
+    disposeController();
+  };
   return controller;
 }

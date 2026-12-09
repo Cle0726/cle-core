@@ -1,7 +1,7 @@
 // Run with: node --import tsx tools/pr-shots/k6-cle-space.mjs --out shots
 // K6: C.le. signature stage in the process-card title row (laolao-cle-stage.js +
 // laolao-cle-space.js, migrated in #70 as ui/src/lib/cle-signature/), now installed from
-// ui/src/main.ts via cle-stage-boot.ts with styles from ui/src/styles/cle-stage.css.
+// ui/src/main.ts via cle-stage-boot.ts with styles from ui/src/styles/boot/659-cle-stage.css.
 // captureShots runs with reduced motion, so the title row shows the static vector
 // signature glyph (the three.js particle glyph only runs during a live turn).
 import assert from "node:assert/strict";
@@ -51,7 +51,7 @@ await captureShots({
   async prepare({ page }) {
     // Blocked legacy injection files (200, empty body), laolao-cle-stage.css included: the
     // title-row glyph, status line and their styles can then only come from the native
-    // ui/src/lib/cle-signature boot and ui/src/styles/cle-stage.css.
+    // ui/src/lib/cle-signature boot and ui/src/styles/boot/659-cle-stage.css.
     await page.route(/\/laolao-cle-(?:stage|space)\.(?:js|css)(?:\?|$)/, (route) =>
       route.fulfill({
         status: 200,
@@ -73,6 +73,18 @@ await captureShots({
       };
     });
     assert.deepEqual(owner, { guard: true, bridge: true }, "native cle-stage boot did not install");
+    const card = await page.evaluate(() => {
+      const el = document.querySelector("details.pinkie-process");
+      const cs = el ? getComputedStyle(el) : null;
+      return cs
+        ? { border: cs.borderTopWidth, image: cs.backgroundImage, shadow: cs.boxShadow }
+        : null;
+    });
+    assert.deepEqual(
+      card,
+      { border: "0px", image: "none", shadow: "none" },
+      "process card frame is back (card -> line override lost)",
+    );
     await summary.scrollIntoViewIfNeeded();
   },
 });
