@@ -1731,7 +1731,9 @@ describe("pinkie chat timeline", () => {
         __openclaw: { id: "m-1", idempotencyKey: "run-1:user" },
       },
     ];
-    const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { state?: unknown };
+    const pane = document.createElement("openclaw-chat-pane") as unknown as HTMLElement & {
+      state?: unknown;
+    };
     pane.state = { sessionKey: "agent:main:main", chatMessages: messages };
     document.body.append(pane);
     try {

@@ -13,7 +13,7 @@
  * first). The injection is a `defer` script after the app module in the head
  * fragment, and its own `if (ns.metrePeek) return;` guard makes it yield when
  * this ran first. `PinkieMetreList.relTime` and `PinkieSessionList.sessionStatus`
- * are read lazily on each card, never written. No new `window.__*` global.
+ * are read lazily on each card, never written. Only the existing Pinkie namespace is used.
  */
 import {
   DELAY,

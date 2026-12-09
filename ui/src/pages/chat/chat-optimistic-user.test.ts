@@ -24,7 +24,9 @@ function mountPane(
   sessionKey: string,
   chatMessages: Row[],
 ): { sessionKey: string; chatMessages: Row[] } {
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { state?: unknown };
+  const pane = document.createElement("openclaw-chat-pane") as unknown as HTMLElement & {
+    state?: unknown;
+  };
   const state = { sessionKey, chatMessages };
   pane.state = state;
   document.body.append(pane);
