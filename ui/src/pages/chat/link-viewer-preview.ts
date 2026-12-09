@@ -9,7 +9,7 @@
  * and the "该网站拒绝了嵌入预览" fallback panel after {@link EMBED_TIMEOUT_MS}
  * without a `load` event. The view state follows {@link nextEmbedView}, so a
  * late `load` cannot revive a preview that already fell back.
- * Styles live in styles/chat/link-viewer.css.
+ * Styles live in styles/boot/861-link-viewer.css.
  */
 import { EMBED_TIMEOUT_MS, nextEmbedView, type EmbedViewState } from "./link-viewer.ts";
 

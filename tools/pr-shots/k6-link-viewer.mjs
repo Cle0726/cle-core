@@ -2,7 +2,7 @@
 // K6: laolao-link-viewer.js migrated into cle-core: preview dialog
 // (ui/src/pages/chat/link-viewer-preview.ts), rail globe launcher
 // (components/chat-session-workspace.ts) and the attachment-video action, all
-// driven by link-viewer-controller.ts; styles in ui/src/styles/chat/link-viewer.css.
+// driven by link-viewer-controller.ts; styles in ui/src/styles/boot/861-link-viewer.css.
 // Stubbed legacy file (200, empty body): laolao-link-viewer.js. The injection
 // ships no .css of its own; its dialog rules sit in laolao-theme.css (identical
 // to the migrated copy) and cannot be blanked without dropping the whole skin.
@@ -120,7 +120,7 @@ await captureShots({
     await viewer.locator(".laolao-link-viewer__loading").waitFor({ state: "hidden" });
     assert.equal(await viewer.locator(".laolao-link-viewer__fallback").isVisible(), false);
 
-    // Header legibility in both themes (kx5 review): URL and pill text >= 4.5:1, the ✕ >= 3:1,
+    // Header legibility in both themes (kx5 review): URL and pill text >= 4.5:1, the ✕ >= 4.5:1,
     // and the pink header rule survives at night.
     const header = await viewer.evaluate((root) => {
       const parse = (c) => {
@@ -158,7 +158,7 @@ await captureShots({
     console.log(`k6-link-viewer(${theme}) header contrast: ${JSON.stringify(header)}`);
     assert.ok(header.url >= 4.5, JSON.stringify(header));
     assert.ok(header.external >= 4.5, JSON.stringify(header));
-    assert.ok(header.close >= 3, JSON.stringify(header));
+    assert.ok(header.close >= 4.5, JSON.stringify(header));
     assert.equal(header.rulePink, true, JSON.stringify(header));
   },
 });

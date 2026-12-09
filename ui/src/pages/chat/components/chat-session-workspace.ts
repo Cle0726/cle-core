@@ -22,6 +22,7 @@ import {
   createWorkspaceFocusPresenter,
   type WorkspaceFocusPresenter,
 } from "../../../lib/workspace-focus/index.ts";
+import { scheduleWorkspaceRailEntriesSync } from "../workspace-rail-entries.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 
 export type SessionWorkspaceProps = {
@@ -555,7 +556,7 @@ const workspaceFocusPresenters = new WeakMap<HTMLElement, WorkspaceFocusPresente
 /**
  * K6 laolao-link-viewer.js rail launcher ("打开浏览器"). Shown only in Pinkie
  * mode and, in an expanded rail, only while the browser workspace is split or
- * docked (styles/chat/link-viewer.css). The click is handled by the chat
+ * docked (styles/boot/861-link-viewer.css). The click is handled by the chat
  * pane's link-viewer controller, like chat links.
  */
 function renderBrowserLauncher(): TemplateResult {
@@ -595,6 +596,7 @@ export function renderSessionWorkspaceRail(
       <aside
         class="chat-workspace-rail chat-workspace-rail--collapsed"
         aria-label=${t("chat.workspaceFiles.label")}
+        ${ref(() => scheduleWorkspaceRailEntriesSync())}
       >
         <openclaw-tooltip .content=${t("chat.workspaceFiles.expand")}>
           <button
@@ -890,7 +892,11 @@ export function renderSessionWorkspaceRail(
           </div>
         `;
   return html`
-    <aside class="chat-workspace-rail" aria-label=${t("chat.workspaceFiles.label")}>
+    <aside
+      class="chat-workspace-rail"
+      aria-label=${t("chat.workspaceFiles.label")}
+      ${ref(() => scheduleWorkspaceRailEntriesSync())}
+    >
       <div class="chat-workspace-rail__header">
         <div class="chat-workspace-rail__title">
           <span class="chat-workspace-rail__eyebrow">${t("chat.workspaceFiles.workspace")}</span>
