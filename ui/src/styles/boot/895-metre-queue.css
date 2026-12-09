@@ -21,8 +21,29 @@ html[data-laolao-mode="metre"] .chat-queue:has(> .pk-mq) > laolao-metre-queue {
   display: none;
 }
 
+/* Metre has native busy queuing but does not offer the queue/steer switch.
+ * Keep the queue button beside the stop button, not below its hit target. */
+html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
+  openclaw-chat-pane:not([data-pinkie-followup-mode])
+  .agent-chat__input:has(button.chat-send-btn--stop)
+  button.chat-send-btn:not(.chat-send-btn--stop):not(#__p1):not(#__p2) {
+  margin-inline-end: 49px;
+  z-index: 2;
+}
+
+html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
+  openclaw-chat-pane:not([data-pinkie-followup-mode])
+  .agent-chat__input:has(button.chat-send-btn--stop):has(
+    button.chat-send-btn:not(.chat-send-btn--stop)
+  )
+  .agent-chat__composer-combobox {
+  padding-inline-end: 48px;
+}
+
 /* Lift only the composer cat sharing a pane with a visible native queue. */
-html[data-laolao-mode="metre"] openclaw-chat-pane:has(.chat-queue:not(:has(> .pk-mq)) > laolao-metre-queue .metre-queue) .pk-metre-perch {
+html[data-laolao-mode="metre"]
+  openclaw-chat-pane:has(.chat-queue:not(:has(> .pk-mq)) > laolao-metre-queue .metre-queue)
+  .pk-metre-perch {
   translate: 0 calc(0px - var(--pk-mq-h, 0px) - 4px);
 }
 

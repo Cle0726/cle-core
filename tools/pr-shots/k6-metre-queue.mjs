@@ -80,11 +80,11 @@ await captureShots({
       throw new Error(`k6-metre-queue: page left ${sessionKey} for ${await routedKey()}`);
     }
 
-    const input = page
-      .locator("openclaw-chat-pane .agent-chat__composer-combobox textarea:visible")
-      .first();
+    const composer = page.locator("openclaw-chat-pane .agent-chat__input:visible").first();
+    const input = composer.locator(".agent-chat__composer-combobox textarea:visible").first();
     await input.waitFor({ state: "visible", timeout: 30_000 });
-    const send = page.locator(".chat-send-btn:not(.chat-send-btn--stop)").first();
+    const send = composer.locator(".chat-send-btn:not(.chat-send-btn--stop):visible").first();
+    const stop = composer.locator(".chat-send-btn--stop:visible").first();
     await input.fill("帮我整理这周的周报");
     await send.click();
     const request = await gateway.waitForRequest("chat.send");
@@ -110,34 +110,10 @@ await captureShots({
         state: "delta",
         message: { role: "assistant", content: [{ type: "text", text: "正在整理周报。" }] },
       });
-      await page.locator(".chat-send-btn--stop").first().waitFor({ timeout: 15000 });
+      await stop.waitFor({ timeout: 15_000 });
     };
     // The run must really be busy before the follow-ups, or they are sent instead of queued.
     await keepBusy();
-    // super-pinkie's laolao-queue-steer.js (still loaded in pinkie mode, not part of this PR)
-    // defaults busy sends to 立即追加 (Metre keys too) and steers every send-button click. Its
-    // 结束后发 toggle is only drawn by a 1 s setInterval once the run is busy, so wait for it,
-    // switch it to queue and wait until it reads queue. Without that injection (or once it is
-    // deleted) there is no toggle and the native busy path queues on its own.
-    const followUp = page.locator(".laolao-followup-mode-btn").first();
-    const hasToggle = await followUp
-      .waitFor({ state: "attached", timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false);
-    // The toggle is redrawn by that interval and can read 立即追加 again by the time of the next
-    // send (run 47993330148: "steer" right after it had switched), so check it before every send.
-    const ensureQueue = async () => {
-      if (!hasToggle || (await followUp.getAttribute("data-pinkie-followup-mode")) === "queue") {
-        return;
-      }
-      await followUp.click();
-      await page
-        .locator('.laolao-followup-mode-btn[data-pinkie-followup-mode="queue"]')
-        .first()
-        .waitFor({ state: "attached", timeout: 5_000 });
-    };
-    await ensureQueue();
-    console.log(`k6-metre-queue: follow-up toggle ${hasToggle ? "switched to queue" : "absent"}`);
 
     const diagnose = () =>
       page.evaluate(() => {
@@ -168,15 +144,56 @@ await captureShots({
     const texts = ["顺便把上周的数据也对一下，有出入的地方列个表", "最后再写两句下周计划"];
     for (const [index, text] of texts.entries()) {
       await keepBusy();
-      await ensureQueue();
       await input.fill(text);
-      // Exercise the real compose shortcut. The older skin stacks the pointer
-      // send/stop hit targets when its follow-up mode control is absent.
-      const shortcut = await input.getAttribute("aria-keyshortcuts");
-      if (shortcut !== "Enter" && shortcut !== "Control+Enter Meta+Enter") {
-        throw new Error(`unsupported composer send shortcut: ${shortcut}`);
+      await send.waitFor({ state: "visible", timeout: 10_000 });
+      const hitTargets = await composer.evaluate((layer) => {
+        const pane = layer.closest("openclaw-chat-pane");
+        const stopButton = layer.querySelector("button.chat-send-btn--stop");
+        const queueButton = layer.querySelector("button.chat-send-btn:not(.chat-send-btn--stop)");
+        const inputBox = layer.querySelector("textarea")?.getBoundingClientRect();
+        const stopBox = stopButton?.getBoundingClientRect();
+        const queueBox = queueButton?.getBoundingClientRect();
+        const isClickable = (button, box) =>
+          Boolean(
+            box?.width &&
+            box.height &&
+            button?.contains(
+              document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+            ),
+          );
+        return {
+          noModeToggle:
+            !pane?.hasAttribute("data-pinkie-followup-mode") &&
+            !layer.querySelector(".laolao-followup-mode-btn"),
+          queueClickable: isClickable(queueButton, queueBox),
+          stopClickable: isClickable(stopButton, stopBox),
+          buttonGap: stopBox && queueBox ? Math.round(stopBox.left - queueBox.right) : null,
+          inputGap: inputBox && queueBox ? Math.round(queueBox.left - inputBox.right) : null,
+        };
+      });
+      console.log(`k6-metre-queue: native busy controls ${JSON.stringify(hitTargets)}`);
+      if (
+        !hitTargets.noModeToggle ||
+        !hitTargets.queueClickable ||
+        !hitTargets.stopClickable ||
+        hitTargets.buttonGap === null ||
+        hitTargets.buttonGap < 4 ||
+        hitTargets.inputGap === null ||
+        hitTargets.inputGap < 0
+      ) {
+        throw new Error(
+          "Metre queue button, stop button and draft must have separate usable space",
+        );
       }
-      await input.press(shortcut === "Enter" ? "Enter" : "Control+Enter");
+      if (index === 0) {
+        await send.click();
+      } else {
+        const shortcut = await input.getAttribute("aria-keyshortcuts");
+        if (shortcut !== "Enter" && shortcut !== "Control+Enter Meta+Enter") {
+          throw new Error(`unsupported composer send shortcut: ${shortcut}`);
+        }
+        await input.press(shortcut === "Enter" ? "Enter" : "Control+Enter");
+      }
       try {
         await page
           .locator(".chat-queue > laolao-metre-queue .metre-queue__count", {

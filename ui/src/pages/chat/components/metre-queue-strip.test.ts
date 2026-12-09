@@ -313,6 +313,49 @@ describe("metre-queue.css", () => {
     expect(list).not.toMatch(/display:/);
   });
 
+  it("only gives the native busy Metre queue button its own slot when no mode control is present", () => {
+    const rules = Array.from(code.matchAll(/([^{}]+)\{([^{}]*)\}/g));
+    const buttonRule = rules.find((rule) => /margin-inline-end:\s*49px/.test(rule[2]));
+    const inputRule = rules.find((rule) => /padding-inline-end:\s*48px/.test(rule[2]));
+    expect(buttonRule?.[2]).toMatch(/z-index:\s*2/);
+    expect(inputRule?.[1]).toMatch(
+      /:has\(\s*button\.chat-send-btn:not\(\.chat-send-btn--stop\)\s*\)/,
+    );
+    expect(inputRule?.[1]).toContain(".agent-chat__composer-combobox");
+    const selector = buttonRule?.[1]?.trim() ?? "";
+    const pane = document.createElement("openclaw-chat-pane");
+    const composer = document.createElement("div");
+    composer.className = "agent-chat__input";
+    const send = document.createElement("button");
+    send.className = "chat-send-btn";
+    const stop = document.createElement("button");
+    stop.className = "chat-send-btn chat-send-btn--stop";
+    composer.append(send, stop);
+    pane.append(composer);
+    document.body.append(pane);
+    const originalMode = document.documentElement.getAttribute("data-laolao-mode");
+    try {
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      expect(send.matches(selector)).toBe(true);
+      expect(stop.matches(selector)).toBe(false);
+      pane.dataset.pinkieFollowupMode = "queue";
+      expect(send.matches(selector)).toBe(false);
+      delete pane.dataset.pinkieFollowupMode;
+      stop.remove();
+      expect(send.matches(selector)).toBe(false);
+      composer.append(stop);
+      document.documentElement.setAttribute("data-laolao-mode", "project");
+      expect(send.matches(selector)).toBe(false);
+    } finally {
+      pane.remove();
+      if (originalMode == null) {
+        document.documentElement.removeAttribute("data-laolao-mode");
+      } else {
+        document.documentElement.setAttribute("data-laolao-mode", originalMode);
+      }
+    }
+  });
+
   it("yields to the legacy .pk-mq strip while laolao-metre-queue.js still ships", () => {
     const rule = code.match(/([^{}]*:has\(> \.pk-mq\)[^{}]*)\{([^}]*)\}/);
     expect(rule?.[2]).toMatch(/display: none;/);
