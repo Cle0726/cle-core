@@ -20,6 +20,13 @@ const scenario = {
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
     "pinkie.learning.focus.status": { active: false },
+    "pinkie.learning.game.state": {
+      form: { equipped: "daily", levels: {} },
+      wallet: { stars: 0, seals: 0, shards: {} },
+      today: { streak: 0, jar: { sets: 0, goal: 2 } },
+    },
+    "pinkie.learning.game.forms.list": { forms: [{ id: "daily", name: "日常碧琪" }] },
+    "pinkie.learning.game.awards.pending": { awards: [] },
     "pinkie.learning.notes.toc": {
       inbox: 1,
       today: { count: 0 },
@@ -91,12 +98,26 @@ function captureNotebook(legacy) {
       if (legacy && !(await notebookButton.isVisible())) {
         // The old host starts a selected session in its conversation. Open
         // it through the real sidebar/topbar entry before using its rail.
-        await page.getByRole("button", { name: "回到学习台", exact: true }).click();
+        const entry = page.getByRole("button", { name: "回到学习台", exact: true });
+        await entry.waitFor({ state: "attached" });
+        const offCanvas = await entry.evaluate((button) => {
+          const bounds = button.getBoundingClientRect();
+          return bounds.right <= 0 || bounds.left >= window.innerWidth;
+        });
+        if (offCanvas) {
+          await page.locator("button.topbar-nav-toggle[aria-expanded=false]").click();
+        }
+        await entry.click();
       }
       await notebookButton.click();
       const notebook = desk.locator(".pinkie-desk-notes:visible");
       await notebook.getByText(NOTE, { exact: true }).first().waitFor();
       assert.equal(await notebook.count(), 1, "the notebook must be mounted exactly once");
+      assert.equal(
+        await notebook.getByText("Cannot read properties of undefined", { exact: false }).count(),
+        0,
+        "the real notebook/HUD should not surface an incomplete mock response",
+      );
       assert.equal(
         await notebook.locator(".n-main").evaluate((el) => getComputedStyle(el).display),
         "flex",
