@@ -1522,14 +1522,22 @@ describe("stage-controller", () => {
 });
 
 describe("cle-stage.css invariants", () => {
-  it("has zero light-dark(), zero !important, explicit light/dark theme modes, and balanced braces", () => {
+  it("has zero light-dark(), !important only under the legacy html:not(#p1..#p3) prefix, explicit light/dark theme modes, and balanced braces", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
-    const cssPath = path.resolve(here, "../../styles/cle-stage.css");
+    const cssPath = path.resolve(here, "../../styles/boot/659-cle-stage.css");
     const css = readFileSync(cssPath, "utf8");
 
     expect(css.length).toBeGreaterThan(500);
     expect(css).not.toContain("light-dark(");
-    expect(css.toLowerCase()).not.toContain("!important");
+    // !important only where the legacy sheet had it: the card → line overrides that must beat
+    // the theme's ID-level !important (html[data-pinkie-night]:not(#_n) .pinkie-process).
+    const prefix = "html:not(#p1):not(#p2):not(#p3) ";
+    const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const important = rules.filter((m) => /!important/i.test(m[2]));
+    expect(important.map((m) => m[1].trim())).toEqual([
+      `${prefix}.pinkie-process`,
+      `${prefix}.pinkie-process > .pinkie-process__summary`,
+    ]);
     expect(css).toContain(':root[data-theme-mode="light"]');
     expect(css).toContain(':root[data-theme-mode="dark"]');
     expect(css).toContain(".cle-glyph");
