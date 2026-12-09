@@ -19,17 +19,18 @@ export type SideBySideModelOption = {
  * `buildChatModelOptionFromLookup` (used by the model picker): that pair
  * adds cross-provider name-collision qualification the legacy injection
  * never had, which would make picked values diverge from the legacy
- * `${provider}/${id}` pairing. Callers pass an already availability-filtered
- * catalog (mirrors the legacy injection's external `catalog.present()`
- * filtering before this mapping ever runs).
+ * `${provider}/${id}` pairing. A configured catalog can include unavailable
+ * entries; exclude them from both the native selectors and arm defaults.
  */
 export function sideBySideModelOptionsFromCatalog(
   catalog: readonly ModelCatalogEntry[],
 ): SideBySideModelOption[] {
-  return catalog.map((entry) => ({
-    value: `${entry.provider}/${entry.id}`,
-    label: entry.name || entry.id,
-  }));
+  return catalog
+    .filter((entry) => entry.available !== false)
+    .map((entry) => ({
+      value: `${entry.provider}/${entry.id}`,
+      label: entry.name || entry.id,
+    }));
 }
 
 export const SIDE_BY_SIDE_MESSAGES = {
@@ -61,7 +62,6 @@ export const SIDE_BY_SIDE_OTHER_SEND_CLASSES = [
 export const SIDE_BY_SIDE_COPY = {
   title: "并排答",
   sendLabel: "并排发送",
-  armedTip: "下一句会让两个模型同时答（再点一下取消）",
   noSession: "先打开一个会话",
   pickLead: "选两个模型，对这一题各答一份",
   pickMissing: "再选右边的模型",
@@ -92,19 +92,16 @@ export const SIDE_BY_SIDE_UNSUPPORTED_MESSAGE = "当前内核暂不支持并排�
 export const SIDE_BY_SIDE_PAIR_STORAGE_PREFIX = "pinkie.sideBySide.pair.";
 
 export type SideBySideWords = {
-  hint: string;
   adopt: string;
   discard: string;
 };
 
 export const SIDE_BY_SIDE_WORDS: Record<"default" | "metre", SideBySideWords> = {
   default: {
-    hint: "下一句用两个模型同时答",
     adopt: "用这一边继续",
     discard: "都不要，回到刚才",
   },
   metre: {
-    hint: "下一拍两个模型对着写",
     adopt: "留下这一边",
     discard: "都不留，回到刚才",
   },
@@ -234,7 +231,6 @@ export type SideBySideToggleState = {
   on: boolean;
   why: string;
   disabled: boolean;
-  tip: string;
 };
 
 export function computeSideBySideToggleState(input: {
@@ -242,7 +238,6 @@ export function computeSideBySideToggleState(input: {
   armed?: boolean;
   comparing?: boolean;
   running?: boolean;
-  mode?: string | null;
 }): SideBySideToggleState {
   const on = Boolean(input.sessionKey) && Boolean(input.armed);
   const why = !input.sessionKey
@@ -252,8 +247,7 @@ export function computeSideBySideToggleState(input: {
       : input.running && !on
         ? SIDE_BY_SIDE_MESSAGES.BUSY
         : "";
-  const tip = why || (on ? SIDE_BY_SIDE_COPY.armedTip : sideBySideWords(input.mode).hint);
-  return { on, why, disabled: Boolean(why), tip };
+  return { on, why, disabled: Boolean(why) };
 }
 
 export function isSideBySideOtherSendButton(

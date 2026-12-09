@@ -1159,7 +1159,6 @@ export function createSideBySideController(
     const isArmed = s?.armed === true;
     const running = options.isRunActive?.() === true;
     const pick: [string, string] = s ? [s.pick[0], s.pick[1]] : ["", ""];
-    const mode = options.getMode?.();
     return {
       sessionKey,
       supported,
@@ -1182,7 +1181,6 @@ export function createSideBySideController(
         armed: isArmed,
         comparing,
         running,
-        mode,
       }),
       sendLabel: computeSideBySideSendLabel({
         armed: isArmed,

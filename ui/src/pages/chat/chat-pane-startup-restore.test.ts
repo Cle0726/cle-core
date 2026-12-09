@@ -40,8 +40,13 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 
 import { createAskUserController } from "./ask-user-controller.ts";
 import "./chat-pane.ts";
+import type { ChatPageHost } from "./chat-state.ts";
 import { createSideBySideController } from "./side-by-side-controller.ts";
-import { SIDE_BY_SIDE_MESSAGES, type SideBySideView } from "./side-by-side-helpers.ts";
+import {
+  SIDE_BY_SIDE_MESSAGES,
+  sideBySidePairStorageKey,
+  type SideBySideView,
+} from "./side-by-side-helpers.ts";
 
 const SESSION = "agent:main:main";
 const RESULT =
@@ -256,6 +261,115 @@ afterEach(() => {
 });
 
 describe("chat-pane side-by-side send wiring", () => {
+  it("arms the mounted native controls with the live session model, mode and catalog", async () => {
+    const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+      state: ChatPageHost;
+      requestUpdate(): void;
+      updateComplete: Promise<boolean>;
+    };
+    const modelOverrides: Record<string, string | null> = {};
+    const subscribe = () => () => {};
+    Object.assign(pane, {
+      context: {
+        basePath: "",
+        config: {
+          current: { assistantIdentity: { name: "Pinkie" }, localMediaPreviewRoots: [] },
+          subscribe,
+        },
+        agentSelection: { state: { selectedId: "main" } },
+        agents: {
+          state: { agentsList: { agents: [{ id: "main", model: { primary: "p/default" } }] } },
+        },
+        sessions: { state: { modelOverrides, deletedSessions: [], result: null }, subscribe },
+        gateway: {
+          snapshot: { connected: false, client: null, hello: null },
+          subscribe,
+          subscribeEvents: subscribe,
+        },
+      },
+    });
+    const root = document.documentElement;
+    const priorMode = root.getAttribute("data-laolao-mode");
+    const pairKey = sideBySidePairStorageKey("metre");
+    const priorPair = localStorage.getItem(pairKey);
+    const queryToggle = () => {
+      const toggle = pane.querySelector<HTMLButtonElement>(".pinkie-sbs-toggle");
+      expect(toggle).not.toBeNull();
+      return toggle!;
+    };
+    const pickers = () => [...pane.querySelectorAll<HTMLSelectElement>(".pinkie-sbs-pick__select")];
+    const clickToggle = async () => {
+      queryToggle().click();
+      await pane.updateComplete;
+    };
+    try {
+      root.setAttribute("data-laolao-mode", "metre");
+      localStorage.setItem(pairKey, JSON.stringify(["p/retired", "p/remembered"]));
+      document.body.append(pane);
+      await pane.updateComplete;
+      const state = pane.state;
+      state.sessionKey = SESSION;
+      state.chatModelCatalog = ["first", "default", "server", "live", "remembered"].map((id) => ({
+        provider: "p",
+        id,
+        name: id,
+      }));
+      state.chatModelCatalog.push({
+        provider: "p",
+        id: "retired",
+        name: "retired",
+        available: false,
+      });
+      Object.assign(state, {
+        sessionsResult: { sessions: [{ key: SESSION, modelProvider: "p", model: "server" }] },
+      });
+      pane.requestUpdate();
+      await pane.updateComplete;
+      // The override arrives after render. The click must not reuse a stale default or session row.
+      modelOverrides[SESSION] = "p/live";
+      expect(queryToggle().getAttribute("aria-pressed")).toBe("false");
+      await clickToggle();
+      expect(queryToggle().getAttribute("aria-pressed")).toBe("true");
+      expect(pickers().map((pick) => pick.value)).toEqual(["p/live", "p/remembered"]);
+
+      expect([...pickers()[0]!.options].map((option) => option.value)).not.toContain("p/retired");
+      const [left, right] = pickers();
+      right!.value = left!.value;
+      right!.dispatchEvent(new Event("change", { bubbles: true }));
+      await pane.updateComplete;
+      expect(
+        pane.querySelector(".pinkie-sbs-models.is-invalid .pinkie-sbs-models__hint")?.textContent,
+      ).toBe(SIDE_BY_SIDE_MESSAGES.PICK_TWO);
+      left!.value = "p/first";
+      left!.dispatchEvent(new Event("change", { bubbles: true }));
+      await pane.updateComplete;
+      expect(pane.querySelector(".pinkie-sbs-models.is-invalid")).toBeNull();
+      expect(pickers().map((pick) => pick.value)).toEqual(["p/first", "p/live"]);
+
+      await clickToggle();
+      expect(pickers()).toHaveLength(0);
+      delete modelOverrides[SESSION];
+      await clickToggle();
+      expect(pickers()[0]?.value).toBe("p/server");
+      await clickToggle();
+      modelOverrides[SESSION] = null; // "use default" beats a stale server override
+      await clickToggle();
+      expect(pickers()[0]?.value).toBe("p/default");
+    } finally {
+      pane.remove();
+      if (priorMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", priorMode);
+      }
+      if (priorPair === null) {
+        localStorage.removeItem(pairKey);
+      } else {
+        localStorage.setItem(pairKey, priorPair);
+      }
+    }
+  });
+
   it("keeps ordinary sends going through queue steer, and directly when it is absent", () => {
     const h = sideBySideHarness();
     h.clickSend();
