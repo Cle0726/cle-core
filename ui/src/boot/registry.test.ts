@@ -130,6 +130,7 @@ describe("boot registry", () => {
       "700-game-sig.ts",
       "710-buddy-rig.ts",
       "720-composer-dock.ts",
+      "726-metre-workspace.ts",
       "730-metre-board.ts",
       "760-ask-user.ts",
       "770-metre-suggest.ts",
