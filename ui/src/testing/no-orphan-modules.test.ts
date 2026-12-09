@@ -803,11 +803,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-workbench-code.js (同目录推断,源码未逐文件标注)",
     "仅被孤儿簇引用: lib/workbench/code-editor.ts, lib/workbench/index.ts",
   ],
-  [
-    "lib/workbench/notebook.ts",
-    "laolao-workbench-code.js (同目录推断,源码未逐文件标注)",
-    "仅被孤儿簇引用: lib/workbench/index.ts",
-  ],
   ["lib/workbench/status-bar.ts", "laolao-workbench.js", "仅被孤儿簇引用: lib/workbench/index.ts"],
   [
     "lib/workbench/terminal.ts",
@@ -857,9 +852,7 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
   ],
   ["pages/chat/checkpoint-controller.ts", "laolao-checkpoint.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/crew-summary.ts", "laolao-crew.js", "无生产引用,仅 1 个测试引用"],
-  ["pages/chat/deep-think-arm.ts", "laolao-deep-think.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/desktop-apps-controller.ts", "laolao-desktop-apps.js", "无生产引用,仅 1 个测试引用"],
-  ["pages/chat/session-cards.ts", "laolao-session-cards.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/session-tools-mention.ts", "laolao-session-tools.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/session-tools-paste.ts", "laolao-session-tools.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/sidebar-effort.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],

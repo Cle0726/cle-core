@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(join(import.meta.dirname, "010-effort-dot-gap.css"), "utf8");
+const css = readFileSync(join(import.meta.dirname, "005-effort-dot-gap.css"), "utf8");
 const body = css.replace(/\/\*[\s\S]*?\*\//g, "");
 const DOT_LEFT = 2;
 const DOT_WIDTH = 4;

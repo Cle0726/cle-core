@@ -1,5 +1,5 @@
 // Composer toolbar thinking-effort chip (「• 关闭」): dot-to-label spacing
-// (ui/src/styles/boot/010-effort-dot-gap.css).
+// (ui/src/styles/boot/005-effort-dot-gap.css).
 //
 // Nothing is blocked: the chip and its dot are drawn by whichever owner is
 // live (legacy laolao-model-picker.js / laolao-metre-skin.css on main); this

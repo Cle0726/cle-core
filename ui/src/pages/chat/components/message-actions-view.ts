@@ -110,6 +110,13 @@ const icons = {
   retry: svg`<path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" />`,
   copy: svg`<path d="M9 9h10v10H9z" /><path d="M5 15V5h10" />`,
   caret: svg`<path d="M7 10l5 5 5-5" />`,
+  sbs: svg`<rect x="3.5" y="5" width="7" height="14" rx="1.5" /><rect
+      x="13.5"
+      y="5"
+      width="7"
+      height="14"
+      rx="1.5"
+    />`,
   up: svg`<path
     d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17.7 20H7"
   />`,
@@ -153,6 +160,70 @@ function button(
   </button>`;
 }
 
+/** What the 「并排再答」 key needs from `Pinkie.sideBySide` (legacy injection or native shim). */
+export type SideBySideStarter = {
+  supported?: () => boolean | undefined;
+  /** laolao-side-by-side.js: opens its model picker when no pair is chosen yet. */
+  start?: (opts: {
+    pane?: Element | null;
+    key?: string;
+    entryId: string;
+    anchor?: Element | null;
+  }) => unknown;
+  /** Native side-by-side-controller bridge. */
+  startComparison?: (opts: {
+    key?: string;
+    entryId: string;
+  }) => Promise<{ ok: boolean; message?: string }>;
+};
+
+function currentSideBySide(): SideBySideStarter | null {
+  const value = (globalThis as { Pinkie?: { sideBySide?: unknown } }).Pinkie?.sideBySide;
+  return value && typeof value === "object" ? (value as SideBySideStarter) : null;
+}
+
+/** Both entry points are optional; a bridge with neither would render a dead key. */
+function canStartSideBySide(sideBySide: SideBySideStarter | null | undefined): boolean {
+  return (
+    typeof sideBySide?.start === "function" || typeof sideBySide?.startComparison === "function"
+  );
+}
+
+function startSideBySide(
+  sideBySide: SideBySideStarter,
+  key: string | undefined,
+  entryId: string,
+  from: HTMLElement,
+) {
+  const fail = (reason: unknown) =>
+    toast(reason instanceof Error ? reason.message : "没改成，请稍后再试");
+  try {
+    if (typeof sideBySide.start === "function") {
+      void Promise.resolve(
+        sideBySide.start({
+          pane: from.closest("openclaw-chat-pane"),
+          key,
+          entryId,
+          anchor: from.closest(".chat-group"),
+        }),
+      ).catch(fail);
+      return;
+    }
+    if (typeof sideBySide.startComparison !== "function") {
+      return;
+    }
+    void Promise.resolve(sideBySide.startComparison({ key, entryId }))
+      .then((result) => {
+        if (result && !result.ok && result.message) {
+          toast(result.message);
+        }
+      })
+      .catch(fail);
+  } catch (reason) {
+    fail(reason);
+  }
+}
+
 export function renderNativeAssistantActions(options: {
   runtime: MessageActionsRuntime;
   userId: string;
@@ -161,8 +232,13 @@ export function renderNativeAssistantActions(options: {
   busy: boolean;
   editable: boolean;
   models: ModelCatalogEntry[];
+  sessionKey?: string;
+  /** Defaults to the live `Pinkie.sideBySide`. */
+  sideBySide?: SideBySideStarter | null;
 }) {
-  const { runtime, userId, ownId, markdown, busy, editable, models } = options;
+  const { runtime, userId, ownId, markdown, busy, editable, models, sessionKey } = options;
+  const sideBySide = options.sideBySide === undefined ? currentSideBySide() : options.sideBySide;
+  const showSideBySide = sideBySide?.supported?.() !== false && canStartSideBySide(sideBySide);
   const current = runtime.rating(ownId);
   const error = (reason: unknown) =>
     toast(reason instanceof Error ? reason.message : "没改成，请稍后再试");
@@ -205,6 +281,15 @@ export function renderNativeAssistantActions(options: {
             { disabled: busy, cls: "pinkie-msg-btn--caret" },
           )}</span
         >`
+      : nothing}
+    ${editable && userId && showSideBySide && sideBySide
+      ? button(
+          "并排再答",
+          "sbs",
+          (event) =>
+            startSideBySide(sideBySide, sessionKey, userId, event.currentTarget as HTMLElement),
+          { disabled: busy, cls: "pinkie-msg-btn--sbs" },
+        )
       : nothing}
     <span class="pinkie-msg-split"
       >${button("复制", "copy", () => copy(markdownToPlainText(markdown)))}${button(
