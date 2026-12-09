@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -190,15 +190,27 @@ describe("study-desk handbook wiring", () => {
     expect(read("tools/pr-shots/n10-handbook.mjs")).not.toContain("process.cwd()");
   });
 
-  it("styles.css imports both study-desk-core.css and study-desk-views.css", () => {
+  it("loads study-desk-views.css exactly once, after study-desk-core.css", () => {
     const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
     const styles = readFileSync(path.join(repo, "ui/src/styles.css"), "utf8");
     // .pk-clip / .pk-clips live in study-desk-views.css: without its import the
-    // clippings render as unstyled text.
+    // clippings render as unstyled text. The import sits either in styles.css (after
+    // study-desk-core.css) or, per N21 (#583), in a styles/boot/<NNN>-name.css sheet,
+    // which boot/registry.ts loads after all of styles.css. Never both.
     const core = styles.indexOf('@import "./styles/study-desk-core.css";');
-    const views = styles.indexOf('@import "./styles/study-desk-views.css";');
     expect(core).toBeGreaterThan(-1);
-    expect(views).toBeGreaterThan(core);
+    const inStyles = styles.indexOf('@import "./styles/study-desk-views.css";') > core;
+    const bootDir = path.join(repo, "ui/src/styles/boot");
+    const bootSheets = existsSync(bootDir)
+      ? readdirSync(bootDir).filter(
+          (f) =>
+            f.endsWith(".css") &&
+            readFileSync(path.join(bootDir, f), "utf8").includes(
+              '@import "../study-desk-views.css";',
+            ),
+        )
+      : [];
+    expect(Number(inStyles) + bootSheets.length).toBe(1);
   });
 
   it("pads .desk-date-row clear of the floating .desk-page-tools", () => {
