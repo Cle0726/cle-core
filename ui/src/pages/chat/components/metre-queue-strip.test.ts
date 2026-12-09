@@ -387,8 +387,10 @@ describe("metre-queue.css", () => {
     const wrapperRule = rules.find((rule) =>
       rule[1].trim().endsWith("> .pinkie-run-native-container"),
     );
+    const stripStackRule = rules.find((rule) => /z-index:\s*1;/.test(rule[2]));
     expect(catRule?.[2]).toMatch(/translate:\s*0 calc\(0px - var\(--pk-mq-h, 0px\) - 4px\)/);
     expect(wrapperRule?.[2]).toMatch(/pointer-events:\s*none/);
+    expect(stripStackRule?.[2]).toMatch(/position:\s*relative/);
     // CSS disallows a :has() nested inside another :has(), even through :not().
     expect(catRule?.[1]).not.toMatch(/:has\([^)]*:has\(/);
     const shell = document.createElement("div");
@@ -414,15 +416,16 @@ describe("metre-queue.css", () => {
       const matches = () => [
         cat.matches(catRule?.[1].trim() ?? ""),
         wrapper.matches(wrapperRule?.[1].trim() ?? ""),
+        queue.matches(stripStackRule?.[1].trim() ?? ""),
       ];
-      expect(matches()).toEqual([true, true]);
+      expect(matches()).toEqual([true, true, true]);
       const legacy = document.createElement("div");
       legacy.className = "pk-mq";
       queue.prepend(legacy);
-      expect(matches()).toEqual([false, false]);
+      expect(matches()).toEqual([false, false, false]);
       legacy.remove();
       strip.remove();
-      expect(matches()).toEqual([false, false]);
+      expect(matches()).toEqual([false, false, false]);
     } finally {
       pane.remove();
       if (originalMode == null) {

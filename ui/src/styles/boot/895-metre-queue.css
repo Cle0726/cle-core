@@ -61,6 +61,14 @@ html[data-laolao-mode="metre"]
   pointer-events: none;
 }
 
+/* Pin the native strip above the transparent margin overlap with its later
+ * composer-shell sibling, without lifting it over composer menus/dialogs. */
+html[data-laolao-mode="metre"]
+  .chat-queue:has(> laolao-metre-queue .metre-queue):not(:has(> .pk-mq)) {
+  position: relative;
+  z-index: 1;
+}
+
 html[data-laolao-mode="metre"]:not([data-laolao-plain-composer]):not([data-r2-off])
   .chat-queue.chat-queue {
   position: relative;

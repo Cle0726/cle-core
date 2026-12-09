@@ -212,7 +212,7 @@ await captureShots({
     const strip = page.locator(".chat-queue > laolao-metre-queue .metre-queue");
     await strip.waitFor({ state: "visible", timeout: 10_000 });
     await page.locator(".metre-queue__count", { hasText: "待发送 2" }).waitFor({ timeout: 10_000 });
-    await page.locator(".metre-queue__btn--toggle").click();
+    await strip.locator(".metre-queue__btn--toggle").click({ timeout: 8_000 });
     await page.locator('.metre-queue[data-open="true"] .metre-queue__row').nth(1).waitFor();
     await page.waitForTimeout(300);
 
@@ -223,6 +223,15 @@ await captureShots({
         .querySelector(".agent-chat__composer-combobox")
         ?.getBoundingClientRect();
       const cat = document.querySelector(".pk-metre-perch .pk-metre-cat")?.getBoundingClientRect();
+      const occludedActions = Array.from(
+        document.querySelectorAll(".metre-queue .metre-queue__btn:not(:disabled)"),
+      ).flatMap((button) => {
+        const rect = button.getBoundingClientRect();
+        const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return rect.width && rect.height && button.contains(top)
+          ? []
+          : [{ action: button.getAttribute("data-act"), covering: top?.className ?? null }];
+      });
       return {
         rows: document.querySelectorAll(".metre-queue__row").length,
         nativeListVisibility: list ? getComputedStyle(list).visibility : "absent",
@@ -230,6 +239,7 @@ await captureShots({
         gapToComposer: box && combo ? Math.round(combo.top - box.bottom) : null,
         catGap:
           box && cat && cat.width > 0 && cat.height > 0 ? Math.round(box.top - cat.bottom) : null,
+        occludedActions,
       };
     });
     console.log(`k6-metre-queue: ${JSON.stringify(report)}`);
@@ -249,6 +259,9 @@ await captureShots({
     }
     if (report.catGap === null || report.catGap < 0) {
       throw new Error("the visible Metre cat overlaps the queue strip or was not rendered");
+    }
+    if (report.occludedActions.length > 0) {
+      throw new Error("an enabled Metre queue action is covered");
     }
     const blocked = blockedByPage.get(page);
     if (!blocked?.size) {
