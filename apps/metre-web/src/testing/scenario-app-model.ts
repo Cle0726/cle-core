@@ -28,7 +28,7 @@ export type AppConnectionState = "online" | "offline" | "reconnecting";
 /** One entry in the always-present chat timeline every scenario snapshot carries. */
 export interface AppTurnItem {
   readonly id: string;
-  readonly kind: "message" | "thinking" | "tool-call" | "command-output" | "session-divider";
+  readonly kind: "message" | "user-message" | "thinking" | "tool-call" | "command-output" | "session-divider";
   readonly atMs: number;
   readonly summaryZh: string;
 }
@@ -357,7 +357,7 @@ function buildTimelineTurnItems(content: TimelineStreamContent): readonly AppTur
   const items: AppTurnItem[] = [
     ...content.messages.map((message) => ({
       id: message.id,
-      kind: "message" as const,
+      kind: message.role === "user" ? ("user-message" as const) : ("message" as const),
       atMs: message.atMs,
       summaryZh: message.text,
     })),
@@ -394,7 +394,7 @@ function buildSessionsAndTimeline(
 ): Pick<ScenarioAppSnapshot, "sessions" | "selectedKey" | "connectionState" | "turnItems"> {
   switch (fixture.id) {
     case "mw-ensemble-all": {
-      const content = fixture.content as EnsembleAllContent;
+      const content = fixture.content as unknown as EnsembleAllContent;
       const sessions = content.rows.map((row) => ({
         key: row.id,
         labelZh: row.sessionLabelZh,
@@ -408,7 +408,7 @@ function buildSessionsAndTimeline(
       };
     }
     case "mw-timeline-stream": {
-      const content = fixture.content as TimelineStreamContent;
+      const content = fixture.content as unknown as TimelineStreamContent;
       return {
         sessions: [DEFAULT_SESSION],
         selectedKey: DEFAULT_SESSION.key,
@@ -434,7 +434,7 @@ function buildSessionsAndTimeline(
 }
 
 function buildRecapBar(fixture: ScenarioFixture): RecapBarModel {
-  const content = fixture.content as HomeRecapContent;
+  const content = fixture.content as unknown as HomeRecapContent;
   return {
     collapsedHeightPx: content.recapBar.collapsed.heightPx,
     collapsedLabelZh: content.recapBar.collapsed.label,
@@ -446,7 +446,7 @@ function buildRecapBar(fixture: ScenarioFixture): RecapBarModel {
 }
 
 function buildTempoChip(fixture: ScenarioFixture): TempoChipModel {
-  const content = fixture.content as TempoChipContent;
+  const content = fixture.content as unknown as TempoChipContent;
   return {
     quietLabelZh: content.states.quiet.labelZh,
     hoverLabelZh: content.states.hover.labelZh,
@@ -460,7 +460,7 @@ function buildTempoChip(fixture: ScenarioFixture): TempoChipModel {
 }
 
 function buildEngineMenu(fixture: ScenarioFixture): EngineMenuModel {
-  const content = fixture.content as EngineMenuEscContent;
+  const content = fixture.content as unknown as EngineMenuEscContent;
   return {
     itemsZh: content.menuOpen.itemsZh,
     open: false,
@@ -471,7 +471,7 @@ function buildEngineMenu(fixture: ScenarioFixture): EngineMenuModel {
 
 function buildWorkbench(fixture: ScenarioFixture): WorkbenchModel {
   if (fixture.id === "mw-split-board") {
-    const content = fixture.content as SplitBoardContent;
+    const content = fixture.content as unknown as SplitBoardContent;
     return {
       open: true,
       mainDialogTitleZh: content.mainDialogTitleZh,
@@ -486,7 +486,7 @@ function buildWorkbench(fixture: ScenarioFixture): WorkbenchModel {
   }
   // mw-engine-menu-esc: explicitly closed -- neither the drawer nor the
   // summary board opens when the engine menu itself is dismissed via Esc.
-  const content = fixture.content as EngineMenuEscContent;
+  const content = fixture.content as unknown as EngineMenuEscContent;
   return {
     open: content.opensDrawer || content.opensGlobalMenu,
     mainDialogTitleZh: "",
@@ -501,7 +501,7 @@ function buildWorkbench(fixture: ScenarioFixture): WorkbenchModel {
 }
 
 function buildApprovalQueue(fixture: ScenarioFixture): ApprovalQueueModel {
-  const content = fixture.content as ApprovalQueueContent;
+  const content = fixture.content as unknown as ApprovalQueueContent;
   return {
     mainCardTitleZh: content.mainCard.titleZh,
     mainCardBodyZh: content.mainCard.bodyZh,
@@ -514,7 +514,7 @@ function buildApprovalQueue(fixture: ScenarioFixture): ApprovalQueueModel {
 }
 
 function buildAskUser(fixture: ScenarioFixture): AskUserModel {
-  const content = fixture.content as AskUserContent;
+  const content = fixture.content as unknown as AskUserContent;
   return {
     singleChoiceQuestionZh: content.singleChoice.questionZh,
     singleChoiceOptionsZh: content.singleChoice.optionsZh,
@@ -527,7 +527,7 @@ function buildAskUser(fixture: ScenarioFixture): AskUserModel {
 }
 
 function buildEnsemble(fixture: ScenarioFixture): EnsembleModel {
-  const content = fixture.content as EnsembleAllContent;
+  const content = fixture.content as unknown as EnsembleAllContent;
   return {
     columnsZh: content.columnsZh,
     rowCount: content.rows.length,
@@ -536,7 +536,7 @@ function buildEnsemble(fixture: ScenarioFixture): EnsembleModel {
 }
 
 function buildCompare(fixture: ScenarioFixture): CompareModel {
-  const content = fixture.content as SideBySideContent;
+  const content = fixture.content as unknown as SideBySideContent;
   return {
     leftColumnLabelZh: content.leftColumnLabelZh,
     rightColumnLabelZh: content.rightColumnLabelZh,
@@ -547,7 +547,7 @@ function buildCompare(fixture: ScenarioFixture): CompareModel {
 }
 
 function buildDiff(fixture: ScenarioFixture): DiffModel {
-  const content = fixture.content as DiffPanelContent;
+  const content = fixture.content as unknown as DiffPanelContent;
   return {
     fileCount: content.fileTree.length,
     fileTreeStatusesZh: content.fileTree.map((entry) => entry.statusZh),
@@ -556,7 +556,7 @@ function buildDiff(fixture: ScenarioFixture): DiffModel {
 }
 
 function buildOffline(fixture: ScenarioFixture): OfflineModel {
-  const content = fixture.content as OfflineRecoverContent;
+  const content = fixture.content as unknown as OfflineRecoverContent;
   return {
     bannerLabelZh: content.bannerLabelZh,
     voiceHintZh: content.voiceHintZh,
@@ -567,7 +567,7 @@ function buildOffline(fixture: ScenarioFixture): OfflineModel {
 }
 
 function buildLockCurtain(fixture: ScenarioFixture): LockCurtainModel {
-  const content = fixture.content as LockCurtainContent;
+  const content = fixture.content as unknown as LockCurtainContent;
   return {
     curtainTitleZh: content.curtainTitleZh,
     passwordPlaceholderZh: content.passwordPlaceholderZh,
@@ -608,7 +608,7 @@ export function buildScenarioAppSnapshot(loaded: ScenarioSnapshot): ScenarioAppS
 }
 
 function buildFullShell(fixture: ScenarioFixture): FullShellModel {
-  const content = fixture.content as SplitBoardContent;
+  const content = fixture.content as unknown as SplitBoardContent;
   const sidebarRows: FullShellSessionRow[] = content.sidebarSessions.map((row) => ({
     key: row.key,
     labelZh: row.labelZh,
@@ -619,7 +619,7 @@ function buildFullShell(fixture: ScenarioFixture): FullShellModel {
   const turnItems: AppTurnItem[] = [
     {
       id: "split-turn-1",
-      kind: "message",
+      kind: "user-message",
       atMs: FROZEN_TIME_MS,
       summaryZh: "这周的总谱标注有没有遗漏？",
     },
