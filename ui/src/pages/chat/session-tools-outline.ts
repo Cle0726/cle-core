@@ -103,8 +103,19 @@ export function createSessionOutline(kit: SessionToolsKit): SessionOutline {
     panel.append(list);
     doc.body.append(panel);
     const rect = anchor.getBoundingClientRect();
-    panel.style.top = `${Math.round(rect.bottom + 6)}px`;
-    panel.style.right = `${Math.max(12, Math.round(win.innerWidth - rect.right))}px`;
+    const top = Math.round(rect.bottom + 6);
+    let right = Math.max(12, Math.round(win.innerWidth - rect.right));
+    // The right edge follows the 目录 button; at narrow widths that runs over the top of the
+    // workspace rail (.chat-workspace-rail). Step left of the rail when the two would meet.
+    const rail = doc.querySelector(".chat-workspace-rail")?.getBoundingClientRect();
+    if (rail && rail.width > 0 && rail.height > 0) {
+      const bottom = top + panel.getBoundingClientRect().height;
+      if (rail.top < bottom && rail.bottom > top && rail.left - 8 < win.innerWidth - right) {
+        right = Math.round(win.innerWidth - rail.left + 8);
+      }
+    }
+    panel.style.top = `${top}px`;
+    panel.style.right = `${right}px`;
     const close = (event: Event) => {
       if (event.type === "keydown" && (event as KeyboardEvent).key !== "Escape") {
         return;

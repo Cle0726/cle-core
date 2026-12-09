@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionToolsKit, type SessionToolsTarget } from "./session-tools-kit.ts";
 import { createSessionOutline, outlineTimeLabel } from "./session-tools-outline.ts";
 
@@ -87,6 +87,39 @@ describe("H3 outline", () => {
     expect(document.querySelector(".pinkie-outline")).not.toBeNull();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(document.querySelector(".pinkie-outline")).toBeNull();
+  });
+
+  it("keeps the panel left of the workspace rail it would run over", () => {
+    const { topbar } = setup(6);
+    const rail = document.createElement("div");
+    rail.className = "chat-workspace-rail";
+    document.body.append(rail);
+    const rects = new Map<Element, Partial<DOMRect>>([
+      [topbar, { top: 14, bottom: 44, left: 716, right: 770, width: 54, height: 30 }],
+      [rail, { top: 323, bottom: 633, left: 760, right: 797, width: 37, height: 310 }],
+    ]);
+    const spy = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        const own = this.classList.contains("pinkie-outline") ? { height: 319 } : rects.get(this);
+        return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, ...own } as DOMRect;
+      });
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(820);
+    try {
+      createSessionOutline(createSessionToolsKit(host)).openOutline(topbar);
+      const panel = document.querySelector<HTMLElement>(".pinkie-outline")!;
+      expect(panel.style.top).toBe("50px");
+      // Panel right edge 820 - 68 = 752: 8px clear of the rail's left edge at 760.
+      expect(panel.style.right).toBe("68px");
+      // A rail below the panel's bottom (50 + 319 = 369) leaves the button-aligned edge alone.
+      rects.set(rail, { top: 400, bottom: 700, left: 760, right: 797, width: 37, height: 300 });
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      createSessionOutline(createSessionToolsKit(host)).openOutline(topbar);
+      expect(document.querySelector<HTMLElement>(".pinkie-outline")!.style.right).toBe("50px");
+    } finally {
+      spy.mockRestore();
+      vi.restoreAllMocks();
+    }
   });
 
   it("labels today by time and earlier days by date", () => {
