@@ -1,11 +1,15 @@
 // One source for Metre's board: the standalone shell's existing controller
 // owns the polling lifecycle; the app only reads that same state.
+import { unsafeCSS } from "lit";
+import scoreDetailsCss from "../styles/boot/844-ensemble-board.css?inline";
 import {
   BoardActionsController,
   type BoardActionsRpc,
 } from "../controllers/board-actions-controller.js";
 import type { BoardControllerState } from "../controllers/board-controller.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
+
+export const scoreDetailsStyles = unsafeCSS(scoreDetailsCss);
 
 type CurrentBoard = () => BoardControllerState;
 const shellBoards = new WeakMap<ThreadRpc, CurrentBoard>();

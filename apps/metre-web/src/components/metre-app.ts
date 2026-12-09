@@ -167,7 +167,7 @@ import type {
   EnsembleBoardSelectThreadDetail,
 } from "./ensemble/metre-ensemble-board.js";
 import type { MetreBoardSnapshotView } from "../controllers/board-controller.js";
-import { install as installEnsembleBoard } from "../boot/844-ensemble-board.js";
+import { install as installEnsembleBoard, scoreDetailsStyles } from "../boot/844-ensemble-board.js";
 import "./ensemble/metre-program-card.js";
 import "./ensemble/metre-waiting-card.js";
 import type { WaitingAnswerDetail } from "./ensemble/metre-waiting-card.js";
@@ -680,7 +680,7 @@ export class MetreApp extends LitElement {
     }
   };
 
-  static override styles = css`
+  static override styles = [scoreDetailsStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -786,11 +786,6 @@ export class MetreApp extends LitElement {
       z-index: 160;
       padding: 16px;
       box-sizing: border-box;
-    }
-    .score-live-details {
-      display: grid;
-      gap: 12px;
-      min-width: 0;
     }
     .memory-overlay-card {
       width: min(560px, 100%);
@@ -1011,7 +1006,7 @@ export class MetreApp extends LitElement {
       color: var(--metre-muted);
       opacity: 0.72;
     }
-  `;
+  `];
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -1109,7 +1104,7 @@ export class MetreApp extends LitElement {
     }
     if (this.scoreMemorySession !== session) {
       this.scoreMemorySession = session;
-      void this.memoryEditorLive.loadIfConnected();
+      this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
     }
   }
 
@@ -1527,7 +1522,7 @@ export class MetreApp extends LitElement {
                 ? html`<p class="memory-overlay-error" role="alert">${memoryEditor.error}</p>`
                 : nothing}
               ${memoryEditor?.supported === false
-                ? html`<p class="memory-overlay-status" role="status">当前网关未启用项目记忆服务</p>`
+                ? html`<p class="memory-overlay-status" role="status">记忆服务未启用</p>`
                 : html`<metre-memory-editor .items=${memoryEditor?.items ?? []}></metre-memory-editor>`}
             </section>
           </div>`

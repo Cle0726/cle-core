@@ -502,6 +502,22 @@ describe("board-button-contract: wired into metre-app", () => {
     }
   });
 
+  it("preserves the existing pending filter and legacy controls for thin-only data", async () => {
+    const app = await openScorePane({
+      sessions: [],
+      connection: "connected",
+      selectedKey: null,
+      boardSnapshot: { voices: [], pendingCount: 1, loading: false, stale: false },
+    });
+    const root = app.shadowRoot!;
+    const board = root.querySelector("metre-ensemble-board")!;
+    await board.updateComplete;
+    expect(board.shadowRoot?.querySelector(".pending-badge")?.textContent?.trim()).toBe("待处理 1");
+    expect(board.shadowRoot?.querySelector(".refresh-btn")).not.toBeNull();
+    expect(root.querySelector("metre-board-controls")).toBeNull();
+    expect(root.querySelector("metre-program-card")).toBeNull();
+  });
+
   it("every B2-B5 card shows 正在读取 (never sample data) until a live snapshot arrives", async () => {
     const app = await openScorePane({ sessions: [], connection: "connected", selectedKey: "parent-1" });
     for (const tag of [
