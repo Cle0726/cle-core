@@ -148,7 +148,7 @@ test("e2e #76482: session with different model gets its own thinking levels thro
         id: "extended-reasoner",
         name: "Extended Reasoner",
         reasoning: true,
-        compat: { supportedReasoningEfforts: ["xhigh"] },
+        compat: { supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh"] },
       },
     ],
   });

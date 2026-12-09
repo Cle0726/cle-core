@@ -2,7 +2,7 @@
 // Written red-first: summarizeCrew does not exist yet.
 
 import { describe, expect, it } from "vitest";
-import { summarizeCrew, type CrewRow } from "./crew-summary";
+import { summarizeCrew, type CrewRow } from "./crew-summary.ts";
 
 function row(overrides: Partial<CrewRow> = {}): CrewRow {
   return {
@@ -24,7 +24,7 @@ describe("summarizeCrew", () => {
       label: "",
       waiting: 0,
     });
-    // @ts-expect-error -- defensive: a non-array family must not throw
+    // defensive: a null family must not throw
     expect(summarizeCrew(null).total).toBe(0);
   });
 
