@@ -162,6 +162,20 @@ await captureShots({
     const button = page.locator(".pinkie-outline-btn");
     if (st?.pinkie || (await page.locator(".topnav-shell__actions").count())) {
       await button.waitFor({ timeout: 30000 });
+      // kreview4 ②: at 820px 目录 folded into two lines and 录 spilled out of the button.
+      const label = await button.evaluate((node) => {
+        const span = node.querySelector("span");
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        const b = node.getBoundingClientRect();
+        const s = span.getBoundingClientRect();
+        return { lines, inside: s.left >= b.left - 0.5 && s.right <= b.right + 0.5 };
+      });
+      console.log("[session-tools] outline button", JSON.stringify(label));
+      if (label.lines !== 1 || !label.inside) {
+        throw new Error(`目录 button label wraps or overflows: ${JSON.stringify(label)}`);
+      }
       await button.click();
     } else {
       // Bare Control UI has no .topnav-shell__actions; open the panel from the API.

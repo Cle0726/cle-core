@@ -36,7 +36,7 @@ html[data-pinkie-temp] .pinkie-temp-entry { color:var(--pt-accent);opacity:1 }
 .pinkie-export-status { min-height:18px;margin:4px 0 0;font-size:12.5px;color:color-mix(in srgb,var(--pt-accent) 80%,var(--pt-text)) }
 
 /* H3 outline */
-.pinkie-outline-btn { display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;margin-right:4px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;opacity:.8 }
+.pinkie-outline-btn { display:inline-flex;flex:none;align-items:center;gap:5px;height:30px;padding:0 10px;margin-right:4px;white-space:nowrap;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;opacity:.8 }
 .pinkie-outline-btn svg { width:16px;height:16px }
 .pinkie-outline-btn:hover,.pinkie-outline-btn:focus-visible { opacity:1;background:color-mix(in srgb,currentColor 8%,transparent);outline:none }
 .pinkie-outline { position:fixed;z-index:2147482000;width:340px;max-height:min(460px,calc(100vh - 90px));display:flex;flex-direction:column;border:1px solid var(--pt-line);border-radius:12px;background:var(--pt-float);color:var(--pt-text);box-shadow:0 14px 40px rgba(40,20,32,.18);overflow:hidden;font-size:13px;isolation:isolate }
