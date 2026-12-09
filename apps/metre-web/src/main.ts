@@ -1,7 +1,6 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
 import { bindCompareLive } from "./controllers/compare-live-wire.js";
 import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
-import { bindMemoryEditorLive } from "./controllers/memory-editor-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -1000,13 +999,6 @@ export async function bootstrap(): Promise<void> {
     getConnectionState: () => gateway.getState(),
     onChange: () => requestRepaint?.(),
   });
-  const memoryEditorWire = bindMemoryEditorLive({
-    target: app,
-    rpc: gateway,
-    getConnectionState: () => gateway.getState(),
-    onChange: () => requestRepaint?.(),
-    initialSessionKey: selectedKey ?? "",
-  });
 
   // W7-WIRE (#426): sidebar pin/archive/rename/delete + status filter,
   // backed by the gateway's sessions.patch/sessions.delete via the bridge.
@@ -1165,7 +1157,6 @@ export async function bootstrap(): Promise<void> {
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
       ...compareWire.getModelFields(),
       ...diffWorkbenchWire.getModelFields(),
-      ...memoryEditorWire.getModelFields(),
     };
   };
   requestRepaint = paint;
@@ -1213,7 +1204,6 @@ export async function bootstrap(): Promise<void> {
         approvalQueue = null;
         reconnectCatchup.clearPendingForLock();
       }
-      memoryEditorWire.syncContext({ sessionKey: selectedKey, locked: Boolean(lockStatus?.locked) });
       paint();
     }
   };
@@ -1336,7 +1326,6 @@ export async function bootstrap(): Promise<void> {
     const url = new URL(location.href);
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
-    memoryEditorWire.syncContext({ sessionKey: selectedKey, locked: Boolean(lockStatus?.locked) });
     paint();
     void refreshApprovals();
     void reconnectCatchup.refreshBackgroundForThread(detail.key).then(() => {
@@ -1366,7 +1355,6 @@ export async function bootstrap(): Promise<void> {
         url.searchParams.delete("session");
       }
       history.replaceState(null, "", url);
-      memoryEditorWire.syncContext({ sessionKey: selectedKey, locked: Boolean(lockStatus?.locked) });
       paint();
       void refreshApprovals();
     },
@@ -1403,7 +1391,6 @@ export async function bootstrap(): Promise<void> {
     unsubSidebar();
     liveFacade.dispose();
     actionsHandle.dispose();
-    memoryEditorWire.dispose();
     compareWire.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);

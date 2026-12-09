@@ -209,6 +209,7 @@ import {
   toggleLiveOverlay,
 } from "./metre-app/live-overlays.js";
 import "./memory-editor/metre-memory-editor.js";
+import { install as installMemoryEditor } from "../boot/843-memory-editor.js";
 import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
 import {
   type CommandPaletteSelection,
@@ -611,6 +612,12 @@ export class MetreApp extends LitElement {
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
 
+  private readonly memoryEditorLive = installMemoryEditor({
+    target: this,
+    getConnectionState: () => this.model.connection,
+    onChange: () => this.requestUpdate(),
+  });
+
   private bridge: MetreThreadBridge | null = null;
   private bridgeRpc: ThreadRpc | null = null;
   private syncedKey: string | null = null;
@@ -983,6 +990,8 @@ export class MetreApp extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.syncMemoryEditor();
+    this.requestUpdate();
     this.unregisterWorkspaceLayer = this.shortcutRouter.registerLayer({
       id: "workspace",
       isActive: () => true,
@@ -1023,6 +1032,7 @@ export class MetreApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.memoryEditorLive.dispose();
     window.removeEventListener("keydown", this.handleWindowKeydown, true);
     this.removeEventListener("metre-open-settings", this.handleOpenSettingsEvent);
     this.removeEventListener("metre-open-export", this.handleOpenExportEvent);
@@ -1040,9 +1050,20 @@ export class MetreApp extends LitElement {
     super.disconnectedCallback();
   }
 
+  private syncMemoryEditor(): void {
+    this.memoryEditorLive.sync({
+      rpc: this.model.rpc ?? null,
+      sessionKey: this.model.selectedKey,
+      locked: Boolean(this.model.locked || this.model.lockStatus?.locked),
+    });
+  }
+
   override willUpdate(changed: PropertyValues): void {
     this.maybeLoadScenarioFromUrl();
     if (changed.has("model")) {
+      if (this.isConnected) {
+        this.syncMemoryEditor();
+      }
       if (this.model.settings !== this.lastModelSettingsRef) {
         this.lastModelSettingsRef = this.model.settings;
         this.localSettingsDraft = null;
@@ -1349,6 +1370,7 @@ export class MetreApp extends LitElement {
   }
 
   private renderLiveOverlays(selectedKey: string | null): TemplateResult {
+    const memoryEditor = this.model.memoryEditor ?? this.memoryEditorLive.getSnapshot();
     const approvalQueue = this.model.approvalQueue ?? null;
     const approvalController = this.model.approvalController ?? null;
     const lockStatus = this.model.lockStatus ?? null;
@@ -1437,15 +1459,15 @@ export class MetreApp extends LitElement {
                   关闭
                 </button>
               </header>
-              ${this.model.memoryEditor?.loading
+              ${memoryEditor?.loading
                 ? html`<p class="memory-overlay-status" role="status">正在加载项目记忆…</p>`
                 : nothing}
-              ${this.model.memoryEditor?.error
-                ? html`<p class="memory-overlay-error" role="alert">${this.model.memoryEditor.error}</p>`
+              ${memoryEditor?.error
+                ? html`<p class="memory-overlay-error" role="alert">${memoryEditor.error}</p>`
                 : nothing}
-              ${this.model.memoryEditor?.supported === false
+              ${memoryEditor?.supported === false
                 ? html`<p class="memory-overlay-status" role="status">当前网关未启用项目记忆服务</p>`
-                : html`<metre-memory-editor .items=${this.model.memoryEditor?.items ?? []}></metre-memory-editor>`}
+                : html`<metre-memory-editor .items=${memoryEditor?.items ?? []}></metre-memory-editor>`}
             </section>
           </div>`
         : nothing}

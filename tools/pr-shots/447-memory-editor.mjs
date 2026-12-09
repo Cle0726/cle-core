@@ -110,7 +110,7 @@ function seedMemoryItems(now) {
       id: "mem-1",
       category: "convention",
       categoryName: "项目约定",
-      text: "内核仓库不改内部技术名字：openclaw 包名、~/.openclaw 数据目录和 openclaw.json 一律保留",
+      text: "项目更新先在独立分支验证，确认测试通过后再发起合并请求。",
       pinned: true,
       updatedAt: now - 2 * 86_400_000,
     },
@@ -281,7 +281,7 @@ const origin = `http://127.0.0.1:${port}`;
 const SHOTS = [1440, 820].flatMap((width) =>
   ["day", "night"].map((theme) => ({ width, theme, name: `447-memory-${width}-${theme}.png` })),
 );
-const FORBIDDEN_TEXT = ["无法解析的配置快照", "暂无内容"];
+const FORBIDDEN_TEXT = ["无法解析的配置快照", "暂无内容", "openclaw"];
 
 const browser = await chromium.launch({ headless: true });
 const errors = [];
@@ -393,7 +393,7 @@ async function capture(shot) {
       errors.push({ shot: shot.name, kind: "assert", message: "<metre-app> shadow root missing" });
     } else {
       for (const forbidden of FORBIDDEN_TEXT) {
-        if (probe.appText.includes(forbidden)) {
+        if (probe.appText.toLowerCase().includes(forbidden.toLowerCase())) {
           errors.push({
             shot: shot.name,
             kind: "assert",
