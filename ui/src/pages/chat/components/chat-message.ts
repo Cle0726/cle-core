@@ -1006,6 +1006,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
                         editable:
                           Boolean(assistantUserEntryId) && !isReadonlySessionKey(opts.sessionKey),
                         models: opts.messageActionModels ?? [],
+                        sessionKey: opts.sessionKey,
                       })
                     : wholeTurnMarkdown
                       ? html`
