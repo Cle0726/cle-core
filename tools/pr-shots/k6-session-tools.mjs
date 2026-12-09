@@ -1,5 +1,5 @@
 // K6 session-tools: native window.PinkieSessionTools (ui/src/pages/chat/session-tools-boot.ts +
-// ui/src/styles/session-tools.css) replacing super-pinkie ui/injections/laolao-session-tools.js
+// ui/src/styles/boot/745-session-tools.css) replacing super-pinkie ui/injections/laolao-session-tools.js
 // + laolao-session-tools.css. Three captures, each with a visible state per block:
 //   1. temp session: dashed 临时会话 banner, 「临时」 entry beside 新会话, 风格 / 联网 chips;
 //   2. long chat (8 questions): the 目录 outline panel open;

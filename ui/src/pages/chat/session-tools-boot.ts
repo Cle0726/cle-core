@@ -1,7 +1,7 @@
 /**
  * K6 session-tools boot: native replacement for super-pinkie
  * `ui/injections/laolao-session-tools.js` (+ `laolao-session-tools.css`, now
- * `ui/src/styles/session-tools.css`):
+ * `ui/src/styles/boot/745-session-tools.css`):
  *   H1 temp sessions · H2 export · H3 long-chat outline · C1 long paste ·
  *   C2 @ mentions · C3 reply style / mode chips · C4 web switch + sources.
  *

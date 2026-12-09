@@ -4,10 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const cssUrl = path.resolve(here, "session-tools.css");
+const cssUrl = path.resolve(here, "boot/745-session-tools.css");
 const stylesUrl = path.resolve(here, "../styles.css");
+const registryUrl = path.resolve(here, "../boot/registry.ts");
 
-describe("session-tools.css (laolao-session-tools.css)", () => {
+describe("styles/boot/745-session-tools.css (laolao-session-tools.css)", () => {
   const text = readFileSync(cssUrl, "utf8");
 
   it("has no !important and no :host-context()", () => {
@@ -39,7 +40,8 @@ describe("session-tools.css (laolao-session-tools.css)", () => {
     expect(text).not.toContain("html[data-pinkie-night] .pinkie-style-menu");
   });
 
-  it("is imported by styles.css", () => {
-    expect(readFileSync(stylesUrl, "utf8")).toContain('@import "./styles/session-tools.css";');
+  it("is auto-imported from styles/boot, not hand-imported by styles.css", () => {
+    expect(readFileSync(registryUrl, "utf8")).toContain('import.meta.glob("../styles/boot/*.css"');
+    expect(readFileSync(stylesUrl, "utf8")).not.toContain("session-tools.css");
   });
 });
