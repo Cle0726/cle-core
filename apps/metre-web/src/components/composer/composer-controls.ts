@@ -22,7 +22,7 @@ const DEFAULT_HANDS_OFF_SUPPORT: readonly HandsOffMode[] = Object.freeze(["baton
  */
 export const ENGINE_HANDS_OFF_SUPPORT: Readonly<Record<string, readonly HandsOffMode[]>> =
   Object.freeze({
-    antigravity: Object.freeze(["baton"]),
+    antigravity: Object.freeze<HandsOffMode[]>(["baton"]),
   });
 
 /** The hands-off modes a given engine's chip is allowed to render. */
