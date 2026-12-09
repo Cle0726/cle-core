@@ -1,7 +1,7 @@
 // K6: the Metre sidebar「用量」entry and the native usage page it opens --
 // ported from laolao-metre-usage.js(+.css) as lib/metre-usage/usage-nav.ts
-// over the already-migrated metre-usage.ts, installed from main.ts via
-// metre-usage-boot.ts (Pinkie.metreUsage); styles in styles/metre-usage.css;
+// over the already-migrated metre-usage.ts, installed by boot/815-metre-usage.ts
+// (Pinkie.metreUsage); styles in styles/boot/815-metre-usage.css;
 // the injection's guardUsagePage prototype patch is now native in
 // pages/usage/usage-page.ts (normalizeUsageResult).
 //
@@ -38,20 +38,21 @@ function keyOnScreen(selector) {
 }
 
 const scenario = {
+  activeMode: "metre",
   assistantName: "Pinkie",
   sessionKey,
   models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
   historyMessages: [
     {
       role: "user",
-      content: [{ type: "text", text: "这周用了多少词元？" }],
+      content: [{ type: "text", text: "周五的会议定在几点？" }],
       timestamp: now - 130_000,
     },
     {
       role: "assistant",
       model: "gpt-5.5",
       provider: "openai",
-      content: [{ type: "text", text: "点侧栏顶上的「用量」，按天、按模型看令牌和估算花费。" }],
+      content: [{ type: "text", text: "下午三点。" }],
       stopReason: "stop",
       timestamp: now - 120_000,
     },
@@ -102,12 +103,14 @@ const scenario = {
 };
 
 function shoot(name, openPage) {
+  const blockedByPage = new WeakMap();
   return captureShots({
     name,
     route: "chat",
     scenario,
-    async setup({ page }) {
+    async prepare({ page }) {
       const blocked = new Set();
+      blockedByPage.set(page, blocked);
       await page.route(BLOCKED_RE, (route) => {
         const file = new URL(route.request().url()).pathname.split("/").pop();
         blocked.add(file);
@@ -117,8 +120,7 @@ function shoot(name, openPage) {
           body: "",
         });
       });
-      // captureShots seeds project mode; this init script runs after it, so the
-      // reload boots straight into Metre (the only mode the key shows in).
+      // The scenario seeds Metre, the only mode in which this key is shown.
       await page.addInitScript(() => {
         localStorage.setItem("laolao:active-mode", "metre");
         localStorage.setItem("laolao.workspaceMode.v1", "metre");
@@ -130,12 +132,11 @@ function shoot(name, openPage) {
           }
         });
       });
-      await page.reload();
+    },
+    async setup({ page }) {
+      const blocked = blockedByPage.get(page);
       await page.locator('html[data-laolao-mode="metre"]').waitFor({ state: "attached" });
-      await page
-        .getByText("点侧栏顶上的「用量」，按天、按模型看令牌和估算花费。", { exact: true })
-        .first()
-        .waitFor({ timeout: 30_000 });
+      await page.getByText("下午三点。", { exact: true }).first().waitFor({ timeout: 30_000 });
 
       const missing = BLOCKED.filter((file) => !blocked.has(file));
       if (missing.length) {

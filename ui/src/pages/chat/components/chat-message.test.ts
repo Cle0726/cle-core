@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
 import { normalizeMessage } from "../../../lib/chat/message-normalizer.ts";
 import { setUiTimeFormatPreference } from "../../../lib/format.ts";
+import { STREAM_CURSOR_CLASS, STREAMING_ATTR } from "../stream-fx.ts";
 import {
   formatChatTimestampForDisplay,
   laolaoDeliveryAttachments,
@@ -1064,6 +1065,29 @@ describe("grouped chat rendering", () => {
 
     const bubble = container.querySelector(".chat-bubble");
     expect(bubble?.classList.contains("streaming")).toBe(false);
+  });
+
+  it("renders the stream-fx marker and one trailing cursor only while streaming", () => {
+    const container = document.createElement("div");
+    const part = (isStreaming: boolean) =>
+      renderStreamGroup([
+        { kind: "stream", key: "stream:fx", text: "还在写", startedAt: 1, isStreaming },
+      ]);
+
+    render(part(true), container);
+    const bubble = container.querySelector<HTMLElement>(".chat-bubble.streaming")!;
+    expect(bubble.getAttribute(STREAMING_ATTR)).toBe("true");
+    const cursors = bubble.querySelectorAll(`.${STREAM_CURSOR_CLASS}`);
+    expect(cursors).toHaveLength(1);
+    expect(bubble.lastElementChild).toBe(cursors[0]);
+    expect(cursors[0].getAttribute("aria-hidden")).toBe("true");
+    expect(cursors[0].hasAttribute("data-cle-cursor")).toBe(true);
+
+    render(part(false), container);
+    const done = container.querySelector<HTMLElement>(".chat-bubble")!;
+    expect(done.classList.contains("streaming")).toBe(false);
+    expect(done.hasAttribute(STREAMING_ATTR)).toBe(false);
+    expect(done.querySelector(`.${STREAM_CURSOR_CLASS}`)).toBeNull();
   });
 
   it("renders streaming text through the streaming markdown renderer", () => {

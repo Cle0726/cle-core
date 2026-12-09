@@ -1,6 +1,7 @@
 /* @vitest-environment jsdom */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { install as installBoot } from "../../boot/815-metre-usage.ts";
 import { POLL_MS, installMetreUsage, type MetreUsageBridge } from "./metre-usage-boot.ts";
 
 type FakeWin = EventTarget &
@@ -201,4 +202,24 @@ describe("installMetreUsage", () => {
     win.dispatchEvent(new Event("laolao:sessions-changed"));
     expect(nav(doc)).toHaveLength(0);
   });
+});
+
+it("installs the N21 entry once and leaves the existing sidebar rows in place", () => {
+  const { win, doc } = setup();
+  const controls = doc.querySelector(".laolao-session-controls")!;
+  const existing = doc.createElement("button");
+  existing.textContent = "筛选";
+  controls.append(existing);
+  vi.stubGlobal("window", win);
+  try {
+    installBoot();
+    const owner = (win.Pinkie as { metreUsage: MetreUsageBridge }).metreUsage;
+    bridges.push(owner);
+    installBoot();
+    expect((win.Pinkie as { metreUsage: unknown }).metreUsage).toBe(owner);
+    expect(controls.contains(existing)).toBe(true);
+    expect(controls.querySelectorAll(".pk-metre-nav--usage")).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

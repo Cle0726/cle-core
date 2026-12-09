@@ -81,7 +81,7 @@ describe("buildUsagePopoverRows", () => {
 
   it("falls back to the session key when sessionLabel is missing", () => {
     const rows = buildUsagePopoverRows([turn({ sessionKey: "s9", sessionLabel: undefined })], "session");
-    expect(rows[0].label).toBe("s9");
+    expect(rows[0]!.label).toBe("s9");
   });
 
   it("groups by model, combining provider and model name into the label", () => {
@@ -93,14 +93,14 @@ describe("buildUsagePopoverRows", () => {
       "model",
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0].label).toBe("provider-x · model-a");
-    expect(rows[0].totals.input).toBe(30);
+    expect(rows[0]!.label).toBe("provider-x · model-a");
+    expect(rows[0]!.totals.input).toBe(30);
   });
 
   it("labels turns with no model as an unknown-model row, never crashing or showing undefined", () => {
     const rows = buildUsagePopoverRows([turn({ model: null, modelProvider: null })], "model");
-    expect(rows[0].label).toBe("未知模型");
-    expect(rows[0].label).not.toContain("undefined");
+    expect(rows[0]!.label).toBe("未知模型");
+    expect(rows[0]!.label).not.toContain("undefined");
   });
 
   it("does not merge the same model name across different providers", () => {

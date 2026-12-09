@@ -7,7 +7,7 @@
  * `guardUsagePage` (`ROUTE`, `ensure`, `openUsage`, `onUsage`) plus `dispose()`.
  * The guard is now native: usage-page.ts normalizes `usageResult` itself, in
  * every mode, so there is no prototype patch. Page styles live in
- * `styles/metre-usage.css` (imported from styles.css).
+ * `styles/boot/815-metre-usage.css`.
  *
  * Refreshes hang off the same hooks as the injection: `laolao:sessions-changed`
  * and `popstate` (deferred one tick, as it did), `laolao:modechange`, and the
@@ -15,7 +15,7 @@
  * DOMContentLoaded when domWatch is not there yet. No timers or observers of
  * its own, no new `window.__*` global.
  *
- * Inert when `Pinkie.metreUsage` is already there. main.ts runs before the
+ * Inert when `Pinkie.metreUsage` is already there. the N21 boot runs before the
  * injection (a `defer` script after the app module), whose own
  * `if (ns.metreUsage) return;` makes it yield to this one.
  */

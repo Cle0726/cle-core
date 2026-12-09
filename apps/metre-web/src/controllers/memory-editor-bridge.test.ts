@@ -16,7 +16,7 @@ function makeItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
 }
 
 function makeRpc(): MemoryEditorRpc & { request: ReturnType<typeof vi.fn> } {
-  return { request: vi.fn() };
+  return { request: vi.fn() as unknown as MemoryEditorRpc["request"] & ReturnType<typeof vi.fn> };
 }
 
 const SESSION_KEY = "session-abc";
