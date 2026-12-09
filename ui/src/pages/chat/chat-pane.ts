@@ -1,6 +1,7 @@
 import { consume } from "@lit/context";
 import { html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
+import { styleMap } from "lit/directives/style-map.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { GatewaySessionRow } from "../../api/types.ts";
 import {
@@ -100,6 +101,7 @@ import {
   createMessageActionsRuntime,
   type MessageActionsRuntime,
 } from "./message-actions-runtime.ts";
+import { createPlanCardDom, type PlanCardDom } from "./plan-card-dom.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
   startProcessCardController,
@@ -109,12 +111,30 @@ import {
   createPublicProgressController,
   type PublicProgressController,
 } from "./public-progress-controller.ts";
+import { createNativeQueueSteer, type NativeQueueSteer } from "./queue-steer-native.ts";
 import { ResearchToggleController } from "./research-toggle-controller.ts";
 import {
   hasAbortableSessionRun,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
-import { startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
+import {
+  createRunNotifyAsk,
+  RUN_NOTIFY_ASK,
+  RUN_NOTIFY_PREFS_KEY,
+  shouldAskRunNotifyPermission,
+  type RunNotifyAsk,
+  type RunNotifyPermissionApi,
+  type RunNotifyStorage,
+} from "./run-notify-ask.ts";
+import {
+  answerRunNotify,
+  nativeNotifyPermission,
+  onRunNotifyGlobalChange,
+  onRunNotifyOwnerDecided,
+  registerRunNotifyPane,
+} from "./run-notify-global.ts";
+import { readRunNotifyPrefs, takeNotifyPrefs, type NotifyPrefs } from "./run-notify-helpers.ts";
+import { hasNativeRunNotifier, startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { scheduleChatScroll } from "./scroll.ts";
@@ -183,6 +203,8 @@ class ChatPane extends LitElement {
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
   private resumeController: ChatResumeController | null = null;
+  private queueSteer: NativeQueueSteer | null = null;
+  private followUpModeAttrOwned = false;
   private liveVoice: LiveVoiceController | null = null;
   private runStatusRuntime: ReturnType<typeof createRunStatusRuntime> | null = null;
   private messageActionsRuntime: MessageActionsRuntime | null = null;
@@ -193,9 +215,15 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
+  private runNotifyAsk: RunNotifyAsk | null = null;
+  private runNotifyAskOpen = false;
+  private runNotifyNotifyPrefs: NotifyPrefs = { done: true, waiting: true };
   private processCardController: ProcessCardController | null = null;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
+  private planCardDom: PlanCardDom | null = null;
+  /** Session key the plan was last fetched for (first fetch happens on render). */
+  private planFetchedKey = "";
   private askUserController: AskUserControllerApi | null = null;
   private askUserCard: AskUserCardView | null = null;
   private lastPushedRunActive = false;
@@ -276,7 +304,11 @@ class ChatPane extends LitElement {
       if (this.processCardController && !this.processCardController.isLegacyActive()) {
         this.processCardController.handleSessionSelected(nextSessionKey);
       }
+      this.planCardDom?.reset();
       this.planController?.handleSessionChange(nextSessionKey);
+      if (state.connected) {
+        this.planFetchedKey = nextSessionKey;
+      }
       void this.planController?.refresh();
     }
     void state.loadAssistantIdentity();
@@ -606,6 +638,22 @@ class ChatPane extends LitElement {
     };
     this.state = pageState;
     chatState.attach(pageState);
+    // K6 queue-steer (laolao-queue-steer.js): busy follow-ups default to
+    // "立即追加": interrupt the current run (stop path) and send next.
+    // Stands down while the legacy injection is installed. The 1s tick only
+    // prunes delivered steers (a receipt can land while the run stays active
+    // and nothing re-renders).
+    const queueSteer = createNativeQueueSteer(this);
+    this.queueSteer = queueSteer;
+    const queueSteerTimer = setInterval(() => queueSteer.tick(), 1000);
+    chatState.addCleanup(() => {
+      clearInterval(queueSteerTimer);
+      // Stops an in-flight interrupt's settle polling: no send after cleanup.
+      queueSteer.dispose();
+      if (this.queueSteer === queueSteer) {
+        this.queueSteer = null;
+      }
+    });
     // K6 live-voice (laolao-live-voice.js): read the reply of a dictated turn
     // aloud. Pane-scoped listeners, render-driven (see updated()); stands down
     // while the legacy injection's script is on the page.
@@ -805,9 +853,11 @@ class ChatPane extends LitElement {
       }
     });
     publicProgressController.prepare();
-    // K6-15 plan: native pinkie.plan.get orchestration. The legacy injection
-    // still renders the card until the visual cutover, so this is a no-op
-    // while its bridge is present. No DOM observer, no window.__* globals.
+    // K6-15 plan: native pinkie.plan.get orchestration, painted by the K6
+    // plan-card-dom layer (syncPlanCard, run after every render). Both stay
+    // inert while the legacy laolao-plan.js bridge is present. No DOM
+    // observer, no window.__* globals.
+    const planCardDom = createPlanCardDom();
     const planController = createPlanController({
       getSessionKey: () => this.state?.sessionKey ?? "",
       isConnected: () => this.state?.connected === true,
@@ -819,12 +869,19 @@ class ChatPane extends LitElement {
         }
         return client.request(method, params);
       },
+      onChange: () => this.syncPlanCard(),
     });
     this.planController = planController;
+    this.planCardDom = planCardDom;
     chatState.addCleanup(() => {
       planController.dispose();
+      planCardDom.reset();
       if (this.planController === planController) {
         this.planController = null;
+      }
+      if (this.planCardDom === planCardDom) {
+        this.planCardDom = null;
+        this.planFetchedKey = "";
       }
     });
     // K6-15 ask-user card: native controller; answers go through the real
@@ -900,10 +957,11 @@ class ChatPane extends LitElement {
           event.payload as CompactionEventPayload | null | undefined,
         );
         this.sideBySideController?.handleGatewayEvent(event.event, event.payload);
-        this.runNotifyHost?.controller.handleGatewayEvent(
+        this.runNotifyHost?.handleGatewayEvent(
           event.event,
-          event.payload as Parameters<RunNotifyHost["controller"]["handleGatewayEvent"]>[1],
+          event.payload as Parameters<RunNotifyHost["handleGatewayEvent"]>[1],
         );
+        this.runNotifyAsk?.check();
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
         this.planController?.handleGatewayEvent({
           ...(event.payload as Record<string, unknown> | null),
@@ -927,44 +985,125 @@ class ChatPane extends LitElement {
         this.applySessionsState(state);
       }),
     );
-    // K6-15 run-notify: one host per pane, all converging on a page-local
-    // store. Controllers read prefs from the native bridge when available and
-    // keep the legacy pinkie:prefs-change contract without adding a global.
-    const runNotifyHost = startRunNotifyHost(getRunNotifyStore(), {
-      isVisible: () => !document.hidden,
-      getCurrentSession: () => this.state?.sessionKey ?? "",
-      getSessionName: (key) => {
-        const sessionsState = this.context.sessions.state;
-        const row = sessionsState.result?.sessions?.find((session) => session.key === key);
-        return resolveSessionDisplayName(key, row);
-      },
-    });
-    this.runNotifyHost = runNotifyHost;
-    const handleRunRecovered = (event: Event) => {
-      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      runNotifyHost.controller.handleRunRecovered(detail ?? null);
+    // The owner of window.__pinkieRunNotify is decided at DOMContentLoaded (run-notify-global.ts):
+    // while laolao-run-notify.js ships it keeps marks and notifications and this pane starts no
+    // host; otherwise the host starts once native is decided.
+    const startRunNotify = () => {
+      // K6-15 run-notify: one host per pane, all converging on a page-local
+      // store. Controllers read prefs from the native bridge when available and
+      // keep the legacy pinkie:prefs-change contract without adding a global.
+      const runNotifyStorage = readRunNotifyStorage();
+      const readListPrefs = () => {
+        try {
+          return readRunNotifyPrefs(runNotifyStorage?.getItem(RUN_NOTIFY_PREFS_KEY) ?? null);
+        } catch {
+          return readRunNotifyPrefs(null);
+        }
+      };
+      const runNotifyHost = startRunNotifyHost(getRunNotifyStore(), {
+        isVisible: () => !document.hidden,
+        getCurrentSession: () => this.state?.sessionKey ?? "",
+        getSessionName: (key) => {
+          const sessionsState = this.context.sessions.state;
+          const row = sessionsState.result?.sessions?.find((session) => session.key === key);
+          return resolveSessionDisplayName(key, row);
+        },
+        // 设置 → 外观与声音「碧琪做完时提醒我」: list / title switches.
+        prefs: readListPrefs(),
+        openSession: (key) => {
+          // The desktop shell publishes its own session opener; browsers switch here.
+          const bridge = (
+            globalThis as unknown as Record<
+              string,
+              { openSession?: (key: string) => unknown } | undefined
+            >
+          )["__pinkieNativeBridge"];
+          if (typeof bridge?.openSession === "function") {
+            bridge.openSession(key);
+            return;
+          }
+          this.context.gateway.setSessionKey(key);
+        },
+      });
+      this.runNotifyHost = runNotifyHost;
+      // First long run with notifications still undecided: 碧琪 asks once.
+      const runNotifyAsk = createRunNotifyAsk({
+        isVisible: () => !document.hidden,
+        getCurrentSession: () => this.state?.sessionKey ?? "",
+        getRunStartedAt: (key) => runNotifyHost.controller.getRunStartedAt(key),
+        canAsk: () =>
+          this.active &&
+          shouldAskRunNotifyPermission({
+            notifyPrefs: this.runNotifyNotifyPrefs,
+            hasNativeNotifier: hasNativeRunNotifier(),
+            nativePermission: nativeNotifyPermission(),
+            notification: readNotificationApi(),
+            storage: runNotifyStorage,
+          }),
+        onChange: (open) => {
+          this.runNotifyAskOpen = open;
+          this.requestUpdate();
+        },
+      });
+      this.runNotifyAsk = runNotifyAsk;
+      const handleRunRecovered = (event: Event) => {
+        const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+        runNotifyHost.controller.handleRunRecovered(detail ?? null);
+        runNotifyAsk.check();
+      };
+      const handleVisibility = () => {
+        if (!document.hidden) {
+          runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
+          runNotifyAsk.check();
+        }
+      };
+      const handlePrefsChange = (event: Event) => {
+        const detail = (event as CustomEvent<unknown>).detail;
+        runNotifyHost.controller.setNotifyPrefs(detail);
+        this.runNotifyNotifyPrefs = takeNotifyPrefs(detail, this.runNotifyNotifyPrefs);
+      };
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === RUN_NOTIFY_PREFS_KEY) {
+          runNotifyHost.controller.setPrefs(readListPrefs());
+        }
+      };
+      // window.__pinkieRunNotify (run-notify-global.ts) broadcasts viewed / setPrefs to every pane;
+      // a reported shell permission may make the ask due.
+      const unregisterPane = registerRunNotifyPane({
+        viewed: (key) => runNotifyHost.controller.viewed(key),
+        setPrefs: (next) => runNotifyHost.controller.setPrefs(next),
+        currentSession: () => this.state?.sessionKey ?? "",
+      });
+      const offGlobalChange = onRunNotifyGlobalChange(() => runNotifyAsk.check());
+      window.addEventListener("pinkie:run-recovered", handleRunRecovered);
+      window.addEventListener("pinkie:prefs-change", handlePrefsChange);
+      window.addEventListener("storage", handleStorage);
+      document.addEventListener("visibilitychange", handleVisibility);
+      chatState.addCleanup(() => {
+        window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
+        window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
+        window.removeEventListener("storage", handleStorage);
+        document.removeEventListener("visibilitychange", handleVisibility);
+        unregisterPane();
+        offGlobalChange();
+        runNotifyAsk.dispose();
+        runNotifyHost.dispose();
+        if (this.runNotifyAsk === runNotifyAsk) {
+          this.runNotifyAsk = null;
+          this.runNotifyAskOpen = false;
+        }
+        if (this.runNotifyHost === runNotifyHost) {
+          this.runNotifyHost = null;
+        }
+      });
     };
-    const handleVisibility = () => {
-      if (!document.hidden) {
-        runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
-      }
-    };
-    const handlePrefsChange = (event: Event) => {
-      const detail = (event as CustomEvent<unknown>).detail;
-      runNotifyHost.controller.setNotifyPrefs(detail);
-    };
-    window.addEventListener("pinkie:run-recovered", handleRunRecovered);
-    window.addEventListener("pinkie:prefs-change", handlePrefsChange);
-    document.addEventListener("visibilitychange", handleVisibility);
-    chatState.addCleanup(() => {
-      window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
-      window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      runNotifyHost.dispose();
-      if (this.runNotifyHost === runNotifyHost) {
-        this.runNotifyHost = null;
-      }
-    });
+    chatState.addCleanup(
+      onRunNotifyOwnerDecided((owner) => {
+        if (owner === "native") {
+          startRunNotify();
+        }
+      }),
+    );
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
     void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
     void runStatusRuntime.selectSession(pageState.sessionKey);
@@ -1019,6 +1158,17 @@ class ChatPane extends LitElement {
     // The header <select> options arrive after the sessions list loads; a
     // .value template binding committed before the options exist leaves the
     // browser on the first option, so re-sync after every render.
+    // K6 queue-steer: legacy `openclaw-chat-pane[data-pinkie-followup-mode]`.
+    const followUpMode = this.queueSteer?.view()?.mode;
+    if (followUpMode) {
+      if (this.dataset.pinkieFollowupMode !== followUpMode) {
+        this.dataset.pinkieFollowupMode = followUpMode;
+      }
+      this.followUpModeAttrOwned = true;
+    } else if (this.followUpModeAttrOwned) {
+      delete this.dataset.pinkieFollowupMode;
+      this.followUpModeAttrOwned = false;
+    }
     const select = this.querySelector<HTMLSelectElement>(".chat-pane__session-select");
     if (select && this.state && select.value !== this.state.sessionKey) {
       select.value = this.state.sessionKey;
@@ -1040,6 +1190,32 @@ class ChatPane extends LitElement {
     if (state?.connected) {
       this.researchController.syncIfSessionChanged(state.sessionKey);
     }
+    this.syncPlanCard();
+  }
+
+  /**
+   * K6 plan card: fetches once per session after connect, then (re)paints the
+   * card. Runs after every render, so a group the render replaced gets the
+   * card back without a DOM observer. Inert while laolao-plan.js is loaded.
+   */
+  private syncPlanCard() {
+    const controller = this.planController;
+    const dom = this.planCardDom;
+    const state = this.state;
+    if (!controller || !dom || !state) {
+      return;
+    }
+    if (controller.isLegacyActive()) {
+      dom.reset();
+      return;
+    }
+    const key = state.sessionKey ?? "";
+    if (key && state.connected && this.planFetchedKey !== key) {
+      this.planFetchedKey = key;
+      controller.handleSessionChange(key);
+      void controller.refresh();
+    }
+    dom.paint(this.querySelector(".chat-thread-inner") ?? this, controller.getPlan());
   }
 
   override disconnectedCallback() {
@@ -1314,6 +1490,7 @@ class ChatPane extends LitElement {
     if (!state) {
       return html`<main class="app-shell app-shell--booting" aria-busy="true"></main>`;
     }
+    const queueSteerView = this.queueSteer?.view() ?? null;
     if (
       state.connected &&
       this.messageActionsRuntime &&
@@ -1491,7 +1668,15 @@ class ChatPane extends LitElement {
         state.chatAttachments = next;
         state.requestUpdate?.();
       },
-      onSend: () => void state.handleSendChat(),
+      onSend: () => {
+        // K6 queue-steer: busy + "立即追加" interrupts the run and sends next.
+        const queueSteer = this.queueSteer;
+        if (queueSteer) {
+          void queueSteer.interceptSend(() => state.handleSendChat());
+        } else {
+          void state.handleSendChat();
+        }
+      },
       onCompact: () => void state.handleSendChat("/compact"),
       onOpenSessionCheckpoints: () => {
         const search = new URLSearchParams({ session: state.sessionKey });
@@ -1512,7 +1697,12 @@ class ChatPane extends LitElement {
       onAbort: () => void state.handleAbortChat({ preserveDraft: true }),
       onQueueRemove: state.removeQueuedMessage,
       onQueueRetry: (id) => void state.retryQueuedChatMessage(id),
-      onQueueSteer: (id) => void state.steerQueuedChatMessage(id),
+      onQueueSteer: (id) => {
+        if (!this.queueSteer?.steer(id)) {
+          void state.steerQueuedChatMessage(id);
+        }
+      },
+      followUp: queueSteerView,
       onGoalCommand: (command) => void state.handleSendChat(command),
       onDismissSideResult: () => {
         state.chatSideResult = null;
@@ -1590,8 +1780,52 @@ class ChatPane extends LitElement {
             }}
           ></laolao-ask-card>`
         : nothing}
+      ${this.runNotifyAskOpen ? this.renderRunNotifyAsk() : nothing}
     `;
   }
+
+  // Injection `showPrompt()`: fixed above the composer, left-aligned with it.
+  private renderRunNotifyAsk() {
+    const rect = this.querySelector(".agent-chat__input")?.getBoundingClientRect();
+    if (!rect?.width) {
+      return nothing;
+    }
+    const answer = (yes: boolean) => {
+      answerRunNotify(yes);
+      this.runNotifyAsk?.close();
+    };
+    return html`<div
+      class="pk-notify-ask"
+      role="dialog"
+      aria-label=${RUN_NOTIFY_ASK.text}
+      style=${styleMap({
+        left: `${Math.round(rect.left)}px`,
+        bottom: `${Math.round(window.innerHeight - rect.top + 46)}px`,
+      })}
+    >
+      <img src="laolao-pinkie-status-asking.png" alt="" />
+      <span>${RUN_NOTIFY_ASK.text}</span>
+      <button type="button" class="pk-run__btn" data-act="answer" @click=${() => answer(true)}>
+        ${RUN_NOTIFY_ASK.yes}
+      </button>
+      <button type="button" class="pk-run__btn" @click=${() => answer(false)}>
+        ${RUN_NOTIFY_ASK.no}
+      </button>
+    </div>`;
+  }
+}
+
+function readRunNotifyStorage(): RunNotifyStorage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readNotificationApi(): RunNotifyPermissionApi | null {
+  const api = (globalThis as unknown as { Notification?: unknown }).Notification;
+  return typeof api === "function" ? (api as RunNotifyPermissionApi) : null;
 }
 
 guardChatPaneRender(ChatPane);

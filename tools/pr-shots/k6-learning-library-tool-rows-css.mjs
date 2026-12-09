@@ -1,5 +1,5 @@
-// K6 PR screenshots: native ui/src/styles/chat/tool-rows.css and
-// ui/src/styles/learning-library.css replace the laolao injected stylesheets.
+// K6 PR screenshots: native ui/src/styles/boot/741-tool-rows.css and
+// ui/src/styles/boot/740-learning-library.css replace the laolao injected stylesheets.
 // Both injected stylesheets are served empty, so only the bundled styles apply.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";

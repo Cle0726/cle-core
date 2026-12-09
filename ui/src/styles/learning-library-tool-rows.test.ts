@@ -8,11 +8,11 @@ const read = (rel: string) => readFileSync(resolve(here, rel), "utf8");
 
 const entry = read("../styles.css");
 const sheets = {
-  "learning-library.css": read("learning-library.css"),
-  "chat/tool-rows.css": read("chat/tool-rows.css"),
+  "boot/740-learning-library.css": read("boot/740-learning-library.css"),
+  "boot/741-tool-rows.css": read("boot/741-tool-rows.css"),
 };
-const library = sheets["learning-library.css"];
-const toolRows = sheets["chat/tool-rows.css"];
+const library = sheets["boot/740-learning-library.css"];
+const toolRows = sheets["boot/741-tool-rows.css"];
 
 const NIGHT = /data-pinkie-night/;
 const DARK_MODE = /data-theme-mode=["']?dark["']?/;
@@ -42,10 +42,13 @@ function alphaOf(color: string): number {
 }
 
 describe("styles.css entry", () => {
-  it.each(["learning-library.css", "chat/tool-rows.css"])("imports ./styles/%s", (file) => {
-    const escaped = file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-    expect(entry).toMatch(new RegExp(`@import\\s+(?:url\\()?["']\\./styles/${escaped}["']`));
-  });
+  it.each(["learning-library.css", "chat/tool-rows.css"])(
+    "does not import %s by hand (auto-imported from styles/boot by boot/registry.ts)",
+    (file) => {
+      const escaped = file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+      expect(entry).not.toMatch(new RegExp(`@import\\s+(?:url\\()?["'][^"']*${escaped}["']`));
+    },
+  );
 });
 
 describe.each(Object.entries(sheets))("%s", (_name, css) => {
