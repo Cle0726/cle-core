@@ -2,13 +2,17 @@ import { LitElement, html, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import type { NavigationRouteId } from "../app-navigation.ts";
 import { controlUiPublicAssetPath } from "../app/public-assets.ts";
-import { t } from "../i18n/index.ts";
+import { I18nController, t } from "../i18n/index.ts";
 import { BRAND_NAME } from "../lib/brand.ts";
 import { icons } from "./icons.ts";
 import "./dashboard-header.ts";
 import "./tooltip.ts";
 
 class AppTopbar extends LitElement {
+  // Re-render when a lazily loaded locale lands; without it the drawer toggle keeps the
+  // English aria-label from its first render until some prop happens to change.
+  readonly i18nController = new I18nController(this);
+
   override createRenderRoot() {
     return this;
   }

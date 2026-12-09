@@ -2,7 +2,7 @@
 // ranking (K6-26, laolao-session-tools.js "C2 @ mentions"). Written red-first.
 
 import { describe, expect, it } from "vitest";
-import { mentionFuzzyScore, parseMentionQuery } from "./session-tools-mention";
+import { mentionFuzzyScore, parseMentionQuery } from "./session-tools-mention.ts";
 
 describe("parseMentionQuery", () => {
   it("finds an @query right before the caret", () => {
