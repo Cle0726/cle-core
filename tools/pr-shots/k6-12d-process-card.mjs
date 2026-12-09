@@ -75,7 +75,7 @@ async function driveLiveRun(page, gateway) {
   // The UI reconciles its optimistic user row with chat.history on tool activity.
   // Real history includes the new turn; a static fixture would discard it and
   // strand the live status on a different card.
-  await gateway.setHistoryMessages([
+  const history = [
     ...scenario.historyMessages,
     {
       role: "user",
@@ -83,7 +83,13 @@ async function driveLiveRun(page, gateway) {
       timestamp: sentAt,
       __openclaw: { id: "process-card-followup", seq: 2, idempotencyKey: `${runId}:user` },
     },
-  ]);
+  ];
+  await gateway.setHistoryMessages(history);
+  await gateway.patchSession(sessionKey, {
+    hasActiveRun: true,
+    activeRunIds: [runId],
+    status: "running",
+  });
   const emit = (stream, data) =>
     gateway.emitGatewayEvent("agent", { runId, sessionKey, stream, data });
 
@@ -137,7 +143,7 @@ async function driveLiveRun(page, gateway) {
   await page.locator("laolao-process-status").first().waitFor();
   await page.locator(".pinkie-status-pill").first().waitFor();
 
-  return { emit, runId };
+  return { emit, runId, history, turn };
 }
 
 await captureShots({
@@ -161,14 +167,50 @@ await captureShots({
   widths: [1440],
   themes: ["light"],
   async setup({ page, gateway }) {
-    const { emit } = await driveLiveRun(page, gateway);
+    const { emit, runId, history, turn } = await driveLiveRun(page, gateway);
+    const final = {
+      role: "assistant",
+      content: [{ type: "text", text: "项目说明已经看过，重点整理好了。" }],
+      timestamp: Date.now(),
+    };
+    await gateway.setHistoryMessages([...history, final]);
+    await gateway.emitGatewayEvent("chat", { message: final, runId, sessionKey, state: "final" });
+    // Install the locator before the event: "done" is intentionally transient.
+    const done = turn.locator('laolao-process-status .pinkie-status-pill[data-state="done"]');
+    const completion = done.waitFor({ state: "visible", timeout: 10_000 });
+    // Both signals must be processed before any post-run sessions.list refresh.
     await emit("lifecycle", { phase: "end", stopReason: "stop" });
     // Capture after finish: status pill settles on "done" (no shimmer), the
     // thinking box collapses to closed-but-reopenable, the card's own title
     // text takes over from the live status row.
-    await page
-      .locator('laolao-process-status .pinkie-status-pill[data-state="done"]')
-      .first()
-      .waitFor();
+    await gateway.patchSession(sessionKey, {
+      hasActiveRun: false,
+      activeRunIds: [],
+      status: "done",
+    });
+    await completion.catch(async (error) => {
+      const state = await turn
+        .evaluate(
+          (card) => {
+            const slot = card.querySelector("laolao-process-status");
+            const pane = document.querySelector("openclaw-chat-pane");
+            const snap = pane?.processCardController?.getSnapshot(card.dataset.pinkieProcess);
+            return {
+              key: card.dataset.pinkieProcess,
+              snapshotState: snap?.statusState,
+              slot: slot?.view,
+              htmlState: slot?.querySelector(".pinkie-status-pill")?.dataset.state,
+              run: pane?.state?.chatRunId,
+              state: pane?.processCardController?.getSnapshot()?.statusState,
+            };
+          },
+          undefined,
+          { timeout: 2000 },
+        )
+        .catch(() => ({ missingTurn: true }));
+      throw new Error(`Missing done state after final + lifecycle end: ${JSON.stringify(state)}`, {
+        cause: error,
+      });
+    });
   },
 });
