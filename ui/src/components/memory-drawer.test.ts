@@ -108,7 +108,7 @@ describe("openclaw-memory-drawer", () => {
       params: { sessionKey: SESSION, query: "", limit: 300 },
     });
     expect(q(el, ".laolao-memory-title strong").textContent).toBe("唠嗑模式 · 记忆匣");
-    expect(q(el, ".laolao-memory-title span").textContent).toBe("物理独立保存，不会串到其他模式");
+    expect(q(el, ".laolao-memory-title").textContent?.trim()).toBe("唠嗑模式 · 记忆匣");
     expect(q(el, ".laolao-memory-card__kind").textContent).toBe("偏好");
     expect(q(el, ".laolao-memory-card__meta").textContent).toContain("已置顶");
     expect(q(el, ".laolao-memory-card__text").textContent).toBe("回答要简短");
@@ -260,6 +260,37 @@ describe("openclaw-memory-drawer", () => {
 });
 
 describe("sidebar memory entry", () => {
+  it("yields to a running legacy owner, including when it arrives after the native entry", async () => {
+    const sidebar = document.createElement("openclaw-app-sidebar") as HTMLElement & {
+      requestUpdate(): void;
+      updateComplete: Promise<unknown>;
+    };
+    const open = vi.fn();
+    document.body.append(sidebar);
+    await sidebar.updateComplete;
+    const selector = ".sidebar-footer-bar > .laolao-memory-entry";
+    const entry = q<HTMLButtonElement>(sidebar, selector);
+    vi.stubGlobal("__clekkMemoryUI", { open });
+    try {
+      entry.click();
+      expect(open).toHaveBeenCalledOnce();
+      expect(document.querySelector("openclaw-memory-drawer")).toBeNull();
+      const legacyButton = document.createElement("button");
+      legacyButton.className = "laolao-memory-entry";
+      legacyButton.addEventListener("click", open);
+      entry.parentElement?.append(legacyButton);
+      sidebar.requestUpdate();
+      await sidebar.updateComplete;
+      expect([...sidebar.querySelectorAll(selector)]).toEqual([legacyButton]);
+      legacyButton.click();
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(document.querySelector("openclaw-memory-drawer")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      sidebar.remove();
+    }
+  });
+
   it("renders the footer entry and opens one drawer under body in the current mode", async () => {
     document.documentElement.setAttribute("data-laolao-mode", "project");
     const sidebar = document.createElement("openclaw-app-sidebar") as HTMLElement & {
