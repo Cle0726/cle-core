@@ -120,6 +120,7 @@ describe("boot registry", () => {
       "660-study-desk.ts",
       "670-game-hud.ts",
       "680-game-loadout.ts",
+      "690-classic-shell.ts",
       "700-mode-transition-fx.ts",
     ]);
   });
