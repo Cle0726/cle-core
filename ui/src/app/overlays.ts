@@ -52,6 +52,12 @@ export type ApplicationOverlays = {
   runUpdate: () => Promise<void>;
   dismissUpdate: () => void;
   decideApproval: (decision: ExecApprovalDecision) => Promise<void>;
+  /**
+   * Resolve one queued approval by id (Metre's in-card list of the other
+   * pending items). Does not touch the active prompt's busy / error state;
+   * rejects with the gateway error so the row can show it.
+   */
+  decideApprovalFor: (id: string, decision: ExecApprovalDecision) => Promise<void>;
   openDevicePairSetup: () => Promise<void>;
   refreshDevicePairSetup: () => Promise<void>;
   closeDevicePairSetup: () => void;
@@ -619,6 +625,37 @@ export function createApplicationOverlays(gateway: ApplicationGateway): Applicat
           publish();
         }
       }
+    },
+    async decideApprovalFor(id, decision) {
+      const item = promptState.execApprovalQueue.find((entry) => entry.id === id);
+      const client = gateway.snapshot.client;
+      if (!item || !client || disposed) {
+        return;
+      }
+      const method = item.kind === "plugin" ? "plugin.approval.resolve" : "exec.approval.resolve";
+      try {
+        await client.request(method, { id, decision });
+      } catch (error) {
+        if (!isStaleApprovalResolutionError(error)) {
+          throw error;
+        }
+        // Already resolved elsewhere: drop it and re-sync, like decideApproval.
+        if (!isCurrentClient(client)) {
+          return;
+        }
+        clearResolvedExecApprovalPrompt(promptState, id);
+        publish();
+        const currentClient = activeClient;
+        if (currentClient && isCurrentClient(currentClient)) {
+          await refreshApprovals(currentClient);
+        }
+        return;
+      }
+      if (!isCurrentClient(client)) {
+        return;
+      }
+      clearResolvedExecApprovalPrompt(promptState, id);
+      publish();
     },
     async openDevicePairSetup() {
       if (disposed) {

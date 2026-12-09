@@ -11,7 +11,7 @@ import {
   plainMarkdown,
   proposalState,
   type SessionCard,
-} from "./session-cards";
+} from "./session-cards.ts";
 
 function card(overrides: Partial<SessionCard> = {}): SessionCard {
   return { kind: "proposal", state: "pending", ...overrides };

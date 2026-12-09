@@ -3,7 +3,7 @@
 // K6 chat viewport: native replacement for super-pinkie laolao-perf.js.
 // jsdom has no layout, so each test builds a fake one: rows stack by height,
 // the thread clamps scrollTop like a browser, and frames run when flushed.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { OFFSCREEN_BUFFER_PX } from "../../lib/perf-keys.ts";
 import { installChatViewport } from "./chat-viewport-boot.ts";
 import {
@@ -436,6 +436,24 @@ describe("installChatViewport", () => {
     }).not.toThrow();
     expect(target[BRIDGE]).toBe(bridge);
     expect("__laolaoPerf" in target).toBe(false);
+  });
+
+  it("shares the installed viewport with a separately evaluated chat-pane entry", async () => {
+    const h = harness();
+    const target = {};
+    h.thread.remove();
+    viewport = installChatViewport(target, h.options);
+    expect(viewport?.inspect()).toEqual([]);
+    vi.resetModules();
+    const second = await import("./chat-viewport-boot.ts");
+    expect(second.installChatViewport).not.toBe(installChatViewport);
+    expect(second.getChatViewport(target)).toBe(viewport);
+    h.addRows(["a", "b", "c"]);
+    document.body.append(h.thread);
+    second.getChatViewport(target)?.sync(h.pane);
+    await h.flush();
+    expect(viewport?.inspect()).toEqual([{ native: false, observed: 3, mountedRows: 3 }]);
+    expect(second.getChatViewport({ [BRIDGE]: { install() {} } })).toBeNull();
   });
 
   it("stays inert when a legacy injection already owns the name", () => {
