@@ -157,6 +157,14 @@ export function levelNote(file: ApprovalsFile | null | undefined): string {
     : "清单里的命令直接跑，清单外的先问你。";
 }
 
+/**
+ * levelNote 落在最后一句（清单照常起作用）时只是在复述规则，不是状态；
+ * Metre 设置页据此把它当说明文字藏掉（metre-settings-plain.css）。
+ */
+export function levelIsRuleOnly(file: ApprovalsFile | null | undefined): boolean {
+  return listIsLive(file) && !bareStar(file);
+}
+
 /** 新加一条之前的检查；空字符串表示可以加。 */
 export function problem(pattern: string, list: readonly AllowEntry[]): string {
   if (!pattern) {
@@ -452,6 +460,8 @@ export function createMetreAllow(deps: MetreAllowDeps): MetreAllow {
       (!state.loaded ? "正在读…" : state.file ? levelNote(state.file) : "");
     statusEl.textContent = msg;
     statusEl.dataset.tone = state.error || state.note ? "warn" : "";
+    statusEl.dataset.kind =
+      !state.error && !state.note && state.loaded && levelIsRuleOnly(state.file) ? "explain" : "";
     syncAdd();
   }
 
