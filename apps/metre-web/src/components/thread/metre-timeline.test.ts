@@ -290,3 +290,23 @@ describe("metre-timeline: background jobs strip (W3)", () => {
     expect(strip?.textContent).toContain("job-2");
   });
 });
+
+describe("metre-timeline styles (VP-EMPTY)", () => {
+  it("keeps a real stylesheet: the arrow escape must not void the css template", async () => {
+    const { MetreTimeline } = await import("./metre-timeline.ts");
+    const styles = MetreTimeline.styles as { cssText: string };
+    // A bare backslash-digit escape inside css`` makes the cooked string
+    // undefined, so Lit adopted a sheet whose whole text was "undefined".
+    expect(styles.cssText.trim()).not.toBe("undefined");
+    expect(styles.cssText).toContain(".empty");
+    expect(styles.cssText).toContain("max-width: 760px");
+    expect(styles.cssText).toContain(`content: "${String.fromCharCode(92)}2193"`);
+  });
+
+  it("renders the empty copy inside the centred empty block", async () => {
+    const { container, el } = await mountTimeline([]);
+    const empty = el.shadowRoot?.querySelector(".scroll > .empty");
+    expect(empty?.textContent?.trim()).toBe("暂无内容");
+    container.remove();
+  });
+});

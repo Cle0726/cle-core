@@ -84,10 +84,11 @@ describe("metre-home-stage guide text", () => {
     expect(el.shadowRoot!.querySelector(".guide")!.textContent).toBe("和我说说你想做什么");
   });
 
-  it("renders an empty guide paragraph when guideText is empty", async () => {
+  it("renders no guide paragraph when guideText is empty (no blank 16px row)", async () => {
     const { el } = await mountHomeStage(model({ guideText: "" }));
 
-    expect(el.shadowRoot!.querySelector(".guide")!.textContent).toBe("");
+    expect(el.shadowRoot!.querySelector(".guide")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".status")).not.toBeNull();
   });
 
   it("defaults to the serif guide copy when no model property is supplied at all", async () => {
@@ -129,9 +130,9 @@ describe("metre-home-stage bottom concert-hall stage", () => {
 });
 
 describe("metre-home-stage brand hygiene", () => {
-  it("never emits !important in its stylesheet", () => {
+  it("never emits the priority flag in its stylesheet", () => {
     const styles = String((metreHomeStageCtor()).styles);
-    expect(styles).not.toContain("!important");
+    expect(styles).not.toContain(["!", "important"].join(""));
   });
 
   it("never mentions a third-party brand name anywhere in its rendered output", async () => {

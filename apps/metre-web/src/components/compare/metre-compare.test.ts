@@ -161,4 +161,16 @@ describe("metre-compare", () => {
     await el.updateComplete;
     expect(keepA?.tabIndex).toBe(0);
   });
+
+  it("spaces Latin model labels apart from the Chinese in the keep buttons, but keeps pure-Chinese labels tight", async () => {
+    const latin = await mountCompare(buildModel({ label: "model-alpha" }, { label: "model-beta" }));
+    const [latinKeepA, latinKeepB] = actionBarButtons(latin.el);
+    expect(latinKeepA?.textContent?.trim()).toBe("留下 model-alpha 这一边");
+    expect(latinKeepB?.textContent?.trim()).toBe("留下 model-beta 这一边");
+
+    const chinese = await mountCompare(buildModel({ label: "甲方" }, { label: "乙方" }));
+    const [chineseKeepA, chineseKeepB] = actionBarButtons(chinese.el);
+    expect(chineseKeepA?.textContent?.trim()).toBe("留下甲方这一边");
+    expect(chineseKeepB?.textContent?.trim()).toBe("留下乙方这一边");
+  });
 });
