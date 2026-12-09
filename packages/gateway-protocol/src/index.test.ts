@@ -803,6 +803,16 @@ describe("validateChatSendParams", () => {
     expect(validateChatSendParams({ ...base, fastAutoOnSeconds: 2 })).toBe(true);
     expect(validateChatSendParams({ ...base, fastAutoOnSeconds: 0 })).toBe(false);
   });
+
+  it("accepts a one-turn model override alongside the thinking tier", () => {
+    const base = { sessionKey: "agent:metre:main", message: "hello", idempotencyKey: "run-2" };
+
+    expect(validateChatSendParams({ ...base, model: "openai/gpt-4o", thinking: "high" })).toBe(
+      true,
+    );
+    expect(validateChatSendParams({ ...base, model: 42 })).toBe(false);
+    expect(validateChatSendParams({ ...base, model: { id: "gpt-4o" } })).toBe(false);
+  });
 });
 
 describe("validateModelsListParams", () => {

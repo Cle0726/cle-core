@@ -19,6 +19,7 @@ import {
   handleChatAttachmentDrop,
   renderChatComposer,
   resetChatComposerState,
+  type ChatComposerResearch,
 } from "./components/chat-composer.ts";
 import {
   renderSessionWorkspaceRail,
@@ -40,6 +41,7 @@ import {
 } from "./components/chat-thread.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
 import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
+import type { QueueSteerView } from "./queue-steer-native.ts";
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
 import type { ChatRunUiStatus } from "./run-lifecycle.ts";
@@ -124,6 +126,8 @@ export type ChatProps = {
   onQueueSteer?: (id: string) => void;
   onQueueEdit?: (id: string) => void;
   onQueueMove?: (id: string, direction: "up" | "down") => void;
+  /** K6 queue-steer: follow-up toggle + queue row labels. */
+  followUp?: QueueSteerView | null;
   onGoalCommand?: (command: string) => void;
   onDismissSideResult?: () => void;
   onNewSession: () => void;
@@ -145,6 +149,8 @@ export type ChatProps = {
   onChatScroll?: (event: Event) => void;
   basePath?: string;
   composerControls?: TemplateResult | typeof nothing;
+  /** K6 composer-tray: the 「深度研究」 switch; omitted when the pane has no gateway. */
+  research?: ChatComposerResearch;
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
   onClearReply?: () => void;
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
@@ -252,6 +258,7 @@ export function renderChat(props: ChatProps) {
     realtimeTalkDetail: props.realtimeTalkDetail,
     realtimeTalkConversation: props.realtimeTalkConversation,
     composerControls: props.composerControls,
+    research: props.research,
     getDraft: props.getDraft,
     onDraftChange: props.onDraftChange,
     onRequestUpdate: requestUpdate,
@@ -267,6 +274,7 @@ export function renderChat(props: ChatProps) {
     onQueueSteer: props.onQueueSteer,
     onQueueEdit: props.onQueueEdit,
     onQueueMove: props.onQueueMove,
+    followUp: props.followUp,
     onGoalCommand: props.onGoalCommand,
     onDismissSideResult: props.onDismissSideResult,
     onNewSession: props.onNewSession,

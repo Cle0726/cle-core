@@ -1,6 +1,6 @@
 // K6: laolao-metre-queue.js migrated into cle-core — in Metre the native .chat-queue keeps its
 // place but its title and big cards are hidden; <laolao-metre-queue>
-// (ui/src/pages/chat/components/metre-queue-strip.ts, styles/chat/metre-queue.css) draws the
+// (ui/src/pages/chat/components/metre-queue-strip.ts, styles/boot/895-metre-queue.css) draws the
 // compact 「待发送 N」 strip on the composer's top edge. The shot is taken expanded so the
 // per-row 上移 / 下移 / 编辑 / 插话 / 删除 buttons are visible.
 //
@@ -16,12 +16,14 @@ const BLOCKED = /\/laolao-metre-queue\.(?:js|css)(?:[?#]|$)/;
 // unlocked, same as k6-metre-library.
 const sessionKey = "agent:metre:main";
 const now = Date.now();
+const blockedByPage = new WeakMap();
 
 await captureShots({
   name: "k6-metre-queue",
   route: "chat",
   scenario: {
     assistantName: "Pinkie",
+    activeMode: "metre",
     sessionKey,
     historyMessages: [],
     methodResponses: {
@@ -45,8 +47,9 @@ await captureShots({
     },
   },
   widths: [1440, 820],
-  async setup({ page, gateway }) {
+  async prepare({ page }) {
     const blocked = new Set();
+    blockedByPage.set(page, blocked);
     await page.route(BLOCKED, (route) => {
       blocked.add(new URL(route.request().url()).pathname);
       return route.fulfill({
@@ -55,20 +58,8 @@ await captureShots({
         body: "",
       });
     });
-    // Registered after captureShots' own init script, so this wins over its "project" mode.
-    // Both keys: with only laolao:active-mode the workspace mode stays "project" and the page
-    // settles in chat mode (run 47993330148: mode "chat", strip hidden). Same as k6-metre-library.
-    await page.addInitScript(() => {
-      localStorage.setItem("laolao:active-mode", "metre");
-      localStorage.setItem("laolao.workspaceMode.v1", "metre");
-      const markMetre = () => document.documentElement?.setAttribute("data-laolao-mode", "metre");
-      markMetre();
-      document.addEventListener("readystatechange", () => {
-        if (document.readyState === "interactive") {
-          markMetre();
-        }
-      });
-    });
+  },
+  async setup({ page, gateway }) {
     // run 48036784963: after a bare reload the page settled on a fresh 「新会话」 row instead of
     // the mocked session, the first send's run was not tracked (chatRunId null, input not
     // cleared on the follow-up). Route to the Metre session explicitly, as k6-sidebar-publish
@@ -96,18 +87,31 @@ await captureShots({
     await send.click();
     const request = await gateway.waitForRequest("chat.send");
     const runSessionKey = request.params.sessionKey || sessionKey;
+    const runId = request.params.idempotencyKey;
     console.log(`k6-metre-queue: first send on ${runSessionKey} (routed ${await routedKey()})`);
-    await gateway.emitGatewayEvent("agent", {
-      runId: request.params.idempotencyKey,
-      sessionKey: runSessionKey,
-      stream: "lifecycle",
-      data: { phase: "start" },
+    await gateway.patchSession(runSessionKey, {
+      activeRunIds: [runId],
+      hasActiveRun: true,
+      status: "running",
     });
+    const keepBusy = async () => {
+      await gateway.emitGatewayEvent("agent", {
+        runId,
+        sessionKey: runSessionKey,
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      // A chat delta (not just the agent badge) makes the composer own this run.
+      await gateway.emitGatewayEvent("chat", {
+        runId,
+        sessionKey: runSessionKey,
+        state: "delta",
+        message: { role: "assistant", content: [{ type: "text", text: "正在整理周报。" }] },
+      });
+      await page.locator(".chat-send-btn--stop").first().waitFor({ timeout: 15000 });
+    };
     // The run must really be busy before the follow-ups, or they are sent instead of queued.
-    await page
-      .locator(".chat-send-btn--stop")
-      .first()
-      .waitFor({ state: "attached", timeout: 15_000 });
+    await keepBusy();
     // super-pinkie's laolao-queue-steer.js (still loaded in pinkie mode, not part of this PR)
     // defaults busy sends to 立即追加 (Metre keys too) and steers every send-button click. Its
     // 结束后发 toggle is only drawn by a 1 s setInterval once the run is busy, so wait for it,
@@ -161,6 +165,7 @@ await captureShots({
       });
     const texts = ["顺便把上周的数据也对一下，有出入的地方列个表", "最后再写两句下周计划"];
     for (const [index, text] of texts.entries()) {
+      await keepBusy();
       await ensureQueue();
       await input.fill(text);
       await send.click();
@@ -191,11 +196,14 @@ await captureShots({
       const combo = document
         .querySelector(".agent-chat__composer-combobox")
         ?.getBoundingClientRect();
+      const cat = document.querySelector(".pk-metre-perch .pk-metre-cat")?.getBoundingClientRect();
       return {
         rows: document.querySelectorAll(".metre-queue__row").length,
         nativeListVisibility: list ? getComputedStyle(list).visibility : "absent",
         widthDelta: box && combo ? Math.round(box.width - combo.width) : null,
         gapToComposer: box && combo ? Math.round(combo.top - box.bottom) : null,
+        catGap:
+          box && cat && cat.width > 0 && cat.height > 0 ? Math.round(box.top - cat.bottom) : null,
       };
     });
     console.log(`k6-metre-queue: ${JSON.stringify(report)}`);
@@ -205,10 +213,21 @@ await captureShots({
     if (report.nativeListVisibility === "visible") {
       throw new Error("native queue cards are still visible in Metre");
     }
-    if (blocked.size === 0) {
-      console.warn("k6-metre-queue: laolao-metre-queue.js was never requested");
-    } else {
-      console.log(`k6-metre-queue: blocked ${[...blocked].join(", ")}`);
+    if (
+      report.widthDelta === null ||
+      Math.abs(report.widthDelta) > 2 ||
+      report.gapToComposer === null ||
+      Math.abs(report.gapToComposer) > 8
+    ) {
+      throw new Error("queue strip does not align with the composer");
     }
+    if (report.catGap === null || report.catGap < 0) {
+      throw new Error("the visible Metre cat overlaps the queue strip or was not rendered");
+    }
+    const blocked = blockedByPage.get(page);
+    if (!blocked?.size) {
+      throw new Error("k6-metre-queue: laolao-metre-queue.js was never requested");
+    }
+    console.log(`k6-metre-queue: blocked ${[...blocked].join(", ")}`);
   },
 });

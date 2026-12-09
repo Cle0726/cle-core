@@ -1,7 +1,8 @@
 /* @vitest-environment jsdom */
 
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatQueueItem } from "../../../lib/chat/chat-types.ts";
@@ -23,6 +24,7 @@ const item = (id: string, text: string, extra: Partial<ChatQueueItem> = {}): Cha
 });
 
 let container: HTMLElement;
+const here = dirname(fileURLToPath(import.meta.url));
 
 afterEach(() => {
   container?.remove();
@@ -213,6 +215,42 @@ describe("<laolao-metre-queue>", () => {
     window.dispatchEvent(new Event("resize"));
     expect(host.style.getPropertyValue("--pk-mq-w")).toBe("");
   });
+
+  it("measures the visible queue in Metre and clears its scoped cat offset on mode change", async () => {
+    const pane = document.createElement("openclaw-chat-pane");
+    const combo = document.createElement("div");
+    combo.className = "agent-chat__composer-combobox";
+    const textarea = document.createElement("textarea");
+    combo.append(textarea);
+    const strip = await mount([item("a", "A")], handlers());
+    const host = strip.parentElement!;
+    document.body.append(pane);
+    pane.append(host, combo);
+    const previous = document.documentElement.dataset.laolaoMode;
+    const rect = vi
+      .spyOn(combo, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(10, 120, 460, 80));
+    vi.spyOn(textarea, "getBoundingClientRect").mockReturnValue(new DOMRect(26, 126, 425, 60));
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 56, 460, 64));
+    try {
+      document.documentElement.dataset.laolaoMode = "metre";
+      window.dispatchEvent(new Event("laolao:modechange"));
+      expect(rect).toHaveBeenCalled();
+      expect(host.style.getPropertyValue("--pk-mq-w")).toBe("460px");
+      expect(pane.style.getPropertyValue("--pk-mq-h")).toBe("64px");
+      expect(document.documentElement.style.getPropertyValue("--pk-mq-h")).toBe("");
+      document.documentElement.dataset.laolaoMode = "chat";
+      window.dispatchEvent(new Event("laolao:modechange"));
+      expect(pane.style.getPropertyValue("--pk-mq-h")).toBe("");
+    } finally {
+      if (previous === undefined) {
+        delete document.documentElement.dataset.laolaoMode;
+      } else {
+        document.documentElement.dataset.laolaoMode = previous;
+      }
+      pane.remove();
+    }
+  });
 });
 
 describe("renderChatQueue mounts the Metre strip", () => {
@@ -255,10 +293,7 @@ describe("renderChatQueue mounts the Metre strip", () => {
 });
 
 describe("metre-queue.css", () => {
-  const css = readFileSync(
-    path.resolve(process.cwd(), "ui/src/styles/chat/metre-queue.css"),
-    "utf8",
-  );
+  const css = readFileSync(resolve(here, "../../../styles/boot/895-metre-queue.css"), "utf8");
   const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
   it("follows the K6 CSS rules", () => {
@@ -308,8 +343,10 @@ describe("metre-queue.css", () => {
     expect(bare).toEqual([]);
   });
 
-  it("is imported by styles.css", () => {
-    const styles = readFileSync(path.resolve(process.cwd(), "ui/src/styles.css"), "utf8");
-    expect(styles).toContain('@import "./styles/chat/metre-queue.css";');
+  it("uses the numbered style boot glob without touching the main stylesheet", () => {
+    const styles = readFileSync(resolve(here, "../../../styles.css"), "utf8");
+    const registry = readFileSync(resolve(here, "../../../boot/registry.ts"), "utf8");
+    expect(styles).not.toContain("metre-queue.css");
+    expect(registry).toContain('import.meta.glob("../styles/boot/*.css", { eager: true })');
   });
 });

@@ -133,6 +133,7 @@ export class MetreQueueStrip extends LitElement {
   @state() private open = false;
 
   private readonly onResize = () => this.place();
+  private perchScope: HTMLElement | null = null;
 
   override createRenderRoot() {
     return this;
@@ -141,10 +142,13 @@ export class MetreQueueStrip extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     window.addEventListener("resize", this.onResize);
+    window.addEventListener("laolao:modechange", this.onResize);
   }
 
   override disconnectedCallback() {
     window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("laolao:modechange", this.onResize);
+    this.clearPerchHeight();
     super.disconnectedCallback();
   }
 
@@ -225,11 +229,19 @@ export class MetreQueueStrip extends LitElement {
    */
   private place() {
     const host = this.parentElement;
-    if (!host || !this.items.length || getComputedStyle(this).display === "none") {
+    if (
+      !host ||
+      !this.items.length ||
+      this.ownerDocument.documentElement.dataset.laolaoMode !== "metre" ||
+      getComputedStyle(this).display === "none"
+    ) {
+      this.clearPerchHeight();
       return;
     }
-    const pane = this.closest("openclaw-chat-pane") ?? this.ownerDocument;
-    const combobox = pane.querySelector<HTMLElement>(".agent-chat__composer-combobox");
+    const pane = this.closest<HTMLElement>("openclaw-chat-pane");
+    const combobox = (pane ?? this.ownerDocument).querySelector<HTMLElement>(
+      ".agent-chat__composer-combobox",
+    );
     const textarea = combobox?.querySelector("textarea");
     if (!combobox || !textarea) {
       return;
@@ -239,6 +251,11 @@ export class MetreQueueStrip extends LitElement {
       return;
     }
     const t = textarea.getBoundingClientRect();
+    if (this.perchScope !== pane) {
+      this.clearPerchHeight();
+      this.perchScope = pane;
+    }
+    pane?.style.setProperty("--pk-mq-h", `${Math.ceil(this.getBoundingClientRect().height)}px`);
     host.style.setProperty("--pk-mq-w", `${Math.round(c.width)}px`);
     // 减去这一条自己 1px 的边
     host.style.setProperty("--pk-mq-pad", `${Math.max(8, Math.round(t.left - c.left) - 1)}px`);
@@ -247,6 +264,11 @@ export class MetreQueueStrip extends LitElement {
     if (gap !== 0 && Math.abs(gap) < 80) {
       host.style.setProperty("--pk-mq-mb", `${mb - gap}px`);
     }
+  }
+
+  private clearPerchHeight(): void {
+    this.perchScope?.style.removeProperty("--pk-mq-h");
+    this.perchScope = null;
   }
 
   override render() {

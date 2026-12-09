@@ -21,6 +21,11 @@ html[data-laolao-mode="metre"] .chat-queue:has(> .pk-mq) > laolao-metre-queue {
   display: none;
 }
 
+/* Lift only the composer cat sharing a pane with a visible native queue. */
+html[data-laolao-mode="metre"] openclaw-chat-pane:has(.chat-queue:not(:has(> .pk-mq)) > laolao-metre-queue .metre-queue) .pk-metre-perch {
+  translate: 0 calc(0px - var(--pk-mq-h, 0px) - 4px);
+}
+
 html[data-laolao-mode="metre"]:not([data-laolao-plain-composer]):not([data-r2-off])
   .chat-queue.chat-queue {
   position: relative;
