@@ -612,7 +612,23 @@ describe("renderQuickSettings", () => {
       );
 
       const presets = row(container);
-      expect(presets?.querySelectorAll("button")).toHaveLength(3);
+      const buttons = [...(presets?.querySelectorAll("button") ?? [])];
+      expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+        "只聊天",
+        "能帮忙干活",
+        "完全放开",
+      ]);
+      expect(buttons.map((button) => button.getAttribute("aria-description"))).toEqual([
+        "不读写文件、不运行命令。",
+        "可读写项目文件、运行命令。",
+        "再加上浏览器和控制电脑。",
+      ]);
+      expect(
+        buttons.every(
+          (button) =>
+            !button.hasAttribute("title") && button.getAttribute("aria-pressed") === "false",
+        ),
+      ).toBe(true);
       expect(presets?.querySelectorAll(".qs-segmented__btn--active")).toHaveLength(0);
       expect(presets?.querySelector(".muted")).toBeNull();
     });
@@ -628,6 +644,9 @@ describe("renderQuickSettings", () => {
       const active = row(container)?.querySelectorAll(".qs-segmented__btn--active");
       expect([...(active ?? [])].map((b) => b.textContent?.trim())).toEqual(["能帮忙干活"]);
       expect(row(container)?.querySelector(".muted")).toBeNull();
+      expect(
+        row(container)?.querySelector('button[aria-pressed="true"]')?.textContent?.trim(),
+      ).toBe("能帮忙干活");
       expectButtonByText(container, "完全放开").click();
       expect(onPermissionPresetChange).toHaveBeenCalledWith("open");
     });

@@ -80,6 +80,16 @@ await captureShots({
       );
     }
 
+    const presets = page.locator('[data-testid="qs-permission-presets"]');
+    for (const name of ["只聊天", "能帮忙干活", "完全放开"]) {
+      const button = presets.getByRole("button", { name, exact: true });
+      if ((await button.count()) !== 1 || (await button.getAttribute("title")) !== null) {
+        throw new Error(
+          `preset must have one distinct accessible name and no hover tooltip: ${name}`,
+        );
+      }
+    }
+
     // A preset click saves at once (config.get → config.apply, like the legacy card); the
     // mock Gateway's deferred responses let us drive a failed and then a successful save.
     const presetState = () =>
