@@ -86,12 +86,6 @@ openclaw-chat-page {
   margin-top: 0 !important;
 }
 
-/* K6 laolao-perf: rows parked offscreen by chat-viewport.ts skip layout/paint;
-   the measured contain-intrinsic-block-size keeps the scroll height. */
-.chat-thread-inner > .chat-group[data-pinkie-offscreen] {
-  content-visibility: hidden;
-}
-
 /* New messages indicator - floating pill above compose */
 .chat-new-messages {
   align-self: center;

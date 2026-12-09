@@ -272,6 +272,9 @@ describe("settings switch card", () => {
     );
     const sw = cards[0]!.querySelector<HTMLButtonElement>('[role="switch"]')!;
     expect(sw.getAttribute("aria-checked")).toBe("false");
+    // Metre: title + switch only, no standing explanatory copy.
+    expect(cards[0]!.querySelector(".pinkie-user-settings__hint")).toBeNull();
+    expect(cards[0]!.textContent).not.toContain("模型看不到");
   });
 
   it("flips the gateway flag from the switch", async () => {

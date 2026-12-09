@@ -7,6 +7,7 @@ export {
   MetreTopbar,
   TopbarLockEvent,
   TopbarPaneSelectEvent,
+  TopbarSettingsEvent,
   TopbarShortcutsHelpEvent,
   TopbarSidebarToggleEvent,
   TopbarThemeToggleEvent,

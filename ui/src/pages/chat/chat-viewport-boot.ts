@@ -22,11 +22,13 @@ import {
 
 const BRIDGE = "__pinkieChatViewport";
 
-let active: ChatViewport | null = null;
+// The skin can load the entry twice, with and without its cache query. Keep
+// native ownership on the installation target, not in either module instance.
+const NATIVE_VIEWPORT = Symbol.for("cle.chatViewport");
 
 /** The installed native viewport, or null while a legacy injection owns it. */
-export function getChatViewport(): ChatViewport | null {
-  return active;
+export function getChatViewport(target: object = globalThis): ChatViewport | null {
+  return (target as { [NATIVE_VIEWPORT]?: ChatViewport })[NATIVE_VIEWPORT] ?? null;
 }
 
 export function installChatViewport(
@@ -52,7 +54,7 @@ export function installChatViewport(
     enumerable: true,
     configurable: false,
   });
+  Object.defineProperty(target, NATIVE_VIEWPORT, { value: viewport });
   viewport.install();
-  active = viewport;
   return viewport;
 }
