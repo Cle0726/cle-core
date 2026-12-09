@@ -135,6 +135,7 @@ describe("boot registry", () => {
       "810-metre-tasks.ts",
       "820-model-setup.ts",
       "830-usage-stats.ts",
+      "840-game-stage.ts",
     ]);
   });
 
