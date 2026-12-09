@@ -11,7 +11,8 @@
  * - ZERO new `window.__*` globals (all collaborators injected via options).
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
-import { createRewardViewSpec } from "./reward-view.ts";
+import { createStudyDeskBoardViewSpec } from "./board.ts";
+import { createDrillViewSpec } from "./drill-view.ts";
 import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
@@ -106,6 +107,7 @@ export interface StudyDeskPaneRecord {
     notesRoute?: Record<string, unknown>;
     vocabRoute?: Record<string, unknown>;
     drillRoute?: Record<string, unknown>;
+    rewardSummary?: Record<string, unknown>;
     entryRef?: string;
     loadingSet?: boolean;
     focusAsk?: boolean;
@@ -384,7 +386,7 @@ export function createStudyDeskController(
             view: p.view,
             notesRoute: p.state.notesRoute,
             vocabRoute: p.state.vocabRoute,
-            rewardSummary: p.state.rewardSummary,
+            rewardSummary: p.view === "reward" ? p.state.rewardSummary : undefined,
             z: p.z,
           })),
         }),
@@ -629,6 +631,25 @@ export function createStudyDeskController(
     }
   }
 
+  /** Legacy laolao-study-desk.js builtin stage resume(): restart the clock when the stage regains focus. */
+  function resumeStage(pane: StudyDeskPaneRecord): void {
+    if (pane.view !== "stage" || !isFocused(pane)) {
+      return;
+    }
+    const stage = pane.state.stage;
+    if (stage && !stage.summary && !stage.activeAt) {
+      stage.activeAt = performance.now();
+    }
+    if (pane.timer !== undefined) {
+      clearInterval(pane.timer);
+      pane.timer = undefined;
+    }
+    if (pane.updateClock) {
+      pane.updateClock();
+      pane.timer = setInterval(pane.updateClock, 1000);
+    }
+  }
+
   async function startSetForPane(
     pane: StudyDeskPaneRecord,
     params: Record<string, unknown> = {},
@@ -683,7 +704,8 @@ export function createStudyDeskController(
   }
 
   async function switchStageModeForPane(pane: StudyDeskPaneRecord, mode: string): Promise<void> {
-    if (!allowHeavy(pane, mode)) {
+    const heavyBuiltin = ["mock", "experiment"].includes(mode);
+    if ((!heavyBuiltin || isHeavyStageMode(mode)) && !allowHeavy(pane, mode)) {
       return;
     }
     pane.state.stageMode = mode;
@@ -733,7 +755,13 @@ export function createStudyDeskController(
           () => void startSetForPane(pane, focus.payload),
           "task",
         );
-        host.append(heading, el("p", "", focus.subtitle || "先从一小组开始。"), startBtn);
+        const content = el("div", "h-left");
+        content.append(
+          heading,
+          el("p", "home-subtitle", focus.subtitle || "先从一小组开始。"),
+          startBtn,
+        );
+        host.append(content);
         if (pane.state.demo) {
           host.append(el("small", "demo-label", "示意数据"));
         }
@@ -748,19 +776,135 @@ export function createStudyDeskController(
       });
   }
 
+  const BUILTIN_STAGE_MODES: ReadonlyArray<readonly [string, string]> = [
+    ["practice", "刷题"],
+    ["flashcard", "闪卡"],
+    ["experiment", "实验"],
+    ["mock", "模拟考"],
+  ];
+
+  function stageSeconds(stage: StudyDeskStageState): number {
+    const live = stage.activeAt ? performance.now() - stage.activeAt : 0;
+    return Math.max(0, Math.floor((stage.elapsed + live) / 1000));
+  }
+
+  /** Stage top bar (legacy laolao-study-desk.js stageHeader): back, crumb, progress, clock, modes. */
+  function mountStageHeader(
+    pane: StudyDeskPaneRecord,
+    host: HTMLElement,
+    stage?: StudyDeskStageState,
+  ): void {
+    const backTo = getBackViewOf(pane.state);
+    const backLabel = getBackViewName(backTo, Boolean(options.hasGameLayer?.()));
+    const top = el("header", "s-top");
+    const back = button("", () => goPane(pane, backTo), "back");
+    back.setAttribute("aria-label", backLabel);
+    back.title = backLabel;
+    back.append(icon("arrow-left"));
+    const heading = el("div", "s-heading");
+    heading.append(el("div", "crumb", `舞台 · ${stage?.set?.title || "学习舞台"}`));
+    if (stage?.set && !stage.summary) {
+      heading.append(el("h2", "s-number", `第 ${stage.index + 1} 题`));
+    }
+    top.append(back, heading);
+    if (stage?.set) {
+      const kit = options.deskKit?.();
+      const segs = el("div", "segs");
+      stage.set.questions.forEach((_q, i) => {
+        const result = stage.results[i];
+        const seg = el(
+          "i",
+          result ? (result.correct ? "ok" : "no") : i === stage.index ? "cur" : "",
+        );
+        seg.setAttribute(
+          "aria-label",
+          `第 ${i + 1} 题${result ? (result.correct ? "答对" : "待复测") : ""}`,
+        );
+        const star = kit?.star?.(result ? (result.correct ? "full" : "half") : "");
+        if (star) {
+          seg.append(star);
+        }
+        segs.append(seg);
+      });
+      top.append(
+        segs,
+        el(
+          "span",
+          stage.streak >= 2 ? "streak on" : "streak",
+          stage.streak >= 2 ? `连对 ${stage.streak}` : "",
+        ),
+      );
+    }
+    const clock = el("span", "clock");
+    top.append(clock);
+    const update = (): void => {
+      const seconds = stage ? stageSeconds(stage) : 0;
+      clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+    };
+    update();
+    if (stage && !stage.summary) {
+      pane.updateClock = update;
+      if (isFocused(pane)) {
+        if (!stage.activeAt) {
+          stage.activeAt = performance.now();
+        }
+        if (pane.timer !== undefined) {
+          clearInterval(pane.timer);
+        }
+        pane.timer = setInterval(update, 1000);
+      }
+    } else {
+      pane.updateClock = null;
+    }
+    const active = stage?.mode || pane.state.stageMode || "practice";
+    const modes = el("div", "modes");
+    const seen = new Set<string>();
+    const entries: Array<readonly [string, string]> = [
+      ...[...stageModes].map(([id, spec]) => [id, spec.title || id] as const),
+      ...BUILTIN_STAGE_MODES,
+    ];
+    for (const [id, title] of entries) {
+      if (seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      const b = button(
+        title,
+        () => void switchStageModeForPane(pane, id),
+        active === id ? "on" : "",
+      );
+      b.dataset.mode = id;
+      modes.append(b);
+    }
+    const menu = button(
+      "模式",
+      () => {
+        top.classList.toggle("s-modes-open");
+        menu.setAttribute("aria-expanded", String(top.classList.contains("s-modes-open")));
+      },
+      "s-mode-toggle",
+    );
+    menu.setAttribute("aria-expanded", "false");
+    top.append(menu, modes);
+    host.append(top);
+  }
+
   function mountStageView(pane: StudyDeskPaneRecord, host: HTMLElement): void {
     host.classList.add("stage");
     const customMode = pane.state.stageMode ? stageModes.get(pane.state.stageMode) : undefined;
     if (customMode) {
+      mountStageHeader(pane, host);
       customMode.mount(host, buildViewContext(pane));
       return;
     }
     const stage = pane.state.stage;
     if (!stage) {
+      mountStageHeader(pane, host);
       const startBtn = button("开始练习", () => void startSetForPane(pane), "confirm");
       host.append(el("div", "stage-empty", "先从一小组开始。"), startBtn);
       return;
     }
+    mountStageHeader(pane, host, stage);
     const q = stage.set.questions[stage.index];
     if (!q || stage.summary) {
       const correctCount = stage.results.filter((r) => r?.correct).length;
@@ -775,7 +919,9 @@ export function createStudyDeskController(
       return;
     }
     const { stem, code, judge } = parseQuestionStemParts(q);
-    host.append(
+    const questionColumn = el("div", "qcol");
+    host.append(questionColumn);
+    questionColumn.append(
       el(
         "div",
         "q-meta",
@@ -784,7 +930,7 @@ export function createStudyDeskController(
       el("div", "q-text", stem),
     );
     if (code) {
-      host.append(el("pre", "q-code", code));
+      questionColumn.append(el("pre", "q-code", code));
     }
     const opts = el("ol", "opts");
     (q.o ?? []).forEach((opt, i) => {
@@ -827,6 +973,22 @@ export function createStudyDeskController(
             stage.results[stage.index] = result;
             stage.streak = result.correct ? stage.streak + 1 : 0;
             stage.pending = false;
+            // Legacy laolao-study-desk.js:661-662: refresh the top bar's progress cell and streak in place.
+            const seg = host.querySelectorAll<HTMLElement>(".s-top .segs i")[stage.index];
+            if (seg) {
+              seg.className = result.correct ? "ok" : "no";
+              const star = options.deskKit?.()?.star?.(result.correct ? "full" : "half");
+              seg.replaceChildren(...(star ? [star] : []));
+              seg.setAttribute(
+                "aria-label",
+                `第 ${stage.index + 1} 题${result.correct ? "答对" : "待复测"}`,
+              );
+            }
+            const streakEl = host.querySelector<HTMLElement>(".s-top .streak");
+            if (streakEl) {
+              streakEl.classList.toggle("on", stage.streak >= 2);
+              streakEl.textContent = stage.streak >= 2 ? `连对 ${stage.streak}` : "";
+            }
             feedbackEl.textContent = formatQuestionFeedback(stage, result, q);
             const expected = normalizeAnswerIds(result.answer);
             opts.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
@@ -854,14 +1016,17 @@ export function createStudyDeskController(
       },
       "link",
     );
-    host.append(opts, submitBtn, hintBtn, feedbackEl);
+    questionColumn.append(opts, submitBtn, hintBtn, feedbackEl);
+  }
+
+  /** Built-in mock / experiment only take the heavy slot once a stage mode actually mounts them. */
+  function isHeavyStageMode(mode: string | undefined): boolean {
+    return Boolean(mode && ["mock", "experiment"].includes(mode) && stageModes.has(mode));
   }
 
   function isHeavy(pane: StudyDeskPaneRecord, mode = pane.state.stageMode): boolean {
     return Boolean(
-      pane.view === "library" ||
-      (pane.view === "stage" && Boolean(mode && ["mock", "experiment"].includes(mode))) ||
-      pane.heavy,
+      pane.view === "library" || (pane.view === "stage" && isHeavyStageMode(mode)) || pane.heavy,
     );
   }
 
@@ -985,6 +1150,7 @@ export function createStudyDeskController(
       }
     }
     if (!chat && !w.chat && (changed || cfg.resume)) {
+      resumeStage(target);
       target.runtime?.resume?.();
       target.modeRuntime?.resume?.();
     }
@@ -1273,6 +1439,7 @@ export function createStudyDeskController(
         }
       }
       views.delete(id);
+      spec.dispose?.();
     };
   }
 
@@ -1499,24 +1666,15 @@ export function createStudyDeskController(
     title: "舞台",
     mount: (host) => mountStageView(focusedPane(), host),
   });
-  const rewardSpec = createRewardViewSpec({
+  registerView("board", createStudyDeskBoardViewSpec({ document: doc, window: win }));
+  const drillSpec = createDrillViewSpec({
+    isFocused: (viewCtx) => !viewCtx.pane || focusedPane().state === viewCtx.pane.state,
+    backName: (view) => getBackViewName(view, Boolean(options.hasGameLayer?.())),
+    openBuiltinModel: () => openBuiltinModel(),
     storage,
     getStickerSrc: sticker,
-    onAgain: (viewCtx) => viewCtx.go("drill"),
-    // Same as laolao-study-desk-drill.js onRetry: re-submit the set, then replay the
-    // screen with the real result once the failed one has closed.
-    onRetry: async (viewCtx, sessionId) => {
-      const done = await request<Record<string, unknown>>("pinkie.learning.drill.finish", {
-        sessionId,
-      });
-      if (!done || typeof done !== "object") {
-        return false;
-      }
-      win.setTimeout(() => viewCtx.go("reward", { ...done, sessionId }), 0);
-      return true;
-    },
   });
-  registerView("reward", rewardSpec);
+  registerView("drill", drillSpec);
   registerView("library", {
     title: "书架",
     mount: (host) => {
@@ -1572,7 +1730,10 @@ export function createStudyDeskController(
     win.removeEventListener("popstate", onReconcile);
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
-    rewardSpec.dispose();
+    for (const spec of views.values()) {
+      spec.dispose?.();
+    }
+    views.clear();
   }
 
   return {

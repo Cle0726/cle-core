@@ -54,7 +54,7 @@ describe("sanitizeExportFilename", () => {
     const longTitle = "x".repeat(200);
     const result = sanitizeExportFilename(longTitle, "md");
     const [base, ext] = result.split(".");
-    expect(base.length).toBeLessThanOrEqual(80);
+    expect(base!.length).toBeLessThanOrEqual(80);
     expect(ext).toBe("md");
   });
 

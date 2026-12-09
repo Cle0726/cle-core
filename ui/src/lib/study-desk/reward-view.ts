@@ -14,6 +14,7 @@ import {
   type RewardMotionAdapter,
   type RewardSummary,
 } from "../study-desk-views/reward.js";
+import type { StudyDeskController } from "./study-desk.ts";
 import type { StudyDeskViewContext, StudyDeskViewHandle, StudyDeskViewSpec } from "./types.ts";
 
 const LEGACY_REWARD = "__pinkieDeskReward";
@@ -105,4 +106,37 @@ export function createRewardViewSpec(deps: RewardViewDeps = {}): RewardViewSpec 
       reward = null;
     },
   };
+}
+
+const registeredHosts = new WeakSet<StudyDeskController>();
+
+/** Shares the main Study Desk's registry, sticker resolver and scoped request context. */
+export function installStudyDeskReward(desk: StudyDeskController): void {
+  if (registeredHosts.has(desk)) {
+    return;
+  }
+  registeredHosts.add(desk);
+  let storage: Storage | null = null;
+  try {
+    storage = typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    // The reward screen still works when persistent preferences are unavailable.
+  }
+  desk.registerView(
+    "reward",
+    createRewardViewSpec({
+      storage,
+      getStickerSrc: desk.sticker,
+      onAgain: (ctx) => ctx.go("drill"),
+      onRetry: async (ctx, sessionId) => {
+        const done = await ctx.request("pinkie.learning.drill.finish", { sessionId });
+        if (!done || typeof done !== "object") {
+          return false;
+        }
+        // Let completeScreen close the failed screen before mounting the new result.
+        setTimeout(() => ctx.go("reward", { ...done, sessionId }), 0);
+        return true;
+      },
+    }),
+  );
 }
