@@ -19,6 +19,7 @@ const timelineRender = readFileSync(
   "utf8",
 );
 
+const STACKED_GROUP = ".pinkie-process .chat-group--timeline-step.chat-group--timeline-tools";
 const RESET_SELECTOR =
   ".chat-group--timeline-step.chat-group--timeline-tools .chat-tool-msg-collapse";
 
@@ -55,6 +56,12 @@ describe("timeline tool row collapse reset", () => {
     const skinBody = ruleBody(skinCss, skinSelector);
     expect(skinBody).toMatch(/box-shadow:\s*inset/);
     expect(classWeight(RESET_SELECTOR)).toBeGreaterThan(classWeight(skinSelector));
+  });
+
+  it("stacks the run summary over its detail without changing unrelated groups", () => {
+    const stack = ruleBody(css, STACKED_GROUP);
+    expect(stack).toMatch(/display:\s*block\s*;/);
+    expect(stack).not.toMatch(/!important/);
   });
 
   it("targets classes the timeline renderer actually puts on the tool group", () => {
