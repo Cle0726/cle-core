@@ -1,6 +1,6 @@
 // K6: Metre sidebar session-list decoration (status dot / unread / relative
 // time / hover actions, one flat date group) -- the already-migrated
-// lib/metre-list/metre-list.ts (#223), now installed from main.ts via
+// lib/metre-list/metre-list.ts (#223), now installed through the N21 registry via
 // metre-list-boot.ts under the legacy window.PinkieMetreList bridge that
 // laolao-session-list.js calls after every Metre redraw.
 //
@@ -133,6 +133,40 @@ const scenario = {
   },
 };
 
+// "Visible" in Playwright still includes a drawer translated outside the viewport.
+async function onscreenIndex(rows) {
+  return rows.evaluateAll((nodes) =>
+    nodes.findIndex((node) => {
+      const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+      return (
+        node.checkVisibility() &&
+        width > 0 &&
+        height > 0 &&
+        left >= 0 &&
+        right <= innerWidth &&
+        top >= 0 &&
+        bottom <= innerHeight
+      );
+    }),
+  );
+}
+
+async function waitForOnscreenRow(rows, title) {
+  const deadline = Date.now() + 10_000;
+  do {
+    const index = await onscreenIndex(rows);
+    if (index >= 0) {
+      return rows.nth(index);
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 75);
+    });
+  } while (Date.now() < deadline);
+  throw new Error(
+    `sidebar row "${title}" outside viewport (${await rows.count()} matching copies)`,
+  );
+}
+
 await captureShots({
   name: "k6-metre-list",
   route: "chat",
@@ -201,35 +235,26 @@ await captureShots({
     // At 820 the shell starts with the sidebar collapsed, which would shoot an
     // empty sidebar for a PR about that list (run 47990210721). Open the
     // drawer with the topbar toggle, as a user would, and require every row.
-    const row = page
-      .locator(`.session-row-host[data-session-key="${sessionKey}"]`)
-      .filter({ visible: true })
-      .first();
-    const toggle = page.locator(".topbar-nav-toggle").first();
-    if (!(await row.isVisible()) && (await toggle.isVisible())) {
-      await toggle.click();
+    const activeRows = page.locator(
+      `aside.sidebar .session-row-host[data-session-key="${sessionKey}"]`,
+    );
+    const drawer = page.locator(".shell.shell--nav-drawer-open");
+    if (
+      page.viewportSize().width <= 1100 &&
+      (await onscreenIndex(activeRows)) < 0 &&
+      !(await drawer.count())
+    ) {
+      await page.locator(".topbar-nav-toggle:visible").first().click();
+      await drawer.waitFor({ state: "attached", timeout: 10_000 });
     }
-    // Only visible rows count: run 48008055435 failed at 1440 with the row
-    // plainly on screen, because .first() picked an earlier hidden copy of
-    // the same title. On failure, say how many copies there were.
     for (const title of ROW_TITLES) {
-      const rows = page.locator("aside.sidebar .session-row-host").filter({ hasText: title });
-      await rows
-        .filter({ visible: true })
-        .first()
-        .waitFor({ state: "visible", timeout: 10_000 })
-        .catch(async () => {
-          const all = await rows.count();
-          const shown = await rows.evaluateAll(
-            (nodes) => nodes.filter((node) => node.getClientRects().length > 0).length,
-          );
-          throw new Error(
-            `sidebar row "${title}" not visible at ${page.viewportSize()?.width}px (${all} matches, ${shown} with boxes)`,
-          );
-        });
+      await waitForOnscreenRow(
+        page.locator("aside.sidebar .session-row-host").filter({ hasText: title }),
+        title,
+      );
     }
-
-    // Show the hover actions (置顶 / 重命名 / 归档) on the running row.
+    // Hover the actual, on-screen copy rather than a translated duplicate.
+    const row = await waitForOnscreenRow(activeRows, sessionKey);
     await row.hover();
     await page.waitForTimeout(300);
   },

@@ -261,8 +261,8 @@ describe("metre-code.css 静态契约", () => {
     }
   });
 
-  it("未接入 ui/src/styles.css", () => {
-    expect(stylesSource).not.toContain("metre-code.css");
+  it("已接入 ui/src/styles.css", () => {
+    expect(stylesSource).toContain('@import "./styles/metre-code.css";');
   });
 
   it("夜间代码块规则使用高特异度选择器且零 !important", () => {

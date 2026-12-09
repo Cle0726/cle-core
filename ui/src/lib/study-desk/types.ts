@@ -37,6 +37,10 @@ export interface StudyDeskMotionApi {
 export interface StudyDeskViewHandle {
   unmount?: () => void;
   pause?: () => void;
+  /** Called when the owning pane regains focus. */
+  resume?: () => void;
+  /** Receives desk-level key events while the owning pane is focused. */
+  keydown?: (event: KeyboardEvent) => void;
 }
 
 export interface StudyDeskPaneState {

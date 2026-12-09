@@ -192,7 +192,7 @@ function renderFullShellScenario(
       <metre-topbar
         slot="topbar"
         .sessionLabel=${workbench.mainDialogTitleZh}
-        sidebar-expanded
+        ?sidebar-expanded=${splitMode !== "overlay"}
       ></metre-topbar>
       <metre-sidebar-panel
         slot="sidebar"
@@ -306,7 +306,8 @@ function renderScenarioStageBody(
     data-testid="metre-stage"
     .model=${{
       catStatus: "idle",
-      guideText: snapshot.recapBar?.emptyStateHintZh ?? homeStageDefaultModel.guideText,
+      // Coordinator 12:5x: Metre never shows the scenario emptyStateHintZh.
+      guideText: homeStageDefaultModel.guideText,
     }}
   ></metre-home-stage>`;
 }

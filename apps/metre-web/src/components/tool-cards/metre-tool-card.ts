@@ -37,7 +37,7 @@ export class MetreToolCardCopyEvent extends Event {
 @customElement("metre-tool-card")
 export class MetreToolCard extends LitElement {
   /** Opaque event id, used to build the header's stable DOM id for aria-controls. */
-  @property({ attribute: false }) id = "";
+  @property({ attribute: false }) override id = "";
   /** Raw envelope payload; the view model is derived from this, never stored pre-built. */
   @property({ attribute: false }) payload: unknown;
 
