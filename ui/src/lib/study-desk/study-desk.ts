@@ -12,6 +12,7 @@
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
 import { createStudyDeskBoardViewSpec } from "./board.ts";
+import { createDrillViewSpec } from "./drill-view.ts";
 import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
@@ -1659,6 +1660,14 @@ export function createStudyDeskController(
     mount: (host) => mountStageView(focusedPane(), host),
   });
   registerView("board", createStudyDeskBoardViewSpec({ document: doc, window: win }));
+  const drillSpec = createDrillViewSpec({
+    isFocused: (viewCtx) => !viewCtx.pane || focusedPane().state === viewCtx.pane.state,
+    backName: (view) => getBackViewName(view, Boolean(options.hasGameLayer?.())),
+    openBuiltinModel: () => openBuiltinModel(),
+    storage,
+    getStickerSrc: sticker,
+  });
+  registerView("drill", drillSpec);
   registerView("library", {
     title: "书架",
     mount: (host) => {
@@ -1714,6 +1723,7 @@ export function createStudyDeskController(
     win.removeEventListener("popstate", onReconcile);
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
+    drillSpec.dispose();
   }
 
   return {

@@ -360,6 +360,16 @@ describe("K6-23a study-desk core", () => {
     desk.destroy();
   });
 
+  it("pops the ink rail tooltips out to the right, never off the window's left edge", () => {
+    const css = readFileSync(cssPath, "utf8");
+    const sel = "#pinkie-study-desk.pk-ink .rail-nav button .nav-tip {";
+    const start = css.indexOf(sel);
+    expect(start).toBeGreaterThan(-1);
+    const rule = css.slice(start, css.indexOf("}", start));
+    expect(rule).toMatch(/left:\s*calc\(100%\s*\+\s*\d+px\)/u);
+    expect(rule).not.toMatch(/(^|[\s;{])right:\s*\d/u);
+  });
+
   it("enforces K6 CSS invariants on study-desk-core.css", () => {
     const css = readFileSync(cssPath, "utf8");
     expect(css).toMatch(/#pinkie-study-desk \.home \.h-left\s*\{[^}]*align-self:\s*start/);
