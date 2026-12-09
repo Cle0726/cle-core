@@ -21,28 +21,53 @@ permissions:
   contents: write
 
 jobs:
+  # PRs that only touch the web UI (ui/, apps/metre-web/, screenshot scripts, docs)
+  # skip the windows / macos legs: those legs only run daemon / installer / packaging
+  # tests that UI files cannot affect, and the macOS runner queue was the bottleneck.
+  # Pushes to main, tags and manual runs always get all three legs.
+  scope:
+    name: scope
+    runs-on: ${{ fromJSON(vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"') }}
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: m
+        shell: bash
+        run: |
+          # vars.CLE_LINUX_RUNS_ON (JSON, e.g. ["self-hosted","linux","cle-core"]) moves the
+          # linux leg, scope and metre-web onto self-hosted runners; unset = GitHub-hosted.
+          lin='${{ vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"' }}'
+          full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
+          m="$full"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
+              m='[{"os":'"$lin"',"label":"linux"}]'
+            fi
+          fi
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+          echo "legs: $m"
+
   build-and-test:
     name: ${{ matrix.label }}
+    needs: scope
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            label: linux
-          - os: windows-latest
-            label: windows
-          - os: macos-latest
-            label: macos
+        include: ${{ fromJSON(needs.scope.outputs.matrix) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 24.16.0
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24.16.0"
 
@@ -120,7 +145,7 @@ jobs:
               test/scripts/pnpm-runner.test.ts \
               test/scripts/run-with-env.test.ts \
               test/scripts/ui.test.ts \
-              test/scripts/vitest-process-group.test.ts
+              test/scripts/vitest-process-group.test.ts \n              src/gateway/server-methods
           fi
 
       - name: Pack npm-compatible tarball & SHA-256
@@ -149,14 +174,14 @@ jobs:
 
   metre-web:
     name: metre-web (lint & test & build)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 24.16.0
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24.16.0"
 
@@ -189,7 +214,7 @@ jobs:
     timeout-minutes: 65
     steps:
       - name: Setup Node.js 24.20.0
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24.20.0"
 
@@ -318,7 +343,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download Linux packed tarball artifact
         uses: actions/download-artifact@v4
