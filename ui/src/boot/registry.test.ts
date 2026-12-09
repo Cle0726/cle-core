@@ -143,6 +143,7 @@ describe("boot registry", () => {
       "890-artifacts.ts",
       "900-web-gpt-collab.ts",
       "910-game-battle.ts",
+      "920-metre-engine.ts",
     ]);
   });
 
