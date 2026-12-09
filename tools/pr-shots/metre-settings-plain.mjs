@@ -14,6 +14,7 @@
 //   metre-settings-plain-permissions …能做什么 / 外观与声音
 //   metre-settings-plain-connect     连接 / 浏览器网络
 //   metre-settings-plain-about       关于与更新
+//   metre-settings-plain-connectors  连接器 (connector panel, `pk-settings__` prefix)
 //   metre-settings-plain-allow       允许的命令, with a forced read error
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
@@ -208,6 +209,8 @@ function auditInPage() {
     engineNote: q(".pk-eng-settings-note"),
     counter: q(".pinkie-user-settings__counter"),
     statusLines: q(".pinkie-user-settings__status"),
+    // Connector panel (connector-panel.ts, `pk-settings__` prefix).
+    connectorStatus: q("#pinkie-connectors .pk-cap__status"),
   };
   const optional = {
     // Only when game-fx settings are mounted; checked for "not hidden by us".
@@ -221,6 +224,8 @@ function auditInPage() {
     ),
     apps: q(".pk-apps-list .pinkie-user-settings__hint"),
     allowRows: q(".pk-metre-allow .pinkie-user-settings__hint"),
+    // A connected server's address line.
+    connectorMeta: q(".pk-conn__meta"),
   };
   const matched = (n) => Boolean(copyRule) && n.matches(copyRule);
   const isVisible = (node) => {
@@ -244,10 +249,19 @@ function auditInPage() {
       }
     }
   }
-  const copyClasses = ["intro-copy", "card-hint", "hint", "soft-note", "preset-detail"].map(
-    (c) => `.pinkie-user-settings__${c}`,
-  );
+  // Both settings prefixes: the injection's `pinkie-user-settings__` and the
+  // connector panel's `pk-settings__`, plus the connector recipe subtitles.
+  const copyClasses = ["pinkie-user-settings__", "pk-settings__"]
+    .flatMap((prefix) =>
+      ["intro-copy", "card-hint", "hint", "soft-note", "preset-detail"].map(
+        (c) => `.${prefix}${c}`,
+      ),
+    )
+    .concat(".pk-cap__recipe-copy > small");
   const copyNodes = q(copyClasses.join(", ")).filter((n) => !liveSet.has(n));
+  const connectorCopy = q(
+    "#pinkie-connectors > .pk-settings__card-hint, #pinkie-connectors .pk-cap__recipe-copy > small",
+  );
   const visibleCopy = copyNodes.filter(isVisible).map((n) => n.textContent.trim().slice(0, 40));
   const hiddenCopy = copyNodes.filter((n) => matched(n)).length;
   return {
@@ -257,6 +271,8 @@ function auditInPage() {
     visibleCopy,
     hiddenCopy,
     copyNodes: copyNodes.length,
+    connectorCopy: connectorCopy.length,
+    connectorCopyHidden: connectorCopy.filter((n) => matched(n) && !isVisible(n)).length,
     counts: Object.fromEntries(
       Object.entries({ ...required, ...optional }).map(([k, v]) => [k, v.length]),
     ),
@@ -322,6 +338,15 @@ async function audit(page) {
   assert.deepEqual(result.hiddenLive, [], "the Metre copy rule must not match any live status");
   assert.ok(result.hiddenCopy >= 8, `static explanation must be hidden (got ${result.hiddenCopy})`);
   assert.deepEqual(result.visibleCopy, [], "Metre settings must show no explanatory copy");
+  assert.ok(
+    result.connectorCopy >= 5,
+    `connector hint + recipe subtitles (got ${result.connectorCopy})`,
+  );
+  assert.equal(
+    result.connectorCopyHidden,
+    result.connectorCopy,
+    "connector panel explanations must be hidden by the Metre copy rule",
+  );
   assert.ok(result.visibleTitles >= 5, `card labels must stay (got ${result.visibleTitles})`);
   assert.ok(result.visibleSwitches >= 4, `controls must stay (got ${result.visibleSwitches})`);
   assert.ok(result.kernelShown, `kernel version line must show (got "${result.kernelText}")`);
@@ -386,6 +411,24 @@ for (const [suffix, title] of [
     },
   });
 }
+
+await captureShots({
+  ...common,
+  name: "metre-settings-plain-connectors",
+  setup: async ({ page }) => {
+    await openMetreSettings(page);
+    const panel = page.locator("#laolao-user-settings #pinkie-connectors");
+    await panel.waitFor({ state: "attached", timeout: 30_000 });
+    await panel.evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await page.evaluate(
+      () =>
+        new Promise((r) => {
+          requestAnimationFrame(() => r());
+        }),
+    );
+    await audit(page);
+  },
+});
 
 await captureShots({
   ...common,
