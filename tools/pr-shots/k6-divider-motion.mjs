@@ -209,6 +209,8 @@ await captureShots({
       const cs = (el, pe) => (el ? getComputedStyle(el, pe) : null);
       const aGroup = document.querySelector(".chat-thread-inner > .chat-group.assistant");
       const left = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
+      const root = getComputedStyle(document.documentElement);
+      const token = (key) => root.getPropertyValue(key).replace(/\s+/g, "");
       return {
         sheets: Array.from(document.styleSheets, (sheet) =>
           sheet.href ? new URL(sheet.href).pathname : "(inline)",
@@ -225,9 +227,11 @@ await captureShots({
           aGroup?.querySelector(".chat-bubble:not(.chat-bubble--tool-shell) .chat-text"),
         ),
         modelLeft: left(aGroup?.querySelector(".chat-group-footer .msg-meta__model")),
-        motionFast: getComputedStyle(document.documentElement)
-          .getPropertyValue("--motion-fast")
-          .trim(),
+        motionFast: token("--motion-fast"),
+        baseEaseOut: token("--ease-out"),
+        baseEaseSpring: token("--ease-spring"),
+        ownEaseOut: token("--pinkie-motion-ease-out"),
+        ownEaseSpring: token("--pinkie-motion-ease-spring"),
       };
     });
     // Emit computed values even if a later cascade assertion fails.
@@ -249,6 +253,10 @@ await captureShots({
     assert.equal(got.star, '"✦"', "turn separator ✦");
     assert.equal(got.firstStar, "none", "no separator before the first turn");
     assert.match(got.motionFast, /^(160ms|0?\.16s)$/, "motion fast token resolves to 160 ms");
+    assert.match(got.baseEaseOut, /^cubic-bezier\(0?\.16,1,0?\.3,1\)$/);
+    assert.match(got.baseEaseSpring, /^cubic-bezier\(0?\.34,1\.56,0?\.64,1\)$/);
+    assert.match(got.ownEaseOut, /^cubic-bezier\(0?\.2,0?\.78,0?\.28,1\)$/);
+    assert.match(got.ownEaseSpring, /^cubic-bezier\(0?\.34,1\.32,0?\.64,1\)$/);
     // cle-core#702 coordinator 09:25: the footer model chip starts at the reply text's left edge,
     // not after the hover-only (opacity 0, still laid out) timestamp.
     assert.ok(
