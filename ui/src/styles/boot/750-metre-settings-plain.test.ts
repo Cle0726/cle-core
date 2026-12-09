@@ -9,11 +9,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createConnectorPanel, RECIPES } from "../lib/connectors/connector-panel.ts";
-import { createMetreAllow } from "../lib/metre-allow/metre-allow.ts";
+import { createConnectorPanel, RECIPES } from "../../lib/connectors/connector-panel.ts";
+import { createMetreAllow } from "../../lib/metre-allow/metre-allow.ts";
 
 const css = readFileSync(
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "./metre-settings-plain.css"),
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "./750-metre-settings-plain.css"),
   "utf8",
 );
 const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");

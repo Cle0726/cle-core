@@ -1,7 +1,7 @@
 // Run with: node --import tsx tools/pr-shots/metre-settings-plain.mjs --out shots
 // Metre settings page: labels, controls and status only. The Pinkie settings
 // injection paints gray explanatory copy under almost every card and row;
-// ui/src/styles/metre-settings-plain.css hides only the static explanation
+// ui/src/styles/boot/750-metre-settings-plain.css hides only the static explanation
 // nodes under html[data-laolao-mode="metre"], leaving the five Pinkie modes
 // untouched and every live status (allow-list status/errors, empty states,
 // kernel version, effective proxy, connected project, engine note, …) visible.
