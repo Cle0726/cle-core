@@ -51,6 +51,20 @@ const scenario = {
 // have real content: run-start -> a thinking burst long enough to show the
 // shimmer label and typed text -> a tool call -> a second thinking burst ->
 // finish.
+async function prepare({ page }) {
+  // Keep the entire Pinkie skin enabled; suppress only the legacy DOM writer
+  // and its styles, so this run cannot pass on the injected implementation.
+  await page.route(/\/laolao-process-card\.(js|css)(?:\?.*)?$/u, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: route.request().url().split("?")[0].endsWith(".css")
+        ? "text/css"
+        : "text/javascript",
+      body: "",
+    }),
+  );
+}
+
 async function driveLiveRun(page, gateway) {
   await page.locator(".agent-chat__input textarea").fill("接下来请继续整理重点。");
   await page.locator(".agent-chat__input .chat-send-btn").click();
@@ -75,7 +89,7 @@ async function driveLiveRun(page, gateway) {
   // 47952639456 timed out waiting for it in Pinkie mode).
   await emit("tool", { phase: "start", name: "read", toolCallId: "read-1" });
   await page
-    .locator('.pinkie-status-pill[data-state="working"]')
+    .locator('laolao-process-status .pinkie-status-pill[data-state="working"]')
     .first()
     .waitFor({ state: "attached" });
   await emit("tool", { phase: "result", toolCallId: "read-1" });
@@ -90,6 +104,7 @@ async function driveLiveRun(page, gateway) {
 await captureShots({
   name: "k6-12d-process-card-live",
   route: "chat",
+  prepare,
   scenario,
   async setup({ page, gateway }) {
     await driveLiveRun(page, gateway);
@@ -102,6 +117,7 @@ await captureShots({
 await captureShots({
   name: "k6-12d-process-card-done",
   route: "chat",
+  prepare,
   scenario,
   widths: [1440],
   themes: ["light"],
@@ -111,6 +127,9 @@ await captureShots({
     // Capture after finish: status pill settles on "done" (no shimmer), the
     // thinking box collapses to closed-but-reopenable, the card's own title
     // text takes over from the live status row.
-    await page.locator('.pinkie-status-pill[data-state="done"]').first().waitFor();
+    await page
+      .locator('laolao-process-status .pinkie-status-pill[data-state="done"]')
+      .first()
+      .waitFor();
   },
 });
