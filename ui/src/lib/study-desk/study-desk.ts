@@ -1499,6 +1499,7 @@ export function createStudyDeskController(
     backName: (view) => getBackViewName(view, Boolean(options.hasGameLayer?.())),
     openBuiltinModel: () => openBuiltinModel(),
     storage,
+    getStickerSrc: sticker,
   });
   registerView("drill", drillSpec);
   registerView("library", {

@@ -103,6 +103,22 @@ describe("N15 study-desk drill wiring", () => {
     expect(document.querySelector(".pk-drill")).toBeNull();
   });
 
+  it("paints the Pinkie sticker from the host's sticker helper", async () => {
+    const { desk } = makeDesk();
+    desk.go("drill", { demo: true, auto: false, items: [structuredClone(DRILL_FIXTURES.choice)] });
+    await vi.waitFor(() => expect(document.querySelector(".pk-drill-sticker")).not.toBeNull());
+    const img = document.querySelector<HTMLImageElement>(".pk-drill-sticker img.pk-sticker");
+    expect(img?.getAttribute("src")).toMatch(/^\/study-desk\/stickers\/[a-z0-9-]+\.webp$/u);
+  });
+
+  it("createDrillViewSpec hands getStickerSrc to the reward controller", () => {
+    const getStickerSrc = vi.fn((name: string) => `/s/${name}.webp`);
+    const { host } = mountSpec({ getStickerSrc });
+    expect(getStickerSrc).toHaveBeenCalled();
+    const src = host.querySelector(".pk-drill-sticker img.pk-sticker")?.getAttribute("src");
+    expect(src).toBe(`/s/${getStickerSrc.mock.calls[0]?.[0]}.webp`);
+  });
+
   it("createDrillViewSpec adapts focus, back label and model picker without globals", () => {
     const openBuiltinModel = vi.fn();
     const { spec, host, state } = mountSpec({

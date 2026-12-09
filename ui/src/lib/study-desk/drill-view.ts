@@ -24,6 +24,8 @@ export interface DrillViewDeps {
   battle?: () => DrillBattleAdapter | null | undefined;
   storage?: Pick<Storage, "getItem"> | null;
   speechSynthesis?: SpeechSynthesis | null;
+  /** Sticker name -> image URL (the host's `sticker()`); absent => no sticker is painted. */
+  getStickerSrc?: (name: string) => string;
 }
 
 export interface DrillViewSpec extends StudyDeskViewSpec {
@@ -38,6 +40,7 @@ export function createDrillViewSpec(deps: DrillViewDeps = {}): DrillViewSpec {
     reward ??= createRewardController({
       getMotion: () => motionRef,
       storage: deps.storage ?? null,
+      getStickerSrc: deps.getStickerSrc,
     });
     return reward;
   };
