@@ -10,6 +10,9 @@
  *   the single native writer (see #805 7504139955).
  * - Wires the split (chat-card) toggle: rail button + ⌘J via `createDeskSplitController`,
  *   destroyed together with the controller; still no `window.__*`.
+ * - Wires the native desk kit (`createDeskKit`, one instance per boot) into the controller
+ *   via `deskKit`; no `window.__*` is published for it. Created after the inert check;
+ *   the kit is lazy (`#pk-sprite` is appended on the first star), so creating it adds no DOM.
  * - Inert when the DOM already carries the legacy `laolao-study-desk.js` script entry
  *   (the head fragment ships it as type="application/x-pinkie-legacy" until
  *   laolao-quiet.js activates it after DOMContentLoaded, so no global exists yet).
