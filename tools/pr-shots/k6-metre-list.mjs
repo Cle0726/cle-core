@@ -256,6 +256,29 @@ await captureShots({
     // Hover the actual, on-screen copy rather than a translated duplicate.
     const row = await waitForOnscreenRow(activeRows, sessionKey);
     await row.hover();
-    await page.waitForTimeout(300);
+    // The center is the truncated session link; its tooltip covers the next
+    // row on desktop. Rest the real pointer on the row's noninteractive inset
+    // instead so the hover actions remain visible alongside all four titles.
+    const inset = await row.evaluate((host) => {
+      const r = host.getBoundingClientRect();
+      for (const y of [r.top + 2, r.bottom - 2, r.top + r.height / 2]) {
+        for (let x = r.left + 2; x < r.right - 1; x += 2) {
+          const el = document.elementFromPoint(x, y);
+          if (el && host.contains(el) && !el.closest("[data-pinkie-tooltip], [title]")) {
+            return { x, y };
+          }
+        }
+      }
+      return null;
+    });
+    if (!inset) {
+      throw new Error("No non-tooltip hover target in the on-screen session row");
+    }
+    await page.mouse.move(inset.x, inset.y);
+    await page.locator(".pinkie-sidebar-tooltip").waitFor({ state: "hidden", timeout: 3000 });
+    if (!(await row.evaluate((host) => host.matches(":hover")))) {
+      throw new Error("Sidebar row lost its hover state");
+    }
+    await row.locator("button.pk-ml-act:visible").first().waitFor({ state: "visible" });
   },
 });
