@@ -119,6 +119,60 @@ async function exerciseSplit({ page, theme }) {
   await button.click();
   await page.waitForFunction(pressedIs, "true");
 
+  // The native icon must contain a painted SVG, not just an empty icon holder.
+  const icon = button.locator("svg");
+  assert.equal(await icon.count(), 1, "split button must have an SVG icon");
+  const iconState = await icon.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      width: rect.width,
+      height: rect.height,
+      visible:
+        style.visibility === "visible" && style.display !== "none" && Number(style.opacity) > 0,
+      hasShape: Boolean(el.querySelector("path, rect, circle, polygon, line, polyline")),
+    };
+  });
+  assert.ok(
+    iconState.width > 0 && iconState.height > 0 && iconState.visible && iconState.hasShape,
+    "split icon must be visible and have a painted shape",
+  );
+
+  const home = page.locator("#pinkie-study-desk .home");
+  await home.locator(".home-subtitle").waitFor({ timeout: 30_000 });
+  const layout = await home.evaluate((el) => {
+    const heading = el.querySelector(".greet");
+    const subtitle = el.querySelector(".home-subtitle");
+    const card = el.querySelector(".task");
+    if (!heading || !subtitle || !card || !card.firstChild) {
+      throw new Error("today content missing");
+    }
+    const titleRect = heading.getBoundingClientRect();
+    const subtitleRect = subtitle.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(card);
+    const contentRect = range.getBoundingClientRect();
+    const style = getComputedStyle(card);
+    const naturalHeight =
+      contentRect.height +
+      Number.parseFloat(style.paddingTop) +
+      Number.parseFloat(style.paddingBottom) +
+      Number.parseFloat(style.borderTopWidth) +
+      Number.parseFloat(style.borderBottomWidth);
+    return {
+      gap: subtitleRect.top - titleRect.bottom,
+      leftDifference: Math.abs(subtitleRect.left - titleRect.left),
+      cardHeight: card.getBoundingClientRect().height,
+      naturalHeight,
+    };
+  });
+  assert.ok(layout.gap >= -1 && layout.gap <= 24, `subtitle vertical gap: ${layout.gap}`);
+  assert.ok(layout.leftDifference <= 4, `subtitle left difference: ${layout.leftDifference}`);
+  assert.ok(
+    layout.cardHeight <= layout.naturalHeight + 32,
+    `practice card height ${layout.cardHeight} exceeds content height ${layout.naturalHeight} + 32`,
+  );
+
   // Shadow DOM stylesheets must not use the host-context pseudo-class
   // (keyword assembled at runtime so this script never carries the banned literal).
   const bannedPseudo = [":host", "context"].join("-");
