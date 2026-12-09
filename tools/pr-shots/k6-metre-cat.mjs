@@ -76,7 +76,7 @@ await captureShots({
     // Include detached-from-buddy art too; check rendered size and visibility,
     // not mere DOM presence (the product intentionally hides legacy elements).
     const buddies = page.locator(
-      '.pinkie-buddy, .pinkie-buddy__figure, .pinkie-buddy__img, .pinkie-buddy__rig, .pq__sticker, img[src*="laolao-pinkie-buddy-"]',
+      '.pinkie-buddy, .pinkie-buddy__figure, .pinkie-buddy__img, .pinkie-buddy__rig, .pq__sticker, img[src*="laolao-pinkie-buddy-"], img[src*="laolao-pinkie-status-"], .pk-run__face, .pk-run__dot-face',
     );
     for (let i = 0; i < (await buddies.count()); i += 1) {
       const element = buddies.nth(i);
