@@ -376,3 +376,23 @@ describe("metre-diff-views hygiene", () => {
     }
   });
 });
+
+describe("metre-diff-panel title row (VP-EMPTY)", () => {
+  it("renders a 差异 title + close that fires workbench-close", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(html`<metre-diff-panel .diffText=${""}></metre-diff-panel>`, host);
+    const panel = host.querySelector("metre-diff-panel") as MetreDiffPanel;
+    await panel.updateComplete;
+    const head = panel.shadowRoot?.firstElementChild?.classList.contains("board-head")
+      ? panel.shadowRoot.firstElementChild
+      : panel.shadowRoot?.querySelector(".board-head");
+    expect(head?.querySelector("h2.board-title")?.textContent?.trim()).toBe("差异");
+    const seen: Event[] = [];
+    host.addEventListener("workbench-close", (event) => seen.push(event));
+    head?.querySelector<HTMLButtonElement>(".close-btn")?.click();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.composed).toBe(true);
+    host.remove();
+  });
+});
