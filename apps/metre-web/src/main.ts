@@ -795,6 +795,7 @@ export function bindLiveShellActions(
     if (!sessionKey) {
       return;
     }
+    ports.composerWiring?.pauseQueued(sessionKey);
     void ports.rpc.request("chat.abort", { sessionKey }).catch((error: unknown) => {
       ports.onSendError?.(error);
     });
