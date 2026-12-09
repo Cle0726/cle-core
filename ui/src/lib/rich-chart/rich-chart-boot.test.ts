@@ -2,10 +2,11 @@
 
 // K6 rich-chart boot: native replacement for laolao-rich-chart.js (+ .css).
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DOM_WATCH_API } from "../dom-watch/dom-watch-boot.ts";
+import { installRich } from "../rich-math/rich-boot.ts";
 import {
   installRichChart,
   LEGACY_CHART_PROP,
-  RICH_CHART_BOOT_KEY,
   type ChartConstructor,
   type RichChartBoot,
   type RichChartTarget,
@@ -40,7 +41,7 @@ const FakeChartCtor = function (
 } as unknown as ChartConstructor;
 
 function target(extra: Partial<RichChartTarget> = {}): RichChartTarget {
-  return { document, ...extra } as RichChartTarget;
+  return { document, Pinkie: { domWatch: DOM_WATCH_API }, ...extra } as RichChartTarget;
 }
 
 function start(
@@ -274,17 +275,70 @@ describe("installRichChart", () => {
     const host = target();
     const { wrapper, code, text } = reply(SPEC);
     boot = installRichChart(host, { loadChart: () => Promise.resolve(FakeChartCtor) });
-    expect(host[RICH_CHART_BOOT_KEY]).toBe(boot);
+    expect(boot).not.toBeNull();
+    expect(Object.hasOwn(host, "__pinkieRichChart")).toBe(false);
     expect(installRichChart(host)).toBeNull();
     await flush();
 
     boot?.dispose();
     boot = null;
-    expect(Object.hasOwn(host, RICH_CHART_BOOT_KEY)).toBe(false);
+    expect(Object.hasOwn(host, "__pinkieRichChart")).toBe(false);
     expect(charts[0].destroy).toHaveBeenCalled();
     expect(text.querySelector(".pk-rich--chart")).toBeNull();
     expect(wrapper.hasAttribute("data-pk-hidden")).toBe(false);
     expect(code.hasAttribute("data-pk-seen")).toBe(false);
+  });
+
+  it("uses the shared observers, releases both, and can restart without publishing a global", () => {
+    const stops: Array<() => number> = [];
+    const createObserver = vi.fn((callback: MutationCallback) => {
+      const observer = DOM_WATCH_API.createObserver(callback);
+      const stop = vi.spyOn(observer, "disconnect");
+      stops.push(() => stop.mock.calls.length);
+      return observer;
+    });
+    const host = target({ Pinkie: { domWatch: { createObserver } } });
+    const first = installRichChart(host);
+    expect(createObserver).toHaveBeenCalledTimes(2);
+    first?.dispose();
+    expect(stops.every((stop) => stop() === 1)).toBe(true);
+    boot = installRichChart(host);
+    expect(boot).not.toBeNull();
+    first?.dispose();
+    expect(installRichChart(host)).toBeNull();
+    expect(Object.hasOwn(host, "__pinkieRichChart")).toBe(false);
+  });
+
+  it("leaves blocks available to the legacy host without the shared observer", () => {
+    const { code } = reply(SPEC);
+    expect(installRichChart(target({ Pinkie: {} }))).toBeNull();
+    expect(code.hasAttribute("data-pk-seen")).toBe(false);
+  });
+
+  it("a generic rich host scanning first yields charts to this renderer, including on theme changes", async () => {
+    vi.stubGlobal("Pinkie", { domWatch: DOM_WATCH_API });
+    const rich = installRich();
+    expect(rich).not.toBeNull();
+    try {
+      boot = installRichChart(target(), { loadChart: () => Promise.resolve(FakeChartCtor) });
+      const { code, text } = reply(SPEC);
+      rich?.publicApi.scan();
+      expect(code.hasAttribute("data-pk-seen")).toBe(false);
+      boot?.scan();
+      await flush();
+      const first = text.querySelector(".pk-rich--chart[data-pk-native-chart]");
+      expect(first).not.toBeNull();
+      expect(text.querySelectorAll(".pk-rich--chart")).toHaveLength(1);
+      document.documentElement.toggleAttribute("data-pinkie-night", true);
+      await flush();
+      expect(text.querySelectorAll(".pk-rich--chart[data-pk-native-chart]")).toHaveLength(1);
+      expect(charts).toHaveLength(2);
+      expect(charts[0].destroy).toHaveBeenCalledTimes(1);
+      expect(charts[1].destroy).not.toHaveBeenCalled();
+    } finally {
+      rich?.dispose();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("returns null without a document", () => {

@@ -1,5 +1,5 @@
 /* rich-chart —— 回复里 ```chart 图表的配色、数据表和底下两个键（原生 ui/src/lib/rich-chart/rich-chart-boot.ts 画图，
- * 取代 laolao-rich-chart.js / .css；由 styles.css 引入）
+ * 取代 laolao-rich-chart.js / .css；由 styles/boot 自动加载）
  * 配色全在 --pk-chart-* 里：画布上的线、字、网格和「复制图片」的底色都从这里取，日、夜、Metre 日、Metre 夜各一套。
  * 非 Metre 模式的取值和原来 laolao-rich.js 里写死的一样。:not(#p1):not(#p2):not(#p3) 和 laolao-rich.css 同一个级别。 */
 html:not(#p1):not(#p2):not(#p3) .pk-rich--chart {

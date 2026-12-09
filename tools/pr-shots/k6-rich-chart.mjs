@@ -62,7 +62,7 @@ async function waitForCharts(page, { charts, errors }) {
   );
   const st = state.get(page);
   const report = await page.evaluate(() => ({
-    native: Object.hasOwn(window, "__pinkieRichChart"),
+    native: document.querySelectorAll(".pk-rich--chart[data-pk-native-chart]").length,
     legacyHost: Object.hasOwn(window, "__laolaoRich"),
     blocks: document.querySelectorAll(".chat-group.assistant code.language-chart").length,
     boxes: document.querySelectorAll(".pk-rich--chart").length,
@@ -75,7 +75,7 @@ async function waitForCharts(page, { charts, errors }) {
     blocked: st?.blocked,
   });
   console.log("[rich-chart] boot", report);
-  if (!report.native) {
+  if (!report.native || report.native !== report.boxes) {
     throw new Error("native rich-chart boot is not installed");
   }
   if (report.boxes !== report.blocks || report.unclaimed !== 0) {
