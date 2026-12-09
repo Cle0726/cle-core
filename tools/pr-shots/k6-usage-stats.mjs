@@ -1,6 +1,6 @@
 // Run with: node --import tsx tools/pr-shots/k6-usage-stats.mjs --out shots
 // K6: usage stats chips (ported from laolao-usage-stats.js + .css, now installed from
-// ui/src/main.ts with styles from ui/src/styles/usage-capsule.css).
+// ui/src/main.ts with styles from ui/src/styles/boot/729-usage-capsule.css).
 //
 // Pinkie mode only (SHOTS_MODE=pinkie, the default): the Pinkie chat/project view is
 // rendered with the Pinkie injection files in place, except that ONLY

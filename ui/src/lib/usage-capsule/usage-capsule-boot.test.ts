@@ -286,7 +286,7 @@ describe("installUsageStats", () => {
 
 describe("usage-capsule.css", () => {
   it("defines the capsule and runtime chip without important overrides", () => {
-    const css = readFileSync(join(import.meta.dirname, "../../styles/usage-capsule.css"), "utf8");
+    const css = readFileSync(join(import.meta.dirname, "../../styles/boot/729-usage-capsule.css"), "utf8");
     expect(css).toContain(".laolao-usage");
     expect(css).toContain(".laolao-usage__chip--runtime");
     expect(css).not.toMatch(/!\s*important/i);
