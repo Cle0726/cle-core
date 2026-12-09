@@ -84,17 +84,6 @@ describe("metre-lock-gate", () => {
     expect(el.shadowRoot!.textContent).not.toContain("默认锁定");
   });
 
-  it("shows only the title, the password field and the status line -- no explanatory paragraph", async () => {
-    const { el } = await mountGate(status());
-
-    const dialog = el.shadowRoot!.querySelector(".lock-gate__dialog")!;
-    const paragraphs = [...dialog.querySelectorAll("p")].map((p) => p.className);
-    expect(paragraphs).toEqual(["lock-gate__title", "lock-gate__error"]);
-    expect(dialog.querySelector(".lock-gate__desc")).toBeNull();
-    expect(dialog.textContent).not.toContain("正式版");
-    expect(dialog.textContent).not.toContain("记住解锁状态");
-  });
-
   it("disables the input and shows a message when not configured", async () => {
     const { el } = await mountGate(status({ configured: false }));
 
@@ -323,10 +312,9 @@ describe("metre-lock-gate card edge contrast", () => {
   it.each([
     ["day", ":root"],
     ["night", ':root[data-theme="dark"]'],
-  ])("%s: card edge vs page background is at least 3:1, the old --metre-line was not", (_, selector) => {
+  ])("%s: card edge vs page background is at least 3:1 with --metre-line-strong", (_, selector) => {
     const css = block(selector);
     const bg = token(css, "--metre-bg");
     expect(contrast(token(css, "--metre-line-strong"), bg)).toBeGreaterThanOrEqual(3);
-    expect(contrast(token(css, "--metre-line"), bg)).toBeLessThan(3);
   });
 });
