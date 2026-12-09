@@ -39,13 +39,17 @@ describe("SHORTCUT_CHEAT_SHEET_GROUPS", () => {
     }
   });
 
-  it("covers the open-command-palette and toggle-cheat-sheet shortcuts from the design spec", () => {
+  it("covers the open-command-palette, in-thread find, and toggle-cheat-sheet shortcuts from the design spec", () => {
     const allEntries = flattenShortcutEntries();
     const hasCommandPalette = allEntries.some(
       (entry) => entry.keys.includes("K") && entry.description.includes("命令面板"),
     );
+    const hasFindInThread = allEntries.some(
+      (entry) => entry.keys.includes("F") && entry.description.includes("查找"),
+    );
     const hasHelpToggle = allEntries.some((entry) => entry.keys.includes("?"));
     expect(hasCommandPalette).toBe(true);
+    expect(hasFindInThread).toBe(true);
     expect(hasHelpToggle).toBe(true);
   });
 });
