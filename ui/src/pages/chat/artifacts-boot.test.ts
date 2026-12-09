@@ -253,10 +253,10 @@ describe("installArtifacts", () => {
 describe("artifacts stylesheet", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const artifactsCss = readFileSync(resolve(here, "../../styles/chat/artifacts.css"), "utf8");
-  const stylesCss = readFileSync(resolve(here, "../../styles.css"), "utf8");
+  const stylesCss = readFileSync(resolve(here, "../../styles/boot/160-chat-artifacts.css"), "utf8");
 
-  it("is imported by styles.css", () => {
-    expect(stylesCss).toMatch(/@import\s+(?:url\()?["']\.\/styles\/chat\/artifacts\.css["']/);
+  it("is imported by the boot stylesheet", () => {
+    expect(stylesCss).toMatch(/@import\s+(?:url\()?["']\.\.\/chat\/artifacts\.css["']/);
   });
 
   it("contains no !important and no :host-context", () => {

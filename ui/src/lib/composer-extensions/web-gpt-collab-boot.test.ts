@@ -494,10 +494,10 @@ describe("web GPT collab static invariants", () => {
   const read = (path: string): string => readFileSync(resolve(here, path), "utf8");
 
   it("imports the stylesheet and keeps it free of !important and :host-context", () => {
-    const styles = read("../../styles.css");
+    const styles = read("../../styles/boot/170-chat-web-gpt-collab.css");
     const css = read("../../styles/chat/web-gpt-collab.css");
 
-    expect(styles).toMatch(/@import\s+(?:url\(\s*)?["']\.\/styles\/chat\/web-gpt-collab\.css["']/);
+    expect(styles).toMatch(/@import\s+(?:url\(\s*)?["']\.\.\/chat\/web-gpt-collab\.css["']/);
     expect(css).not.toContain("!important");
     expect(css).not.toContain(":host-context");
   });

@@ -307,7 +307,9 @@ describe("learning-practice wiring", () => {
   it("moves the practice styles out of the unimported learning-suite.css", () => {
     expect(code).toContain(".pinkie-practice-dialog");
     expect(read("ui/src/styles/learning-suite.css")).not.toMatch(/\.pinkie-practice-/);
-    expect(read("ui/src/styles.css")).toContain('@import "./styles/learning-practice.css";');
+    expect(read("ui/src/styles/boot/220-learning-practice.css")).toContain(
+      '@import "../learning-practice.css";',
+    );
   });
 
   it("follows the K6 CSS rules", () => {
