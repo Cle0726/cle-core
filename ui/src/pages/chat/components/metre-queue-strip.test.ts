@@ -381,6 +381,58 @@ describe("metre-queue.css", () => {
     }
   });
 
+  it("lifts this pane's cat and passes pointer hits through its status wrapper only for a native strip", () => {
+    const rules = Array.from(code.matchAll(/([^{}]+)\{([^{}]*)\}/g));
+    const catRule = rules.find((rule) => rule[1].trim().endsWith(".pk-metre-perch"));
+    const wrapperRule = rules.find((rule) =>
+      rule[1].trim().endsWith("> .pinkie-run-native-container"),
+    );
+    expect(catRule?.[2]).toMatch(/translate:\s*0 calc\(0px - var\(--pk-mq-h, 0px\) - 4px\)/);
+    expect(wrapperRule?.[2]).toMatch(/pointer-events:\s*none/);
+    // CSS disallows a :has() nested inside another :has(), even through :not().
+    expect(catRule?.[1]).not.toMatch(/:has\([^)]*:has\(/);
+    const shell = document.createElement("div");
+    shell.className = "agent-chat__composer-shell";
+    const wrapper = document.createElement("div");
+    wrapper.className = "pinkie-run-native-container";
+    const cat = document.createElement("span");
+    cat.className = "pk-metre-perch";
+    shell.append(wrapper, cat);
+    const pane = document.createElement("openclaw-chat-pane");
+    const queue = document.createElement("div");
+    queue.className = "chat-queue";
+    const host = document.createElement("laolao-metre-queue");
+    const strip = document.createElement("div");
+    strip.className = "metre-queue";
+    host.append(strip);
+    queue.append(host);
+    pane.append(queue, shell);
+    document.body.append(pane);
+    const originalMode = document.documentElement.getAttribute("data-laolao-mode");
+    try {
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      const matches = () => [
+        cat.matches(catRule?.[1].trim() ?? ""),
+        wrapper.matches(wrapperRule?.[1].trim() ?? ""),
+      ];
+      expect(matches()).toEqual([true, true]);
+      const legacy = document.createElement("div");
+      legacy.className = "pk-mq";
+      queue.prepend(legacy);
+      expect(matches()).toEqual([false, false]);
+      legacy.remove();
+      strip.remove();
+      expect(matches()).toEqual([false, false]);
+    } finally {
+      pane.remove();
+      if (originalMode == null) {
+        document.documentElement.removeAttribute("data-laolao-mode");
+      } else {
+        document.documentElement.setAttribute("data-laolao-mode", originalMode);
+      }
+    }
+  });
+
   it("falls back to cle-core theme tokens for every --metre-* colour", () => {
     const bare = code.match(/var\(--metre-[a-z-]+\)/g) ?? [];
     expect(bare).toEqual([]);
