@@ -164,6 +164,8 @@ import {
   ChatMessageGetParamsSchema,
   type ChatInjectParams,
   ChatInjectParamsSchema,
+  type QueuedMessagePromoteToSteerParams,
+  QueuedMessagePromoteToSteerParamsSchema,
   ChatSendParamsSchema,
   type ConfigApplyParams,
   ConfigApplyParamsSchema,
@@ -394,6 +396,8 @@ import {
   SessionsCompactionBranchParamsSchema,
   type SessionsCompactionGetParams,
   SessionsCompactionGetParamsSchema,
+  type SessionsCheckpointRollbackPlanParams,
+  SessionsCheckpointRollbackPlanParamsSchema,
   type SessionsCompactionListParams,
   SessionsCompactionListParamsSchema,
   type SessionsCompactionRestoreParams,
@@ -898,6 +902,8 @@ export const validateSessionsCompactionListParams = lazyCompile<SessionsCompacti
 export const validateSessionsCompactionGetParams = lazyCompile<SessionsCompactionGetParams>(
   SessionsCompactionGetParamsSchema,
 );
+export const validateSessionsCheckpointRollbackPlanParams =
+  lazyCompile<SessionsCheckpointRollbackPlanParams>(SessionsCheckpointRollbackPlanParamsSchema);
 export const validateSessionsCompactionBranchParams = lazyCompile<SessionsCompactionBranchParams>(
   SessionsCompactionBranchParamsSchema,
 );
@@ -1152,6 +1158,8 @@ export const validateChatMessageGetParams = lazyCompile(ChatMessageGetParamsSche
 export const validateChatSendParams = lazyCompile(ChatSendParamsSchema);
 export const validateChatAbortParams = lazyCompile<ChatAbortParams>(ChatAbortParamsSchema);
 export const validateChatInjectParams = lazyCompile<ChatInjectParams>(ChatInjectParamsSchema);
+export const validateQueuedMessagePromoteToSteerParams =
+  lazyCompile<QueuedMessagePromoteToSteerParams>(QueuedMessagePromoteToSteerParamsSchema);
 export const validateChatEvent = lazyCompile(ChatEventSchema);
 export const validateChatMessageGetResult = lazyCompile(ChatMessageGetResultSchema);
 export const validateUpdateStatusParams = lazyCompile<UpdateStatusParams>(UpdateStatusParamsSchema);
@@ -1296,6 +1304,7 @@ export {
   SessionsFilesListResultSchema,
   SessionsCompactionListParamsSchema,
   SessionsCompactionGetParamsSchema,
+  SessionsCheckpointRollbackPlanParamsSchema,
   SessionsCompactionBranchParamsSchema,
   SessionsCompactionRestoreParamsSchema,
   SessionWorktreeInfoSchema,
@@ -1480,6 +1489,7 @@ export {
   ChatMetadataParamsSchema,
   ChatSendParamsSchema,
   ChatInjectParamsSchema,
+  QueuedMessagePromoteToSteerParamsSchema,
   UpdateRunParamsSchema,
   TickEventSchema,
   ShutdownEventSchema,
@@ -1781,6 +1791,7 @@ export type {
   UpdateStatusParams,
   UpdateRunParams,
   ChatInjectParams,
+  QueuedMessagePromoteToSteerParams,
   WorktreeRecord,
   WorktreesListParams,
   WorktreesListResult,

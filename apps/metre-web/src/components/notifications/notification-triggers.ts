@@ -64,3 +64,9 @@ export function detectTaskCompletions(
   }
   return signals;
 }
+
+
+/** Keep the event's useful title; fall back only when it has no readable label. */
+export function notificationEventTitle(kind: "task_complete" | "approval_prompt", label: string | null | undefined): string {
+  return label?.trim() || (kind === "task_complete" ? "任务完成" : "待你审批");
+}

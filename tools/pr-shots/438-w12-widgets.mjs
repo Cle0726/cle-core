@@ -33,7 +33,7 @@ const NOTIFICATIONS = [
     id: "n1",
     kind: "approval_prompt",
     threadId: "t1",
-    title: "执行 pnpm test",
+    title: "执行 pnpm build",
     summary: "",
     createdAt: Date.now() - 60_000,
     read: false,
@@ -103,50 +103,78 @@ try {
   browser = await chromium.launch({ headless: true });
 
   for (const theme of ["light", "dark"]) {
-    const page = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-      colorScheme: theme,
-      locale: "zh-CN",
-      reducedMotion: "reduce",
-    });
-    await gotoLiveModel(
-      page,
-      baseUrl,
-      {
-        sessions: [{ key: "s1", label: "当前对话" }],
-        connection: "connected",
-        selectedKey: "s1",
-        locked: false,
-        notifications: NOTIFICATIONS,
-      },
-      theme,
-    );
-    await page.locator(`html[data-theme="${theme}"]`).waitFor();
-    const bell = page.locator(".notifications-button");
-    await bell.waitFor();
-    await page.screenshot({
-      path: resolve(out, `438-notification-closed-${theme}.png`),
-      animations: "disabled",
-    });
-    await bell.click();
-    const center = page.locator("metre-notification-center");
-    await center.waitFor();
-    // The dropdown must hang from the bell, right edges flush.
-    const [bellBox, centerBox] = [await bell.boundingBox(), await center.boundingBox()];
-    if (!bellBox || !centerBox) {
-      throw new Error("bell or dropdown not measurable");
-    }
-    const rightGap = Math.abs(bellBox.x + bellBox.width - (centerBox.x + centerBox.width));
-    if (rightGap > 1 || centerBox.y < bellBox.y + bellBox.height) {
-      throw new Error(
-        `dropdown not anchored to the bell: ${JSON.stringify({ bellBox, centerBox })}`,
+    for (const width of [1440, 820]) {
+      const page = await browser.newPage({
+        viewport: { width, height: 900 },
+        colorScheme: theme,
+        locale: "zh-CN",
+        reducedMotion: "reduce",
+      });
+      await gotoLiveModel(
+        page,
+        baseUrl,
+        {
+          sessions: [{ key: "s1", label: "当前对话" }],
+          connection: "connected",
+          selectedKey: "s1",
+          locked: false,
+          notifications: NOTIFICATIONS,
+        },
+        theme,
       );
+      await page.locator(`html[data-theme="${theme}"]`).waitFor();
+      const bell = page.locator(".notifications-button");
+      await bell.waitFor();
+      if (width === 820) {
+        const closeSidebar = page
+          .locator("metre-sidebar-panel button[aria-label='收起侧栏']")
+          .first();
+        if (await closeSidebar.isVisible()) {
+          await closeSidebar.click();
+        }
+      }
+      const glyph = await bell.locator(".bell-glyph").boundingBox();
+      const badge = await bell.locator(".unread-badge").boundingBox();
+      if (
+        !glyph ||
+        !badge ||
+        glyph.width <= 0 ||
+        badge.x < glyph.x + glyph.width ||
+        badge.x + badge.width > width
+      ) {
+        throw new Error(
+          `Notification badge overlaps bell or viewport: ${JSON.stringify({ glyph, badge, width })}`,
+        );
+      }
+      await page.screenshot({
+        path: resolve(out, `438-notification-closed-${theme}-${width}.png`),
+        animations: "disabled",
+      });
+      await bell.click();
+      const center = page.locator("metre-notification-center");
+      await center.waitFor();
+      // The dropdown must hang from the bell, right edges flush.
+      const [bellBox, centerBox] = [await bell.boundingBox(), await center.boundingBox()];
+      if (!bellBox || !centerBox) {
+        throw new Error("bell or dropdown not measurable");
+      }
+      const rightGap = Math.abs(bellBox.x + bellBox.width - (centerBox.x + centerBox.width));
+      if (
+        rightGap > 1 ||
+        centerBox.y < bellBox.y + bellBox.height ||
+        centerBox.x < 0 ||
+        centerBox.x + centerBox.width > width
+      ) {
+        throw new Error(
+          `dropdown not anchored to the bell: ${JSON.stringify({ bellBox, centerBox })}`,
+        );
+      }
+      await page.screenshot({
+        path: resolve(out, `438-notification-open-${theme}-${width}.png`),
+        animations: "disabled",
+      });
+      await page.close();
     }
-    await page.screenshot({
-      path: resolve(out, `438-notification-open-${theme}.png`),
-      animations: "disabled",
-    });
-    await page.close();
   }
 } finally {
   await browser?.close();
