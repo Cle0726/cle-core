@@ -86,6 +86,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import {
   FocusManager,
   ShortcutRouter,
+  toShortcutKeyEvent,
   type ShortcutAction,
   type ShortcutKeyEvent,
 } from "../a11y/index.js";
@@ -150,6 +151,11 @@ import type {
   SidebarSessionEventDetail,
   SidebarSessionMeta,
 } from "./sidebar/metre-sidebar-panel.js";
+import "./session-meta/metre-session-meta.js";
+import type { SessionMetaModel, SessionMetaRenameDetail } from "./session-meta/metre-session-meta.js";
+import "./notifications/metre-notification-center.js";
+import type { MetreNotification } from "./notifications/notification-store.js";
+import { unreadNotificationCount } from "./notifications/notification-store.js";
 import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
@@ -190,6 +196,9 @@ import type {
   CommandRunEventDetail,
   MetreCommandPaletteCandidate,
 } from "./search/metre-command-palette.js";
+import "./search/metre-find-bar.js";
+import type { MetreFindBar } from "./search/metre-find-bar.js";
+import { ThreadFindController } from "./search/thread-find-controller.js";
 import "./shortcuts-help/metre-shortcuts-help.js";
 import "./settings/metre-settings-panel.js";
 import type { MetreSettingsState } from "./settings/settings-store.js";
@@ -224,6 +233,9 @@ import {
   canRenderLiveApprovalModal,
   canRenderLiveLockGate,
   closeLiveOverlay,
+  NOTIFICATION_DROPDOWN_FALLBACK,
+  type NotificationDropdownAnchor,
+  notificationDropdownAnchor,
   toggleLiveOverlay,
 } from "./metre-app/live-overlays.js";
 import "./memory-editor/metre-memory-editor.js";
@@ -371,6 +383,12 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Notification-center queue, already redacted by the host per the current
+   * lock state (via `notification-redactor.ts`) -- this component never
+   * re-redacts, same caller-must-redact contract as `notification-store.ts`
+   * documents. Absent/empty hides the unread badge and shows the center's
+   * own empty state. */
+  readonly notifications?: readonly MetreNotification[] | null;
   /** Optional live composer snapshot (sendKey/tempo/queue/attachments/quote/slash). */
   readonly composerLive?: ComposerLiveState | null;
   /** Per-session usage stats for the all-sessions board's inline usage
@@ -506,6 +524,8 @@ export type WorkspaceShortcutEffect =
   | { readonly kind: "toggle-sidebar" }
   | { readonly kind: "toggle-palette" }
   | { readonly kind: "toggle-shortcuts-help" }
+  | { readonly kind: "new-session" }
+  | { readonly kind: "open-find-bar" }
   | { readonly kind: "jump"; readonly key: string }
   | { readonly kind: "none" };
 
@@ -536,6 +556,10 @@ export function resolveWorkspaceShortcut(
       return { kind: "toggle-palette" };
     case "shortcut-help":
       return { kind: "toggle-shortcuts-help" };
+    case "new-session":
+      return { kind: "new-session" };
+    case "find-in-thread":
+      return context.selectedKey ? { kind: "open-find-bar" } : { kind: "none" };
     case "jump-session": {
       const digit = Number(event.key);
       const key = nthVisibleSessionKey(context.visibleSessionKeys, digit);
@@ -615,6 +639,8 @@ export class MetreApp extends LitElement {
   /** Active mutually-exclusive live-mode overlay (`palette` / `shortcuts-help` /
    * `settings` / `export`), or null when all overlays are closed. */
   @state() private activeOverlay: ActiveLiveOverlay = null;
+  /** Where the notification dropdown hangs; measured from the bell on open. */
+  @state() private notificationAnchor: NotificationDropdownAnchor = NOTIFICATION_DROPDOWN_FALLBACK;
   /** Responsive layout mode driven by `(max-width: 919px)` matchMedia. */
   @state() private splitMode: SplitMode = "dock";
   /** Tracks which `model.runtimeError` reference the user dismissed locally
@@ -629,6 +655,7 @@ export class MetreApp extends LitElement {
   /** The composer's uncommitted draft text; owned here since
    * `<metre-composer-bar>` never mutates its own `value` property. */
   @state() private composerDraft = "";
+  @state() private findBarOpen = false;
 
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
@@ -652,6 +679,18 @@ export class MetreApp extends LitElement {
    * engine menu's #842 Escape/focus-return contract). */
   private readonly focusManager = new FocusManager();
   private unregisterOverlayLayer: (() => void) | null = null;
+  private readonly findController = new ThreadFindController({
+    router: this.shortcutRouter,
+    onOpenChange: (open) => {
+      this.findBarOpen = open;
+    },
+    onRefocus: () => {
+      this.shadowRoot?.querySelector<MetreFindBar>("metre-find-bar")?.focusInput();
+    },
+    onFallbackAction: (action, event) => this.handleWorkspaceShortcut(action, event),
+  });
+  private readonly resolveFindScope = (): Element | null =>
+    this.shadowRoot?.querySelector("metre-timeline") ?? null;
   private narrowMediaQuery: MediaQueryList | null = null;
   private safety: SafetyAndA11yController | null = null;
   private safetyCache: { readonly basePorts: SafetyControllerPorts; readonly approvalThreadId: string } | null =
@@ -670,15 +709,10 @@ export class MetreApp extends LitElement {
   };
 
   private readonly handleWindowKeydown = (event: KeyboardEvent): void => {
-    const shortcutEvent: ShortcutKeyEvent = {
-      key: event.key,
-      metaKey: event.metaKey,
-      ctrlKey: event.ctrlKey,
-      shiftKey: event.shiftKey,
-      isComposing: event.isComposing,
-      keyCode: event.keyCode,
-    };
-    if (this.shortcutRouter.dispatch(shortcutEvent)) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (this.shortcutRouter.dispatch(toShortcutKeyEvent(event, this.shadowRoot))) {
       event.preventDefault();
     }
   };
@@ -791,6 +825,19 @@ export class MetreApp extends LitElement {
       box-sizing: border-box;
     }
     ${memoryOverlayStyles}
+    /* Notification center hangs from the topbar bell (not a centred modal):
+       a transparent full-screen layer catches the outside click. */
+    .notification-dropdown-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 160;
+    }
+    .notification-dropdown {
+      position: absolute;
+      width: min(360px, calc(100vw - 24px));
+      max-height: min(480px, calc(100vh - 72px));
+      overflow-y: auto;
+    }
     .live-error-banner {
       padding: 10px 14px 0;
       box-sizing: border-box;
@@ -1024,6 +1071,7 @@ export class MetreApp extends LitElement {
     }
     this.addEventListener("metre-open-settings", this.handleOpenSettingsEvent);
     this.addEventListener("metre-open-export", this.handleOpenExportEvent);
+    this.findController.connect();
     window.addEventListener("keydown", this.handleWindowKeydown, true);
     this.maybeLoadScenarioFromUrl();
   }
@@ -1043,6 +1091,7 @@ export class MetreApp extends LitElement {
     this.unregisterWorkspaceLayer = null;
     this.unregisterOverlayLayer?.();
     this.unregisterOverlayLayer = null;
+    this.findController.disconnect();
     this.safety?.dispose();
     this.safety = null;
     this.safetyCache = null;
@@ -1185,6 +1234,7 @@ export class MetreApp extends LitElement {
 
     if (!key) {
       this.syncedKey = null;
+      this.findController.close(false);
       if (this.items.length > 0) {
         this.items = [];
       }
@@ -1253,6 +1303,11 @@ export class MetreApp extends LitElement {
           @metre-topbar-shortcuts-help=${() => {
             this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
           }}
+          @metre-topbar-notifications=${(event: Event) => {
+            this.notificationAnchor = this.measureNotificationAnchor(event);
+            this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "notifications");
+          }}
+          .unreadCount=${unreadNotificationCount({ items: this.model.notifications ?? [] })}
         ></metre-topbar>
         <metre-sidebar-panel
           slot="sidebar"
@@ -1431,6 +1486,31 @@ export class MetreApp extends LitElement {
             }}
           ></metre-shortcuts-help>`
         : nothing}
+      ${this.activeOverlay === "notifications"
+        ? html`<div
+            slot="overlay"
+            class="notification-dropdown-layer"
+            @click=${(event: MouseEvent) => {
+              if (event.target === event.currentTarget) {
+                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "notifications");
+              }
+            }}
+          >
+            <metre-notification-center
+              class="notification-dropdown"
+              style=${`top:${this.notificationAnchor.top}px;right:${this.notificationAnchor.right}px`}
+              .items=${this.model.notifications ?? []}
+              @notification-mark-read=${(event: CustomEvent<{ id: string }>) =>
+                this.emitNotificationAction("metre-notification-mark-read", event.detail)}
+              @notification-mark-all-read=${() =>
+                this.emitNotificationAction("metre-notification-mark-all-read")}
+              @notification-clear=${(event: CustomEvent<{ id: string }>) =>
+                this.emitNotificationAction("metre-notification-clear", event.detail)}
+              @notification-clear-all=${() =>
+                this.emitNotificationAction("metre-notification-clear-all")}
+            ></metre-notification-center>
+          </div>`
+        : nothing}
       ${this.activeOverlay === "settings"
         ? html`<div
             slot="overlay"
@@ -1599,14 +1679,31 @@ export class MetreApp extends LitElement {
         <metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>
       `;
     }
+    const sessionMeta = this.currentSessionMeta();
     return html`
       ${errorBanner}
+      ${sessionMeta
+        ? html`<metre-session-meta
+            .model=${sessionMeta}
+            @metre-session-meta-rename=${(event: CustomEvent<SessionMetaRenameDetail>) =>
+              this.emitSessionRename(event.detail)}
+          ></metre-session-meta>`
+        : nothing}
       ${this.model.telemetrySummary
         ? html`<metre-telemetry-bar
             .context=${this.model.telemetrySummary.context}
             .latency=${this.model.telemetrySummary.latency}
             .usage=${this.model.telemetrySummary.usage}
           ></metre-telemetry-bar>`
+        : nothing}
+      ${this.findBarOpen
+        ? html`<metre-find-bar
+            open
+            .theme=${this.model.theme ?? "light"}
+            .scopeResolver=${this.resolveFindScope}
+            .refreshKey=${this.items}
+            @metre-find-close=${() => this.findController.close(true)}
+          ></metre-find-bar>`
         : nothing}
       <metre-timeline
         .items=${this.items}
@@ -1771,6 +1868,61 @@ export class MetreApp extends LitElement {
     return key ? resolveSessionLabel(this.model.sessions, key) : undefined;
   }
 
+  /** `<metre-session-meta>`'s model for the selected session -- `null` when
+   * no session is selected (the card is not rendered at all, see
+   * `renderLiveStage`). Chips are left empty: `SessionRow` has no
+   * workdir/branch/worktree fields on the wire yet, so this never fabricates
+   * them -- same absent-means-not-wired-yet contract as `recap`/`telemetrySummary`. */
+  private currentSessionMeta(): SessionMetaModel | null {
+    const key = this.model.selectedKey;
+    if (!key) {
+      return null;
+    }
+    return {
+      title: resolveSessionLabel(this.model.sessions, key),
+      pinnedSummary: "",
+      locked: Boolean(this.model.locked || this.model.lockStatus?.locked),
+    };
+  }
+
+  /** Forwards `<metre-session-meta>`'s commit as a rename intent for the
+   * selected session; the host decides how to persist it (same forwarding
+   * contract as `emitSessionJump`/`handleRecapClose`). */
+  private emitSessionRename(detail: SessionMetaRenameDetail): void {
+    const key = this.model.selectedKey;
+    if (!key) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<{ key: string; title: string }>("metre-session-rename", {
+        detail: { key, title: detail.title },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  /** Measures the topbar bell that fired `metre-topbar-notifications`. */
+  private measureNotificationAnchor(event: Event): NotificationDropdownAnchor {
+    const topbar = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const bell = topbar?.shadowRoot?.querySelector<HTMLElement>(".notifications-button") ?? null;
+    return notificationDropdownAnchor(bell ? bell.getBoundingClientRect() : null, window.innerWidth);
+  }
+
+  /** Forwards one of `<metre-notification-center>`'s four state-transition
+   * intents to the host under its own `metre-notification-*` event name; this
+   * component owns no notification state itself, same forwarding contract as
+   * `emitSessionRename`/`emitSessionJump`. */
+  private emitNotificationAction(eventName: string, detail?: { readonly id: string }): void {
+    this.dispatchEvent(
+      new CustomEvent<{ id: string } | undefined>(eventName, {
+        detail,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   private toggleSidebar(): void {
     const next = nextSidebarToggle(this.sidebarCollapsed, this.splitMode, this.activePaneMode !== null);
     this.sidebarCollapsed = next.sidebarCollapsed;
@@ -1905,6 +2057,13 @@ export class MetreApp extends LitElement {
         return true;
       case "toggle-shortcuts-help":
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
+        return true;
+      case "new-session":
+        this.findController.close(false);
+        this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
+        return true;
+      case "open-find-bar":
+        this.findController.open();
         return true;
       case "jump":
         this.emitSessionJump(effect.key);
