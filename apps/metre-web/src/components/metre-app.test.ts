@@ -991,9 +991,21 @@ describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
     expect(summaryBody).not.toBeNull();
     const board = summaryBody!.querySelector("metre-ensemble-board");
     expect(board).not.toBeNull();
+    expect(summaryBody!.querySelector("h3, p, button")).toBeNull();
     expect((board as unknown as { model: unknown }).model).toEqual(
       projectLiveEnsembleBoardModel(null),
     );
+    await board!.updateComplete;
+    expect(
+      Array.from(board!.shadowRoot!.querySelectorAll(".stat-label"), (cell) =>
+        cell.textContent?.trim(),
+      ),
+    ).toEqual(["此刻", "奏了多久", "在奏 / 上限", "交回 · 出错"]);
+    expect(
+      Array.from(board!.shadowRoot!.querySelectorAll(".board-card__title"), (card) =>
+        card.textContent?.trim(),
+      ),
+    ).toEqual(["节目单", "声部", "等你", "小节", "改谱"]);
     // The single active tab is the summary itself -- never a tab that
     // switches back to "主对话", which already owns its own column here.
     expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
