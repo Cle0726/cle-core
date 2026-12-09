@@ -638,6 +638,25 @@ function renderChatView(overrides: Partial<Parameters<typeof renderChat>[0]> = {
 }
 
 describe("run status composer integration", () => {
+  it("does not render the fallback status alongside the native status bar", () => {
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, startedAt: 1000 },
+      plan: {
+        items: [
+          { text: "一", status: "completed" },
+          { text: "二", status: "in_progress" },
+        ],
+      },
+    });
+    const container = renderChatView({
+      pinkieRunStatus: view,
+      runStatus: { phase: "in-progress", runId: "r", sessionKey: "main", occurredAt: 1000 },
+    });
+    expect(container.querySelectorAll(".pk-run")).toHaveLength(1);
+    expect(container.querySelector(".agent-chat__run-status")).toBeNull();
+  });
+
   it("renders a plan status and invokes stop only after a click", () => {
     const action = vi.fn();
     const view = describeRunStatus({
@@ -2222,6 +2241,81 @@ describe("chat composer IME composition", () => {
     expect(arrowEvent.defaultPrevented).toBe(false);
     expect(onSend).not.toHaveBeenCalled();
     expect(onHistoryKeydown).not.toHaveBeenCalled();
+  });
+
+  describe("history arrow keys re-render the recalled draft", () => {
+    function historyResult(preventDefault: boolean) {
+      return {
+        handled: true,
+        preventDefault,
+        restoreCaret: null,
+        decision: "handled:history-up" as const,
+        historyNavigationActiveBefore: false,
+        historyNavigationActiveAfter: true,
+        selectionStart: 0,
+        selectionEnd: 0,
+        valueLength: 0,
+      };
+    }
+
+    function setup(options: { recalled: string; preventDefault: boolean }) {
+      let hostDraft = "draft";
+      const onRequestUpdate = vi.fn();
+      const onHistoryKeydown = vi.fn(() => {
+        hostDraft = options.recalled;
+        return historyResult(options.preventDefault);
+      });
+      const container = renderChatView({
+        draft: "draft",
+        getDraft: () => hostDraft,
+        onDraftChange: (next: string) => {
+          hostDraft = next;
+        },
+        onHistoryKeydown,
+        onRequestUpdate,
+      });
+      const textarea = requireElement(
+        container,
+        ".agent-chat__composer-combobox > textarea",
+        "composer textarea",
+      ) as HTMLTextAreaElement;
+      textarea.value = "draft";
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowUp",
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(event);
+      return { event, onHistoryKeydown, onRequestUpdate };
+    }
+
+    it("requests an update when history swaps the host draft", () => {
+      const { event, onHistoryKeydown, onRequestUpdate } = setup({
+        recalled: "上一句问题",
+        preventDefault: true,
+      });
+
+      expect(onHistoryKeydown).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+      expect(onRequestUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips the update when the host draft already matches the textarea", () => {
+      const { event, onRequestUpdate } = setup({ recalled: "draft", preventDefault: true });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(onRequestUpdate).not.toHaveBeenCalled();
+    });
+
+    it("leaves the render alone when history lets the browser move the caret", () => {
+      const { event, onRequestUpdate } = setup({
+        recalled: "上一句问题",
+        preventDefault: false,
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(onRequestUpdate).not.toHaveBeenCalled();
+    });
   });
 
   it("does not force textarea resize during IME composition", () => {

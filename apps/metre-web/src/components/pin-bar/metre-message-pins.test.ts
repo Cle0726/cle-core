@@ -1,0 +1,220 @@
+/* @vitest-environment jsdom */
+import { html, render } from "lit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../thread/metre-timeline.ts";
+import type { MetreTimeline } from "../thread/metre-timeline.ts";
+import type { MetreTurnItem } from "../thread/metre-turn-item.ts";
+import type { ThreadTurnItem } from "../../state/thread-store.ts";
+import { MESSAGE_PINS_STORAGE_PREFIX, type MessagePinStorage } from "./message-pins.ts";
+import { PIN_NOT_LOADED_STATUS, type MetreMessagePins } from "./metre-message-pins.ts";
+
+const SESSION = "agent:metre:s1";
+const STORAGE_KEY = `${MESSAGE_PINS_STORAGE_PREFIX}${SESSION}`;
+
+function memoryStorage(initial: Record<string, string> = {}): MessagePinStorage & { data: Map<string, string> } {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
+
+function event(sequence: number, kind: string, payload: unknown, id?: string): ThreadTurnItem {
+  return {
+    type: "event",
+    id: `ev-${sequence}`,
+    sequence,
+    threadId: "t1",
+    kind,
+    envelope: { id, sequence, threadId: "t1", kind, payload },
+  };
+}
+
+const ITEMS: readonly ThreadTurnItem[] = [
+  event(1, "user_message", "帮我看看这个报错", "m-user"),
+  event(2, "tool_call", { name: "read" }, "m-tool"),
+  event(3, "assistant_message", "是路径写错了，改成相对路径就好。", "m-reply"),
+];
+
+async function mount(
+  storage: MessagePinStorage | null,
+  sessionKey = SESSION,
+  items: readonly ThreadTurnItem[] = ITEMS,
+): Promise<MetreTimeline> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  render(
+    html`<metre-timeline .items=${items} .sessionKey=${sessionKey} .pinStorage=${storage}></metre-timeline>`,
+    container,
+  );
+  const el = container.querySelector("metre-timeline") as MetreTimeline;
+  await settle(el);
+  return el;
+}
+
+async function settle(el: MetreTimeline): Promise<void> {
+  for (let i = 0; i < 3; i += 1) {
+    await el.updateComplete;
+    for (const turn of turns(el)) {
+      await turn.updateComplete;
+    }
+    await bar(el)?.updateComplete;
+  }
+}
+
+function turns(el: MetreTimeline): MetreTurnItem[] {
+  return [...el.shadowRoot!.querySelectorAll<MetreTurnItem>("metre-turn-item")];
+}
+
+function pinButton(turn: MetreTurnItem): HTMLButtonElement | null {
+  return turn.shadowRoot!.querySelector<HTMLButtonElement>(".pin");
+}
+
+function bar(el: MetreTimeline): MetreMessagePins | null {
+  return el.shadowRoot!.querySelector<MetreMessagePins>("metre-message-pins");
+}
+
+function barPart(el: MetreTimeline, selector: string): HTMLElement[] {
+  return [...(bar(el)?.shadowRoot?.querySelectorAll<HTMLElement>(selector) ?? [])];
+}
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("message pins in the timeline", () => {
+  it("offers a pin button only on user and assistant messages", async () => {
+    const el = await mount(memoryStorage());
+    const [user, tool, reply] = turns(el);
+    expect(pinButton(user!)?.textContent?.trim()).toBe("置顶");
+    expect(pinButton(user!)?.getAttribute("aria-pressed")).toBe("false");
+    expect(pinButton(user!)?.getAttribute("aria-label")).toBe("置顶这条");
+    expect(pinButton(tool!)).toBeNull();
+    expect(pinButton(reply!)).not.toBeNull();
+  });
+
+  it("shows no pin buttons outside Metre sessions or without storage", async () => {
+    const other = await mount(memoryStorage(), "agent:main:x");
+    expect(turns(other).map(pinButton).filter(Boolean)).toHaveLength(0);
+    document.body.innerHTML = "";
+    const noStorage = await mount(null);
+    expect(turns(noStorage).map(pinButton).filter(Boolean)).toHaveLength(0);
+  });
+
+  it("renders no bar (and no empty host) while nothing is pinned", async () => {
+    const el = await mount(memoryStorage());
+    expect(bar(el)).toBeNull();
+  });
+
+  it("pins a message, persists it and shows the collapsed bar", async () => {
+    const storage = memoryStorage();
+    const el = await mount(storage);
+    pinButton(turns(el)[2]!)!.click();
+    await settle(el);
+
+    const reply = pinButton(turns(el)[2]!)!;
+    expect(reply.textContent?.trim()).toBe("已置顶");
+    expect(reply.getAttribute("aria-pressed")).toBe("true");
+    expect(reply.getAttribute("aria-label")).toBe("取消置顶这条");
+    expect(JSON.parse(storage.data.get(STORAGE_KEY)!)).toMatchObject([
+      { id: "m-reply", role: "assistant", text: "是路径写错了，改成相对路径就好。" },
+    ]);
+
+    const [toggle] = barPart(el, ".toggle");
+    expect(toggle?.textContent?.trim()).toBe("已置顶 1 条");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(barPart(el, ".item")).toHaveLength(0);
+    expect(bar(el)!.shadowRoot!.querySelector("section")?.getAttribute("aria-label")).toBe("置顶的消息");
+  });
+
+  it("lists pins when expanded and jumps to a loaded message", async () => {
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify([
+        { id: "m-user", role: "user", text: "帮我看看这个报错", at: 1 },
+        { id: "m-reply", role: "assistant", text: "", at: 2 },
+      ]),
+    });
+    const el = await mount(storage);
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+
+    expect(barPart(el, ".role").map((n) => n.textContent)).toEqual(["你", "Metre"]);
+    expect(barPart(el, ".text").map((n) => n.textContent)).toEqual(["帮我看看这个报错", "（没有文字）"]);
+    expect(barPart(el, ".unpin")[0]?.getAttribute("aria-label")).toBe("取消置顶：帮我看看这个报错");
+
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(turns(el)[0]!.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "instant" });
+    expect(turns(el)[0]!.shadowRoot!.querySelector(".event")?.classList.contains("pin-flash")).toBe(true);
+    expect(barPart(el, ".status")[0]?.textContent).toBe("");
+  });
+
+  it("says so when the pinned message is not in the loaded history", async () => {
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify([{ id: "m-older", role: "user", text: "很早以前", at: 1 }]),
+    });
+    const el = await mount(storage);
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(barPart(el, ".status")[0]?.textContent).toBe(PIN_NOT_LOADED_STATUS);
+  });
+
+  it("unpins from the list, keeping focus on the next unpin button", async () => {
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify([
+        { id: "m-user", role: "user", text: "a", at: 1 },
+        { id: "m-reply", role: "assistant", text: "b", at: 2 },
+      ]),
+    });
+    const el = await mount(storage);
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".unpin")[0]!.focus();
+    barPart(el, ".unpin")[0]!.click();
+    await settle(el);
+
+    expect(JSON.parse(storage.data.get(STORAGE_KEY)!).map((p: { id: string }) => p.id)).toEqual(["m-reply"]);
+    const remaining = barPart(el, ".unpin");
+    expect(remaining).toHaveLength(1);
+    expect(bar(el)!.shadowRoot!.activeElement).toBe(remaining[0]);
+    expect(pinButton(turns(el)[0]!)?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("hands focus back to the message when its last pin is removed", async () => {
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify([{ id: "m-reply", role: "assistant", text: "b", at: 2 }]),
+    });
+    const el = await mount(storage);
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".unpin")[0]!.click();
+    await settle(el);
+
+    expect(storage.data.has(STORAGE_KEY)).toBe(false);
+    expect(bar(el)).toBeNull();
+    const reply = turns(el)[2]!;
+    expect(reply.shadowRoot!.activeElement).toBe(pinButton(reply));
+  });
+
+  it("loads each session's own pins when the session changes", async () => {
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify([{ id: "m-user", role: "user", text: "a", at: 1 }]),
+    });
+    const el = await mount(storage);
+    expect(barPart(el, ".toggle")[0]?.textContent?.trim()).toBe("已置顶 1 条");
+    el.sessionKey = "agent:metre:s2";
+    await settle(el);
+    expect(bar(el)).toBeNull();
+    el.sessionKey = SESSION;
+    await settle(el);
+    expect(pinButton(turns(el)[0]!)?.getAttribute("aria-pressed")).toBe("true");
+  });
+});

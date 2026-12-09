@@ -33,6 +33,12 @@ import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
+  buildTree,
+  recentPage,
+  type SessionDisplayRow,
+  type SessionTreeNode,
+} from "../lib/session-list-tree.ts";
+import {
   dissolveSessionGroup,
   loadStoredSessionCustomGroups,
   renameSessionGroup,
@@ -60,6 +66,11 @@ import {
   resolvePreferredSessionForAgent,
   resolveSessionAgentFilterOptions,
 } from "../lib/sessions/session-options.ts";
+import {
+  publishSidebarHandle,
+  resolveCurrentSidebarMode,
+} from "../lib/sidebar-publish/sidebar-publish.ts";
+import { SIDEBAR_ACTIVE_MODE_KEY } from "../lib/sidebar-state/state.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
@@ -154,6 +165,9 @@ class AppSidebar extends LitElement {
   @property({ attribute: false }) sidebarMoreExpanded = false;
   @property({ attribute: false }) themeMode: ThemeMode = "system";
   @state() private runNotifyMarks: Record<string, RunNotifyMark> = {};
+  @state() private runNotifyBeats: ReadonlySet<string> = new Set();
+  // Beats also notify the store's subscribers: copy marks only when they changed.
+  private lastRunNotifyMarks: Readonly<Record<string, RunNotifyMark>> | null = null;
   @property({ attribute: false }) onOpenPalette?: () => void;
   @property({ attribute: false }) onToggleSidebar?: () => void;
   @property({ attribute: false }) onToggleMore?: () => void;
@@ -209,6 +223,7 @@ class AppSidebar extends LitElement {
   private sessionRowsByAgent: Record<string, SessionsListResult["sessions"]> = {};
   private sessionCreatedOrder = new Map<string, number>();
   private gatewayClient: GatewayBrowserClient | null = null;
+  private disposeSidebarHandle: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
     ReturnType<typeof globalThis.setTimeout>
@@ -218,6 +233,22 @@ class AppSidebar extends LitElement {
     super.connectedCallback();
     this.style.display = "contents";
     this.startSubscriptions();
+    this.disposeSidebarHandle = publishSidebarHandle({
+      getRequest: () => {
+        const client = this.gatewayClient;
+        return client ? (method, params) => client.request(method, params) : null;
+      },
+      navigateSession: (key) => this.selectSession(key),
+      isConnected: () => this.connected,
+      currentMode: () =>
+        resolveCurrentSidebarMode({
+          presented: document.documentElement.getAttribute("data-laolao-mode"),
+          pageSessionKey:
+            new URL(globalThis.location.href).searchParams.get("session") ||
+            this.getRouteSessionKey(),
+          stored: getSafeLocalStorage()?.getItem(SIDEBAR_ACTIVE_MODE_KEY),
+        }),
+    });
   }
 
   override disconnectedCallback() {
@@ -240,6 +271,8 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents?.();
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
+    this.disposeSidebarHandle?.();
+    this.disposeSidebarHandle = null;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -285,9 +318,16 @@ class AppSidebar extends LitElement {
       this.requestUpdate();
     });
     const runNotifyStore = getRunNotifyStore();
-    this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+    this.lastRunNotifyMarks = runNotifyStore.snapshot().marks;
+    this.runNotifyMarks = { ...this.lastRunNotifyMarks };
+    this.runNotifyBeats = runNotifyStore.beats();
     this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
-      this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+      const marks = runNotifyStore.snapshot().marks;
+      if (marks !== this.lastRunNotifyMarks) {
+        this.lastRunNotifyMarks = marks;
+        this.runNotifyMarks = { ...marks };
+      }
+      this.runNotifyBeats = runNotifyStore.beats();
     });
   }
 
@@ -435,6 +475,36 @@ class AppSidebar extends LitElement {
           ? "Finish the active run before creating a new session"
           : "New session",
     };
+  }
+
+  /** Narrow a gateway session row to the fields session-list-tree.ts reads. */
+  private toSessionDisplayRow(row: SessionsListResult["sessions"][number]): SessionDisplayRow {
+    return {
+      key: row.key,
+      label: row.label,
+      sessionId: row.sessionId,
+      status: row.status,
+      updatedAt: row.updatedAt ?? undefined,
+      spawnedBy: row.spawnedBy,
+      hasActiveRun: row.hasActiveRun,
+      hasActiveSubagentRun: row.hasActiveSubagentRun,
+    };
+  }
+
+  /**
+   * Tree-shaped view of the current sessions: same parent/child/worker
+   * grouping as the legacy laolao-session-list.js injection, via
+   * session-list-tree.ts's buildTree/recentPage. K6-2d readiness work --
+   * this is the first non-test call site proving the native side can
+   * build this shape; it is not yet consumed by render(). Lineage and
+   * cross-mode dispatched-parts data (the RPCs the injection polls) are
+   * intentionally omitted for now since nothing here renders them yet.
+   */
+  private buildSessionTree(): SessionTreeNode[] {
+    const { routeSessionKey } = this.getSessionNavigationState();
+    const rows = (this.sessionsResult?.sessions ?? []).map((row) => this.toSessionDisplayRow(row));
+    const roots = buildTree(rows, { currentKey: routeSessionKey });
+    return recentPage(roots, 30, routeSessionKey);
   }
 
   private readonly selectSession = (sessionKey: string) => {
@@ -1311,6 +1381,7 @@ class AppSidebar extends LitElement {
       <div
         class=${rowClass}
         data-pinkie-run=${runNotifyMark || nothing}
+        data-pinkie-beat=${this.runNotifyBeats.has(session.key) ? "1" : nothing}
         data-session-key=${session.key}
         draggable="true"
         @dragstart=${(event: DragEvent) => {
