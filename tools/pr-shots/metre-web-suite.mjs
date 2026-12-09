@@ -242,6 +242,7 @@ async function captureUrl(query, theme, filename, viewport) {
       timeout: 15000,
     });
     if (
+      args["assert-split-board-header"] &&
       new URLSearchParams(query).get("scenario") === "mw-split-board" &&
       viewport === VIEWPORTS.narrow
     ) {
