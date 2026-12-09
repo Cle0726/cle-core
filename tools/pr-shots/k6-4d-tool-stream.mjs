@@ -71,6 +71,17 @@ async function waitForToolRows(page, expectedKinds, legacyMode) {
             if (row.getAttribute("data-tool-kind") !== kind) {
               return false;
             }
+            if (pinkie) {
+              const summary = row
+                .closest(".chat-group--timeline-tools")
+                ?.querySelector(":scope > .cle-run");
+              if (
+                !visible(summary) ||
+                row.getBoundingClientRect().top < summary.getBoundingClientRect().bottom
+              ) {
+                return false;
+              }
+            }
             const native = row.querySelector(".chat-tool-dot");
             const pseudo = getComputedStyle(row, "::before");
             const skinMarker =
@@ -93,6 +104,11 @@ async function waitForToolRows(page, expectedKinds, legacyMode) {
         folded: Boolean(row.closest("[data-cle-folded]")),
         cardOpen: row.closest("details.pinkie-process")?.open,
         width: Math.round(row.getBoundingClientRect().width),
+        detailTop: row.getBoundingClientRect().top,
+        summaryBottom: row
+          .closest(".chat-group--timeline-tools")
+          ?.querySelector(":scope > .cle-run")
+          ?.getBoundingClientRect().bottom,
         pseudo: getComputedStyle(row, "::before").display,
       })),
     );
@@ -204,13 +220,18 @@ async function captureToolStream(coexistence) {
         await page.route(pattern, (route) => route.fulfill({ status: 200, contentType, body: "" }));
       }
     },
-    async setup({ page, gateway }) {
+    async setup({ page, gateway, theme }) {
       if (PINKIE) {
         await page.waitForFunction(
           (legacy) => Boolean(Reflect.get(window, "__laolaoToolStream")?.refresh) === legacy,
           coexistence,
           { timeout: 15000 },
         );
+        // The generic capture helper waits for these after setup; resolve
+        // them here too, so no startup transition separates DOM proof and shot.
+        await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
+        await page.locator("#laolao-session-manager").waitFor();
+        await page.locator("#laolao-splash").waitFor({ state: "hidden" });
       }
       await page
         .getByText("已经查完了：有 3 条相关改动，说明文件也确认过了。", { exact: true })
