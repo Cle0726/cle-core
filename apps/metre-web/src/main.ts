@@ -1,4 +1,5 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
+import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
 //
@@ -39,10 +40,18 @@ import {
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import {
+  SidebarManagementBridge,
+  type SidebarSessionRow,
+} from "./controllers/sidebar-management-bridge.js";
+import type { SidebarActionsPort } from "./components/metre-app.js";
+import { createSafetyLivePort } from "./controllers/safety-live-port.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
 import type { EngineDescriptor, EngineMenuState } from "./components/engine-menu/engine-menu-state.js";
+import { buildExternalBridgePolicy } from "./components/permissions/external-perm-wiring.js";
+import type { RuntimeModeId } from "./components/permissions/perm-policy.js";
 import type { MetreSettingsState } from "./components/settings/settings-store.js";
 import type { ExportConfirmDetail } from "./components/export/metre-export-dialog.js";
 import { ApprovalController } from "./components/approval/approval-controller.js";
@@ -912,23 +921,39 @@ export async function bootstrap(): Promise<void> {
     url: resolveWebSocketUrl(config.basePath, location),
     ...(tokenInfo.token ? { token: tokenInfo.token } : {}),
     platform: typeof navigator !== "undefined" && navigator.platform ? navigator.platform : "web",
+    // Sidebar pin/archive/rename (sessions.patch) and archivedOnly sessions.delete
+    // are write-level; the client default is operator.read only.
+    scopes: ["operator.read", "operator.write"],
   });
 
   let sessions: readonly SessionRow[] = [];
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
+  const selectedRuntimeModes = new Map<string, RuntimeModeId>();
   let runtimeError: { message: string; code?: number } | null = null;
   const actionRpc = createExternalEngineDispatch({
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
     getMenu: () => selectedEngineMenu,
+    getPolicy: () => {
+      const engineId = selectedEngineMenu?.selectedEngineId?.trim();
+      return buildExternalBridgePolicy({
+        selectedEngineId: engineId,
+        safetyRuntimePolicy: safety.runtimePolicy,
+        selectedRuntimeMode: engineId ? (selectedRuntimeModes.get(engineId) ?? null) : null,
+      });
+    },
     onError: (error) => {
       runtimeError = describeDispatchError(error);
       requestRepaint?.();
     },
   });
   let lockStatus: MetreLockStatus | null = null;
+  const safety = createSafetyLivePort(
+    { rpc: gateway, getConnectionState: () => gateway.getState() },
+    () => lockStatus?.locked !== false,
+  );
   let approvalController: ApprovalController | null = null;
   let approvalThreadId: string | null = null;
   let approvalQueue: ApprovalQueue | null = null;
@@ -939,6 +964,59 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
+  const diffWorkbenchWire = bindDiffWorkbenchLive({
+    target: app,
+    rpc: gateway,
+    getConnectionState: () => gateway.getState(),
+    onChange: () => requestRepaint?.(),
+  });
+
+  // W7-WIRE (#426): sidebar pin/archive/rename/delete + status filter,
+  // backed by the gateway's sessions.patch/sessions.delete via the bridge.
+  // lastErrorByKey is tracked here (not inside the bridge, which only keeps
+  // one global lastError) so a failed row keeps its own inline message even
+  // while another row's action is in flight or just succeeded.
+  const sidebarBridge = new SidebarManagementBridge(gateway);
+  let sidebarLastErrorByKey: ReadonlyMap<string, string> = new Map();
+  const runSidebarAction = (key: string, action: () => Promise<{ ok: boolean; error?: string }>): void => {
+    void action().then((result) => {
+      if (disposed) {
+        return;
+      }
+      const next = new Map(sidebarLastErrorByKey);
+      if (result.ok) {
+        next.delete(key);
+      } else {
+        next.set(key, result.error ?? "操作失败，请重试");
+      }
+      sidebarLastErrorByKey = next;
+      paint();
+    });
+  };
+  const sidebarActions: SidebarActionsPort = {
+    get filter() {
+      return sidebarBridge.getSnapshot().filter;
+    },
+    get metaByKey() {
+      return sidebarBridge.getMetaByKey();
+    },
+    get pendingKeys() {
+      return new Set(sidebarBridge.getSnapshot().pendingKeys);
+    },
+    get lastErrorByKey() {
+      return sidebarLastErrorByKey;
+    },
+    setFilter: (filter) => {
+      sidebarBridge.setFilter(filter);
+    },
+    togglePin: (key) => runSidebarAction(key, () => sidebarBridge.togglePin(key)),
+    toggleArchive: (key) => runSidebarAction(key, () => sidebarBridge.toggleArchive(key)),
+    renameSession: (key, label) => runSidebarAction(key, () => sidebarBridge.renameSession(key, label)),
+    // Write scope may delete only archived sessions, and only with archivedOnly.
+    deleteSession: (key) =>
+      runSidebarAction(key, () => sidebarBridge.deleteSession(key, { archivedOnly: true })),
+  };
+  const unsubSidebar = sidebarBridge.subscribe(() => paint());
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
@@ -967,7 +1045,7 @@ export async function bootstrap(): Promise<void> {
     approvalThreadId = nextKey;
     approvalQueue = reconnectCatchup.getCachedApprovalQueue(nextKey);
     approvalRefreshSeq += 1;
-    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey) : null;
+    approvalController = nextKey ? new ApprovalController(actionRpc, nextKey, safety.execApprovalsGateway) : null;
   };
   syncApprovalController(selectedKey);
 
@@ -983,6 +1061,15 @@ export async function bootstrap(): Promise<void> {
 
   const handleEngineMenuChange = (next: EngineMenuState): void => {
     selectedEngineMenu = next;
+    paint();
+  };
+
+  const handleRuntimeModeChange = (modeId: RuntimeModeId): void => {
+    const engineId = selectedEngineMenu?.selectedEngineId?.trim();
+    if (!engineId || engineId === "built-in") {
+      return;
+    }
+    selectedRuntimeModes.set(engineId, modeId);
     paint();
   };
 
@@ -1011,6 +1098,7 @@ export async function bootstrap(): Promise<void> {
       connection: gateway.getState(),
       selectedKey,
       rpc: gateway,
+      safety,
       onManualRetry: () => gateway.start(),
       theme,
       locked,
@@ -1030,18 +1118,42 @@ export async function bootstrap(): Promise<void> {
         selectedEngineMenu,
       ),
       onEngineMenuChange: handleEngineMenuChange,
+      selectedRuntimeMode: selectedEngineMenu?.selectedEngineId
+        ? (selectedRuntimeModes.get(selectedEngineMenu.selectedEngineId.trim()) ?? null)
+        : null,
+      onRuntimeModeChange: handleRuntimeModeChange,
+      sidebarActions,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
+      ...diffWorkbenchWire.getModelFields(),
     };
   };
   requestRepaint = paint;
+  diffWorkbenchWire.setActiveThread(selectedKey);
 
   refreshSessions = async () => {
     try {
-      const payload = (await gateway.request("sessions.list", {})) as SessionsListResult;
+      // sessions.list returns active rows only; archived rows need archived: true.
+      // Without the second read an archived row vanishes and can never be deleted.
+      const [payload, archivedPayload] = await Promise.all([
+        gateway.request("sessions.list", {}) as Promise<SessionsListResult>,
+        (gateway.request("sessions.list", { archived: true }) as Promise<SessionsListResult>).catch(
+          () => null,
+        ),
+      ]);
       if (disposed) {
         return;
       }
-      sessions = (payload.sessions ?? []).filter(isSessionRow);
+      const activeRows = (payload.sessions ?? []).filter(isSessionRow);
+      const activeKeys = new Set(activeRows.map((row) => row.key));
+      const archivedRows: SessionRow[] = [];
+      for (const row of (archivedPayload?.sessions ?? []).filter(isSessionRow)) {
+        if (!activeKeys.has(row.key)) {
+          // the bridge reads the archived flag off the row
+          archivedRows.push(Object.assign({}, row, { archived: true }));
+        }
+      }
+      sessions = [...activeRows, ...archivedRows];
+      sidebarBridge.syncSessions(sessions as readonly SidebarSessionRow[]);
       paint();
     } catch {
       // PR-1 keeps last known tree on transient read failure.
@@ -1112,12 +1224,14 @@ export async function bootstrap(): Promise<void> {
       void refreshLockStatus();
       void refreshApprovals();
       void refreshSessions().then(() => runReconnectCatchup());
+      void diffWorkbenchWire.refreshActiveDiff();
     }
   });
   gateway.onEvent((event) => {
     if (event.event === "sessions.changed") {
       void refreshSessions();
     }
+    diffWorkbenchWire.ingestGatewayEvent(event);
   });
 
   const unsubBoard = liveFacade.onBoardStateChange(() => paint());
@@ -1130,6 +1244,7 @@ export async function bootstrap(): Promise<void> {
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
+    diffWorkbenchWire.ingestThreadEvent(envelope);
     if (isApprovalRelatedThreadEvent(envelope)) {
       if (envelope.threadId === selectedKey) {
         void refreshApprovals();
@@ -1149,6 +1264,7 @@ export async function bootstrap(): Promise<void> {
     }
     selectedKey = detail.key;
     syncApprovalController(selectedKey);
+    diffWorkbenchWire.setActiveThread(selectedKey);
     const url = new URL(location.href);
     url.searchParams.set("session", detail.key);
     history.replaceState(null, "", url);
@@ -1173,6 +1289,7 @@ export async function bootstrap(): Promise<void> {
     setSelectedKey: (key) => {
       selectedKey = key;
       syncApprovalController(selectedKey);
+      diffWorkbenchWire.setActiveThread(selectedKey);
       const url = new URL(location.href);
       if (key) {
         url.searchParams.set("session", key);
@@ -1210,6 +1327,7 @@ export async function bootstrap(): Promise<void> {
     approvalRefreshSeq += 1;
     unsubBoard();
     unsubProviders();
+    unsubSidebar();
     liveFacade.dispose();
     actionsHandle.dispose();
   };

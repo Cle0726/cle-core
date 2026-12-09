@@ -42,6 +42,7 @@ export class MetreShortcutsHelp extends LitElement {
       position: fixed;
       inset: 0;
       background: rgba(27, 26, 24, 0.36);
+      -webkit-backdrop-filter: blur(6px);
       backdrop-filter: blur(6px);
       display: flex;
       align-items: center;
