@@ -19,7 +19,13 @@
  *     before the connected-project line), the manual-bot note and the game-fx
  *     custom-details note;
  *   - the connector panel (connector-panel.ts, `pk-settings__` prefix): its
- *     card() hint and the static RECIPES subtitles under the four tiles.
+ *     card() hint, the static RECIPES subtitles under the four tiles, and the
+ *     lone plug icon above its title;
+ *   - the Feishu / QQ "use an existing bot" disclosure while it is closed and
+ *     its channel is not ready (inputs disabled because the channel reports
+ *     unavailable, or the channel's status line is an error because its state
+ *     could not be read): otherwise its summary is a label with no control.
+ *     Once ready, or while open (a manual-connect error), it shows.
  * Excluded even when matched: live regions, the character counter, and the
  * three cards whose hint/row text is written at runtime (metre-allow,
  * installed apps rows, feedback). */
@@ -36,7 +42,14 @@ html[data-laolao-mode="metre"]
     .pinkie-user-settings__messaging-manual > .pinkie-user-settings__soft-note,
     .pk-gamefx-custom > .pinkie-user-settings__soft-note,
     #pinkie-connectors > .pk-settings__card-header + .pk-settings__card-hint,
-    #pinkie-connectors .pk-cap__recipe-copy > small
+    #pinkie-connectors .pk-cap__recipe-copy > small,
+    #pinkie-connectors > .pk-settings__card-header > .pk-settings__icon,
+    .pinkie-user-settings__messaging-manual:not([open]):has(
+      .pinkie-user-settings__messaging-input:disabled
+    ),
+    .pinkie-user-settings__messaging-manual:not([open]):has(
+      ~ .pinkie-user-settings__status[data-state="error"]
+    )
   ):not(
     [role="status"],
     [role="alert"],
@@ -46,5 +59,13 @@ html[data-laolao-mode="metre"]
     .pk-apps-row *,
     #pinkie-feedback-card *
   ) {
+  display: none;
+}
+
+/* The allow-list status line is a live region shared with errors, "正在读…"
+ * and the permission-level states, so the rule above never hides it. Only
+ * when it merely restates the list rule ("清单里的命令直接跑…") does
+ * metre-allow.ts mark it data-kind="explain"; that text alone goes. */
+html[data-laolao-mode="metre"] #laolao-user-settings .pk-metre-allow__status[data-kind="explain"] {
   display: none;
 }

@@ -163,6 +163,7 @@ function auditInPage() {
     throw new Error("settings host missing");
   }
   const rules = [];
+  const explainRules = [];
   const walk = (list) => {
     for (const rule of list) {
       if (rule.cssRules) {
@@ -170,12 +171,16 @@ function auditInPage() {
       }
       const sel = rule.selectorText || "";
       if (
-        sel.includes('data-laolao-mode="metre"') &&
-        sel.includes("#laolao-user-settings") &&
-        sel.includes("pinkie-user-settings__intro-copy") &&
-        rule.style?.display === "none"
+        !sel.includes('data-laolao-mode="metre"') ||
+        !sel.includes("#laolao-user-settings") ||
+        rule.style?.display !== "none"
       ) {
+        continue;
+      }
+      if (sel.includes("pinkie-user-settings__intro-copy")) {
         rules.push(sel);
+      } else if (sel.includes("pk-metre-allow__status") && sel.includes('data-kind="explain"')) {
+        explainRules.push(sel);
       }
     }
   };
@@ -227,7 +232,11 @@ function auditInPage() {
     // A connected server's address line.
     connectorMeta: q(".pk-conn__meta"),
   };
-  const matched = (n) => Boolean(copyRule) && n.matches(copyRule);
+  const explainRule = explainRules[0] || "";
+  // Allow-list status restating the list rule (metre-allow.ts data-kind).
+  const allowExplain = required.allowStatus.filter((n) => n.dataset.kind === "explain");
+  const matched = (n) =>
+    (Boolean(copyRule) && n.matches(copyRule)) || (Boolean(explainRule) && n.matches(explainRule));
   const isVisible = (node) => {
     const style = getComputedStyle(node);
     return (
@@ -237,14 +246,17 @@ function auditInPage() {
       node.getClientRects().length > 0
     );
   };
-  const liveSet = new Set([...Object.values(required), ...Object.values(optional)].flat());
+  const isExplain = (n) => allowExplain.includes(n);
+  const liveSet = new Set(
+    [...Object.values(required), ...Object.values(optional)].flat().filter((n) => !isExplain(n)),
+  );
   const missing = Object.entries(required)
     .filter(([, nodes]) => nodes.length === 0)
     .map(([name]) => name);
   const hiddenLive = [];
   for (const [name, nodes] of Object.entries({ ...required, ...optional })) {
     for (const n of nodes) {
-      if (matched(n)) {
+      if (!isExplain(n) && matched(n)) {
         hiddenLive.push(`${name}: ${n.textContent.trim().slice(0, 40)}`);
       }
     }
@@ -258,14 +270,42 @@ function auditInPage() {
       ),
     )
     .concat(".pk-cap__recipe-copy > small");
-  const copyNodes = q(copyClasses.join(", ")).filter((n) => !liveSet.has(n));
+  // Not copy classes but the same kind of noise: the lone plug icon above the
+  // connector title, and a Feishu / QQ "使用已有机器人" disclosure whose
+  // inputs are disabled (channel not ready) — a label with no control.
+  const connectorIcon = q("#pinkie-connectors > .pk-settings__card-header > .pk-settings__icon");
+  // Not ready = inputs disabled (unavailable) or the channel status is an error
+  // (state could not be read); the status line comes after the disclosure.
+  const manualOrphans = q(".pinkie-user-settings__messaging-manual:not([open])").filter(
+    (d) =>
+      d.querySelector(".pinkie-user-settings__messaging-input:disabled") ||
+      d.parentElement?.querySelector(':scope > .pinkie-user-settings__status[data-state="error"]'),
+  );
+  const manualAll = q(".pinkie-user-settings__messaging-manual").length;
+  const copyNodes = [
+    ...q(copyClasses.join(", ")).filter((n) => !liveSet.has(n)),
+    ...allowExplain,
+    ...connectorIcon,
+    ...manualOrphans,
+  ];
   const connectorCopy = q(
-    "#pinkie-connectors > .pk-settings__card-hint, #pinkie-connectors .pk-cap__recipe-copy > small",
+    "#pinkie-connectors > .pk-settings__card-hint, #pinkie-connectors .pk-cap__recipe-copy > small, #pinkie-connectors > .pk-settings__card-header > .pk-settings__icon",
   );
   const visibleCopy = copyNodes.filter(isVisible).map((n) => n.textContent.trim().slice(0, 40));
   const hiddenCopy = copyNodes.filter((n) => matched(n)).length;
   return {
     ruleCount: rules.length,
+    explainRuleCount: explainRules.length,
+    allowExplain: allowExplain.length,
+    allowExplainHidden: allowExplain.filter((n) => matched(n) && !isVisible(n)).length,
+    // Any other allow-list status (error, "正在读…", level state) must show.
+    allowStateHidden: required.allowStatus
+      .filter((n) => !isExplain(n) && !isVisible(n))
+      .map((n) => n.textContent.trim().slice(0, 40)),
+    connectorIcon: connectorIcon.length,
+    manualAll,
+    manualOrphans: manualOrphans.length,
+    manualOrphansHidden: manualOrphans.filter((n) => matched(n) && !isVisible(n)).length,
     missing,
     hiddenLive,
     visibleCopy,
@@ -281,7 +321,6 @@ function auditInPage() {
     kernelText: required.kernelNote[0]?.textContent.trim() ?? "",
     kernelShown: required.kernelNote.some(isVisible),
     allowEmptyShown: required.allowEmpty.some(isVisible),
-    allowStatusShown: required.allowStatus.some(isVisible),
   };
 }
 
@@ -338,9 +377,24 @@ async function audit(page) {
   assert.deepEqual(result.hiddenLive, [], "the Metre copy rule must not match any live status");
   assert.ok(result.hiddenCopy >= 8, `static explanation must be hidden (got ${result.hiddenCopy})`);
   assert.deepEqual(result.visibleCopy, [], "Metre settings must show no explanatory copy");
+  assert.equal(result.explainRuleCount, 1, "the allow-list explain rule must ship in the bundle");
+  // The scenario's allowlist + on-miss empty file paints the rule restatement.
+  assert.ok(result.allowExplain >= 1, "allow-list status must carry data-kind=explain");
+  assert.equal(
+    result.allowExplainHidden,
+    result.allowExplain,
+    "allow-list rule restatement must be hidden in Metre",
+  );
+  assert.deepEqual(result.allowStateHidden, [], "other allow-list states must show");
+  assert.equal(result.connectorIcon, 1, "connector panel plug icon must exist");
+  assert.equal(
+    result.manualOrphansHidden,
+    result.manualOrphans,
+    "not-ready 使用已有机器人 disclosures must be hidden",
+  );
   assert.ok(
-    result.connectorCopy >= 5,
-    `connector hint + recipe subtitles (got ${result.connectorCopy})`,
+    result.connectorCopy >= 6,
+    `connector icon + hint + recipe subtitles (got ${result.connectorCopy})`,
   );
   assert.equal(
     result.connectorCopyHidden,
@@ -351,7 +405,6 @@ async function audit(page) {
   assert.ok(result.visibleSwitches >= 4, `controls must stay (got ${result.visibleSwitches})`);
   assert.ok(result.kernelShown, `kernel version line must show (got "${result.kernelText}")`);
   assert.ok(result.allowEmptyShown, "allow-list empty state must show");
-  assert.ok(result.allowStatusShown, "allow-list status must show");
   return result;
 }
 
@@ -406,8 +459,40 @@ for (const [suffix, title] of [
     name: `metre-settings-plain-${suffix}`,
     setup: async ({ page }) => {
       await openMetreSettings(page);
+      if (suffix === "connect") {
+        // This scenario has no Feishu / QQ backend: both channels settle as
+        // "未就绪" (disabled inputs or an error status). Wait for that, so the
+        // orphan-label check below runs on settled state, not before it.
+        await page.waitForFunction(
+          () => {
+            const all = [
+              ...document.querySelectorAll(
+                "#laolao-user-settings .pinkie-user-settings__messaging-manual",
+              ),
+            ];
+            return (
+              all.length >= 2 &&
+              all.every(
+                (d) =>
+                  d.querySelector(".pinkie-user-settings__messaging-input:disabled") ||
+                  d.parentElement?.querySelector(
+                    ':scope > .pinkie-user-settings__status[data-state="error"]',
+                  ),
+              )
+            );
+          },
+          null,
+          { timeout: 30_000 },
+        );
+      }
       await scrollToTitle(page, title);
-      await audit(page);
+      const result = await audit(page);
+      if (suffix === "connect") {
+        assert.ok(
+          result.manualOrphans >= 2 && result.manualOrphans === result.manualAll,
+          `Feishu + QQ 使用已有机器人 must be hidden while not ready (${result.manualOrphans}/${result.manualAll})`,
+        );
+      }
     },
   });
 }

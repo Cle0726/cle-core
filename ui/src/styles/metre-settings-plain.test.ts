@@ -244,6 +244,8 @@ describe("Metre settings plain", () => {
       setTimeout(resolve, 0);
     });
     const box = document.getElementById("pinkie-connectors")!;
+    const icon = box.querySelector(":scope > .pk-settings__card-header > .pk-settings__icon")!;
+    expect(icon.textContent).toBe("🔌");
     const hint = box.querySelector(":scope > .pk-settings__card-hint")!;
     expect(hint.textContent).toContain("密钥只存在这台电脑上");
     const subtitles = [...box.querySelectorAll(".pk-cap__recipe-copy > small")];
@@ -257,15 +259,116 @@ describe("Metre settings plain", () => {
 
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     expect(shown(hint)).toBe(false);
+    expect(shown(icon)).toBe(false);
     expect(subtitles.filter(shown).map((n) => n.textContent)).toEqual([]);
     expect(labels.filter((n) => !shown(n)).map((n) => n.textContent)).toEqual([]);
     expect(shown(status)).toBe(true);
 
     for (const mode of ["project", "study", "unlimited", "pinkie"]) {
       document.documentElement.setAttribute("data-laolao-mode", mode);
-      expect([hint, ...subtitles].every(shown), mode).toBe(true);
+      expect([hint, icon, ...subtitles].every(shown), mode).toBe(true);
     }
     panel.dispose();
+  });
+
+  it("hides the 'use an existing bot' disclosure only while its channel is not ready", () => {
+    const { scroll } = buildSettings();
+    // Mirrors laolao-settings-user.js messagingConnection(): the disclosure,
+    // then the accounts list, then the channel's status line.
+    const build = (disabled: boolean, statusState = "") => {
+      const section = el("div", `${S}messaging-connection`, scroll);
+      const manual = el("details", `${S}messaging-manual`, section);
+      const summary = el("summary", `${S}channels-summary`, manual, "使用已有机器人");
+      const form = el("form", `${S}messaging-form`, manual);
+      for (const name of ["App ID", "App Secret"]) {
+        const field = el("label", `${S}messaging-field`, form);
+        el("span", `${S}row-title`, field, name);
+        const input = el("input", `${S}messaging-input`, field) as HTMLInputElement;
+        input.disabled = disabled;
+      }
+      el("div", `${S}messaging-accounts`, section);
+      const status = el(
+        "p",
+        `${S}status`,
+        section,
+        statusState ? "飞书连接暂时还没准备好，稍后再试。" : "",
+      );
+      status.setAttribute("aria-live", "polite");
+      status.dataset.state = statusState;
+      return { manual: manual as HTMLDetailsElement, summary, status };
+    };
+    // Channel reports unavailable: inputs disabled, status error.
+    const unavailable = build(true, "error");
+    // Channel state could not be read: inputs still enabled, status error.
+    const unread = build(false, "error");
+    const ready = build(false);
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    expect(shown(unavailable.manual)).toBe(false);
+    expect(shown(unread.manual)).toBe(false);
+    expect(shown(unread.status)).toBe(true);
+    expect(shown(ready.manual)).toBe(true);
+    expect(shown(ready.summary)).toBe(true);
+    // Already open (e.g. a manual-connect error): the user is using it; keep it.
+    unread.manual.open = true;
+    expect(shown(unread.manual)).toBe(true);
+    unread.manual.open = false;
+
+    for (const mode of ["project", "study", "unlimited", "pinkie"]) {
+      document.documentElement.setAttribute("data-laolao-mode", mode);
+      expect([unavailable.manual, unread.manual].every(shown), mode).toBe(true);
+    }
+  });
+
+  it("hides the allow-list rule restatement but keeps its states and errors", async () => {
+    // The card only paints in Metre.
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const { scroll } = buildSettings();
+    let fail = false;
+    let file: Record<string, unknown> = {
+      version: 1,
+      defaults: { security: "allowlist", ask: "on-miss" },
+    };
+    const allow = createMetreAllow({
+      doc: document,
+      win: window,
+      gwRequest: async () => {
+        if (fail) {
+          throw new Error("gateway down");
+        }
+        return { file, hash: "h" };
+      },
+    });
+    allow.mount(scroll);
+    await allow.reload();
+    const status = scroll.querySelector<HTMLElement>(".pk-metre-allow__status")!;
+    expect(status.textContent).toBe("清单里的命令直接跑，清单外的先问你。");
+    expect(status.dataset.kind).toBe("explain");
+    expect(shown(status)).toBe(false);
+    // The hiding rule itself is Metre-scoped.
+    for (const mode of ["project", "study", "unlimited", "pinkie"]) {
+      document.documentElement.setAttribute("data-laolao-mode", mode);
+      expect(shown(status), mode).toBe(true);
+    }
+
+    // Permission-level states are status, not explanation.
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    file = { version: 1, defaults: { security: "allowlist", ask: "always" } };
+    await allow.reload();
+    expect(status.textContent).toContain("清单暂时不起作用");
+    expect(status.dataset.kind).toBe("");
+    expect(shown(status)).toBe(true);
+
+    // A read error replaces it and shows.
+    file = { version: 1, defaults: { security: "allowlist", ask: "on-miss" } };
+    await allow.reload();
+    expect(shown(status)).toBe(false);
+    fail = true;
+    await allow.reload();
+    expect(status.textContent).toContain("读不到审批设置");
+    expect(status.dataset.kind).toBe("");
+    expect(shown(status)).toBe(true);
+    allow.detach();
   });
 
   it("obeys the UI red lines: no !important, no :host-context, no brand word", () => {
