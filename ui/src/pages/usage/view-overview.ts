@@ -767,7 +767,10 @@ function renderUsageInsights(
             value: cacheHitLabel,
             sub: `${formatTokens(totals.cacheRead)} ${t("usage.overview.cached")} · ${formatTokens(cacheBase)} ${t("usage.overview.prompt")}`,
             tone: cacheHitRate > 0.6 ? "good" : cacheHitRate > 0.3 ? "warn" : "bad",
-            className: "usage-summary-card--medium",
+            className:
+              cacheBase > 0
+                ? "usage-summary-card--medium"
+                : "usage-summary-card--medium pk-usage-no-cache",
           })}
           ${renderSummaryStat({
             title: t("usage.overview.errorRate"),
