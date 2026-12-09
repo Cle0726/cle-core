@@ -101,6 +101,65 @@ describe("MetreApp live recap boot", () => {
     app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));
     expect(localStorage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toBeNull();
   });
+
+  it("refreshes live usage when an onThreadEvent arrives after the throttle window", async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method !== "sessions.usage") {
+        return {};
+      }
+      return { sessions: [{ key: THREAD_ID }], totals: { input: 1, output: 2 } };
+    });
+    const app = document.createElement("metre-app");
+    app.model = {
+      ...app.model,
+      rpc: { request },
+      sessions: [{ key: THREAD_ID, label: "Test" }],
+      connection: "connected",
+    };
+    document.body.appendChild(app);
+    await vi.waitFor(() => expect(app.shadowRoot?.querySelector("metre-recap-bar")).not.toBeNull());
+    const usageCalls = () => request.mock.calls.filter(([method]) => method === "sessions.usage");
+    expect(usageCalls()).toHaveLength(1);
+    const now = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 60_000);
+    try {
+      app.onThreadEvent(envelope(1));
+      expect(usageCalls()).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("renders live context as the composer's usage-ratio unless the shell supplies telemetrySummary", async () => {
+    const totals = { input: 100, output: 25, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
+    const latency = { sampleCount: 1, avgFirstTokenMs: 10, avgTotalMs: 30, p95TotalMs: 30 };
+    const request = vi.fn(async () => ({
+      sessions: [{ key: THREAD_ID }],
+      totals,
+      latency,
+      context: { used: 128, limit: 512 },
+    }));
+    const app = document.createElement("metre-app");
+    app.model = {
+      ...app.model,
+      rpc: { request },
+      sessions: [{ key: THREAD_ID, label: "Test" }],
+      connection: "connected",
+    };
+    document.body.appendChild(app);
+    const usageRatio = () => app.shadowRoot?.querySelector("metre-composer-bar")?.getAttribute("usage-ratio");
+    await vi.waitFor(() => expect(usageRatio()).toBe("0.25"));
+    app.model = {
+      ...app.model,
+      telemetrySummary: {
+        usage: totals,
+        latency,
+        context: { used: 384, limit: 512, approximate: false, compactionBudget: null },
+      },
+    };
+    await app.updateComplete;
+    expect(usageRatio()).toBe("0.75");
+  });
 });
 
 function envelope(sequence: number, kind = "assistant_message"): ThreadEventEnvelope {
