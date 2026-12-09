@@ -473,6 +473,29 @@ describe("renderer", () => {
     expect(handle.status().renderers).toBe(1);
   });
 
+  it("dispose unhooks visibility and reduced-motion changes without scheduling a frame", () => {
+    // Isolate the event sources so other handles in this document cannot affect the count.
+    const doc = document.implementation.createHTMLDocument();
+    const media = Object.assign(new EventTarget(), { matches: false });
+    const fakeWindow = { matchMedia: () => media } as unknown as Window;
+    const { handle, target, raf } = setUp({
+      extra: { document: doc, window: fakeWindow, isReducedMotion: undefined },
+    });
+    doc.body.append(target);
+    handle.mount(target, "active");
+    const checkTheme = vi.spyOn(doc.documentElement, "matches");
+    doc.dispatchEvent(new Event("visibilitychange"));
+    media.dispatchEvent(new Event("change"));
+    expect(checkTheme).toHaveBeenCalledTimes(2);
+
+    handle.dispose();
+    checkTheme.mockClear();
+    doc.dispatchEvent(new Event("visibilitychange"));
+    media.dispatchEvent(new Event("change"));
+    expect(checkTheme).not.toHaveBeenCalled();
+    expect(raf.pendingCount()).toBe(0);
+  });
+
   it("park detaches from its target (keeping the canvas); dispose drops it", () => {
     const { raf, target, handle } = setUp();
     handle.mount(target, "active");

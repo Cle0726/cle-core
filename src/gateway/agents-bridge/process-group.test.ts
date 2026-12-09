@@ -130,7 +130,7 @@ describe("buildWatchdogScript", () => {
     expect(script).toContain("# watchdog interval 1000ms parent=777 child=4242");
     expect(script).toContain("while kill -0 777 2>/dev/null; do");
     expect(script).toContain("if ! kill -0 4242 2>/dev/null; then");
-    expect(script).toContain("kill -KILL -- -4242 >/dev/null 2>&1 || :");
+    expect(script).toContain("kill -KILL -4242 >/dev/null 2>&1 || :");
     expect(script).not.toContain("-SIGKILL");
     expect(script).toContain('rm -f -- "$0" 2>/dev/null || :');
     expect(script).not.toContain("while :; do");

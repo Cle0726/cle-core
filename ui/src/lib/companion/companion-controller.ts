@@ -3358,7 +3358,33 @@ export function createCompanionController(
   };
 
   const mount = (): void => {
-    if (destroyed || suspended) {
+    if (destroyed) {
+      return;
+    }
+    if (rawMode() === "metre") {
+      if (buddy?.isConnected || menu?.isConnected) {
+        requestVersion += 1;
+        hideBubble();
+        hideMenu();
+        if (settingsDialog?.open) {
+          settingsDialog.close();
+        }
+        if (buddy && menu) {
+          buddy.append(menu);
+        }
+        buddy?.remove();
+        focusTrack?.remove();
+        if (rig) {
+          const old = rig;
+          rig = null;
+          old.destroy();
+        }
+        buddy?.classList.remove("is-rig");
+        rigTried = false;
+      }
+      return;
+    }
+    if (suspended) {
       return;
     }
     const shell = doc.querySelector<HTMLElement>(".agent-chat__composer-shell");
@@ -3662,6 +3688,7 @@ export function createCompanionController(
       ambient.sync();
     });
     addListener(win, "laolao:modechange", () => {
+      mount();
       ambient.sync();
     });
     addListener(win, "pinkie:tuning-change", (rawEvent) => {

@@ -712,6 +712,8 @@ export function createCompactionGlyph(options: CompactionGlyphOptions = {}): Com
   }
 
   function dispose(): void {
+    doc.removeEventListener("visibilitychange", refresh);
+    media?.removeEventListener?.("change", onMotionChange);
     stop();
     resizeObserver?.disconnect();
     themeObserver?.disconnect();
@@ -733,12 +735,13 @@ export function createCompactionGlyph(options: CompactionGlyphOptions = {}): Com
     };
   }
 
-  media?.addEventListener?.("change", () => {
+  function onMotionChange(): void {
     if (host) {
       host.dataset.mode = modeName();
     }
     refresh();
-  });
+  }
+  media?.addEventListener?.("change", onMotionChange);
   doc.addEventListener("visibilitychange", refresh);
 
   return { mount, setVisible, park, dispose, status };
