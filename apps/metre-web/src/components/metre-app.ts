@@ -1459,15 +1459,17 @@ export class MetreApp extends LitElement {
                   关闭
                 </button>
               </header>
-              ${memoryEditor?.loading
-                ? html`<p class="memory-overlay-status" role="status">正在加载项目记忆…</p>`
-                : nothing}
-              ${memoryEditor?.error
-                ? html`<p class="memory-overlay-error" role="alert">${memoryEditor.error}</p>`
-                : nothing}
               ${memoryEditor?.supported === false
-                ? html`<p class="memory-overlay-status" role="status">当前网关未启用项目记忆服务</p>`
-                : html`<metre-memory-editor .items=${memoryEditor?.items ?? []}></metre-memory-editor>`}
+                ? html`<p class="memory-overlay-error" role="alert">记忆服务未启用</p>`
+                : html`
+                    ${memoryEditor?.loading
+                      ? html`<p class="memory-overlay-status" role="status">正在加载项目记忆…</p>`
+                      : nothing}
+                    ${memoryEditor?.error
+                      ? html`<p class="memory-overlay-error" role="alert">${memoryEditor.error}</p>`
+                      : nothing}
+                    <metre-memory-editor .items=${memoryEditor?.items ?? []}></metre-memory-editor>
+                  `}
             </section>
           </div>`
         : nothing}
