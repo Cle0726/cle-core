@@ -1,0 +1,585 @@
+/* K6: laolao-learning-stage.css — the fallback quiz stage above the composer, the composer
+ * 「笔记」 button, the learning toast and the 「记笔记」 selection button, installed by
+ * lib/learning-suite/learning-stage-boot.ts. Only rules for classes something still renders are
+ * kept (the notes drawer / packs / radar / review / manuscript / tools tray rules styled UI
+ * that no script builds any more). Class names are unchanged so laolao-night.css keeps
+ * matching; motion only runs behind the reduced-motion gate. */
+:root {
+  --learning-pink: #e84f9a;
+  --learning-pink-deep: #a72c70;
+  --learning-violet: #7b63c8;
+  --learning-ink: #3f3159;
+  --learning-paper: rgba(255, 250, 254, 0.91);
+}
+
+.laolao-learning-notebook-button {
+  min-width: 0;
+  height: 31px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(107, 69, 92, 0.78);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 590;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+}
+.laolao-learning-notebook-button:hover {
+  border-color: rgba(125, 85, 112, 0.13);
+  background: rgba(255, 255, 255, 0.34);
+  color: #6e4961;
+}
+.laolao-learning-notebook-button:active {
+  background: rgba(105, 72, 101, 0.08);
+}
+.laolao-learning-notebook-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.laolao-learning-stage {
+  position: relative;
+  box-sizing: border-box;
+  width: min(100% - 20px, 1060px);
+  margin: 0 auto 10px;
+  min-height: 164px;
+  overflow: hidden;
+  border: 1px solid rgba(218, 93, 157, 0.27);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 91% 12%, rgba(255, 229, 245, 0.92) 0 8%, transparent 28%),
+    linear-gradient(
+      136deg,
+      rgba(255, 252, 254, 0.94),
+      rgba(249, 235, 249, 0.89) 62%,
+      rgba(237, 228, 255, 0.88)
+    );
+  color: var(--learning-ink);
+  box-shadow:
+    0 15px 44px rgba(87, 42, 95, 0.12),
+    inset 0 1px rgba(255, 255, 255, 0.75);
+  isolation: isolate;
+}
+.laolao-learning-stage[hidden] {
+  display: none;
+}
+.laolao-learning-stage::before,
+.laolao-learning-stage::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 999px;
+}
+.laolao-learning-stage::before {
+  width: 180px;
+  height: 180px;
+  left: -72px;
+  bottom: -112px;
+  border: 24px solid rgba(238, 107, 172, 0.08);
+}
+.laolao-learning-stage::after {
+  width: 7px;
+  height: 7px;
+  right: 166px;
+  top: 31px;
+  background: #fff;
+  box-shadow:
+    17px 18px 0 2px rgba(255, 204, 235, 0.72),
+    -19px 29px 0 1px rgba(255, 255, 255, 0.9);
+}
+.laolao-learning-stage.is-resolved {
+  background:
+    radial-gradient(circle at 88% 18%, rgba(255, 241, 186, 0.48), transparent 25%),
+    linear-gradient(
+      136deg,
+      rgba(255, 253, 251, 0.96),
+      rgba(251, 235, 247, 0.9) 61%,
+      rgba(237, 230, 255, 0.9)
+    );
+}
+.laolao-learning-stage__body {
+  position: relative;
+  z-index: 2;
+  box-sizing: border-box;
+  width: calc(100% - 156px);
+  max-height: min(48vh, 480px);
+  padding: 21px 18px 18px 24px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.laolao-learning-stage.has-no-art .laolao-learning-stage__body {
+  width: 100%;
+}
+.laolao-learning-stage__eyebrow {
+  color: var(--learning-pink-deep);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: none;
+}
+.laolao-learning-stage__question {
+  margin: 6px 0 12px;
+  color: #342849;
+  font-size: clamp(16px, 1.5vw, 20px);
+  line-height: 1.45;
+  font-weight: 760;
+  white-space: pre-wrap;
+}
+.laolao-learning-stage__lead,
+.laolao-learning-result__feedback,
+.laolao-learning-result__explanation {
+  margin: 7px 0;
+  color: #665a78;
+  font-size: 13px;
+  line-height: 1.62;
+  white-space: pre-wrap;
+}
+.laolao-learning-stage__art {
+  position: absolute;
+  z-index: 1;
+  right: -4px;
+  bottom: -20px;
+  width: 170px;
+  height: 170px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 10px rgba(112, 42, 92, 0.14));
+  pointer-events: none;
+  user-select: none;
+}
+.laolao-learning-stage__answers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+.laolao-learning-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  min-height: 44px;
+  padding: 7px 11px 7px 8px;
+  border: 1px solid rgba(142, 99, 171, 0.17);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.62);
+  cursor: pointer;
+}
+.laolao-learning-option:hover {
+  border-color: rgba(220, 82, 151, 0.44);
+}
+.laolao-learning-option:has(input:checked) {
+  border-color: rgba(219, 66, 143, 0.68);
+  background: rgba(255, 237, 247, 0.9);
+  box-shadow: 0 0 0 2px rgba(228, 85, 157, 0.09);
+}
+.laolao-learning-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.laolao-learning-option__badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  color: #9e4073;
+  background: rgba(246, 218, 235, 0.78);
+  font-size: 12px;
+  font-weight: 760;
+}
+.laolao-learning-option__text {
+  color: #4d405f;
+  font-size: 13px;
+  line-height: 1.42;
+}
+.laolao-learning-stage__answer {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 64px;
+  padding: 11px 13px;
+  border: 1px solid rgba(170, 101, 154, 0.24);
+  border-radius: 14px;
+  outline: none;
+  color: #423550;
+  background: rgba(255, 255, 255, 0.7);
+  font: inherit;
+  line-height: 1.55;
+}
+.laolao-learning-stage__answer:focus {
+  border-color: rgba(216, 75, 145, 0.65);
+  box-shadow: 0 0 0 3px rgba(227, 91, 158, 0.1);
+}
+.laolao-learning-stage__hint {
+  margin: 5px 0 9px;
+  color: #7d5f79;
+  font-size: 12px;
+}
+.laolao-learning-stage__hint summary {
+  cursor: pointer;
+  color: #b03c78;
+}
+.laolao-learning-stage__hint p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
+.laolao-learning-stage__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  /* The composer Pinkie is 168px wide at right:72px (132px at right:36px below 850px)
+     and sits above the input, reaching over the stage's bottom-right corner. Keep
+     提交答案 inside the body but clear of that box instead of covering it: the body's
+     right edge sits near the composer's right edge, so reserve the full buddy width
+     plus a small gutter. */
+  padding-right: 184px;
+}
+.laolao-learning-stage__items {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0 12px;
+  color: var(--learning-ink);
+  font-size: 11px;
+}
+.laolao-learning-stage__items > span {
+  margin-right: 5px;
+}
+.laolao-learning-stage__item {
+  width: 29px;
+  height: 29px;
+  border: 1px solid rgba(126, 84, 111, 0.24);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.laolao-learning-stage__item[aria-current="true"] {
+  outline: 2px solid var(--learning-pink);
+  outline-offset: 1px;
+}
+.laolao-learning-stage__item[data-state="correct"] {
+  background: rgba(55, 153, 102, 0.13);
+}
+.laolao-learning-stage__item[data-state="practice"] {
+  background: rgba(227, 128, 65, 0.14);
+}
+.laolao-learning-stage__item[data-state="pending"] {
+  border-style: dashed;
+}
+.laolao-learning-stage__confidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0 auto 0 0;
+  padding: 0;
+  border: 0;
+  color: #786780;
+  font-size: 12px;
+}
+.laolao-learning-stage__confidence-row legend {
+  margin: 0 0 5px;
+  padding: 0;
+  font-size: 11px;
+}
+.laolao-learning-stage__confidence {
+  width: auto;
+  padding: 5px 9px;
+  border: 1px solid rgba(126, 84, 111, 0.2);
+  border-radius: 999px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  accent-color: var(--learning-pink);
+}
+.laolao-learning-stage__confidence[aria-pressed="true"] {
+  color: var(--learning-pink-deep);
+  border-color: var(--learning-pink);
+  background: rgba(232, 79, 154, 0.09);
+}
+.laolao-learning-stage__submitted {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(126, 84, 111, 0.18);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.laolao-learning-stage__submitted strong {
+  font-size: 11px;
+  opacity: 0.75;
+}
+.laolao-learning-stage__submitted p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.laolao-learning-stage__submitted small {
+  display: block;
+  margin-top: 6px;
+  opacity: 0.75;
+}
+.laolao-learning-stage__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.laolao-learning-stage__correction {
+  margin: 8px 0;
+  font-size: 11px;
+  opacity: 0.85;
+}
+.laolao-learning-stage__correction summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+.laolao-learning-stage__correction .laolao-learning-stage__answer {
+  display: block;
+  margin-bottom: 6px;
+}
+.laolao-learning-stage__status {
+  margin: 8px 0 0;
+  color: #80667e;
+  font-size: 12px;
+}
+.laolao-learning-stage__status[data-error="1"] {
+  color: #b53b65;
+}
+.laolao-learning-stage button:focus-visible {
+  outline: 2px solid var(--learning-pink);
+  outline-offset: 3px;
+}
+
+.laolao-learning-button {
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 1px solid rgba(126, 86, 113, 0.17);
+  border-radius: 10px;
+  color: #765369;
+  background: rgba(255, 255, 255, 0.42);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 620;
+  cursor: pointer;
+  box-shadow: none;
+}
+.laolao-learning-button:hover {
+  border-color: rgba(126, 86, 113, 0.3);
+  background: rgba(255, 255, 255, 0.62);
+}
+.laolao-learning-button--primary {
+  border-color: rgba(112, 76, 104, 0.2);
+  color: #68485e;
+  background: rgba(111, 77, 106, 0.095);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.42);
+}
+.laolao-learning-button--primary:hover {
+  border-color: rgba(112, 76, 104, 0.32);
+  background: rgba(111, 77, 106, 0.14);
+}
+.laolao-learning-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.laolao-learning-result {
+  display: inline-flex;
+  margin: 2px 0 6px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  color: #745d83;
+  background: rgba(238, 225, 249, 0.74);
+  font-size: 13px;
+  font-weight: 700;
+}
+.laolao-learning-result.is-correct {
+  color: #28775e;
+  background: rgba(212, 246, 232, 0.76);
+}
+.laolao-learning-result.is-incorrect {
+  color: #a04468;
+  background: rgba(255, 226, 237, 0.82);
+}
+.laolao-learning-result__criteria {
+  margin: 8px 0;
+  padding-left: 20px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.laolao-learning-result__error {
+  font-size: 12px;
+}
+.laolao-learning-keypoint {
+  margin: 10px 0 2px;
+  padding: 10px 12px;
+  border-left: 3px solid #e5529c;
+  border-radius: 3px 12px 12px 3px;
+  color: #594665;
+  background: rgba(255, 245, 210, 0.54);
+  font-size: 13px;
+  line-height: 1.58;
+  white-space: pre-wrap;
+}
+
+/* Internal learning control turns stay in the transcript but are not shown. */
+.chat-group.user.laolao-learning-control-message {
+  display: none;
+}
+
+.laolao-learning-selection-save {
+  position: fixed;
+  z-index: 2147482000;
+  min-width: 76px;
+  height: 32px;
+  border: 1px solid rgba(124, 85, 111, 0.22);
+  border-radius: 10px;
+  color: #67475c;
+  background: rgba(255, 250, 253, 0.94);
+  box-shadow: 0 8px 22px rgba(76, 48, 70, 0.16);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.laolao-learning-selection-save.laolao-learning-selection-vocab {
+  border-color: transparent;
+  color: #fff;
+  background: #db1f74;
+}
+
+.laolao-learning-toast {
+  position: fixed;
+  z-index: 2147483000;
+  left: 50%;
+  bottom: 28px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 15px;
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(74, 52, 82, 0.92);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 10px);
+}
+.laolao-learning-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.laolao-learning-toast.has-action.is-visible {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+.laolao-learning-toast button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.laolao-learning-toast[data-error="1"] {
+  background: rgba(151, 45, 85, 0.94);
+}
+
+html[data-theme-mode="dark"] .laolao-learning-stage__confidence[aria-pressed="true"] {
+  color: #ffb9d9;
+}
+html[data-theme-mode="dark"] .laolao-learning-selection-save.laolao-learning-selection-vocab {
+  border-color: transparent;
+  color: #17131b;
+  background: #f0679f;
+}
+
+@media (max-width: 760px) {
+  .laolao-learning-stage {
+    width: calc(100% - 12px);
+    border-radius: 18px;
+  }
+  .laolao-learning-stage__body {
+    width: calc(100% - 94px);
+    padding: 16px 8px 14px 15px;
+  }
+  .laolao-learning-stage__art {
+    width: 112px;
+    height: 112px;
+    right: -6px;
+    bottom: -8px;
+  }
+  .laolao-learning-stage__answers {
+    grid-template-columns: 1fr;
+  }
+  .laolao-learning-stage__actions {
+    flex-wrap: wrap;
+  }
+  .laolao-learning-stage__confidence-row {
+    width: 100%;
+  }
+  .laolao-learning-notebook-button {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 600px) {
+  .laolao-learning-stage__body {
+    max-height: 44vh;
+  }
+}
+
+@keyframes laolao-learning-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(html:not([data-pinkie-reduce-motion])) .laolao-learning-stage {
+    animation: laolao-learning-arrive 0.3s cubic-bezier(0.2, 0.72, 0.24, 1) both;
+  }
+  :where(html:not([data-pinkie-reduce-motion])) .laolao-learning-option {
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease,
+      transform 0.15s ease;
+  }
+  :where(html:not([data-pinkie-reduce-motion])) .laolao-learning-option:hover {
+    transform: translateY(-1px);
+  }
+  :where(html:not([data-pinkie-reduce-motion]))
+    :is(.laolao-learning-button, .laolao-learning-notebook-button) {
+    transition:
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      color 0.16s ease;
+  }
+  :where(html:not([data-pinkie-reduce-motion])) .laolao-learning-toast {
+    transition:
+      opacity 0.16s ease,
+      transform 0.16s ease;
+  }
+}
