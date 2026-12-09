@@ -5,10 +5,10 @@ import { captureShots } from "./lib.mjs";
 const now = Date.now();
 const sessionKey = "agent:project:dashboard:current";
 const blockLegacy = /\/laolao-context-compact\.(?:js|css)(?:\?|$)/;
-for (const open of [false, true]) {
-  const percent = open ? 84 : 32;
+for (const view of ["ring", "details", "confirm"]) {
+  const percent = view === "ring" ? 32 : 84;
   await captureShots({
-    name: `437-context-compact-${open ? "details" : "ring"}`,
+    name: `437-context-compact-${view}`,
     route: "/chat",
     scenario: {
       assistantName: "Pinkie",
@@ -61,9 +61,23 @@ for (const open of [false, true]) {
     },
     setup: async ({ page }) => {
       const ring = page.locator(".agent-chat__composer-meta .laolao-context-viewer");
-      await page
-        .locator(".agent-chat__composer-actions .laolao-context-compact-btn")
-        .waitFor({ state: "attached" });
+      const anchor = page.locator(".agent-chat__composer-actions .laolao-context-compact-btn");
+      await anchor.waitFor({ state: "attached" });
+      if (view === "confirm") {
+        // Project mode normally goes straight through the ring action. Exercise the
+        // actual native dialog's separate anchor without changing the skin or its CSS.
+        await anchor.evaluate((button) => button.click());
+        const dialog = page.getByRole("dialog", { name: "手动整理上下文" });
+        await dialog.getByRole("button", { name: "取消", exact: true }).waitFor();
+        await dialog.getByRole("button", { name: "开始整理", exact: true }).waitFor();
+        if (
+          ((await dialog.textContent()) ?? "").replace(/\s+/gu, "") !== "整理上下文取消开始整理"
+        ) {
+          throw new Error("Confirmation contains copy beyond its title and two actions");
+        }
+        await page.mouse.move(0, 0);
+        return;
+      }
       const summary = ring.locator("summary");
       await summary.click();
       const panel = page.locator(".laolao-context-viewer__popover.is-floating");
@@ -76,7 +90,7 @@ for (const open of [false, true]) {
       if (!(await action.isEnabled())) {
         throw new Error("Manual compact action is not usable");
       }
-      if (open) {
+      if (view === "details") {
         await action.click({ trial: true });
         if (
           !(await panel.evaluate((element) => {

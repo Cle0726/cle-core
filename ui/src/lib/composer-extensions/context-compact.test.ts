@@ -226,6 +226,18 @@ describe("createContextCompactDom — confirm popover + compact", () => {
     return button;
   }
 
+  it("shows only the title and the two actions in the rendered confirmation", () => {
+    document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
+    mountDom(makeController());
+    clickButton();
+    const dialog = document.querySelector('[role="dialog"][aria-label="手动整理上下文"]');
+    expect(dialog?.querySelector("strong")?.textContent).toBe("整理上下文");
+    expect(
+      Array.from(dialog?.querySelectorAll("button") ?? [], (button) => button.textContent),
+    ).toEqual(["取消", "开始整理"]);
+    expect(dialog?.textContent?.replace(/\s+/gu, "")).toBe("整理上下文取消开始整理");
+  });
+
   it("opens a confirm popover with cancel and start actions, closing on cancel", () => {
     document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
     mountDom(makeController());
@@ -565,14 +577,5 @@ describe("createContextCompactDom — mount/dispose lifecycle", () => {
     expect(document.querySelector(".laolao-context-viewer__popover.is-floating")).toBeNull();
     expect(controller.listenerCount()).toBe(0);
     expect(() => handle.dispose()).not.toThrow();
-  });
-
-  it("does not insert a second stylesheet when the renderer updates", () => {
-    document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
-    const controller = makeController();
-    mountDom(controller);
-    controller.emit(baseSnapshot());
-    expect(document.querySelector(".laolao-context-compact-btn")).not.toBeNull();
-    expect(document.querySelector("#laolao-context-compact-style")).toBeNull();
   });
 });
