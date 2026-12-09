@@ -341,11 +341,11 @@ function extractBlock(source: string, start: number): string {
 
 describe("splash.css guardrails", () => {
   function resolveSplashCss(): string {
-    const fromRepoRoot = path.resolve(process.cwd(), "ui/src/styles/splash.css");
+    const fromRepoRoot = path.resolve(process.cwd(), "ui/src/styles/boot/748-splash.css");
     if (fs.existsSync(fromRepoRoot)) {
       return fromRepoRoot;
     }
-    return path.resolve(process.cwd(), "src/styles/splash.css");
+    return path.resolve(process.cwd(), "src/styles/boot/748-splash.css");
   }
 
   const css = fs.readFileSync(resolveSplashCss(), "utf8");

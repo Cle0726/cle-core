@@ -5,7 +5,7 @@
 //
 // K6 moves Pinkie's injected `laolao-splash.js` + `laolao-splash.css` into
 // cle-core itself (`ui/src/lib/splash-recap/splash-boot.ts` +
-// `ui/src/styles/splash.css`). To prove the native code owns the splash, the
+// `ui/src/styles/boot/748-splash.css`). To prove the native code owns the splash, the
 // page routes ONLY `**/laolao-splash.js*` -> 200 empty `text/javascript` and
 // `**/laolao-splash.css*` -> 200 empty `text/css`. No other injection is
 // blocked, so every other Pinkie script and stylesheet still loads normally.
