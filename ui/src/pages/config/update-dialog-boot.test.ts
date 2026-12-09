@@ -1,0 +1,328 @@
+/* @vitest-environment jsdom */
+
+// K6: native update dialog boot (replaces laolao-update-dialog.js + .css).
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  UPDATE_DIALOG_ID,
+  UPDATE_ROUTE_KEY,
+  installUpdateDialog,
+  type UpdateDialogBoot,
+  type UpdateDialogTarget,
+} from "./update-dialog-boot.ts";
+
+const DIALOG_KEY = "__pinkieUpdateDialog";
+const RESULT_KEY = "__pinkieUpdateResult";
+const PROGRESS_KEY = "__pinkieUpdateProgress";
+let boot: UpdateDialogBoot | null = null;
+
+function memoryStorage(seed: Record<string, string> = {}) {
+  const data = new Map(Object.entries(seed));
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  };
+}
+
+type Deferred = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
+
+/** pywebview-style API whose calls stay pending until the test settles them. */
+function windowsApi() {
+  const calls: { method: string; args: unknown[]; settle: Deferred }[] = [];
+  const make =
+    (method: string) =>
+    (...args: unknown[]) =>
+      new Promise((resolve, reject) => {
+        calls.push({ method, args, settle: { resolve, reject } });
+      });
+  return {
+    calls,
+    api: {
+      check_for_updates: make("check"),
+      prepare_update: make("prepare"),
+      apply_update: make("apply"),
+    },
+  };
+}
+
+const flush = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+const dialog = () => document.getElementById(UPDATE_DIALOG_ID);
+const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
+  dialog()?.querySelector(selector) as T;
+const text = (selector: string) => $(selector)?.textContent ?? "";
+
+beforeEach(() => {
+  document.documentElement.dataset.laolaoMode = "chat";
+});
+
+afterEach(() => {
+  boot?.dispose();
+  boot = null;
+  document.body.innerHTML = "";
+  delete document.documentElement.dataset.laolaoMode;
+});
+
+describe("installUpdateDialog ownership", () => {
+  it("stays inert when a legacy injection owns any of the three bridge names", () => {
+    for (const key of [DIALOG_KEY, RESULT_KEY, PROGRESS_KEY]) {
+      const legacy = () => true;
+      const target: UpdateDialogTarget = { document, [key]: legacy };
+      expect(installUpdateDialog(target)).toBeNull();
+      expect(target[key]).toBe(legacy);
+    }
+  });
+
+  it("publishes writable bridges so a late legacy script can still assign them", () => {
+    const target: UpdateDialogTarget = { document, localStorage: memoryStorage() };
+    boot = installUpdateDialog(target);
+    expect(target[DIALOG_KEY]).toBe(boot?.bridge);
+    expect(typeof target[RESULT_KEY]).toBe("function");
+    expect(typeof target[PROGRESS_KEY]).toBe("function");
+    expect(() => {
+      target[PROGRESS_KEY] = () => undefined;
+    }).not.toThrow();
+  });
+
+  it("returns null without a document", () => {
+    expect(installUpdateDialog({})).toBeNull();
+  });
+});
+
+describe("open() support check", () => {
+  it("refuses without an updater bridge or outside the real modes", () => {
+    const bare: UpdateDialogTarget = { document, localStorage: memoryStorage() };
+    boot = installUpdateDialog(bare);
+    expect(boot?.bridge.open()).toBe(false);
+    boot?.dispose();
+
+    const { api } = windowsApi();
+    boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+    document.documentElement.dataset.laolaoMode = "settings";
+    expect(boot?.bridge.open()).toBe(false);
+    expect(dialog()).toBeNull();
+    for (const mode of ["chat", "project", "thinking", "learning", "unrestricted", "metre"]) {
+      document.documentElement.dataset.laolaoMode = mode;
+      expect(boot?.bridge.open()).toBe(true);
+    }
+  });
+});
+
+describe("Windows updater flow (pywebview api)", () => {
+  it("check → available → download with progress → verify → ready → install", async () => {
+    const { api, calls } = windowsApi();
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: memoryStorage({ [UPDATE_ROUTE_KEY]: "official" }),
+      pywebview: { api },
+    };
+    boot = installUpdateDialog(target);
+    expect(boot?.bridge.open()).toBe(true);
+    expect(dialog()?.dataset.stage).toBe("check");
+    expect(document.activeElement).toBe($(".pinkie-upd"));
+    expect(calls[0]).toMatchObject({ method: "check", args: ["official"] });
+
+    calls[0].settle.resolve({ available: true, version: "3.0.0" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("available");
+    expect(text("#pinkie-upd-title")).toBe("有新版本啦");
+    expect(text(".pinkie-upd__version")).toBe("新版本 3.0.0");
+    expect($(".pinkie-upd__route").hidden).toBe(false);
+
+    $(".pinkie-upd__primary").click();
+    expect(calls[1]).toMatchObject({ method: "prepare", args: ["official"] });
+    const progress = target[PROGRESS_KEY] as (event: unknown) => void;
+    progress({
+      stage: "download",
+      downloaded: 1048576,
+      total: 4194304,
+      bytesPerSecond: 1048576,
+      etaSeconds: 3,
+    });
+    expect(text(".pinkie-upd__measure strong")).toBe("1.0 MB / 4.0 MB");
+    expect(text(".pinkie-upd__measure span")).toBe("25%");
+    expect($(".pinkie-upd__track").getAttribute("aria-valuenow")).toBe("25");
+    expect(($(".pinkie-upd__track").firstElementChild as HTMLElement).style.width).toBe("25%");
+    progress({ stage: "download", downloaded: 2097152, total: null });
+    expect($(".pinkie-upd__track").classList.contains("is-indeterminate")).toBe(true);
+    expect(($(".pinkie-upd__track").firstElementChild as HTMLElement).style.width).toBe("");
+    progress({ stage: "verify" });
+    progress({ stage: "metadata", version: "3.0.0", notes: "一\n二\n三\n四" });
+    expect(dialog()?.dataset.stage).toBe("verify");
+    expect($(".pinkie-upd__notes").hidden).toBe(false);
+
+    calls[1].settle.resolve({ ready: true });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("ready");
+    expect(text(".pinkie-upd__primary")).toBe("安装并重启");
+
+    $(".pinkie-upd__primary").click();
+    expect(calls[2]).toMatchObject({ method: "apply" });
+    expect($<HTMLButtonElement>(".pinkie-upd__close").disabled).toBe(true);
+    calls[2].settle.resolve({ started: false, message: "安装暂不可用" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("error");
+    expect(text("#pinkie-upd-intro")).toBe("安装暂不可用");
+    expect(boot?.state().errorAt).toBe(3);
+    expect($(".pinkie-upd__manual").hidden).toBe(false);
+    expect($(".pinkie-upd__steps li.failed span").textContent).toBe("安装");
+  });
+
+  it("ignores progress when no request is running", () => {
+    const { api } = windowsApi();
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: memoryStorage(),
+      pywebview: { api },
+    };
+    boot = installUpdateDialog(target);
+    (target[PROGRESS_KEY] as (event: unknown) => void)({ stage: "verify" });
+    expect(boot?.state().stage).toBe("check");
+  });
+
+  it("remembers a route change and re-checks on the new route", async () => {
+    const { api, calls } = windowsApi();
+    const storage = memoryStorage({ [UPDATE_ROUTE_KEY]: "official" });
+    boot = installUpdateDialog({ document, localStorage: storage, pywebview: { api } });
+    boot?.bridge.open({ available: true, version: "3.0.0" });
+    expect(calls).toHaveLength(0);
+    const mirror = $(`.pinkie-upd__segments button[data-route="mirror"]`);
+    expect(mirror.getAttribute("aria-checked")).toBe("false");
+    mirror.click();
+    expect(storage.data.get(UPDATE_ROUTE_KEY)).toBe("mirror");
+    expect(calls[0]).toMatchObject({ method: "check", args: ["mirror"] });
+    expect(text("#pinkie-upd-intro")).toBe("正在通过国内线路连接更新服务。");
+    calls[0].settle.reject(new Error("offline"));
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("error");
+    expect($(".pinkie-upd__switch").hidden).toBe(true);
+    expect(mirror.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("closes on Escape and returns focus to the opener, except while installing", async () => {
+    const { api, calls } = windowsApi();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+    boot?.bridge.open({ available: true });
+    dialog()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    boot?.bridge.open({ available: true });
+    $(".pinkie-upd__primary").click();
+    calls[0].settle.resolve({ ready: true });
+    await flush();
+    $(".pinkie-upd__primary").click();
+    expect(dialog()?.dataset.stage).toBe("install");
+    dialog()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(dialog()).not.toBeNull();
+  });
+});
+
+describe("macOS updater flow (laolaoUpdate message handler)", () => {
+  it("posts check requests and resolves them through __pinkieUpdateResult", async () => {
+    const messages: { action: string; request: number; route?: string }[] = [];
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: memoryStorage({ [UPDATE_ROUTE_KEY]: "mirror" }),
+      __pinkieMacUpdaterV2: true,
+      webkit: {
+        messageHandlers: { laolaoUpdate: { postMessage: (m) => void messages.push(m as never) } },
+      },
+    };
+    boot = installUpdateDialog(target);
+    expect(boot?.bridge.open()).toBe(true);
+    expect(messages[0]).toMatchObject({ action: "check", route: "mirror" });
+    const result = target[RESULT_KEY] as (id: unknown, value: unknown) => void;
+    result(messages[0].request, { supported: true, available: true, unchangedCheckout: true });
+    await flush();
+    expect(text("#pinkie-upd-title")).toBe("源码没有新提交");
+    result(messages[0].request, { available: false });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("available");
+  });
+
+  it("times a request out into the error stage", async () => {
+    const timers: { handler: () => void; ms: number }[] = [];
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: memoryStorage(),
+      __pinkieMacUpdaterV2: true,
+      webkit: { messageHandlers: { laolaoUpdate: { postMessage: () => undefined } } },
+      setTimeout: (handler, ms) => timers.push({ handler, ms }),
+      clearTimeout: () => undefined,
+    };
+    boot = installUpdateDialog(target);
+    boot?.bridge.open();
+    expect(timers[0].ms).toBe(150_000);
+    timers[0].handler();
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("error");
+    expect(boot?.state().errorAt).toBe(0);
+  });
+
+  it("needs the mac updater flag before it will use the message handler", () => {
+    boot = installUpdateDialog({
+      document,
+      localStorage: memoryStorage(),
+      webkit: { messageHandlers: { laolaoUpdate: { postMessage: () => undefined } } },
+    });
+    expect(boot?.bridge.open()).toBe(false);
+  });
+});
+
+describe("showInstalled()", () => {
+  it("shows the installed card only when there are notes", () => {
+    const { api } = windowsApi();
+    boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+    expect(boot?.bridge.showInstalled({ version: "1" })).toBe(false);
+    expect(dialog()).toBeNull();
+    expect(
+      boot?.bridge.showInstalled({
+        version: "2.5.48",
+        summary: "碧琪变快了。",
+        details: ["图标更清楚了"],
+      }),
+    ).toBe(true);
+    expect(dialog()?.dataset.stage).toBe("installed");
+    expect(text(".pinkie-upd__version")).toBe("现在是 2.5.48");
+    expect($(".pinkie-upd__panel").hidden).toBe(true);
+    expect(text(".pinkie-upd__notes li span")).toBe("图标更清楚了");
+    $(".pinkie-upd__primary").click();
+    expect(dialog()).toBeNull();
+  });
+
+  it("toggles long notes behind 听碧琪一件件说", () => {
+    const { api } = windowsApi();
+    boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+    boot?.bridge.showInstalled({ notes: "一\n二\n三\n四" });
+    const more = $(".pinkie-upd__more");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect($(".pinkie-upd__notes ul").hidden).toBe(true);
+    more.click();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(more.textContent).toBe("先说到这儿");
+    expect(dialog()?.querySelectorAll(".pinkie-upd__notes li")).toHaveLength(3);
+  });
+});
+
+describe("update-dialog.css", () => {
+  const css = readFileSync(path.resolve(process.cwd(), "ui/src/styles/update-dialog.css"), "utf8");
+  it("follows the K6 CSS rules", () => {
+    expect(css).not.toMatch(/!important/);
+    expect(css).not.toMatch(/light-dark\(/);
+    expect(css).not.toMatch(/:host-context/);
+    expect(css).not.toMatch(/data-pinkie-night/);
+    expect(css).toMatch(/:root\[data-theme-mode="dark"\] #pinkie-update-v2 \.pinkie-upd \{/);
+  });
+
+  it("lets [hidden] beat every single-id display rule", () => {
+    expect(css).toMatch(/#pinkie-update-v2#pinkie-update-v2 \[hidden\] \{\s*display: none;/);
+  });
+});
