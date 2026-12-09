@@ -42,30 +42,30 @@
 }
 
 /* ── 卡片 → 一行 ─────────────────────────────────── */
-.pinkie-process {
-  background: none;
-  box-shadow: none;
-  border: 0;
-  padding: 0;
-  margin: 2px 0;
-  border-radius: 0;
+html:not(#p1):not(#p2):not(#p3) .pinkie-process {
+  background: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  padding: 0 !important;
+  margin: 2px 0 !important;
+  border-radius: 0 !important;
 }
 
 /* 状态行在过程最下面（像 Claude Code 底部的「运行中」），不再折叠整段过程 */
-.pinkie-process > .pinkie-process__summary {
+html:not(#p1):not(#p2):not(#p3) .pinkie-process > .pinkie-process__summary {
   order: 2;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 0;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 4px 0 !important;
   margin-top: 4px;
   min-height: 26px;
-  background: none;
-  box-shadow: none;
-  border: 0;
-  font-size: 13.5px;
+  background: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  font-size: 13.5px !important;
   line-height: 20px;
-  color: var(--cle-mute);
+  color: var(--cle-mute) !important;
   cursor: default;
   list-style: none;
 }

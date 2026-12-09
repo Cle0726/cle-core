@@ -84,3 +84,26 @@ describe("cle-stage focus dim", () => {
     });
   }
 });
+
+describe("card → line overrides", () => {
+  // Day: laolao-process-card.css .pinkie-process (0,1,0) comes later; night: laolao-night.css
+  // html[data-pinkie-night]:not(#_n) .pinkie-process … !important. Without the 3-ID prefix and
+  // !important the framed card comes back with rows at padding 0, i.e. text on the border.
+  const prefix = "html:not(#p1):not(#p2):not(#p3) ";
+  const cases: ReadonlyArray<readonly [string, readonly string[]]> = [
+    [
+      ".pinkie-process",
+      ["background", "box-shadow", "border", "padding", "margin", "border-radius"],
+    ],
+    [
+      ".pinkie-process > .pinkie-process__summary",
+      ["display", "padding", "background", "box-shadow", "border", "color"],
+    ],
+  ];
+  it.each(cases)("%s keeps the legacy prefix and !important", (selector, props) => {
+    const body = block(css, `${prefix}${selector}`);
+    for (const prop of props) {
+      expect(body, prop).toMatch(new RegExp(`(?:^|[;{\\s])${prop}\\s*:[^;]*!important`));
+    }
+  });
+});
