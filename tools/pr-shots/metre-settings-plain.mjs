@@ -103,13 +103,41 @@ async function openMetreSettings(page) {
     .locator(".pk-metre-allow .pk-metre-allow__status")
     .first()
     .waitFor({ state: "attached", timeout: 30_000 });
+  // The card first paints "正在读…" or, while the sidebar gateway is still coming
+  // up, a warn status; only a loaded empty list paints "清单是空的。". Wait for
+  // that, re-reading while the status is a warning (k6-metre-allow likewise
+  // waits for the gateway before trusting the card).
   await page.waitForFunction(
-    () =>
-      document.querySelector("#laolao-user-settings .pk-metre-allow__status")?.textContent?.trim()
-        .length > 0,
+    () => typeof globalThis.Pinkie?.metreAllow?.reload === "function",
     null,
-    { timeout: 30_000 },
+    {
+      timeout: 30_000,
+    },
   );
+  try {
+    await page.waitForFunction(
+      () => {
+        const card = document.querySelector("#laolao-user-settings .pk-metre-allow");
+        const notes = card ? [...card.querySelectorAll(".pinkie-user-settings__soft-note")] : [];
+        const empty = notes.some((n) => n.textContent.trim() === "清单是空的。");
+        const status = card?.querySelector(".pk-metre-allow__status");
+        if (!empty && status?.dataset.tone === "warn") {
+          void globalThis.Pinkie.metreAllow.reload();
+        }
+        return empty;
+      },
+      null,
+      { timeout: 30_000, polling: 1000 },
+    );
+  } catch (error) {
+    const status = await page.evaluate(() => {
+      const node = document.querySelector("#laolao-user-settings .pk-metre-allow__status");
+      return { text: node?.textContent?.trim() ?? null, tone: node?.dataset.tone ?? null };
+    });
+    throw new Error(`allow-list never showed its empty state: ${JSON.stringify(status)}`, {
+      cause: error,
+    });
+  }
   assert.equal(
     await page.evaluate(() => document.documentElement.dataset.laolaoMode),
     "metre",
