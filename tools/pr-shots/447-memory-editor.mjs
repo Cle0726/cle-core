@@ -233,9 +233,11 @@ function createResponder() {
 }
 
 const rpcLog = [];
+let memoryAvailable = true;
 const wss = new WebSocketServer({ server });
 wss.on("connection", (socket) => {
   const respond = createResponder();
+  const supportsMemory = memoryAvailable;
   const send = (frame) => socket.send(JSON.stringify(frame));
   send({ type: "event", event: "connect.challenge", payload: { nonce: "pr-shots-447" } });
   socket.on("message", (raw) => {
@@ -255,6 +257,15 @@ wss.on("connection", (socket) => {
         id: frame.id,
         ok: true,
         payload: { type: "hello-ok", protocol: 4, policy: { tickIntervalMs: 600_000 } },
+      });
+      return;
+    }
+    if (!supportsMemory && frame.method === "pinkie.metre.memory") {
+      send({
+        type: "res",
+        id: frame.id,
+        ok: false,
+        error: { code: "METHOD_NOT_FOUND", message: "unknown method: pinkie.metre.memory" },
       });
       return;
     }
@@ -281,6 +292,7 @@ const origin = `http://127.0.0.1:${port}`;
 const SHOTS = [1440, 820].flatMap((width) =>
   ["day", "night"].map((theme) => ({ width, theme, name: `447-memory-${width}-${theme}.png` })),
 );
+SHOTS.push({ width: 820, theme: "day", name: "447-memory-820-unavailable.png", unavailable: true });
 const FORBIDDEN_TEXT = ["无法解析的配置快照", "暂无内容", "openclaw"];
 
 const browser = await chromium.launch({ headless: true });
@@ -302,6 +314,7 @@ async function openPalette(page) {
 }
 
 async function capture(shot) {
+  memoryAvailable = !shot.unavailable;
   const context = await browser.newContext({
     viewport: { width: shot.width, height: 900 },
     deviceScaleFactor: 1,
@@ -348,14 +361,25 @@ async function capture(shot) {
 
     const paletteItem = await openPalette(page);
     await paletteItem.click();
-    await page
-      .locator("section.memory-overlay-card")
-      .waitFor({ state: "visible", timeout: 15_000 });
-    await page
-      .locator("metre-memory-editor")
-      .getByText(MEMORY_PROBE_TEXT)
-      .first()
-      .waitFor({ state: "visible", timeout: 15_000 });
+    const overlay = page.locator("section.memory-overlay-card");
+    await overlay.waitFor({ state: "visible", timeout: 15_000 });
+    if (shot.unavailable) {
+      const alert = overlay.getByRole("alert");
+      await alert.waitFor();
+      if (
+        (await alert.textContent())?.trim() !== "记忆服务未启用" ||
+        (await overlay.locator('[role="status"], [role="alert"]').count()) !== 1 ||
+        (await overlay.locator("metre-memory-editor").count()) !== 0
+      ) {
+        throw new Error("unsupported memory must render one alert and no editor");
+      }
+    } else {
+      await overlay
+        .locator("metre-memory-editor")
+        .getByText(MEMORY_PROBE_TEXT)
+        .first()
+        .waitFor({ state: "visible", timeout: 15_000 });
+    }
 
     const probe = await page.evaluate(() => {
       const collect = (root) => {
