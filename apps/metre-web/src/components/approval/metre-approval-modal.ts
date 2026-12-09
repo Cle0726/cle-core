@@ -178,6 +178,9 @@ export class MetreApprovalModal extends LitElement {
       font-size: 12px;
       color: var(--metre-danger);
     }
+    .approval-card__reason::placeholder {
+      color: var(--metre-muted);
+    }
     .approval-card__reason {
       width: 100%;
       box-sizing: border-box;
