@@ -63,7 +63,7 @@ interface SplashHandoffDetails {
 }
 
 const HANDOFF_DETAILS: Record<SplashHandoffMode, SplashHandoffDetails> = {
-  chat: { label: "唠唠模式", waiting: "新聊天正在铺开彩带…" },
+  chat: { label: "唠嗑模式", waiting: "新聊天正在铺开彩带…" },
   project: { label: "项目模式", waiting: "项目档案正在摊开…" },
   thinking: { label: "想法模式", waiting: "灵感房间正在亮灯…" },
   learning: { label: "学习模式", waiting: "学习小屋正在亮灯…" },
