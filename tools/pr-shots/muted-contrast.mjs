@@ -1,4 +1,4 @@
-// Secondary grey text contrast (ui/src/styles/boot/020-muted-contrast.css):
+// Secondary grey text contrast (ui/src/styles/boot/015-muted-contrast.css):
 // composer placeholder (Pinkie 「这次要碧琪做什么？」, Metre 「要做什么？」),
 // Metre 「Rest」 and the sidebar time 「刚刚」, day and night.
 //
