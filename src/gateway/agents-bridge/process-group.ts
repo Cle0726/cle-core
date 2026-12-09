@@ -154,7 +154,7 @@ export function buildWatchdogScript(
     `  fi`,
     `  sleep ${sleepSeconds}`,
     `done`,
-    `kill -KILL -- -${pid} >/dev/null 2>&1 || :`,
+    `kill -KILL -${pid} >/dev/null 2>&1 || :`,
     `rm -f -- "$0" 2>/dev/null || :`,
     "",
   ].join("\n");

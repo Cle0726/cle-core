@@ -1904,6 +1904,7 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
   const sceneFactories = new Map<string, FxSceneFactory>();
   const textures = new Map<string, Promise<ThreeTextureLike | null>>();
   const played = new Set<string>();
+  const hitstopPaused = new Set<Animation>();
   let awardQueue: Promise<boolean> = Promise.resolve(true);
 
   const stats: {
@@ -3002,6 +3003,19 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
     const durMs = clamp(Number(ms) || 70, 20, 160);
     const until = performance.now() + durMs;
     st.hitUntil = Math.max(st.hitUntil, until);
+    // Pause the actual desk animations, even when a later animation shorthand
+    // wins over the CSS fallback. An animation already paused stays untouched.
+    const desk = doc?.getElementById("pinkie-study-desk");
+    for (const animation of desk?.getAnimations?.({ subtree: true }) ?? []) {
+      if (animation.playState === "running" && !hitstopPaused.has(animation)) {
+        try {
+          animation.pause();
+          hitstopPaused.add(animation);
+        } catch {
+          // The animation may have been removed with its element.
+        }
+      }
+    }
     const root = doc?.documentElement;
     if (root) {
       root.dataset.pinkieHitstop = "1";
@@ -3014,19 +3028,34 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
     kick();
     return new Promise((resolve) => {
       setTimeout(() => {
-        if (performance.now() >= st.hitUntil - 2) {
-          if (root) {
-            delete root.dataset.pinkieHitstop;
-          }
-          try {
-            options.gsap?.globalTimeline?.resume();
-          } catch {
-            // Ignore resume failures.
-          }
+        if (st.hitUntil && performance.now() >= st.hitUntil - 2) {
+          endHitstop();
         }
         resolve(true);
       }, durMs);
     });
+  }
+
+  function endHitstop(): void {
+    st.hitUntil = 0;
+    if (doc?.documentElement) {
+      delete doc.documentElement.dataset.pinkieHitstop;
+    }
+    for (const animation of hitstopPaused) {
+      if (animation.playState === "paused") {
+        try {
+          animation.play();
+        } catch {
+          // Disconnected effects need not restart.
+        }
+      }
+    }
+    hitstopPaused.clear();
+    try {
+      options.gsap?.globalTimeline?.resume();
+    } catch {
+      // Ignore resume failures.
+    }
   }
 
   function shake(power = 1, target?: Element | null): Animation | null {
@@ -5195,6 +5224,9 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
   }
 
   function destroy(): void {
+    if (st.hitUntil) {
+      endHitstop();
+    }
     if (st.raf && winRef) {
       winRef.cancelAnimationFrame(st.raf);
       st.raf = 0;
