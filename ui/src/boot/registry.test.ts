@@ -137,6 +137,7 @@ describe("boot registry", () => {
       "830-usage-stats.ts",
       "840-game-stage.ts",
       "850-game-world.ts",
+      "860-game-practice.ts",
     ]);
   });
 
