@@ -24,8 +24,7 @@ jobs:
   # PRs that only touch the web UI (ui/, apps/metre-web/, screenshot scripts, docs)
   # skip the windows / macos legs: those legs only run daemon / installer / packaging
   # tests that UI files cannot affect, and the macOS runner queue was the bottleneck.
-  # Same-repository train<N>/k6 PRs targeting main, pushes, tags and manual runs
-  # keep all three legs. A fork or a similarly named topic branch is not a train.
+  # Pushes to main, tags and manual runs always get all three legs.
   scope:
     name: scope
     runs-on: ${{ fromJSON(vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"') }}
@@ -37,28 +36,14 @@ jobs:
           fetch-depth: 0
       - id: m
         shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REPOSITORY: ${{ github.repository }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          PR_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          LINUX_RUNNER: ${{ vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"' }}
         run: |
           # vars.CLE_LINUX_RUNS_ON (JSON, e.g. ["self-hosted","linux","cle-core"]) moves the
           # linux leg, scope and metre-web onto self-hosted runners; unset = GitHub-hosted.
-          lin="$LINUX_RUNNER"
+          lin='${{ vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"' }}'
           full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
           m="$full"
-          if [[ "$EVENT_NAME" == pull_request && "$PR_HEAD_REPO" == "$REPOSITORY" &&
-                "$PR_BASE_REPO" == "$REPOSITORY" && "$PR_BASE_REF" == main &&
-                "$PR_HEAD_REF" =~ ^train[0-9]+/k6$ ]]; then
-            echo "Release train PR: keeping all three platform jobs."
-          elif [[ "$EVENT_NAME" == pull_request ]]; then
-            files=$(git diff --no-renames --name-only "$PR_BASE_SHA...$PR_HEAD_SHA" -- || true)
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
               m='[{"os":'"$lin"',"label":"linux"}]'
             fi
