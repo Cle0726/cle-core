@@ -80,7 +80,9 @@ await captureShots({
       throw new Error(`k6-metre-queue: page left ${sessionKey} for ${await routedKey()}`);
     }
 
-    const input = page.locator(".agent-chat__composer-combobox textarea").first();
+    const input = page
+      .locator("openclaw-chat-pane .agent-chat__composer-combobox textarea:visible")
+      .first();
     await input.waitFor({ state: "visible", timeout: 30_000 });
     const send = page.locator(".chat-send-btn:not(.chat-send-btn--stop)").first();
     await input.fill("帮我整理这周的周报");
@@ -168,7 +170,13 @@ await captureShots({
       await keepBusy();
       await ensureQueue();
       await input.fill(text);
-      await send.click();
+      // Exercise the real compose shortcut. The older skin stacks the pointer
+      // send/stop hit targets when its follow-up mode control is absent.
+      const shortcut = await input.getAttribute("aria-keyshortcuts");
+      if (shortcut !== "Enter" && shortcut !== "Control+Enter Meta+Enter") {
+        throw new Error(`unsupported composer send shortcut: ${shortcut}`);
+      }
+      await input.press(shortcut === "Enter" ? "Enter" : "Control+Enter");
       try {
         await page
           .locator(".chat-queue > laolao-metre-queue .metre-queue__count", {
