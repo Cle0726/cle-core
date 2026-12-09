@@ -36,10 +36,21 @@ export function clampHandsOffMode(engineId: string, mode: HandsOffMode): HandsOf
   return supported.includes(mode) ? mode : supported[0]!;
 }
 
+import type { SendKeyPreference } from "../settings/settings-store.ts";
+
 /** The two fields a keydown handler needs to tell real input from IME composition. */
 export interface SendKeyEvent {
   readonly isComposing: boolean;
   readonly keyCode: number;
+}
+
+/** Keydown fields needed to evaluate the user's `sendKey` preference cleanly. */
+export interface ComposerKeydownLike extends SendKeyEvent {
+  readonly key: string;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey?: boolean;
 }
 
 /**
@@ -50,6 +61,24 @@ export interface SendKeyEvent {
  */
 export function isSendableKeydown(event: SendKeyEvent): boolean {
   return !event.isComposing && event.keyCode !== 229;
+}
+
+/**
+ * Resolves whether a keydown should trigger composer submission under the
+ * active `sendKey` preference (`"enter"` vs `"modifier-enter"`), always
+ * guarding against IME composition.
+ */
+export function isComposerSubmitKeydown(
+  event: ComposerKeydownLike,
+  sendKey: SendKeyPreference = "enter",
+): boolean {
+  if (event.key !== "Enter" || event.altKey === true || !isSendableKeydown(event)) {
+    return false;
+  }
+  if (sendKey === "modifier-enter") {
+    return (event.ctrlKey || event.metaKey) && !event.shiftKey;
+  }
+  return !event.shiftKey;
 }
 
 /** Whether the composer is mid-turn (engine running) or free to send immediately. */
