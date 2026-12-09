@@ -223,6 +223,7 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
+  private metreFilesController: MetreFilesControllerApi | null = null;
   private runNotifyAsk: RunNotifyAsk | null = null;
   private runNotifyAskOpen = false;
   private runNotifyNotifyPrefs: NotifyPrefs = { done: true, waiting: true };
@@ -976,6 +977,10 @@ class ChatPane extends LitElement {
           event.payload as Parameters<RunNotifyHost["handleGatewayEvent"]>[1],
         );
         this.runNotifyAsk?.check();
+        this.metreFilesController?.handleGatewayEvent(
+          event.event,
+          event.payload as Parameters<MetreFilesControllerApi["handleGatewayEvent"]>[1],
+        );
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
         this.planController?.handleGatewayEvent({
           ...(event.payload as Record<string, unknown> | null),
@@ -1118,27 +1123,6 @@ class ChatPane extends LitElement {
         }
       }),
     );
-    const handleVisibility = () => {
-      if (!document.hidden) {
-        runNotifyHost.controller.viewed(this.state?.sessionKey ?? "");
-      }
-    };
-    const handlePrefsChange = (event: Event) => {
-      const detail = (event as CustomEvent<unknown>).detail;
-      runNotifyHost.controller.setNotifyPrefs(detail);
-    };
-    window.addEventListener("pinkie:run-recovered", handleRunRecovered);
-    window.addEventListener("pinkie:prefs-change", handlePrefsChange);
-    document.addEventListener("visibilitychange", handleVisibility);
-    chatState.addCleanup(() => {
-      window.removeEventListener("pinkie:run-recovered", handleRunRecovered);
-      window.removeEventListener("pinkie:prefs-change", handlePrefsChange);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      runNotifyHost.dispose();
-      if (this.runNotifyHost === runNotifyHost) {
-        this.runNotifyHost = null;
-      }
-    });
     // N11 metre-files: hold-while-writing decisions drive the workbench held map.
     // Reads the workbench's own public held map (read-only access; no new window global).
     // The legacy `laolao-metre-files.js` injection writes the same held map. It is a
