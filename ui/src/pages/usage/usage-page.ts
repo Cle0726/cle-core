@@ -1,5 +1,5 @@
 import { consume } from "@lit/context";
-import { html, LitElement } from "lit";
+import { html, LitElement, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type {
@@ -25,6 +25,12 @@ import {
   requestSessionUsageTimeSeries,
 } from "../../lib/sessions/index.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { onUsageCacheOwnerDecided, usageCacheOwner } from "./cache-owner.ts";
+import {
+  createCacheRefreshScheduler,
+  isUsageCachePending,
+  renderCachePanel,
+} from "./cache-panel.ts";
 import { mergeUsageCacheStatus } from "./cache-status.ts";
 import type { ProviderUsageSummary } from "./data-types.ts";
 import { selectUsageSessionKeys, toggleUsageRangeSelection } from "./helpers.ts";
@@ -146,12 +152,25 @@ class UsagePage extends LitElement {
   private subscriptions: Array<() => void> = [];
   private routeDataInitialized = false;
   private routeDataEnabled = true;
+  private readonly cacheRefresh = createCacheRefreshScheduler({
+    isPending: () =>
+      isUsageCachePending([this.usageResult?.cacheStatus, this.usageCostSummary?.cacheStatus]),
+    isActive: () => this.isConnected,
+    isLoading: () => this.usageLoading,
+    reload: () => this.reloadUsage(),
+  });
+  private readonly onModeChange = () => this.requestUpdate();
 
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener("laolao:modechange", this.onModeChange);
     this.subscriptions = [
       this.context.gateway.subscribe((snapshot) => this.applyGatewaySnapshot(snapshot)),
       this.context.agents.subscribe(() => this.requestUpdate()),
+      () => window.removeEventListener("laolao:modechange", this.onModeChange),
+      () => this.cacheRefresh.stop(),
+      // Owner is decided at DOMContentLoaded; re-render once it is (cache-owner.ts).
+      onUsageCacheOwnerDecided(() => this.requestUpdate()),
     ];
     this.applyGatewaySnapshot(this.context.gateway.snapshot, true);
   }
@@ -165,6 +184,11 @@ class UsagePage extends LitElement {
   override updated(changed: Map<PropertyKey, unknown>) {
     if (changed.has("routeData")) {
       this.ensureInitialData();
+    }
+    // K6 laolao-usage-cache: keep reloading while the usage cache rebuilds, unless the
+    // legacy injection owns the panel (it schedules its own reloads).
+    if (usageCacheOwner() === "native") {
+      this.cacheRefresh.check();
     }
   }
 
@@ -670,6 +694,9 @@ class UsagePage extends LitElement {
         </div>
       </section>
       ${renderUsage(props)}
+      ${usageCacheOwner() === "native"
+        ? renderCachePanel(this.usageResult?.aggregates?.byModel)
+        : nothing}
     `;
   }
 }

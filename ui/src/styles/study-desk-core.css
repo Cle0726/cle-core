@@ -865,6 +865,12 @@ html[data-theme-mode="dark"] .pk-ink .pk-taped::after,
   flex-direction: column;
   min-width: 0;
 }
+#pinkie-study-desk .home .h-left {
+  align-self: start;
+}
+#pinkie-study-desk .home-subtitle {
+  margin: 8px 0 0;
+}
 #pinkie-study-desk .date {
   font-size: 13px;
   color: var(--ink-3);
@@ -3213,7 +3219,9 @@ html[data-pinkie-desk-split][data-pinkie-study-desk="desk"] .shell > main.conten
   grid-column: 1/-1;
   padding-left: 0;
 }
-#pinkie-study-desk [data-desk-split].on {
+/* 按下态要压过 ink 层给底栏按钮的弱字色：`.pk-ink .rail-foot button`（本文件下文）
+   和仍在发布的 laolao-study-desk-ink.css 都是 (1,2,1)，这里用 (1,3,1) 才盖得住。 */
+#pinkie-study-desk .rail-foot button[data-desk-split].on {
   color: var(--pink-ink, #b42f6e);
 }
 /* 便签栏开着时学习台变窄：各页按学习台自己的宽度收紧（laolao-study-desk-ink.css 的 @container pkview），这里不再按窗口宽度覆盖。 */
@@ -4682,10 +4690,12 @@ html[data-pinkie-desk-split] .pk-tonight-main > i {
   width: 26px;
   height: 26px;
 }
+/* The rail sits on the window's left edge: a tip popping out to the left is cut off at x=0.
+   Pop it out to the right over the page, 10px clear of the tab whatever its width. */
 #pinkie-study-desk.pk-ink .rail-nav button .nav-tip {
-  left: auto;
-  right: 80px;
-  transform: translate(4px, -50%);
+  left: calc(100% + 10px);
+  right: auto;
+  transform: translate(-4px, -50%);
 }
 #pinkie-study-desk.pk-ink .rail-nav button:is(:hover, :focus-visible) .nav-tip {
   transform: translate(0, -50%);
@@ -7815,4 +7825,25 @@ html[data-laolao-mode="learning"][data-pinkie-study-desk="desk"] .shell * {
   .desk-page[data-view="deskchat"]
   .desk-page-action[aria-label="换到另一页"] {
   display: none;
+}
+
+/* Native practice questions share one column instead of occupying stage grid cells. */
+#pinkie-study-desk .stage > .qcol {
+  grid-column: 1 / -1;
+}
+#pinkie-study-desk .stage > .qcol .opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
+#pinkie-study-desk .stage > .qcol .opt {
+  display: block;
+}
+#pinkie-study-desk .stage > .qcol .confirm-answer {
+  flex-shrink: 0;
+  margin-top: 22px;
+}
+#pinkie-study-desk .stage > .qcol > .link {
+  align-self: flex-start;
+  margin-top: 18px;
 }
