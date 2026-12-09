@@ -130,6 +130,7 @@ type ChatThreadProps = {
   }) => void | boolean | Promise<boolean>;
   /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
   getProcessSnapshot?: ProcessSnapshotGetter;
+  processCardRenderVersion?: number;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -755,6 +756,7 @@ export function renderChatThread(input: ChatThreadProps) {
             props.sessionKey,
             props.isPaneBusy,
             props.messageActionsVersion,
+            props.processCardRenderVersion,
             props.messageActionModels,
             editingMessageSignature(props.sessionKey),
             props.fullMessageAgentId,

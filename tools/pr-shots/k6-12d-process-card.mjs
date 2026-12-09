@@ -164,6 +164,30 @@ async function driveLiveRun(page, gateway) {
       cause: error,
     });
   }
+  // Real pane boundary: exercise its controller's actual resolveCardKey, and
+  // check that the very same snapshot traverses pane -> chat view -> thread
+  // into this turn's native Lit slot. A disconnected lookup must not pass.
+  await page.waitForFunction(
+    (ids) => {
+      const key = `pinkie:process:${ids.sessionKey}:run:${ids.runId}`;
+      const owner = [...document.querySelectorAll("[data-pinkie-process]")].find(
+        (row) => row.dataset.pinkieProcess === key,
+      );
+      const pane = owner?.closest("openclaw-chat-pane");
+      const snapshot = pane?.processCardController?.getSnapshot();
+      const slot = owner?.querySelector("laolao-process-status");
+      return (
+        snapshot?.cardKey === key &&
+        snapshot?.episodes?.length > 0 &&
+        snapshot?.statusState === "working" &&
+        slot?.view?.state === snapshot.statusState &&
+        slot?.view?.phrase === snapshot.statusPhrase &&
+        slot?.querySelector(".pinkie-status__phrase")?.textContent === snapshot.statusPhrase
+      );
+    },
+    { sessionKey, runId },
+    { timeout: 10_000 },
+  );
   await emit("tool", { phase: "result", toolCallId: "read-1" });
 
   await emit("thinking", { delta: "文件内容已经读到了，接下来整理成一句话总结给用户。" });

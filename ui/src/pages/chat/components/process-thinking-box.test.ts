@@ -59,6 +59,29 @@ function episodeAt(
 }
 
 describe("laolao-process-thinking", () => {
+  it("follows new live text, but preserves the position of a reader who opened the box", async () => {
+    const host = await mount(html`<laolao-process-thinking
+      .seg=${0}
+      .rowCount=${1}
+      .episodes=${[episodeAt(0, { live: true, visibleText: "first" })]}
+    >
+    </laolao-process-thinking>`);
+    const element = host.querySelector<ProcessThinkingBox>("laolao-process-thinking")!;
+    const body = element.querySelector<HTMLElement>(".pinkie-thinking__body")!;
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 240 });
+    body.scrollTop = 12;
+    element.episodes = [episodeAt(0, { live: true, visibleText: "first update" })];
+    await element.updateComplete;
+    expect(body.scrollTop).toBe(240);
+
+    element.querySelector<HTMLButtonElement>(".pinkie-thinking__head")!.click();
+    await element.updateComplete;
+    body.scrollTop = 34;
+    element.episodes = [episodeAt(0, { live: true, visibleText: "second update" })];
+    await element.updateComplete;
+    expect(body.scrollTop).toBe(34);
+  });
+
   it("renders nothing when no episode is placed in this slot", async () => {
     const host = await mount(
       html`<laolao-process-thinking

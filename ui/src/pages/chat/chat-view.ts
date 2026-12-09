@@ -166,6 +166,7 @@ export type ChatProps = {
   sessionWorkspace?: SessionWorkspaceProps;
   /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
   getProcessSnapshot?: ProcessSnapshotGetter;
+  processCardRenderVersion?: number;
 };
 
 export function resetChatViewState(paneId?: string) {
@@ -220,6 +221,7 @@ export function renderChat(props: ChatProps) {
     isPaneBusy: props.isPaneBusy,
     onEditMessage: props.onEditMessage,
     getProcessSnapshot: props.getProcessSnapshot,
+    processCardRenderVersion: props.processCardRenderVersion,
     messageActions: props.messageActions,
     messageActionsVersion: props.messageActionsVersion,
     messageActionModels: props.messageActionModels,

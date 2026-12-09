@@ -231,6 +231,7 @@ class ChatPane extends LitElement {
   private processCardController: ProcessCardController | null = null;
   /** K6-12d: rAF handle while a process card's typewriter animation is live. */
   private processCardTypingFrame = 0;
+  private processCardRenderVersion = 0;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
   private planCardDom: PlanCardDom | null = null;
@@ -824,23 +825,7 @@ class ChatPane extends LitElement {
       }
     });
     // K6-12c process-card: runtime controller & coexistence-safe bridge.
-    const processCardController = startProcessCardController({
-      isActive: () => this.active,
-      getSessionKey: () => this.state?.sessionKey ?? "",
-      listenWindowGatewayEvents: false,
-      // K6-12d: without this, `appendThinking`/`finish` never resolve a card
-      // key (handleGatewayEvent alone never calls bindCardKey), so every
-      // thinking burst only buffers and the thinking box/status pill never
-      // get an episode to render. Match `pinkieProcessTurnKey`'s run-keyed
-      // form exactly so the controller's card key lines up with the DOM's
-      // `data-pinkie-process` key the timeline already rendered.
-      resolveCardKey: (gatewayRunId) => {
-        const state = this.state;
-        const runId = gatewayRunId || state?.chatRunId;
-        const sessionKey = state?.sessionKey;
-        return runId && sessionKey ? `pinkie:process:${sessionKey}:run:${runId}` : "";
-      },
-    });
+    const processCardController = this.startPaneProcessCards();
     this.processCardController = processCardController;
     // K6-12d: repaint the pane whenever a process card's live snapshot changes
     // (status text, typing progress) so the status pill stays current. A
@@ -849,6 +834,7 @@ class ChatPane extends LitElement {
     // time between events, so also keep a rAF loop alive for as long as
     // some episode is still typing.
     const unsubscribeProcessCard = processCardController.subscribe(() => {
+      this.processCardRenderVersion++;
       this.requestUpdate();
       this.ensureProcessCardTypingLoop();
     });
@@ -1296,6 +1282,26 @@ class ChatPane extends LitElement {
    * card. Runs after every render, so a group the render replaced gets the
    * card back without a DOM observer. Inert while laolao-plan.js is loaded.
    */
+  private startPaneProcessCards(): ProcessCardController {
+    return startProcessCardController({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      listenWindowGatewayEvents: false,
+      // K6-12d: without this, `appendThinking`/`finish` never resolve a card
+      // key (handleGatewayEvent alone never calls bindCardKey), so every
+      // thinking burst only buffers and the thinking box/status pill never
+      // get an episode to render. Match `pinkieProcessTurnKey`'s run-keyed
+      // form exactly so the controller's card key lines up with the DOM's
+      // `data-pinkie-process` key the timeline already rendered.
+      resolveCardKey: (gatewayRunId) => {
+        const state = this.state;
+        const runId = gatewayRunId || state?.chatRunId;
+        const sessionKey = state?.sessionKey;
+        return runId && sessionKey ? `pinkie:process:${sessionKey}:run:${runId}` : "";
+      },
+    });
+  }
+
   private syncPlanCard() {
     const controller = this.planController;
     const dom = this.planCardDom;
@@ -1332,6 +1338,7 @@ class ChatPane extends LitElement {
       if (!controller || !this.isConnected) {
         return;
       }
+      this.processCardRenderVersion++;
       this.requestUpdate();
       if (controller.hasActiveTyping()) {
         this.processCardTypingFrame = window.requestAnimationFrame(step);
@@ -1672,6 +1679,7 @@ class ChatPane extends LitElement {
       canAbort: hasAbortableSessionRun(state),
       runStatus: state.chatRunStatus,
       pinkieRunStatus: this.runStatusRuntime?.view(),
+      processCardRenderVersion: this.processCardRenderVersion,
       getProcessSnapshot: (cardKey: string) =>
         this.processCardController?.getSnapshot(cardKey) ?? null,
       onPinkieRunStatusAction: (id) => {
