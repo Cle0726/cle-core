@@ -32,7 +32,7 @@ describe("layout-shell.css: z-index ladder", () => {
   it("keeps the ladder strictly increasing in the order content < bar < dockedSidebar < narrowOverlay < floatingMenu < approvalModal < lockCurtain", () => {
     const values = expectedLadder.map(([, value]) => value);
     for (let i = 1; i < values.length; i += 1) {
-      expect(values[i]).toBeGreaterThan(values[i - 1]);
+      expect(values[i]).toBeGreaterThan(values[i - 1]!);
     }
   });
 

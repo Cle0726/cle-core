@@ -1,5 +1,5 @@
 // K6: laolao-divider.css + laolao-motion-system.css migrated into cle-core
-// (ui/src/styles/divider.css, ui/src/styles/motion-system.css, imported after the native skin sheets).
+// (ui/src/styles/boot/892-motion-system.css and 893-divider.css).
 // Blocked legacy injection (200, empty body): laolao-divider.css, laolao-motion-system.css, plus the five
 // legacy skin sheets that cle-core#653 replaces: while those still load, their important-flag rules
 // decide the cascade and the native port cannot be seen at all.
@@ -97,6 +97,9 @@ await captureShots({
       const aGroup = document.querySelector(".chat-thread-inner > .chat-group.assistant");
       const left = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
       return {
+        sheets: Array.from(document.styleSheets, (sheet) =>
+          sheet.href ? new URL(sheet.href).pathname : "(inline)",
+        ),
         threadBg: cs(thread)?.backgroundImage || "",
         userBorderRight: cs(userBubble)?.borderRightWidth || "",
         userBorderStyle: cs(userBubble)?.borderRightStyle || "",
@@ -114,6 +117,8 @@ await captureShots({
           .trim(),
       };
     });
+    // Emit computed values even if a later cascade assertion fails.
+    console.log(`[${SHOT_NAME}] cascade ${theme}: ${JSON.stringify(got)}`);
     assert.match(got.threadBg, /linear-gradient/, `reading veil missing: ${got.threadBg}`);
     assert.equal(got.userBorderStyle, "solid", "user message rule style");
     if (theme === "dark") {
@@ -130,7 +135,7 @@ await captureShots({
     }
     assert.equal(got.star, '"✦"', "turn separator ✦");
     assert.equal(got.firstStar, "none", "no separator before the first turn");
-    assert.ok(got.motionFast, "motion tokens defined");
+    assert.match(got.motionFast, /^(160ms|0?\.16s)$/, "motion fast token resolves to 160 ms");
     // cle-core#702 coordinator 09:25: the footer model chip starts at the reply text's left edge,
     // not after the hover-only (opacity 0, still laid out) timestamp.
     assert.ok(
