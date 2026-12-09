@@ -151,6 +151,8 @@ await captureShots({
       return {
         url: ratio(parse(style(".laolao-link-viewer__url").color).slice(0, 3), base),
         external: pill(".laolao-link-viewer__external"),
+        externalInk: style(".laolao-link-viewer__external").color,
+        closeInk: style(".laolao-link-viewer__close").color,
         close: pill(".laolao-link-viewer__close"),
         rulePink: rule[3] > 0 && rule[0] - rule[1] > 40,
       };

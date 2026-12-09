@@ -46,13 +46,12 @@
   direction: ltr; /* URLs read left to right */
 }
 
-.laolao-link-viewer__external,
-.laolao-link-viewer__close {
+.laolao-link-viewer__header :is(.laolao-link-viewer__external, .laolao-link-viewer__close) {
   flex-shrink: 0;
   border: 1px solid var(--border-strong, rgba(205, 70, 127, 0.38));
   border-radius: 999px;
   background: var(--accent-subtle, #ffe6f0);
-  /* Keep both controls legible on the light tinted header. */
+  /* The later legacy theme uses bare button classes. Scope the tint to this header. */
   color: color-mix(in srgb, var(--accent, #e94f91) 45%, #000);
   cursor: pointer;
   transition:
