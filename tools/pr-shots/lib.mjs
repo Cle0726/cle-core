@@ -56,11 +56,11 @@ export async function captureShots({
   scenario = {},
   prepare,
   setup,
+  // Pinkie-mode readiness: the default sidebar list is hidden in learning mode,
+  // so learning-mode scripts pass their own visible landmark.
+  ready = "#laolao-session-manager",
   widths = [1440, 820],
   themes = ["light", "dark"],
-  // false: the captured frame is a full-screen surface (e.g. a study-desk card) that hides
-  // the app shell, so do not wait for the session manager to be visible.
-  shellReady = true,
 }) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name) || !/^\/?[a-zA-Z0-9/_-]*$/.test(route)) {
     throw new Error("Invalid screenshot name or route");
@@ -91,10 +91,10 @@ export async function captureShots({
           await prepare?.({ page, gateway, width, theme, pinkie });
           if (pinkie)
             await page.addInitScript(
-              ({ theme, sessionKey }) => {
+              ({ theme, sessionKey, activeMode }) => {
                 localStorage.setItem("openclaw.i18n.locale", "zh-CN");
-                localStorage.setItem("laolao:active-mode", "project");
-                localStorage.setItem("laolao.workspaceMode.v1", "project");
+                localStorage.setItem("laolao:active-mode", activeMode);
+                localStorage.setItem("laolao.workspaceMode.v1", activeMode);
                 localStorage.setItem("laolao:motion-preference", "reduce");
                 sessionStorage.setItem("laolao:startup-home-seen", "1");
                 const gatewayUrl = location.origin.replace(/^http/, "ws");
@@ -109,23 +109,25 @@ export async function captureShots({
                 localStorage.setItem("openclaw.control.settings.v1", settings);
                 localStorage.setItem(`openclaw.control.settings.v1:${gatewayUrl}`, settings);
               },
-              { theme, sessionKey: scenario.sessionKey || "main" },
+              {
+                theme,
+                sessionKey: scenario.sessionKey || "main",
+                activeMode: scenario.activeMode || "project",
+              },
             );
           await page.goto(new URL(route.replace(/^\//, ""), server.baseUrl).href);
           try {
             await setup?.({ page, gateway, width, theme });
+            await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
+            if (pinkie) {
+              await page.locator(ready).waitFor({ timeout: 30000 });
+              await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
+            }
           } catch (error) {
             await page.screenshot({
               path: path.join(output, `debug-${name}-${width}-${theme}.png`),
             });
             throw error;
-          }
-          await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
-          if (pinkie) {
-            if (shellReady) {
-              await page.locator("#laolao-session-manager").waitFor({ timeout: 30000 });
-            }
-            await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
           }
           await page.screenshot({
             path: path.join(output, `${name}${pinkie ? "-pinkie" : ""}-${width}-${theme}.png`),
