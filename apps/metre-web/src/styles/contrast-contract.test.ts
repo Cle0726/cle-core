@@ -69,7 +69,7 @@ function parseCustomProperties(block: string): Record<string, string> {
   const re = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(block)) !== null) {
-    vars[match[1]] = match[2].trim();
+    vars[match[1]!] = match[2]!.trim();
   }
   return vars;
 }
@@ -134,7 +134,7 @@ const themes: readonly ThemeTokens[] = [
 describe("metre-web design tokens meet the WCAG contrast contract", () => {
   it.each(themes)("$name: body text (--metre-text) on every surface >= 4.5:1", ({ vars }) => {
     for (const surface of ["--metre-bg", "--metre-surface", "--metre-card"]) {
-      const ratio = contrastRatio(vars["--metre-text"], vars[surface]);
+      const ratio = contrastRatio(vars["--metre-text"]!, vars[surface]!);
       expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
     }
   });
@@ -148,21 +148,21 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
       "--metre-sidebar-active",
       "--metre-accent-soft",
     ]) {
-      const ratio = contrastRatio(vars["--metre-muted"], vars[surface]);
+      const ratio = contrastRatio(vars["--metre-muted"]!, vars[surface]!);
       expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
     }
   });
 
   it.each(themes)("$name: sidebar secondary text (--metre-sidebar-muted) >= 4.7:1", ({ vars }) => {
     for (const surface of ["--metre-sidebar", "--metre-sidebar-hover", "--metre-sidebar-active"]) {
-      const ratio = contrastRatio(vars["--metre-sidebar-muted"], vars[surface]);
+      const ratio = contrastRatio(vars["--metre-sidebar-muted"]!, vars[surface]!);
       expect(ratio).toBeGreaterThanOrEqual(SIDEBAR_MUTED_MIN);
     }
   });
 
   it.each(themes)("$name: component border (--metre-line-strong) >= 3:1", ({ vars }) => {
     for (const surface of ["--metre-bg", "--metre-surface", "--metre-card"]) {
-      const ratio = contrastRatio(vars["--metre-line-strong"], vars[surface]);
+      const ratio = contrastRatio(vars["--metre-line-strong"]!, vars[surface]!);
       expect(ratio).toBeGreaterThanOrEqual(BORDER_MIN);
     }
   });
@@ -173,7 +173,7 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
   ])("$name: diff-panel add/del/danger tokens (--metre-v2/--metre-v4/--metre-danger) on active/surface >= 4.5:1", ({ vars }) => {
     for (const fg of ["--metre-v2", "--metre-v4", "--metre-danger"]) {
       for (const surface of ["--metre-bg", "--metre-surface", "--metre-sidebar", "--metre-sidebar-active"]) {
-        const ratio = contrastRatio(vars[fg], vars[surface]);
+        const ratio = contrastRatio(vars[fg]!, vars[surface]!);
         expect(ratio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
       }
     }
@@ -183,10 +183,10 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
     { name: "light", vars: lightBase },
     { name: "dark", vars: darkBase },
   ])("$name: accent text/fill readable on --metre-accent-soft >= 4.5:1", ({ vars }) => {
-    const soft = vars["--metre-accent-soft"];
-    const accentRatio = contrastRatio(vars["--metre-accent"], soft);
+    const soft = vars["--metre-accent-soft"]!;
+    const accentRatio = contrastRatio(vars["--metre-accent"]!, soft);
     expect(accentRatio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-    const textRatio = contrastRatio(vars["--metre-text"], soft);
+    const textRatio = contrastRatio(vars["--metre-text"]!, soft);
     expect(textRatio).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
   });
 
@@ -202,12 +202,12 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
       ["dark", darkBase, darkHc],
     ];
     for (const [, base, hc] of pairs) {
-      const mutedBase = contrastRatio(base["--metre-muted"], base["--metre-bg"]);
-      const mutedHc = contrastRatio(hc["--metre-muted"], hc["--metre-bg"]);
+      const mutedBase = contrastRatio(base["--metre-muted"]!, base["--metre-bg"]!);
+      const mutedHc = contrastRatio(hc["--metre-muted"]!, hc["--metre-bg"]!);
       expect(mutedHc).toBeGreaterThanOrEqual(mutedBase);
 
-      const lineBase = contrastRatio(base["--metre-line-strong"], base["--metre-bg"]);
-      const lineHc = contrastRatio(hc["--metre-line-strong"], hc["--metre-bg"]);
+      const lineBase = contrastRatio(base["--metre-line-strong"]!, base["--metre-bg"]!);
+      const lineHc = contrastRatio(hc["--metre-line-strong"]!, hc["--metre-bg"]!);
       expect(lineHc).toBeGreaterThanOrEqual(lineBase);
     }
   });
