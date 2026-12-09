@@ -147,7 +147,7 @@ async function openReward({ page, theme }) {
   );
 
   // Production styles only: the reward rules must come from a stylesheet the App loaded
-  // itself (styles.css imports study-desk-views.css). Banned keywords are assembled at
+  // itself (the existing study-desk-views CSS boot). Banned keywords are assembled at
   // runtime so this script never carries the literals.
   const banned = { pseudo: [":host", "context"].join("-"), bang: ["!", "important"].join("") };
   const styles = await page.evaluate(({ pseudo, bang }) => {

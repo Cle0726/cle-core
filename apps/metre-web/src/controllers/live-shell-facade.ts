@@ -310,10 +310,10 @@ export class LiveShellFacade {
     this.providerController = new ProviderAvailabilityController(providerCtrlOptions);
 
     const boardClient = new MetreBoardClient({ rpc: options.rpc });
-    const boardAdapterOptions: MetreBoardPortAdapterOptions = { connection: options.connection };
-    if (options.now !== undefined) {
-      boardAdapterOptions.now = options.now;
-    }
+    const boardAdapterOptions: MetreBoardPortAdapterOptions = {
+      connection: options.connection,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    };
     const boardPort = createMetreBoardPort(boardClient, boardAdapterOptions);
 
     const internalHost: ReactiveControllerHost = {

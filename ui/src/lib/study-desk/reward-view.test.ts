@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRewardViewSpec, readRewardSummary } from "./reward-view.ts";
+import { createRewardViewSpec, installStudyDeskReward, readRewardSummary } from "./reward-view.ts";
 import { createStudyDeskController } from "./study-desk.ts";
 import type { StudyDeskViewContext } from "./types.ts";
 
@@ -128,6 +128,7 @@ describe("N16 reward view wiring", () => {
     });
     cleanups.push(() => desk.destroy());
     desk.reconcile();
+    installStudyDeskReward(desk);
     expect(desk.isMounted()).toBe(true);
     // The host opens on the chat card; leaving it shows the restored page.
     desk.toggleChat(false);
@@ -195,6 +196,7 @@ describe("N16 reward view wiring", () => {
       motion: { reduced: true },
     });
     cleanups.push(() => desk.destroy());
+    installStudyDeskReward(desk);
     desk.reconcile();
     desk.toggleChat(false);
     return desk;
@@ -206,6 +208,19 @@ describe("N16 reward view wiring", () => {
         panes?: Array<{ view?: string; rewardSummary?: Record<string, unknown> }>;
       }
     ).panes?.find((p) => p.view === "reward")?.rewardSummary;
+
+  it("registers once per live host and disposes the shared reward controller with it", () => {
+    const desk = createStudyDeskController();
+    cleanups.push(() => desk.destroy());
+    const register = vi.spyOn(desk, "registerView");
+    installStudyDeskReward(desk);
+    installStudyDeskReward(desk);
+    expect(register).toHaveBeenCalledExactlyOnceWith("reward", expect.any(Object));
+    const spec = register.mock.calls[0]![1];
+    const dispose = vi.spyOn(spec, "dispose");
+    desk.destroy();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
 
   it("keeps rewardSummary across restore, save and restore, and stores go(reward, summary)", async () => {
     const summary = { stars: 4, accuracy: 0.8, ms: 90_000 };
