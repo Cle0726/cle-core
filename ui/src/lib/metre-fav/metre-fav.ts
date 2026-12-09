@@ -62,11 +62,17 @@ const MAX = 200;
 const PICKER = "picker:";
 
 /**
- * 从引擎菜单的副标题「<引擎名> 用哪个模型」取引擎名——才是选模型这一步；
+ * 取选模型这一步的引擎名：先看菜单上的 `data-engine`（协调者 12-08 06:22 删掉副标题后，
+ * laolao-metre-engine.js 改把引擎名写在这里），没有再从旧副标题「<引擎名> 用哪个模型」取，
+ * 两样都没有就不是选模型这一步。
  * 行里 `.pk-eng-menu__note` 是「slug · 默认 · 额度用完了…」，slug 在第一个「 · 」前面。
  * 纯函数，不依赖全局状态。
  */
 export function engineOf(menu: Element): string {
+  const own = menu.getAttribute("data-engine")?.trim();
+  if (own) {
+    return own;
+  }
   const sub = menu.querySelector(".pk-eng-menu__sub")?.textContent || "";
   return /^(.+) 用哪个模型$/.exec(sub)?.[1] || "";
 }

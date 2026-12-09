@@ -1,0 +1,214 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  BUDDY_RIG_KEY,
+  installBuddyRig,
+  PINKIE_REST_KEY,
+  type BuddyRigBoot,
+} from "./buddy-rig-boot.ts";
+import { BUDDY_RIG_GRID_X, BUDDY_RIG_GRID_Y, type BuddyRigAnalysis } from "./buddy-rig.ts";
+
+type Host = Window & Record<string, unknown>;
+const host = window as unknown as Host;
+
+// Any WebGL call is a recorded no-op; the few the rig reads back get sane values.
+function createProxyGl() {
+  const loseContext = vi.fn<() => void>();
+  const fns = new Map<PropertyKey, ReturnType<typeof vi.fn>>();
+  const gl = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === "then") {
+          return undefined;
+        }
+        let fn = fns.get(prop);
+        if (!fn) {
+          let impl: (...args: unknown[]) => unknown = () => ({});
+          if (prop === "getExtension") {
+            impl = () => ({ loseContext });
+          } else if (prop === "getAttribLocation") {
+            impl = () => 0;
+          } else if (prop === "getShaderParameter" || prop === "getProgramParameter") {
+            impl = () => true;
+          } else if (prop === "getShaderInfoLog" || prop === "getProgramInfoLog") {
+            impl = () => "";
+          }
+          fn = vi.fn(impl);
+          fns.set(prop, fn);
+        }
+        return fn;
+      },
+    },
+  );
+  return { gl: gl as WebGLRenderingContext, loseContext };
+}
+
+const fakeAnalysis = (): BuddyRigAnalysis => ({
+  width: 120,
+  height: 80,
+  eyes: [{ box: [0.2, 0.3, 0.05, 0.05], cx: 0.22, cy: 0.32, lid: [1, 0.8, 0.9] }],
+  head: { x: 0.33, y: 0.4 },
+  weights: new Float32Array((BUDDY_RIG_GRID_X + 1) * (BUDDY_RIG_GRID_Y + 1) * 3),
+  mask: {} as ImageData,
+});
+
+describe("K6-20 buddy-rig boot (laolao-buddy-rig.js)", () => {
+  let boot: BuddyRigBoot | null = null;
+  let loadImage: ReturnType<typeof vi.fn<(src: string) => Promise<HTMLImageElement>>>;
+  let analyse: ReturnType<typeof vi.fn<(img: HTMLImageElement) => BuddyRigAnalysis>>;
+
+  const install = (gl: WebGLRenderingContext | null = null) => {
+    boot = installBuddyRig(host, { loadImage, analyse, getWebGLContext: () => gl });
+    return boot;
+  };
+  const figure = () => {
+    const el = document.createElement("button");
+    document.body.append(el);
+    return el;
+  };
+
+  beforeEach(() => {
+    loadImage = vi.fn(
+      async (src: string) =>
+        ({ src, naturalWidth: 120, naturalHeight: 80 }) as unknown as HTMLImageElement,
+    );
+    analyse = vi.fn(fakeAnalysis);
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn(() => 1),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  });
+
+  afterEach(() => {
+    boot?.dispose();
+    boot = null;
+    delete host.PinkieTuning;
+    delete host[PINKIE_REST_KEY];
+    delete host[BUDDY_RIG_KEY];
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it("publishes the legacy contract on window.__pinkieBuddyRig", () => {
+    const installed = install();
+    expect(installed).not.toBeNull();
+    const api = host[BUDDY_RIG_KEY] as Record<string, unknown>;
+    expect(api).toBe(installed?.api);
+    expect(Object.keys(api).toSorted()).toEqual(
+      ["GRID_X", "GRID_Y", "analyse", "attach", "prepare", "warm"].toSorted(),
+    );
+    expect(api.GRID_X).toBe(36);
+    expect(api.GRID_Y).toBe(22);
+    expect(Object.isFrozen(api)).toBe(true);
+  });
+
+  it("prepare resolves legacy-shaped data (W / H aliases) and analyses each picture once", async () => {
+    const api = install()!.api;
+    const first = await api.prepare("/buddy/rest.png");
+    const again = await api.prepare("/buddy/rest.png");
+    expect(again).toBe(first);
+    expect(loadImage).toHaveBeenCalledTimes(1);
+    expect(analyse).toHaveBeenCalledTimes(1);
+    expect(first.W).toBe(120);
+    expect(first.H).toBe(80);
+    expect(first.width).toBe(120);
+    expect(first.height).toBe(80);
+    expect((first.img as unknown as { src: string }).src).toBe("/buddy/rest.png");
+    expect(first.eyes).toHaveLength(1);
+    expect(first.head).toEqual({ x: 0.33, y: 0.4 });
+    expect(first.weights).toHaveLength((BUDDY_RIG_GRID_X + 1) * (BUDDY_RIG_GRID_Y + 1) * 3);
+  });
+
+  it("analyse adds the legacy size names too", () => {
+    const api = install()!.api;
+    const result = api.analyse({} as HTMLImageElement);
+    expect(result.W).toBe(120);
+    expect(result.H).toBe(80);
+  });
+
+  it("warm fills the same cache prepare reads from", async () => {
+    const api = install()!.api;
+    api.warm(["/buddy/happy.png"]);
+    await vi.waitFor(() => expect(loadImage).toHaveBeenCalledWith("/buddy/happy.png"));
+    await api.prepare("/buddy/happy.png");
+    expect(loadImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("attach builds a native rig on the shared cache, sized by PinkieTuning.pixelRatio", async () => {
+    const pixelRatio = vi.fn((cap: number) => Math.min(cap, 1.25));
+    host.PinkieTuning = { pixelRatio };
+    const api = install(createProxyGl().gl)!.api;
+    await api.prepare("/buddy/rest.png");
+
+    const el = figure();
+    const rig = api.attach(el);
+    expect(rig).not.toBeNull();
+    expect(el.querySelector("canvas.pinkie-buddy__rig")).toBe(rig?.canvas);
+    expect(pixelRatio).toHaveBeenCalledWith(2);
+
+    // Legacy companion sets these after attach.
+    const onReady = vi.fn();
+    rig!.onReady = onReady;
+    await expect(rig!.setImage("/buddy/rest.png")).resolves.toBe(true);
+    expect(loadImage).toHaveBeenCalledTimes(1);
+    expect(rig!.isRunning()).toBe(true);
+
+    rig!.destroy();
+    expect(el.querySelector("canvas")).toBeNull();
+  });
+
+  it("attached rigs stay paused while window.__pinkieRest.rest is set", async () => {
+    host[PINKIE_REST_KEY] = { rest: true };
+    const api = install(createProxyGl().gl)!.api;
+    const rig = api.attach(figure());
+    await expect(rig!.setImage("/buddy/rest.png")).resolves.toBe(true);
+    expect(rig!.isRunning()).toBe(false);
+    rig!.destroy();
+  });
+
+  it("attach returns null under reduced motion or without WebGL", () => {
+    const api = install(createProxyGl().gl)!.api;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
+    expect(api.attach(figure())).toBeNull();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
+    boot?.dispose();
+    const noGl = install(null)!.api;
+    expect(noGl.attach(figure())).toBeNull();
+  });
+
+  it("is inert when the legacy injection already owns the global", () => {
+    const legacy = { attach: () => null };
+    host[BUDDY_RIG_KEY] = legacy;
+    expect(installBuddyRig(host)).toBeNull();
+    expect(host[BUDDY_RIG_KEY]).toBe(legacy);
+  });
+
+  it("keeps the global writable and configurable (#427)", () => {
+    install();
+    const descriptor = Object.getOwnPropertyDescriptor(host, BUDDY_RIG_KEY);
+    expect(descriptor?.writable).toBe(true);
+    expect(descriptor?.configurable).toBe(true);
+    expect(() => {
+      host[BUDDY_RIG_KEY] = { replaced: true };
+    }).not.toThrow();
+  });
+
+  it("dispose removes the global so a later install can own it again", () => {
+    install();
+    boot?.dispose();
+    boot = null;
+    expect(Object.hasOwn(host, BUDDY_RIG_KEY)).toBe(false);
+    expect(install()).not.toBeNull();
+  });
+
+  it("returns null without a document", () => {
+    expect(installBuddyRig({} as Record<string, unknown>)).toBeNull();
+  });
+});
