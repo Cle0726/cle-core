@@ -74,6 +74,7 @@ function renderRow(
 ): TemplateResult {
   return html`${row.pinkieThinkingAnchor
     ? html`<laolao-process-thinking
+        class="pinkie-process__thinking"
         .seg=${row.pinkieThinkingAnchor}
         .rowCount=${rowCount}
         .episodes=${episodes}
@@ -115,6 +116,7 @@ function renderProcessCard(
         </summary>
         ${open
           ? html`<laolao-process-thinking
+                class="pinkie-process__thinking"
                 .seg=${0}
                 .rowCount=${rowCount}
                 .episodes=${episodes}
@@ -132,6 +134,7 @@ function renderProcessCard(
                 )}
               </div>
               <laolao-process-thinking
+                class="pinkie-process__thinking"
                 .seg=${rowCount}
                 .rowCount=${rowCount}
                 .episodes=${episodes}
@@ -142,6 +145,7 @@ function renderProcessCard(
           : nothing}
       </details>
       <laolao-process-status
+        class="pinkie-process__status"
         .view=${statusView}
         data-pinkie-status=${card.key}
         data-live=${flag(card.processLive)}
@@ -177,7 +181,13 @@ function renderOverflow(
     ${view.open
       ? html`<div class="chat-timeline-overflow__body">
           ${pinkieTimelineRows(item, hidden).map((row) =>
-            renderRow({ ...row, timelineOverflow: false }, row.pinkieThinkingKey || "", render),
+            renderRow(
+              { ...row, timelineOverflow: false },
+              row.pinkieThinkingKey || "",
+              hidden.length,
+              [],
+              render,
+            ),
           )}
           ${view.count < hidden.length
             ? html`<button

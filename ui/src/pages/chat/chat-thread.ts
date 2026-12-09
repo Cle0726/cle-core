@@ -1008,6 +1008,7 @@ export function buildChatTimelineItems(
     extractToolCardsCached,
     80,
     pinkieHistoryRenderOptions(input),
+    input.sessionKey,
   ) as unknown as Array<ChatItem | MessageGroup>;
 }
 
