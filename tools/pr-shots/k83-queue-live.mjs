@@ -96,7 +96,7 @@ const QUEUED = ["改完顺手跑一下单测", "然后把改动总结成提交�
 // Runs in the page before any app script; self-contained (Playwright serializes it).
 function installMockGatewaySocket({ selectedKey, history }) {
   const now = Date.now();
-  const state = { running: true, sends: [], requests: [], socket: null };
+  const state = { running: true, sends: [], aborts: [], requests: [], socket: null };
   const sessionRows = () => [
     {
       key: selectedKey,
@@ -144,6 +144,11 @@ function installMockGatewaySocket({ selectedKey, history }) {
         },
       },
     }),
+    "chat.abort": (params) => {
+      state.aborts.push(params.sessionKey);
+      // The acknowledgment and the later session update are separate events.
+      return { ok: true, aborted: true };
+    },
     "chat.send": (params) => {
       state.sends.push({ sessionKey: params?.sessionKey, message: params?.message });
       // The gateway admitted the turn: the session is running again.
@@ -413,6 +418,13 @@ async function capture(viewport, theme) {
     if (await page.evaluate(() => window.prShotsK83.state.sends.length !== 0)) {
       fail("queue sent before resume");
     }
+    const aborts = await page.evaluate(() => window.prShotsK83.state.aborts);
+    if (aborts.length !== 1 || aborts[0] !== SELECTED_KEY) {
+      fail(`stop did not abort the selected session once: ${JSON.stringify(aborts)}`);
+    }
+    if (await page.locator(".live-error-banner").isVisible()) {
+      fail("successful stop unexpectedly showed a gateway error");
+    }
     await page.screenshot({ path: path.join(out, `${name}-paused.png`), timeout: 30_000 });
     await resume.click();
     await page.waitForFunction(() => window.prShotsK83.state.sends.length >= 1, null, {
@@ -437,6 +449,9 @@ async function capture(viewport, theme) {
       fail(`after the turn: queue rows ${JSON.stringify(remaining)}`);
     }
     await page.getByText(QUEUED[0]).first().waitFor({ state: "visible", timeout: 10_000 });
+    if (await page.locator(".live-error-banner").isVisible()) {
+      fail("successful resume unexpectedly showed a gateway error");
+    }
     await page.screenshot({ path: path.join(out, `${name}-next.png`), timeout: 30_000 });
     console.log(
       `${name}: queued ${JSON.stringify(queued)} -> sent ${JSON.stringify(sends.map((s) => s.message))}, waiting ${JSON.stringify(remaining)}`,
