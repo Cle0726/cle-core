@@ -78,7 +78,8 @@
   gap: 4px;
   margin-left: auto;
 }
-.pinkie-run-native .pk-run__btn {
+.pinkie-run-native .pk-run__btn,
+.pk-notify-ask .pk-run__btn {
   all: unset;
   box-sizing: border-box;
   min-width: 32px;
@@ -94,16 +95,19 @@
   box-shadow: inset 0 0 0 1px rgba(205, 70, 127, 0.18);
   white-space: nowrap;
 }
-.pinkie-run-native .pk-run__btn:hover {
+.pinkie-run-native .pk-run__btn:hover,
+.pk-notify-ask .pk-run__btn:hover {
   color: #623247;
   background: #fff;
 }
 .pinkie-run-native .pk-run__btn:focus-visible,
+.pk-notify-ask .pk-run__btn:focus-visible,
 .pinkie-run-native .pk-run__dot:focus-visible {
   outline: 2px solid #e94f91;
   outline-offset: 2px;
 }
-.pinkie-run-native .pk-run__btn:is([data-act="answer"], [data-act="skip"]) {
+.pinkie-run-native .pk-run__btn:is([data-act="answer"], [data-act="skip"]),
+.pk-notify-ask .pk-run__btn[data-act="answer"] {
   color: #fff;
   background: #b73d73;
   box-shadow: none;
@@ -192,6 +196,55 @@ html[data-pinkie-night] .pinkie-run-native .pk-run__meta {
   color: var(--n-muted, #a8959f);
 }
 html[data-pinkie-night] .pinkie-run-native .pk-run__btn {
+  color: var(--n-ink, #efe5ea);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+/* K6-15b run-notify: first long run with notifications undecided -- 碧琪 asks
+   once, two buttons (laolao-run-status.css `.pk-notify-ask`). */
+.pk-notify-ask {
+  position: fixed;
+  z-index: 59;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 6px 6px 8px;
+  border-radius: 18px;
+  color: #623247;
+  background: linear-gradient(135deg, rgba(255, 253, 254, 0.94), rgba(255, 245, 250, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 89, 143, 0.16),
+    0 12px 32px rgba(111, 45, 74, 0.12);
+  font:
+    600 13px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    sans-serif;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+.pk-notify-ask img {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+.pk-notify-ask span {
+  min-width: 0;
+}
+html[data-theme-mode="dark"] .pk-notify-ask {
+  color: var(--n-ink-strong, #fff6fa);
+  background: rgba(36, 27, 41, 0.94);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+html[data-theme-mode="dark"] .pk-notify-ask .pk-run__btn:not([data-act="answer"]) {
   color: var(--n-ink, #efe5ea);
   background: rgba(255, 255, 255, 0.07);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);

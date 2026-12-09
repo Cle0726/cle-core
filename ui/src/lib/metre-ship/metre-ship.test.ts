@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { createMetreShip } from "./metre-ship.ts";
 import type {
   MetreShip,
@@ -87,8 +87,8 @@ function makeStatus(overrides: Partial<ShipStatus> = {}): ShipStatus {
 function makeGw(
   status: ShipStatus,
   extra: Record<string, () => unknown> = {},
-): ReturnType<typeof vi.fn> {
-  return vi.fn((method: string) => {
+): Mock<NonNullable<MetreShipDeps["gwRequest"]>> {
+  return vi.fn<NonNullable<MetreShipDeps["gwRequest"]>>((method: string) => {
     if (method === "pinkie.engines.ship.status") {
       return Promise.resolve(status);
     }
