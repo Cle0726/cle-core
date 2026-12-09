@@ -822,6 +822,7 @@ describe("legacy bridge claiming ownership after start", () => {
   function setup(readyState: DocumentReadyState) {
     let legacy = false;
     const doc = Object.assign(new EventTarget(), { readyState }) as unknown as Document;
+    const win = new EventTarget() as unknown as Window;
     const controller = createSideBySideController({
       isActive: () => true,
       getSessionKey: () => SESSION_KEY,
@@ -829,7 +830,7 @@ describe("legacy bridge claiming ownership after start", () => {
       isLegacyActive: () => legacy,
       storage: null,
       document: doc,
-      window: new EventTarget() as unknown as Window,
+      window: win,
     });
     const listener = vi.fn();
     controller.subscribe(listener);
@@ -837,6 +838,7 @@ describe("legacy bridge claiming ownership after start", () => {
     return {
       controller,
       doc,
+      win,
       listener,
       setLegacy: (value: boolean) => {
         legacy = value;
@@ -853,6 +855,20 @@ describe("legacy bridge claiming ownership after start", () => {
     expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).toBeNull();
     h.controller.dispose();
   });
+
+  it.each(["DOMContentLoaded", "load"] as const)(
+    "rechecks interactive ownership at %s exactly once",
+    (event) => {
+      const h = setup("interactive");
+      expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).not.toBeNull();
+      h.setLegacy(true);
+      (event === "load" ? h.win : h.doc).dispatchEvent(new Event(event));
+      h.win.dispatchEvent(new Event("load"));
+      expect(h.listener).toHaveBeenCalledTimes(1);
+      expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).toBeNull();
+      h.controller.dispose();
+    },
+  );
 
   it("stays quiet at DOMContentLoaded when ownership did not change", () => {
     const h = setup("loading");
