@@ -603,6 +603,7 @@ export function hasProcessThinking(record: ProcessRecord | null | undefined): bo
 // ---------- gateway events ----------
 
 export type GatewayEventPayload = {
+  runId?: unknown;
   stream?: string;
   sessionKey?: string;
   state?: unknown;

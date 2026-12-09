@@ -67,6 +67,8 @@ async function prepare({ page }) {
 
 async function driveLiveRun(page, gateway) {
   const followUp = "接下来请继续整理重点。";
+  await page.locator("#laolao-session-manager").waitFor();
+  await page.locator("#laolao-splash").waitFor({ state: "hidden" });
   const sentAt = Date.now();
   await page.locator(".agent-chat__input textarea").fill(followUp);
   await page.locator(".agent-chat__input .chat-send-btn").click();
@@ -102,7 +104,32 @@ async function driveLiveRun(page, gateway) {
   }
 
   await emit("thinking", { delta: "先看看项目说明文件，确认结构和已有的重点记录。" });
-  await page.locator("laolao-process-thinking .pinkie-thinking").first().waitFor();
+  await turn
+    .locator("laolao-process-thinking .pinkie-thinking")
+    .first()
+    .waitFor({ timeout: 10_000 })
+    .catch(async (error) => {
+      const diagnostic = await page.evaluate(() =>
+        [...document.querySelectorAll("openclaw-chat-pane")].map((p) => ({
+          key: p.processCardController?.getSnapshot()?.cardKey,
+          state: p.processCardController?.getSnapshot()?.statusState,
+          thoughts: p.processCardController?.getSnapshot()?.episodes?.length,
+          legacy: p.processCardController?.isLegacyActive(),
+          liveRun: p.state?.chatRunId,
+          session: p.state?.sessionKey,
+          turns: [...p.querySelectorAll("[data-pinkie-process]")].map((row) => ({
+            key: row.dataset.pinkieProcess,
+            open: row.querySelector("details")?.open,
+            slots: [...row.querySelectorAll("laolao-process-thinking")].map(
+              (s) => s.episodes?.length,
+            ),
+          })),
+        })),
+      );
+      throw new Error(`Missing thinking on live turn: ${JSON.stringify(diagnostic)}`, {
+        cause: error,
+      });
+    });
   await page.locator(".pinkie-thinking.is-live .pinkie-thinking__label").first().waitFor();
 
   // A live tool event only moves the card to "working"; .chat-timeline-tool-row

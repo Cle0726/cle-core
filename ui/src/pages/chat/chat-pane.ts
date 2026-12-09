@@ -834,9 +834,9 @@ class ChatPane extends LitElement {
       // get an episode to render. Match `pinkieProcessTurnKey`'s run-keyed
       // form exactly so the controller's card key lines up with the DOM's
       // `data-pinkie-process` key the timeline already rendered.
-      resolveCardKey: () => {
+      resolveCardKey: (gatewayRunId) => {
         const state = this.state;
-        const runId = state?.chatRunId;
+        const runId = gatewayRunId || state?.chatRunId;
         const sessionKey = state?.sessionKey;
         return runId && sessionKey ? `pinkie:process:${sessionKey}:run:${runId}` : "";
       },
