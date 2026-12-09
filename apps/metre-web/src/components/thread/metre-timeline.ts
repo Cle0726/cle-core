@@ -130,11 +130,18 @@ export class MetreTimeline extends LitElement {
       flex-direction: column;
       gap: 18px;
     }
+    /* Empty thread: same reading measure + padding as .column, filling the
+       stage so the copy sits centred like a normal empty conversation. */
     .empty {
+      box-sizing: border-box;
+      max-width: 760px;
+      min-height: 100%;
+      margin: 0 auto;
+      padding: 20px 28px 36px;
       display: grid;
       place-items: center;
-      height: 100%;
       color: var(--metre-muted);
+      font-size: 13px;
     }
     .back-to-bottom {
       position: absolute;
@@ -154,7 +161,10 @@ export class MetreTimeline extends LitElement {
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     }
     .back-to-bottom::before {
-      content: "\2193";
+      /* Keep the backslash doubled: a single one before a digit is an invalid
+         template-literal escape, the cooked string becomes undefined and Lit's
+         css tag then drops this whole stylesheet (no .column padding). */
+      content: "\\2193";
       font-size: 12px;
       line-height: 1;
     }

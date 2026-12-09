@@ -1427,6 +1427,12 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
     const name = REWARD_STICKER_SLOTS[slotKey];
     const src = deps.getStickerSrc?.(name) || "";
     let img = host.querySelector<HTMLImageElement>("img.pk-react");
+    // No image to show: leave the slot empty. A sized <img> without src paints as an empty
+    // outlined box in Chromium.
+    if (!src) {
+      img?.remove();
+      return Promise.resolve();
+    }
     if (!img) {
       img = createEl("img", "pk-sticker pk-react");
       img.alt = "";
@@ -1436,9 +1442,7 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
       img.setAttribute("aria-hidden", "true");
       host.append(img);
     }
-    if (src) {
-      img.src = src;
-    }
+    img.src = src;
     img.dataset.slot = slot || "focus";
     const motion = motionOf(host);
     const gsap = gsapOf(motion);

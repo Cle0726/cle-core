@@ -106,11 +106,18 @@ export function createRunStatusRuntime(options: Options) {
       : status;
   };
   async function refresh() {
-    if (!online || !SESSION.test(key) || inflight) {
-      return inflight;
+    if (!online || !SESSION.test(key)) {
+      return;
     }
     const selected = key;
     const version = generation;
+    if (inflight) {
+      await inflight;
+      if (version === generation && key === selected) {
+        return refresh();
+      }
+      return;
+    }
     lastRefresh = Date.now();
     const job = (async () => {
       const result = await source.refresh(selected);
@@ -120,7 +127,7 @@ export function createRunStatusRuntime(options: Options) {
       const value = entry(selected);
       value.status = result.status;
       value.statusAt = Date.now();
-      if (result.plan) {
+      if (result.plan !== undefined) {
         value.plan = result.plan;
       }
       options.onChange();
@@ -139,6 +146,7 @@ export function createRunStatusRuntime(options: Options) {
     entry,
     refresh,
     onChange: options.onChange,
+    metre: options.metre,
   });
   function view(now = Date.now()): RunStatusView {
     if (!SESSION.test(key) || key.includes(":subagent:")) {
@@ -329,6 +337,25 @@ export function createRunStatusRuntime(options: Options) {
     event,
     view,
     refresh,
+    /**
+     * Read-only snapshot for the Metre backstage band: connection, and whether the backend
+     * says the selected session's run is active (fresh `pinkie.run.status`, or a run start
+     * seen on the gateway event stream). `status` is null while the backend has not answered.
+     */
+    backstage(now = Date.now()) {
+      const conn = { online, attempt };
+      if (!key) {
+        return { key, conn, status: null };
+      }
+      const value = entry();
+      const known = currentStatus(value, now);
+      const live = Boolean(value.live.active);
+      return {
+        key,
+        conn,
+        status: known || live ? { active: Boolean(known?.active) || live } : null,
+      };
+    },
     async connection(connected: boolean) {
       if (online === connected) {
         if (!connected) {
