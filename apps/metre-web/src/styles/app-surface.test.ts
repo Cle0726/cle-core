@@ -47,7 +47,7 @@ describe("app-surface.css token discipline", () => {
     const varRefs = [...appSurfaceCss.matchAll(/var\(\s*(--[a-z0-9-]+)/gi)].map((m) => m[1]);
     expect(varRefs.length).toBeGreaterThan(0);
     for (const ref of varRefs) {
-      expect(ref.startsWith("--metre-") || ref.startsWith("--motion-")).toBe(true);
+      expect(ref!.startsWith("--metre-") || ref!.startsWith("--motion-")).toBe(true);
     }
   });
 });

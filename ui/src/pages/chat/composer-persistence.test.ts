@@ -440,6 +440,7 @@ describe("C.le. composer drafts survive refresh and restart (Super Pinkie patch 
   });
 
   afterEach(() => {
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- cross-bundle window hook
     delete (globalThis as { __pinkieDurableComposerInput?: boolean }).__pinkieDurableComposerInput;
     vi.useRealTimers();
   });

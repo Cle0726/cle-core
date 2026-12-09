@@ -8,7 +8,8 @@ import { auditSkinCssInvariants, checkCssBraceBalance } from "../../lib/skin/ski
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(path.resolve(here, "./checkpoint.css"), "utf8");
-const entry = readFileSync(path.resolve(here, "../../styles.css"), "utf8");
+const boot = readFileSync(path.resolve(here, "../boot/832-checkpoint.css"), "utf8");
+const registry = readFileSync(path.resolve(here, "../../boot/registry.ts"), "utf8");
 const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 function declarationsFor(selector: string): string {
@@ -22,9 +23,9 @@ function declarationsFor(selector: string): string {
 }
 
 describe("chat/checkpoint.css", () => {
-  it("is wired into the stylesheet entry after the base chat styles", () => {
-    const own = entry.indexOf('@import "./styles/chat/checkpoint.css";');
-    expect(own).toBeGreaterThan(entry.indexOf('@import "./styles/chat.css";'));
+  it("is wired through the N21 stylesheet registry", () => {
+    expect(boot.trim()).toBe('@import "../chat/checkpoint.css";');
+    expect(registry).toContain('import.meta.glob("../styles/boot/*.css", { eager: true })');
   });
 
   it("has balanced braces and no forced overrides, light-dark(), :host-context() or JS globals", () => {
