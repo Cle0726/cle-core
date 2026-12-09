@@ -26,8 +26,9 @@ jobs:
       ARCHIVE_SHA256: aef5855d0a41a5c404bea30e0a1df6d400310097444fbf95b7dbdd25c55f7794
       TARBALL_SHA256: 11eaa03adb4964ecb8179a6d71646330f89761b26f680e2d62dcc0702c3d65ae
       SP_BASE: 2e15d1b7745c2e484974534289ba78ea8c7494b2
-      SP_PROBE: 8206458b919320f284820b8b623544acd26c9185
-      SP_TEST_BLOB: c42a965a8e535821b3d6d8091afb33f6e53bec69
+      SP_PROBE: e9b827fcc71e6cce6432a69c6732bd9def86437c
+      SP_PROBE_PARENT: 8206458b919320f284820b8b623544acd26c9185
+      SP_TEST_BLOB: 39fb395352acb5b41bf46479f32e46f44be487bb
       B82_TEST: tests/b82-live-theme-switch-real.test.mjs
     steps:
       - name: Verify and download the existing C7 artifact
@@ -66,10 +67,10 @@ jobs:
           set -euo pipefail
           sp="$RUNNER_TEMP/b82-super-pinkie"
           git init -q "$sp"
-          git -C "$sp" fetch -q --no-tags --depth=2 https://github.com/Cle0726/super-pinkie.git "$SP_PROBE"
+          git -C "$sp" fetch -q --no-tags --depth=3 https://github.com/Cle0726/super-pinkie.git "$SP_PROBE"
           git -C "$sp" checkout -q --detach FETCH_HEAD
           test "$(git -C "$sp" rev-parse HEAD)" = "$SP_PROBE"
-          test "$(git -C "$sp" rev-list --parents -n 1 HEAD)" = "$SP_PROBE $SP_BASE"
+          test "$(git -C "$sp" rev-list --parents -n 1 HEAD)" = "$SP_PROBE $SP_PROBE_PARENT"
           test "$(git -C "$sp" diff --name-only "$SP_BASE" HEAD)" = "$B82_TEST"
           test "$(git -C "$sp" rev-parse "HEAD:$B82_TEST")" = "$SP_TEST_BLOB"
 
