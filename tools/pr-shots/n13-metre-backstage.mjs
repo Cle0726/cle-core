@@ -1,8 +1,9 @@
 // Run with: [SHOTS_MODE=bare] node --import tsx tools/pr-shots/n13-metre-backstage.mjs --out shots
-// N13: degraded Metre backstage band (ui/src/lib/metre-backstage-boot.ts). The legacy
+// N13: Metre backstage band (ui/src/lib/metre-backstage-boot.ts). The legacy
 // laolao-metre-backstage.js injection is answered with an empty 200 (page.route) so only the
-// native band runs. Drives the unsynced state with open events only (chat gateway-event +
-// run-view) and asserts none of the legacy globals were published.
+// native band runs. The mock gateway reports the run as active while the page is idle, so the
+// native run-status runtime drives the band into "unsynced"; the shot shows the opened details
+// dialog with its 同步 button, and asserts PinkieMetreBackstage was never published.
 import assert from "node:assert/strict";
 import { assertNoPinkieModeLabel, captureShots, enterMetreMode } from "./lib.mjs";
 
@@ -20,6 +21,34 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
+    "pinkie.run.status": { active: true, runId: "run-shot" },
+    "pinkie.plan.get": { plan: null },
+    "pinkie.engines.status": { enabled: true, running: true },
+    // The native run-status runtime double-checks an active run against sessions.list on its
+    // first tick; without this row the mock default (hasActiveRun: false) overrules run-shot
+    // as interrupted and the band never shows the unsynced state.
+    "sessions.list": {
+      count: 1,
+      defaults: { contextTokens: null, model: "gpt-5.5", modelProvider: "openai" },
+      path: "",
+      sessions: [
+        {
+          key: "agent:metre:main",
+          agentId: "metre",
+          kind: "direct",
+          displayName: "Main",
+          label: "Main",
+          hasActiveRun: true,
+          status: "running",
+          model: "gpt-5.5",
+          modelProvider: "openai",
+          contextTokens: null,
+          totalTokens: 0,
+          updatedAt: Date.now(),
+        },
+      ],
+      ts: Date.now(),
+    },
   },
 };
 
@@ -43,35 +72,38 @@ await captureShots({
   setup: async ({ page }) => {
     await page.locator(".agent-chat__composer-combobox textarea").waitFor({ timeout: 30_000 });
     await enterMetreMode(page);
-    await page.evaluate(() => {
-      // Backend says running, page says idle -> unsynced after the 3s grace window.
-      window.dispatchEvent(
-        new CustomEvent("pinkie:gateway-event", {
-          detail: { event: "chat", payload: { state: "delta" } },
-        }),
-      );
-      window.dispatchEvent(
-        new CustomEvent("pinkie:run-view", { detail: { live: { active: false } } }),
-      );
-    });
     const band = page.locator(".chat-main .agent-chat__composer-controls .pk-metre-backstage");
     await band.waitFor({ timeout: 30_000 });
-    // The unsynced text only appears after the 3s grace window and the next 1s repaint.
+    // The unsynced text only appears after the 3s grace window and the next 1s repaint. Stop
+    // early if run-status overruled the mock run as interrupted, so that fails with its cause.
+    const BAND_TEXT = ".chat-main .agent-chat__composer-controls .pk-metre-backstage span";
     await page.waitForFunction(
-      () =>
-        document.querySelector(".chat-main .agent-chat__composer-controls .pk-metre-backstage")
-          ?.textContent === "不同步",
-      null,
+      (sel) =>
+        document.querySelector(sel)?.textContent === "不同步 · 同步" ||
+        (document.body.textContent ?? "").includes("这一轮中断了"),
+      BAND_TEXT,
       { timeout: 10_000 },
     );
+    assert.equal(
+      await page.evaluate(() => (document.body.textContent ?? "").includes("这一轮中断了")),
+      false,
+      "run-status overruled the mock run as interrupted (check the sessions.list mock)",
+    );
+    assert.equal(await page.locator(BAND_TEXT).textContent(), "不同步 · 同步");
     const shape = await band.evaluate((el) => ({
       tag: el.tagName,
-      role: el.getAttribute("role"),
-      tabindex: el.hasAttribute("tabindex"),
+      popup: el.getAttribute("aria-haspopup"),
       dot: Boolean(el.querySelector(":scope > i")),
     }));
-    assert.deepEqual(shape, { tag: "SPAN", role: "status", tabindex: false, dot: true });
+    assert.deepEqual(shape, { tag: "BUTTON", popup: "dialog", dot: true });
     assert.equal(await page.locator(".pk-metre-backstage").count(), 1);
+    // Open the details dialog: the four cells plus the 同步 button on the unsynced run cell.
+    await band.click();
+    const dialog = page.locator(".pk-bs__pop[role=dialog]");
+    await dialog.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal((await dialog.locator(".pk-bs__seg").count()) >= 4, true);
+    await dialog.locator(".pk-bs__sync").waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(await band.getAttribute("aria-expanded"), "true");
     // Only laolao-metre-backstage.js publishes PinkieMetreBackstage and it is stubbed above, so
     // its absence proves the native band publishes nothing. __pinkieRunStatus /
     // __pinkieMetreBoardData belong to laolao-run-status.js / laolao-metre-board-data.js, which

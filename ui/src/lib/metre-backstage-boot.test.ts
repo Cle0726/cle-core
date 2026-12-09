@@ -2,35 +2,65 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installMetreBackstage,
+  registerMetreBackstageSource,
   startMetreBackstage,
+  type MetreBackstageSnapshot,
+  type MetreBackstageSource,
   type MetreBackstageTarget,
 } from "./metre-backstage-boot.ts";
 
 const target = () => window as unknown as MetreBackstageTarget;
-const band = () => document.querySelector<HTMLElement>(".pk-metre-backstage");
+const band = () => document.querySelector<HTMLButtonElement>(".pk-metre-backstage");
 const bands = () => [...document.querySelectorAll(".pk-metre-backstage")];
-const text = () => band()?.textContent;
+const text = () => band()?.querySelector("span")?.textContent;
+const pop = () => document.querySelector<HTMLElement>(".pk-bs__pop");
+const rows = () => [...(pop()?.querySelectorAll(".pk-bs__seg") ?? [])].map((r) => r.textContent);
 const host = () => document.querySelector(".agent-chat__composer-controls");
-const runView = (live: unknown) =>
-  window.dispatchEvent(new CustomEvent("pinkie:run-view", { detail: { live } }));
-const chat = (state: string) =>
-  window.dispatchEvent(
-    new CustomEvent("pinkie:gateway-event", { detail: { event: "chat", payload: { state } } }),
-  );
 const setMode = (mode: string) => {
   document.documentElement.setAttribute("data-laolao-mode", mode);
   window.dispatchEvent(new Event("laolao:modechange"));
 };
 const win = () => window as unknown as Record<string, unknown>;
 
+type Snap = { -readonly [K in keyof MetreBackstageSnapshot]: MetreBackstageSnapshot[K] };
+function fakeSource(overrides: Partial<Snap> = {}) {
+  const snap: Snap = {
+    key: "agent:metre:main",
+    conn: { online: true, attempt: 0 },
+    status: { active: false },
+    page: { busy: false, writing: false },
+    queue: 0,
+    ...overrides,
+  };
+  let active = true;
+  const source = {
+    snap,
+    setActive(next: boolean) {
+      active = next;
+    },
+    snapshot: vi.fn(() => (active ? { ...snap } : null)),
+    refreshStatus: vi.fn(() => undefined),
+    engines: vi.fn(async (): Promise<unknown> => null),
+    resync: vi.fn(async () => {}),
+  };
+  return source;
+}
+const start = (sources: MetreBackstageSource[], now: () => number) =>
+  startMetreBackstage(target(), { now, sources: () => sources });
+
 describe("metre-backstage-boot", () => {
   let t = 1_000_000;
+  const now = () => t;
   beforeEach(() => {
     vi.useFakeTimers();
     t = 1_000_000;
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     document.body.innerHTML =
       '<div class="chat-main"><div class="agent-chat__composer-controls"></div></div>';
+    // jsdom has no layout: give elements one client rect so the band counts as visible.
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+      () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList,
+    );
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -40,53 +70,222 @@ describe("metre-backstage-boot", () => {
     delete win().PinkieMetreBackstage;
   });
 
-  it("is a non-interactive status element with a colour dot in the composer controls", () => {
-    const boot = startMetreBackstage(target(), () => t, true);
+  it("is the legacy button with a colour dot in the composer controls and shows gateway state", () => {
+    const src = fakeSource();
+    const boot = start([src], now);
     try {
       const el = band();
-      expect(el?.tagName).toBe("SPAN");
-      expect(el?.getAttribute("role")).toBe("status");
-      expect(el?.hasAttribute("tabindex")).toBe(false);
-      expect(el?.hasAttribute("aria-label")).toBe(false);
-      expect(el?.querySelector("button, [role='button'], [tabindex]")).toBeNull();
+      expect(el?.tagName).toBe("BUTTON");
+      expect(el?.type).toBe("button");
+      expect(el?.getAttribute("aria-haspopup")).toBe("dialog");
+      expect(el?.getAttribute("aria-expanded")).toBe("false");
       expect(el?.parentElement).toBe(host());
-      expect(el?.querySelector("i")).not.toBeNull();
+      expect(el?.querySelector(":scope > i")).not.toBeNull();
       expect(el?.dataset.tone).toBe("ok");
       expect(text()).toBe("");
-      window.dispatchEvent(new Event("pinkie:sidebar-gateway-lost"));
+      src.snap.conn = { online: false, attempt: 0 };
+      boot?.paint();
       expect(text()).toBe("网关 断了");
       expect(band()?.dataset.tone).toBe("fail");
-      window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+      expect(band()?.getAttribute("aria-label")).toBe("后台状态：网关 断了");
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("opens the details dialog with the four cells and closes on outside pointerdown / Escape", () => {
+    const boot = start([fakeSource({ queue: 1 })], now);
+    try {
+      band()?.click();
+      expect(boot?.open).toBe(true);
+      expect(pop()?.getAttribute("role")).toBe("dialog");
+      expect(band()?.getAttribute("aria-expanded")).toBe("true");
+      expect(rows()).toEqual(["网关 连着", "本轮 后台空闲 · 页面停着", "排队 1", "引擎 还不知道"]);
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      expect(pop()).toBeNull();
+      expect(band()?.getAttribute("aria-expanded")).toBe("false");
+      band()?.click();
+      expect(pop()).not.toBeNull();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(pop()).toBeNull();
+      expect(document.activeElement).toBe(band());
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("closes the dialog when the band is no longer laid out", () => {
+    const boot = start([fakeSource()], now);
+    try {
+      band()?.click();
+      expect(pop()).not.toBeNull();
+      vi.mocked(HTMLElement.prototype.getClientRects).mockImplementation(
+        () => [] as unknown as DOMRectList,
+      );
+      boot?.paint();
+      expect(pop()).toBeNull();
+      expect(band()?.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("flags an unsynced run after 3s and its 同步 button resyncs through the source", async () => {
+    const src = fakeSource({ status: { active: true } });
+    let finish: () => void = () => {};
+    src.resync.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const boot = start([src], now);
+    try {
+      expect(text()).toBe("");
+      t += 3500;
+      boot?.paint();
+      expect(text()).toBe("不同步 · 同步");
+      expect(band()?.dataset.tone).toBe("fail");
+      band()?.click();
+      const sync = () => pop()?.querySelector<HTMLButtonElement>(".pk-bs__sync");
+      expect(sync()?.textContent).toBe("同步");
+      sync()?.click();
+      expect(src.resync).toHaveBeenCalledTimes(1);
+      expect(sync()?.disabled).toBe(true);
+      expect(sync()?.textContent).toBe("同步中");
+      sync()?.click();
+      expect(src.resync).toHaveBeenCalledTimes(1);
+      // the resync cleared the page's stale state and the backend agrees
+      src.snap.status = { active: false };
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(text()).toBe("");
+      expect(sync()).toBeFalsy();
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("says the run realigned for 2s once the page catches up", () => {
+    const src = fakeSource({ status: { active: true } });
+    const boot = start([src], now);
+    try {
+      t += 3500;
+      boot?.paint();
+      band()?.click();
+      src.snap.page = { busy: true, writing: false };
+      boot?.paint();
+      expect(rows()[1]).toBe("本轮 已和后台对齐");
+      t += 2500;
+      boot?.paint();
+      expect(rows()[1]).toBe("本轮 后台在跑 · 页面在等回复");
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("shows queue depth from the active pane", () => {
+    const src = fakeSource({ queue: 2 });
+    const boot = start([src], now);
+    try {
+      expect(text()).toBe("排队 2");
+      expect(band()?.dataset.tone).toBe("wait");
+      src.snap.queue = 0;
+      boot?.paint();
       expect(text()).toBe("");
     } finally {
       boot?.dispose();
     }
   });
 
-  it("flags an unsynced run only after the 3s grace window, without the resync suffix", () => {
-    const boot = startMetreBackstage(target(), () => t, true);
+  it("asks engine availability every 15s and shows it in the dialog", async () => {
+    const src = fakeSource();
+    src.engines.mockResolvedValue({ enabled: true, running: false });
+    const boot = start([src], now);
     try {
-      chat("delta");
-      runView({ active: false });
-      expect(text()).toBe("");
-      t += 3500;
+      expect(src.engines).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(0);
+      band()?.click();
+      expect(rows()[3]).toBe("引擎 开 · 服务没在跑");
+      t += 5000;
       boot?.paint();
-      expect(text()).toBe("不同步");
-      expect(band()?.dataset.tone).toBe("fail");
-      chat("final");
-      expect(text()).toBe("");
+      expect(src.engines).toHaveBeenCalledTimes(1);
+      t += 11_000;
+      boot?.paint();
+      expect(src.engines).toHaveBeenCalledTimes(2);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("lists external-engine voices from the native board state", () => {
+    const boot = start([fakeSource()], now);
+    try {
+      window.dispatchEvent(
+        new CustomEvent("pinkie:metre-board-state", {
+          detail: {
+            status: "ready",
+            snapshot: {
+              voices: [
+                { threadId: "a", title: "Codex", external: true, status: null, doing: false },
+                { threadId: "b", title: "Claude", external: true, status: "running", doing: true },
+                { threadId: "c", title: "internal", external: false, status: "failed" },
+              ],
+            },
+          },
+        }),
+      );
+      expect(text()).toBe("引擎 1 等你");
+      band()?.click();
+      expect(rows().slice(3)).toEqual(["引擎 2 · 1 等你 · 1 在跑", "Codex 等你", "Claude 在跑"]);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("asks run-status again when the backend has not answered, at most every 3s", () => {
+    const src = fakeSource({ status: null });
+    const boot = start([src], now);
+    try {
+      expect(src.refreshStatus).toHaveBeenCalledTimes(1);
+      t += 1000;
+      boot?.paint();
+      expect(src.refreshStatus).toHaveBeenCalledTimes(1);
+      t += 2500;
+      boot?.paint();
+      expect(src.refreshStatus).toHaveBeenCalledTimes(2);
+      src.snap.conn = { online: false, attempt: 0 };
+      t += 5000;
+      boot?.paint();
+      expect(src.refreshStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("follows the active pane and skips inactive ones", () => {
+    const a = fakeSource({ queue: 1 });
+    const b = fakeSource({ queue: 3 });
+    const boot = start([a, b], now);
+    try {
+      expect(text()).toBe("排队 1");
+      a.setActive(false);
+      boot?.paint();
+      expect(text()).toBe("排队 3");
     } finally {
       boot?.dispose();
     }
   });
 
   it("removes the band outside metre mode and stops the 1s repaint", () => {
-    const boot = startMetreBackstage(target(), () => t, false);
+    const boot = start([fakeSource()], now);
     try {
       expect(band()).not.toBeNull();
       expect(vi.getTimerCount()).toBe(1);
+      band()?.click();
       setMode("pinkie");
       expect(band()).toBeNull();
+      expect(pop()).toBeNull();
       expect(vi.getTimerCount()).toBe(0);
       setMode("metre");
       expect(band()).not.toBeNull();
@@ -100,7 +299,7 @@ describe("metre-backstage-boot", () => {
 
   it("is inert when the legacy window.PinkieMetreBackstage is present, and only reads it", () => {
     win().PinkieMetreBackstage = Object.freeze({});
-    expect(startMetreBackstage(target())).toBeNull();
+    expect(start([fakeSource()], now)).toBeNull();
     expect(band()).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -110,20 +309,20 @@ describe("metre-backstage-boot", () => {
       className: "pk-metre-backstage",
     });
     host()?.append(legacy);
-    expect(startMetreBackstage(target())).toBeNull();
+    expect(start([fakeSource()], now)).toBeNull();
     expect(bands()).toEqual([legacy]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("stands down for good when the legacy global is published after start", () => {
-    const boot = startMetreBackstage(target(), () => t, true);
+    const boot = start([fakeSource()], now);
     try {
-      expect(band()).not.toBeNull();
+      band()?.click();
       win().PinkieMetreBackstage = Object.freeze({});
       vi.advanceTimersByTime(1000);
       expect(band()).toBeNull();
+      expect(pop()).toBeNull();
       expect(vi.getTimerCount()).toBe(0);
-      window.dispatchEvent(new Event("pinkie:sidebar-gateway-lost"));
       setMode("metre");
       expect(band()).toBeNull();
     } finally {
@@ -133,9 +332,8 @@ describe("metre-backstage-boot", () => {
 
   it("stands down when a legacy band appears while it is outside metre mode", () => {
     document.documentElement.setAttribute("data-laolao-mode", "pinkie");
-    const boot = startMetreBackstage(target(), () => t, true);
+    const boot = start([fakeSource()], now);
     try {
-      expect(band()).toBeNull();
       const legacy = Object.assign(document.createElement("button"), {
         className: "pk-metre-backstage",
       });
@@ -149,50 +347,49 @@ describe("metre-backstage-boot", () => {
     }
   });
 
-  it("ignores the old wrong global name and publishes nothing", () => {
-    // oxlint-disable-next-line no-underscore-dangle
-    win().__pinkieMetreBackstage = {};
-    const before = Object.keys(window).filter((k) => /metre/i.test(k));
-    const boot = startMetreBackstage(target());
+  it("publishes nothing on window", () => {
+    const before = Object.keys(window).filter((k) => /metre|backstage/i.test(k));
+    const boot = start([fakeSource()], now);
     try {
-      expect(boot).not.toBeNull();
-      expect(Object.keys(window).filter((k) => /metre/i.test(k))).toEqual(before);
+      band()?.click();
+      expect(Object.keys(window).filter((k) => /metre|backstage/i.test(k))).toEqual(before);
       expect(Object.hasOwn(window, "PinkieMetreBackstage")).toBe(false);
     } finally {
       boot?.dispose();
-      // oxlint-disable-next-line no-underscore-dangle
-      delete win().__pinkieMetreBackstage;
     }
   });
 
-  it("installMetreBackstage starts right away once the document is parsed and returns a disposer", () => {
+  it("installMetreBackstage uses the pane registry and repaints when a pane registers", () => {
     vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
     const off = installMetreBackstage(target());
-    expect(band()).not.toBeNull();
-    off();
+    const src = fakeSource({ queue: 4 });
+    let unregister: () => void = () => {};
+    try {
+      expect(text()).toBe("");
+      unregister = registerMetreBackstageSource(src);
+      expect(text()).toBe("排队 4");
+      unregister();
+      expect(text()).toBe("");
+    } finally {
+      unregister();
+      off();
+    }
     expect(band()).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("installMetreBackstage waits for DOMContentLoaded and keeps a gateway event sent before it", () => {
+  it("installMetreBackstage waits for DOMContentLoaded, and a disposer cancels it", () => {
     const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
     const off = installMetreBackstage(target());
-    try {
-      expect(band()).toBeNull();
-      window.dispatchEvent(new Event("pinkie:sidebar-gateway-lost"));
-      readyState.mockReturnValue("interactive");
-      document.dispatchEvent(new Event("DOMContentLoaded"));
-      expect(text()).toBe("网关 断了");
-    } finally {
-      off();
-    }
     expect(band()).toBeNull();
-  });
-
-  it("installMetreBackstage disposed before DOMContentLoaded never starts", () => {
-    const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
-    const off = installMetreBackstage(target());
+    readyState.mockReturnValue("interactive");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(band()).not.toBeNull();
     off();
+    expect(band()).toBeNull();
+    readyState.mockReturnValue("loading");
+    const cancelled = installMetreBackstage(target());
+    cancelled();
     readyState.mockReturnValue("interactive");
     document.dispatchEvent(new Event("DOMContentLoaded"));
     expect(band()).toBeNull();
