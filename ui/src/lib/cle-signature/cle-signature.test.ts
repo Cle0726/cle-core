@@ -350,17 +350,17 @@ function createMockThree(options: { throwOnRenderer?: boolean } = {}) {
     Vector2: MockVector2,
     Vector3: MockVector3,
     Color: MockColor,
-    Sphere: MockSphere,
+    Sphere: MockSphere as unknown as ThreeNamespace["Sphere"],
     WebGLRenderer: MockWebGLRenderer,
     Scene: MockScene,
     PerspectiveCamera: MockPerspectiveCamera,
     Group: MockGroup,
-    BufferGeometry: MockBufferGeometry,
+    BufferGeometry: MockBufferGeometry as unknown as ThreeNamespace["BufferGeometry"],
     BufferAttribute: MockBufferAttribute,
     ShaderMaterial: MockShaderMaterial,
-    Points: MockPoints,
+    Points: MockPoints as unknown as ThreeNamespace["Points"],
     PlaneGeometry: MockPlaneGeometry,
-    Mesh: MockMesh,
+    Mesh: MockMesh as unknown as ThreeNamespace["Mesh"],
     DynamicDrawUsage: 35048,
     AdditiveBlending: 2,
     NormalBlending: 1,
@@ -859,6 +859,28 @@ describe("forms, classic, and CleInk", () => {
       }
     }
     expect(problems).toStrictEqual([]);
+  });
+  it("keeps the injection's 3.14159 arcs (think sparks, write / done strokes) bit-for-bit", () => {
+    // Golden positions from laolao-cle-classic.js itself (same seed, count and frame steps);
+    // with Math.PI in place of the injection's literal these drift by up to 2.6e-4.
+    const positionsAfter = (form: "think" | "write" | "done", seconds: number) => {
+      const engine = makeInk();
+      engine.set(form);
+      playInk(engine, seconds);
+      return engine.position;
+    };
+    const think = positionsAfter("think", 1.5);
+    expect([think[95], think[157], think[537]]).toEqual([
+      0.9811718463897705, 0.4748113453388214, 3.1594607830047607,
+    ]);
+    const write = positionsAfter("write", 2);
+    expect([write[1], write[10], write[11]]).toEqual([
+      2.1995811462402344, 2.163846969604492, -1.5832476615905762,
+    ]);
+    const done = positionsAfter("done", 3);
+    expect([done[1], done[10], done[11]]).toEqual([
+      2.197026014328003, 2.1460766792297363, -1.3642815351486206,
+    ]);
   });
 });
 
@@ -1365,7 +1387,7 @@ describe("stage-controller", () => {
     const loadSignatureSpy = vi.fn<() => Promise<void>>(async () => {});
     const spaceSetSpy = vi.fn<(kind: string) => void>();
     const spaceDisposeSpy = vi.fn<() => void>();
-    let resolveLoader: ((value: CleSpaceInstance | null) => void) | null = null;
+    let resolveLoader = null as ((value: CleSpaceInstance | null) => void) | null;
 
     const controller = createCleStageController({
       reducedMotion: false,
@@ -1468,7 +1490,7 @@ describe("stage-controller", () => {
 
     // Dispose while async loader is still in flight disposes the late-arriving space
     const { details: lateDetails } = buildProcessCardDom({ live: true, withStopButton: true });
-    let resolveLate: ((value: CleSpaceInstance | null) => void) | null = null;
+    let resolveLate = null as ((value: CleSpaceInstance | null) => void) | null;
     const lateDisposeSpy = vi.fn<() => void>();
     const lateController = createCleStageController({
       reducedMotion: false,
@@ -1502,7 +1524,7 @@ describe("stage-controller", () => {
 describe("cle-stage.css invariants", () => {
   it("has zero light-dark(), zero !important, explicit light/dark theme modes, and balanced braces", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
-    const cssPath = path.resolve(here, "../../styles/cle-stage.css");
+    const cssPath = path.resolve(here, "../../styles/boot/659-cle-stage.css");
     const css = readFileSync(cssPath, "utf8");
 
     expect(css.length).toBeGreaterThan(500);
