@@ -170,6 +170,17 @@ describe("i18n", () => {
     }
   });
 
+  it("localizes the permission preset controls without dropping the gateway error", () => {
+    const label = "quickSettings.security.permissionPresets";
+    const failed = "quickSettings.security.permissionPresetSaveFailed";
+    for (const [locale, bundle] of Object.entries(shippedLocales)) {
+      expect(readString(bundle, label), locale).not.toBe(readString(en, label));
+      const error = readString(bundle, failed);
+      expect(error, locale).not.toBe(readString(en, failed));
+      expect(error, locale).toContain("{error}");
+    }
+  });
+
   it("keeps login failure guidance localized in shipped locale bundles", () => {
     const checkedKeys = flatten(
       (en.login as { failure: Record<string, string | Record<string, unknown>> }).failure,
