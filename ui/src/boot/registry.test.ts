@@ -146,6 +146,7 @@ describe("boot registry", () => {
       "920-metre-engine.ts",
       "930-workbench-notebook.ts",
       "940-learning-devices.ts",
+      "950-learning-practice.ts",
     ]);
   });
 
