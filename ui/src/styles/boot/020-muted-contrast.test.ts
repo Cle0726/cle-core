@@ -58,6 +58,8 @@ function token(selectorEnd: string, night: boolean, name: string): string {
 const METRE_DAY_INPUT = ["#ffffff", "#f7f6f3"];
 const METRE_NIGHT_INPUT = ["#232321", "#151514", "#292927"];
 const METRE_DAY_SIDE = ["#f0efeb", "#e8e9ed", "#e4e2dc"];
+// Skin stylesheet's day --metre-side-muted (see metre-contrast.css).
+const METRE_DAY_SIDE_MUTED = "#66625a";
 const METRE_NIGHT_SIDE = ["#111110", "#1c1c1b", "#292927"];
 const PINKIE_NIGHT_INPUT = ["#281e2d", "#2c2232", "#241b29"];
 
@@ -105,9 +107,14 @@ describe("muted text contrast tokens", () => {
   });
 
   it("Metre sidebar 「刚刚」 >= 4.5:1 on every sidebar row, day and night", () => {
+    // Day keeps the skin's root token (#66625a, worst row 4.69): no element-level
+    // override, so super-pinkie's root --metre-side-muted negative control still bites.
     expect(
-      worst(token(".pinkie-session-time", false, "--metre-side-muted"), METRE_DAY_SIDE),
-    ).toBeGreaterThanOrEqual(4.5);
+      rules().filter(
+        (r) => r.selector.endsWith(".pinkie-session-time") && !/data-pinkie-night/.test(r.selector),
+      ),
+    ).toEqual([]);
+    expect(worst(METRE_DAY_SIDE_MUTED, METRE_DAY_SIDE)).toBeGreaterThanOrEqual(4.5);
     expect(
       worst(token(".pinkie-session-time", true, "--metre-side-muted"), METRE_NIGHT_SIDE),
     ).toBeGreaterThanOrEqual(4.5);

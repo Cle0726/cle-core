@@ -5,6 +5,9 @@
                            Metre day / night (--metre-muted x .85)   3.57 / 3.83
      Metre 「Rest」 (--metre-muted)                                    4.72 / 4.76
      Metre sidebar 「刚刚」 (--metre-side-muted)                       4.69 / 4.41 (worst row)
+   Metre day 「刚刚」 already clears 4.5 with the skin's #66625a and is left on
+   the root token, so the sidebar's day pixels (real-scene baselines) and the
+   root --metre-side-muted negative control in super-pinkie stay as on main.
    Only token values change, and only on those elements, so every other grey
    label keeps its colour; the rules that paint them read the tokens as before.
    The one exception is the Pinkie night placeholder, whose rule names a
@@ -17,9 +20,6 @@
   }
   html[data-laolao-mode="metre"] .agent-chat__input .pk-stash__btn {
     --metre-muted: #706c64;
-  }
-  html[data-laolao-mode="metre"] aside.sidebar .pinkie-session-time {
-    --metre-side-muted: #646058;
   }
 
   /* Metre night */
