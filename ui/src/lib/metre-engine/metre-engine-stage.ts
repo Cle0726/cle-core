@@ -3,9 +3,8 @@
  * super-pinkie `ui/injections/laolao-metre-engine.js` (PLAN 3.3, 3.5): when a
  * Metre session is handed to an external engine, the session's body is
  * covered by the stage — the conversation feed, its own composer, the
- * approval / question cards, the C.le. status line and the controls row.
- * The changes drawer is the next PR; until then the 改动 chip only keeps its
- * pressed state and calls `drawer` when one is given.
+ * approval / question cards, the C.le. status line and the controls row; the
+ * 改动 chip opens the changes drawer (metre-engine-drawer.ts, 3/3).
  *
  * DOM contract kept from the injection (read elsewhere, so unchanged):
  * - `section.pk-eng-stage` appended to `.chat-main`, and
@@ -17,6 +16,7 @@
  */
 
 import { createCleLine, type CleLine } from "./metre-engine-cle.ts";
+import { createEngineDrawer, DRAWER_HTML, type EngineDrawer } from "./metre-engine-drawer.ts";
 import type { EngineMenu } from "./metre-engine-menu.ts";
 import { rowFor, sigOf, type RowContext, type ThinkMark } from "./metre-engine-rows.ts";
 import { createSetupCard, makeEl } from "./metre-engine-setup.ts";
@@ -29,12 +29,6 @@ import {
   type StageItem,
   type StageSummary,
 } from "./metre-engine-text.ts";
-
-/** The changes drawer (3/3) plugs in here. */
-export interface StageDrawer {
-  paint(stage: HTMLElement, open: boolean): void;
-  load(force: boolean): void;
-}
 
 export interface EngineStageDeps {
   doc: Document;
@@ -50,7 +44,8 @@ export interface EngineStageDeps {
   schedule: (ms: number) => void;
   cle?: CleLine;
   loadSpace?: Parameters<typeof createCleLine>[0]["loadSpace"];
-  drawer?: StageDrawer | null;
+  /** Defaults to the native changes drawer. */
+  drawer?: EngineDrawer;
   setTimer?: (fn: () => void, ms: number) => unknown;
 }
 
@@ -62,6 +57,8 @@ export interface EngineStage {
   /** A different session: drop per-session state and take the stage down. */
   reset(): void;
   paint(): void;
+  /** After each refresh: re-read the open drawer (at most once per 4s). */
+  afterRefresh(): void;
   unmount(): void;
   readonly element: HTMLElement | null;
 }
@@ -90,6 +87,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     nodes: new Map<string, { node: HTMLElement; sig: string }>(),
   };
   let stage: HTMLElement | null = null;
+  const drawer = deps.drawer ?? createEngineDrawer({ store });
   // Set once this stage writes html[data-pk-engine]; while the injection is on
   // the page that attribute (and the title) are its own, so unmount leaves them.
   let ownsRoot = false;
@@ -163,8 +161,12 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
           <span class="pk-eng-controls__left"></span>
           <span class="pk-eng-controls__right"></span>
         </div>
-      </div>`;
+      </div>${DRAWER_HTML}`;
     host.append(stage);
+    stage.querySelector(".pk-eng-drawer__close")!.addEventListener("click", () => {
+      state.diffOpen = false;
+      paint();
+    });
     const area = stage.querySelector("textarea")!;
     area.addEventListener("input", () => {
       area.style.height = "auto";
@@ -610,7 +612,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
         state.diffOpen = !state.diffOpen;
         paint();
         if (state.diffOpen) {
-          deps.drawer?.load(true);
+          void drawer.load(true);
         }
       });
       const more = h(
@@ -652,7 +654,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     cle.paint(q(".pk-eng-live"), summary());
     paintDock();
     if (stage) {
-      deps.drawer?.paint(stage, state.diffOpen);
+      drawer.paint({ stage, open: state.diffOpen, changes: summary()?.changes ?? [], shortPath });
     }
   }
 
@@ -670,9 +672,15 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
       state.worktree = false;
       state.open.clear();
       state.diffOpen = false;
+      drawer.reset();
       unmount();
     },
     paint,
+    afterRefresh() {
+      if (state.diffOpen && stage) {
+        void drawer.load(false);
+      }
+    },
     unmount,
     get element() {
       return stage;

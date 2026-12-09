@@ -1,9 +1,8 @@
-/* K6 metre-engine (1/3 menu, 2/3 stage): the engine chip, the engine menu,
- * the setup card and the engine stage, moved from super-pinkie
- * ui/injections/laolao-metre-engine.css with the same selectors, values and
- * order (the injection's copy still loads until it is deleted; identical
- * rules, so nothing changes while both are on the page). The changes drawer
- * rules move with their own PR. */
+/* K6 metre-engine (1/3 menu, 2/3 stage, 3/3 changes drawer): the engine chip,
+ * the engine menu, the setup card, the engine stage and the changes drawer,
+ * moved from super-pinkie ui/injections/laolao-metre-engine.css with the same
+ * selectors, values and order (the injection's copy still loads until it is
+ * deleted; identical rules, so nothing changes while both are on the page). */
 
 html[data-laolao-mode="metre"] .pk-eng-chip {
   display: inline-flex;
@@ -859,6 +858,67 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
   background: #b5483a;
 }
 
+/* ---------- 右侧改动面板 ---------- */
+.pk-eng-drawer {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-width: 0;
+  border-left: 1px solid var(--metre-line, #e8e6dc);
+  background: var(--metre-bg, #faf9f5);
+}
+.pk-eng-drawer[hidden] {
+  display: none;
+}
+.pk-eng-drawer__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 16px 8px;
+}
+.pk-eng-drawer__title {
+  font: italic 400 17px/1 var(--metre-serif, Georgia, serif);
+}
+.pk-eng-drawer__sum {
+  color: var(--metre-muted, #73726c);
+  font-size: 12.5px;
+}
+.pk-eng-drawer__close {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--metre-muted, #73726c);
+  font-size: 18px;
+  cursor: pointer;
+}
+.pk-eng-drawer__files {
+  padding: 0 12px 8px;
+  display: grid;
+  gap: 2px;
+  max-height: 30vh;
+  overflow: auto;
+}
+.pk-eng-drawer__file {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 4px;
+  font: 400 12.5px/1.4 var(--metre-mono, ui-monospace, monospace);
+}
+.pk-eng-drawer__file span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-eng-drawer .pk-eng-diff {
+  margin: 0 12px 12px;
+  max-height: none;
+  white-space: pre;
+}
+
 .pk-eng-diff__l {
   display: block;
 }
@@ -894,6 +954,19 @@ html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-diff__l--del {
   color: #e09a8e;
 }
 
+@media (max-width: 860px) {
+  .pk-eng-stage--drawer {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+  /* 窄宽第 2 列是 0 宽，不改占位抽屉会被压在右边一条窄带里（main 上已有，win-coord 7230136101） */
+  .pk-eng-stage--drawer .pk-eng-drawer {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .pk-eng-caret,
   .pk-eng-dot--run,
@@ -1039,6 +1112,10 @@ button.pk-eng-setup__link {
 }
 .pk-eng-setup__link--warn {
   color: var(--metre-warn, #9a4a1f);
+}
+.pk-eng-drawer__note {
+  color: var(--metre-muted, #73726c);
+  font-size: 12px;
 }
 
 /* 右边开着改动面板时底下这一排变窄（11-23 真界面）：字不许断成两行，排不下就换到下一排，模型名太长就省略。 */
