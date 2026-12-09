@@ -465,6 +465,11 @@ export function createMetreNotify(deps: MetreNotifyDeps): MetreNotifyApi {
     onGatewayEvent = null;
     onRunRecovered = null;
     onVisibilityChange = null;
+    for (const id of pendingEnd.values()) {
+      deps.win.clearTimeout(id);
+    }
+    pendingEnd.clear();
+    clearTitle();
   }
 
   return {
