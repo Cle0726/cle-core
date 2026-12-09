@@ -6,8 +6,8 @@
  * bubbled event.
  *
  * Zero DOM beyond the injected `target`/`storage` ports -- this module owns
- * no rendering, only the connect/throttle/dismiss glue `main.ts`'s
- * `bootstrap()` composes directly.
+ * no rendering, only the connect/throttle/dismiss glue used by the
+ * live recap boot controller.
  */
 
 import {

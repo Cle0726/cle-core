@@ -28,6 +28,7 @@ import {
   canRenderLiveLockGate,
   closeLiveOverlay,
   deriveConnectionModel,
+  HOME_STAGE_DEFAULT_MODEL,
   MetreApp,
   MetreThreadBridge,
   nextSidebarToggle,
@@ -58,12 +59,49 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import { RECAP_DISMISSED_MONTH_STORAGE_KEY } from "../controllers/recap-telemetry-wire.js";
 import type { CompareModel } from "../state/compare-state.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import { loadScenarioFixture } from "../testing/scenario-loader.js";
 import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
 const THREAD_ID = "t1";
+
+describe("MetreApp live recap boot", () => {
+  afterEach(() => {
+    document.querySelector("metre-app")?.remove();
+    localStorage.removeItem(RECAP_DISMISSED_MONTH_STORAGE_KEY);
+  });
+
+  it("loads from the live session model, persists dismissal, and stops listening on detach", async () => {
+    const request = vi.fn(async (_method: string, _params: Readonly<Record<string, unknown>>) => ({
+      totals: { input: 100, output: 25 },
+      sessions: [{ key: "t1", input: 100, output: 25 }],
+      latency: { sampleCount: 1, avgFirstTokenMs: 100, avgTotalMs: 300, p95TotalMs: 300 },
+    }));
+    const app = document.createElement("metre-app");
+    app.model = { ...app.model, rpc: { request }, sessions: [{ key: "t1", label: "主对话" }] };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    expect(request).not.toHaveBeenCalledWith("sessions.usage", expect.anything());
+
+    app.model = { ...app.model, connection: "connected" };
+    await vi.waitFor(() => expect(app.shadowRoot?.querySelector("metre-recap-bar")).not.toBeNull());
+    expect(request).toHaveBeenCalledWith("sessions.usage", {
+      sessions: ["t1"],
+      month: expect.stringMatching(/^\d{4}-\d{2}$/),
+    });
+
+    app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));
+    await app.updateComplete;
+    expect(app.shadowRoot?.querySelector("metre-recap-bar")).toBeNull();
+    expect(localStorage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toMatch(/^\d{4}-\d{2}$/);
+    app.remove();
+    localStorage.removeItem(RECAP_DISMISSED_MONTH_STORAGE_KEY);
+    app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));
+    expect(localStorage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toBeNull();
+  });
+});
 
 function envelope(sequence: number, kind = "assistant_message"): ThreadEventEnvelope {
   return { sequence, threadId: THREAD_ID, kind, at: sequence * 10, payload: { n: sequence } };
@@ -326,6 +364,12 @@ describe("deriveConnectionModel", () => {
 // by design (see metre-app.ts file header), so -- same rationale as
 // MetreThreadBridge/resolveWorkspaceShortcut/deriveConnectionModel above --
 // these are exercised directly without mounting any Lit component.
+
+describe("HOME_STAGE_DEFAULT_MODEL", () => {
+  it("keeps the empty stage free of explanatory copy (only the status pills)", () => {
+    expect(HOME_STAGE_DEFAULT_MODEL).toEqual({ catStatus: "idle", guideText: "" });
+  });
+});
 
 describe("resolveScenarioFromQuery", () => {
   it("returns null for an empty query string", () => {
@@ -682,37 +726,28 @@ describe("resolveEffectiveSettings & live safety overlay gates", () => {
   it("gates approval modal and lock gate on having both active state AND a controller", () => {
     const queueWithPrimary: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
       queued: [],
     };
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     expect(canRenderLiveApprovalModal(queueWithPrimary, null)).toBe(false);
     expect(canRenderLiveApprovalModal({ primary: null, queued: [] }, approvalController)).toBe(false);
     expect(canRenderLiveApprovalModal(queueWithPrimary, approvalController)).toBe(true);
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, null)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: false, configured: true }, lockController)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, lockController)).toBe(true);
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, null)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: false, required: true, unlocked: true, lockedUntil: 0, configured: true }, lockController)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, lockController)).toBe(true);
   });
 });
 
@@ -770,11 +805,11 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
   it("wires approvalController and onApprovalQueueChanged to metre-approval-modal, and omits modal without controller", async () => {
     const queue: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
@@ -794,12 +829,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(app.shadowRoot!.querySelector("metre-approval-modal")).toBeNull();
 
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     const onApprovalQueueChanged = vi.fn();
@@ -823,7 +853,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
       sessions: [],
       connection: "connected",
       selectedKey: null,
-      lockStatus: { locked: true, configured: true },
+      lockStatus: { locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true },
     };
     document.body.appendChild(app);
     await app.updateComplete;
@@ -831,11 +861,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     // Without lockController, an un-unlockable dead-end gate must not mount.
     expect(app.shadowRoot!.querySelector("metre-lock-gate")).toBeNull();
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
     const onLockUnlocked = vi.fn();
     app.model = {
       ...app.model,
