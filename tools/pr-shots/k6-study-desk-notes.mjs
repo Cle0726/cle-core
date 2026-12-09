@@ -47,6 +47,7 @@ const scenario = {
       triage: { state: "idle" },
     },
     "pinkie.learning.vocab.fromNotes.preview": { words: [], notes: [] },
+    "pinkie.learning.notes.triage.suggest": { running: false },
   },
 };
 
@@ -84,7 +85,7 @@ function captureNotebook(legacy) {
         await route.fulfill({ response, body });
       });
     },
-    async setup({ page, theme }) {
+    async setup({ page, width, theme }) {
       const desk = page.locator("#pinkie-study-desk");
       await desk.waitFor();
       await page.locator("#laolao-splash").waitFor({ state: "hidden" });
@@ -113,6 +114,17 @@ function captureNotebook(legacy) {
       const notebook = desk.locator(".pinkie-desk-notes:visible");
       await notebook.getByText(NOTE, { exact: true }).first().waitFor();
       assert.equal(await notebook.count(), 1, "the notebook must be mounted exactly once");
+      if (!legacy) {
+        const toast = notebook.locator(".n-toast");
+        assert.equal(await toast.count(), 1, "the native notebook owns one toast");
+        assert.equal(await toast.isVisible(), false, "an idle note toast must not paint");
+        if (width === 820 && theme === "light") {
+          await notebook.getByRole("button", { name: "重新建议", exact: true }).click();
+          await toast.getByText("碧琪重新看一遍，结果会陆续出现", { exact: true }).waitFor();
+          assert.equal(await toast.evaluate((node) => getComputedStyle(node).display), "flex");
+          await toast.waitFor({ state: "hidden", timeout: 7000 });
+        }
+      }
       assert.equal(
         await notebook.getByText("Cannot read properties of undefined", { exact: false }).count(),
         0,
