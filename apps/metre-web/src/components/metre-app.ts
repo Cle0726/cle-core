@@ -151,6 +151,11 @@ import type {
   SidebarSessionEventDetail,
   SidebarSessionMeta,
 } from "./sidebar/metre-sidebar-panel.js";
+import "./session-meta/metre-session-meta.js";
+import type { SessionMetaModel, SessionMetaRenameDetail } from "./session-meta/metre-session-meta.js";
+import "./notifications/metre-notification-center.js";
+import type { MetreNotification } from "./notifications/notification-store.js";
+import { unreadNotificationCount } from "./notifications/notification-store.js";
 import "./composer/metre-composer-bar.js";
 import type {
   ComposerInputEventDetail,
@@ -210,6 +215,9 @@ import {
   canRenderLiveApprovalModal,
   canRenderLiveLockGate,
   closeLiveOverlay,
+  NOTIFICATION_DROPDOWN_FALLBACK,
+  type NotificationDropdownAnchor,
+  notificationDropdownAnchor,
   toggleLiveOverlay,
 } from "./metre-app/live-overlays.js";
 import {
@@ -350,6 +358,12 @@ export interface MetreAppModel {
   readonly runtimeError?: RawErrorInput | null;
   /** Optional transient toast queue surfaced via `<metre-toast>`. */
   readonly toasts?: readonly ToastItem[] | null;
+  /** Notification-center queue, already redacted by the host per the current
+   * lock state (via `notification-redactor.ts`) -- this component never
+   * re-redacts, same caller-must-redact contract as `notification-store.ts`
+   * documents. Absent/empty hides the unread badge and shows the center's
+   * own empty state. */
+  readonly notifications?: readonly MetreNotification[] | null;
   /** Optional live composer snapshot (sendKey/tempo/queue/attachments/quote/slash). */
   readonly composerLive?: ComposerLiveState | null;
   /** Per-session usage stats for the all-sessions board's inline usage
@@ -598,6 +612,8 @@ export class MetreApp extends LitElement {
   /** Active mutually-exclusive live-mode overlay (`palette` / `shortcuts-help` /
    * `settings` / `export`), or null when all overlays are closed. */
   @state() private activeOverlay: ActiveLiveOverlay = null;
+  /** Where the notification dropdown hangs; measured from the bell on open. */
+  @state() private notificationAnchor: NotificationDropdownAnchor = NOTIFICATION_DROPDOWN_FALLBACK;
   /** Responsive layout mode driven by `(max-width: 919px)` matchMedia. */
   @state() private splitMode: SplitMode = "dock";
   /** Tracks which `model.runtimeError` reference the user dismissed locally
@@ -772,6 +788,19 @@ export class MetreApp extends LitElement {
       z-index: 160;
       padding: 16px;
       box-sizing: border-box;
+    }
+    /* Notification center hangs from the topbar bell (not a centred modal):
+       a transparent full-screen layer catches the outside click. */
+    .notification-dropdown-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 160;
+    }
+    .notification-dropdown {
+      position: absolute;
+      width: min(360px, calc(100vw - 24px));
+      max-height: min(480px, calc(100vh - 72px));
+      overflow-y: auto;
     }
     .live-error-banner {
       padding: 10px 14px 0;
@@ -1188,6 +1217,11 @@ export class MetreApp extends LitElement {
           @metre-topbar-shortcuts-help=${() => {
             this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
           }}
+          @metre-topbar-notifications=${(event: Event) => {
+            this.notificationAnchor = this.measureNotificationAnchor(event);
+            this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "notifications");
+          }}
+          .unreadCount=${unreadNotificationCount({ items: this.model.notifications ?? [] })}
         ></metre-topbar>
         <metre-sidebar-panel
           slot="sidebar"
@@ -1365,6 +1399,31 @@ export class MetreApp extends LitElement {
             }}
           ></metre-shortcuts-help>`
         : nothing}
+      ${this.activeOverlay === "notifications"
+        ? html`<div
+            slot="overlay"
+            class="notification-dropdown-layer"
+            @click=${(event: MouseEvent) => {
+              if (event.target === event.currentTarget) {
+                this.activeOverlay = closeLiveOverlay(this.activeOverlay, "notifications");
+              }
+            }}
+          >
+            <metre-notification-center
+              class="notification-dropdown"
+              style=${`top:${this.notificationAnchor.top}px;right:${this.notificationAnchor.right}px`}
+              .items=${this.model.notifications ?? []}
+              @notification-mark-read=${(event: CustomEvent<{ id: string }>) =>
+                this.emitNotificationAction("metre-notification-mark-read", event.detail)}
+              @notification-mark-all-read=${() =>
+                this.emitNotificationAction("metre-notification-mark-all-read")}
+              @notification-clear=${(event: CustomEvent<{ id: string }>) =>
+                this.emitNotificationAction("metre-notification-clear", event.detail)}
+              @notification-clear-all=${() =>
+                this.emitNotificationAction("metre-notification-clear-all")}
+            ></metre-notification-center>
+          </div>`
+        : nothing}
       ${this.activeOverlay === "settings"
         ? html`<div
             slot="overlay"
@@ -1496,8 +1555,16 @@ export class MetreApp extends LitElement {
         <metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>
       `;
     }
+    const sessionMeta = this.currentSessionMeta();
     return html`
       ${errorBanner}
+      ${sessionMeta
+        ? html`<metre-session-meta
+            .model=${sessionMeta}
+            @metre-session-meta-rename=${(event: CustomEvent<SessionMetaRenameDetail>) =>
+              this.emitSessionRename(event.detail)}
+          ></metre-session-meta>`
+        : nothing}
       ${this.model.telemetrySummary
         ? html`<metre-telemetry-bar
             .context=${this.model.telemetrySummary.context}
@@ -1606,6 +1673,61 @@ export class MetreApp extends LitElement {
   private currentSessionLabel(): string | undefined {
     const key = this.model.selectedKey;
     return key ? resolveSessionLabel(this.model.sessions, key) : undefined;
+  }
+
+  /** `<metre-session-meta>`'s model for the selected session -- `null` when
+   * no session is selected (the card is not rendered at all, see
+   * `renderLiveStage`). Chips are left empty: `SessionRow` has no
+   * workdir/branch/worktree fields on the wire yet, so this never fabricates
+   * them -- same absent-means-not-wired-yet contract as `recap`/`telemetrySummary`. */
+  private currentSessionMeta(): SessionMetaModel | null {
+    const key = this.model.selectedKey;
+    if (!key) {
+      return null;
+    }
+    return {
+      title: resolveSessionLabel(this.model.sessions, key),
+      pinnedSummary: "",
+      locked: Boolean(this.model.locked || this.model.lockStatus?.locked),
+    };
+  }
+
+  /** Forwards `<metre-session-meta>`'s commit as a rename intent for the
+   * selected session; the host decides how to persist it (same forwarding
+   * contract as `emitSessionJump`/`handleRecapClose`). */
+  private emitSessionRename(detail: SessionMetaRenameDetail): void {
+    const key = this.model.selectedKey;
+    if (!key) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<{ key: string; title: string }>("metre-session-rename", {
+        detail: { key, title: detail.title },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  /** Measures the topbar bell that fired `metre-topbar-notifications`. */
+  private measureNotificationAnchor(event: Event): NotificationDropdownAnchor {
+    const topbar = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const bell = topbar?.shadowRoot?.querySelector<HTMLElement>(".notifications-button") ?? null;
+    return notificationDropdownAnchor(bell ? bell.getBoundingClientRect() : null, window.innerWidth);
+  }
+
+  /** Forwards one of `<metre-notification-center>`'s four state-transition
+   * intents to the host under its own `metre-notification-*` event name; this
+   * component owns no notification state itself, same forwarding contract as
+   * `emitSessionRename`/`emitSessionJump`. */
+  private emitNotificationAction(eventName: string, detail?: { readonly id: string }): void {
+    this.dispatchEvent(
+      new CustomEvent<{ id: string } | undefined>(eventName, {
+        detail,
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private toggleSidebar(): void {
