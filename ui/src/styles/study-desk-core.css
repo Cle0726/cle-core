@@ -7824,3 +7824,24 @@ html[data-laolao-mode="learning"][data-pinkie-study-desk="desk"] .shell * {
   .desk-page-action[aria-label="换到另一页"] {
   display: none;
 }
+
+/* Native practice questions share one column instead of occupying stage grid cells. */
+#pinkie-study-desk .stage > .qcol {
+  grid-column: 1 / -1;
+}
+#pinkie-study-desk .stage > .qcol .opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
+#pinkie-study-desk .stage > .qcol .opt {
+  display: block;
+}
+#pinkie-study-desk .stage > .qcol .confirm-answer {
+  flex-shrink: 0;
+  margin-top: 22px;
+}
+#pinkie-study-desk .stage > .qcol > .link {
+  align-self: flex-start;
+  margin-top: 18px;
+}
