@@ -178,6 +178,6 @@ await captureShots({
   scenario,
   prepare: stubLegacyInjection,
   setup: exerciseHandbook,
-  // Learning mode: #pinkie-study-desk covers the viewport and the session manager stays hidden.
-  shellReady: false,
+  // Learning mode hides #laolao-session-manager; the native desk root is the landmark.
+  ready: "#pinkie-study-desk",
 });
