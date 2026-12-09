@@ -119,6 +119,9 @@ async function openReward({ page, theme }) {
   await page.waitForFunction(
     () => !document.querySelector("#pinkie-study-desk")?.hasAttribute("data-chat-card"),
   );
+  // Capture the resting state, not the navigation tooltip from the last click.
+  await page.mouse.move(4, 4);
+  await page.locator("#pinkie-study-desk .rail button:hover").waitFor({ state: "hidden" });
 
   const done = page.locator("#pinkie-study-desk .pk-done");
   await done.waitFor({ timeout: 30_000 });
@@ -185,7 +188,7 @@ async function openReward({ page, theme }) {
 
   // Metre surface: the reward screen carries no explanatory copy.
   assert.equal(
-    await page.locator("#pinkie-study-desk .pk-done [data-explain], .pk-done .metre-hint").count(),
+    await done.locator("[data-explain], .metre-hint, .pk-done-event, .pk-done-line").count(),
     0,
     "Metre surface must carry no explanatory text",
   );
