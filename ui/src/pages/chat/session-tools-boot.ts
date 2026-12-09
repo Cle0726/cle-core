@@ -91,7 +91,7 @@ export function installSessionTools(
   const temp = createTempSessions(kit, scheduleAll);
   const exporter = createSessionExport(kit);
   const outline = createSessionOutline(kit);
-  const paste = createLongPaste(kit);
+  const paste = createLongPaste(kit, scheduleAll);
   const web = createWebSources(kit);
   const chips = createComposerChips(kit, [web.webChip]);
   const mentions = createMentions(kit, chips.dispatchSavePending);
@@ -104,6 +104,7 @@ export function installSessionTools(
       outline.ensureOutlineButton,
       () => void chips.paintChips(),
       web.paintSources,
+      paste.markChips,
     ];
     for (const step of steps) {
       try {
