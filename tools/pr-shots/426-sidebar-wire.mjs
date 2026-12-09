@@ -114,7 +114,7 @@ async function mount(page, base, width, theme) {
       stage.slot = "stage";
       const home = document.createElement("metre-home-stage");
       // Same static copy metre-app's HOME_STAGE_DEFAULT_MODEL passes today.
-      home.model = { catStatus: "idle", guideText: "选择左侧的会话开始阅读，或等待新会话出现。" };
+      home.model = { catStatus: "idle", guideText: "" };
       stage.append(home);
 
       const composer = document.createElement("div");

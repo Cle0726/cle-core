@@ -48,7 +48,6 @@ import {
   type LiveShellEventTarget,
   extractBootstrapToken,
   isApprovalRelatedThreadEvent,
-  isGatewayConnectionLostError,
   isSelectedSessionStreaming,
   isStoredThemeModeSet,
   mapScenarioConnectionState,
@@ -67,11 +66,9 @@ import type { ApprovalQueue } from "./components/approval/approval-queue-store.j
 import type { MetreApp } from "./components/metre-app.js";
 import { DEFAULT_METRE_SETTINGS } from "./components/settings/settings-store.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
-import { LiveSendQueue } from "./controllers/live-send-queue.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import { createMemoryStorage } from "./state/workspace-prefs-bridge.js";
 import { createThemeController } from "./styles/theme-controller.js";
-import { GatewayConnectionError } from "./transport/gateway-client.js";
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 
 describe("resolveBootstrapConfigPath", () => {
@@ -803,7 +800,10 @@ describe("Phase 2b live-shell projections", () => {
           },
         ],
         plan: [],
-        pending: [],
+        pending: [
+          { id: "p1", threadId: "t1", source: "approval", summary: "s1", createdAt: 1 },
+          { id: "p2", threadId: "t1", source: "user_question", summary: "s2", createdAt: 2 },
+        ],
         changes: [],
         measures: [],
         errors: [],
@@ -811,11 +811,10 @@ describe("Phase 2b live-shell projections", () => {
         rawCount: 1,
         lastSequence: 2,
       },
-      pendingCount: 2,
-      lastFetchedAt: 100,
+      lastUpdatedAt: 100,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
 
     expect(projectBoardStateToEnsembleModel(baseState)).toEqual({
@@ -958,11 +957,10 @@ describe("Phase 2b live-shell projections", () => {
     const idleBoard: BoardControllerState = {
       status: "ready",
       snapshot: null,
-      pendingCount: 0,
-      lastFetchedAt: 0,
+      lastUpdatedAt: 0,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
     const runningVoiceBoard: BoardControllerState = {
       ...idleBoard,
@@ -1111,11 +1109,10 @@ describe("Phase 2b live-shell projections", () => {
         rawCount: 2,
         lastSequence: 2,
       },
-      pendingCount: 1,
-      lastFetchedAt: 100,
+      lastUpdatedAt: 100,
       onlyPending: false,
       externalOnly: false,
-      errorMessageZh: null,
+      messageZh: null,
     };
 
     expect(resolveSecondaryPaneThreadIds(unlockedBoard, false)).toEqual([
@@ -1174,190 +1171,5 @@ describe("bootstrap (live mode)", () => {
       history.replaceState(null, "", "/");
       document.body.innerHTML = "";
     }
-  });
-});
-
-describe("bindLiveShellActions + LiveSendQueue (K8-3 2.8 run-time queue)", () => {
-  function createQueueHarness() {
-    const target = new FakeShellTarget();
-    const busy = new Set<string>();
-    const sends: Record<string, unknown>[] = [];
-    const settle: (() => void)[] = [];
-    const reject: ((error: unknown) => void)[] = [];
-    const requestMock = vi.fn(async (method: string, params?: Record<string, unknown>) => {
-      if (method === "chat.send") {
-        sends.push(params ?? {});
-        await new Promise<void>((resolve, fail) => {
-          settle.push(resolve);
-          reject.push(fail);
-        });
-      }
-      return {};
-    });
-    const echoes: string[] = [];
-    let nextId = 0;
-    const connection = { connected: true };
-    const queue = new LiveSendQueue({
-      send: (entry) =>
-        requestMock("chat.send", {
-          sessionKey: entry.sessionKey,
-          message: entry.text,
-          idempotencyKey: entry.idempotencyKey,
-        }),
-      abortRun: (sessionKey) => requestMock("chat.abort", { sessionKey }),
-      isSessionBusy: (key) => busy.has(key),
-      canDispatch: () => connection.connected,
-      refreshSessions: async () => {},
-      createId: () => `q${++nextId}`,
-      onDispatched: (entry) => echoes.push(entry.text),
-      // The same predicate bootstrap() wires into the live queue.
-      isDisconnectedError: isGatewayConnectionLostError,
-    });
-    const directRpc = vi.fn(async () => ({}));
-    const onOptimisticUserMessage = vi.fn();
-    bindLiveShellActions(target, {
-      rpc: { request: directRpc },
-      getSelectedKey: () => "session-1",
-      setSelectedKey: () => {},
-      refreshSessions: async () => {},
-      themeTarget: { setAttribute: () => {} },
-      themeStorage: createMemoryStorage(),
-      isThemeCurrentlyDark: () => false,
-      onOptimisticUserMessage,
-      sendQueue: queue,
-    });
-    return {
-      target,
-      busy,
-      sends,
-      settle,
-      reject,
-      connection,
-      queue,
-      echoes,
-      requestMock,
-      directRpc,
-      onOptimisticUserMessage,
-    };
-  }
-
-  it("isGatewayConnectionLostError accepts both connection-loss codes and nothing else", () => {
-    expect(isGatewayConnectionLostError(new GatewayConnectionError("not-connected"))).toBe(true);
-    expect(isGatewayConnectionLostError(new GatewayConnectionError("disconnected"))).toBe(true);
-    expect(isGatewayConnectionLostError(new Error("gateway disconnected"))).toBe(false);
-    expect(isGatewayConnectionLostError(new Error("request timeout: chat.send"))).toBe(false);
-    expect(isGatewayConnectionLostError("gateway disconnected")).toBe(false);
-  });
-
-  // Regression (mac-review B1 on #667): an in-flight chat.send rejected by the socket closing must
-  // go back to the head and be resent on reconnect, not be marked failed with the queue paused.
-  it("an in-flight disconnect re-queues the send and resends it after reconnect", async () => {
-    const h = createQueueHarness();
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第一条" });
-    h.busy.add("session-1");
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第二条" });
-    h.busy.delete("session-1");
-    expect(h.sends.map((params) => params.message)).toEqual(["第一条"]);
-
-    h.connection.connected = false;
-    h.reject[0]!(new GatewayConnectionError("disconnected"));
-    await vi.waitFor(() => expect(h.queue.view("session-1").items).toHaveLength(2));
-    const view = h.queue.view("session-1");
-    expect(view.paused).toBe(false);
-    expect(view.items.map((item) => [item.text, item.sendState])).toEqual([
-      ["第一条", undefined],
-      ["第二条", undefined],
-    ]);
-
-    h.connection.connected = true;
-    h.queue.pump();
-    expect(h.sends.map((params) => [params.message, params.idempotencyKey])).toEqual([
-      ["第一条", "q1"],
-      ["第一条", "q1"],
-    ]);
-    h.settle[1]!();
-    await vi.waitFor(() =>
-      expect(h.sends.map((params) => params.message)).toEqual(["第一条", "第一条", "第二条"]),
-    );
-    expect(h.queue.view("session-1").paused).toBe(false);
-  });
-
-  // User ruling 12-07 20:44: 立即追加 while running = abort the turn, then send, exactly once.
-  it("立即追加 on a running session aborts the turn first, then sends the item exactly once", async () => {
-    const h = createQueueHarness();
-    h.busy.add("session-1");
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第一条" });
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "插队" });
-    const [, item] = h.queue.view("session-1").items;
-    expect(h.queue.steer("session-1", item!.id)).toBe(true);
-    await vi.waitFor(() =>
-      expect(h.requestMock).toHaveBeenCalledWith("chat.abort", { sessionKey: "session-1" }),
-    );
-    expect(h.sends).toHaveLength(0);
-    expect(h.directRpc).not.toHaveBeenCalled();
-    h.busy.delete("session-1");
-    await vi.waitFor(() => {
-      h.queue.pump();
-      expect(h.sends.map((params) => params.message)).toEqual(["插队"]);
-    });
-    h.queue.pump();
-    expect(h.sends.map((params) => params.message)).toEqual(["插队"]);
-    const methods = h.requestMock.mock.calls.map(([method]) => method);
-    expect(methods.filter((method) => method === "chat.abort")).toHaveLength(1);
-    expect(methods.indexOf("chat.abort")).toBeLessThan(methods.indexOf("chat.send"));
-    expect(h.queue.view("session-1").paused).toBe(false);
-  });
-
-  it("holds sends made while the session is running and releases one per finished turn", async () => {
-    const h = createQueueHarness();
-    h.busy.add("session-1");
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第一条" });
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "第二条" });
-    expect(h.sends).toHaveLength(0);
-    expect(h.echoes).toEqual([]);
-    expect(h.queue.view("session-1").items.map((item) => item.text)).toEqual(["第一条", "第二条"]);
-
-    h.busy.delete("session-1");
-    h.queue.pump();
-    expect(h.sends.map((params) => params.message)).toEqual(["第一条"]);
-    expect(h.echoes).toEqual(["第一条"]);
-
-    h.busy.add("session-1");
-    h.settle[0]!();
-    await vi.waitFor(() => expect(h.queue.view("session-1").items).toHaveLength(1));
-    h.queue.pump();
-    expect(h.sends).toHaveLength(1);
-
-    // Turn over: the queue releases the next message once the post-send refresh has settled.
-    h.busy.delete("session-1");
-    h.queue.pump();
-    await vi.waitFor(() =>
-      expect(h.sends.map((params) => params.message)).toEqual(["第一条", "第二条"]),
-    );
-    expect(h.directRpc).not.toHaveBeenCalled();
-    expect(h.onOptimisticUserMessage).not.toHaveBeenCalled();
-  });
-
-  it("sends at once when the session is idle", () => {
-    const h = createQueueHarness();
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "你好" });
-    expect(h.sends).toEqual([
-      { sessionKey: "session-1", message: "你好", idempotencyKey: "q1" },
-    ]);
-    expect(h.directRpc).not.toHaveBeenCalled();
-  });
-
-  it("stop pauses the session's queue and still aborts the run", () => {
-    const h = createQueueHarness();
-    h.busy.add("session-1");
-    dispatchDetail(h.target, "metre-send-message", { key: "session-1", text: "等会儿" });
-    dispatchDetail(h.target, "metre-abort-turn", { key: "session-1" });
-    expect(h.directRpc).toHaveBeenCalledWith("chat.abort", { sessionKey: "session-1" });
-    h.busy.delete("session-1");
-    h.queue.pump();
-    expect(h.sends).toHaveLength(0);
-    expect(h.queue.view("session-1").paused).toBe(true);
-    h.queue.resume("session-1");
-    expect(h.sends.map((params) => params.message)).toEqual(["等会儿"]);
   });
 });

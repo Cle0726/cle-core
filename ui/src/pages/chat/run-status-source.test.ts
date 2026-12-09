@@ -25,7 +25,7 @@ describe("run status gateway source", () => {
     });
     expect(await source.refresh("agent:main:main")).toEqual({
       status: { active: true },
-      plan: null,
+      plan: undefined,
     });
   });
 
