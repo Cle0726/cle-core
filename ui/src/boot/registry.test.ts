@@ -122,6 +122,7 @@ describe("boot registry", () => {
       "680-game-loadout.ts",
       "690-thread-events.ts",
       "700-game-sig.ts",
+      "710-buddy-rig.ts",
     ]);
   });
 
