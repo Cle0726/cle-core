@@ -22,7 +22,7 @@ const DEFAULT_HANDS_OFF_SUPPORT: readonly HandsOffMode[] = Object.freeze(["baton
  */
 export const ENGINE_HANDS_OFF_SUPPORT: Readonly<Record<string, readonly HandsOffMode[]>> =
   Object.freeze({
-    antigravity: Object.freeze(["baton"]),
+    antigravity: Object.freeze<HandsOffMode[]>(["baton"]),
   });
 
 /** The hands-off modes a given engine's chip is allowed to render. */
@@ -36,10 +36,21 @@ export function clampHandsOffMode(engineId: string, mode: HandsOffMode): HandsOf
   return supported.includes(mode) ? mode : supported[0]!;
 }
 
+import type { SendKeyPreference } from "../settings/settings-store.ts";
+
 /** The two fields a keydown handler needs to tell real input from IME composition. */
 export interface SendKeyEvent {
   readonly isComposing: boolean;
   readonly keyCode: number;
+}
+
+/** Keydown fields needed to evaluate the user's `sendKey` preference cleanly. */
+export interface ComposerKeydownLike extends SendKeyEvent {
+  readonly key: string;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey?: boolean;
 }
 
 /**
@@ -52,16 +63,20 @@ export function isSendableKeydown(event: SendKeyEvent): boolean {
   return !event.isComposing && event.keyCode !== 229;
 }
 
-/** Which key chord submits the draft: plain Enter, or Cmd/Ctrl+Enter (Enter then inserts a newline). */
-export type ComposerSendKey = "enter" | "modifier-enter";
-
-/** True when this Enter keydown should submit under the given send-key preference. */
-export function enterSubmitsDraft(
-  sendKey: ComposerSendKey,
-  event: { readonly shiftKey: boolean; readonly metaKey: boolean; readonly ctrlKey: boolean },
+/**
+ * Resolves whether a keydown should trigger composer submission under the
+ * active `sendKey` preference (`"enter"` vs `"modifier-enter"`), always
+ * guarding against IME composition.
+ */
+export function isComposerSubmitKeydown(
+  event: ComposerKeydownLike,
+  sendKey: SendKeyPreference = "enter",
 ): boolean {
+  if (event.key !== "Enter" || event.altKey === true || !isSendableKeydown(event)) {
+    return false;
+  }
   if (sendKey === "modifier-enter") {
-    return event.metaKey || event.ctrlKey;
+    return (event.ctrlKey || event.metaKey) && !event.shiftKey;
   }
   return !event.shiftKey;
 }

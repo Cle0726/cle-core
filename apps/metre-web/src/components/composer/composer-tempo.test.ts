@@ -10,8 +10,6 @@ import {
   tempoValueText,
   stepTempoTier,
   tempoTierAtEdge,
-  tempoTierFromThinkingLevel,
-  thinkingLevelForTempoTier,
 } from "./composer-tempo.js";
 
 describe("TEMPO_TIER_ORDER", () => {
@@ -85,19 +83,5 @@ describe("tempoTierAtEdge", () => {
 
   it("End jumps to the last tier", () => {
     expect(tempoTierAtEdge("end")).toBe("ultra");
-  });
-});
-
-describe("tempoTierFromThinkingLevel / thinkingLevelForTempoTier", () => {
-  it("maps known gateway levels to tiers and unknown/empty to off", () => {
-    expect(tempoTierFromThinkingLevel("high")).toBe("high");
-    expect(tempoTierFromThinkingLevel("bogus")).toBe("off");
-    expect(tempoTierFromThinkingLevel(undefined)).toBe("off");
-    expect(tempoTierFromThinkingLevel(null)).toBe("off");
-  });
-
-  it("clears the override for off and passes other tiers through", () => {
-    expect(thinkingLevelForTempoTier("off")).toBeNull();
-    expect(thinkingLevelForTempoTier("xhigh")).toBe("xhigh");
   });
 });
