@@ -803,11 +803,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-workbench-code.js (同目录推断,源码未逐文件标注)",
     "仅被孤儿簇引用: lib/workbench/code-editor.ts, lib/workbench/index.ts",
   ],
-  [
-    "lib/workbench/notebook.ts",
-    "laolao-workbench-code.js (同目录推断,源码未逐文件标注)",
-    "仅被孤儿簇引用: lib/workbench/index.ts",
-  ],
   ["lib/workbench/status-bar.ts", "laolao-workbench.js", "仅被孤儿簇引用: lib/workbench/index.ts"],
   [
     "lib/workbench/terminal.ts",

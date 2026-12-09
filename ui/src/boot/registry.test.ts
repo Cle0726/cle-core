@@ -144,6 +144,7 @@ describe("boot registry", () => {
       "900-web-gpt-collab.ts",
       "910-game-battle.ts",
       "920-metre-engine.ts",
+      "930-workbench-notebook.ts",
     ]);
   });
 
