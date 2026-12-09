@@ -493,11 +493,11 @@ describe("web GPT collab static invariants", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const read = (path: string): string => readFileSync(resolve(here, path), "utf8");
 
-  it("imports the stylesheet and keeps it free of !important and :host-context", () => {
+  it("ships the stylesheet via the boot registry, free of !important and :host-context", () => {
     const styles = read("../../styles.css");
-    const css = read("../../styles/chat/web-gpt-collab.css");
+    const css = read("../../styles/boot/727-web-gpt-collab.css");
 
-    expect(styles).toMatch(/@import\s+(?:url\(\s*)?["']\.\/styles\/chat\/web-gpt-collab\.css["']/);
+    expect(styles).not.toContain("web-gpt-collab.css");
     expect(css).not.toContain("!important");
     expect(css).not.toContain(":host-context");
   });
