@@ -10,7 +10,6 @@ import {
   applyThreadHighlights,
   clearThreadHighlights,
   collectThreadRanges,
-  computeFindBarPosition,
   findMatchPositions,
   formatFindCountLabel,
   revealMatchRange,
@@ -77,14 +76,6 @@ describe("thread-find-engine", () => {
     expect(formatFindCountLabel(0, -1, "缺失词")).toStrictEqual({ label: "无匹配", state: "none" });
     expect(formatFindCountLabel(5, 0, "词")).toStrictEqual({ label: "1/5", state: "hit" });
     expect(formatFindCountLabel(1000, 3, "词", 1000)).toStrictEqual({ label: "4/1000+", state: "hit" });
-  });
-
-  it("computes top-right position relative to the timeline rect and ignores 0x0 rects", () => {
-    expect(computeFindBarPosition({ top: 0, right: 0, width: 0, height: 0 }, 1280)).toBeNull();
-    expect(computeFindBarPosition({ top: 48, right: 900, width: 640, height: 700 }, 1280)).toStrictEqual({
-      top: 56,
-      right: 396,
-    });
   });
 
   it("collects ranges across <metre-timeline> and nested <metre-turn-item> shadow roots while skipping .kind headers", async () => {

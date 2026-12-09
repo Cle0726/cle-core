@@ -66,11 +66,6 @@ export interface FindCountDisplay {
   readonly state: "hit" | "none" | "";
 }
 
-export interface FindBarPosition {
-  readonly top: number;
-  readonly right: number;
-}
-
 interface HighlightRegistryLike {
   set(name: string, highlight: unknown): unknown;
   delete(name: string): boolean;
@@ -134,20 +129,6 @@ export function formatFindCountLabel(
     return { label: "无匹配", state: "none" };
   }
   return { label: "", state: "" };
-}
-
-/** Computes top-right fixed coordinates anchored to the timeline viewport rect. */
-export function computeFindBarPosition(
-  rect: Pick<DOMRectReadOnly, "top" | "right" | "width" | "height"> | null | undefined,
-  viewportWidth: number,
-): FindBarPosition | null {
-  if (!rect || (rect.width === 0 && rect.height === 0)) {
-    return null;
-  }
-  return {
-    top: Math.round(Math.max(rect.top, 0) + 8),
-    right: Math.round(Math.max(viewportWidth - rect.right, 0) + 16),
-  };
 }
 
 /** Reads a short single-line selection to seed the find query on initial open. */

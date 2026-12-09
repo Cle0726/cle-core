@@ -1,12 +1,3 @@
-import {
-  buildTree,
-  dateGroup,
-  dateLabel,
-  nextSelection,
-  recentPage,
-  searchRanges,
-  sessionStatus,
-} from "./session-list-tree.ts";
 /**
  * K6-2d session-list boot: non-destructively installs a native compat object
  * under the legacy `window.PinkieSessionList` reading bridge.
@@ -33,6 +24,25 @@ import {
  * would be untested dead code, so they are explicit, documented no-ops
  * until that patch wires them to a real implementation.
  */
+import {
+  cardActions,
+  cardMeasure,
+  chooseAnchor,
+  forkEntryId,
+  manageSummary,
+  proposalState,
+  type CardAction,
+  type SessionCard,
+} from "../pages/chat/session-cards.ts";
+import {
+  buildTree,
+  dateGroup,
+  dateLabel,
+  nextSelection,
+  recentPage,
+  searchRanges,
+  sessionStatus,
+} from "./session-list-tree.ts";
 import { isBadTitle } from "./session-titles.ts";
 
 /** Shape of the legacy `window.PinkieSessionList` reading bridge. */
@@ -77,12 +87,55 @@ function notYetWired(): PinkieSessionListBridge {
 }
 
 /**
+ * Shape of the legacy `window.PinkieSessionCards` object published by
+ * `laolao-session-cards.js`. Its one reader outside that file is
+ * `laolao-session-list.js` (search-hit jump, `forkEntryId`); the sibling
+ * super-pinkie tests read the legacy object directly.
+ */
+export type PinkieSessionCardsBridge = {
+  cardActions: (card: SessionCard, now?: number) => CardAction[];
+  manageSummary: typeof manageSummary;
+  proposalState: typeof proposalState;
+  chooseAnchor: typeof chooseAnchor;
+  forkEntryId: typeof forkEntryId;
+  cardMeasure: typeof cardMeasure;
+};
+
+/**
+ * K6-26: publishes the pure session-card helpers (pages/chat/session-cards.ts)
+ * as `window.PinkieSessionCards` when nothing is there yet. A plain assignment,
+ * not a read-only property: the strict-mode legacy injection assigns the same
+ * name when it loads, and must keep replacing it without throwing. Both
+ * objects hold the same pure functions, so neither order runs anything twice.
+ */
+export function installSessionCardsBridge(
+  target: Record<string, unknown> = globalThis as Record<string, unknown>,
+): boolean {
+  if (Object.hasOwn(target, "PinkieSessionCards")) {
+    return false;
+  }
+  const bridge: PinkieSessionCardsBridge = {
+    // The legacy paint() asks cardActions(card) without passing a clock.
+    cardActions: (card, now = Date.now()) => cardActions(card, now),
+    manageSummary,
+    proposalState,
+    chooseAnchor,
+    forkEntryId,
+    cardMeasure,
+  };
+  target.PinkieSessionCards = Object.freeze(bridge);
+  return true;
+}
+
+/**
  * Returns true when the native bridge was installed, false when a foreign
- * `PinkieSessionList` value was already present.
+ * `PinkieSessionList` value was already present. The session-cards bridge
+ * is installed first either way, so a legacy session list does not hide it.
  */
 export function installSessionListBridge(
   target: Record<string, unknown> = globalThis as Record<string, unknown>,
 ): boolean {
+  installSessionCardsBridge(target);
   if (Object.hasOwn(target, "PinkieSessionList")) {
     return false;
   }

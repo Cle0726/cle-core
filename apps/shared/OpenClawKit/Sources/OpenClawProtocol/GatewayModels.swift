@@ -8761,6 +8761,7 @@ public struct ChatSendParams: Codable, Sendable {
     public let sessionid: String?
     public let message: String
     public let thinking: String?
+    public let model: String?
     public let fastmodevalue: AnyCodable?
     public var fastmode: Bool? { fastmodevalue?.value as? Bool }
     public let fastautoonseconds: Int?
@@ -8783,6 +8784,7 @@ public struct ChatSendParams: Codable, Sendable {
         sessionid: String?,
         message: String,
         thinking: String?,
+        model: String?,
         fastmodevalue: AnyCodable?,
         fastautoonseconds: Int?,
         deliver: Bool?,
@@ -8803,6 +8805,7 @@ public struct ChatSendParams: Codable, Sendable {
         self.sessionid = sessionid
         self.message = message
         self.thinking = thinking
+        self.model = model
         self.fastmodevalue = fastmodevalue
         self.fastautoonseconds = fastautoonseconds
         self.deliver = deliver
@@ -8825,6 +8828,7 @@ public struct ChatSendParams: Codable, Sendable {
         sessionid: String?,
         message: String,
         thinking: String?,
+        model: String?,
         fastmode: Bool?,
         deliver: Bool?,
         originatingchannel: String?,
@@ -8845,6 +8849,7 @@ public struct ChatSendParams: Codable, Sendable {
             sessionid: sessionid,
             message: message,
             thinking: thinking,
+            model: model,
             fastmodevalue: fastmode.map { AnyCodable($0) },
             fastautoonseconds: nil,
             deliver: deliver,
@@ -8867,6 +8872,7 @@ public struct ChatSendParams: Codable, Sendable {
         case sessionid = "sessionId"
         case message
         case thinking
+        case model
         case fastmodevalue = "fastMode"
         case fastautoonseconds = "fastAutoOnSeconds"
         case deliver

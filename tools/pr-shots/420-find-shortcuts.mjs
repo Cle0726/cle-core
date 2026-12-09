@@ -329,8 +329,42 @@ async function capture(theme, width) {
       (text) => /\d/.test(text),
       10_000,
     );
-    if (!/\d/.test(countText)) {
-      errors.push({ tag, kind: "assert", message: `find count "${countText}" has no number` });
+    const hits = await page.locator("metre-find-bar .find-bar").evaluate((bar) => {
+      const bottom = bar.getBoundingClientRect().bottom;
+      return ["metre-find-current", "metre-find"].map((key) => {
+        const ranges = [...(CSS.highlights.get(key) ?? [])];
+        return ranges.map((range) => {
+          const {
+            top,
+            bottom: end,
+            left,
+            right,
+            width: matchWidth,
+            height,
+          } = range.getBoundingClientRect();
+          return (
+            matchWidth > 0 &&
+            height > 0 &&
+            top >= bottom &&
+            end <= window.innerHeight &&
+            left >= 0 &&
+            right <= window.innerWidth
+          );
+        });
+      });
+    });
+    console.log("find visibility", tag, countText, JSON.stringify(hits));
+    if (
+      countText !== "1/3" ||
+      hits[0].length !== 1 ||
+      hits[1].length !== 2 ||
+      !hits.flat().every(Boolean)
+    ) {
+      errors.push({
+        tag,
+        kind: "assert",
+        message: `find highlights obscured or missing: ${countText} ${JSON.stringify(hits)}`,
+      });
     }
     await shot(page, "find-bar");
 
@@ -354,7 +388,12 @@ async function capture(theme, width) {
       errors.push({ tag, kind: "assert", message: "transcript still visible after Ctrl+N" });
     });
     await shot(page, "new-session");
-    notes.push({ tag, countText, search: await page.evaluate(() => location.search) });
+    notes.push({
+      tag,
+      countText,
+      visibleFindHighlights: hits,
+      search: await page.evaluate(() => location.search),
+    });
   } finally {
     await context.close();
   }
