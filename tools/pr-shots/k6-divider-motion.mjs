@@ -136,13 +136,17 @@ async function assertMetreKeepsItsOwnLayout(page) {
     const thread =
       document.querySelector(".chat-main > .chat-thread") ?? document.querySelector(".chat-thread");
     const turn = document.querySelectorAll(".chat-thread-inner > .chat-group.user")[1];
-    const read = () => ({
-      mode: root.getAttribute("data-laolao-mode"),
-      divider: getComputedStyle(root).getPropertyValue("--pv-accent").trim(),
-      motion: getComputedStyle(root).getPropertyValue("--motion-fast").trim(),
-      veil: thread ? getComputedStyle(thread).backgroundImage : null,
-      star: turn ? getComputedStyle(turn, "::after").content : null,
-    });
+    const read = () => {
+      const rootStyle = getComputedStyle(root);
+      return {
+        mode: root.getAttribute("data-laolao-mode"),
+        divider: rootStyle.getPropertyValue("--pv-accent").trim(),
+        metreLine: rootStyle.getPropertyValue("--metre-line").trim(),
+        motion: rootStyle.getPropertyValue("--motion-fast").trim(),
+        veil: thread ? getComputedStyle(thread).backgroundImage : null,
+        star: turn ? getComputedStyle(turn, "::after").content : null,
+      };
+    };
     const before = read();
     let metre;
     root.setAttribute("data-laolao-mode", "metre");
@@ -163,7 +167,10 @@ async function assertMetreKeepsItsOwnLayout(page) {
   assert.equal(layouts.before.star, '"✦"', "project uses the turn separator");
   assert.ok(layouts.before.divider, "project resolves the divider tokens");
   assert.equal(layouts.metre.mode, "metre");
-  assert.equal(layouts.metre.divider, "", "Metre does not inherit the divider tokens");
+  // The existing Metre skin exports a neutral --pv-accent alias of its own.
+  assert.ok(layouts.metre.metreLine, "the existing Metre palette is available");
+  assert.equal(layouts.metre.divider, layouts.metre.metreLine, "Metre retains its own line color");
+  assert.notEqual(layouts.metre.divider, layouts.before.divider, "project accent does not leak");
   assert.notEqual(layouts.metre.veil, layouts.before.veil, "Metre keeps its own thread background");
   assert.notEqual(layouts.metre.star, '"✦"', "Metre does not gain a turn separator");
   assert.equal(layouts.metre.motion, layouts.before.motion, "892 stays active in Metre");
