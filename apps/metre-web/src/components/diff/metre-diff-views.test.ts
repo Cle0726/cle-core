@@ -106,7 +106,7 @@ describe("metre-diff-tree", () => {
     const { el } = await mountTree(nodes, null);
 
     const dirRows = el.shadowRoot!.querySelectorAll('[role="treeitem"][aria-expanded]');
-    const fileRows = el.shadowRoot!.querySelectorAll("button.row");
+    const fileRows = el.shadowRoot!.querySelectorAll("button.file-row");
     expect(dirRows).toHaveLength(2);
     expect(fileRows).toHaveLength(2);
   });
@@ -115,7 +115,7 @@ describe("metre-diff-tree", () => {
     const nodes = buildDiffFileTree([fakeFile({ newPath: "src/a.ts" }), fakeFile({ newPath: "src/b.ts" })]);
     const { el } = await mountTree(nodes, "src/b.ts");
 
-    const rows = [...el.shadowRoot!.querySelectorAll("button.row")];
+    const rows = [...el.shadowRoot!.querySelectorAll("button.file-row")];
     const current = rows.find((r) => r.getAttribute("aria-current") === "true");
     expect(current?.getAttribute("title")).toBe("src/b.ts");
     expect(rows.filter((r) => r.getAttribute("aria-current") === "true")).toHaveLength(1);
@@ -126,7 +126,7 @@ describe("metre-diff-tree", () => {
     const nodes = buildDiffFileTree([fakeFile({ newPath: "src/dir/b.ts" })]);
     const { el } = await mountTree(nodes, null, onSelect);
 
-    (el.shadowRoot!.querySelector("button.row") as HTMLButtonElement).click();
+    (el.shadowRoot!.querySelector("button.file-row") as HTMLButtonElement).click();
 
     expect(onSelect).toHaveBeenCalledWith("src/dir/b.ts");
   });
@@ -147,7 +147,7 @@ describe("metre-diff-tree", () => {
     ]);
     const { el } = await mountTree(nodes, null);
 
-    const rows = [...el.shadowRoot!.querySelectorAll("button.row")];
+    const rows = [...el.shadowRoot!.querySelectorAll("button.file-row")];
     const added = rows.find((r) => r.getAttribute("title") === "src/added.ts")!;
     const modified = rows.find((r) => r.getAttribute("title") === "src/modified.ts")!;
     expect(added.querySelector(".badge")!.textContent).toBe("新增");
@@ -160,11 +160,139 @@ describe("metre-diff-tree", () => {
     expect(el.shadowRoot!.querySelectorAll("li")).toHaveLength(0);
   });
 
+  it("collapses and re-expands a directory row when it is clicked", async () => {
+    const nodes = buildDiffFileTree([fakeFile({ newPath: "src/dir/b.ts" })]);
+    const { el } = await mountTree(nodes, null);
+    const root = el.shadowRoot!;
+    const dir = root.querySelector('button.row[aria-expanded]') as HTMLButtonElement;
+    expect(dir.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelectorAll("button.file-row")).toHaveLength(1);
+
+    dir.click();
+    await el.updateComplete;
+    expect(root.querySelector('button.row[aria-expanded]')!.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelectorAll("button.file-row")).toHaveLength(0);
+
+    (root.querySelector('button.row[aria-expanded]') as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect(root.querySelectorAll("button.file-row")).toHaveLength(1);
+  });
+
+  it("shows an aria-hidden SVG chevron that turns with the open state", async () => {
+    const nodes = buildDiffFileTree([fakeFile({ newPath: "src/b.ts" })]);
+    const { el } = await mountTree(nodes, null);
+    const root = el.shadowRoot!;
+    const chevron = () => root.querySelector('button.row[aria-expanded] .chevron')!;
+    expect(chevron().getAttribute("aria-hidden")).toBe("true");
+    expect(chevron().querySelector("svg path")).not.toBeNull();
+    // Not a text glyph: ▾ / ▸ ink out at a few pixels at 12px.
+    expect(chevron().textContent).toBe("");
+    expect(chevron().classList.contains("open")).toBe(true);
+
+    (root.querySelector("button.row[aria-expanded]") as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect(chevron().classList.contains("open")).toBe(false);
+    expect(root.querySelectorAll("button.file-row .chevron")).toHaveLength(0);
+  });
+
+  it("gives file rows an empty chevron slot so children sit one level in", async () => {
+    const nodes = buildDiffFileTree([fakeFile({ newPath: "src/a.ts" })]);
+    const { el } = await mountTree(nodes, null);
+    const root = el.shadowRoot!;
+    const dir = root.querySelector("button.row[aria-expanded]") as HTMLButtonElement;
+    const file = root.querySelector("button.file-row") as HTMLButtonElement;
+    const slot = file.querySelector(".chevron-slot")!;
+
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    expect(slot.textContent).toBe("");
+    // Same slot as the directory chevron, so the file name starts one indent
+    // level (14px) to the right of the directory name, not level with it.
+    expect(dir.style.paddingLeft).toBe("8px");
+    expect(file.style.paddingLeft).toBe("22px");
+  });
+
+  it("highlights a collapsed directory that still holds the selected file", async () => {
+    const nodes = buildDiffFileTree([fakeFile({ newPath: "src/dir/b.ts" })]);
+    const { el } = await mountTree(nodes, "src/dir/b.ts");
+    const root = el.shadowRoot!;
+    const dirNamed = (name: string) =>
+      [...root.querySelectorAll<HTMLButtonElement>("button.row[aria-expanded]")].find(
+        (row) => row.querySelector(".name")?.textContent === name,
+      )!;
+
+    expect(dirNamed("src").getAttribute("data-contains-current")).toBe("false");
+    expect(dirNamed("dir").getAttribute("data-contains-current")).toBe("false");
+
+    dirNamed("dir").click();
+    await el.updateComplete;
+    expect(dirNamed("dir").getAttribute("data-contains-current")).toBe("true");
+    // The ancestor of the collapsed directory is open, so it is not marked.
+    expect(dirNamed("src").getAttribute("data-contains-current")).toBe("false");
+
+    dirNamed("src").click();
+    await el.updateComplete;
+    expect(dirNamed("src").getAttribute("data-contains-current")).toBe("true");
+
+    // Expanding never re-opens the child on its own.
+    dirNamed("src").click();
+    await el.updateComplete;
+    expect(dirNamed("dir").getAttribute("aria-expanded")).toBe("false");
+    expect(dirNamed("dir").getAttribute("data-contains-current")).toBe("true");
+    expect(dirNamed("src").getAttribute("data-contains-current")).toBe("false");
+  });
+
+  it("does not call onSelect when a directory row is clicked", async () => {
+    const onSelect = vi.fn();
+    const nodes = buildDiffFileTree([fakeFile({ newPath: "src/dir/b.ts" })]);
+    const { el } = await mountTree(nodes, null, onSelect);
+
+    for (const dir of el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.row[aria-expanded]")) {
+      dir.click();
+    }
+    await el.updateComplete;
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("keeps nested collapse state across a nodes refresh", async () => {
+    const files = [fakeFile({ newPath: "src/a.ts" }), fakeFile({ newPath: "src/dir/b.ts" })];
+    const { el } = await mountTree(buildDiffFileTree(files), null);
+    const root = el.shadowRoot!;
+    const dirNamed = (name: string) =>
+      [...root.querySelectorAll<HTMLButtonElement>("button.row[aria-expanded]")].find(
+        (row) => row.querySelector(".name")?.textContent === name,
+      );
+    const fileTitles = () =>
+      [...root.querySelectorAll("button.file-row")].map((row) => row.getAttribute("title"));
+
+    dirNamed("dir")!.click();
+    await el.updateComplete;
+    expect(fileTitles()).toEqual(["src/a.ts"]);
+
+    el.nodes = buildDiffFileTree([...files, fakeFile({ newPath: "src/dir/c.ts" })]);
+    await el.updateComplete;
+    expect(dirNamed("dir")!.getAttribute("aria-expanded")).toBe("false");
+    expect(fileTitles()).toEqual(["src/a.ts"]);
+
+    dirNamed("src")!.click();
+    await el.updateComplete;
+    expect(fileTitles()).toEqual([]);
+    dirNamed("src")!.click();
+    await el.updateComplete;
+    expect(dirNamed("dir")!.getAttribute("aria-expanded")).toBe("false");
+    expect(fileTitles()).toEqual(["src/a.ts"]);
+
+    dirNamed("dir")!.click();
+    await el.updateComplete;
+    // diff-tree-store lists directories before files.
+    expect(fileTitles()).toEqual(["src/dir/b.ts", "src/dir/c.ts", "src/a.ts"]);
+  });
+
   it("keeps every file row a focusable, keyboard-activatable native button", async () => {
     const nodes = buildDiffFileTree([fakeFile({ newPath: "src/a.ts" }), fakeFile({ newPath: "src/dir/b.ts" })]);
     const { el } = await mountTree(nodes, null);
 
-    const rows = [...el.shadowRoot!.querySelectorAll("button.row")] as HTMLButtonElement[];
+    const rows = [...el.shadowRoot!.querySelectorAll("button.file-row")] as HTMLButtonElement[];
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
       expect(row.tagName).toBe("BUTTON");
@@ -303,7 +431,7 @@ describe("metre-diff-panel", () => {
     const { el } = await mountPanel(MULTI_FILE_DIFF);
 
     const tree = el.shadowRoot!.querySelector("metre-diff-tree") as MetreDiffTree;
-    const rows = [...tree.shadowRoot!.querySelectorAll("button.row")] as HTMLButtonElement[];
+    const rows = [...tree.shadowRoot!.querySelectorAll("button.file-row")] as HTMLButtonElement[];
     const target = rows.find((r) => r.getAttribute("title") === "src/dir/new-file.ts")!;
     target.click();
     await el.updateComplete;
