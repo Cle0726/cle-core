@@ -17,6 +17,7 @@ import {
 import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
+import { resolveChatModelSelectState } from "../../lib/chat/model-select-state.ts";
 import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
 import { registerMetreBackstageSource } from "../../lib/metre-backstage-boot.ts";
@@ -196,6 +197,11 @@ function keyboardEventPathMatches(event: KeyboardEvent, selector: string): boole
   return event
     .composedPath()
     .some((target) => target instanceof Element && target.matches(selector));
+}
+
+function paneAgentDefaultModel(agentId: string, context: ChatPageContext) {
+  return context.agents.state.agentsList?.agents.find((agent) => agent.id === agentId)?.model
+    ?.primary;
 }
 
 class ChatPane extends LitElement {
@@ -878,13 +884,22 @@ class ChatPane extends LitElement {
       getMode: () => document.documentElement.getAttribute("data-laolao-mode") ?? undefined,
       getCurrentModel: () => {
         const state = this.state;
-        const row = state?.sessionsResult?.sessions.find((item) => item.key === state.sessionKey);
-        return row?.model
-          ? `${row.modelProvider || ""}/${row.model}`.replace(/^\//, "")
-          : undefined;
+        if (!state) {
+          return undefined;
+        }
+        const { currentOverride, defaultModel } = resolveChatModelSelectState({
+          agentDefaultModel: paneAgentDefaultModel(resolveChatAgentId(state), this.context),
+          chatModelCatalog: state.chatModelCatalog,
+          modelOverrides: state.sessions.state.modelOverrides,
+          sessionKey: state.sessionKey,
+          sessionsResult: state.sessionsResult,
+        });
+        return currentOverride || defaultModel || undefined;
       },
       getAvailableModels: () =>
-        (this.state?.chatModelCatalog ?? []).map((entry) => `${entry.provider}/${entry.id}`),
+        sideBySideModelOptionsFromCatalog(this.state?.chatModelCatalog ?? []).map(
+          (option) => option.value,
+        ),
     });
     const sideBySideUnsubscribe = sideBySideController.subscribe(() => this.requestUpdate());
     this.sideBySideController = sideBySideController;
@@ -1654,9 +1669,7 @@ class ChatPane extends LitElement {
       void this.messageActionsRuntime.refresh();
     }
     const currentAgentId = resolveChatAgentId(state);
-    const agentDefaultModel = this.context.agents.state.agentsList?.agents.find(
-      (agent) => agent.id === currentAgentId,
-    )?.model?.primary;
+    const agentDefaultModel = paneAgentDefaultModel(currentAgentId, this.context);
     const selectedSessionArchived =
       state.selectedChatSessionArchived ||
       state.sessionsResult?.sessions.some(
@@ -1674,11 +1687,9 @@ class ChatPane extends LitElement {
       this.sideBySideController,
       state.sessionKey,
     );
+    const sideBySideOptions = sideBySideModelOptionsFromCatalog(state.chatModelCatalog);
     const sideBySideModelNames = new Map(
-      sideBySideModelOptionsFromCatalog(state.chatModelCatalog).map((option) => [
-        option.value,
-        option.label,
-      ]),
+      sideBySideOptions.map((option) => [option.value, option.label]),
     );
     const sideBySideControls: TemplateResult | typeof nothing = sideBySideSnapshot
       ? renderSideBySideComposerControls({
@@ -1686,18 +1697,12 @@ class ChatPane extends LitElement {
           pickRow: sideBySideSnapshot.armed
             ? {
                 pick: sideBySideSnapshot.pick,
-                options: sideBySideModelOptionsFromCatalog(state.chatModelCatalog),
+                options: sideBySideOptions,
                 modelNames: sideBySideModelNames,
               }
             : null,
           onToggle: () => {
-            this.sideBySideController?.arm(state.sessionKey, undefined, {
-              mode: document.documentElement.getAttribute("data-laolao-mode") ?? undefined,
-              currentModel: agentDefaultModel,
-              availableModels: state.chatModelCatalog.map(
-                (entry) => `${entry.provider}/${entry.id}`,
-              ),
-            });
+            this.sideBySideController?.arm(state.sessionKey);
           },
           onPickChange: (index, value) => {
             this.sideBySideController?.setPick(state.sessionKey, index, value);

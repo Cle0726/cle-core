@@ -128,7 +128,6 @@ describe("isSideBySideLivePhase", () => {
 describe("sideBySideWords", () => {
   it("returns the metre copy only for metre mode", () => {
     expect(sideBySideWords("metre")).toEqual({
-      hint: "下一拍两个模型对着写",
       adopt: "留下这一边",
       discard: "都不留，回到刚才",
     });
@@ -138,7 +137,6 @@ describe("sideBySideWords", () => {
   it("falls back to the default copy for every other mode", () => {
     for (const mode of [undefined, null, "", "default", "pinkie"]) {
       expect(sideBySideWords(mode)).toEqual({
-        hint: "下一句用两个模型同时答",
         adopt: "用这一边继续",
         discard: "都不要，回到刚才",
       });
@@ -264,26 +262,15 @@ describe("computeSideBySideToggleState", () => {
       on: false,
       why: "先打开一个会话",
       disabled: true,
-      tip: "先打开一个会话",
     });
   });
 
-  it("shows the armed tip when switched on", () => {
+  it("stays enabled when switched on", () => {
     expect(computeSideBySideToggleState({ sessionKey: "agent:main:main", armed: true })).toEqual({
       on: true,
       why: "",
       disabled: false,
-      tip: "下一句会让两个模型同时答（再点一下取消）",
     });
-  });
-
-  it("uses the mode hint when idle and respects metre copy", () => {
-    expect(computeSideBySideToggleState({ sessionKey: "agent:main:main", mode: "metre" }).tip).toBe(
-      "下一拍两个模型对着写",
-    );
-    expect(
-      computeSideBySideToggleState({ sessionKey: "agent:main:main", mode: "default" }).tip,
-    ).toBe("下一句用两个模型同时答");
   });
 
   it("blocks with WAIT while comparing and with BUSY while running", () => {

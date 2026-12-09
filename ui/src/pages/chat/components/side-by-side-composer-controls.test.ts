@@ -16,7 +16,7 @@ describe("renderSideBySideComposerControls", () => {
     const onToggle = vi.fn();
     const host = mount(
       renderSideBySideComposerControls({
-        toggleState: { on: false, why: "", disabled: false, tip: "hint" },
+        toggleState: { on: false, why: "", disabled: false },
         pickRow: null,
         onToggle,
         onPickChange: vi.fn(),
@@ -38,7 +38,6 @@ describe("renderSideBySideComposerControls", () => {
           on: false,
           why: SIDE_BY_SIDE_COPY.noSession,
           disabled: true,
-          tip: SIDE_BY_SIDE_COPY.noSession,
         },
         pickRow: null,
         onToggle: vi.fn(),
@@ -57,7 +56,7 @@ describe("renderSideBySideComposerControls", () => {
     const onPickChange = vi.fn();
     const host = mount(
       renderSideBySideComposerControls({
-        toggleState: { on: true, why: "", disabled: false, tip: SIDE_BY_SIDE_COPY.armedTip },
+        toggleState: { on: true, why: "", disabled: false },
         pickRow: {
           pick: ["p/a", "p/a"],
           options: [
@@ -87,7 +86,7 @@ describe("renderSideBySideComposerControls", () => {
   it("keeps a picked model not present in the catalog as a synthetic option", () => {
     const host = mount(
       renderSideBySideComposerControls({
-        toggleState: { on: true, why: "", disabled: false, tip: "" },
+        toggleState: { on: true, why: "", disabled: false },
         pickRow: {
           pick: ["p/gone", ""],
           options: [{ value: "p/a", label: "模型甲" }],
