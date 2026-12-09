@@ -10,6 +10,7 @@ import {
   MetreTopbar,
   TopbarLockEvent,
   TopbarPaneSelectEvent,
+  TopbarSettingsEvent,
   TopbarShortcutsHelpEvent,
   TopbarSidebarToggleEvent,
   TopbarThemeToggleEvent,
@@ -110,19 +111,20 @@ describe("metre-topbar", () => {
     expect(detail).toStrictEqual([{ mode: "workbench" }]);
   });
 
-  it("dispatches TopbarThemeToggleEvent, TopbarLockEvent, and TopbarShortcutsHelpEvent", async () => {
+  it("dispatches TopbarThemeToggleEvent, TopbarLockEvent, TopbarSettingsEvent, and TopbarShortcutsHelpEvent", async () => {
     const { el } = await mountTopbar();
     const seen: string[] = [];
     el.addEventListener(TopbarThemeToggleEvent.type, () => seen.push("theme"));
     el.addEventListener(TopbarLockEvent.type, () => seen.push("lock"));
+    el.addEventListener(TopbarSettingsEvent.type, () => seen.push("settings"));
     el.addEventListener(TopbarShortcutsHelpEvent.type, () => seen.push("help"));
 
     const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
-    expect(actionButtons).toHaveLength(3);
+    expect(actionButtons).toHaveLength(4);
     for (const button of actionButtons) {
       button.click();
     }
-    expect(seen).toStrictEqual(["theme", "lock", "help"]);
+    expect(seen).toStrictEqual(["theme", "lock", "settings", "help"]);
   });
 
   it("shows a sun glyph for dark theme and a moon glyph for light theme", async () => {

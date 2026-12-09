@@ -286,3 +286,31 @@ describe("metre-all-sessions-board style and brand hygiene", () => {
     }
   });
 });
+
+describe("metre-all-sessions-board panel title (VP-EMPTY)", () => {
+  it("starts with a 全部会话 title row before the filter pills", async () => {
+    el.view = view();
+    await el.updateComplete;
+    const board = shadow(el).querySelector(".board");
+    const first = board?.firstElementChild;
+    expect(first?.classList.contains("board-head")).toBe(true);
+    expect(first?.querySelector("h2.board-title")?.textContent?.trim()).toBe("全部会话");
+    expect(first?.nextElementSibling?.classList.contains("header")).toBe(true);
+  });
+
+  it("close button fires a composed workbench-close for the host slot", async () => {
+    const seen: Event[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    host.append(el);
+    host.addEventListener("workbench-close", (event) => seen.push(event));
+    await el.updateComplete;
+    const close = shadow(el).querySelector<HTMLButtonElement>(".board-head .close-btn");
+    expect(close?.getAttribute("aria-label")).toBe("收起全部会话");
+    close?.click();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.bubbles).toBe(true);
+    expect(seen[0]?.composed).toBe(true);
+    host.remove();
+  });
+});

@@ -167,11 +167,61 @@ describe("installGameFx", () => {
     expect(installGameFx(target, { importModule: async () => null })).toBe(true);
     expect(document.documentElement.dataset.pinkieGamefx).toBeUndefined();
     const fx = (target as Record<string, unknown>)[FX] as GameFxBridge;
-    expect(document.documentElement.dataset.pinkieGamefx).toBe("cinematic");
-    expect(fx.tiers.map((tier) => tier.id)).toEqual(["cinematic", "lush", "standard", "quiet"]);
-    fx.setTier("quiet");
-    expect(document.documentElement.dataset.pinkieGamefx).toBe("quiet");
-    expect(JSON.parse(window.localStorage.getItem("pinkie.gamefx.v1") ?? "{}").tier).toBe("quiet");
-    fx.destroy();
+    try {
+      expect(document.documentElement.dataset.pinkieGamefx).toBe("cinematic");
+      expect(fx.tiers.map((tier) => tier.id)).toEqual(["cinematic", "lush", "standard", "quiet"]);
+      fx.setTier("quiet");
+      expect(document.documentElement.dataset.pinkieGamefx).toBe("quiet");
+      expect(JSON.parse(window.localStorage.getItem("pinkie.gamefx.v1") ?? "{}").tier).toBe(
+        "quiet",
+      );
+    } finally {
+      fx.destroy();
+    }
+  });
+
+  it("pauses actual desk animations for overlapping hitstops without resuming ones already paused", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const desk = document.createElement("div");
+    desk.id = "pinkie-study-desk";
+    document.body.append(desk);
+    const animation = {
+      playState: "running",
+      pause: vi.fn(() => {
+        animation.playState = "paused";
+      }),
+      play: vi.fn(() => {
+        animation.playState = "running";
+      }),
+    };
+    const alreadyPaused = { playState: "paused", pause: vi.fn(), play: vi.fn() };
+    const getAnimations = vi.fn(() => [animation, alreadyPaused]);
+    Object.defineProperty(desk, "getAnimations", { value: getAnimations });
+    const target = makeTarget();
+    installGameFx(target);
+    const fx = (target as Record<string, unknown>)[FX] as GameFxBridge;
+    try {
+      const first = fx.hitstop(70);
+      expect(getAnimations).toHaveBeenCalledWith({ subtree: true });
+      expect(animation.pause).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(40);
+      const second = fx.hitstop(70);
+      await vi.advanceTimersByTimeAsync(32);
+      await expect(first).resolves.toBe(true);
+      expect(animation.play).not.toHaveBeenCalled();
+      expect(document.documentElement.dataset.pinkieHitstop).toBe("1");
+      await vi.advanceTimersByTimeAsync(38);
+      await expect(second).resolves.toBe(true);
+      expect(animation.play).toHaveBeenCalledTimes(1);
+      expect(alreadyPaused.pause).not.toHaveBeenCalled();
+      expect(alreadyPaused.play).not.toHaveBeenCalled();
+      expect(document.documentElement.dataset.pinkieHitstop).toBeUndefined();
+    } finally {
+      fx.destroy();
+      desk.remove();
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

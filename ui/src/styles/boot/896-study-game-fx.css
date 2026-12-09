@@ -1,5 +1,5 @@
 /* K6: Study Game FX layer styles (laolao-game-fx.css), split out of study-game-core.css.
- * Imported by styles.css; the engine is wired by ui/src/pages/chat/game-fx-boot.ts.
+ * Loaded by the numbered style registry; the engine is wired by ui/src/pages/chat/game-fx-boot.ts.
  * Every rule targets FX-owned nodes (.pk-gamefx-*, .pk-cut*, .pk-award*), optionally under a
  * theme / engine attribute on <html>, plus the study-desk hitstop freeze; nothing matches until
  * the engine renders.
@@ -454,7 +454,7 @@ html[data-pinkie-reduce-motion] .pk-gamefx-layer *::after {
     transform: translateX(120%);
   }
 }
-html[data-theme-mode="dark"] .pk-award {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award {
   background: linear-gradient(180deg, rgba(38, 28, 40, 0.94) 0, rgba(27, 20, 30, 0.94) 100%);
   color: #f6eee6;
   border-color: rgba(255, 255, 255, 0.08);
@@ -462,7 +462,7 @@ html[data-theme-mode="dark"] .pk-award {
     0 1px 0 rgba(255, 255, 255, 0.06) inset,
     0 12px 30px -10px rgba(0, 0, 0, 0.6);
 }
-html[data-theme-mode="dark"] .pk-award::after {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award::after {
   background: linear-gradient(
     105deg,
     transparent 30%,
@@ -470,11 +470,11 @@ html[data-theme-mode="dark"] .pk-award::after {
     transparent 60%
   );
 }
-html[data-theme-mode="dark"] .pk-award__num {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award__num {
   color: #fff6e8;
 }
-html[data-theme-mode="dark"] .pk-award__unit,
-html[data-theme-mode="dark"] .pk-award__why {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award__unit,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award__why {
   color: rgba(246, 238, 230, 0.6);
 }
 
@@ -526,13 +526,13 @@ html[data-theme-mode="dark"] .pk-award__why {
   letter-spacing: 0.08em;
   color: rgba(43, 29, 39, 0.6);
 }
-html[data-theme-mode="dark"] .pk-award-title {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award-title {
   color: #fff3df;
 }
-html[data-theme-mode="dark"] .pk-award-title__body strong {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award-title__body strong {
   text-shadow: 0 0 28px rgba(255, 200, 120, 0.35);
 }
-html[data-theme-mode="dark"] .pk-award-title__body span {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-award-title__body span {
   color: rgba(255, 243, 223, 0.6);
 }
 @keyframes pk-title {

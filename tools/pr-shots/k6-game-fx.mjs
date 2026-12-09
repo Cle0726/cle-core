@@ -1,6 +1,6 @@
 // Run with: node --import tsx tools/pr-shots/k6-game-fx.mjs --out shots
 // K6: study-game FX engine migrated from laolao-game-fx.js (+ .css) into cle-core
-// (ui/src/pages/chat/game-fx-boot.ts + styles/study-game-fx.css). The installed
+// (ui/src/boot/896-study-game-fx.ts + the 896 stylesheet boot). The installed
 // Pinkie bundle still ships the legacy injection, so laolao-game-fx.js / .css are
 // stubbed (200, empty body) before navigation. The settings page's "游戏特效" card
 // is built by the native engine's buildSettings; every shot asserts the native
