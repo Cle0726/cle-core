@@ -43,6 +43,7 @@ import {
   planStepStatusGlyph,
   planStepStatusLabelZh,
 } from "./turn-item-formatters.js";
+import type { SubagentStopDetail } from "./subagent-stop.js";
 
 const EVENT_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
   assistant_message: "消息",
@@ -264,6 +265,10 @@ export class MetreTurnItem extends LitElement {
   @property({ attribute: false }) pinned = false;
 
   @state() private pinFlash = false;
+  /** A metre.subagent.stop request from this card is in flight. */
+  @state() private stopBusy = false;
+  /** Why the last stop did not take effect; null after a successful stop. */
+  @state() private stopNotice: string | null = null;
 
   /** Focus this message's pin button (used after the last pin is removed from the bar). */
   focusPinButton(): void {
@@ -495,6 +500,30 @@ export class MetreTurnItem extends LitElement {
       justify-content: space-between;
       gap: 8px;
     }
+    .subagent-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .subagent-stop {
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--metre-danger, #d14343);
+      background: transparent;
+      color: var(--metre-danger, #d14343);
+      cursor: pointer;
+      font: inherit;
+    }
+    .subagent-stop:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+    .subagent-stop-notice {
+      color: var(--metre-danger, #d14343);
+      font-size: 12.5px;
+    }
+
     .subagent-jump {
       border: 1px solid var(--metre-line-strong);
       background: transparent;
@@ -762,19 +791,62 @@ export class MetreTurnItem extends LitElement {
             <span class="subagent-phase">${parsed.phaseLabelZh}</span>
             <span> · ${parsed.title}</span>
           </div>
-          ${parsed.childThreadId
-            ? html`<button
-                type="button"
-                class="subagent-jump"
-                @click=${() => this.emitSessionJump(parsed.childThreadId!)}
-              >
-                打开子会话
-              </button>`
-            : nothing}
+          <div class="subagent-actions">
+            ${parsed.childThreadId
+              ? html`<button
+                  type="button"
+                  class="subagent-jump"
+                  @click=${() => this.emitSessionJump(parsed.childThreadId!)}
+                >
+                  打开子会话
+                </button>`
+              : nothing}
+            ${parsed.stopThreadId && (parsed.phase === "started" || parsed.phase === "running")
+              ? html`<button
+                  type="button"
+                  class="subagent-stop"
+                  data-testid="turn-subagent-stop"
+                  ?disabled=${this.stopBusy}
+                  aria-busy=${this.stopBusy ? "true" : "false"}
+                  @click=${() => this.emitSubagentStop(parsed.stopThreadId!)}
+                >
+                  停止
+                </button>`
+              : nothing}
+          </div>
         </div>
         ${parsed.summary ? html`<div class="subagent-summary">${parsed.summary}</div>` : nothing}
+        ${this.stopNotice
+          ? html`<div class="subagent-stop-notice" role="alert" data-testid="turn-subagent-stop-notice">
+              ${this.stopNotice}
+            </div>`
+          : nothing}
       </div>
     `;
+  }
+
+  private emitSubagentStop(childThreadId: string): void {
+    if (this.stopBusy) {
+      return;
+    }
+    this.stopBusy = true;
+    this.stopNotice = null;
+    let settled = false;
+    const settle = (notice: string | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      this.stopBusy = false;
+      this.stopNotice = notice;
+    };
+    this.dispatchEvent(
+      new CustomEvent<SubagentStopDetail>("metre-subagent-stop", {
+        detail: { childThreadId, settle },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private emitSessionJump(key: string): void {
