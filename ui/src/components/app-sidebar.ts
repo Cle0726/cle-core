@@ -35,6 +35,7 @@ import {
   createMetreWorktree,
   publishMetreWorktreeBridge,
 } from "../lib/metre-worktree/metre-worktree.ts";
+import { startMetreBoardBoot, type MetreBoardBoot } from "../lib/metre-board-boot.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
   buildTree,
@@ -220,6 +221,7 @@ class AppSidebar extends LitElement {
       this.selectSession(key);
     },
   });
+  private metreBoardBoot: MetreBoardBoot | null = null;
   private customizeMenuTrigger: HTMLElement | null = null;
   private sessionMenuTrigger: HTMLElement | null = null;
   private sessionGroupMenuTrigger: HTMLElement | null = null;
@@ -293,6 +295,8 @@ class AppSidebar extends LitElement {
     this.unpublishMetreWorktree = null;
     this.disposeSidebarHandle?.();
     this.disposeSidebarHandle = null;
+    this.metreBoardBoot?.dispose();
+    this.metreBoardBoot = null;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -335,12 +339,14 @@ class AppSidebar extends LitElement {
       window as unknown as Record<string, unknown>,
       this.metreWorktree,
     );
+    this.metreBoardBoot = startMetreBoardBoot(globalThis as never, this.gatewayClient);
     this.sessionBoard.handleConnection(context.gateway.snapshot.connected);
     this.stopSessionBoardEvents = context.gateway.subscribeEvents((event) => {
       this.sessionBoard.handleGatewayEvent(event);
     });
     this.stopGatewaySubscription = context.gateway.subscribe((snapshot) => {
       this.updateGatewayClient(snapshot);
+      this.metreBoardBoot?.setClient(this.gatewayClient);
       this.sessionBoard.handleConnection(snapshot.connected);
       this.requestUpdate();
     });
