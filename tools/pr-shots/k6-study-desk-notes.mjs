@@ -87,7 +87,13 @@ function captureNotebook(legacy) {
         legacy,
         "the legacy host must yield naturally in the comparison and be absent in the native shot",
       );
-      await desk.locator('[data-go="notes"]').first().click();
+      const notebookButton = desk.locator('[data-go="notes"]').first();
+      if (legacy && !(await notebookButton.isVisible())) {
+        // The old host starts a selected session in its conversation. Open
+        // it through the real sidebar/topbar entry before using its rail.
+        await page.getByRole("button", { name: "回到学习台", exact: true }).click();
+      }
+      await notebookButton.click();
       const notebook = desk.locator(".pinkie-desk-notes:visible");
       await notebook.getByText(NOTE, { exact: true }).first().waitFor();
       assert.equal(await notebook.count(), 1, "the notebook must be mounted exactly once");
