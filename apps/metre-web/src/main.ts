@@ -262,7 +262,7 @@ export function projectBoardStateToEnsembleModel(state: BoardControllerState): E
   }));
   return {
     voices,
-    pendingCount: state.pendingCount,
+    pendingCount: state.snapshot?.pending.length ?? 0,
     loading: state.status === "loading",
     stale: state.status === "stale",
   };

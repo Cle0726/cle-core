@@ -130,11 +130,18 @@ export class MetreTimeline extends LitElement {
       flex-direction: column;
       gap: 18px;
     }
+    /* Empty thread: same reading measure + padding as .column, filling the
+       stage so the copy sits centred like a normal empty conversation. */
     .empty {
+      box-sizing: border-box;
+      max-width: 760px;
+      min-height: 100%;
+      margin: 0 auto;
+      padding: 20px 28px 36px;
       display: grid;
       place-items: center;
-      height: 100%;
       color: var(--metre-muted);
+      font-size: 13px;
     }
     .back-to-bottom {
       position: absolute;
