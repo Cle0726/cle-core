@@ -219,6 +219,7 @@ export class MetreEnsembleBoard extends LitElement {
     /* ---------- head: mark + title, transport actions ---------- */
     .board-head {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -227,7 +228,7 @@ export class MetreEnsembleBoard extends LitElement {
       display: flex;
       align-items: center;
       gap: 10px;
-      min-width: 0;
+      flex: none;
     }
     .board-logo {
       width: 22px;
@@ -239,12 +240,12 @@ export class MetreEnsembleBoard extends LitElement {
       margin: 0;
       font: 400 22px/1.2 var(--metre-serif, Georgia, serif);
       color: var(--metre-text, #1b1a18);
-      overflow: hidden;
-      text-overflow: ellipsis;
       white-space: nowrap;
     }
     .board-head__actions {
       display: flex;
+      flex-wrap: wrap;
+      max-width: 100%;
       align-items: center;
       gap: 8px;
       flex: none;
