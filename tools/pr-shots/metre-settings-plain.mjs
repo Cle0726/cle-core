@@ -38,8 +38,18 @@ const scenario = {
     "pinkie.session.title.metadata": { rows: {} },
     "exec.approval.list": { approvals: [] },
     "plugin.approval.list": { approvals: [] },
-    // An empty Metre allow-list: its empty state and level status must show.
-    "exec.approvals.get": { file: { version: 1 }, hash: "mock-hash-empty" },
+    // An empty Metre allow-list (shape as k4-external-perm-tiers.mjs): its
+    // empty state "清单是空的。" and level status must show.
+    "exec.approvals.get": {
+      path: "/mock/exec-approvals.json",
+      exists: true,
+      hash: "mock-hash-empty",
+      file: {
+        version: 1,
+        defaults: { security: "allowlist", ask: "on-miss" },
+        agents: {},
+      },
+    },
   },
 };
 
