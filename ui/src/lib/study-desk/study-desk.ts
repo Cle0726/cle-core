@@ -753,7 +753,12 @@ export function createStudyDeskController(
           () => void startSetForPane(pane, focus.payload),
           "task",
         );
-        left.append(dateRow, heading, el("p", "", focus.subtitle || "先从一小组开始。"), startBtn);
+        left.append(
+          dateRow,
+          heading,
+          el("p", "home-subtitle", focus.subtitle || "先从一小组开始。"),
+          startBtn,
+        );
         host.append(left, right);
         if (pane.state.demo) {
           host.append(el("small", "demo-label", "示意数据"));
