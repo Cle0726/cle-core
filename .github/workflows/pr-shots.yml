@@ -35,12 +35,12 @@ jobs:
       matrix: ${{ steps.select.outputs.matrix }}
       has_scripts: ${{ steps.select.outputs.has_scripts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.16.0"
       - id: select
@@ -60,7 +60,7 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runs_on || vars.CLE_SHOTS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -73,7 +73,7 @@ jobs:
         run: |
           git fetch --no-tags origin "$WORKFLOW_SHA"
           git checkout "$WORKFLOW_SHA" -- tools/pr-shots
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.16.0"
       # Self-hosted runners have no write access to /usr/local: keep corepack's

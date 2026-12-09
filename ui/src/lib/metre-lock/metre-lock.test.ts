@@ -187,16 +187,20 @@ describe("metre-lock boot", () => {
     expect(gwRequest).toHaveBeenCalledWith("pinkie.guard.metreStatus", {}, 8_000);
   });
 
-  it("is wired from the UI entry and its stylesheet is imported", () => {
+  it("registers the native lock in boot, with its scoped dialog and curtain stylesheet", async () => {
     const src = join(import.meta.dirname, "..", "..");
-    const main = readFileSync(join(src, "main.ts"), "utf8");
-    expect(main).toContain(
-      'import { installMetreLock } from "./lib/metre-lock/metre-lock-boot.ts";',
-    );
-    expect(main).toMatch(/^installMetreLock\(\);$/m);
-    expect(readFileSync(join(src, "styles.css"), "utf8")).toContain(
-      '@import "./styles/metre-lock.css";',
-    );
+    const { install } = await import("../../boot/857-metre-lock.ts");
+    const boot = await import("./metre-lock-boot.ts");
+    const mount = vi.spyOn(boot, "installMetreLock").mockImplementation(() => {});
+    try {
+      install();
+      expect(mount).toHaveBeenCalledTimes(1);
+    } finally {
+      mount.mockRestore();
+    }
+    const sheet = readFileSync(join(src, "styles", "boot", "857-metre-lock.css"), "utf8");
+    expect(sheet).toContain(".laolao-metre-lock-dialog");
+    expect(sheet).toContain(".laolao-metre-lock-curtain");
   });
 });
 
