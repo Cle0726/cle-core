@@ -674,6 +674,36 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     expect(pinkieGlobal()).toBeUndefined();
   });
 
+  it("locally dismisses only the lost comparison for the requested session via the bridge", async () => {
+    const h = makeHarness();
+    const bridge = pinkieGlobal()?.["sideBySideNative"] as SideBySideBridge;
+    const otherKey = "agent:main:other";
+    h.request.mockResolvedValueOnce({ phase: "lost" }).mockResolvedValueOnce(runningView());
+    await h.controller.refresh(SESSION_KEY);
+    await h.controller.refresh(otherKey);
+    expect(h.controller.view(SESSION_KEY)?.phase).toBe("lost");
+    expect(h.controller.view(otherKey)?.phase).toBe("running");
+    h.request.mockClear();
+
+    const listener = vi.fn();
+    const unsubscribe = h.controller.subscribe(listener);
+    try {
+      expect(bridge.dismissLost(otherKey)).toBe(false);
+      expect(h.controller.view(otherKey)?.phase).toBe("running");
+      expect(listener).not.toHaveBeenCalled();
+      expect(bridge.dismissLost(SESSION_KEY)).toBe(true);
+      expect(h.controller.getSnapshot(SESSION_KEY).view).toBeNull();
+      expect(h.controller.getSnapshot(SESSION_KEY).phase).toBe("");
+      expect(h.controller.view(otherKey)?.phase).toBe("running");
+      expect(listener).toHaveBeenCalledOnce();
+      expect(bridge.dismissLost(SESSION_KEY)).toBe(false);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(h.request).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("never overwrites a pre-existing legacy window.Pinkie.sideBySide and suppresses passive events and wake listeners", async () => {
     const legacySideBySide = { marker: "legacy-laolao-side-by-side" };
     (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie = {

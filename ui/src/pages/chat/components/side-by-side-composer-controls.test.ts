@@ -31,7 +31,7 @@ describe("renderSideBySideComposerControls", () => {
     expect(onToggle).toHaveBeenCalledOnce();
   });
 
-  it("disables the toggle and shows the why as the tooltip", () => {
+  it("keeps the disabled toggle named without rendering explanatory tooltips", () => {
     const host = mount(
       renderSideBySideComposerControls({
         toggleState: {
@@ -47,7 +47,10 @@ describe("renderSideBySideComposerControls", () => {
     );
     const toggle = host.querySelector<HTMLButtonElement>(".pinkie-sbs-toggle");
     expect(toggle?.disabled).toBe(true);
-    expect(toggle?.title).toBe(SIDE_BY_SIDE_COPY.noSession);
+    expect(toggle?.getAttribute("aria-label")).toBe(SIDE_BY_SIDE_COPY.title);
+    expect(toggle?.textContent?.trim()).toBe(SIDE_BY_SIDE_COPY.title);
+    expect(toggle?.hasAttribute("title")).toBe(false);
+    expect(toggle?.hasAttribute("data-pinkie-tooltip")).toBe(false);
   });
 
   it("renders the armed pick row with both selects and the invalid hint", () => {
