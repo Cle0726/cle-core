@@ -59,6 +59,7 @@ function makeTarget(extra: Record<string, unknown> = {}) {
     document,
     addEventListener: () => {},
     removeEventListener: () => {},
+    // desk-chat announces itself with win.dispatchEvent on construction.
     dispatchEvent: () => true,
     ...extra,
   } as never;
@@ -260,5 +261,88 @@ describe("installStudyDesk split (chat-card) toggle", () => {
     controller.toggleChat.mockClear();
     pressCmdJ();
     expect(controller.toggleChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("installStudyDesk desk-chat wiring", () => {
+  it("routes onSendDeskChat to the chat controller", async () => {
+    const boot = install(makeTarget());
+    const send = vi.spyOn(boot!.chat, "send").mockResolvedValue({ ok: true });
+    const onSend = created[0]?.onSendDeskChat as (text: string) => Promise<unknown>;
+    await expect(onSend("讲一下第三题")).resolves.toEqual({ ok: true });
+    expect(send).toHaveBeenCalledWith("讲一下第三题");
+  });
+
+  it("routes onOpenSplit through the split controller to toggleChat(true)", () => {
+    document.body.innerHTML = DESK_HTML;
+    install(makeTarget());
+    controller.toggleChat.mockClear();
+    (created[0]!.onOpenSplit as () => void)();
+    expect(controller.toggleChat).toHaveBeenCalledTimes(1);
+    expect(controller.toggleChat).toHaveBeenLastCalledWith(true);
+    expect(document.querySelector("[data-desk-split]")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("routes onRevealOrigin to chat.reveal with the origin", () => {
+    const boot = install(makeTarget());
+    const reveal = vi.spyOn(boot!.chat, "reveal").mockReturnValue(true);
+    const origin = { session: "agent:learning:main", messageId: "m1" };
+    (created[0]!.onRevealOrigin as (o: unknown) => void)(origin);
+    expect(reveal).toHaveBeenCalledWith(origin);
+  });
+
+  it("dispose removes every window and document listener it added", () => {
+    document.body.innerHTML = DESK_HTML;
+    const events = new EventTarget();
+    const winAdd = vi.fn(events.addEventListener.bind(events));
+    const winRemove = vi.fn(events.removeEventListener.bind(events));
+    const docAdd = vi.spyOn(document, "addEventListener");
+    const docRemove = vi.spyOn(document, "removeEventListener");
+    const boot = install(
+      makeTarget({
+        addEventListener: winAdd,
+        removeEventListener: winRemove,
+        dispatchEvent: events.dispatchEvent.bind(events),
+      }),
+    );
+    const tally = (calls: unknown[][]) => {
+      const out = new Map<string, number>();
+      for (const [type] of calls) {
+        out.set(String(type), (out.get(String(type)) ?? 0) + 1);
+      }
+      return out;
+    };
+    const winAdded = tally(winAdd.mock.calls);
+    const docAdded = tally(docAdd.mock.calls);
+    expect(winAdded.size).toBeGreaterThan(0);
+    expect(docAdded.get("keydown")).toBeGreaterThan(0);
+    boot!.dispose();
+    const winRemoved = tally(winRemove.mock.calls);
+    const docRemoved = tally(docRemove.mock.calls);
+    for (const [type, n] of winAdded) {
+      expect([type, winRemoved.get(type) ?? 0]).toEqual([type, n]);
+    }
+    for (const [type, n] of docAdded) {
+      expect([type, docRemoved.get(type) ?? 0]).toEqual([type, n]);
+    }
+    docAdd.mockRestore();
+    docRemove.mockRestore();
+  });
+
+  it("a second install on the same target returns the first boot (one button, one Cmd+J)", () => {
+    document.body.innerHTML = DESK_HTML;
+    const target = makeTarget();
+    const first = install(target);
+    const second = install(target);
+    expect(second).toBe(first);
+    expect(created).toHaveLength(1);
+    expect(document.querySelectorAll("[data-desk-split]")).toHaveLength(1);
+    controller.toggleChat.mockClear();
+    pressCmdJ();
+    expect(controller.toggleChat).toHaveBeenCalledTimes(1);
+    first!.dispose();
+    const third = install(target);
+    expect(third).not.toBe(first);
+    expect(created).toHaveLength(2);
   });
 });
