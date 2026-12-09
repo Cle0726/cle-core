@@ -4,9 +4,11 @@
  * theme. Here both are gone: each legacy rule keeps its selector and values, followed by "对齐" rules for
  * every native rule that sets the same properties on the same elements (that native selector with
  * `:where(<legacy selector>)` appended to its subject: exact intersection, the native rule's own
- * specificity, wins on order because this file is imported after the skin sheets). */
+ * specificity, wins on order because this file is imported after the skin sheets).
+ * The Metre skin disabled the old divider link. Reproduce that mode boundary with a
+ * zero-specificity gate throughout this bundled stylesheet; 892 motion remains independent. */
 
-html {
+html:where(:not([data-laolao-mode="metre"])) {
   --pv-veil: rgba(255,249,251,.74);
   --pv-line: rgba(233,79,145,.38);
   --pv-accent: #e94f91;
@@ -14,7 +16,7 @@ html {
   --pv-star: #f07aae;
 }
 
-html[data-pinkie-night] {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night] {
   --pv-veil: rgba(28,19,32,.66);
   --pv-line: rgba(255,127,179,.34);
   --pv-accent: #ff7fb3;
@@ -22,15 +24,15 @@ html[data-pinkie-night] {
   --pv-star: #ff9cc6;
 }
 
-html .chat-thread {
+html:where(:not([data-laolao-mode="metre"])) .chat-thread {
   background: linear-gradient(90deg,transparent 24px,var(--pv-veil) 92px,var(--pv-veil) calc(100% - 92px),transparent calc(100% - 24px));
 }
 
-html .chat-thread-inner {
+html:where(:not([data-laolao-mode="metre"])) .chat-thread-inner {
   padding-block: 8px 24px;
 }
 
-html .chat-group .chat-bubble:not(.chat-bubble--tool-shell) {
+html:where(:not([data-laolao-mode="metre"])) .chat-group .chat-bubble:not(.chat-bubble--tool-shell) {
   background: none;
   box-shadow: none;
   border: 0;
@@ -39,19 +41,19 @@ html .chat-group .chat-bubble:not(.chat-bubble--tool-shell) {
 }
 
 /* 对齐 components.css 同选择器规则 */
-:root[data-theme-mode="light"] .chat-line.user .chat-bubble:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+:root:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"] .chat-line.user .chat-bubble:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   border: 0;
 }
 
 /* 对齐 components.css 同选择器规则 */
-:root[data-theme-mode="light"] .chat-line.assistant .chat-bubble:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+:root:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"] .chat-line.assistant .chat-bubble:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   border: 0;
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+:where(html:not([data-laolao-mode="metre"])) .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   box-shadow: none;
   border: 0;
@@ -60,7 +62,7 @@ html .chat-group .chat-bubble:not(.chat-bubble--tool-shell) {
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-.chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+:where(html:not([data-laolao-mode="metre"])) .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   box-shadow: none;
   border: 0;
@@ -68,18 +70,18 @@ html .chat-group .chat-bubble:not(.chat-bubble--tool-shell) {
 
 @media (prefers-contrast: more) {
   /* 对齐 skin-theme.css 同选择器规则 */
-  .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+  :where(html:not([data-laolao-mode="metre"])) .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
     background: none;
   }
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+:where(html:not([data-laolao-mode="metre"])) .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   border: 0;
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-html[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   box-shadow: none;
   border: 0;
@@ -88,155 +90,155 @@ html[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forward
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-html[data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   border: 0;
 }
 
 /* 对齐 skin-redesign.css 同选择器规则 */
-html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   padding: 2px 4px;
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   box-shadow: none;
   border: 0;
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   border: 0;
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   box-shadow: none;
   border: 0;
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night][data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   box-shadow: none;
   border: 0;
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night][data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group .chat-bubble:not(.chat-bubble--tool-shell)) {
   background: none;
   border: 0;
 }
 
-html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell) {
+html:where(:not([data-laolao-mode="metre"])) .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell) {
   padding: 4px 4px 2px;
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
+:where(html:not([data-laolao-mode="metre"])) .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
   padding: 4px 4px 2px;
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-html[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
   padding: 4px 4px 2px;
 }
 
 /* 对齐 skin-redesign.css 同选择器规则 */
-html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.assistant .chat-bubble:not(.chat-bubble--tool-shell)) {
   padding: 4px 4px 2px;
 }
 
-html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell) {
+html:where(:not([data-laolao-mode="metre"])) .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell) {
   padding: 2px 14px 2px 4px;
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 components.css 同选择器规则 */
-:root[data-theme-mode="light"] .chat-line.user .chat-bubble:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+:root:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"] .chat-line.user .chat-bubble:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 components.css 同选择器规则 */
-:root[data-theme-mode="light"] .chat-line.assistant .chat-bubble:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+:root:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"] .chat-line.assistant .chat-bubble:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+:where(html:not([data-laolao-mode="metre"])) .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   padding: 2px 14px 2px 4px;
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-.chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+:where(html:not([data-laolao-mode="metre"])) .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-html[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   padding: 2px 14px 2px 4px;
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-html[data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 skin-redesign.css 同选择器规则 */
-html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant:not(.chat-group--forwarded):not(.chat-group--timeline-step):not(.chat-group--process) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   padding: 2px 14px 2px 4px;
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):hover:where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night][data-laolao-mode="learning"] .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages>.chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night][data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night][data-laolao-mode="learning"] .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell):where(html .chat-group.user .chat-bubble:not(.chat-bubble--tool-shell)) {
   border-right: 3px solid var(--pv-accent);
 }
 
-html .chat-group.user .chat-text,
-html .chat-group.user .chat-text :is(p,li,span,strong,em) {
+html:where(:not([data-laolao-mode="metre"])) .chat-group.user .chat-text,
+html:where(:not([data-laolao-mode="metre"])) .chat-group.user .chat-text :is(p,li,span,strong,em) {
   color: var(--pv-user);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-html[data-laolao-mode="learning"] .chat-group :is(.chat-bubble,.chat-group-content) .chat-text:where(html .chat-group.user .chat-text) {
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-mode="learning"] .chat-group :is(.chat-bubble,.chat-group-content) .chat-text:where(html .chat-group.user .chat-text) {
   color: var(--pv-user);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
-html[data-laolao-mode="learning"] .chat-group .chat-text li li:where(html .chat-group.user .chat-text :is(p,li,span,strong,em)) {
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-mode="learning"] .chat-group .chat-text li li:where(html .chat-group.user .chat-text :is(p,li,span,strong,em)) {
   color: var(--pv-user);
 }
 
 /* 对齐 night-skin.css 同选择器规则 */
-html[data-pinkie-night][data-laolao-mode="learning"] .chat-group :is(.chat-bubble) .chat-text:where(html .chat-group.user .chat-text) {
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night][data-laolao-mode="learning"] .chat-group :is(.chat-bubble) .chat-text:where(html .chat-group.user .chat-text) {
   color: var(--pv-user);
 }
 
-html .chat-thread-inner>.chat-group.user {
+html:where(:not([data-laolao-mode="metre"])) .chat-thread-inner>.chat-group.user {
   position: relative;
   margin-top: 30px;
   padding-top: 26px;
@@ -244,12 +246,12 @@ html .chat-thread-inner>.chat-group.user {
 
 @container pinkiechat (max-width: 680px) {
   /* 对齐 skin-ui-subtraction.css 同选择器规则 */
-  html:not([data-laolao-plain-composer]) .chat-group.assistant:not(.chat-group--forwarded):where(html .chat-thread-inner>.chat-group.user) {
+  html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]) .chat-group.assistant:not(.chat-group--forwarded):where(html .chat-thread-inner>.chat-group.user) {
     margin-top: 30px;
   }
 }
 
-html .chat-thread-inner>.chat-group.user::before {
+html:where(:not([data-laolao-mode="metre"])) .chat-thread-inner>.chat-group.user::before {
   content: "";
   position: absolute;
   left: 46px;
@@ -259,7 +261,7 @@ html .chat-thread-inner>.chat-group.user::before {
   background: linear-gradient(90deg,transparent,var(--pv-line) 30%,var(--pv-line) 70%,transparent);
 }
 
-html .chat-thread-inner>.chat-group.user::after {
+html:where(:not([data-laolao-mode="metre"])) .chat-thread-inner>.chat-group.user::after {
   content: "✦";
   position: absolute;
   left: 50%;
@@ -272,25 +274,25 @@ html .chat-thread-inner>.chat-group.user::after {
   text-shadow: 0 0 6px var(--pv-veil);
 }
 
-html .chat-thread-inner>.chat-group.user:first-child {
+html:where(:not([data-laolao-mode="metre"])) .chat-thread-inner>.chat-group.user:first-child {
   margin-top: 0;
   padding-top: 0;
 }
 
-html .chat-thread-inner>.chat-group.user:first-child::before,
-html .chat-thread-inner>.chat-group.user:first-child::after {
+html:where(:not([data-laolao-mode="metre"])) .chat-thread-inner>.chat-group.user:first-child::before,
+html:where(:not([data-laolao-mode="metre"])) .chat-thread-inner>.chat-group.user:first-child::after {
   display: none;
 }
 
 /* cle-core#702 协调者 09:25：助手消息平铺后，页脚模型标签要与正文左缘对齐。msg-meta__summary 里时间戳排在
  * 模型标签前面，平时 opacity 0（悬停才显示）却仍占一整段宽度（「2026年12月8日 9:33」约 97px），把标签推到正文右边。
  * 只调助手页脚的顺序：标签在前、时间戳排到后面，悬停照样淡入。 */
-html .chat-group.assistant .chat-group-footer .msg-meta__summary > .chat-group-timestamp {
+html:where(:not([data-laolao-mode="metre"])) .chat-group.assistant .chat-group-footer .msg-meta__summary > .chat-group-timestamp {
   order: 1;
   margin-left: 6px;
 }
 
 /* Keep the model at the paragraph edge even when the preceding sender name is visible. */
-html .chat-group.assistant .chat-group-footer__meta > :is(.msg-meta__summary, .msg-meta):has(.msg-meta__model) {
+html:where(:not([data-laolao-mode="metre"])) .chat-group.assistant .chat-group-footer__meta > :is(.msg-meta__summary, .msg-meta):has(.msg-meta__model) {
   order: -1;
 }

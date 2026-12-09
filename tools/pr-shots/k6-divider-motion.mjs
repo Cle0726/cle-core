@@ -129,6 +129,47 @@ async function assertFooterOrderScope(page) {
   );
 }
 
+async function assertMetreKeepsItsOwnLayout(page) {
+  const layouts = await page.evaluate(() => {
+    const root = document.documentElement;
+    const mode = root.getAttribute("data-laolao-mode");
+    const thread =
+      document.querySelector(".chat-main > .chat-thread") ?? document.querySelector(".chat-thread");
+    const turn = document.querySelectorAll(".chat-thread-inner > .chat-group.user")[1];
+    const read = () => ({
+      mode: root.getAttribute("data-laolao-mode"),
+      divider: getComputedStyle(root).getPropertyValue("--pv-accent").trim(),
+      motion: getComputedStyle(root).getPropertyValue("--motion-fast").trim(),
+      veil: thread ? getComputedStyle(thread).backgroundImage : null,
+      star: turn ? getComputedStyle(turn, "::after").content : null,
+    });
+    const before = read();
+    let metre;
+    root.setAttribute("data-laolao-mode", "metre");
+    try {
+      metre = read();
+    } finally {
+      if (mode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", mode);
+      }
+    }
+    return { before, metre, restored: read() };
+  });
+  console.log(`[${SHOT_NAME}] project → Metre → project: ${JSON.stringify(layouts)}`);
+  assert.equal(layouts.before.mode, "project", "the capture is a real project chat view");
+  assert.match(layouts.before.veil ?? "", /linear-gradient/, "project uses the divider veil");
+  assert.equal(layouts.before.star, '"✦"', "project uses the turn separator");
+  assert.ok(layouts.before.divider, "project resolves the divider tokens");
+  assert.equal(layouts.metre.mode, "metre");
+  assert.equal(layouts.metre.divider, "", "Metre does not inherit the divider tokens");
+  assert.notEqual(layouts.metre.veil, layouts.before.veil, "Metre keeps its own thread background");
+  assert.notEqual(layouts.metre.star, '"✦"', "Metre does not gain a turn separator");
+  assert.equal(layouts.metre.motion, layouts.before.motion, "892 stays active in Metre");
+  assert.deepEqual(layouts.restored, layouts.before, "default layout returns when leaving Metre");
+}
+
 await captureShots({
   name: SHOT_NAME,
   route: "chat",
@@ -197,6 +238,7 @@ await captureShots({
     const footer = await readFooterLayout(page);
     console.log(`[${SHOT_NAME}] ${width} ${theme} boot footer: ${JSON.stringify(footer)}`);
     await assertFooterOrderScope(page);
+    await assertMetreKeepsItsOwnLayout(page);
     const got = await page.evaluate(() => {
       const thread =
         document.querySelector(".chat-main > .chat-thread") ||
