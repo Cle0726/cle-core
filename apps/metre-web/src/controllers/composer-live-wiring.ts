@@ -16,6 +16,7 @@ import {
 } from "../state/attachment-state.js";
 import {
   canSteerQueueItem,
+  queueItemInFlight,
   editQueueItem,
   removeFromQueue,
   reorderQueue,
@@ -43,6 +44,7 @@ import {
 } from "../components/composer/metre-composer-bar.js";
 import {
   QUEUE_CLEAR_EVENT,
+  QUEUE_RESUME_EVENT,
   QUEUE_EDIT_EVENT,
   QUEUE_REMOVE_EVENT,
   QUEUE_REORDER_EVENT,
@@ -71,6 +73,8 @@ import {
   type ToastQueueState,
 } from "../components/toast/toast-queue-store.js";
 import type { ThreadEventEnvelope } from "../transport/rpc-types.js";
+
+import { isGatewayConnectionError } from "../transport/gateway-client.js";
 
 export const COMPOSER_QUOTE_SET_EVENT = "metre-composer-quote-set";
 export const TEMPO_DEFAULT_STORAGE_KEY = "pk.metre.tempo.tier";
@@ -123,6 +127,7 @@ export interface LiveQueuedMessage extends ComposerQueueItem {
 export interface ComposerLiveState {
   readonly sendKey: SendKeyPreference;
   readonly tempoTier: TempoTier;
+  readonly queuePaused?: boolean;
   readonly queuedItems: readonly ComposerQueueItem[];
   readonly attachments: AttachmentModel;
   readonly quotedReply: QuoteReplyState;
@@ -448,6 +453,11 @@ export class ComposerLiveWiring {
   private activeStreaming = false;
   private locked = false;
   private connected = false;
+  private connectionKnown = false;
+  private connectionEpoch = 0;
+  private readonly pausedSessions = new Set<string>();
+  private readonly parkedSessions = new Set<string>();
+  private readonly echoedKeys = new Set<string>();
   private disposed = false;
 
   private defaultTempo: TempoTier | null;
@@ -479,13 +489,17 @@ export class ComposerLiveWiring {
   }
 
   getState(): ComposerLiveState {
-    const visibleQueue = this.locked
-      ? []
-      : visibleQueueItems(this.queue, this.activeSessionKey);
+    const visibleQueue =
+      this.locked || !this.activeSessionKey
+        ? []
+        : visibleQueueItems(this.queue, this.activeSessionKey);
     return {
       sendKey: this.sendKey,
       tempoTier: this.resolveTempoSelection(this.activeSessionKey).tier,
       queuedItems: visibleQueue,
+      ...(!this.locked && this.activeSessionKey && this.pausedSessions.has(this.activeSessionKey)
+        ? { queuePaused: true }
+        : {}),
       attachments: this.attachments,
       quotedReply: this.quotedReply,
       slashCommands: this.slashCommands,
@@ -642,6 +656,8 @@ export class ComposerLiveWiring {
     if (input.sendKey !== undefined) {
       this.sendKey = input.sendKey;
     }
+    const becameAvailable = input.connected && !input.locked && (!this.connected || this.locked);
+    this.connectionKnown = true;
     this.activeSessionKey = input.sessionKey;
     this.activeStreaming = input.streaming;
     this.locked = input.locked;
@@ -653,6 +669,15 @@ export class ComposerLiveWiring {
     const wasStreaming = this.streamingBySession.get(input.sessionKey) ?? false;
     this.streamingBySession.set(input.sessionKey, input.streaming);
 
+    if (becameAvailable) {
+      this.connectionEpoch++;
+      for (const key of this.parkedSessions) {
+        this.parkedSessions.delete(key);
+        if (!this.streamingBySession.get(key)) {
+          void Promise.resolve().then(() => this.drainNextForSession(key));
+        }
+      }
+    }
     if (wasStreaming && !input.streaming && !input.locked && input.connected) {
       const targetSessionKey = input.sessionKey;
       void Promise.resolve().then(() => this.drainNextForSession(targetSessionKey));
@@ -725,50 +750,115 @@ export class ComposerLiveWiring {
       return { kind: "ignored" };
     }
 
-    if (isStreaming) {
-      const queueItemId = `q-${this.createId()}`;
-      const queuedItem: LiveQueuedMessage = {
-        id: queueItemId,
-        text: trimmed,
-        sessionKey: input.sessionKey,
-        idempotencyKey,
-        ...(thinking !== undefined ? { tempo: thinking } : {}),
-        ...(quoted ? { quotedReply: quoted } : {}),
-        ...(wireAttachments.length > 0 ? { attachments: wireAttachments } : {}),
-        ...(consumedEntries.length > 0 ? { attachmentEntries: consumedEntries } : {}),
-      };
-      this.queue = [...this.queue, queuedItem];
-      this.ports.onChange();
-      return { kind: "queued", idempotencyKey, queueItemId };
-    }
-
-    this.ports.onChange();
-    await this.dispatchChatSend({
-      sessionKey: input.sessionKey,
+    const queuedItem: LiveQueuedMessage = {
+      id: `q-${this.createId()}`,
       text: trimmed,
+      sessionKey: input.sessionKey,
       idempotencyKey,
-      ...(thinking !== undefined ? { thinking } : {}),
-      quotedReply: quoted,
-      attachments: wireAttachments,
-    });
-    return { kind: "sent", idempotencyKey };
+      ...(thinking !== undefined ? { tempo: thinking } : {}),
+      ...(quoted ? { quotedReply: quoted } : {}),
+      ...(wireAttachments.length > 0 ? { attachments: wireAttachments } : {}),
+      ...(consumedEntries.length > 0 ? { attachmentEntries: consumedEntries } : {}),
+    };
+    const queued = { kind: "queued" as const, idempotencyKey, queueItemId: queuedItem.id };
+    const unavailable = this.locked || (this.connectionKnown && !this.connected);
+    const wait =
+      unavailable ||
+      isStreaming ||
+      this.pausedSessions.has(input.sessionKey) ||
+      this.drainingSessions.has(input.sessionKey) ||
+      this.interruptingSessions.has(input.sessionKey) ||
+      this.queue.some((entry) => entry.sessionKey === input.sessionKey);
+    this.queue = [...this.queue, queuedItem];
+    if (unavailable) {
+      this.parkedSessions.add(input.sessionKey);
+    }
+    if (wait) {
+      this.ports.onChange();
+      return queued;
+    }
+    return (await this.drainNextForSession(input.sessionKey))
+      ? { kind: "sent", idempotencyKey }
+      : queued;
+  }
+
+  private parkAfterDisconnect(sessionKey: string, epoch: number): void {
+    this.parkedSessions.add(sessionKey);
+    if (this.connected && !this.locked && this.connectionEpoch > epoch) {
+      this.parkedSessions.delete(sessionKey);
+      void Promise.resolve().then(() => this.drainNextForSession(sessionKey));
+    }
+  }
+
+  private pruneQueueState(): void {
+    const keys = new Set(this.queue.map((item) => item.sessionKey));
+    for (const key of this.pausedSessions) {
+      if (!keys.has(key)) {
+        this.pausedSessions.delete(key);
+      }
+    }
+    for (const key of this.parkedSessions) {
+      if (!keys.has(key)) {
+        this.parkedSessions.delete(key);
+      }
+    }
+  }
+
+  pauseQueued(sessionKey: string): void {
+    if (this.queue.some((item) => item.sessionKey === sessionKey)) {
+      this.pausedSessions.add(sessionKey);
+      this.ports.onChange();
+    }
+  }
+
+  resumeQueued(sessionKey = this.activeSessionKey): void {
+    if (this.locked || !sessionKey || !this.pausedSessions.delete(sessionKey)) {
+      return;
+    }
+    for (const item of this.queue) {
+      if (item.sessionKey === sessionKey && item.sendState === "failed") {
+        this.updateQueueItem(item.id, { sendState: undefined });
+      }
+    }
+    this.ports.onChange();
+    if (!this.connected && this.connectionKnown) {
+      this.parkedSessions.add(sessionKey);
+    } else {
+      void this.drainNextForSession(sessionKey);
+    }
   }
 
   removeQueuedItem(id: string): void {
+    const item = this.queue.find((entry) => entry.id === id);
+    if (!item || queueItemInFlight(item)) {
+      return;
+    }
+    this.echoedKeys.delete(item.idempotencyKey);
     const next = removeFromQueue(this.queue, id) as readonly LiveQueuedMessage[];
     if (next === this.queue) {
       return;
     }
     this.queue = next;
+    this.pruneQueueState();
     this.ports.onChange();
   }
 
   clearQueuedForSession(sessionKey: string | null = this.activeSessionKey): void {
-    const next = this.queue.filter((item) => Boolean(sessionKey) && item.sessionKey !== sessionKey);
+    if (!sessionKey) {
+      return;
+    }
+    const next = this.queue.filter((item) => {
+      if (queueItemInFlight(item) || (sessionKey && item.sessionKey !== sessionKey)) {
+        return true;
+      }
+      this.echoedKeys.delete(item.idempotencyKey);
+      return false;
+    });
     if (next.length === this.queue.length) {
       return;
     }
     this.queue = next;
+    this.pruneQueueState();
     this.ports.onChange();
   }
 
@@ -778,16 +868,22 @@ export class ComposerLiveWiring {
       return;
     }
     this.queue = next;
+    this.pruneQueueState();
     this.ports.onChange();
   }
 
   editQueuedItem(id: string): string | null {
     const target = this.queue.find((item) => item.id === id);
+    if (!target || queueItemInFlight(target)) {
+      return null;
+    }
+    this.echoedKeys.delete(target.idempotencyKey);
     const result = editQueueItem(this.queue, id);
     if (!result) {
       return null;
     }
     this.queue = result.items as readonly LiveQueuedMessage[];
+    this.pruneQueueState();
     if (target?.quotedReply) {
       this.quotedReply = setQuotedReply(target.quotedReply);
     }
@@ -821,13 +917,17 @@ export class ComposerLiveWiring {
       !item ||
       !canSteerQueueItem(item) ||
       item.sendState === "unconfirmed" ||
-      this.interruptingSessions.has(item.sessionKey)
+      this.interruptingSessions.has(item.sessionKey) ||
+      this.drainingSessions.has(item.sessionKey) ||
+      this.locked ||
+      (this.connectionKnown && !this.connected)
     ) {
       return false;
     }
     const running =
       this.streamingBySession.get(item.sessionKey) ??
       (item.sessionKey === this.activeSessionKey && this.activeStreaming);
+    const epoch = this.connectionEpoch;
     this.interruptingSessions.add(item.sessionKey);
     this.updateQueueItem(id, { kind: undefined, sendState: "unconfirmed" });
     this.ports.onChange();
@@ -838,8 +938,14 @@ export class ComposerLiveWiring {
           await this.ports.rpc.request("chat.abort", { sessionKey: item.sessionKey });
         } catch (error: unknown) {
           if (!this.disposed) {
-            this.reportError(error, "打断失败");
-            this.updateQueueItem(id, { sendState: "failed" });
+            if (isGatewayConnectionError(error)) {
+              this.parkAfterDisconnect(item.sessionKey, epoch);
+              this.updateQueueItem(id, { sendState: undefined });
+            } else {
+              this.reportError(error, "打断失败");
+              this.pausedSessions.add(item.sessionKey);
+              this.updateQueueItem(id, { sendState: "failed" });
+            }
             this.ports.onChange();
           }
           return false;
@@ -858,15 +964,21 @@ export class ComposerLiveWiring {
         attachments: item.attachments ?? [],
       });
       if (this.disposed) {
-        return ok;
+        return ok === "sent";
       }
-      if (ok) {
+      if (ok === "sent") {
         this.queue = removeFromQueue(this.queue, id) as readonly LiveQueuedMessage[];
+        this.echoedKeys.delete(item.idempotencyKey);
+        this.pruneQueueState();
+      } else if (ok === "offline") {
+        this.parkAfterDisconnect(item.sessionKey, epoch);
+        this.updateQueueItem(id, { sendState: undefined });
       } else {
+        this.pausedSessions.add(item.sessionKey);
         this.updateQueueItem(id, { sendState: "failed" });
       }
       this.ports.onChange();
-      return ok;
+      return ok === "sent";
     } finally {
       this.interruptingSessions.delete(item.sessionKey);
     }
@@ -881,16 +993,24 @@ export class ComposerLiveWiring {
     ) {
       return false;
     }
-    const nextItem = this.queue.find(
-      (item) =>
-        item.sessionKey === sessionKey &&
-        item.kind !== "steered" &&
-        item.sendState !== "failed" &&
-        item.sendState !== "unconfirmed",
-    );
-    if (!nextItem) {
+    if (
+      this.locked ||
+      (this.connectionKnown && !this.connected) ||
+      this.pausedSessions.has(sessionKey) ||
+      this.streamingBySession.get(sessionKey)
+    ) {
       return false;
     }
+    const nextItem = this.queue.find((item) => item.sessionKey === sessionKey);
+    if (
+      !nextItem ||
+      nextItem.kind === "steered" ||
+      nextItem.sendState === "failed" ||
+      nextItem.sendState === "unconfirmed"
+    ) {
+      return false;
+    }
+    const epoch = this.connectionEpoch;
     this.drainingSessions.add(sessionKey);
     this.updateQueueItem(nextItem.id, { sendState: "unconfirmed" });
     this.ports.onChange();
@@ -905,15 +1025,21 @@ export class ComposerLiveWiring {
         attachments: nextItem.attachments ?? [],
       });
       if (this.disposed) {
-        return ok;
+        return ok === "sent";
       }
-      if (ok) {
+      if (ok === "sent") {
         this.queue = removeFromQueue(this.queue, nextItem.id) as readonly LiveQueuedMessage[];
+        this.echoedKeys.delete(nextItem.idempotencyKey);
+        this.pruneQueueState();
+      } else if (ok === "offline") {
+        this.parkAfterDisconnect(sessionKey, epoch);
+        this.updateQueueItem(nextItem.id, { sendState: undefined });
       } else {
+        this.pausedSessions.add(sessionKey);
         this.updateQueueItem(nextItem.id, { sendState: "failed" });
       }
       this.ports.onChange();
-      return ok;
+      return ok === "sent";
     } finally {
       this.drainingSessions.delete(sessionKey);
     }
@@ -1055,6 +1181,7 @@ export class ComposerLiveWiring {
       [QUEUE_REORDER_EVENT, onQueueReorder],
       [QUEUE_EDIT_EVENT, onQueueEdit],
       [QUEUE_CLEAR_EVENT, onQueueClear],
+      [QUEUE_RESUME_EVENT, () => this.resumeQueued()],
       ["metre-error-dismiss", onErrorDismiss],
       ["metre-toast-dismiss", onToastDismiss],
       ["metre-toast-pause", onToastPause],
@@ -1074,6 +1201,9 @@ export class ComposerLiveWiring {
     this.disposed = true;
     this.clearToastTimer();
     this.drainingSessions.clear();
+    this.parkedSessions.clear();
+    this.pausedSessions.clear();
+    this.echoedKeys.clear();
     this.interruptingSessions.clear();
   }
 
@@ -1123,7 +1253,7 @@ export class ComposerLiveWiring {
     readonly thinking?: TempoTier;
     readonly quotedReply: QuotedMessage | null;
     readonly attachments: readonly ChatSendWireAttachment[];
-  }): Promise<boolean> {
+  }): Promise<"sent" | "offline" | "failed"> {
     const composedMessage = composeMessageWithQuote(input.text, input.quotedReply);
     const echoText =
       composedMessage.length > 0
@@ -1132,11 +1262,14 @@ export class ComposerLiveWiring {
           ? "（附件）"
           : "";
     try {
-      this.ports.onOptimisticUserMessage?.({
-        sessionKey: input.sessionKey,
-        text: echoText,
-        idempotencyKey: input.idempotencyKey,
-      });
+      if (!this.echoedKeys.has(input.idempotencyKey)) {
+        this.echoedKeys.add(input.idempotencyKey);
+        this.ports.onOptimisticUserMessage?.({
+          sessionKey: input.sessionKey,
+          text: echoText,
+          idempotencyKey: input.idempotencyKey,
+        });
+      }
     } catch {
       // Optimistic echo errors never block chat.send.
     }
@@ -1152,19 +1285,26 @@ export class ComposerLiveWiring {
     try {
       await this.ports.rpc.request("chat.send", params);
       if (this.disposed) {
-        return true;
+        return "sent";
       }
       if (this.runtimeError !== null) {
         this.runtimeError = null;
         this.ports.onChange();
       }
-      await this.ports.refreshSessions();
-      return true;
+      try {
+        await this.ports.refreshSessions();
+      } catch {
+        /* chat.send already succeeded. */
+      }
+      return "sent";
     } catch (error: unknown) {
+      if (isGatewayConnectionError(error)) {
+        return "offline";
+      }
       if (!this.disposed) {
         this.reportError(error, "发送失败");
       }
-      return false;
+      return "failed";
     }
   }
 
