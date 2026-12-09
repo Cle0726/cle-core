@@ -1,4 +1,4 @@
-import { html, nothing } from "lit";
+import { html, nothing, svg } from "lit";
 import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { copyToClipboard } from "../../../lib/clipboard.ts";
 import { markdownToPlainText } from "../message-actions-helpers.ts";
@@ -104,14 +104,16 @@ function feedback(anchor: HTMLElement, save: (note: string) => void) {
   area.focus();
 }
 
+// Fragments inside <svg> must be `svg` templates: an `html` template makes
+// HTML-namespace <path> elements that never paint, leaving empty buttons.
 const icons = {
-  retry: html`<path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" />`,
-  copy: html`<path d="M9 9h10v10H9z" /><path d="M5 15V5h10" />`,
-  caret: html`<path d="M7 10l5 5 5-5" />`,
-  up: html`<path
+  retry: svg`<path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" />`,
+  copy: svg`<path d="M9 9h10v10H9z" /><path d="M5 15V5h10" />`,
+  caret: svg`<path d="M7 10l5 5 5-5" />`,
+  up: svg`<path
     d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17.7 20H7"
   />`,
-  down: html`<path
+  down: svg`<path
     d="M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 2-2v-4h6a2 2 0 0 0 2-2.3l-1.3-7A2 2 0 0 0 17.7 4H7"
   />`,
 };
