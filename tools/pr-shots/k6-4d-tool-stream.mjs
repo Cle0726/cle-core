@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
 import { captureShots } from "./lib.mjs";
 
 // K6-4d: tool-stream kind dots (data-tool-kind colored .chat-tool-dot) + the
@@ -303,3 +306,60 @@ await captureToolStream(false);
 if (PINKIE) {
   await captureToolStream(true);
 }
+
+// The live app shots above exercise the timeline integration. The CSS
+// fixture here mirrors the mounted row shape covered in Vitest, and lets
+// Chromium exercise color tokens, :has() and accessibility media queries
+// even though the skin's normal timeline uses its own active-run cue.
+async function checkBadgeInChromium() {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ reducedMotion: "no-preference" });
+    await page.setContent(`
+      <style>
+        :root { --accent: #b64071; --muted: #807181; --radius-full: 9999px; }
+        button { background: transparent; }
+      </style>
+      <button id="active" class="chat-tool-msg-summary" data-tool-live="1">
+        <span class="chat-tool-live-badge">正在执行</span>
+        <span class="chat-tool-dot" data-kind="search"></span>
+      </button>
+      <button id="idle" class="chat-tool-msg-summary">
+        <span class="chat-tool-dot" data-kind="other"></span>
+      </button>
+    `);
+    await page.addStyleTag({
+      path: fileURLToPath(new URL("../../ui/src/styles/boot/834-tool-stream.css", import.meta.url)),
+    });
+    const checkColor = (selector) =>
+      page.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor);
+    const badge = page.locator("#active .chat-tool-live-badge");
+    assert.equal(await checkColor("#active .chat-tool-dot"), "rgb(182, 64, 113)");
+    assert.equal(await checkColor("#idle .chat-tool-dot"), "rgb(128, 113, 129)");
+    const neutral = await checkColor("#idle");
+    assert.notEqual(await checkColor("#active"), neutral, "only the active row has a tint");
+    assert.equal(
+      await badge.evaluate((el) => getComputedStyle(el).animationName),
+      "chatToolLiveBadgePulse",
+    );
+    assert.ok((await badge.boundingBox())?.width > 0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await badge.evaluate((el) => getComputedStyle(el).animationName), "none");
+    await page.locator("#active").evaluate((row) => {
+      const legacy = document.createElement("span");
+      legacy.className = "laolao-tool-dot";
+      row.append(legacy);
+    });
+    assert.equal(
+      await checkColor("#active"),
+      neutral,
+      "yielding to legacy removes the native row tint",
+    );
+    assert.equal(await badge.boundingBox(), null);
+    assert.equal(await page.locator("#active .chat-tool-dot").boundingBox(), null);
+  } finally {
+    await browser.close();
+  }
+}
+
+await checkBadgeInChromium();

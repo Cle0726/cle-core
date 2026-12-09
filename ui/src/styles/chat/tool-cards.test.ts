@@ -83,7 +83,10 @@ describe("timeline tool row collapse reset", () => {
 });
 
 describe("mounted tool cards with the native boot stylesheet", () => {
-  function mountToolRows(assertRows: (host: HTMLElement) => void): void {
+  function mountToolRows(
+    assertRows: (host: HTMLElement) => void,
+    extraTools: readonly string[] = [],
+  ): void {
     const style = document.createElement("style");
     style.textContent = css;
     const host = document.createElement("div");
@@ -106,6 +109,12 @@ describe("mounted tool cards with the native boot stylesheet", () => {
               toolRowLive: true,
               onToggleExpanded: vi.fn(),
             },
+          ),
+          ...extraTools.map((name) =>
+            renderToolCard(
+              { id: "fixture-" + name, name, args: {} },
+              { expanded: false, onToggleExpanded: vi.fn() },
+            ),
           ),
         ],
         host,
@@ -131,6 +140,43 @@ describe("mounted tool cards with the native boot stylesheet", () => {
       expect(getComputedStyle(read!).backgroundColor).toBe("rgb(79, 143, 206)");
       expect(getComputedStyle(exec!).backgroundColor).toBe("rgb(61, 155, 131)");
     });
+  });
+
+  it.each([
+    ["write", "write", "rgb(154, 109, 215)"],
+    ["edit", "edit", "rgb(217, 134, 61)"],
+    ["process", "process", "rgb(107, 158, 79)"],
+    ["web_fetch", "fetch", "rgb(90, 163, 201)"],
+    ["browser", "browser", "rgb(125, 143, 224)"],
+    ["cron", "cron", "rgb(176, 137, 61)"],
+    ["image", "image", "rgb(207, 111, 183)"],
+    ["memory", "memory", "rgb(162, 118, 172)"],
+  ])("paints the mounted %s marker as %s", (tool, kind, color) => {
+    mountToolRows(
+      (host) => {
+        const marker = host.querySelector(
+          `.chat-tool-msg-summary[data-tool-kind="${kind}"] > .chat-tool-dot`,
+        );
+        expect(marker).not.toBeNull();
+        expect(getComputedStyle(marker!).backgroundColor).toBe(color);
+      },
+      [tool],
+    );
+  });
+
+  it("renders markers for search and an uncategorized tool; Chrome verifies their theme tokens", () => {
+    mountToolRows(
+      (host) => {
+        for (const kind of ["search", "other"]) {
+          const dot = host.querySelector(
+            `.chat-tool-msg-summary[data-tool-kind="${kind}"] > .chat-tool-dot`,
+          );
+          expect(dot).not.toBeNull();
+          expect(getComputedStyle(dot!).width).toBe("7px");
+        }
+      },
+      ["web_search", "uncategorized_tool"],
+    );
   });
 
   it("styles only the mounted live badge as a padded, pulsing label", () => {
