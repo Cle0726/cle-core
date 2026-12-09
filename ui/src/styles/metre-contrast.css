@@ -59,3 +59,29 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
     opacity: 1;
   }
 }
+
+/* M-gray：Metre 输入框占位「要做什么？」和「Rest」、侧栏「刚刚」，日 / 夜对底 ≥ 4.8:1（平时就生效，不只在高对比模式）。
+ * 占位字被皮肤样式表强制成 --metre-muted × opacity .85，透明度改不了，只在输入框里换深一档的弱化色：
+ *   日间 #57534c（.85 叠白底 5.16）、夜间 #ada9a0（.85 叠 #232321 5.26）；「Rest」不可用时也用它（白底 7.6 / 夜 7.8）。
+ * 侧栏时间用 --metre-side-muted：日间 #66625a 在选中行底 #E1DED7 只有 4.52，夜间 #918d84 在 #292927 只有 4.41；
+ *   改成日 #5e5a53（最低 5.10）/ 夜 #ada9a0（最低 6.22），与高对比模式的值一致。 */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .agent-chat__composer-combobox {
+  --metre-muted: #57534c;
+}
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) aside.sidebar {
+  --metre-side-muted: #5e5a53;
+}
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
+    [data-pinkie-night],
+    [data-theme="dark"]
+  )
+  .agent-chat__composer-combobox {
+  --metre-muted: #ada9a0;
+}
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
+    [data-pinkie-night],
+    [data-theme="dark"]
+  )
+  aside.sidebar {
+  --metre-side-muted: #ada9a0;
+}

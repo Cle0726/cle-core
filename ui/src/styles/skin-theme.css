@@ -7623,6 +7623,24 @@ html:not([data-laolao-plain-composer]) .agent-chat__composer-combobox textarea {
 html:not([data-laolao-plain-composer]) .agent-chat__composer-combobox textarea::placeholder {
   color: var(--fog-muted);
 }
+/* M-gray：输入框占位字（「这次要碧琪做什么？」等）只在输入框里换深一档的 --fog-muted，日 / 夜对底 ≥ 4.8:1。
+ * 变量设在 textarea 上，::placeholder 继承；页面其他地方的 --fog-muted 不动。
+ * 日间：--muted-strong 78% + 黑（6 个模式各底最低 5.55）；夜间：#b0a0a9（夜间各底最低 5.47）。
+ * 碧琪夜间注入样式把占位色写死成 #8f7d88（约 3.77:1）且强制覆盖，这里不加强制覆盖，
+ * 改用 -webkit-text-fill-color 跟随变量上色（Chromium / WebKit 都按它画占位字）。Metre 有自己的一套，排除。 */
+html:not([data-laolao-plain-composer]) .agent-chat__composer-combobox textarea {
+  --fog-muted: color-mix(in srgb, var(--muted-strong) 78%, #000);
+}
+html:not([data-laolao-plain-composer]):is([data-pinkie-night], [data-theme-mode="dark"])
+  .agent-chat__composer-combobox
+  textarea {
+  --fog-muted: #b0a0a9;
+}
+html:not([data-laolao-plain-composer]):not([data-laolao-mode="metre"])
+  .agent-chat__composer-combobox
+  textarea::placeholder {
+  -webkit-text-fill-color: var(--fog-muted);
+}
 /* 发送 / 停止 / 听写：在输入盒右侧，圆形 */
 html:not([data-laolao-plain-composer])
   .agent-chat__input

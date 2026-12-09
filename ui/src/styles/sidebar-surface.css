@@ -246,3 +246,22 @@
     transition: none;
   }
 }
+
+/* M-gray：侧栏会话时间「刚刚」/ 日期行，日 / 夜对侧栏各底 ≥ 4.8:1。只在这两个小字上换 --sb-muted，行标题和图标不动。
+ * 日间：accent 18% + #564a50（各模式白底 / 悬停 / 选中底最低 5.35）；旧注入样式的日间配方 accent 18% + #6e6067 只有约 4.0。
+ * 夜间：#b0a0a9（最低 5.47）；侧栏样式表给时间 opacity .56，夜间没人改回来，这里不透明（id 级选择器压过它，不用强制覆盖）。 */
+html:not([data-laolao-mode="metre"]) .sidebar :is(.pinkie-session-time, .pinkie-session-date) {
+  --sb-muted: color-mix(in srgb, var(--accent) 18%, #564a50);
+}
+html:not([data-laolao-mode="metre"]):is([data-pinkie-night], [data-theme-mode="dark"])
+  .sidebar
+  :is(.pinkie-session-time, .pinkie-session-date) {
+  --sb-muted: #b0a0a9;
+}
+html:not([data-laolao-mode="metre"]):is([data-pinkie-night], [data-theme-mode="dark"])
+  .sidebar
+  #laolao-session-manager
+  :is(.pinkie-session-time, .pinkie-session-date) {
+  color: var(--sb-muted);
+  opacity: 1;
+}
