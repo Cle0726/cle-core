@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), "utf8");
 
-const entry = read("../styles.css");
+const entry = read("boot/010-learning-library-tool-rows.css");
 const sheets = {
   "learning-library.css": read("learning-library.css"),
   "chat/tool-rows.css": read("chat/tool-rows.css"),
@@ -44,7 +44,7 @@ function alphaOf(color: string): number {
 describe("styles.css entry", () => {
   it.each(["learning-library.css", "chat/tool-rows.css"])("imports ./styles/%s", (file) => {
     const escaped = file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-    expect(entry).toMatch(new RegExp(`@import\\s+(?:url\\()?["']\\./styles/${escaped}["']`));
+    expect(entry).toMatch(new RegExp(`@import\\s+(?:url\\()?["']\\.\\./${escaped}["']`));
   });
 });
 

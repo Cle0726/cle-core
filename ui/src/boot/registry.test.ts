@@ -54,6 +54,7 @@ describe("boot registry", () => {
     expect(files).toEqual([
       "010-night-mode.ts",
       "020-motion-preference.ts",
+      "025-metre-skin.ts",
       "030-pinkie-engines.ts",
       "040-dom-watch.ts",
       "050-metre-brand.ts",
@@ -126,7 +127,6 @@ describe("boot registry", () => {
       "720-composer-dock.ts",
       "730-metre-board.ts",
       "740-classic-shell.ts",
-      "750-metre-skin.ts",
       "760-ask-user.ts",
       "770-metre-suggest.ts",
       "780-metre-find.ts",

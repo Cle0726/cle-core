@@ -323,11 +323,11 @@ describe("learning-practice wiring", () => {
     expect((code.match(/\{/g) ?? []).length).toBe((code.match(/\}/g) ?? []).length);
   });
 
-  it("is installed from main.ts", () => {
-    const main = read("ui/src/main.ts");
+  it("is installed from its boot module", () => {
+    const main = read("ui/src/boot/950-learning-practice.ts");
     expect(main).toContain(
-      'import { installLearningPractice } from "./lib/learning-suite/learning-practice-boot.ts";',
+      'import { installLearningPractice } from "../lib/learning-suite/learning-practice-boot.ts";',
     );
-    expect(main).toMatch(/^installLearningPractice\(\);$/m);
+    expect(main).toMatch(/^\s*installLearningPractice\(\);$/m);
   });
 });

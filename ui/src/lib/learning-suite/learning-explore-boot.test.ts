@@ -174,11 +174,11 @@ describe("learning-explore wiring", () => {
     expect((code.match(/\{/g) ?? []).length).toBe((code.match(/\}/g) ?? []).length);
   });
 
-  it("is installed from main.ts", () => {
-    const main = read("ui/src/main.ts");
+  it("is installed from its boot module", () => {
+    const main = read("ui/src/boot/970-learning-explore.ts");
     expect(main).toContain(
-      'import { installLearningExplore } from "./lib/learning-suite/learning-explore-boot.ts";',
+      'import { installLearningExplore } from "../lib/learning-suite/learning-explore-boot.ts";',
     );
-    expect(main).toMatch(/^installLearningExplore\(\);$/m);
+    expect(main).toMatch(/^\s*installLearningExplore\(\);$/m);
   });
 });
