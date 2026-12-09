@@ -119,6 +119,7 @@ describe("boot registry", () => {
       "640-metre-pins.ts",
       "650-phrases.ts",
       "660-study-desk.ts",
+      "665-vocab-view.ts",
       "670-game-hud.ts",
       "680-game-loadout.ts",
       "690-classic-shell.ts",
