@@ -91,22 +91,28 @@ jobs:
           "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
           printf 'NODE_PATH=%s/node_modules\n' "$deps" >> "$GITHUB_ENV"
 
-      - name: Run exact B82 on Chromium and WebKit without skips
+      - name: Run B82 alongside three native browser suites without skips
         env:
           PINKIE_CORE: cle
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/b82-super-pinkie"
           report="$RUNNER_TEMP/b82-junit.xml"
-          node --test --test-reporter=spec --test-reporter=junit \
-            --test-reporter-destination=stdout --test-reporter-destination="$report" "$B82_TEST"
+          status=0
+          node --test --test-concurrency=4 --test-reporter=spec --test-reporter=junit \
+            --test-reporter-destination=stdout --test-reporter-destination="$report" \
+            "$B82_TEST" tests/b97-work-pill-under-modal-real.test.mjs \
+            tests/deep-think-menu-night-real.test.mjs tests/metre-contrast-real.test.mjs || status=$?
           python - "$report" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
 
           root = ET.parse(sys.argv[1]).getroot()
+          candidates = [suite for suite in root.iter("testsuite") if suite.get("name", "").startswith("B82 ")]
+          if len(candidates) != 1:
+              sys.exit("B82 suite not executed exactly once")
           for engine in ("chromium", "webkit"):
-              suites = [suite for suite in root.iter("testsuite") if suite.get("name") == engine]
+              suites = [suite for suite in candidates[0].findall("testsuite") if suite.get("name") == engine]
               if len(suites) != 1:
                   sys.exit(f"B82 {engine}: expected exactly one executed engine suite; missing/skip is failure")
               suite = suites[0]
@@ -115,5 +121,6 @@ jobs:
               cases = sorted(case.get("name", "")[:2] for case in suite.findall("testcase"))
               if cases != ["反例", "正例"]:
                   sys.exit(f"B82 {engine}: expected system and fixed-light cases, got {cases}")
-          print("B82 verified: Chromium + WebKit; system + fixed-light; no skips")
+          print("B82 verified with 4 suites concurrent: Chromium + WebKit; system + fixed-light; no skips")
           PY
+          exit "$status"
