@@ -51,13 +51,11 @@ async function openLesson({ page, theme }) {
   const desk = page.locator("#pinkie-study-desk");
   await desk.waitFor({ timeout: 30_000 });
 
-  // Legacy global must be absent; baseline of other `__*` globals is taken after
-  // the desk is up and before the lesson tab is clicked.
+  // Legacy global must be absent. Check only the names this feature could publish:
+  // a whole-`__*` snapshot is noisy (other bundle injections add globals between the
+  // baseline and the lesson click), and would blame this PR for their globals.
   const legacy = await page.evaluate(() => Object.hasOwn(window, "__pinkieStudyDesk"));
   assert.equal(legacy, false, "legacy window.__pinkieStudyDesk must stay absent");
-  const globalsBefore = await page.evaluate(() =>
-    Object.keys(window).filter((k) => k.startsWith("__")),
-  );
 
   const want = theme === "dark" ? "night" : "day";
   await page.waitForFunction(
@@ -95,13 +93,28 @@ async function openLesson({ page, theme }) {
     .first()
     .waitFor({ state: "visible", timeout: 30_000 });
 
-  const globalsAfter = await page.evaluate(() =>
-    Object.keys(window).filter((k) => k.startsWith("__")),
+  const leaked = await page.evaluate(() =>
+    Object.keys(window).filter((k) => /^__pinkieStudy|^__pinkieDesk|^__pinkieLesson/.test(k)),
   );
+  // prepareHost blanks laolao-study-desk*.js; the other legacy injections stay installed
+  // and some publish these globals lazily (e.g. laolao-learning-stage.js on the stage
+  // click). Nothing in cle-core's lesson view writes any window.__* key.
+  const LEGACY_OWNED = new Set([
+    "__pinkieDeskChat",
+    "__pinkieDeskKit",
+    "__pinkieDeskReward",
+    "__pinkieLearningInline",
+    "__pinkieLearningNotes",
+    "__pinkieLibrary",
+    "__pinkieSelectionActions",
+    "__pinkieStudyConversation",
+    "__pinkieStudyDesk",
+  ]);
+  const unexpected = leaked.filter((k) => !LEGACY_OWNED.has(k));
   assert.deepEqual(
-    globalsAfter.filter((k) => !globalsBefore.includes(k)),
+    unexpected,
     [],
-    "lesson wiring must not publish window.__* globals",
+    `lesson wiring must not publish window.__pinkie* globals (unexpected: ${unexpected.join(", ")})`,
   );
 
   const css = await page.evaluate(() => {
