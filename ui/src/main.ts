@@ -2,29 +2,7 @@
 import "./styles.css";
 import "./app/app-host.ts";
 import { inferControlUiPublicAssetPath } from "./app/public-assets.ts";
-import { installCompactionGlyph } from "./lib/compaction-glyph/compaction-glyph-boot.ts";
-import { installComposerTray } from "./lib/composer-extensions/composer-tray-boot.ts";
-import { installPinkieCrew } from "./lib/crew/crew-boot.ts";
-import { installDomWatch } from "./lib/dom-watch/dom-watch-boot.ts";
-import { installMetreAllow } from "./lib/metre-allow/metre-allow-boot.ts";
-import { installMetreLibrary } from "./lib/metre-library/metre-library-boot.ts";
-import { installMetreLock } from "./lib/metre-lock/metre-lock-boot.ts";
-import { installPinkieMotion } from "./lib/motion-boot.ts";
-import { installMotionPreference } from "./lib/motion-preference-boot.ts";
-import { installNightMode } from "./lib/night-mode-boot.ts";
-import { installPageWarmup } from "./lib/page-warmup-boot.ts";
-import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
-import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
-import { installRest } from "./lib/rest-boot.ts";
-import { installSessionListBridge } from "./lib/session-list-boot.ts";
-import { installTokenFormat } from "./lib/token-format-boot.ts";
-import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
-import { installComposerBang } from "./pages/chat/composer-bang-boot.ts";
-import { installFirstPerson } from "./pages/chat/first-person-boot.ts";
-import { installImageViewer } from "./pages/chat/image-viewer-boot.ts";
-import { installModelNameUtil } from "./pages/chat/model-name-util-boot.ts";
-import { installPinkieEnginesSync } from "./pages/chat/pinkie-engines.ts";
-import { installSelectionActions } from "./pages/chat/selection-actions-boot.ts";
+import { installBootModules } from "./boot/registry.ts";
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: {
@@ -38,66 +16,8 @@ const isProd = (import.meta as ViteImportMeta).env?.PROD === true;
 const currentControlUiBuildId = OPENCLAW_CONTROL_UI_BUILD_ID || "dev";
 
 syncDocumentPublicAssetLinks();
-// K6-17: keep html[data-pinkie-night] in step with the native theme before first paint.
-// Inert when a legacy injection already installed window.__pinkieNight.
-installNightMode();
-// K6-17: answer prefers-reduced-motion from the app setting (设置 → 减少动效) instead of the
-// OS flag, before any other boot reads it. Inert when a legacy injection owns window.__pinkieMotion.
-installMotionPreference();
-installPinkieEnginesSync();
-// K6: publish the typed observer/timer helpers on window.Pinkie.domWatch.
-// Inert when a legacy injection already installed its own.
-installDomWatch();
-installTokenFormat();
-// K6-17: native 进阶调节 store on window.PinkieTuning (inert when a legacy injection owns it).
-installPinkieTuning();
-// K6-18: 打盹和自动减负 on window.__pinkieRest (inert when a legacy injection owns it).
-installRest();
-// K6-17: low-priority prefetch hints for static same-origin routes.
-installPageWarmup();
-// K6-17: shared motion primitives on window.PinkieMotion (inert when a legacy injection owns it).
-installPinkieMotion();
-// K6: crew strip bridge window.PinkieCrew (inert when a legacy injection owns it).
-installPinkieCrew();
-// K6: shared compaction knot renderer (window.__pinkieCompactionGlyph); inert with the legacy injection.
-installCompactionGlyph();
-// K6-6: install the native window.Pinkie.modelNameUtil bridge
-// (joinVersionDigits/normalizeLabel). Inert when the legacy injection
-// already mounted its own modelNameUtil.
-installModelNameUtil();
-// K6-17: install the native icon registry under window.PinkieIcons.
-// Inert when a legacy injection already installed its own icons.
-installPinkieIcons();
-// K6-17: publish the WebGL renderer classification on window.__pinkieSurface.
-// Inert when a legacy injection already owns it.
-installPlatformSurface();
-// K6-15: install the native selection-action registry under window.Pinkie.
-// It stays inert while the legacy injection owns window.__pinkieSelectionActions.
-installSelectionActions();
-// K6-15: native image lightbox (window.__laolaoImageViewer bridge); inert when the
-// legacy injection already owns it.
-installImageViewer();
-// K6-15: show Pinkie's first-person "我" as "碧琪" in the chat window (text nodes only).
-// Inert when the legacy injection owns window.__pinkieFirstPerson.
-installFirstPerson();
-// K6: native ! command bar (window.Pinkie.composerBang + settings switch card); decides at
-// DOMContentLoaded and stays inert when the legacy laolao-composer-bang.js injection is loaded.
-installComposerBang();
-// K6-2d: install the native session-list compat bridge under window.PinkieSessionList.
-// Inert while a legacy injection (or a future real implementation) already owns it.
-installSessionListBridge();
-// K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
-// inert with the legacy injection.
-installMetreLibrary();
-// K6: composer 「工具箱」 tray (laolao-composer-tray.js); no window global,
-// inert while the legacy injection owns window.__pinkieComposerTray.
-installComposerTray();
-// K6: Metre「允许的命令」card in the Pinkie settings popover (exec.approvals allowlist).
-// Inert when the legacy injection already owns Pinkie.metreAllow.
-installMetreAllow();
-// K6: release-build Metre developer-password gate (window.__pinkieMetreLock); decides at
-// DOMContentLoaded and stays inert while the legacy laolao-metre-lock.js owns it.
-installMetreLock();
+// Boot auto-register: ./boot/<NNN>-name.ts install() in filename order (see boot/registry.ts).
+installBootModules();
 
 if (isProd && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
