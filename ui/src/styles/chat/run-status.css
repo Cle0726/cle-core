@@ -44,11 +44,6 @@
   height: 26px;
   object-fit: contain;
 }
-/* Metre keeps the accessible status and actions, but not Pinkie artwork. */
-html[data-laolao-mode="metre"] .pinkie-run-native .pk-run__face,
-html[data-laolao-mode="metre"] .pinkie-run-native .pk-run__dot-face {
-  display: none;
-}
 .pinkie-run-native .pk-run__text {
   flex: 0 1 auto;
   min-width: 0;
