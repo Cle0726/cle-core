@@ -11,6 +11,7 @@
  * - ZERO new `window.__*` globals (all collaborators injected via options).
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
+import { createStudyDeskBoardViewSpec } from "./board.ts";
 import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
@@ -1499,6 +1500,7 @@ export function createStudyDeskController(
     title: "舞台",
     mount: (host) => mountStageView(focusedPane(), host),
   });
+  registerView("board", createStudyDeskBoardViewSpec({ document: doc, window: win }));
   registerView("library", {
     title: "书架",
     mount: (host) => {
