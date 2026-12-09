@@ -128,6 +128,7 @@ describe("boot registry", () => {
       "740-classic-shell.ts",
       "750-metre-skin.ts",
       "760-ask-user.ts",
+      "770-metre-suggest.ts",
     ]);
   });
 
