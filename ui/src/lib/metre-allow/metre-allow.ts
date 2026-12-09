@@ -159,7 +159,7 @@ export function levelNote(file: ApprovalsFile | null | undefined): string {
 
 /**
  * levelNote 落在最后一句（清单照常起作用）时只是在复述规则，不是状态；
- * Metre 设置页据此把它当说明文字藏掉（metre-settings-plain.css）。
+ * Metre 设置页据此把它当说明文字藏掉（styles/boot/750-metre-settings-plain.css）。
  */
 export function levelIsRuleOnly(file: ApprovalsFile | null | undefined): boolean {
   return listIsLive(file) && !bareStar(file);
