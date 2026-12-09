@@ -58,8 +58,8 @@ describe("K6 motion-system / divider native ports", () => {
       "--motion-fast: 160ms",
       "--motion-base: 220ms",
       "--motion-slow: 420ms",
-      "--ease-out: cubic-bezier(.2, .78, .28, 1)",
-      "--ease-spring: cubic-bezier(.34, 1.32, .64, 1)",
+      "--pinkie-motion-ease-out: cubic-bezier(.2, .78, .28, 1)",
+      "--pinkie-motion-ease-spring: cubic-bezier(.34, 1.32, .64, 1)",
     ]) {
       expect(css).toContain(token);
     }
@@ -69,6 +69,15 @@ describe("K6 motion-system / divider native ports", () => {
       /@media \(prefers-reduced-motion: reduce\)[\s\S]*--motion-instant: 0\.01ms/,
     );
     expect(css).toContain("transform: translate3d(0, 1px, 0) scale(.97)");
+  });
+
+  it("does not override or read the shared base easings", () => {
+    const motion = stripComments(read(BOOT_PORTS["motion-system.css"]));
+    expect(motion).not.toMatch(/--ease-(out|spring)(?![\w-])/);
+    expect(motion).toContain("var(--pinkie-motion-ease-out)");
+    expect(motion).toContain("var(--pinkie-motion-ease-spring)");
+    expect(read("base.css")).toContain("--ease-out: cubic-bezier(0.16, 1, 0.3, 1)");
+    expect(read("base.css")).toContain("--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1)");
   });
 
   it("divider keeps the day / night tokens, the ✦ separator and the user rule line", () => {
