@@ -567,11 +567,12 @@ describe("createContextCompactDom — mount/dispose lifecycle", () => {
     expect(() => handle.dispose()).not.toThrow();
   });
 
-  it("ensures the ported CSS is injected exactly once per document", () => {
+  it("does not insert a second stylesheet when the renderer updates", () => {
     document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
     const controller = makeController();
     mountDom(controller);
     controller.emit(baseSnapshot());
-    expect(document.querySelectorAll("#laolao-context-compact-style")).toHaveLength(1);
+    expect(document.querySelector(".laolao-context-compact-btn")).not.toBeNull();
+    expect(document.querySelector("#laolao-context-compact-style")).toBeNull();
   });
 });
