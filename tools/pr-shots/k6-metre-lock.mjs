@@ -1,5 +1,5 @@
 // K6: release-build Metre developer-password gate (window.__pinkieMetreLock),
-// ported from laolao-metre-lock.js and now installed from main.ts via metre-lock-boot.ts.
+// ported from laolao-metre-lock.js and now installed by the 857 boot module.
 //
 // Pinkie mode. The gateway reports Metre as locked; the script stays in chat,
 // waits for the sidebar gateway, then calls
@@ -50,6 +50,12 @@ const scenario = {
       skills: [],
     },
     "pinkie.guard.metreStatus": LOCKED,
+    "pinkie.guard.metreUnlock": {
+      ...LOCKED,
+      ok: false,
+      error: "开发者密码不正确。",
+      remainingAttempts: 3,
+    },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
     "sessions.list": {
@@ -74,61 +80,84 @@ const scenario = {
   },
 };
 
-await captureShots({
-  name: "k6-metre-lock",
-  route: "chat",
-  scenario,
-  async setup({ page }) {
-    const blocked = new Set();
-    await page.route(BLOCKED_RE, (route) => {
-      const file = new URL(route.request().url()).pathname.split("/").pop();
-      blocked.add(file);
-      return route.fulfill({
-        status: 200,
-        contentType: file.endsWith(".css") ? "text/css" : "text/javascript",
-        body: "",
+for (const rejected of [false, true]) {
+  await captureShots({
+    name: rejected ? "k6-metre-lock-error" : "k6-metre-lock",
+    route: "chat",
+    scenario,
+    async setup({ page }) {
+      const blocked = new Set();
+      await page.route(BLOCKED_RE, (route) => {
+        const file = new URL(route.request().url()).pathname.split("/").pop();
+        blocked.add(file);
+        return route.fulfill({
+          status: 200,
+          contentType: file.endsWith(".css") ? "text/css" : "text/javascript",
+          body: "",
+        });
       });
-    });
-    await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
-    await page
-      .getByText("Metre 需要先输入开发者密码。", { exact: true })
-      .first()
-      .waitFor({ timeout: 30_000 });
+      await page.goto(new URL(`chat?session=${encodeURIComponent(sessionKey)}`, page.url()).href);
+      await page
+        .getByText("Metre 需要先输入开发者密码。", { exact: true })
+        .first()
+        .waitFor({ timeout: 30_000 });
 
-    const missing = BLOCKED.filter((file) => !blocked.has(file));
-    if (missing.length) {
-      throw new Error(`legacy injection not requested/blocked: ${missing.join(", ")}`);
-    }
-    await page.waitForFunction(
-      (key) => {
-        const bridge = globalThis[key];
-        const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
-        return (
-          typeof bridge?.ensureUnlocked === "function" &&
-          descriptor?.configurable === false &&
-          Object.isFrozen(bridge)
-        );
-      },
-      LOCK_KEY,
-      { timeout: 30_000 },
-    );
-    const keys = await page.evaluate(
-      (key) => Object.keys(globalThis[key]).toSorted().join(","),
-      LOCK_KEY,
-    );
-    if (keys !== BRIDGE_KEYS) {
-      throw new Error(`bridge shape differs from the injection: ${keys}`);
-    }
-    await page.waitForFunction(
-      (key) => typeof globalThis[key]?.gwRequest === "function",
-      SIDEBAR_KEY,
-      { timeout: 30_000 },
-    );
+      const missing = BLOCKED.filter((file) => !blocked.has(file));
+      if (missing.length) {
+        throw new Error(`legacy injection not requested/blocked: ${missing.join(", ")}`);
+      }
+      await page.waitForFunction(
+        (key) => {
+          const bridge = globalThis[key];
+          const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+          return (
+            typeof bridge?.ensureUnlocked === "function" &&
+            descriptor?.configurable === false &&
+            Object.isFrozen(bridge)
+          );
+        },
+        LOCK_KEY,
+        { timeout: 30_000 },
+      );
+      const keys = await page.evaluate(
+        (key) => Object.keys(globalThis[key]).toSorted().join(","),
+        LOCK_KEY,
+      );
+      if (keys !== BRIDGE_KEYS) {
+        throw new Error(`bridge shape differs from the injection: ${keys}`);
+      }
+      await page.waitForFunction(
+        (key) => typeof globalThis[key]?.gwRequest === "function",
+        SIDEBAR_KEY,
+        { timeout: 30_000 },
+      );
 
-    await page.evaluate((key) => void globalThis[key].ensureUnlocked(), LOCK_KEY);
-    const dialog = page.locator(".laolao-metre-lock-backdrop .laolao-metre-lock-dialog");
-    await dialog.waitFor({ state: "visible", timeout: 30_000 });
-    await dialog.locator(".laolao-metre-lock-dialog__input").waitFor({ state: "visible" });
-    await page.waitForTimeout(300);
-  },
-});
+      await page.evaluate((key) => void globalThis[key].ensureUnlocked(), LOCK_KEY);
+      const dialog = page.locator(".laolao-metre-lock-backdrop .laolao-metre-lock-dialog");
+      await dialog.waitFor({ state: "visible", timeout: 30_000 });
+      const input = dialog.locator(".laolao-metre-lock-dialog__input");
+      const error = dialog.locator(".laolao-metre-lock-dialog__error");
+      const actions = dialog.locator(".laolao-metre-lock-dialog__actions");
+      const submit = actions.locator("button[type=submit]");
+      await input.waitFor({ state: "visible" });
+      if (rejected) {
+        await input.fill("not-the-test-password");
+        await submit.click();
+        await error.filter({ hasText: "开发者密码不正确。" }).waitFor({ state: "visible" });
+        await submit.click({ trial: true });
+      } else {
+        await error.waitFor({ state: "hidden" });
+      }
+      const a = await input.boundingBox();
+      const b = await actions.boundingBox();
+      const e = await error.boundingBox();
+      if (!a || !b || (rejected && !e)) {
+        throw new Error("Expected the input, action row and any validation error to be visible");
+      }
+      const aligned = (lower, upper) => Math.abs(lower.y - upper.y - upper.height - 12) <= 1;
+      if (e ? !aligned(e, a) || !aligned(b, e) : !aligned(b, a)) {
+        throw new Error("Expected exactly one form gap between each visible row");
+      }
+    },
+  });
+}
