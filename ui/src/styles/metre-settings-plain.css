@@ -17,7 +17,9 @@
  *   - the five fixed soft notes: permission (after the preset grid),
  *     appearance (after the game-fx host), the QQ "pick a project" note (right
  *     before the connected-project line), the manual-bot note and the game-fx
- *     custom-details note.
+ *     custom-details note;
+ *   - the connector panel (connector-panel.ts, `pk-settings__` prefix): its
+ *     card() hint and the static RECIPES subtitles under the four tiles.
  * Excluded even when matched: live regions, the character counter, and the
  * three cards whose hint/row text is written at runtime (metre-allow,
  * installed apps rows, feedback). */
@@ -32,7 +34,9 @@ html[data-laolao-mode="metre"]
     .pinkie-user-settings__gamefx ~ .pinkie-user-settings__soft-note,
     .pinkie-user-settings__soft-note:has(+ .pinkie-user-settings__messaging-bound),
     .pinkie-user-settings__messaging-manual > .pinkie-user-settings__soft-note,
-    .pk-gamefx-custom > .pinkie-user-settings__soft-note
+    .pk-gamefx-custom > .pinkie-user-settings__soft-note,
+    #pinkie-connectors > .pk-settings__card-header + .pk-settings__card-hint,
+    #pinkie-connectors .pk-cap__recipe-copy > small
   ):not(
     [role="status"],
     [role="alert"],

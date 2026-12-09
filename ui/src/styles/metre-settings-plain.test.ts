@@ -2,11 +2,14 @@
 // Behavioural: the real CSS is loaded into the document and checked against a
 // DOM that mirrors the settings builders (laolao-settings-user.js row()/card(),
 // game-fx, the engine note, the feedback and installed-apps cards) plus a real
-// mounted metre-allow card. Re-widening the rule to whole classes turns this red.
+// mounted metre-allow card and a real connector panel (`pk-settings__` prefix).
+// Re-widening the rule to whole classes, or dropping the connector entries, turns
+// this red.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createConnectorPanel, RECIPES } from "../lib/connectors/connector-panel.ts";
 import { createMetreAllow } from "../lib/metre-allow/metre-allow.ts";
 
 const css = readFileSync(
@@ -225,6 +228,44 @@ describe("Metre settings plain", () => {
     expect(levelStatus.textContent).not.toBe("");
     expect(shown(levelStatus)).toBe(true);
     empty.detach();
+  });
+
+  it("hides the real connector panel's static copy and keeps its labels and status", async () => {
+    const { scroll } = buildSettings();
+    // capabilities-boot.ts mounts the panel in a wrapper inside the scroll host.
+    const wrapper = el("div", "", scroll);
+    wrapper.setAttribute("data-pinkie-capabilities", "1");
+    const panel = createConnectorPanel({
+      doc: document,
+      request: async () => ({ catalog: [], servers: [] }),
+    });
+    panel.mount(wrapper);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const box = document.getElementById("pinkie-connectors")!;
+    const hint = box.querySelector(":scope > .pk-settings__card-hint")!;
+    expect(hint.textContent).toContain("密钥只存在这台电脑上");
+    const subtitles = [...box.querySelectorAll(".pk-cap__recipe-copy > small")];
+    expect(subtitles.map((n) => n.textContent)).toEqual(RECIPES.map((r) => r.text));
+    const labels = [
+      box.querySelector(".pk-settings__card-title")!,
+      ...box.querySelectorAll(".pk-cap__recipe-copy > b"),
+    ];
+    const status = box.querySelector(".pk-settings__status.pk-cap__status")!;
+    status.textContent = "没有完成，再试一次。";
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    expect(shown(hint)).toBe(false);
+    expect(subtitles.filter(shown).map((n) => n.textContent)).toEqual([]);
+    expect(labels.filter((n) => !shown(n)).map((n) => n.textContent)).toEqual([]);
+    expect(shown(status)).toBe(true);
+
+    for (const mode of ["project", "study", "unlimited", "pinkie"]) {
+      document.documentElement.setAttribute("data-laolao-mode", mode);
+      expect([hint, ...subtitles].every(shown), mode).toBe(true);
+    }
+    panel.dispose();
   });
 
   it("obeys the UI red lines: no !important, no :host-context, no brand word", () => {
