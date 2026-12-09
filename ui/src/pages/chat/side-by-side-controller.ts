@@ -55,6 +55,7 @@ import {
   type SideBySideToggleState,
   type SideBySideView,
 } from "./side-by-side-helpers.ts";
+import { onSideBySideReady } from "./side-by-side-ready.ts";
 
 export type SideBySideStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -1241,6 +1242,7 @@ export function createSideBySideController(
   // deferred script has run by DOMContentLoaded. Re-notify then so the pane
   // re-renders and yields (see resolveNativeSideBySideSnapshot).
   let legacyAtStart = false;
+  let stopReady: (() => void) | undefined;
   const handleDocumentReady = (): void => {
     if (disposed) {
       return;
@@ -1257,9 +1259,9 @@ export function createSideBySideController(
       }
       started = true;
       doc?.addEventListener("visibilitychange", handleVisibilityChange);
-      if (doc?.readyState === "loading") {
+      if (doc && doc.readyState !== "complete") {
         legacyAtStart = isLegacyActive();
-        doc.addEventListener("DOMContentLoaded", handleDocumentReady, { once: true });
+        stopReady = onSideBySideReady(doc, win, handleDocumentReady);
       }
       win?.addEventListener("pinkie:app-foreground", handleAppForeground);
       acquireSideBySideBridge(bridgeEntry);
@@ -1270,7 +1272,8 @@ export function createSideBySideController(
       }
       disposed = true;
       doc?.removeEventListener("visibilitychange", handleVisibilityChange);
-      doc?.removeEventListener("DOMContentLoaded", handleDocumentReady);
+      stopReady?.();
+      stopReady = undefined;
       win?.removeEventListener("pinkie:app-foreground", handleAppForeground);
       listeners.clear();
       releaseSideBySideBridge(bridgeEntry);
