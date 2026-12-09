@@ -173,12 +173,12 @@ describe("installGamePractice", () => {
 describe("study-game-practice.css", () => {
   const css = readFileSync(resolve(styles, "study-game-practice.css"), "utf8");
   const modes = readFileSync(resolve(styles, "study-game-modes.css"), "utf8");
-  const app = readFileSync(resolve(here, "../../styles.css"), "utf8");
+  const app = readFileSync(resolve(here, "../../styles/boot/130-study-game-practice.css"), "utf8");
 
   it("carries the practice styles and is imported by the app", () => {
     expect(css).toContain("#pinkie-study-desk .view.pkp-home");
     expect(css).toContain("#pinkie-study-desk .view.pkp-set");
-    expect(app).toContain('@import "./styles/study-game-practice.css";');
+    expect(app).toContain('@import "../study-game-practice.css";');
     // Moved, not copied: the unimported modes sheet no longer has the practice section.
     expect(modes).not.toContain("laolao-game-practice.css ===");
     expect(modes).not.toContain(".pkp-");

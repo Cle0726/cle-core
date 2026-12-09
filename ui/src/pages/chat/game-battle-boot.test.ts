@@ -161,7 +161,7 @@ describe("study-game battle styles", () => {
   const css = read("study-game-battle.css");
 
   it("are their own stylesheet, imported, and gone from the unimported study-game-modes.css", () => {
-    expect(read("../styles.css")).toContain('@import "./styles/study-game-battle.css";');
+    expect(read("boot/180-study-game-battle.css")).toContain('@import "../study-game-battle.css";');
     expect(css).toContain("#pinkie-study-desk .pkb-arena");
     expect(read("study-game-modes.css")).not.toContain("laolao-game-battle.css");
     expect(read("study-game-modes.css")).not.toMatch(/\.pkb-arena\b/);

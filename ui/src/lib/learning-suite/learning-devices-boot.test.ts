@@ -189,7 +189,9 @@ describe("learning-devices wiring", () => {
     expect(code).toContain(".pld-lightbox");
     expect(code).toContain(".pld-memory-trace-layout");
     expect(read("ui/src/styles/learning-suite.css")).not.toMatch(/\.pld-/);
-    expect(read("ui/src/styles.css")).toContain('@import "./styles/learning-devices.css";');
+    expect(read("ui/src/styles/boot/210-learning-devices.css")).toContain(
+      '@import "../learning-devices.css";',
+    );
   });
 
   it("follows the K6 CSS rules", () => {

@@ -69,11 +69,13 @@ afterEach(() => {
 
 describe("workbench-notebook styles", () => {
   it("is imported from styles.css", () => {
-    expect(readSource("../../styles.css")).toContain('@import "./styles/workbench-notebook.css";');
+    expect(readSource("../../styles/boot/200-workbench-notebook.css")).toContain(
+      '@import "../workbench-notebook.css";',
+    );
   });
 
   it("raw stylesheet and boot source stay free of overrides, host-context and raw observers", () => {
-    const css = readSource("../../styles/workbench-notebook.css");
+    const css = readSource("../.../workbench-notebook.css");
     expect(css).toContain(".pk-nb-bar");
     expect(css).toContain("html[data-pinkie-night] .pk-nb-host");
     expect(css).not.toContain(IMPORTANT);

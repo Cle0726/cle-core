@@ -216,10 +216,13 @@ describe("installModeTransitionFx play()", () => {
 
 describe("mode-transition-fx stylesheet", () => {
   const fxCss = readFileSync(resolve(here, "../../styles/mode-transition-fx.css"), "utf8");
-  const rootCss = readFileSync(resolve(here, "../../styles.css"), "utf8");
+  const rootCss = readFileSync(
+    resolve(here, "../../styles/boot/150-mode-transition-fx.css"),
+    "utf8",
+  );
 
-  it("is imported from styles.css", () => {
-    expect(rootCss).toMatch(/@import\s+(?:url\(\s*)?["']\.\/styles\/mode-transition-fx\.css["']/);
+  it("is imported by the boot stylesheet", () => {
+    expect(rootCss).toMatch(/@import\s+(?:url\(\s*)?["']\.\.\/mode-transition-fx\.css["']/);
   });
 
   it("contains no !important and no :host-context", () => {

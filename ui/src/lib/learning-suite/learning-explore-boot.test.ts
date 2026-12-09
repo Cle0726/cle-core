@@ -157,7 +157,9 @@ describe("learning-explore wiring", () => {
     expect(code).toContain(".pil-figure");
     expect(code).toContain("@keyframes pil-flow");
     expect(read("ui/src/styles/learning-suite.css")).not.toMatch(/\.pil-/);
-    expect(read("ui/src/styles.css")).toContain('@import "./styles/learning-explore.css";');
+    expect(read("ui/src/styles/boot/240-learning-explore.css")).toContain(
+      '@import "../learning-explore.css";',
+    );
   });
 
   it("follows the K6 CSS rules and stops the current flow for reduced motion", () => {

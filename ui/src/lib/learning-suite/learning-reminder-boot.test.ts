@@ -200,7 +200,7 @@ describe("installLearningReminder", () => {
     install(makeTarget({ Pinkie: { domWatch: { createObserver } } }));
     expect(createObserver).toHaveBeenCalledTimes(1);
     const source = readFileSync(
-      path.resolve("ui/src/lib/learning-suite/learning-reminder-boot.ts"),
+      path.resolve(import.meta.dirname, "learning-reminder-boot.ts"),
       "utf8",
     );
     expect(source).not.toMatch(/new MutationObserver|setInterval|window\.__\w+\s*=/);

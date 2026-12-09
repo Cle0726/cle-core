@@ -176,11 +176,11 @@ describe("installGameWorld", () => {
 describe("study-game-world.css", () => {
   const css = readFileSync(resolve(styles, "study-game-world.css"), "utf8");
   const modes = readFileSync(resolve(styles, "study-game-modes.css"), "utf8");
-  const app = readFileSync(resolve(here, "../../styles.css"), "utf8");
+  const app = readFileSync(resolve(here, "../../styles/boot/120-study-game-world.css"), "utf8");
 
   it("carries the world map styles and is imported by the app", () => {
     expect(css).toContain("#pinkie-study-desk .view.pkw-page");
-    expect(app).toContain('@import "./styles/study-game-world.css";');
+    expect(app).toContain('@import "../study-game-world.css";');
     // Moved, not copied: the unimported modes sheet no longer has the world section.
     expect(modes).not.toContain(".pkw-");
   });
