@@ -25,9 +25,17 @@ function state(overrides: Partial<PlanState> = {}): PlanState {
   };
 }
 
+function cardView(...args: Parameters<typeof planCardView>) {
+  const view = planCardView(...args);
+  if (!view) {
+    throw new Error("expected planCardView to return a card");
+  }
+  return view;
+}
+
 describe("planCardView", () => {
   it("renders a running plan with count and per-item status", () => {
-    const view = planCardView(
+    const view = cardView(
       { title: "整理销售数据", items: items("completed", "completed", "in_progress", "pending") },
       state(),
     );
@@ -40,7 +48,7 @@ describe("planCardView", () => {
   });
 
   it("collapses a finished plan and shows the completion line", () => {
-    const view = planCardView(
+    const view = cardView(
       { title: "整理销售数据", items: items("completed", "completed") },
       state(),
     );
@@ -51,17 +59,17 @@ describe("planCardView", () => {
   });
 
   it("uses the fallback title when the plan has no custom title", () => {
-    const view = planCardView({ items: items("pending") }, state());
+    const view = cardView({ items: items("pending") }, state());
     expect(view.title).toBe("这次要做的 1 件事");
   });
 
   it("uses the default-title sentinel as 'no custom title'", () => {
-    const view = planCardView({ title: PLAN_DEFAULT_TITLE, items: items("pending") }, state());
+    const view = cardView({ title: PLAN_DEFAULT_TITLE, items: items("pending") }, state());
     expect(view.title).toBe("这次要做的 1 件事");
   });
 
   it("respects a user's manual fold choice even when the plan finishes", () => {
-    const view = planCardView(
+    const view = cardView(
       { items: items("completed") },
       state({ folded: false, userFolded: true }),
     );
@@ -83,7 +91,7 @@ describe("planCardView", () => {
   });
 
   it("normalizes unknown statuses to pending marks", () => {
-    const view = planCardView({ items: items("unknown") }, state());
+    const view = cardView({ items: items("unknown") }, state());
     expect(view?.statuses).toEqual(["pending"]);
     expect(view?.marks).toHaveLength(1);
   });

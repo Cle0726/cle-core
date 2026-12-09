@@ -35,7 +35,11 @@ html[data-pinkie-night] .pk-metre-backdrop {
   --bd-accent: #8496e6;
 }
 
-/* 底色让开：body 和对话区这一路透明（html 自己仍是 --metre-bg，画布在它上面） */
+/* 底色让开：body 和对话区这一路透明（html 自己仍是 --metre-bg，画布在它上面）。
+ * 不加 !important（协调者 12-07 20:57 口径）。压不过 laolao-metre-skin.css 的三条留在注入侧
+ * laolao-metre-backdrop.css，等皮肤迁走时一起挪：body 的 background（skin:13）、
+ * .laolao-startup-home 的 background / background-image（skin:22）、.shell-nav 的 background
+ * （skin:25/210）。 */
 html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2) body,
 html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2) .shell,
 html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2) main.content,
