@@ -597,4 +597,82 @@ describe("renderQuickSettings", () => {
     expect(setTheme).toHaveBeenCalledWith("custom", { element: customThemeButton });
     expect(onOpenCustomThemeImport).not.toHaveBeenCalled();
   });
+
+  describe("permission presets (17a settings-user)", () => {
+    const row = (container: Element) =>
+      container.querySelector('[data-testid="qs-permission-presets"]');
+
+    it("shows the three presets with no active one and the custom hint when none match", () => {
+      const container = document.createElement("div");
+      render(
+        renderQuickSettings(
+          createProps({ permissionPreset: null, onPermissionPresetChange: vi.fn() }),
+        ),
+        container,
+      );
+
+      const presets = row(container);
+      expect(presets?.querySelectorAll("button")).toHaveLength(3);
+      expect(presets?.querySelectorAll(".qs-segmented__btn--active")).toHaveLength(0);
+      expect(presets?.querySelector('[data-testid="qs-permission-presets-custom"]')).not.toBeNull();
+    });
+
+    it("marks the matching preset, hides the custom hint and reports clicks", () => {
+      const onPermissionPresetChange = vi.fn();
+      const container = document.createElement("div");
+      render(
+        renderQuickSettings(createProps({ permissionPreset: "work", onPermissionPresetChange })),
+        container,
+      );
+
+      const active = row(container)?.querySelectorAll(".qs-segmented__btn--active");
+      expect([...(active ?? [])].map((b) => b.textContent?.trim())).toEqual(["能帮忙干活"]);
+      expect(container.querySelector('[data-testid="qs-permission-presets-custom"]')).toBeNull();
+      expectButtonByText(container, "完全放开").click();
+      expect(onPermissionPresetChange).toHaveBeenCalledWith("open");
+    });
+
+    it("yields to the legacy settings-user card in Pinkie mode", () => {
+      const container = document.createElement("div");
+      render(
+        renderQuickSettings(
+          createProps({
+            permissionPreset: "work",
+            onPermissionPresetChange: vi.fn(),
+            permissionPresetsHidden: true,
+          }),
+        ),
+        container,
+      );
+
+      expect(row(container)).toBeNull();
+    });
+
+    it("shows the save failure next to the rolled-back highlight", () => {
+      const container = document.createElement("div");
+      render(
+        renderQuickSettings(
+          createProps({
+            permissionPreset: "work",
+            onPermissionPresetChange: vi.fn(),
+            permissionPresetError: "gateway offline",
+          }),
+        ),
+        container,
+      );
+
+      const active = row(container)?.querySelectorAll(".qs-segmented__btn--active");
+      expect([...(active ?? [])].map((b) => b.textContent?.trim())).toEqual(["能帮忙干活"]);
+      const error = container.querySelector('[data-testid="qs-permission-presets-error"]');
+      expect(error?.getAttribute("role")).toBe("alert");
+      expect(error?.textContent).toContain("gateway offline");
+    });
+
+    it("stays out of the card without a preset handler", () => {
+      const container = document.createElement("div");
+      render(renderQuickSettings(createProps()), container);
+
+      expect(row(container)).toBeNull();
+    });
+  });
 });

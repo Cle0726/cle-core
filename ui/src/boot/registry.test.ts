@@ -149,6 +149,7 @@ describe("boot registry", () => {
       "840-game-stage.ts",
       "850-game-world.ts",
       "855-context-compact.ts",
+      "856-settings-user.ts",
       "860-game-practice.ts",
       "870-learning-reminder.ts",
       "880-mode-transition-fx.ts",
