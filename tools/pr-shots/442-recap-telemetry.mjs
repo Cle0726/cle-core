@@ -10,6 +10,15 @@ import { chromium } from "playwright";
 import { WebSocketServer } from "ws";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const mainBaseline = "f44bb1876cd834af663026ba9ee8add91c1959b1";
+const productHead = execFileSync("git", ["rev-parse", "HEAD"], {
+  cwd: repoRoot,
+  encoding: "utf8",
+}).trim();
+if (productHead !== mainBaseline) {
+  throw new Error(`Expected exact main baseline ${mainBaseline}, got ${productHead}`);
+}
+console.log(`Capturing PR #442's unchanged live-gateway fixture against main@${productHead}`);
 
 function parseOut(argv) {
   const idx = argv.indexOf("--out");
@@ -506,7 +515,7 @@ try {
   const url = `http://127.0.0.1:${port}/metre/`;
 
   browser = await chromium.launch({ headless: true });
-  for (const shot of SHOTS) {
+  for (const shot of SHOTS.filter((entry) => entry.theme === "day")) {
     const context = await browser.newContext({
       viewport: VIEWPORT,
       colorScheme: shot.colorScheme,
@@ -528,15 +537,17 @@ try {
         );
       }
 
-      await waitForBarText(page, "metre-recap-bar");
+      await page.locator("metre-home-stage .stage-hall").waitFor();
+      await page.getByText(SESSION_LABEL, { exact: true }).first().waitFor();
       await assertVisualState(page, shot.theme, { forbidEmpty: false });
-      await assertRecapLayout(page, shot.theme);
-      await capture(page, pageErrors, `442-recap-${shot.theme}.png`);
-
-      await clickSession(page, SESSION_LABEL, SESSION_KEY);
-      await waitForBarText(page, "metre-telemetry-bar");
-      await assertVisualState(page, shot.theme, { forbidEmpty: true });
-      await capture(page, pageErrors, `442-telemetry-${shot.theme}.png`);
+      const home = page.locator("metre-home-stage .stage-hall");
+      const composer = page.locator("metre-composer-bar .stagefx-hall");
+      console.log("Main skyline placement:", {
+        stage: await home.first().boundingBox(),
+        composer: (await composer.count()) > 0 ? await composer.first().boundingBox() : null,
+        recaps: await page.locator("metre-recap-bar").count(),
+      });
+      await capture(page, pageErrors, "442-main-empty-stage-day.png");
     } finally {
       await context.close();
     }
