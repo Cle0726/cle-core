@@ -106,8 +106,14 @@ export interface UsageCapsuleDeps {
   doc: Document;
   /** `fetch(path, init)` shape — pass the global `fetch` or a test double. */
   fetch: (path: string, init?: RequestInit) => Promise<Response>;
-  /** Defaults to `performance.now` (falls back to `Date.now`), as in the source. */
+  /** Defaults to `performance.now` (falls back to `Date.now`), as in the source. Used for link latency. */
   clock?(): number;
+  /**
+   * Wall-clock for the live-generation duration. Defaults to `deps.clock`
+   * when only that is injected (so tests driving `clock` keep working),
+   * otherwise to `Date.now`, as in the source.
+   */
+  now?(): number;
   /** Replaces the source's global `$sidebar()` lookup. Read-only. */
   sidebar?: UsageCapsuleSidebar;
   /**
@@ -117,16 +123,7 @@ export interface UsageCapsuleDeps {
   observeResize?: (target: Element, cb: () => void) => { disconnect(): void };
 }
 
-export interface UsageCapsuleHandle {
-  /** Builds the capsule DOM and appends it to `parent`. */
-  mount(parent: HTMLElement): void;
-  /** Fetches stats and re-renders. Safe to call repeatedly; re-entrant calls while one is in flight are no-ops, matching the source's `refreshing` guard. */
-  refresh(): Promise<void>;
-  /** Detaches the capsule and stops it from responding to further `refresh()` calls. Safe to call more than once. */
-  dispose(): void;
-}
-
-interface UsageCapsuleView {
+export interface UsageCapsuleView {
   input: number | null;
   output: number | null;
   cacheRead: number | null;
@@ -143,20 +140,43 @@ interface UsageCapsuleView {
   source: string;
 }
 
-interface ChipDef {
+export interface UsageChipDef {
   key: string;
   label: string;
   cls?: string;
   naWhenNull?: boolean;
 }
 
-interface Chip {
+export interface UsageChipDom {
   el: HTMLSpanElement;
   labelEl: HTMLSpanElement;
   valueEl: HTMLSpanElement;
   key: string;
-  def: ChipDef;
+  def: UsageChipDef;
 }
+
+export interface UsageCapsuleHandle {
+  /** Builds the capsule DOM and appends it to `parent`. Rebuilds it when a header re-render detached it. */
+  mount(parent: HTMLElement): void;
+  /** Fetches stats and re-renders. Safe to call repeatedly; re-entrant calls while one is in flight are no-ops, matching the source's `refreshing` guard. */
+  refresh(): Promise<void>;
+  /** Detaches the capsule and stops it from responding to further `refresh()` calls. Safe to call more than once. */
+  dispose(): void;
+  /** Re-renders the chips from the last fetched view (legacy `__laolaoUsage.render`). */
+  render(): void;
+  /** Re-reads the live-generation state from the document (legacy 1s poll body). */
+  syncLive(): void;
+  /** Updates only the `runtime` chip; works before the first successful refresh. */
+  updateRuntimeChip(): void;
+  /** Queues a fit pass that hides overflowing chips. */
+  fit(): void;
+  readonly view: UsageCapsuleView | null;
+  readonly chips: readonly UsageChipDom[] | null;
+  readonly link: { online: boolean; latency: number | null };
+}
+
+type ChipDef = UsageChipDef;
+type Chip = UsageChipDom;
 
 // Order and labels verbatim from the source's `CHIP_DEFS`.
 const CHIP_DEFS: readonly ChipDef[] = [
@@ -269,7 +289,7 @@ function createChip(doc: Document, def: ChipDef): Chip {
   labelEl.textContent = def.label;
   const valueEl = doc.createElement("span");
   valueEl.className = "laolao-usage__value";
-  el.append(labelEl, doc.createTextNode(" "), valueEl);
+  el.append(labelEl, doc.createTextNode(" "), valueEl);
   return { el, labelEl, valueEl, key: def.key, def };
 }
 
@@ -280,6 +300,7 @@ const FIT_HIDE_ORDER = ["cacheRead", "output", "input", "runtime"] as const;
 export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
   const { doc } = deps;
   const clock = deps.clock ?? defaultClock;
+  const now: () => number = deps.now ?? deps.clock ?? (() => Date.now());
   const win = doc.defaultView;
 
   let wrap: HTMLDivElement | null = null;
@@ -363,22 +384,41 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
     pulseAnimations.set(el, animation);
   }
 
+  // 只刷新“链路”chip；还没取到统计（view 为空）时也能显示在线/生成状态。
+  function updateRuntimeChip(): void {
+    const chip = chips?.find((c) => c.key === "runtime");
+    if (!chip) {
+      return;
+    }
+    const runtime = runtimeSnapshotOf(liveActive, liveStartedAt, linkOnline, linkLatency, now());
+    if (chip.valueEl.textContent !== runtime.text) {
+      chip.valueEl.textContent = runtime.text;
+      queueFit();
+    }
+    if (chip.el.dataset.state !== runtime.state) {
+      chip.el.dataset.state = runtime.state;
+    }
+  }
+
   // 源里由独立的 1s domWatch.poll 驱动；本模块没有自己的计时器，
   // 由调用方驱动的 refresh() 在每次取数前先同步一次直播状态。
   function syncLive(): void {
     const live = Boolean(doc.querySelector(".chat-send-btn--stop, #jobs .job"));
-    if (live === liveActive) {
-      return;
+    if (live !== liveActive) {
+      liveActive = live;
+      liveStartedAt = live ? now() : 0;
+      wrap?.classList.toggle("laolao-usage--live", live);
     }
-    liveActive = live;
-    liveStartedAt = live ? Date.now() : 0;
-    wrap?.classList.toggle("laolao-usage--live", live);
+    updateRuntimeChip();
   }
 
   function mount(parent: HTMLElement): void {
-    if (wrap) {
+    // Still attached (wherever it was mounted): no-op. Only a capsule that a
+    // Lit header re-render detached gets rebuilt inside the new `parent`.
+    if (wrap?.isConnected) {
       return;
     }
+    wrap?.remove();
     wrap = doc.createElement("div");
     wrap.className = "laolao-usage";
     wrap.classList.toggle("laolao-usage--live", liveActive);
@@ -387,9 +427,9 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
       wrap.appendChild(chip.el);
     }
     parent.appendChild(wrap);
-    const header = wrap.closest(".chat-pane__header");
-    if (header) {
-      observeHeader(header);
+    observeHeader(parent);
+    if (view) {
+      render();
     }
   }
 
@@ -398,7 +438,7 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
       return;
     }
     const cost = costOf(view);
-    const runtime = runtimeSnapshotOf(liveActive, liveStartedAt, linkOnline, linkLatency, clock());
+    const runtime = runtimeSnapshotOf(liveActive, liveStartedAt, linkOnline, linkLatency, now());
     const values: Record<
       string,
       { text: string; raw: number | null; state?: RuntimeSnapshot["state"] }
@@ -552,6 +592,7 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
     } catch {
       linkOnline = false;
       linkLatency = null;
+      updateRuntimeChip();
     } finally {
       refreshing = false;
     }
@@ -571,5 +612,26 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
     view = null;
   }
 
-  return { mount, refresh, dispose };
+  function fit(): void {
+    queueFit();
+  }
+
+  return {
+    mount,
+    refresh,
+    dispose,
+    render,
+    syncLive,
+    updateRuntimeChip,
+    fit,
+    get view() {
+      return view;
+    },
+    get chips() {
+      return chips;
+    },
+    get link() {
+      return { online: linkOnline, latency: linkLatency };
+    },
+  };
 }
