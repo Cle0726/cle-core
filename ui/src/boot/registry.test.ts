@@ -142,6 +142,7 @@ describe("boot registry", () => {
       "880-mode-transition-fx.ts",
       "890-artifacts.ts",
       "900-web-gpt-collab.ts",
+      "910-game-battle.ts",
     ]);
   });
 
