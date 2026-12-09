@@ -131,6 +131,21 @@ async function openDrill({ page, theme }) {
     () => !document.querySelector("#pinkie-study-desk")?.hasAttribute("data-chat-card"),
   );
 
+  // The chat-card toggle goes through the host's go("deskchat") path. The native deskchat
+  // view is not registered on this build, so the host leaves its 3.6s transient notice in
+  // .desk-status (pre-existing, same as #576). Wait for it to clear and assert the captured
+  // drill screen carries no toast at all.
+  await page.waitForFunction(
+    () => !document.querySelector("#pinkie-study-desk .desk-status")?.classList.contains("show"),
+    undefined,
+    { timeout: 10_000 },
+  );
+  assert.equal(
+    await page.locator("#pinkie-study-desk .desk-status.show").count(),
+    0,
+    "no transient toast when the drill screen is captured",
+  );
+
   const stem = page.locator("#pinkie-study-desk .pk-drill .pk-drill-stem");
   await stem.waitFor({ timeout: 30_000 });
   assert.ok(((await stem.textContent()) || "").trim().length > 0, "drill stem must render");
