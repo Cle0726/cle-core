@@ -32,85 +32,74 @@ const BLOCKED_INJECTIONS = [
   ["laolao-tool-kind.js", "application/javascript"],
 ];
 
-// Finished pinkie-process cards render as closed <details>; their tool rows
-// only lay out once the card is open. In pinkie mode the skin
-// (laolao-cle-stage.js shapeRows) additionally folds each run of consecutive
-// tool steps behind a `.cle-run` summary button (data-cle-folded hides the
-// rows); unfold them the way a user does, by clicking each folded run.
-async function openProcessCards(page) {
-  await page.locator("details.pinkie-process").first().waitFor({ state: "attached" });
-  await page.evaluate(() => {
-    for (const node of document.querySelectorAll("details.pinkie-process")) {
-      node.open = true;
-    }
-  });
-  if (!PINKIE) {
-    return;
-  }
-  await page.locator(".pinkie-process .cle-run").first().waitFor({ state: "attached" });
-  const folded = page.locator('.pinkie-process .cle-run[aria-expanded="false"]');
-  for (let guard = 0; guard < 10 && (await folded.count()) > 0; guard += 1) {
-    await folded.first().click();
-  }
-}
-
-// The native marker is visible when it owns decoration. With the real legacy
-// script loaded, the native marker gives way to the skin's timeline marker.
-// In pinkie mode the live card's run is shaped (and folded) by the skin
-// after openProcessCards' one-off pass, and re-renders can fold it again, so
-// keep unfolding on every poll until a row of this kind is on screen. Only
-// runs with aria-expanded="false" are clicked, so an open run is never
-// toggled shut.
-async function waitForKind(page, kind, coexistence) {
-  const selector = `.chat-tool-msg-summary[data-tool-kind="${kind}"]`;
-  if (PINKIE) {
+// Re-open finished details and the skin's tool groups on every poll. The
+// live turn can replace the whole card between seeing a row and waiting for
+// its dot; verify all rows and their real markers in the same DOM pass.
+async function waitForToolRows(page, expectedKinds, legacyMode) {
+  try {
     await page.waitForFunction(
-      (sel) => {
-        for (const card of document.querySelectorAll("details.pinkie-process")) {
+      ({ kinds, pinkie, coexistence }) => {
+        for (const card of document.querySelectorAll("details.pinkie-process:not([open])")) {
           card.open = true;
         }
-        // Re-check aria-expanded before every click: the skin keys a run's
-        // open state by its first toolCallId, and with laolao-tool-kind.js
-        // stubbed (no window.__pinkieToolKind.rowCallId) timeline runs all
-        // share the key "". One click then opens every run at once (the
-        // click handler re-shapes synchronously), so clicking the rest of a
-        // pre-collected list would toggle them all shut again.
-        for (const btn of document.querySelectorAll(".pinkie-process .cle-run")) {
-          if (btn.getAttribute("aria-expanded") === "false") {
-            btn.click();
+        if (pinkie) {
+          const buttons = [...document.querySelectorAll(".pinkie-process .cle-run")];
+          // With legacy call-id lookup blocked, several buttons can share
+          // one key. Never click a second stale toggle for the same key.
+          const openKeys = new Set(
+            buttons
+              .filter((btn) => btn.getAttribute("aria-expanded") === "true")
+              .map((btn) => btn.dataset.key),
+          );
+          for (const btn of buttons) {
+            if (btn.getAttribute("aria-expanded") === "false" && !openKeys.has(btn.dataset.key)) {
+              openKeys.add(btn.dataset.key);
+              btn.click();
+            }
           }
         }
-        return [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0);
+        const visible = (el) => {
+          if (!el || getComputedStyle(el).visibility !== "visible") {
+            return false;
+          }
+          const { width, height } = el.getBoundingClientRect();
+          return width > 0 && height > 0;
+        };
+        const rows = [...document.querySelectorAll(".chat-tool-msg-summary")].filter(visible);
+        return kinds.every((kind) =>
+          rows.some((row) => {
+            if (row.getAttribute("data-tool-kind") !== kind) {
+              return false;
+            }
+            const native = row.querySelector(".chat-tool-dot");
+            const pseudo = getComputedStyle(row, "::before");
+            const skinMarker =
+              pseudo.content !== "none" && pseudo.content !== "normal" && pseudo.display !== "none";
+            if (coexistence) {
+              return !native && (visible(row.querySelector(".laolao-tool-dot")) || skinMarker);
+            }
+            return visible(native) && native.getAttribute("data-kind") === kind && !skinMarker;
+          }),
+        );
       },
-      selector,
-      { polling: 250, timeout: 30000 },
+      { kinds: expectedKinds, pinkie: PINKIE, coexistence: legacyMode },
+      { polling: 200, timeout: 30000 },
     );
-  }
-  const row = page.locator(`${selector}:visible`).first();
-  await row.waitFor();
-  const dot = row.locator(".chat-tool-dot");
-  if (coexistence) {
-    await dot.waitFor({ state: "detached" });
-    const legacyPaint = await row.evaluate((el) => {
-      const pseudo = getComputedStyle(el, "::before");
-      return (
-        el.querySelector(".laolao-tool-dot") !== null ||
-        (pseudo.content !== "none" && pseudo.content !== "normal" && pseudo.display !== "none")
-      );
-    });
-    if (!legacyPaint) {
-      throw new Error(`missing legacy marker for ${kind}`);
-    }
-    return;
-  }
-  await dot.waitFor({ state: "visible" });
-  if (PINKIE) {
-    const duplicate = await row.evaluate(
-      (el) => getComputedStyle(el, "::before").display !== "none",
+  } catch (error) {
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll(".chat-tool-msg-summary")].map((row) => ({
+        kind: row.getAttribute("data-tool-kind"),
+        native: row.querySelector(".chat-tool-dot")?.getAttribute("data-kind"),
+        folded: Boolean(row.closest("[data-cle-folded]")),
+        cardOpen: row.closest("details.pinkie-process")?.open,
+        width: Math.round(row.getBoundingClientRect().width),
+        pseudo: getComputedStyle(row, "::before").display,
+      })),
     );
-    if (duplicate) {
-      throw new Error(`native and skin markers both paint for ${kind}`);
-    }
+    console.error(
+      `[tool-stream] ${legacyMode ? "coexistence" : "native"} expected ${expectedKinds}: ${JSON.stringify(rows)}`,
+    );
+    throw error;
   }
 }
 
@@ -236,9 +225,7 @@ async function captureToolStream(coexistence) {
       // it has painted a .cle-status line, so open the cards directly instead of
       // clicking. Check the native dot in the migration case and the skin's
       // marker instead when the real legacy stream owns the row.
-      await openProcessCards(page);
-      await waitForKind(page, "search", coexistence);
-      await waitForKind(page, "read", coexistence);
+      await waitForToolRows(page, ["search", "read"], coexistence);
 
       await page.locator(".agent-chat__input textarea").fill("再跑一条命令确认一下结果。");
       await page.locator(".agent-chat__input .chat-send-btn").click();
@@ -268,10 +255,7 @@ async function captureToolStream(coexistence) {
       }
       // Re-open every card: the send re-renders the thread and the history
       // cards come back closed.
-      await openProcessCards(page);
-      await waitForKind(page, "exec", coexistence);
-      await waitForKind(page, "search", coexistence);
-      await waitForKind(page, "read", coexistence);
+      await waitForToolRows(page, ["exec", "search", "read"], coexistence);
       // In bare mode .pinkie-process__status is an empty native placeholder —
       // the super-pinkie skin is what paints a visible cue into it (.cle-status
       // above). The native live cue lives on the composer instead, same as
