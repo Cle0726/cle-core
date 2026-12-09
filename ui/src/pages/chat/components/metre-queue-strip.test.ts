@@ -315,9 +315,9 @@ describe("metre-queue.css", () => {
 
   it("only gives the native busy Metre queue button its own slot when no mode control is present", () => {
     const rules = Array.from(code.matchAll(/([^{}]+)\{([^{}]*)\}/g));
-    const buttonRule = rules.find((rule) => /margin-inline-end:\s*49px/.test(rule[2]));
-    const inputRule = rules.find((rule) => /padding-inline-end:\s*48px/.test(rule[2]));
-    expect(buttonRule?.[2]).toMatch(/z-index:\s*2/);
+    const buttonRule = rules.find((rule) => /translate:\s*-40px 0/.test(rule[2]));
+    const inputRule = rules.find((rule) => /max-inline-size:\s*calc\(100% - 44px\)/.test(rule[2]));
+    expect(buttonRule?.[1]).toContain(".chat-send-btn:not(.chat-send-btn--stop)");
     expect(inputRule?.[1]).toMatch(
       /:has\(\s*button\.chat-send-btn:not\(\.chat-send-btn--stop\)\s*\)/,
     );

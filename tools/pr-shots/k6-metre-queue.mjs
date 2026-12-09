@@ -169,6 +169,7 @@ await captureShots({
           stopClickable: isClickable(stopButton, stopBox),
           buttonGap: stopBox && queueBox ? Math.round(stopBox.left - queueBox.right) : null,
           inputGap: inputBox && queueBox ? Math.round(queueBox.left - inputBox.right) : null,
+          queueTranslate: queueButton ? getComputedStyle(queueButton).translate : null,
         };
       });
       console.log(`k6-metre-queue: native busy controls ${JSON.stringify(hitTargets)}`);

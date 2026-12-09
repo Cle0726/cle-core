@@ -22,13 +22,13 @@ html[data-laolao-mode="metre"] .chat-queue:has(> .pk-mq) > laolao-metre-queue {
 }
 
 /* Metre has native busy queuing but does not offer the queue/steer switch.
- * Keep the queue button beside the stop button, not below its hit target. */
+ * The legacy skin pins both absolute buttons to the same inset and zeroes
+ * margins. Translate only the queue button beside stop without changing that inset. */
 html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
   openclaw-chat-pane:not([data-pinkie-followup-mode])
   .agent-chat__input:has(button.chat-send-btn--stop)
   button.chat-send-btn:not(.chat-send-btn--stop):not(#__p1):not(#__p2) {
-  margin-inline-end: 49px;
-  z-index: 2;
+  translate: -40px 0;
 }
 
 html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
@@ -36,8 +36,9 @@ html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
   .agent-chat__input:has(button.chat-send-btn--stop):has(
     button.chat-send-btn:not(.chat-send-btn--stop)
   )
-  .agent-chat__composer-combobox {
-  padding-inline-end: 48px;
+  .agent-chat__composer-combobox
+  textarea {
+  max-inline-size: calc(100% - 44px);
 }
 
 /* Lift only the composer cat sharing a pane with a visible native queue. */
