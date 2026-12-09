@@ -40,6 +40,13 @@ describe("styles/boot/745-session-tools.css (laolao-session-tools.css)", () => {
     expect(text).not.toContain("html[data-pinkie-night] .pinkie-style-menu");
   });
 
+  it("keeps the 目录 button on one line when the narrow top bar squeezes it", () => {
+    // kreview4 ②: at 820px .topnav-shell__actions gets min-width:0 and folded 目录 into two lines.
+    const rule = text.split("\n").find((line) => line.startsWith(".pinkie-outline-btn {")) ?? "";
+    expect(rule).toContain("flex:none");
+    expect(rule).toContain("white-space:nowrap");
+  });
+
   it("is auto-imported from styles/boot, not hand-imported by styles.css", () => {
     expect(readFileSync(registryUrl, "utf8")).toContain('import.meta.glob("../styles/boot/*.css"');
     expect(readFileSync(stylesUrl, "utf8")).not.toContain("session-tools.css");
