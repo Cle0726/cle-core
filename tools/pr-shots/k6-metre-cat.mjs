@@ -6,8 +6,13 @@
 //   - laolao-metre-cat.js
 //   - laolao-metre-cat-frames.js
 //   - laolao-metre-cat.css
-// No other injection is blocked. Every shot asserts the native perch exists
-// and that window.__pinkieMetreCat was never published.
+//   - laolao-companion.js / laolao-buddy-rig.js
+// The companion injection mounts a Pinkie pony sticker on the composer shell on a
+// delayed loop; in Metre mode it must not be there (the skin CSS hides it, but the
+// cat script's 1.5s settle wait gives it time to mount before the shot). Stub it so
+// the shot tests the native cat alone. Every shot asserts the native perch exists,
+// no Pinkie figure/pet is near the composer, and window.__pinkieMetreCat was never
+// published.
 import assert from "node:assert/strict";
 import { assertNoPinkieModeLabel, captureShots, enterMetreMode } from "./lib.mjs";
 
@@ -35,6 +40,8 @@ async function stubLegacyInjection({ page }) {
     ["**/laolao-metre-cat.js*", "text/javascript"],
     ["**/laolao-metre-cat-frames.js*", "text/javascript"],
     ["**/laolao-metre-cat.css*", "text/css"],
+    ["**/laolao-companion.js*", "text/javascript"],
+    ["**/laolao-buddy-rig.js*", "text/javascript"],
   ]) {
     await page.route(glob, (route) => route.fulfill({ status: 200, contentType, body: "" }));
   }
@@ -71,6 +78,18 @@ await captureShots({
       }),
     );
     assert.ok(shipped, "cle-core stylesheet should carry the metre-cat perch rule");
+    // Metre must show no Pinkie figure/pet anywhere near the composer. The companion
+    // injection is stubbed above, so a visible buddy here would be a real regression.
+    const buddies = page.locator(
+      ".pinkie-buddy, .pinkie-buddy__figure, .pinkie-buddy__img, .pinkie-buddy__rig, .pq__sticker",
+    );
+    for (let i = 0; i < (await buddies.count()); i += 1) {
+      assert.equal(
+        await buddies.nth(i).isVisible(),
+        false,
+        "Metre mode must not show a Pinkie buddy/sticker near the composer",
+      );
+    }
     await assertNoPinkieModeLabel(page);
   },
 });
