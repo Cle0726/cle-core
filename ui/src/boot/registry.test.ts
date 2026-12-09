@@ -131,6 +131,7 @@ describe("boot registry", () => {
       "710-buddy-rig.ts",
       "720-composer-dock.ts",
       "726-metre-workspace.ts",
+      "728-handoff-bootstrap.ts",
       "730-metre-board.ts",
       "760-ask-user.ts",
       "770-metre-suggest.ts",
