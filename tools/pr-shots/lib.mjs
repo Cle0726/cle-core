@@ -48,6 +48,24 @@ async function startPinkieServer(root) {
   };
 }
 
+// The native study-desk host stays inert while the HTML still carries a
+// <script src*="/laolao-study-desk.js"> tag, so strip those tags from documents.
+export async function stripLegacyStudyDeskScripts(page) {
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.resourceType() !== "document") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    const body = await response.text();
+    const stripped = body.replace(
+      /<script\b[^>]*\bsrc=["'][^"']*laolao-study-desk[^"']*["'][^>]*>\s*<\/script>/gi,
+      "",
+    );
+    await route.fulfill({ response, body: stripped });
+  });
+}
+
 // setup runs independently for each viewport/theme, after the mock is installed.
 // prepare (optional) runs before navigation, e.g. to stub one legacy injection.
 export async function captureShots({
