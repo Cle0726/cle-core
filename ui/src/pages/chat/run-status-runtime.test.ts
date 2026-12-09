@@ -21,6 +21,59 @@ describe("run status runtime", () => {
     expect(runtime.view(2000).actions.map((action) => action.id)).toEqual(["stop"]);
   });
 
+  it("clears a removed plan but retains it if the plan request fails", async () => {
+    let plan: unknown = {
+      plan: {
+        items: [
+          { text: "准备", status: "completed" },
+          { text: "旧计划", status: "in_progress" },
+        ],
+      },
+    };
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.run.status") {
+        return { active: true };
+      }
+      if (plan instanceof Error) {
+        throw plan;
+      }
+      return plan;
+    });
+    const runtime = createRunStatusRuntime({ request, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    expect(runtime.view().text).toContain("旧计划");
+    plan = new Error("unavailable");
+    await runtime.refresh();
+    expect(runtime.view().text).toContain("旧计划");
+    plan = { plan: null };
+    await runtime.refresh();
+    expect(runtime.view().text).not.toContain("旧计划");
+  });
+
+  it("refreshes again when a status change occurs during an in-flight request", async () => {
+    let finish!: (value: unknown) => void;
+    let statusCalls = 0;
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.run.status") {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return new Promise<unknown>((resolve) => {
+            finish = resolve;
+          });
+        }
+        return { active: true };
+      }
+      return { plan: null };
+    });
+    const runtime = createRunStatusRuntime({ request, onChange: () => {} });
+    const first = runtime.selectSession("agent:main:one");
+    const second = runtime.refresh();
+    finish({ active: false });
+    await Promise.all([first, second]);
+    expect(statusCalls).toBe(2);
+    expect(runtime.view().kind).toBe("plain");
+  });
+
   it("isolates sessions and ignores subagent and unrelated events", async () => {
     const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
     await runtime.selectSession("agent:main:one");
@@ -197,6 +250,44 @@ describe("run status runtime", () => {
       1000,
     );
     expect(runtime.view(2000).text).toBe("正在安装");
+  });
+
+  it("asks with pinkie phrasing for an approval request outside metre mode", async () => {
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:one", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    runtime.event(
+      { event: "exec.approval.requested", payload: { sessionKey: "agent:main:one" } },
+      1000,
+    );
+    expect(runtime.view(2000).text).toBe("碧琪想跑一条命令，可以吗？");
+  });
+
+  it("asks with metre phrasing for an approval request in metre mode", async () => {
+    const runtime = createRunStatusRuntime({
+      request: async () => null,
+      onChange: () => {},
+      metre: () => true,
+    });
+    await runtime.selectSession("agent:main:one");
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "agent:main:one", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    runtime.event(
+      { event: "plugin.approval.requested", payload: { sessionKey: "agent:main:one" } },
+      1000,
+    );
+    expect(runtime.view(2000).text).toBe("要跑一条命令，等你确认");
   });
 
   it("keeps a pending skip scoped to the session where it was clicked", async () => {

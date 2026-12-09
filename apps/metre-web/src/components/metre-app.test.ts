@@ -30,6 +30,7 @@ import {
   deriveConnectionModel,
   MetreApp,
   MetreThreadBridge,
+  nextSidebarToggle,
   nextTopbarPaneMode,
   projectLiveEnsembleBoardModel,
   resolveCommandPaletteAction,
@@ -40,6 +41,7 @@ import {
   resolveSplitModeFromMedia,
   resolveWorkspaceShortcut,
   safetyControllerCacheKeyChanged,
+  sidebarYieldsToWorkbench,
   stripTempoArrow,
   toggleLiveOverlay,
   toThreadTurnItem,
@@ -56,6 +58,8 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import type { CompareModel } from "../state/compare-state.js";
+import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import { loadScenarioFixture } from "../testing/scenario-loader.js";
 import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
@@ -506,6 +510,31 @@ describe("resolveSplitMode & resolveSplitModeFromMedia", () => {
   it("maps narrow matchMedia matches boolean onto SplitMode", () => {
     expect(resolveSplitModeFromMedia(true)).toBe("overlay");
     expect(resolveSplitModeFromMedia(false)).toBe("dock");
+  });
+});
+
+describe("narrow sidebar yields to an open workbench", () => {
+  it("only yields in overlay mode while the workbench is open", () => {
+    expect(sidebarYieldsToWorkbench("overlay", true)).toBe(true);
+    expect(sidebarYieldsToWorkbench("overlay", false)).toBe(false);
+    expect(sidebarYieldsToWorkbench("dock", true)).toBe(false);
+    expect(sidebarYieldsToWorkbench("dock", false)).toBe(false);
+  });
+
+  it("brings a yielded sidebar back by closing the workbench, not by collapsing it", () => {
+    for (const collapsed of [false, true]) {
+      expect(nextSidebarToggle(collapsed, "overlay", true)).toEqual({
+        sidebarCollapsed: false,
+        closeWorkbench: true,
+      });
+    }
+  });
+
+  it("keeps the plain collapse/expand toggle everywhere else", () => {
+    expect(nextSidebarToggle(false, "overlay", false)).toEqual({ sidebarCollapsed: true, closeWorkbench: false });
+    expect(nextSidebarToggle(true, "overlay", false)).toEqual({ sidebarCollapsed: false, closeWorkbench: false });
+    expect(nextSidebarToggle(false, "dock", true)).toEqual({ sidebarCollapsed: true, closeWorkbench: false });
+    expect(nextSidebarToggle(true, "dock", false)).toEqual({ sidebarCollapsed: false, closeWorkbench: false });
   });
 });
 
@@ -961,5 +990,182 @@ describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
     // switches back to "主对话", which already owns its own column here.
     expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
     expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
+  });
+});
+
+describe("MetreApp W10 live compare entry/abort/reset buttons", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  const completedCompareModel: CompareModel = {
+    sides: [
+      { id: "a", label: "方案一", status: "complete", text: "答案一" },
+      { id: "b", label: "方案二", status: "complete", text: "答案二" },
+    ],
+    resolution: null,
+  };
+
+  const twoModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [
+          { id: "model-alpha", label: "Model Alpha" },
+          { id: "model-beta", label: "Model Beta" },
+        ],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
+  const oneModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [{ id: "model-alpha", label: "Model Alpha" }],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
+  it("enables compare-start-btn once a draft is typed and dispatches metre-compare-start with the draft", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "agent:metre:main",
+      engineMenuState: twoModelEngineMenuState,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const startBtn = () =>
+      app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-start-btn"]');
+    expect(startBtn()).not.toBeNull();
+    expect(startBtn()!.disabled).toBe(true);
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+    composer.dispatchEvent(
+      new CustomEvent("metre-composer-input", {
+        detail: { value: "  比较两种写法  " },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+    expect(startBtn()!.disabled).toBe(false);
+
+    const onStart = vi.fn();
+    document.body.addEventListener("metre-compare-start", onStart);
+    startBtn()!.click();
+    await app.updateComplete;
+    document.body.removeEventListener("metre-compare-start", onStart);
+
+    expect(onStart).toHaveBeenCalledTimes(1);
+    const event = onStart.mock.calls[0]![0] as CustomEvent;
+    expect(event.bubbles).toBe(true);
+    expect(event.composed).toBe(true);
+    expect(event.detail).toMatchObject({
+      sessionKey: "agent:metre:main",
+      prompt: "比较两种写法",
+    });
+    // Mirrors CompareLiveController.startCompare's guard: both models set and distinct.
+    const { sideA, sideB } = event.detail as { sideA: { model: unknown }; sideB: { model: unknown } };
+    expect(sideA.model).toBe("model-alpha");
+    expect(sideB.model).toBe("model-beta");
+    expect((composer as unknown as { value: string }).value).toBe("");
+  });
+
+  it("keeps compare-start-btn disabled with tooltip when fewer than two distinct models are available", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "agent:metre:main",
+      engineMenuState: oneModelEngineMenuState,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const startBtn = () =>
+      app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-start-btn"]');
+    expect(startBtn()).not.toBeNull();
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+    composer.dispatchEvent(
+      new CustomEvent("metre-composer-input", {
+        detail: { value: "比较两种写法" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+
+    expect(startBtn()!.disabled).toBe(true);
+    expect(startBtn()!.title).toContain("两个可用模型");
+
+    const onStart = vi.fn();
+    document.body.addEventListener("metre-compare-start", onStart);
+    startBtn()!.click();
+    await app.updateComplete;
+    document.body.removeEventListener("metre-compare-start", onStart);
+
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("renders compare-abort-btn while compareActive and dispatches metre-compare-abort", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    const model = {
+      sessions: [],
+      connection: "connected" as const,
+      selectedKey: "agent:metre:main",
+      compareActive: true,
+    };
+    app.model = model;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector('[data-testid="compare-start-btn"]')).toBeNull();
+    const abortBtn = app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-abort-btn"]');
+    expect(abortBtn).not.toBeNull();
+
+    const onAbort = vi.fn();
+    app.addEventListener("metre-compare-abort", onAbort);
+    abortBtn!.click();
+    expect(onAbort).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders compare-reset-btn inside .live-compare-dock once compare is done and dispatches metre-compare-reset", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    const model = {
+      sessions: [],
+      connection: "connected" as const,
+      selectedKey: "agent:metre:main",
+      compareModel: completedCompareModel,
+      compareActive: false,
+    };
+    app.model = model;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector('[data-testid="compare-abort-btn"]')).toBeNull();
+    const resetBtn = app.shadowRoot!.querySelector<HTMLButtonElement>(
+      '.live-compare-dock [data-testid="compare-reset-btn"]',
+    );
+    expect(resetBtn).not.toBeNull();
+
+    const onReset = vi.fn();
+    app.addEventListener("metre-compare-reset", onReset);
+    resetBtn!.click();
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 });

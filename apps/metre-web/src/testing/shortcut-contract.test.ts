@@ -197,16 +197,16 @@ const ROWS: readonly Row[] = [
     id: "esc-stop-running-turn",
     legacy: { keys: "Esc 停止正在回答的这一轮", source: "laolao-metre-workspace.js escape()" },
     expected: "abort",
-    status: "logic-only",
-    note: "composerEscAction 的状态机有（running -> stop），但只被孤儿 composer-controller 引用，输入框不处理 Esc，按了没反应",
+    status: "wired",
+    note: "composerEscAction 现已接进 metre-composer-bar.ts 的 handleKeydown/handleEscapeKey（孤儿 composer-controller 已删除）",
     probe: () => composerKey({ value: "", streaming: true }, { key: "Escape" }),
   },
   {
     id: "esc-double-clear",
     legacy: { keys: "Esc 连按两下清空输入框", source: "laolao-metre-workspace.js DOUBLE_ESC_MS" },
     expected: "clear",
-    status: "logic-only",
-    note: "同上：纯函数有（窗口 500ms），没有接线；这里探测输入框 Esc 后草稿是否被清",
+    status: "wired",
+    note: "同上：composerEscAction/nextEscArmedAt（窗口 500ms）现已接进 handleEscapeKey",
     probe: async () => {
       const el = await mountComposer({ value: "草稿" });
       const input = el.shadowRoot!.querySelector(".input") as HTMLTextAreaElement;
@@ -286,8 +286,6 @@ describe("T2 键位对照核验表", () => {
       "missing:new-session-mod-n",
       "missing:find-in-thread",
       "missing:send-key-preference-modifier",
-      "logic-only:esc-stop-running-turn",
-      "logic-only:esc-double-clear",
     ]);
   });
 
