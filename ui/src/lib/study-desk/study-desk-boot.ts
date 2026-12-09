@@ -100,24 +100,42 @@ export function installStudyDesk(
   });
   const desk = controller;
 
-  const reconcile = (): void => {
+  let disposed = false;
+  const teardown = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    chat.destroy();
+    conversation.destroy();
+    split.destroy();
+    desk.destroy();
+  };
+  const onReady = (): void => {
+    if (disposed) {
+      return;
+    }
+    // The legacy injection may have been inserted while the document was loading:
+    // yield to it instead of running two desks.
+    if (doc.querySelector(LEGACY_DESK_SCRIPT)) {
+      teardown();
+      return;
+    }
     desk.reconcile();
     split.addButton();
     conversation.sync();
   };
   if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", reconcile, { once: true });
+    doc.addEventListener("DOMContentLoaded", onReady, { once: true });
   } else {
-    reconcile();
+    onReady();
   }
   return {
     controller: desk,
     chat,
     dispose: () => {
-      chat.destroy();
-      conversation.destroy();
-      split.destroy();
-      desk.destroy();
+      doc.removeEventListener("DOMContentLoaded", onReady);
+      teardown();
     },
   };
 }
