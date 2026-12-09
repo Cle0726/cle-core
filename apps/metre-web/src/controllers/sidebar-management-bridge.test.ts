@@ -363,6 +363,21 @@ describe("SidebarManagementBridge", () => {
     });
   });
 
+  describe("getMetaByKey", () => {
+    it("exposes raw pinned/archived flags unfiltered by the bridge's own filter/keyword", async () => {
+      const rpc = makeRpc();
+      const bridge = new SidebarManagementBridge(rpc);
+      bridge.syncSessions([makeRow("a"), makeRow("b")]);
+      await bridge.togglePin("a");
+      bridge.setFilter("running");
+      bridge.setKeyword("nonexistent");
+
+      const meta = bridge.getMetaByKey();
+
+      expect(meta.get("a")).toEqual({ pinned: true });
+    });
+  });
+
   describe("setLocked", () => {
     it("blocks all five mutations without issuing any RPC", async () => {
       const rpc = makeRpc();

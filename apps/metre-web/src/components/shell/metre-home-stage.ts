@@ -19,7 +19,7 @@
  * 视觉验收断言：舞台净高始终 >= `STAGE_MIN_HEIGHT_PX`；挂在这个组件上方的月度回顾横条
  * 对舞台的遮挡始终是 0px（遮挡断言在回顾横条一侧，这里只保证舞台自己的净高）。
  */
-import { LitElement, css, html, type TemplateResult } from "lit";
+import { LitElement, css, html, type TemplateResult, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { catStatusLabel, STAGE_MIN_HEIGHT_PX, type HomeStageModel } from "./metre-home-stage-logic.ts";
 import "../stage/metre-concert-art.ts";
@@ -125,7 +125,7 @@ export class MetreHomeStage extends LitElement {
   override render(): TemplateResult {
     return html`
       <metre-concert-mark class="mark"></metre-concert-mark>
-      <p class="guide">${this.model.guideText}</p>
+      ${this.model.guideText ? html`<p class="guide">${this.model.guideText}</p>` : nothing}
       <div class="status" role="status">
         <span class="dot"></span>
         <span>${catStatusLabel(this.model.catStatus)}</span>

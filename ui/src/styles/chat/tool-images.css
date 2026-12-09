@@ -14,11 +14,16 @@
 .pinkie-tool-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pinkie-tool-thumb:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent); }
 .pinkie-tool-thumb:focus-visible { outline: 2px solid #7aa7ff; outline-offset: 1px; }
+/* 缺图态：一行字、宽度随字走（不在 40px 方框里折成两行、贴边挤到旁边的图），
+   虚线框和真缩略图区分开。 */
 .pinkie-tool-thumb.is-gone {
   display: inline-flex; align-items: center; justify-content: center; cursor: default;
-  font-size: 9px; line-height: 11px; text-align: center; padding: 2px;
-  color: color-mix(in srgb, currentColor 55%, transparent);
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  width: auto; min-width: 40px; padding: 0 6px;
+  font-size: 10px; line-height: 1; text-align: center; white-space: nowrap;
+  color: color-mix(in srgb, currentColor 60%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  box-shadow: none;
+  border: 1px dashed color-mix(in srgb, currentColor 32%, transparent);
 }
 .pinkie-tool-thumbs__more {
   flex: none; font-size: 12px; font-variant-numeric: tabular-nums;
@@ -32,6 +37,6 @@
    laolao-tool-rows.css 给行里所有 span 设了不换行、溢出隐藏，这里按同样的权重改回来。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run .pinkie-tool-thumbs { flex: none; overflow: visible; margin-left: 4px; font-size: 12px; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run .pinkie-tool-thumb { flex: none; min-width: 40px; overflow: hidden; }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run .pinkie-tool-thumb.is-gone { white-space: normal; font-size: 9px; line-height: 11px; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run .pinkie-tool-thumb.is-gone { width: auto; min-width: 40px; white-space: nowrap; font-size: 10px; line-height: 1; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run .pinkie-tool-thumbs__more { flex: none; overflow: visible; font-size: 12px; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run .pinkie-tool-thumbs__name { flex: 0 1 auto; font-size: 12px; }

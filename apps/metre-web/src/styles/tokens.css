@@ -29,6 +29,21 @@
   --metre-mono: ui-monospace, "Cascadia Code", "Consolas", monospace;
 
   --metre-recap-h: 52px;
+  --topbar-h: 48px;
+  --metre-composer-card-bg: #ffffff;
+  --metre-composer-card-border: var(--metre-line);
+  --metre-composer-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  --metre-composer-send-bg: var(--metre-accent);
+  --metre-composer-send-ink: #ffffff;
+  --metre-concert-cat-body: #1b1a18;
+  --metre-concert-cat-rim: #33302c;
+  --metre-concert-cat-eye: #6c86ea;
+  --metre-concert-cat-eye-hi: #eaf0ff;
+  --metre-concert-hall-edge: #f5f3ef;
+  --metre-concert-hall-mid: #f2f0ea;
+  --metre-concert-hall-core: #eeebe4;
+  --metre-concert-hall-window: #b4ad9f;
+  --metre-concert-hall-lamp: #9c9587;
   --metre-tempo-period: 0s;
 }
 
@@ -55,6 +70,21 @@
   --metre-v3: #918d84;
   --metre-v4: #da7d68;
   --metre-v5: #6c6964;
+
+  --metre-composer-card-bg: #1f1f1d;
+  --metre-composer-card-border: var(--metre-line-strong);
+  --metre-composer-card-shadow: none;
+  --metre-composer-send-bg: var(--metre-accent);
+  --metre-composer-send-ink: #151514;
+  --metre-concert-cat-body: #0e0e10;
+  --metre-concert-cat-rim: #1c1c25;
+  --metre-concert-cat-eye: #7f97f5;
+  --metre-concert-cat-eye-hi: #eaf0ff;
+  --metre-concert-hall-edge: #17171a;
+  --metre-concert-hall-mid: #191a1f;
+  --metre-concert-hall-core: #1c1d25;
+  --metre-concert-hall-window: #48453a;
+  --metre-concert-hall-lamp: #808188;
 }
 
 @media (prefers-contrast: more) {
