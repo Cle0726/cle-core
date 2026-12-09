@@ -11,7 +11,7 @@
  *   one reports「工作台还没准备好」like the injection;
  * - one shared view controller, like the injection's module-level state.
  *
- * Styles live in `styles/workbench-notebook.css` (imported from styles.css).
+ * Styles live in `styles/boot/744-workbench-notebook.css` (auto-imported by boot/registry.ts).
  *
  * Inert when a legacy injection already owns `window.__pinkieNotebook`. When this
  * boot runs first the slot is a non-configurable accessor whose setter ignores

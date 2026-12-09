@@ -37,6 +37,15 @@ const STATUS_LABEL: Readonly<Record<CompareSideState["status"], string>> = {
   error: "出错",
 };
 
+// Puts a space between Chinese and a Latin/digit edge of the model label
+// (「留下 model-alpha 这一边」), but leaves pure-Chinese labels tight
+// (「留下甲方这一边」).
+function formatKeepSideLabel(label: string): string {
+  const lead = /^[A-Za-z0-9]/.test(label) ? " " : "";
+  const trail = /[A-Za-z0-9]$/.test(label) ? " " : "";
+  return `留下${lead}${label}${trail}这一边`;
+}
+
 @customElement("metre-compare")
 export class MetreCompare extends LitElement {
   @property({ attribute: false }) model: CompareModel = {
@@ -238,7 +247,7 @@ export class MetreCompare extends LitElement {
           ?disabled=${!canKeepSide(this.model, "a")}
           @click=${() => this.handleKeep("a")}
         >
-          留下${left.label}这一边
+          ${formatKeepSideLabel(left.label)}
         </button>
         <button
           type="button"
@@ -247,7 +256,7 @@ export class MetreCompare extends LitElement {
           ?disabled=${!canKeepSide(this.model, "b")}
           @click=${() => this.handleKeep("b")}
         >
-          留下${right.label}这一边
+          ${formatKeepSideLabel(right.label)}
         </button>
         <button
           type="button"

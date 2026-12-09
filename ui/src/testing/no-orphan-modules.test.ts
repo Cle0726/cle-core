@@ -589,6 +589,16 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-mode-transition-fx.js",
     "无生产引用,仅 1 个测试引用",
   ],
+  [
+    "lib/model-picker/catalog-order.ts",
+    "laolao-model-picker.js",
+    "K6 model-picker 第一单只搬纯函数,第二单(弹层接线)接进 chat-model-controls 时删本条",
+  ],
+  [
+    "lib/model-picker/reasoning-tiers.ts",
+    "laolao-model-picker.js",
+    "K6 model-picker 第一单只搬纯函数,第二单(弹层接线)接进 chat-model-controls 时删本条",
+  ],
   ["lib/native-rpc/index.ts", "源码未标注注入名(待协调者确认)", "无任何引用(桶文件/孤立)"],
   [
     "lib/native-rpc/native-rpc.ts",
@@ -737,11 +747,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-study-desk-vocab.js",
     "仅被孤儿簇引用: lib/study-desk-views/index.ts",
   ],
-  [
-    "lib/study-game/form-stage.ts",
-    "laolao-game-form-stage.js",
-    "仅被孤儿簇引用: lib/study-game/index.ts",
-  ],
   ["lib/study-game/fx.ts", "laolao-game-fx.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
   ["lib/study-game/hud.ts", "laolao-game-hud.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
   [
@@ -752,18 +757,8 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
   ["lib/study-game/sig.ts", "laolao-game-sig.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
   ["lib/study-game/stage.ts", "laolao-game-stage.js", "仅被孤儿簇引用: lib/study-game/index.ts"],
   [
-    "lib/study-game/types.ts",
-    "laolao-game-form-stage.js (同目录推断,源码未逐文件标注)",
-    "仅被孤儿簇引用: lib/study-game/form-stage.ts, lib/study-game/fx.ts, lib/study-game/hud.ts, lib/study-game/index.ts, lib/study-game/sig.ts, lib/study-game/stage.ts",
-  ],
-  [
     "lib/study-game-modes/battle.ts",
     "laolao-game-battle.js",
-    "仅被孤儿簇引用: lib/study-game-modes/index.ts, lib/study-game-modes/practice.ts",
-  ],
-  [
-    "lib/study-game-modes/exam.ts",
-    "laolao-game-exam.js",
     "仅被孤儿簇引用: lib/study-game-modes/index.ts, lib/study-game-modes/practice.ts",
   ],
   [
@@ -772,24 +767,9 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "无生产引用,仅 1 个测试引用",
   ],
   [
-    "lib/study-game-modes/loadout.ts",
-    "laolao-game-loadout.js",
-    "仅被孤儿簇引用: lib/study-game-modes/index.ts",
-  ],
-  [
     "lib/study-game-modes/practice.ts",
     "laolao-game-practice.js",
     "仅被孤儿簇引用: lib/study-game-modes/index.ts",
-  ],
-  [
-    "lib/study-game-modes/shop.ts",
-    "laolao-game-shop.js",
-    "仅被孤儿簇引用: lib/study-game-modes/index.ts",
-  ],
-  [
-    "lib/study-game-modes/types.ts",
-    "laolao-game-battle.js (同目录推断,源码未逐文件标注)",
-    "仅被孤儿簇引用: lib/study-game-modes/battle.ts, lib/study-game-modes/exam.ts, lib/study-game-modes/index.ts, lib/study-game-modes/loadout.ts, lib/study-game-modes/practice.ts, lib/study-game-modes/shop.ts, lib/study-game-modes/world.ts",
   ],
   [
     "lib/study-game-modes/world.ts",
@@ -955,14 +935,64 @@ function resolveLocalModule(fromFile: string, importPath: string): string | null
   return null;
 }
 
+// Vite `import.meta.glob(...)`: boot/registry.ts auto-registers boot/<NNN>-*.ts this
+// way. Read from the raw source, because patterns such as "!./*.test.ts" contain "/*",
+// which stripTsComments would take for the start of a block comment.
+function globToRegExp(pattern: string): RegExp {
+  let source = "";
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "*") {
+      source += "[^/]*";
+    } else if (ch === "[") {
+      const end = pattern.indexOf("]", i);
+      source += pattern.slice(i, end + 1);
+      i = end;
+    } else {
+      source += ch.replace(/[.+?^${}()|\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`^${source}$`, "u");
+}
+
+function extractGlobImports(fromFile: string, raw: string): string[] {
+  const found: string[] = [];
+  const call = /import\.meta\.glob(?:<[^>]*>)?\(\s*(\[[\s\S]*?\]|"[^"]*")\s*[,)]/g;
+  let match: RegExpExecArray | null;
+  while ((match = call.exec(raw)) !== null) {
+    const parsed = JSON.parse(match[1]) as string | string[];
+    const patterns = Array.isArray(parsed) ? parsed : [parsed];
+    const exclude = patterns.filter((p) => p.startsWith("!")).map((p) => globToRegExp(p.slice(1)));
+    for (const pattern of patterns.filter((p) => !p.startsWith("!"))) {
+      const slash = pattern.lastIndexOf("/");
+      const dirPart = pattern.slice(0, slash);
+      const dir = resolve(dirname(fromFile), dirPart);
+      const base = globToRegExp(pattern.slice(slash + 1));
+      if (existsSync(dir)) {
+        for (const name of readdirSync(dir)) {
+          const rel = `${dirPart}/${name}`;
+          if (name.endsWith(".ts") && base.test(name) && !exclude.some((re) => re.test(rel))) {
+            found.push(join(dir, name));
+          }
+        }
+      }
+    }
+  }
+  return found;
+}
+
 function computeReachableFromMain(): Set<string> {
   const visited = new Set<string>([mainEntry]);
   const queue = [mainEntry];
   while (queue.length > 0) {
     const current = queue.shift() as string;
-    const body = stripTsComments(readFileSync(current, "utf8"));
-    for (const specifier of extractImportSpecifiers(body)) {
-      const resolved = resolveLocalModule(current, specifier);
+    const raw = readFileSync(current, "utf8");
+    const body = stripTsComments(raw);
+    const targets = [
+      ...extractImportSpecifiers(body).map((specifier) => resolveLocalModule(current, specifier)),
+      ...extractGlobImports(current, raw),
+    ];
+    for (const resolved of targets) {
       if (resolved && !visited.has(resolved)) {
         visited.add(resolved);
         queue.push(resolved);
@@ -983,6 +1013,18 @@ describe("ui no-orphan-modules scan coverage is not vacuous", () => {
 
   it("main.ts's own import graph reaches more than just itself", () => {
     expect(reachableFromMain.size).toBeGreaterThan(10);
+  });
+
+  it("follows import.meta.glob in boot/registry.ts: boot steps reachable, tests excluded", () => {
+    const bootDir = join(srcRoot, "boot");
+    const steps = existsSync(bootDir)
+      ? readdirSync(bootDir).filter((f) => /^\d+-.+\.ts$/u.test(f) && !f.endsWith(".test.ts"))
+      : [];
+    expect(steps.length).toBeGreaterThan(0);
+    for (const f of steps) {
+      expect(reachableFromMain.has(join(bootDir, f)), f).toBe(true);
+    }
+    expect([...reachableFromMain].filter((f) => f.endsWith(".test.ts"))).toEqual([]);
   });
 });
 
