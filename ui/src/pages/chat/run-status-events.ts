@@ -11,11 +11,13 @@ export function createRunStatusEventHandler({
   entry,
   refresh,
   onChange,
+  metre,
 }: {
   getKey: () => string;
   entry: (key: string) => Entry;
   refresh: () => unknown;
   onChange: () => void;
+  metre?: () => boolean;
 }) {
   function begin(value: Entry, runId: unknown, now: number) {
     if (!value.live.active) {
@@ -153,7 +155,9 @@ export function createRunStatusEventHandler({
       }
     } else if (/^(?:exec|plugin)\.approval\.requested$/.test(frame.event)) {
       value.live.state = "asking";
-      value.live.ask = { text: "要跑一条命令，等你确认" };
+      value.live.ask = {
+        text: metre?.() === true ? "要跑一条命令，等你确认" : "碧琪想跑一条命令，可以吗？",
+      };
     } else if (/^(?:exec|plugin)\.approval\.resolved$/.test(frame.event)) {
       value.live.ask = null;
       if (value.live.state === "asking") {
