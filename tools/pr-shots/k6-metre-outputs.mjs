@@ -1,7 +1,7 @@
 // Run with: node --import tsx tools/pr-shots/k6-metre-outputs.mjs --out shots
 // K6: Metre workbench page 「本会话文件」 + 「文件 N」 status item (ported from
-// laolao-metre-outputs.js + .css, now installed from ui/src/main.ts via
-// metre-outputs-boot.ts with styles from ui/src/styles/metre-outputs.css).
+// laolao-metre-outputs.js + .css, now installed by ui/src/boot/743-metre-outputs.ts
+// via metre-outputs-boot.ts with styles from ui/src/styles/boot/743-metre-outputs.css).
 //
 // Legacy injection blocked (17:32 rule): every request for
 //   laolao-metre-outputs.js
@@ -223,8 +223,20 @@ await captureShots({
       .locator(".pk-wb-welcome__sub")
       .filter({ hasText: "项目文件夹 · /mock/workspace" })
       .waitFor({ timeout: 30_000 });
+    // Anchor: the 「PR」 item (boot/540-metre-pr) lives in the same extraStatus Map and
+    // always renders in Metre. Until it is visible the status bar itself is not on
+    // screen, so a missing 「文件 N」 then means the bar, not metre-outputs-boot.
+    const pr = page.locator(".pk-mpr__status:visible");
+    try {
+      await pr.first().waitFor({ state: "visible", timeout: 30_000 });
+    } catch {
+      throw new Error("workbench status bar not rendered: the 「PR」 anchor never became visible");
+    }
     const status = page.locator(".pk-mout__status:visible");
     const expectStatus = async (text) => {
+      if ((await pr.count()) !== 1) {
+        throw new Error(`expected exactly 1 visible 「PR」 anchor, got ${await pr.count()}`);
+      }
       await status.filter({ hasText: text }).first().waitFor({ state: "visible", timeout: 30_000 });
       const count = await status.count();
       if (count !== 1) {
@@ -235,6 +247,19 @@ await captureShots({
         throw new Error(
           `.pk-mout__status should read ${JSON.stringify(text)}, got ${JSON.stringify(label)}`,
         );
+      }
+      const afterPr = await page.evaluate(() => {
+        const a = document.querySelector(".pk-mpr__status");
+        const b = document.querySelector(".pk-mout__status");
+        return Boolean(
+          a &&
+          b &&
+          a.parentElement === b.parentElement &&
+          a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+      });
+      if (!afterPr) {
+        throw new Error(`「${text}」 should sit in the same status group right of 「PR」`);
       }
     };
     // Before the page opens only the chat's 3 files count (the library is fetched on open).
