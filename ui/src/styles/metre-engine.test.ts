@@ -1,0 +1,48 @@
+// @vitest-environment node
+// K6 metre-engine: native styles moved from super-pinkie laolao-metre-engine.css.
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { auditSkinCssInvariants, checkCssBraceBalance } from "../lib/skin/skin-catalog.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const css = readFileSync(path.resolve(here, "./metre-engine.css"), "utf8");
+const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+const codeDir = path.resolve(here, "../lib/metre-engine");
+const code = readdirSync(codeDir)
+  .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+  .map((name) => readFileSync(path.join(codeDir, name), "utf8"))
+  .join("\n");
+
+function declarationsFor(selector: string): string {
+  const out: string[] = [];
+  for (const match of rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const header = (match[1] ?? "").replace(/\s+/g, " ").trim();
+    if (header === selector) {
+      out.push(match[2] ?? "");
+    }
+  }
+  return out.join(";").replace(/\s+/g, " ");
+}
+
+describe("metre-engine.css", () => {
+  it("has balanced braces and no forced overrides or :host-context()", () => {
+    expect(checkCssBraceBalance(css).balanced).toBe(true);
+    expect(auditSkinCssInvariants(css).importantCount).toBe(0);
+    expect(css).not.toContain(":host-context(");
+  });
+
+  it("styles every modifier class the native engine code draws", () => {
+    const modifiers = [...new Set(code.match(/pk-eng-[a-z0-9_]+--[a-z0-9-]+/g) ?? [])];
+    expect(modifiers.length).toBeGreaterThan(0);
+    const unstyled = modifiers.filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9_-])`).test(rules));
+    expect(unstyled).toEqual([]);
+  });
+
+  it("keeps the remove-account / remove-engine link in the warning colour", () => {
+    expect(declarationsFor(".pk-eng-setup__link--warn")).toContain(
+      "color: var(--metre-warn, #9a4a1f)",
+    );
+  });
+});
