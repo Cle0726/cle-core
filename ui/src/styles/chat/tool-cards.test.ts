@@ -86,9 +86,10 @@ describe("mounted tool cards with the native boot stylesheet", () => {
   function mountToolRows(
     assertRows: (host: HTMLElement) => void,
     extraTools: readonly string[] = [],
+    stylesheet = css,
   ): void {
     const style = document.createElement("style");
-    style.textContent = css;
+    style.textContent = stylesheet;
     const host = document.createElement("div");
     document.head.append(style);
     document.body.append(host);
@@ -164,18 +165,28 @@ describe("mounted tool cards with the native boot stylesheet", () => {
     );
   });
 
-  it("renders markers for search and an uncategorized tool; Chrome verifies their theme tokens", () => {
+  it("paints mounted search and uncategorized markers with different theme colors", () => {
+    // jsdom preserves var() in the winning declaration but cannot resolve it
+    // to a background color. Expand just the fixture theme values; the real
+    // stylesheet still controls selector matching, cascade, and fallback.
+    const themedCss = css
+      .replaceAll("var(--accent)", "#b64071")
+      .replaceAll("var(--muted)", "#807181");
     mountToolRows(
       (host) => {
-        for (const kind of ["search", "other"]) {
+        for (const [kind, color] of [
+          ["search", "rgb(182, 64, 113)"],
+          ["other", "rgb(128, 113, 129)"],
+        ]) {
           const dot = host.querySelector(
             `.chat-tool-msg-summary[data-tool-kind="${kind}"] > .chat-tool-dot`,
           );
           expect(dot).not.toBeNull();
-          expect(getComputedStyle(dot!).width).toBe("7px");
+          expect(getComputedStyle(dot!).backgroundColor).toBe(color);
         }
       },
       ["web_search", "uncategorized_tool"],
+      themedCss,
     );
   });
 

@@ -319,20 +319,37 @@ async function checkBadgeInChromium() {
       <style>
         :root { --accent: #b64071; --muted: #807181; --radius-full: 9999px; }
         button { background: transparent; }
+        .pinkie-process .chat-tool-msg-summary::before {
+          content: "";
+          display: inline-block;
+          width: 6px;
+          height: 6px;
+          background: currentColor;
+        }
       </style>
-      <button id="active" class="chat-tool-msg-summary" data-tool-live="1">
-        <span class="chat-tool-live-badge">正在执行</span>
-        <span class="chat-tool-dot" data-kind="search"></span>
-      </button>
-      <button id="idle" class="chat-tool-msg-summary">
-        <span class="chat-tool-dot" data-kind="other"></span>
-      </button>
+      <div class="pinkie-process">
+        <button id="active" class="chat-tool-msg-summary" data-tool-live="1">
+          <span class="chat-tool-live-badge">正在执行</span>
+          <span class="chat-tool-dot" data-kind="search"></span>
+        </button>
+        <button id="idle" class="chat-tool-msg-summary">
+          <span class="chat-tool-dot" data-kind="other"></span>
+        </button>
+        <button id="skin-only" class="chat-tool-msg-summary">Skin marker only</button>
+      </div>
     `);
     await page.addStyleTag({
       path: fileURLToPath(new URL("../../ui/src/styles/boot/834-tool-stream.css", import.meta.url)),
     });
     const checkColor = (selector) =>
       page.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor);
+    const marker = page.locator("#active .chat-tool-dot");
+    const pseudoDisplay = (selector) =>
+      page.locator(selector).evaluate((row) => getComputedStyle(row, "::before").display);
+    assert.equal(await pseudoDisplay("#skin-only"), "inline-block", "skin-only row keeps its dot");
+    assert.equal(await pseudoDisplay("#active"), "none", "the native dot suppresses the skin dot");
+    assert.equal(await marker.count(), 1);
+    assert.ok((await marker.boundingBox())?.width > 0, "one native dot remains visible");
     const badge = page.locator("#active .chat-tool-live-badge");
     assert.equal(await checkColor("#active .chat-tool-dot"), "rgb(182, 64, 113)");
     assert.equal(await checkColor("#idle .chat-tool-dot"), "rgb(128, 113, 129)");
@@ -356,7 +373,7 @@ async function checkBadgeInChromium() {
       "yielding to legacy removes the native row tint",
     );
     assert.equal(await badge.boundingBox(), null);
-    assert.equal(await page.locator("#active .chat-tool-dot").boundingBox(), null);
+    assert.equal(await marker.boundingBox(), null);
   } finally {
     await browser.close();
   }
