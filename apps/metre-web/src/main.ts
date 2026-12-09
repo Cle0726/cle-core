@@ -41,7 +41,6 @@ import {
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
-import { bindRecapTelemetryLive } from "./controllers/recap-telemetry-wire.js";
 import { createBoundComposerWiring, type ComposerLiveWiring } from "./controllers/composer-live-wiring.js";
 import {
   SidebarManagementBridge,
@@ -262,7 +261,7 @@ export function projectBoardStateToEnsembleModel(state: BoardControllerState): E
   }));
   return {
     voices,
-    pendingCount: state.pendingCount,
+    pendingCount: state.snapshot?.pending.length ?? 0,
     loading: state.status === "loading",
     stale: state.status === "stale",
   };
@@ -981,13 +980,6 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
-  const recapTelemetryWire = bindRecapTelemetryLive({
-    target: app,
-    rpc: gateway,
-    getConnectionState: () => gateway.getState(),
-    onChange: () => paint(),
-    storage: window.localStorage,
-  });
   const compareWire = bindCompareLive({
     target: app,
     rpc: gateway,
@@ -1163,7 +1155,6 @@ export async function bootstrap(): Promise<void> {
       onRuntimeModeChange: handleRuntimeModeChange,
       sidebarActions,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
-      ...recapTelemetryWire.getModelFields(),
       ...compareWire.getModelFields(),
       ...diffWorkbenchWire.getModelFields(),
     };
@@ -1196,7 +1187,6 @@ export async function bootstrap(): Promise<void> {
       sessions = [...activeRows, ...archivedRows];
       sidebarBridge.syncSessions(sessions as readonly SidebarSessionRow[]);
       paint();
-      void recapTelemetryWire.syncSessions(sessions.map((row) => row.key));
     } catch {
       // PR-1 keeps last known tree on transient read failure.
     }
@@ -1267,7 +1257,6 @@ export async function bootstrap(): Promise<void> {
       void refreshApprovals();
       void composerWiring.refreshSlashCommands();
       void refreshSessions().then(() => runReconnectCatchup());
-      void recapTelemetryWire.notifyConnected();
       void diffWorkbenchWire.refreshActiveDiff();
     }
   });
@@ -1290,7 +1279,6 @@ export async function bootstrap(): Promise<void> {
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
-    recapTelemetryWire.notifyThreadEvent();
     diffWorkbenchWire.ingestThreadEvent(envelope);
     if (isApprovalRelatedThreadEvent(envelope)) {
       if (envelope.threadId === selectedKey) {
@@ -1403,7 +1391,6 @@ export async function bootstrap(): Promise<void> {
     unsubSidebar();
     liveFacade.dispose();
     actionsHandle.dispose();
-    recapTelemetryWire.dispose();
     compareWire.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);

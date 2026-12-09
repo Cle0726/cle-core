@@ -83,6 +83,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { install as installRecapTelemetry } from "../boot/842-recap-telemetry.js";
 import {
   FocusManager,
   ShortcutRouter,
@@ -392,9 +393,10 @@ export interface SidebarActionsPort {
 
 /** Static copy for the empty (no session selected) stage. No live data is
  * wired into the cat status / guide text yet -- see file header. */
-const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
+export const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
   catStatus: "idle",
-  guideText: "选择左侧的会话开始阅读，或等待新会话出现。",
+  // Metre has no explanatory copy: the empty stage keeps only its status pills.
+  guideText: "",
 };
 
 export interface MetreThreadBridgePorts {
@@ -601,6 +603,7 @@ export class MetreApp extends LitElement {
   /** The composer's uncommitted draft text; owned here since
    * `<metre-composer-bar>` never mutates its own `value` property. */
   @state() private composerDraft = "";
+  private readonly liveRecap = installRecapTelemetry(this);
 
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
@@ -710,6 +713,22 @@ export class MetreApp extends LitElement {
     .composer-dock {
       padding: 10px 14px;
       box-sizing: border-box;
+    }
+    /* Thread stage: fill .stack-stage so <metre-timeline>'s height: 100% (and
+       its centred empty state) resolves against the stage, not a 21px block.
+       Bars above/below the timeline keep their natural height. */
+    .live-stage--thread {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .live-stage--thread > * {
+      flex: none;
+    }
+    .live-stage--thread > metre-timeline {
+      flex: 1 1 auto;
+      min-height: 0;
     }
     .workbench-slot {
       height: 100%;
@@ -1031,6 +1050,7 @@ export class MetreApp extends LitElement {
 
   /** Called by the bootstrap to reflect a newly observed thread event. */
   onThreadEvent(envelope: ThreadEventEnvelope): void {
+    this.liveRecap.notifyThreadEvent();
     const bridge = this.ensureBridge();
     if (!bridge) {
       return;
@@ -1199,7 +1219,9 @@ export class MetreApp extends LitElement {
             </button>
           </div>
         </metre-sidebar-panel>
-        <div slot="stage">${this.renderLiveStage(selectedKey, guard)}</div>
+        <div slot="stage" class=${selectedKey ? "live-stage live-stage--thread" : "live-stage"}>
+          ${this.renderLiveStage(selectedKey, guard)}
+        </div>
         <div slot="composer" class="composer-dock">
           <metre-composer-bar
             .value=${this.composerDraft}
@@ -1210,7 +1232,7 @@ export class MetreApp extends LitElement {
             .slashCommands=${this.model.composerLive?.slashCommands ?? []}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled || Boolean(this.model.compareSendLocked)}
-            usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
+            usage-ratio=${composerUsageRatio(this.model.telemetrySummary ?? this.liveRecap.fields()?.telemetrySummary)}
             connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
@@ -1437,6 +1459,9 @@ export class MetreApp extends LitElement {
     selectedKey: string | null,
     guard: { readonly disabled: boolean; readonly reason: string | null },
   ): TemplateResult {
+    const liveSummary = this.liveRecap.fields();
+    const recap = this.model.recap ?? liveSummary?.recap;
+    const telemetry = this.model.telemetrySummary ?? liveSummary?.telemetrySummary;
     const runtimeError =
       this.model.runtimeError && this.model.runtimeError !== this.dismissedErrorRef
         ? this.model.runtimeError
@@ -1458,7 +1483,7 @@ export class MetreApp extends LitElement {
 
     if (!selectedKey) {
       const homeStage = html`<metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>`;
-      if (!this.model.recap) {
+      if (!recap) {
         return html`
           ${errorBanner}
           ${homeStage}
@@ -1468,7 +1493,7 @@ export class MetreApp extends LitElement {
         ${errorBanner}
         <div class="live-home-recap">
           <metre-recap-bar
-            .model=${this.model.recap}
+            .model=${recap}
             @metre-recap-close=${() => this.handleRecapClose()}
           ></metre-recap-bar>
         </div>
@@ -1477,11 +1502,11 @@ export class MetreApp extends LitElement {
     }
     return html`
       ${errorBanner}
-      ${this.model.telemetrySummary
+      ${telemetry
         ? html`<metre-telemetry-bar
-            .context=${this.model.telemetrySummary.context}
-            .latency=${this.model.telemetrySummary.latency}
-            .usage=${this.model.telemetrySummary.usage}
+            .context=${telemetry.context}
+            .latency=${telemetry.latency}
+            .usage=${telemetry.usage}
           ></metre-telemetry-bar>`
         : nothing}
       <metre-timeline
