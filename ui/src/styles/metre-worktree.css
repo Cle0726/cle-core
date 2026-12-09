@@ -81,6 +81,24 @@ html[data-laolao-mode="metre"]
     flex: 1 1 auto;
     min-width: 0;
   }
+  /* Give the dot a fixed, compact column. Text whitespace used to spend three
+   * monospace cells here and a fractional shrink could ellipsize a short branch. */
+  html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt__text > .pk-ml-wt__sep {
+    flex: 0 0 1ch;
+    margin-inline: 2px;
+    white-space: normal;
+    text-align: center;
+  }
+  html[data-laolao-mode="metre"]
+    aside.sidebar
+    .session-row-host
+    .pk-ml-wt__text
+    > .pk-ml-wt__branch {
+    flex: 0 0 auto;
+    /* Keep one character for the folder and one plus margins for the dot.
+     * A long branch can still truncate, without squeezing out the title or time. */
+    max-width: calc(100% - 2ch - 4px);
+  }
 }
 html[data-laolao-mode="metre"]
   aside.sidebar

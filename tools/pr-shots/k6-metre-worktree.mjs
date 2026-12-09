@@ -99,7 +99,7 @@ await captureShots({
   name: "k6-metre-worktree",
   route: "chat",
   scenario,
-  async setup({ page, width }) {
+  async setup({ page, width, theme }) {
     // Blocked legacy injection files (200, empty body): laolao-metre-worktree.js and
     // laolao-metre-worktree.css. The tag in the shot can then only come from the native
     // app-sidebar wiring (both share the .pk-ml-wt markup).
@@ -146,28 +146,51 @@ await captureShots({
     // Coordinator 12-08: above 1100px a branch that fits is shown in full (never "login-bl…"),
     // and the session name keeps at least 3em. Only a branch longer than the whole row
     // (the fixture's refactor/gateway-reconnect-backoff-and-jitter) may ellipsize.
-    // "cut" compares against the .pk-ml-wt clip box, not the branch's own scroll box.
-    // kx13 23:15Z: the list repaints after setup (run 48164685361 logged linkWidth
-    // 182 -> 128 at 1440 and 202 -> 179 at 820). Measuring here caught the pre-repaint
-    // DOM and was a false green: the final screenshot showed `p · login-bl…`.
-    // Wait for the splash to settle, then re-read twice a frame apart and assert the
-    // settled DOM matches what the screenshot will capture.
+    // Measure the list the capture actually paints, after the skin and its fonts load.
+    const rowSelector =
+      width > 1100
+        ? "#laolao-session-manager .session-row-host:visible"
+        : ".session-row-host:visible";
+    await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
+    await page
+      .locator(`${rowSelector} .pk-ml-wt__branch`)
+      .filter({ hasText: "login-blue" })
+      .first()
+      .waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
     const measure = () =>
-      page.locator(".session-row-host:visible .pk-ml-wt__branch").evaluateAll((nodes) =>
+      page.locator(`${rowSelector} .pk-ml-wt__branch`).evaluateAll((nodes) =>
         nodes.map((n) => {
           const link = n.closest(".sidebar-recent-session__link");
           const name = link?.querySelector(":scope > .sidebar-recent-session__name");
           const clip = n.closest(".pk-ml-wt");
           const box = n.getBoundingClientRect();
           const clipBox = clip ? clip.getBoundingClientRect() : box;
+          // scrollWidth/clientWidth are integer CSS pixels. A subpixel shortfall
+          // can already paint an ellipsis; measure the text range and all clips.
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const text = range.getBoundingClientRect();
+          let right = box.right;
+          let left = box.left;
+          for (let a = n.parentElement; a; a = a.parentElement) {
+            if (getComputedStyle(a).overflowX !== "visible") {
+              const rect = a.getBoundingClientRect();
+              right = Math.min(right, rect.right);
+              left = Math.max(left, rect.left);
+            }
+            if (a === link) {
+              break;
+            }
+          }
           return {
             text: n.textContent,
             tip: clip ? clip.dataset.pinkieTooltip || "" : "",
             titled: clip
               ? Number(clip.hasAttribute("title")) + clip.querySelectorAll("[title]").length
               : -1,
-            cut: n.scrollWidth > n.clientWidth + 0.5 || box.right > clipBox.right + 0.5,
+            cut: text.right > right + 0.01 || text.left < left - 0.01,
             nameWidth: name ? Math.round(name.getBoundingClientRect().width) : -1,
             linkWidth: link ? Math.round(link.getBoundingClientRect().width) : -1,
             labelWidth: Math.round(clipBox.width),
@@ -176,16 +199,20 @@ await captureShots({
         }),
       );
     let rows = await measure();
-    await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          requestAnimationFrame(() => resolve());
-        }),
-    );
-    const settled = await measure();
-    if (JSON.stringify(rows) !== JSON.stringify(settled)) {
-      console.log(`k6-metre-worktree ${width}: still repainting, re-reading after another frame`);
-      rows = await measure();
+    let stable = 0;
+    for (let frame = 0; frame < 120 && stable < 4; frame++) {
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            requestAnimationFrame(resolve);
+          }),
+      );
+      const next = await measure();
+      stable = JSON.stringify(rows) === JSON.stringify(next) ? stable + 1 : 0;
+      rows = next;
+    }
+    if (stable < 4) {
+      throw new Error("worktree rows never settled before capture");
     }
     console.log(`k6-metre-worktree ${width} (settled): ${JSON.stringify(rows)}`);
     if (rows.length === 0) {
