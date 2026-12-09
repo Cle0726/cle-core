@@ -1,0 +1,337 @@
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { installPhrases } from "./phrases-boot.ts";
+
+type InstallHandle = NonNullable<ReturnType<typeof installPhrases>>;
+
+type PhrasesApi = {
+  localizeWholePage: (root?: Node) => void;
+  localizeAddedSubtree: (node: Node) => void;
+  syncFailureCards: (root?: Node) => void;
+};
+
+type PinkieHost = {
+  Pinkie?: Record<string, unknown>;
+};
+
+type ObserverHandle = Mock & {
+  watch: Mock;
+  observe: Mock;
+  disconnect: Mock;
+  stop: Mock;
+  dispose: Mock;
+};
+
+const FAILURE_SENTINEL = "The agent run failed before producing a reply.";
+const FAILURE_NOTICE = "这次模型调用失败，碧琪暂时没能完成回复。";
+const MODE_ATTR = "data-laolao-mode";
+const MODE_EVENT = "laolao:modechange";
+const LEGACY_SCRIPT_SELECTOR = 'script[src*="/laolao-phrases.js"]';
+
+let handle: InstallHandle | null = null;
+
+function host(): PinkieHost {
+  return window as unknown as PinkieHost;
+}
+
+function getPhrases(): PhrasesApi {
+  const phrases = host().Pinkie?.["phrases"];
+  if (typeof phrases !== "object" || phrases === null) {
+    throw new Error("window.Pinkie.phrases is not installed");
+  }
+  return phrases as PhrasesApi;
+}
+
+function boot(): InstallHandle {
+  const result = installPhrases({ win: window, doc: document });
+  if (result === null) {
+    throw new Error("installPhrases returned null unexpectedly");
+  }
+  handle = result;
+  return result;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  text: string,
+  className = "",
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className !== "") {
+    node.className = className;
+  }
+  node.textContent = text;
+  return node;
+}
+
+function assistantBubble(text: string): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "chat-group assistant";
+  const bubble = document.createElement("div");
+  bubble.className = "chat-bubble";
+  bubble.setAttribute("data-message-text", text);
+  const body = el("div", text, "chat-text");
+  bubble.append(body);
+  group.append(bubble);
+  return group;
+}
+
+function fireModeChange(mode: string): void {
+  document.documentElement.setAttribute(MODE_ATTR, mode);
+  window.dispatchEvent(new CustomEvent(MODE_EVENT, { detail: { mode } }));
+}
+
+function makeObserverHandle(): ObserverHandle {
+  return Object.assign(vi.fn(), {
+    watch: vi.fn(),
+    observe: vi.fn(),
+    disconnect: vi.fn(),
+    stop: vi.fn(),
+    dispose: vi.fn(),
+  });
+}
+
+function teardownCalls(h: ObserverHandle): number {
+  return (
+    h.mock.calls.length +
+    h.disconnect.mock.calls.length +
+    h.stop.mock.calls.length +
+    h.dispose.mock.calls.length
+  );
+}
+
+function installDomWatch() {
+  const observers: ObserverHandle[] = [];
+  const createObserver = vi.fn(() => {
+    const observer = makeObserverHandle();
+    observers.push(observer);
+    return observer;
+  });
+  host().Pinkie = { domWatch: { createObserver } };
+  return { createObserver, observers };
+}
+
+function appendLegacyScript(src: string): HTMLScriptElement {
+  const script = document.createElement("script");
+  script.setAttribute("src", src);
+  document.head.append(script);
+  return script;
+}
+
+function modeListenerAdds(...spies: Array<{ mock: { calls: unknown[][] } }>): number {
+  return spies.flatMap((spy) => spy.mock.calls).filter((call) => call[0] === MODE_EVENT).length;
+}
+
+afterEach(() => {
+  handle?.dispose();
+  handle = null;
+  vi.restoreAllMocks();
+  for (const script of document.querySelectorAll(LEGACY_SCRIPT_SELECTOR)) {
+    script.remove();
+  }
+  delete document.head.dataset.pinkieBrandTitleWatch;
+  document.body.innerHTML = "";
+  document.documentElement.removeAttribute(MODE_ATTR);
+  delete host().Pinkie;
+});
+
+describe("installPhrases", () => {
+  it("returns null and preserves a pre-existing window.Pinkie.phrases", () => {
+    const existing = { marker: "keep-me" };
+    host().Pinkie = { phrases: existing };
+
+    const result = installPhrases({ win: window, doc: document });
+
+    expect(result).toBeNull();
+    expect(host().Pinkie?.["phrases"]).toBe(existing);
+    expect(existing).toEqual({ marker: "keep-me" });
+  });
+
+  it("returns null immediately when the document is complete and the legacy script is present", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
+    appendLegacyScript("/laolao-phrases.js");
+
+    const result = installPhrases({ win: window, doc: document });
+
+    expect(result).toBeNull();
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
+  });
+
+  it("installs a frozen public api on window.Pinkie.phrases and removes it on dispose", () => {
+    const result = boot();
+    const installed = host().Pinkie?.["phrases"];
+
+    expect(installed).toBe(result.publicApi);
+    expect(Object.isFrozen(installed)).toBe(true);
+    expect(Object.keys(result.publicApi).toSorted()).toEqual([
+      "localizeAddedSubtree",
+      "localizeWholePage",
+      "syncFailureCards",
+    ]);
+    const api = getPhrases();
+    expect(typeof api.localizeWholePage).toBe("function");
+    expect(typeof api.localizeAddedSubtree).toBe("function");
+    expect(typeof api.syncFailureCards).toBe("function");
+
+    result.dispose();
+    handle = null;
+
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
+    expect(installPhrases({ win: window, doc: document })).not.toBeNull();
+  });
+
+  it("localizes UI text on boot and in added subtrees while leaving protected content alone", () => {
+    const newSession = el("button", "New session");
+    const brand = el("span", "OpenClaw");
+    const code = el("code", "New session");
+    const pre = el("pre", "OpenClaw");
+    const textarea = el("textarea", "New session");
+    document.body.append(newSession, brand, code, pre, textarea);
+
+    boot();
+
+    expect(newSession.textContent).toBe("新会话");
+    expect(brand.textContent).toBe("C.le.");
+    expect(code.textContent).toBe("New session");
+    expect(pre.textContent).toBe("OpenClaw");
+    expect(textarea.value).toBe("New session");
+
+    const added = document.createElement("div");
+    const addedButton = el("button", "New session");
+    const addedBrand = el("span", "OpenClaw");
+    const addedCode = el("code", "OpenClaw");
+    const addedPre = el("pre", "New session");
+    const addedTextarea = el("textarea", "OpenClaw");
+    added.append(addedButton, addedBrand, addedCode, addedPre, addedTextarea);
+    document.body.append(added);
+
+    getPhrases().localizeAddedSubtree(added);
+
+    expect(addedButton.textContent).toBe("新会话");
+    expect(addedBrand.textContent).toBe("C.le.");
+    expect(addedCode.textContent).toBe("OpenClaw");
+    expect(addedPre.textContent).toBe("New session");
+    expect(addedTextarea.value).toBe("OpenClaw");
+  });
+
+  it("replaces the failure sentinel in assistant bubbles with the Chinese failure notice", () => {
+    const first = assistantBubble(FAILURE_SENTINEL);
+    document.body.append(first);
+
+    boot();
+    getPhrases().syncFailureCards();
+
+    expect(first.textContent).toContain(FAILURE_NOTICE);
+    expect(first.textContent).not.toContain(FAILURE_SENTINEL);
+
+    const second = assistantBubble(FAILURE_SENTINEL);
+    document.body.append(second);
+    getPhrases().localizeAddedSubtree(second);
+    getPhrases().syncFailureCards();
+
+    expect(second.textContent).toContain(FAILURE_NOTICE);
+    expect(second.textContent).not.toContain(FAILURE_SENTINEL);
+  });
+
+  it("reverts Pinkie wording and blocks new Pinkie wording in metre mode", () => {
+    const first = assistantBubble(FAILURE_SENTINEL);
+    document.body.append(first);
+
+    boot();
+    getPhrases().syncFailureCards();
+    expect(first.textContent).toContain(FAILURE_NOTICE);
+
+    fireModeChange("metre");
+
+    expect(first.textContent).not.toContain("碧琪");
+    expect(first.textContent).toContain(FAILURE_SENTINEL);
+
+    const second = assistantBubble(FAILURE_SENTINEL);
+    document.body.append(second);
+    getPhrases().localizeAddedSubtree(second);
+    getPhrases().syncFailureCards();
+    getPhrases().localizeWholePage();
+
+    expect(second.textContent).not.toContain("碧琪");
+    expect(second.textContent).toContain(FAILURE_SENTINEL);
+    expect(document.body.textContent).not.toContain("碧琪");
+  });
+
+  it("dispose removes the mode listener, stops domWatch observers and deletes the api", () => {
+    const { createObserver, observers } = installDomWatch();
+
+    const result = boot();
+    expect(createObserver).toHaveBeenCalled();
+    expect(observers.length).toBeGreaterThan(0);
+
+    const winRemove = vi.spyOn(window, "removeEventListener");
+    const docRemove = vi.spyOn(document, "removeEventListener");
+
+    result.dispose();
+    handle = null;
+
+    const removedTypes = [...winRemove.mock.calls, ...docRemove.mock.calls].map((call) => call[0]);
+    expect(removedTypes).toContain(MODE_EVENT);
+    const totalTeardown = observers.reduce((sum, observer) => sum + teardownCalls(observer), 0);
+    expect(totalTeardown).toBeGreaterThan(0);
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
+    expect(host().Pinkie?.["domWatch"]).toEqual({ createObserver });
+
+    const bubble = assistantBubble(FAILURE_NOTICE);
+    document.body.append(bubble);
+    fireModeChange("metre");
+    expect(bubble.textContent).toContain(FAILURE_NOTICE);
+  });
+});
+
+describe("legacy script coexistence after DOMContentLoaded", () => {
+  it("yields completely when legacy /laolao-phrases.js script tag is present by DCL", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    const winAdd = vi.spyOn(window, "addEventListener");
+    const docAdd = vi.spyOn(document, "addEventListener");
+    const { createObserver } = installDomWatch();
+    const button = el("button", "New session");
+    document.body.append(button);
+
+    handle = installPhrases({ win: window, doc: document });
+
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
+    expect(createObserver).not.toHaveBeenCalled();
+    expect(modeListenerAdds(winAdd, docAdd)).toBe(0);
+
+    appendLegacyScript("/laolao-phrases.js?v=1");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+
+    expect(host().Pinkie?.["phrases"]).toBeUndefined();
+    expect(createObserver).toHaveBeenCalledTimes(0);
+    expect(modeListenerAdds(winAdd, docAdd)).toBe(0);
+    expect(button.textContent).toBe("New session");
+  });
+
+  it("activates once on DCL when no legacy script tag is present, and ignores subsequent load", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    const winAdd = vi.spyOn(window, "addEventListener");
+    const docAdd = vi.spyOn(document, "addEventListener");
+    const { createObserver } = installDomWatch();
+    const button = el("button", "New session");
+    document.body.append(button);
+
+    handle = installPhrases({ win: window, doc: document });
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+
+    const published = host().Pinkie?.["phrases"];
+    expect(published).toBeDefined();
+    expect(Object.isFrozen(published)).toBe(true);
+    expect(button.textContent).toBe("新会话");
+    expect(document.head.dataset.pinkieBrandTitleWatch).toBe("1");
+    const observersAfterDcl = createObserver.mock.calls.length;
+    const modeListenersAfterDcl = modeListenerAdds(winAdd, docAdd);
+    expect(observersAfterDcl).toBeGreaterThan(0);
+    expect(modeListenersAfterDcl).toBe(1);
+
+    window.dispatchEvent(new Event("load"));
+
+    expect(createObserver).toHaveBeenCalledTimes(observersAfterDcl);
+    expect(modeListenerAdds(winAdd, docAdd)).toBe(modeListenersAfterDcl);
+    expect(host().Pinkie?.["phrases"]).toBe(published);
+  });
+});

@@ -10,7 +10,7 @@ import {
   parseEffortChoice,
   parseReasoningTier,
   resolveEffortLevel,
-} from "./sidebar-effort";
+} from "./sidebar-effort.ts";
 
 describe("isReasoningEligibleSessionKey", () => {
   it("accepts every agent mode that supports reasoning tiers", () => {

@@ -1,11 +1,11 @@
 import * as friendlyError from "../../lib/friendly-error.ts";
+import * as laserSettings from "../../lib/laser-settings.ts";
 import * as motionPreference from "../../lib/motion-preference.ts";
 import * as motionTiming from "../../lib/motion-timing.ts";
 import * as nightMode from "../../lib/night-mode.ts";
 import * as pageWarmup from "../../lib/page-warmup.ts";
 import * as perfKeys from "../../lib/perf-keys.ts";
 import * as pinkieIcons from "../../lib/pinkie-icons.ts";
-import * as laserSettings from "../../lib/laser-settings.ts";
 import * as platformSurface from "../../lib/platform-surface.ts";
 import * as quietPacing from "../../lib/quiet-pacing.ts";
 import * as richMath from "../../lib/rich-math/rich-math.ts";
@@ -27,16 +27,17 @@ import * as chatWhiteboard from "./chat-whiteboard.ts";
 import * as checkpoint from "./checkpoint-helpers.ts";
 import * as contextCompaction from "./context-compaction.ts";
 import * as deepThink from "./deep-think-helpers.ts";
-import * as linkViewer from "./link-viewer.ts";
 import * as desktopAppsName from "./desktop-apps-name.ts";
 import * as firstPerson from "./first-person.ts";
 import * as imageViewer from "./image-viewer.ts";
+import * as linkViewer from "./link-viewer.ts";
 import * as messageActions from "./message-actions-helpers.ts";
 import * as modelDisplay from "./model-display.ts";
 import * as modelFamilyFolding from "./model-family-folding.ts";
 import * as plan from "./plan-helpers.ts";
 import * as processCard from "./process-card-helpers.ts";
 import * as publicProgress from "./public-progress.ts";
+import { installRunNotifyGlobals } from "./run-notify-global.ts";
 import * as runStatusDescribe from "./run-status-describe.ts";
 import * as selectionActions from "./selection-actions-helpers.ts";
 import * as sessionBoard from "./session-board-data.ts";
@@ -46,6 +47,10 @@ import * as toolImages from "./tool-images.ts";
 import * as toolKind from "./tool-kind.ts";
 import * as toolStreamDisplay from "./tool-stream-display.ts";
 import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridge.ts";
+
+// K6-15 run-notify: publish window.__pinkieRunNotify / __pinkieNotifyPermission before the
+// deferred laolao-run-notify.js runs, so it yields at its own guard (run-notify-global.ts).
+installRunNotifyGlobals();
 
 export {
   chatResume,
