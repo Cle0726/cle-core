@@ -146,7 +146,27 @@ await captureShots({
     assert.ok(audit.visibleTitles >= 5, `card labels must stay (got ${audit.visibleTitles})`);
     assert.ok(audit.visibleSwitches >= 4, `controls must stay (got ${audit.visibleSwitches})`);
     assert.ok(audit.visibleStatus >= 1, `status text must stay (got ${audit.visibleStatus})`);
-    assert.ok(audit.visibleCounter >= 1, `the 0/1000 counter is a status, not an explanation`);
+    // The 0/1000 counter lives in the custom-style textarea wrapper, which the
+    // injection hides until the style is "custom"; it is not an explanation and
+    // our :not() exemption keeps it visible whenever its wrapper is open.
+    assert.equal(
+      await page.evaluate(() => {
+        const counter = document.querySelector(
+          "#laolao-user-settings .pinkie-user-settings__counter",
+        );
+        if (!counter) {
+          throw new Error("character counter missing");
+        }
+        const wrapper = counter.closest(".pinkie-user-settings__custom-style");
+        if (!wrapper) {
+          throw new Error("character counter wrapper missing");
+        }
+        wrapper.hidden = false;
+        return getComputedStyle(counter).display !== "none";
+      }),
+      true,
+      "the counter must not be hidden by the Metre copy rule",
+    );
     assert.equal(
       await page.evaluate(() => document.documentElement.dataset.laolaoMode),
       "metre",
