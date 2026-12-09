@@ -8155,3 +8155,20 @@ html[data-laolao-mode="learning"] .chat-group .chat-text img.emoji {
 .laolao-mode-menu__option.laolao-mode-button--plain .laolao-mode-button__arrow {
   display: none;
 }
+/* M-gray 兜底：部分皮肤表把占位字直接写死成低对比色，这里用 id 级特异度压过它们，
+ * 日 #57534c / 夜 #b0a0a9（对白底 / 夜色底均 ≥ 7:1），只作用于输入框占位。 */
+html:not(#_m1):not(#_m2):not(#_m3):not([data-laolao-mode="metre"])
+  .agent-chat__composer-combobox
+  textarea::placeholder {
+  color: #57534c;
+  -webkit-text-fill-color: #57534c;
+}
+html:not(#_m1):not(#_m2):not(#_m3):not([data-laolao-mode="metre"]):is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"]
+  )
+  .agent-chat__composer-combobox
+  textarea::placeholder {
+  color: #b0a0a9;
+  -webkit-text-fill-color: #b0a0a9;
+}
