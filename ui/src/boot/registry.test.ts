@@ -141,6 +141,7 @@ describe("boot registry", () => {
       "870-learning-reminder.ts",
       "880-mode-transition-fx.ts",
       "890-artifacts.ts",
+      "900-web-gpt-collab.ts",
     ]);
   });
 
