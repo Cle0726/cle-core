@@ -24,228 +24,227 @@
   --motion-base: 220ms;
   --motion-slow: 420ms;
   --pinkie-motion-ease-out: cubic-bezier(.2, .78, .28, 1);
-  --ease-in: cubic-bezier(.4, 0, 1, 1);
-  --ease-standard: cubic-bezier(.4, 0, .2, 1);
+  --pinkie-motion-ease-standard: cubic-bezier(.4, 0, .2, 1);
   --pinkie-motion-ease-spring: cubic-bezier(.34, 1.32, .64, 1);
 }
 
 :where(.laolao-mode-switcher,.laolao-mode-menu__option,.sidebar-brand__icon,.sidebar-new-session,.sidebar-session-sort,.sidebar-footer-icon,.sidebar-recent-sessions__all,.laolao-group__toggle,.laolao-group__action,.laolao-row-btn,.session-action,.theme-mode-toggle,.nav-item,.nav-section__label,.nav-collapse-toggle,.topbar-icon-btn,.topbar-search,.agent-chat__suggestion,.agent-chat__input-btn,.agent-chat__attach-menu-option,.chat-send-btn,.chat-settings-chip,.chat-controls__provider-option,.chat-controls__inline-select-option,.chat-controls__reasoning-default,.chat-controls__reasoning-option,.laolao-deep-think-btn,.laolao-web-gpt-collab,.laolao-context-compact-btn,.laolao-memory-entry,.laolao-menu__item,.laolao-footer-overflow__item,.laolao-managed-button,.btn) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .sidebar-brand__icon:where(.sidebar-brand__icon) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 sidebar-surface.css 同选择器规则 */
 .sidebar :is(.sidebar-brand__icon,.sidebar-footer-icon):where(.sidebar-brand__icon) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .sidebar-new-session:where(.sidebar-new-session) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .sidebar-session-sort:where(.sidebar-session-sort) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .sidebar-footer-icon:where(.sidebar-footer-icon) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 sidebar-surface.css 同选择器规则 */
 .sidebar :is(.sidebar-brand__icon,.sidebar-footer-icon):where(.sidebar-footer-icon) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .sidebar-recent-sessions__all:where(.sidebar-recent-sessions__all) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 components.css 同选择器规则 */
 .session-action:where(.session-action) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .theme-mode-toggle:where(.theme-mode-toggle) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .nav-item:where(.nav-item) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .nav-section__label:where(.nav-section__label) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .nav-collapse-toggle:where(.nav-collapse-toggle) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .topbar-icon-btn:where(.topbar-icon-btn) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 layout.css 同选择器规则 */
 .topbar-search:where(.topbar-search) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
 html:not([data-laolao-plain-composer]) .agent-chat__input :is(.agent-chat__input-btn--attach,.chat-settings-chip,.chat-open-split-view,.laolao-web-gpt-collab,.laolao-deep-think-btn,.laolao-desensitize-btn,.laolao-learning-notebook-button,.laolao-learning-toggle,.chat-controls__inline-select-trigger,.laolao-context-viewer>summary):where(.chat-settings-chip) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
 html:not([data-laolao-plain-composer]) .agent-chat__input :is(.agent-chat__input-btn--attach,.chat-settings-chip,.chat-open-split-view,.laolao-web-gpt-collab,.laolao-deep-think-btn,.laolao-desensitize-btn,.laolao-learning-notebook-button,.laolao-learning-toggle,.chat-controls__inline-select-trigger,.laolao-context-viewer>summary):where(.laolao-deep-think-btn) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
 html:not([data-laolao-plain-composer]) .agent-chat__input :is(.agent-chat__input-btn--attach,.chat-settings-chip,.chat-open-split-view,.laolao-web-gpt-collab,.laolao-deep-think-btn,.laolao-desensitize-btn,.laolao-learning-notebook-button,.laolao-learning-toggle,.chat-controls__inline-select-trigger,.laolao-context-viewer>summary):where(.laolao-web-gpt-collab) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 components.css 同选择器规则 */
 .btn:where(.btn) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 skin-redesign.css 同选择器规则 */
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-queue .chat-queue__actions .btn:where(.btn) {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 :where(.laolao-mode-switcher,.laolao-mode-menu__option,.sidebar-brand__icon,.sidebar-new-session,.sidebar-session-sort,.sidebar-footer-icon,.sidebar-recent-sessions__all,.laolao-group__toggle,.laolao-group__action,.laolao-row-btn,.session-action,.theme-mode-toggle,.nav-collapse-toggle,.topbar-icon-btn,.agent-chat__suggestion,.agent-chat__input-btn,.chat-send-btn,.chat-settings-chip,.chat-controls__reasoning-default,.chat-controls__reasoning-option,.laolao-deep-think-btn,.laolao-web-gpt-collab,.laolao-context-compact-btn,.laolao-memory-entry,.btn):active:not(:disabled):not([aria-disabled="true"]) {
@@ -374,8 +373,8 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-queue .chat-queu
 
 .sidebar-recent-session {
   transition: transform var(--motion-fast) var(--pinkie-motion-ease-out),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out);
 }
 
@@ -508,12 +507,12 @@ html:not([data-laolao-workspace-split]):not([data-laolao-workspace-dock]) opencl
 .chat-message-actions-row button:where(.btn) {
   transition:
     transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
 
 /* 对齐 skin-theme.css 同选择器规则 */
@@ -533,10 +532,10 @@ html:not([data-laolao-plain-composer])
   ):where(.agent-chat__input-btn) {
   transition:
     transform var(--motion-fast) var(--pinkie-motion-ease-spring),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
     box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
-    color var(--motion-fast) var(--ease-standard),
-    filter var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }

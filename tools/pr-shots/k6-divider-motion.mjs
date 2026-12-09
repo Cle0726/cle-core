@@ -49,8 +49,53 @@ async function waitForChatLayout(page) {
   await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
   await page.locator("#laolao-session-manager").waitFor({ timeout: 30000 });
   await page.locator(".chat-thread-inner > .chat-group.user").nth(1).waitFor({ timeout: 30000 });
-  await page.locator(".chat-group.assistant .msg-meta__model").first().waitFor({ timeout: 30000 });
+  await page
+    .locator(".chat-thread-inner > .chat-group.assistant .msg-meta__model")
+    .filter({ hasText: /\S/ })
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await waitForFooterGeometry(page);
+}
+
+async function waitForFooterGeometry(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        let frame = 0;
+        let previous;
+        let similarFrames = 0;
+        const timeout = setTimeout(() => {
+          cancelAnimationFrame(frame);
+          reject(new Error("assistant label and reply geometry did not settle within two seconds"));
+        }, 2_000);
+        const sample = () => {
+          const group = document.querySelector(".chat-thread-inner > .chat-group.assistant");
+          const label = group?.querySelector(".chat-group-footer .msg-meta__model");
+          const reply = group?.querySelector(
+            ".chat-bubble:not(.chat-bubble--tool-shell) .chat-text",
+          );
+          const labelBox = label?.getBoundingClientRect();
+          const replyBox = reply?.getBoundingClientRect();
+          const current =
+            label?.textContent?.trim() && labelBox?.width && replyBox?.width
+              ? [labelBox.x, labelBox.y, labelBox.width, replyBox.x, replyBox.y, replyBox.width]
+              : null;
+          similarFrames =
+            current && previous && current.every((value, i) => Math.abs(value - previous[i]) < 0.1)
+              ? similarFrames + 1
+              : 0;
+          previous = current;
+          if (similarFrames >= 3) {
+            clearTimeout(timeout);
+            resolve();
+          } else {
+            frame = requestAnimationFrame(sample);
+          }
+        };
+        frame = requestAnimationFrame(sample);
+      }),
+  );
 }
 
 async function readFooterLayout(page) {
@@ -136,30 +181,47 @@ async function assertMetreKeepsItsOwnLayout(page) {
     const thread =
       document.querySelector(".chat-main > .chat-thread") ?? document.querySelector(".chat-thread");
     const turn = document.querySelectorAll(".chat-thread-inner > .chat-group.user")[1];
+    // Probe the same fallbacks used by the independently migrated mode-transition
+    // and menu-halo styles in the real browser cascade, without changing controls.
+    const outside = document.createElement("span");
+    outside.hidden = true;
+    outside.style.transitionTimingFunction = "var(--ease-in, ease-in)";
+    outside.style.animationTimingFunction = "var(--ease-standard, cubic-bezier(.4, 0, .2, 1))";
+    document.body.append(outside);
+    const normalize = (value) => value.replace(/\s+/g, "");
     const read = () => {
       const rootStyle = getComputedStyle(root);
+      const outsideStyle = getComputedStyle(outside);
       return {
         mode: root.getAttribute("data-laolao-mode"),
         divider: rootStyle.getPropertyValue("--pv-accent").trim(),
         metreLine: rootStyle.getPropertyValue("--metre-line").trim(),
         motion: rootStyle.getPropertyValue("--motion-fast").trim(),
+        standard: normalize(rootStyle.getPropertyValue("--pinkie-motion-ease-standard")),
+        baseInOut: normalize(rootStyle.getPropertyValue("--ease-in-out")),
+        outsideIn: normalize(outsideStyle.transitionTimingFunction),
+        outsideStandard: normalize(outsideStyle.animationTimingFunction),
         veil: thread ? getComputedStyle(thread).backgroundImage : null,
         star: turn ? getComputedStyle(turn, "::after").content : null,
       };
     };
-    const before = read();
-    let metre;
-    root.setAttribute("data-laolao-mode", "metre");
     try {
-      metre = read();
-    } finally {
-      if (mode === null) {
-        root.removeAttribute("data-laolao-mode");
-      } else {
-        root.setAttribute("data-laolao-mode", mode);
+      const before = read();
+      let metre;
+      root.setAttribute("data-laolao-mode", "metre");
+      try {
+        metre = read();
+      } finally {
+        if (mode === null) {
+          root.removeAttribute("data-laolao-mode");
+        } else {
+          root.setAttribute("data-laolao-mode", mode);
+        }
       }
+      return { before, metre, restored: read() };
+    } finally {
+      outside.remove();
     }
-    return { before, metre, restored: read() };
   });
   console.log(`[${SHOT_NAME}] project → Metre → project: ${JSON.stringify(layouts)}`);
   assert.equal(layouts.before.mode, "project", "the capture is a real project chat view");
@@ -174,6 +236,12 @@ async function assertMetreKeepsItsOwnLayout(page) {
   assert.notEqual(layouts.metre.veil, layouts.before.veil, "Metre keeps its own thread background");
   assert.notEqual(layouts.metre.star, '"✦"', "Metre does not gain a turn separator");
   assert.equal(layouts.metre.motion, layouts.before.motion, "892 stays active in Metre");
+  for (const layout of [layouts.before, layouts.metre]) {
+    assert.match(layout.standard, /^cubic-bezier\(0?\.4,0,0?\.2,1\)$/);
+    assert.match(layout.baseInOut, /^cubic-bezier\(0?\.4,0,0?\.2,1\)$/);
+    assert.equal(layout.outsideIn, "ease-in", "outside transition keeps its original fallback");
+    assert.match(layout.outsideStandard, /^cubic-bezier\(0?\.4,0,0?\.2,1\)$/);
+  }
   assert.deepEqual(layouts.restored, layouts.before, "default layout returns when leaving Metre");
 }
 

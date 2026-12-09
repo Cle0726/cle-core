@@ -65,6 +65,7 @@ describe("K6 motion-system / divider native ports", () => {
       "--motion-base: 220ms",
       "--motion-slow: 420ms",
       "--pinkie-motion-ease-out: cubic-bezier(.2, .78, .28, 1)",
+      "--pinkie-motion-ease-standard: cubic-bezier(.4, 0, .2, 1)",
       "--pinkie-motion-ease-spring: cubic-bezier(.34, 1.32, .64, 1)",
     ]) {
       expect(css).toContain(token);
@@ -79,11 +80,53 @@ describe("K6 motion-system / divider native ports", () => {
 
   it("does not override or read the shared base easings", () => {
     const motion = stripComments(read(BOOT_PORTS["motion-system.css"]));
-    expect(motion).not.toMatch(/--ease-(out|spring)(?![\w-])/);
+    const names = (matches: Iterable<RegExpMatchArray>) => [...matches].map((match) => match[1]);
+    const declarations = names(motion.matchAll(/(?:^|[;{])\s*(--[\w-]+)\s*:/g));
+    const references = names(motion.matchAll(/\bvar\(\s*(--[\w-]+)/g));
+    expect(declarations.filter((name) => name.startsWith("--ease-"))).toEqual([]);
+    expect(references.filter((name) => name.startsWith("--ease-"))).toEqual([]);
+    expect(declarations).toContain("--pinkie-motion-ease-standard");
     expect(motion).toContain("var(--pinkie-motion-ease-out)");
     expect(motion).toContain("var(--pinkie-motion-ease-spring)");
+    expect(motion).toContain("var(--pinkie-motion-ease-standard)");
     expect(read("base.css")).toContain("--ease-out: cubic-bezier(0.16, 1, 0.3, 1)");
+    expect(read("base.css")).toContain("--ease-in-out: cubic-bezier(0.4, 0, 0.2, 1)");
     expect(read("base.css")).toContain("--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1)");
+  });
+
+  it("leaves external theme curve definitions alone in both skins", () => {
+    const root = document.documentElement;
+    const originalMode = root.getAttribute("data-laolao-mode");
+    const style = document.createElement("style");
+    style.textContent = read(BOOT_PORTS["motion-system.css"]);
+    const outside = document.createElement("style");
+    outside.textContent =
+      ":root { --ease-in: ease-in; --ease-standard: linear; --ease-in-out: ease-in-out; }";
+    document.head.append(style);
+    const token = (element: Element, key: string) =>
+      getComputedStyle(element).getPropertyValue(key).replace(/\s+/g, "");
+    try {
+      for (const mode of ["project", "metre"]) {
+        root.setAttribute("data-laolao-mode", mode);
+        expect(token(root, "--ease-in")).toBe("");
+        expect(token(root, "--ease-standard")).toBe("");
+        expect(token(root, "--ease-in-out")).toBe("");
+        document.head.insertBefore(outside, style);
+        expect(token(root, "--ease-in")).toBe("ease-in");
+        expect(token(root, "--ease-standard")).toBe("linear");
+        expect(token(root, "--ease-in-out")).toBe("ease-in-out");
+        expect(token(root, "--pinkie-motion-ease-standard")).toBe("cubic-bezier(.4,0,.2,1)");
+        outside.remove();
+      }
+    } finally {
+      style.remove();
+      outside.remove();
+      if (originalMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", originalMode);
+      }
+    }
   });
 
   it("divider keeps the day / night tokens, the ✦ separator and the user rule line", () => {
