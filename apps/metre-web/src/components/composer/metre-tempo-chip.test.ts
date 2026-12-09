@@ -36,6 +36,29 @@ afterEach(() => {
 });
 
 describe("metre-tempo-chip", () => {
+  it("only offers active model tiers and leaves controlled selection to the host", async () => {
+    const { el } = await mount("low");
+    el.controlled = true;
+    el.inherited = true;
+    el.allowed = ["off", "low", "high"];
+    await el.updateComplete;
+    expect(trigger(el).textContent).toContain("默认");
+    const picks: TempoTier[] = [];
+    el.addEventListener(MetreTempoChangeEvent.eventType, (event) => picks.push(event.detail.tier));
+    await open(el);
+    expect(popover(el)?.getAttribute("aria-valuemax")).toBe("2");
+    keydown(el, "End");
+    keydown(el, "Enter");
+    await el.updateComplete;
+    expect(picks).toEqual(["high"]);
+    expect(el.tier).toBe("low");
+    expect(trigger(el).textContent).toContain("默认");
+    el.disabled = true;
+    await el.updateComplete;
+    await open(el);
+    expect(popover(el)).toBeNull();
+  });
+
   describe("trigger rendering across all 9 tiers", () => {
     for (const tier of TEMPO_TIER_ORDER) {
       it(`renders the ${tier} tier's label and period`, async () => {

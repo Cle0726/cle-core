@@ -51,6 +51,9 @@ export interface BackgroundWorkRecord {
 
 export interface SessionRow {
   readonly key: string;
+  readonly thinkingLevel?: string;
+  readonly effectiveThinkingLevel?: string;
+  readonly thinkingLevels?: readonly { readonly id: string; readonly label?: string }[];
   readonly label?: string;
   readonly updatedAt?: number | null;
   readonly spawnedBy?: string;
@@ -59,7 +62,6 @@ export interface SessionRow {
   readonly activeRunIds?: readonly string[];
   readonly model?: string;
   readonly modelProvider?: string;
-  readonly thinkingLevel?: string;
 }
 
 export interface SessionsListResult {

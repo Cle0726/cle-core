@@ -25,8 +25,6 @@ import {
   TEMPO_PERIOD_MS,
   TEMPO_TIER_LABEL,
   TEMPO_TIER_ORDER,
-  stepTempoTier,
-  tempoTierAtEdge,
   tempoValueText,
   type TempoTier,
 } from "./composer-tempo.ts";
@@ -49,6 +47,14 @@ export class MetreTempoChangeEvent extends CustomEvent<{ tier: TempoTier }> {
 @customElement("metre-tempo-chip")
 export class MetreTempoChip extends LitElement {
   @property({ type: String }) tier: TempoTier = "off";
+  @property({ attribute: false }) allowed?: readonly TempoTier[];
+  @property({ type: Boolean }) inherited = false;
+  @property({ type: Boolean }) disabled = false;
+  @property({ type: Boolean }) controlled = false;
+
+  private get options(): readonly TempoTier[] {
+    return this.allowed ?? TEMPO_TIER_ORDER;
+  }
 
   @state() private open = false;
   @state() private pendingTier: TempoTier = "off";
@@ -65,7 +71,7 @@ export class MetreTempoChip extends LitElement {
     .trigger {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 10px;
       border: none;
       background: transparent;
       padding: 2px 4px;
@@ -174,12 +180,13 @@ export class MetreTempoChip extends LitElement {
         class="trigger"
         aria-haspopup="true"
         aria-expanded=${this.open}
+        ?disabled=${this.disabled || !this.options.length}
         aria-controls="metre-tempo-popover"
         style="--metre-tempo-period: ${periodMs}ms"
         @click=${this.onTriggerClick}
       >
         <span class="label ${isOff ? "off" : "active"}">
-          ${isOff ? TEMPO_TIER_LABEL.off : `Andante · ${TEMPO_TIER_LABEL[this.tier]}`}
+          ${this.inherited ? "默认" : isOff ? TEMPO_TIER_LABEL.off : `Andante · ${TEMPO_TIER_LABEL[this.tier]}`}
         </span>
         <span class="dot" ?data-pulse=${!isOff}></span>
       </button>
@@ -188,7 +195,7 @@ export class MetreTempoChip extends LitElement {
   }
 
   private renderPopover(): TemplateResult {
-    const idx = TEMPO_TIER_ORDER.indexOf(this.pendingTier);
+    const idx = this.options.indexOf(this.pendingTier);
     return html`
       <div
         id="metre-tempo-popover"
@@ -197,13 +204,13 @@ export class MetreTempoChip extends LitElement {
         tabindex="0"
         aria-orientation="horizontal"
         aria-valuemin="0"
-        aria-valuemax=${TEMPO_TIER_ORDER.length - 1}
+        aria-valuemax=${this.options.length - 1}
         aria-valuenow=${idx}
         aria-valuetext=${tempoValueText(this.pendingTier)}
         @keydown=${this.onSliderKeydown}
       >
         <div class="ticks" aria-hidden="true">
-          ${TEMPO_TIER_ORDER.map(
+          ${this.options.map(
             (tierOption, i) =>
               html`<span
                 class="tick ${i === idx ? "active" : ""}"
@@ -225,14 +232,20 @@ export class MetreTempoChip extends LitElement {
   }
 
   private openPopover(): void {
-    this.pendingTier = this.tier;
+    if (this.disabled || !this.options.length) {
+      return;
+    }
+    this.pendingTier = this.options.includes(this.tier) ? this.tier : this.options[0]!;
     this.open = true;
   }
 
   private closePopover(options: { commit: boolean }): void {
     this.open = false;
-    if (options.commit && this.pendingTier !== this.tier) {
-      this.tier = this.pendingTier;
+    if (options.commit && !this.disabled && this.options.includes(this.pendingTier) &&
+      (this.inherited || this.pendingTier !== this.tier)) {
+      if (!this.controlled) {
+        this.tier = this.pendingTier;
+      }
       this.dispatchEvent(new MetreTempoChangeEvent(this.pendingTier));
     }
     this.triggerEl?.focus();
@@ -242,19 +255,19 @@ export class MetreTempoChip extends LitElement {
     switch (event.key) {
       case "ArrowLeft":
         event.preventDefault();
-        this.pendingTier = stepTempoTier(this.pendingTier, "prev");
+        this.pendingTier = this.options[Math.max(0, this.options.indexOf(this.pendingTier) - 1)] ?? this.tier;
         break;
       case "ArrowRight":
         event.preventDefault();
-        this.pendingTier = stepTempoTier(this.pendingTier, "next");
+        this.pendingTier = this.options[Math.min(this.options.length - 1, this.options.indexOf(this.pendingTier) + 1)] ?? this.tier;
         break;
       case "Home":
         event.preventDefault();
-        this.pendingTier = tempoTierAtEdge("home");
+        this.pendingTier = this.options[0] ?? this.tier;
         break;
       case "End":
         event.preventDefault();
-        this.pendingTier = tempoTierAtEdge("end");
+        this.pendingTier = this.options.at(-1) ?? this.tier;
         break;
       case "Enter":
       case " ":

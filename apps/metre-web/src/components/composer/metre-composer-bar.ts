@@ -58,11 +58,15 @@ import {
 } from "../assist/slash-menu-state.ts";
 import "../assist/metre-slash-menu-view.ts";
 import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
+import type { ComposerQueueItem } from "../../state/composer-queue-store.ts";
+import type { SendKeyPreference } from "../settings/settings-store.ts";
 import {
-  enterSubmitsDraft,
+  composerEscAction,
+  isComposerSubmitKeydown,
   isSendableKeydown as isSendableKeydownPure,
-  type ComposerSendKey,
+  nextEscArmedAt,
 } from "./composer-controls.ts";
+import "./metre-queue-strip.ts";
 import "../stage/metre-concert-art.ts";
 
 /** Fired on every keystroke in the textarea, with the live draft text. */
@@ -122,6 +126,12 @@ export class MetreComposerBar extends LitElement {
   /** Number of queued-but-not-yet-sent messages; renders a "排队 N 条" badge when > 0. */
   @property({ type: Number, attribute: "queued-count" }) queuedCount = 0;
 
+  /** Queued messages rendered inside the compact 30px strip flush above the composer bar. */
+  @property({ attribute: false }) queuedItems: readonly ComposerQueueItem[] = [];
+
+  /** Active send-key preference (`"enter"` vs `"modifier-enter"`). */
+  @property({ type: String, attribute: "send-key" }) sendKey: SendKeyPreference = "enter";
+
   /** Optional attachment tray model; empty (default) renders no `<metre-attachment-tray>`. */
   @property({ attribute: false }) attachments: AttachmentModel = INITIAL_ATTACHMENT_MODEL;
 
@@ -137,9 +147,6 @@ export class MetreComposerBar extends LitElement {
    * renders nothing. Not the same thing as the `tempo` slot's tempo-tier chip.
    */
   @property({ type: String, attribute: "hint-label" }) hintLabel = "";
-
-  /** Send-key preference from settings: "enter" submits on Enter, "modifier-enter" needs Cmd/Ctrl+Enter. */
-  @property({ type: String, attribute: "send-key" }) sendKey: ComposerSendKey = "enter";
 
   /**
    * Which orchestration mode's pill currently reads as selected in the control bar.
@@ -168,6 +175,7 @@ export class MetreComposerBar extends LitElement {
    * starts with "/". Consumed (reset) on first use; unrelated to later, separate edits.
    */
   private suppressSlashMenuSync = false;
+  private escArmedAt: number | null = null;
 
   static override styles = css`
     :host {
@@ -176,20 +184,9 @@ export class MetreComposerBar extends LitElement {
       box-sizing: border-box;
       font-family: var(--metre-sans);
       color: var(--metre-text);
-      /* 像素资产权威配色（抄 laolao-metre-backdrop.js 的 PALETTES），只在本组件的
-         悬浮卡片/控制条/送出圆按钮这几处局部语义变量上用，tokens.css 是禁区。 */
-      --metre-composer-card-bg: #ffffff;
-      --metre-composer-card-border: var(--metre-line);
-      --metre-composer-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-      --metre-composer-send-bg: var(--metre-accent, #2f4bb0);
-      --metre-composer-send-ink: #ffffff;
-    }
-    :host-context([data-theme="dark"]) {
-      --metre-composer-card-bg: #1f1f1d;
-      --metre-composer-card-border: var(--metre-line-strong);
-      --metre-composer-card-shadow: none;
-      --metre-composer-send-bg: var(--metre-accent, #93a5ee);
-      --metre-composer-send-ink: #151514;
+      /* 悬浮卡片/送出圆按钮的日夜配色定义在 tokens.css 的 :root / :root[data-theme="dark"]，
+         自定义属性穿透 Shadow DOM 继承进来；WebKit/WKWebView 不支持 host-context 伪类，
+         这里不再按主题重设，只在用处留日间兜底值。 */
     }
     .shell {
       display: flex;
@@ -217,7 +214,7 @@ export class MetreComposerBar extends LitElement {
     .stagefx-cat {
       position: absolute;
       right: 14%;
-      bottom: 0;
+      bottom: 6px;
       width: 28px;
       height: 26px;
     }
@@ -229,14 +226,22 @@ export class MetreComposerBar extends LitElement {
       flex-direction: column;
       gap: 8px;
       padding: 10px 14px;
-      border: 1px solid var(--metre-composer-card-border);
+      border: 1px solid var(--metre-composer-card-border, var(--metre-line));
       border-radius: 18px;
-      background: var(--metre-composer-card-bg);
-      box-shadow: var(--metre-composer-card-shadow);
+      background: var(--metre-composer-card-bg, #ffffff);
+      box-shadow: var(--metre-composer-card-shadow, 0 2px 10px rgba(0, 0, 0, 0.05));
       transition: border-color var(--motion-fast, 150ms) ease;
     }
     .card:focus-within {
       border-color: var(--metre-accent);
+    }
+    /* Same column as .card / .stagefx so the strip sits flush on the card. */
+    metre-queue-strip {
+      width: min(100%, 760px);
+    }
+    .card--with-queue {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
     }
     .attachments ::slotted(*) {
       display: inline-flex;
@@ -327,8 +332,8 @@ export class MetreComposerBar extends LitElement {
       padding: 0;
       border: 1px solid transparent;
       border-radius: 50%;
-      background: var(--metre-composer-send-bg);
-      color: var(--metre-composer-send-ink);
+      background: var(--metre-composer-send-bg, var(--metre-accent, #2f4bb0));
+      color: var(--metre-composer-send-ink, #ffffff);
       font-size: 0;
       line-height: 0;
       display: inline-flex;
@@ -452,6 +457,20 @@ export class MetreComposerBar extends LitElement {
     .more:hover:not(:disabled) {
       color: var(--metre-accent);
     }
+    .enqueue {
+      flex: none;
+      box-sizing: border-box;
+      min-height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--metre-accent);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--metre-accent);
+      font-size: 12px;
+    }
+    .enqueue:hover:not(:disabled) {
+      background: var(--metre-accent-soft);
+    }
     :host([data-reduce-motion]) .card,
     :host([data-reduce-motion]) button {
       transition: none;
@@ -474,6 +493,9 @@ export class MetreComposerBar extends LitElement {
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("streaming")) {
+      this.escArmedAt = null;
+    }
     if (changed.has("value") || changed.has("slashCommands")) {
       if (this.suppressSlashMenuSync) {
         this.suppressSlashMenuSync = false;
@@ -499,6 +521,16 @@ export class MetreComposerBar extends LitElement {
     el.style.height = `${next}px`;
   }
 
+  /** Focus the textarea with the caret at the end (e.g. after a draft-stash restore). */
+  focusInput(): void {
+    const el = this.renderRoot.querySelector<HTMLTextAreaElement>(".input");
+    if (!el) {
+      return;
+    }
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }
+
   /** Opens/updates or closes the slash menu to match the current draft + command set.
    * Only active while the user is still typing the command token itself (no whitespace yet),
    * so entering arguments like `/help foo` after selecting a command never re-opens the menu. */
@@ -521,8 +553,10 @@ export class MetreComposerBar extends LitElement {
   }
 
   override render(): TemplateResult {
-    const hasText = this.value.trim().length > 0;
-    const submitDisabled = !this.streaming && (this.disabled || !hasText);
+    const hasContent = this.value.trim().length > 0 || this.attachments.entries.length > 0;
+    const submitDisabled = !this.streaming && (this.disabled || !hasContent);
+    const effectiveQueuedCount = Math.max(this.queuedCount, this.queuedItems.length);
+    const hasQueueStrip = this.queuedItems.length > 0;
     const usageRatio = Number.isFinite(this.usageRatio) ? Math.min(1, Math.max(0, this.usageRatio)) : 0;
     const usagePercent = Math.round(usageRatio * 100);
     return html`
@@ -531,7 +565,13 @@ export class MetreComposerBar extends LitElement {
           <metre-concert-skyline class="stagefx-hall"></metre-concert-skyline>
           <metre-concert-cat class="stagefx-cat"></metre-concert-cat>
         </div>
-        <div class="card">
+        ${hasQueueStrip
+          ? html`<metre-queue-strip
+              .items=${this.queuedItems}
+              ?disabled=${this.disabled}
+            ></metre-queue-strip>`
+          : nothing}
+        <div class="card ${hasQueueStrip ? "card--with-queue" : ""}">
           <div class="attachments">
             <slot name="attachments"></slot>
             ${this.attachments.entries.length > 0
@@ -568,8 +608,10 @@ export class MetreComposerBar extends LitElement {
               aria-label="消息输入框"
               @input=${this.handleInput}
               @keydown=${this.handleKeydown}
+              @paste=${this.handlePaste}
             ></textarea>
             ${this.hintLabel ? html`<span class="hint">${this.hintLabel}</span>` : nothing}
+            <slot name="stash"></slot>
             <input
               class="file-input"
               type="file"
@@ -578,6 +620,16 @@ export class MetreComposerBar extends LitElement {
               aria-hidden="true"
               @change=${this.handleFileChange}
             />
+            ${this.streaming && hasContent && !this.disabled
+              ? html`<button
+                  type="button"
+                  class="enqueue"
+                  aria-label="加入排队"
+                  @click=${this.handleEnqueueClick}
+                >
+                  排队
+                </button>`
+              : nothing}
             <button
               type="button"
               class="submit ${this.streaming ? "stop" : "send"}"
@@ -618,8 +670,8 @@ export class MetreComposerBar extends LitElement {
           <div class="leading"><slot name="leading"></slot></div>
           <div class="tempo"><slot name="tempo"></slot></div>
           <div class="control-bar-trailing">
-            ${this.queuedCount > 0
-              ? html`<span class="queued-badge" role="status">排队 ${this.queuedCount} 条</span>`
+            ${effectiveQueuedCount > 0
+              ? html`<span class="queued-badge" role="status">排队 ${effectiveQueuedCount} 条</span>`
               : nothing}
             <span
               class="usage-ring"
@@ -653,18 +705,50 @@ export class MetreComposerBar extends LitElement {
   };
 
   private readonly handleKeydown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) {
+      return;
+    }
     if (this.slashMenu.isOpen && this.handleSlashMenuKeydown(event)) {
       return;
     }
-    if (event.key !== "Enter" || !enterSubmitsDraft(this.sendKey, event)) {
+    if (event.key === "Escape" && isSendableKeydownPure({ isComposing: event.isComposing, keyCode: event.keyCode })) {
+      this.handleEscapeKey(event);
       return;
     }
-    if (!isSendableKeydownPure({ isComposing: event.isComposing, keyCode: event.keyCode })) {
+    if (!isComposerSubmitKeydown(event, this.sendKey)) {
       return;
     }
     event.preventDefault();
     this.trySubmit();
   };
+
+  private handleEscapeKey(event: KeyboardEvent): void {
+    const action = composerEscAction(
+      { runState: this.streaming ? "running" : "idle", armedAt: this.escArmedAt },
+      Date.now(),
+    );
+    this.escArmedAt = nextEscArmedAt(action);
+    if (action.kind === "stop") {
+      event.preventDefault();
+      this.dispatchEvent(new CustomEvent<void>(COMPOSER_ABORT_EVENT, { bubbles: true, composed: true }));
+      return;
+    }
+    if (action.kind === "clear" && this.value.length > 0) {
+      event.preventDefault();
+      this.value = "";
+      this.dispatchEvent(
+        new CustomEvent<ComposerInputEventDetail>(COMPOSER_INPUT_EVENT, {
+          detail: { value: "" },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      return;
+    }
+    if (this.value.length === 0) {
+      this.escArmedAt = null;
+    }
+  }
 
   /** Returns true when the open slash menu fully owns this keydown (caller must stop). */
   private handleSlashMenuKeydown(event: KeyboardEvent): boolean {
@@ -732,7 +816,7 @@ export class MetreComposerBar extends LitElement {
     if (this.disabled) {
       return;
     }
-    if (this.value.trim().length === 0) {
+    if (this.value.trim().length === 0 && this.attachments.entries.length === 0) {
       return;
     }
     this.dispatchEvent(
@@ -743,6 +827,27 @@ export class MetreComposerBar extends LitElement {
       }),
     );
   }
+
+  private readonly handleEnqueueClick = (): void => {
+    this.trySubmit();
+  };
+
+  private readonly handlePaste = (event: ClipboardEvent): void => {
+    if (this.disabled) {
+      return;
+    }
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (files.length === 0) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<ComposerAttachEventDetail>(COMPOSER_ATTACH_EVENT, {
+        detail: { files },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  };
 
   private readonly handleToggleClick = (): void => {
     if (this.streaming) {
