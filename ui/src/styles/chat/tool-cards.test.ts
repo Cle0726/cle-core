@@ -1,10 +1,21 @@
+/* @vitest-environment jsdom */
+
 // K6-4d guardrail: timeline tool rows must not pick up the public-progress
 // skin's card chrome on .chat-tool-msg-collapse (its inset top highlight drew a
 // half outline over each step at night once laolao-tool-stream.css, which used
 // to reset it, was migrated away).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { render } from "lit";
+import { describe, expect, it, vi } from "vitest";
+import { renderToolCard } from "../../pages/chat/components/chat-tool-cards.ts";
+
+// This fixture mounts tool chrome, not mathematical text. Keep the unrelated
+// lazy math renderer out of this stylesheet integration test.
+vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
+  hasPendingMath: () => false,
+  renderMarkdownMath: vi.fn(),
+}));
 
 const css = readFileSync(
   join(import.meta.dirname, "..", "boot", "834-tool-stream.css"),
@@ -68,5 +79,70 @@ describe("timeline tool row collapse reset", () => {
     expect(timelineRender).toContain(
       'class="chat-group tool chat-group--timeline-step chat-group--timeline-tools"',
     );
+  });
+});
+
+describe("mounted tool cards with the native boot stylesheet", () => {
+  function mountToolRows(assertRows: (host: HTMLElement) => void): void {
+    const style = document.createElement("style");
+    style.textContent = css;
+    const host = document.createElement("div");
+    document.head.append(style);
+    document.body.append(host);
+    try {
+      render(
+        [
+          renderToolCard(
+            { id: "read-card", name: "read", args: { path: "README.md" } },
+            {
+              expanded: false,
+              onToggleExpanded: vi.fn(),
+            },
+          ),
+          renderToolCard(
+            { id: "running-card", name: "exec", args: {} },
+            {
+              expanded: false,
+              toolRowLive: true,
+              onToggleExpanded: vi.fn(),
+            },
+          ),
+        ],
+        host,
+      );
+      assertRows(host);
+    } finally {
+      host.remove();
+      style.remove();
+    }
+  }
+
+  it("paints distinct visible read and execute markers", () => {
+    mountToolRows((host) => {
+      const read = host.querySelector(
+        ".chat-tool-msg-summary[data-tool-kind=read] > .chat-tool-dot",
+      );
+      const exec = host.querySelector(
+        ".chat-tool-msg-summary[data-tool-kind=exec] > .chat-tool-dot",
+      );
+      expect(read).not.toBeNull();
+      expect(exec).not.toBeNull();
+      expect(getComputedStyle(read!).width).toBe("7px");
+      expect(getComputedStyle(read!).backgroundColor).toBe("rgb(79, 143, 206)");
+      expect(getComputedStyle(exec!).backgroundColor).toBe("rgb(61, 155, 131)");
+    });
+  });
+
+  it("styles only the mounted live badge as a padded, pulsing label", () => {
+    mountToolRows((host) => {
+      const badges = host.querySelectorAll(".chat-tool-live-badge");
+      expect(badges).toHaveLength(1);
+      const badge = badges.item(0);
+      expect(badge.closest("[data-tool-kind]")?.getAttribute("data-tool-kind")).toBe("exec");
+      const style = getComputedStyle(badge);
+      expect(style.paddingLeft).toBe("7px");
+      expect(style.fontWeight).toBe("600");
+      expect(style.animation).toContain("chatToolLiveBadgePulse");
+    });
   });
 });
