@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 
 // K6 metre-outputs boot: wiring + publishing contract replacing laolao-metre-outputs.js (+ .css).
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -131,12 +131,13 @@ afterEach(() => {
 });
 
 describe("metre-outputs styles and source", () => {
-  it("styles.css imports metre-outputs.css", () => {
-    expect(read("../../styles.css")).toContain('@import "./styles/metre-outputs.css";');
+  it("keeps metre-outputs.css out of styles.css (auto-imported from styles/boot by boot/registry.ts)", () => {
+    expect(read("../../styles.css")).not.toContain("metre-outputs.css");
+    expect(existsSync(path.join(import.meta.dirname, "../../styles/boot/743-metre-outputs.css"))).toBe(true);
   });
 
   it("metre-outputs.css is Metre-scoped with no forced priority or host-context hooks", () => {
-    const css = read("../../styles/metre-outputs.css");
+    const css = read("../../styles/boot/743-metre-outputs.css");
     expect(css).not.toContain(IMPORTANT);
     expect(css).not.toContain(HOST_CONTEXT);
     expect(css).toContain('html[data-laolao-mode="metre"] .pk-mout__row');

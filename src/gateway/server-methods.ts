@@ -578,6 +578,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
       "metre.board.pause",
       "metre.board.stopAll",
       "metre.board.resume",
+      "metre.subagent.stop",
     ],
     loadHandlers: loadMetreBoardHandlers,
   }),
