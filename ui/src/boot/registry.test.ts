@@ -149,6 +149,7 @@ describe("boot registry", () => {
       "950-learning-practice.ts",
       "960-learning-inline.ts",
       "970-learning-explore.ts",
+      "980-learning-library.ts",
     ]);
   });
 
