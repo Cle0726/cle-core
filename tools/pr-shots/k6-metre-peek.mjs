@@ -109,10 +109,12 @@ const scenario = {
 // the pointer off and back, and retry. Never return without a card.
 const HOLD_MS = 1200;
 const TRIES = 5;
+const OPEN_TIMEOUT_MS = 3000;
 const PREVIEW = "抖动已经加在上限之前";
 
 async function holdCard(page, row) {
   const card = page.locator("#pk-mpeek");
+  const content = card.locator(".pk-mpeek__text").filter({ hasText: PREVIEW });
   const link = row.locator(".sidebar-recent-session__link:visible").first();
   const notes = [];
   for (let attempt = 1; attempt <= TRIES; attempt += 1) {
@@ -122,10 +124,20 @@ async function holdCard(page, row) {
     // pointer already rests there.
     await page.mouse.move(2, (page.viewportSize()?.height ?? 800) - 2);
     await link.hover();
-    await card.waitFor({ state: "visible", timeout: 10_000 });
-    await card.locator(".pk-mpeek__text").filter({ hasText: PREVIEW }).waitFor();
+    try {
+      await card.waitFor({ state: "visible", timeout: OPEN_TIMEOUT_MS });
+      await content.waitFor({ state: "visible", timeout: OPEN_TIMEOUT_MS });
+    } catch (error) {
+      if (error?.name !== "TimeoutError") {
+        throw error;
+      }
+      // The session manager can replace a row while the delayed hover is
+      // armed. Start a fresh real hover; do not invoke the bridge ourselves.
+      notes.push(`try ${attempt}: expected peek did not open after hover`);
+      continue;
+    }
     await page.waitForTimeout(HOLD_MS);
-    if ((await card.count()) === 1 && (await card.isVisible())) {
+    if ((await card.count()) === 1 && (await card.isVisible()) && (await content.isVisible())) {
       const cardBox = await card.boundingBox();
       const viewport = page.viewportSize();
       if (
