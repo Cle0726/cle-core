@@ -37,6 +37,13 @@ try {
           await import("/metre/src/controllers/composer-live-wiring.ts");
         const app = document.querySelector("metre-app");
         const base = app.model;
+        // The scenario safely boots without a network login, but its dedicated
+        // fixture renderer has no live composer. Switch to the real renderLive()
+        // path before binding the deterministic gateway and take no CSS shortcuts.
+        const url = new URL(location.href);
+        url.searchParams.delete("scenario");
+        history.replaceState(null, "", url);
+        app.scenarioSnapshot = null;
         const key = base.selectedKey ?? base.sessions[0]?.key ?? "demo";
         const row = {
           key,
@@ -53,7 +60,12 @@ try {
             sendKey: "modifier-enter",
           });
         const paint = () => {
-          app.model = { ...base, selectedKey: key, composerLive: wiring.getState() };
+          app.model = {
+            ...base,
+            connection: "connected",
+            selectedKey: key,
+            composerLive: wiring.getState(),
+          };
         };
         const wiring = new ComposerLiveWiring({
           storage: sessionStorage,
@@ -78,6 +90,7 @@ try {
         paint();
         await app.updateComplete;
       });
+      await page.locator("metre-live-layout metre-composer-bar").waitFor();
       const trigger = page.locator("metre-tempo-chip button.trigger");
       await trigger.filter({ hasText: "默认" }).click();
       const slider = page.locator("metre-tempo-chip [role=slider]");
