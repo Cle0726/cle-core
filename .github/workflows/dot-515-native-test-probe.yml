@@ -1,0 +1,163 @@
+name: "#515 native usage exact artifact probe"
+
+# Experiment only. Never merge this workflow into main or a train.
+on:
+  push:
+    branches: [dot/515-native-test-artifact-probe]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  usage-native:
+    if: github.repository == 'Cle0726/cle-core' && github.ref == 'refs/heads/dot/515-native-test-artifact-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE_RUN: "48274646436"
+      CORE_LINUX_JOB: "148201404254"
+      CORE_ARTIFACT: "16269656655"
+      CORE_HEAD: b90a0ee218e9a3cdd9b032b75f528173c95e3b3f
+      # Original Linux job built refs/pull/515/merge, not the bare head.
+      CORE_BUILT_SHA: 40ccbc4ad53af7a3349752945bc5af1d8776221b
+      CORE_UI_BUILD_ID: 2027.1.1-40ccbc4ad53a
+      ARCHIVE_SHA256: 00bacf1f8310952fd103f39f58f013075bf0b23db08a8b28a461d4fc18f3d728
+      TARBALL_SHA256: 5273a8ce3155847adc51bc81f75f82c260479f223062b7f95b335358238f69cd
+      SP_BASE: 2e15d1b7745c2e484974534289ba78ea8c7494b2
+      SP_PROBE: ae42d265ea7975f533a2a045a9f41f9178778173
+      SP_TEST_BLOB: 2f5c7be87a654157949bbbe430fc2392dbe5013c
+      USAGE_TEST: tests/metre-usage-missing-sessions-real.test.mjs
+    steps:
+      - name: Verify and download the original Core #515 Linux artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$CORE_RUN/attempts/1" | jq -e --arg run "$CORE_RUN" --arg head "$CORE_HEAD" \
+            '.id == ($run | tonumber) and .head_sha == $head and .event == "pull_request" and .run_attempt == 1' >/dev/null
+          gh api "$api/jobs/$CORE_LINUX_JOB" | jq -e --arg id "$CORE_LINUX_JOB" --arg run "$CORE_RUN" --arg head "$CORE_HEAD" \
+            '.id == ($id | tonumber) and .run_id == ($run | tonumber) and .run_attempt == 1
+             and .head_sha == $head and .name == "linux" and .conclusion == "success"' >/dev/null
+          gh api "$api/artifacts/$CORE_ARTIFACT" | jq -e \
+            --arg id "$CORE_ARTIFACT" --arg run "$CORE_RUN" --arg head "$CORE_HEAD" --arg digest "sha256:$ARCHIVE_SHA256" \
+            '.id == ($id | tonumber) and .name == "cle-core-pack-linux" and .expired == false
+             and .workflow_run.id == ($run | tonumber) and .workflow_run.head_sha == $head and .digest == $digest' >/dev/null
+
+          pack="$RUNNER_TEMP/515-core-pack"
+          mkdir -p "$pack"
+          # Do not forward GitHub Authorization on the artifact-storage redirect.
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --output "$pack/pack.zip" "$GITHUB_API_URL/$api/artifacts/$CORE_ARTIFACT/zip"
+          tarball=cle-core-v2027.1.1-c.0-ci.tgz
+          (
+            cd "$pack"
+            printf '%s  pack.zip\n' "$ARCHIVE_SHA256" | sha256sum --strict --check
+            unzip -q pack.zip "$tarball" "$tarball.sha256"
+            sha256sum --strict --check "$tarball.sha256"
+            printf '%s  %s\n' "$TARBALL_SHA256" "$tarball" | sha256sum --strict --check
+          )
+          printf 'PINKIE_CLE_CORE_TARBALL=%s/%s\n' "$pack" "$tarball" >> "$GITHUB_ENV"
+          printf 'Verified run %s attempt 1, Linux job %s, artifact %s, PR head %s, actual build %s (%s)\n' \
+            "$CORE_RUN" "$CORE_LINUX_JOB" "$CORE_ARTIFACT" "$CORE_HEAD" "$CORE_BUILT_SHA" "$CORE_UI_BUILD_ID"
+
+      - name: Check out the exact public Pinkie #936 test commit
+        run: |
+          set -euo pipefail
+          sp="$RUNNER_TEMP/515-super-pinkie"
+          git init -q "$sp"
+          git -C "$sp" fetch -q --no-tags --depth=2 https://github.com/Cle0726/super-pinkie.git "$SP_PROBE"
+          git -C "$sp" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$sp" rev-parse HEAD)" = "$SP_PROBE"
+          test "$(git -C "$sp" rev-list --parents -n 1 HEAD)" = "$SP_PROBE $SP_BASE"
+          test "$(git -C "$sp" diff --name-only "$SP_BASE" HEAD)" = "$USAGE_TEST"
+          test "$(git -C "$sp" rev-parse "HEAD:$USAGE_TEST")" = "$SP_TEST_BLOB"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.20.0"
+          package-manager-cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Chromium prerequisites from the pinned C7 manifest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/515-super-pinkie"
+          deps="$RUNNER_TEMP/515-ci-deps"
+          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          printf 'NODE_PATH=%s/node_modules\n' "$deps" >> "$GITHUB_ENV"
+
+      - name: Verify the native browser positive and the one intentional legacy skip
+        env:
+          PINKIE_CORE: cle
+          PINKIE_VISUAL_ENGINE: chromium
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/515-super-pinkie"
+          test -s "$PINKIE_CLE_CORE_TARBALL"
+          report="$RUNNER_TEMP/515-usage-junit.xml"
+          node --test --test-reporter=spec --test-reporter=junit \
+            --test-reporter-destination=stdout --test-reporter-destination="$report" "$USAGE_TEST"
+          python - "$report" <<'PY'
+          import json
+          import sys
+          import xml.etree.ElementTree as ET
+
+          def require(ok, why):
+              if not ok:
+                  sys.exit(why)
+
+          root = ET.parse(sys.argv[1], parser=ET.XMLParser(
+              target=ET.TreeBuilder(insert_comments=True),
+          )).getroot()
+          positive = '网关回的 sessions.usage 缺 sessions：用量页不报错，走原生空状态（按 DOM，不写死标题文案）'
+          negative = '反例：只关护栏（Pinkie.metreUsageGuardOff）时，同样的回包让用量页报 TypeError reading length'
+          skip_reason = '原生护栏不读旧开关；Core 的 usage-page-missing-sessions.test.ts 验其两条负例。'
+
+          suites = list(root.iter('testsuite'))
+          require(len(suites) == 1 and suites[0].get('name') == positive,
+                  'Native usage positive must execute as the parent suite; missing-browser is failure.')
+          suite = suites[0]
+          require(all(suite.get(k) == '0' for k in ('failures', 'errors', 'disabled'))
+                  and suite.get('tests') == '1' and suite.get('skipped') == '1',
+                  f'Unexpected native usage suite outcome: {suite.attrib}')
+          cases = list(root.iter('testcase'))
+          classifier = list(root.findall('testcase'))
+          require(len(cases) == 2 and len(classifier) == 1
+                  and classifier[0].get('name') == 'classifies only verified usage guard owners'
+                  and len(classifier[0]) == 0, 'Expected successful ownership unit test and one browser subtest.')
+          skips = list(root.iter('skipped'))
+          nested = list(suite.findall('testcase'))
+          require(len(nested) == 1 and nested[0].get('name') == negative and len(skips) == 1
+                  and nested[0].find('skipped') is skips[0]
+                  and skips[0].get('message') == skip_reason,
+                  'Only the legacy flag negative may skip, for the exact native-owner reason.')
+
+          diagnostics = []
+          totals = set()
+          for comment in root.iter(ET.Comment):
+              body = (comment.text or '').strip()
+              totals.add(body)
+              if body.startswith('{"state":'):
+                  diagnostics.append(json.loads(body))
+          require(len(diagnostics) == 1, 'Expected exactly one real browser state diagnostic.')
+          state = diagnostics[0].get('state', {})
+          require(diagnostics[0].get('errors') == [] and state.get('path') == '/usage'
+                  and state.get('hasResult') is True and state.get('sessionsIsArray') is True
+                  and state.get('emptyState') is True and state.get('entry') is False
+                  and state.get('nativeDispose') is True and state.get('legacyMarker') == 'absent',
+                  f'Expected the real native usage page to render its empty state: {diagnostics[0]}')
+          require({'tests 3', 'pass 2', 'fail 0', 'cancelled 0', 'skipped 1', 'todo 0'} <= totals,
+                  'Node must report native positive pass with exactly one expected skip.')
+          print('Verified: Chromium native /usage rendered its empty state; only the obsolete legacy flag test skipped.')
+          PY
