@@ -46,8 +46,9 @@ export type {
   FollowUpMode,
   QueueRecoveryBridge,
   QueueSteerControllerOptions,
+  FollowUpToggleCopy,
 } from "./queue-steer.ts";
-export { QueueSteerController } from "./queue-steer.ts";
+export { QueueSteerController, followUpToggleCopy, queueRowLabel } from "./queue-steer.ts";
 
 export * from "./dock.ts";
 export * from "./tray.ts";

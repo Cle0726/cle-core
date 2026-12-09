@@ -11,7 +11,10 @@ const importSpecifiers = (css: string) =>
   [...stripComments(css).matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']/g)].map((m) => m[1]);
 
 const PORTS = ["motion-system.css", "divider.css"] as const;
-const SKINS = ["skin-theme.css", "skin-ui-subtraction.css", "skin-redesign.css", "ui-font.css"];
+const BOOT_PORTS = {
+  "motion-system.css": "boot/892-motion-system.css",
+  "divider.css": "boot/893-divider.css",
+} as const;
 
 /** Selectors of the rules that follow a `对齐 …` comment. */
 function alignedSelectors(css: string): string[] {
@@ -21,16 +24,17 @@ function alignedSelectors(css: string): string[] {
 describe("K6 motion-system / divider native ports", () => {
   const imports = importSpecifiers(read("../styles.css"));
 
-  it("imports both ports after every skin sheet, motion-system first", () => {
-    const at = (name: string) => imports.indexOf(`./styles/${name}`);
-    const lastSkin = Math.max(...SKINS.map(at));
-    expect(SKINS.every((name) => at(name) >= 0)).toBe(true);
-    expect(at("motion-system.css")).toBeGreaterThan(lastSkin);
-    expect(at("divider.css")).toBe(at("motion-system.css") + 1);
+  it("uses the existing stylesheet boot glob, motion-system before divider, without entrypoint imports", () => {
+    const registry = read("../boot/registry.ts");
+    expect(registry).toContain('import.meta.glob("../styles/boot/*.css", { eager: true })');
+    expect(imports.filter((entry) => PORTS.some((name) => entry.endsWith(name)))).toEqual([]);
+    expect(Object.values(BOOT_PORTS).toSorted()).toEqual(Object.values(BOOT_PORTS));
+    expect(BOOT_PORTS[PORTS[0]]).toMatch(/^boot\/892-/);
+    expect(BOOT_PORTS[PORTS[1]]).toMatch(/^boot\/893-/);
   });
 
   it.each(PORTS)("%s has no !important, :host-context() or ID specificity padding", (name) => {
-    const css = stripComments(read(name));
+    const css = stripComments(read(BOOT_PORTS[name]));
     expect(css.trim().length).toBeGreaterThan(0);
     expect(css).not.toMatch(/!important/i);
     expect(css).not.toContain(":host-context");
@@ -38,7 +42,7 @@ describe("K6 motion-system / divider native ports", () => {
   });
 
   it.each(PORTS)("every aligned rule in %s is narrowed by :where(<legacy selector>)", (name) => {
-    const selectors = alignedSelectors(read(name));
+    const selectors = alignedSelectors(read(BOOT_PORTS[name]));
     expect(selectors.length).toBeGreaterThan(0);
     for (const selector of selectors) {
       for (const alternative of selector.split(/,(?![^()]*\))/)) {
@@ -48,7 +52,7 @@ describe("K6 motion-system / divider native ports", () => {
   });
 
   it("motion-system keeps the legacy tokens, keyframes and reduced-motion reset", () => {
-    const css = stripComments(read("motion-system.css"));
+    const css = stripComments(read(BOOT_PORTS["motion-system.css"]));
     for (const token of [
       "--motion-instant: 90ms",
       "--motion-fast: 160ms",
@@ -68,7 +72,7 @@ describe("K6 motion-system / divider native ports", () => {
   });
 
   it("divider keeps the day / night tokens, the ✦ separator and the user rule line", () => {
-    const css = stripComments(read("divider.css"));
+    const css = stripComments(read(BOOT_PORTS["divider.css"]));
     expect(css).toMatch(/^html \{[^}]*--pv-accent: #e94f91/m);
     expect(css).toMatch(/^html\[data-pinkie-night\] \{[^}]*--pv-accent: #ff7fb3/m);
     expect(css).toContain('content: "✦"');
@@ -77,7 +81,7 @@ describe("K6 motion-system / divider native ports", () => {
   });
 
   it("divider puts the assistant footer model chip before the hover-only timestamp (#702)", () => {
-    const css = stripComments(read("divider.css"));
+    const css = stripComments(read(BOOT_PORTS["divider.css"]));
     expect(css).toMatch(
       /html \.chat-group\.assistant \.chat-group-footer \.msg-meta__summary > \.chat-group-timestamp \{\s*order: 1;/,
     );
