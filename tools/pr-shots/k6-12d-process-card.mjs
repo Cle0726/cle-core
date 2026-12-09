@@ -66,15 +66,30 @@ async function prepare({ page }) {
 }
 
 async function driveLiveRun(page, gateway) {
-  await page.locator(".agent-chat__input textarea").fill("接下来请继续整理重点。");
+  const followUp = "接下来请继续整理重点。";
+  const sentAt = Date.now();
+  await page.locator(".agent-chat__input textarea").fill(followUp);
   await page.locator(".agent-chat__input .chat-send-btn").click();
   const request = await gateway.waitForRequest("chat.send");
   const runId = request.params.idempotencyKey;
+  // The UI reconciles its optimistic user row with chat.history on tool activity.
+  // Real history includes the new turn; a static fixture would discard it and
+  // strand the live status on a different card.
+  await gateway.setHistoryMessages([
+    ...scenario.historyMessages,
+    {
+      role: "user",
+      content: [{ type: "text", text: followUp }],
+      timestamp: sentAt,
+      __openclaw: { id: "process-card-followup", seq: 2, idempotencyKey: `${runId}:user` },
+    },
+  ]);
   const emit = (stream, data) =>
     gateway.emitGatewayEvent("agent", { runId, sessionKey, stream, data });
 
   await emit("lifecycle", { phase: "start" });
-  const card = page.locator(".pinkie-process").first();
+  const turn = page.locator(`[data-pinkie-process="pinkie:process:${sessionKey}:run:${runId}"]`);
+  const card = turn.locator("details.pinkie-process");
   await card.waitFor();
   if (!(await card.evaluate((node) => node.open))) {
     await card.locator("summary").click();
@@ -88,10 +103,34 @@ async function driveLiveRun(page, gateway) {
   // is drawn for history timeline steps, never for the live stream (CI run
   // 47952639456 timed out waiting for it in Pinkie mode).
   await emit("tool", { phase: "start", name: "read", toolCallId: "read-1" });
-  await page
-    .locator('laolao-process-status .pinkie-status-pill[data-state="working"]')
-    .first()
-    .waitFor({ state: "attached" });
+  try {
+    await turn.locator('laolao-process-status .pinkie-status-pill[data-state="working"]').waitFor({
+      state: "attached",
+      timeout: 10_000,
+    });
+  } catch (error) {
+    // This browser contains only the synthetic fixture above. Record keys,
+    // not the transcript, to distinguish a stale run from an empty slot.
+    const debug = await page.evaluate(() => ({
+      panes: [...document.querySelectorAll("openclaw-chat-pane")].map((p) => {
+        const snapshot = p.processCardController?.getSnapshot();
+        return {
+          session: p.state?.sessionKey,
+          run: p.state?.chatRunId,
+          key: snapshot?.cardKey,
+          state: snapshot?.statusState,
+        };
+      }),
+      cards: [...document.querySelectorAll("[data-pinkie-process]")].map((c) => ({
+        key: c.dataset.pinkieProcess,
+        status: c.querySelector("laolao-process-status")?.view?.state,
+        pill: c.querySelector(".pinkie-status-pill")?.dataset.state,
+      })),
+    }));
+    throw new Error(`Missing working state on the live turn: ${JSON.stringify(debug)}`, {
+      cause: error,
+    });
+  }
   await emit("tool", { phase: "result", toolCallId: "read-1" });
 
   await emit("thinking", { delta: "文件内容已经读到了，接下来整理成一句话总结给用户。" });
