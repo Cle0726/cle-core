@@ -594,7 +594,7 @@ describe("state / refresh / attach / detach", () => {
 describe("stylesheet", () => {
   const cssPath = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    "../../styles/metre-find.css",
+    "../../styles/boot/747-metre-find.css",
   );
   const css = readFileSync(cssPath, "utf8");
 
