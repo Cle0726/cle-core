@@ -1,3 +1,5 @@
+import type { DomWatchApi } from "../dom-watch/dom-watch-boot.ts";
+import { activeChartDocuments, OWNED_CHART_ATTR } from "./native-chart-owner.ts";
 /**
  * K6 rich-chart boot: native replacement for super-pinkie
  * `ui/injections/laolao-rich-chart.js` (+ `laolao-rich-chart.css`).
@@ -37,7 +39,7 @@ import {
 export const RICH_CHART_CODE_SELECTOR =
   ".chat-group.assistant .chat-text pre > code.language-chart";
 export const RICH_CHART_VENDOR_ASSET = "./laolao-vendor-chart.js";
-export const RICH_CHART_BOOT_KEY = "__pinkieRichChart";
+const activeTargets = new WeakSet<RichChartTarget>();
 /** Legacy interop: laolao-rich.js destroys `box.__pkChart` when it removes chart boxes. */
 export const LEGACY_CHART_PROP = "__pkChart";
 /** Legacy interop: Super Pinkie's asset-URL resolver for files shipped next to the Control UI. */
@@ -64,7 +66,7 @@ export type RichChartTarget = Record<string, unknown> & {
   navigator?: Navigator;
   Chart?: unknown;
   ClipboardItem?: unknown;
-  MutationObserver?: typeof MutationObserver;
+  Pinkie?: { domWatch?: Pick<DomWatchApi, "createObserver"> };
   matchMedia?: (query: string) => { matches: boolean };
   setTimeout?: (callback: () => void, ms?: number) => Timer;
   clearTimeout?: (timer: Timer) => void;
@@ -121,10 +123,15 @@ export function installRichChart(
   options: RichChartBootOptions = {},
 ): RichChartBoot | null {
   const doc = target.document;
-  if (!doc || Object.hasOwn(target, RICH_CHART_BOOT_KEY)) {
+  const watch = target.Pinkie?.domWatch;
+  if (
+    !doc ||
+    activeTargets.has(target) ||
+    activeChartDocuments.has(doc) ||
+    typeof watch?.createObserver !== "function"
+  ) {
     return null;
   }
-  const Observer = target.MutationObserver ?? globalThis.MutationObserver;
   const later =
     target.setTimeout ?? ((callback: () => void, ms?: number) => setTimeout(callback, ms));
   const cancel = target.clearTimeout ?? ((timer: Timer) => clearTimeout(timer));
@@ -322,6 +329,7 @@ export function installRichChart(
     }
     drop(code);
     const box = el("div", "pk-rich pk-rich--chart") as ChartBox;
+    box.setAttribute(OWNED_CHART_ATTR, "");
     const tools = el("div", "pk-rich__tools");
     const sourceKey = el("button", "pk-rich__src", "源码") as HTMLButtonElement;
     sourceKey.type = "button";
@@ -396,7 +404,7 @@ export function installRichChart(
     }, 0);
   };
 
-  const treeObserver = new Observer((records) => {
+  const treeObserver = watch.createObserver((records) => {
     for (const record of records) {
       for (const node of record.removedNodes) {
         if (!(node instanceof Element) || node.isConnected) {
@@ -420,7 +428,7 @@ export function installRichChart(
   });
 
   // Day/night or mode switch: palettes come from CSS variables, so redraw every chart.
-  const themeObserver = new Observer(() => {
+  const themeObserver = watch.createObserver(() => {
     epoch += 1;
     schedule();
   });
@@ -432,6 +440,9 @@ export function installRichChart(
   const boot: RichChartBoot = {
     scan,
     dispose: () => {
+      if (disposed) {
+        return;
+      }
       disposed = true;
       treeObserver.disconnect();
       themeObserver.disconnect();
@@ -444,10 +455,12 @@ export function installRichChart(
         entry.wrapper.removeAttribute("data-pk-hidden");
         code.removeAttribute("data-pk-seen");
       }
-      delete target[RICH_CHART_BOOT_KEY];
+      activeTargets.delete(target);
+      activeChartDocuments.delete(doc);
     },
   };
-  target[RICH_CHART_BOOT_KEY] = boot;
+  activeTargets.add(target);
+  activeChartDocuments.add(doc);
   scan();
   return boot;
 }
