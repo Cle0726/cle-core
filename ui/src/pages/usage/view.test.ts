@@ -151,6 +151,33 @@ describe("renderUsage", () => {
     );
   });
 
+  it("drops the empty-state title and the example filter placeholder in Metre mode", () => {
+    const root = document.documentElement;
+    const container = document.createElement("div");
+    root.setAttribute("data-laolao-mode", "metre");
+    try {
+      render(renderUsage(createUsageProps()), container);
+      expect(container.querySelector(".usage-empty-state")).not.toBeNull();
+      expect(container.querySelector(".usage-empty-state__title")).toBeNull();
+      expect(container.textContent).not.toContain("从日期范围开始");
+      expect(container.textContent).not.toContain("Start from a date range");
+      const input = container.querySelector<HTMLInputElement>(".usage-query-input");
+      expect(input).not.toBeNull();
+      expect(input?.getAttribute("placeholder")).toBe("");
+    } finally {
+      root.removeAttribute("data-laolao-mode");
+    }
+  });
+
+  it("keeps the empty-state title and the filter placeholder outside Metre mode", () => {
+    const container = document.createElement("div");
+    render(renderUsage(createUsageProps()), container);
+    expect(container.querySelector(".usage-empty-state__title")?.textContent).toBeTruthy();
+    expect(
+      container.querySelector<HTMLInputElement>(".usage-query-input")?.getAttribute("placeholder"),
+    ).toContain("minTokens:2000");
+  });
+
   it("omits the duplicate inner page heading because the shell owns tab headings", () => {
     const container = document.createElement("div");
 
