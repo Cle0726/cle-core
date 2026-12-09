@@ -172,7 +172,9 @@ describe("K6-23c learning-suite", () => {
     });
 
     const lib = createLearningLibraryController({
-      gwRequest,
+      gwRequest: gwRequest as unknown as NonNullable<
+        NonNullable<Parameters<typeof createLearningLibraryController>[0]>["gwRequest"]
+      >,
       getSessionKey: () => "agent:learning:main",
     });
 
@@ -230,7 +232,9 @@ describe("K6-23c learning-suite", () => {
     expect(plotted.svg.querySelector("path")?.getAttribute("d")).toMatch(/^M/);
 
     const dlg = createLearningPracticeDialog({
-      rpc: vi.fn(async () => ({ items: [] })),
+      rpc: vi.fn(async () => ({ items: [] })) as unknown as NonNullable<
+        Parameters<typeof createLearningPracticeDialog>[0]
+      >["rpc"],
       mountInline: vi.fn(),
     });
     await dlg.open("agent:learning:main");
