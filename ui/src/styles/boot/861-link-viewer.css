@@ -52,8 +52,8 @@
   border: 1px solid var(--border-strong, rgba(205, 70, 127, 0.38));
   border-radius: 999px;
   background: var(--accent-subtle, #ffe6f0);
-  /* Darkened accent: the pill text stays >= 4.5:1 on accent-subtle for any theme accent. */
-  color: color-mix(in srgb, var(--accent, #e94f91) 70%, #000);
+  /* Keep both controls legible on the light tinted header. */
+  color: color-mix(in srgb, var(--accent, #e94f91) 45%, #000);
   cursor: pointer;
   transition:
     background 120ms ease,

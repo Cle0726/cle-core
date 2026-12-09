@@ -74,6 +74,20 @@ describe("metre-timeline: empty and populated rendering", () => {
   });
 });
 
+describe("metre-timeline: stylesheet", () => {
+  // A single backslash before a digit (e.g. content: "\2193") is an invalid
+  // template-literal escape: the cooked string is undefined, Lit's css tag
+  // stringifies it to "undefined", and the live shell renders the timeline
+  // with no .column padding -- assistant text flush against the sidebar.
+  it("ships the real css text, including the reading column's inset and the back-to-bottom arrow", () => {
+    const ctor = customElements.get("metre-timeline") as unknown as { styles: { cssText: string } };
+    const cssText = String(ctor.styles.cssText);
+    expect(cssText).not.toBe("undefined");
+    expect(cssText).toMatch(/\.column\s*\{[^}]*max-width:\s*760px[^}]*padding:\s*20px 28px 36px/);
+    expect(cssText).toContain('content: "\\2193"');
+  });
+});
+
 describe("metre-timeline: scroll anchor and back-to-bottom", () => {
   it("shows the back-to-bottom button once a scroll event reports the user is away from the bottom", async () => {
     const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
@@ -274,5 +288,25 @@ describe("metre-timeline: background jobs strip (W3)", () => {
     expect(strip?.textContent).toContain("后台任务（2）");
     expect(strip?.textContent).toContain("job-1 · 编译任务");
     expect(strip?.textContent).toContain("job-2");
+  });
+});
+
+describe("metre-timeline styles (VP-EMPTY)", () => {
+  it("keeps a real stylesheet: the arrow escape must not void the css template", async () => {
+    const { MetreTimeline } = await import("./metre-timeline.ts");
+    const styles = MetreTimeline.styles as { cssText: string };
+    // A bare backslash-digit escape inside css`` makes the cooked string
+    // undefined, so Lit adopted a sheet whose whole text was "undefined".
+    expect(styles.cssText.trim()).not.toBe("undefined");
+    expect(styles.cssText).toContain(".empty");
+    expect(styles.cssText).toContain("max-width: 760px");
+    expect(styles.cssText).toContain(`content: "${String.fromCharCode(92)}2193"`);
+  });
+
+  it("renders the empty copy inside the centred empty block", async () => {
+    const { container, el } = await mountTimeline([]);
+    const empty = el.shadowRoot?.querySelector(".scroll > .empty");
+    expect(empty?.textContent?.trim()).toBe("暂无内容");
+    container.remove();
   });
 });
