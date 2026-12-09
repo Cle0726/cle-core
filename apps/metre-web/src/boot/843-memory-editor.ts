@@ -1,4 +1,6 @@
 // Standalone Metre boot seam: the app element already receives these ports.
+import { unsafeCSS } from "lit";
+import memoryOverlayCss from "../styles/boot/843-memory-editor.css?inline";
 import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
 import {
   bindMemoryEditorLive,
@@ -6,6 +8,8 @@ import {
   type MemoryEditorWireTarget,
 } from "../controllers/memory-editor-wire.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
+
+export const memoryOverlayStyles = unsafeCSS(memoryOverlayCss);
 
 interface MemoryEditorBootPorts {
   readonly target: MemoryEditorWireTarget;
