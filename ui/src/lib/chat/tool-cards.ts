@@ -12,6 +12,19 @@ import { isToolResultMessage } from "./message-normalizer.ts";
 
 export type ToolPreview = NonNullable<ToolCard["preview"]>;
 
+// Terminal escapes (CSI colour/cursor, OSC title/link, two-byte ESC x) that
+// test runners and shells print. Cards render plain text, so drop them.
+const ESC = String.fromCharCode(0x1b);
+const BEL = String.fromCharCode(0x07);
+const ANSI_ESCAPE_RE = new RegExp(
+  `${ESC}\\[[0-?]*[ -/]*[@-~]|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}[0-~]`,
+  "g",
+);
+
+export function stripAnsiEscapes(text: string | undefined): string | undefined {
+  return text?.includes(ESC) ? text.replace(ANSI_ESCAPE_RE, "") : text;
+}
+
 function resolveTranscriptMessageId(message: Record<string, unknown>): string | undefined {
   if (typeof message.messageId === "string" && message.messageId.trim()) {
     return message.messageId;
@@ -298,7 +311,7 @@ export function extractToolCards(message: unknown, prefix = "tool"): ToolCard[] 
       const cardId = resolveToolCardId(item, m, index, prefix);
       const callId = resolveToolCallId(item, m);
       const existing = findFirstUnmatchedCard(cards, cardId, name, fallbackMatchedCards);
-      const text = extractToolText(item);
+      const text = stripAnsiEscapes(extractToolText(item));
       const preview = extractToolPreview(text, name);
       const isError = readToolErrorFlag(item) ?? messageIsError;
       if (existing) {
@@ -336,7 +349,7 @@ export function extractToolCards(message: unknown, prefix = "tool"): ToolCard[] 
       (typeof m.toolName === "string" && m.toolName) ||
       (typeof m.tool_name === "string" && m.tool_name) ||
       "tool";
-    const text = extractTextCached(message) ?? undefined;
+    const text = stripAnsiEscapes(extractTextCached(message) ?? undefined);
     const callId = resolveToolCallId({}, m);
     cards.push({
       id: resolveToolCardId({}, m, 0, prefix),

@@ -117,6 +117,8 @@ export type SessionCompactionCheckpoint = SchemaType<"SessionCompactionCheckpoin
 export type SessionOperationEvent = SchemaType<"SessionOperationEvent">;
 export type SessionsCompactionListParams = SchemaType<"SessionsCompactionListParams">;
 export type SessionsCompactionGetParams = SchemaType<"SessionsCompactionGetParams">;
+export type SessionsCheckpointRollbackPlanParams =
+  SchemaType<"SessionsCheckpointRollbackPlanParams">;
 export type SessionsCompactionBranchParams = SchemaType<"SessionsCompactionBranchParams">;
 export type SessionsCompactionRestoreParams = SchemaType<"SessionsCompactionRestoreParams">;
 export type SessionsCompactionListResult = SchemaType<"SessionsCompactionListResult">;

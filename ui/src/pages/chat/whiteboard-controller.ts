@@ -1,0 +1,845 @@
+// C.le. chat-whiteboard controller (K6-13).
+//
+// Native port of the stateful half of `laolao-whiteboard.js`: the per-session
+// RPC write queue, rev-based polling, localStorage view persistence, pointer
+// and wheel gestures, the inline note/box editor, and the entry button. Pure
+// math lives in `chat-whiteboard.ts`; DOM building and SVG painting live in
+// `whiteboard-render.ts`.
+
+import {
+  WHITEBOARD_MAX_ZOOM,
+  WHITEBOARD_MIN_ZOOM,
+  clampWhiteboardZoom,
+  describeWhiteboardHint,
+  fitWhiteboardView,
+  generateWhiteboardId,
+  parseWhiteboardView,
+  reconcileWhiteboardItem,
+  roundToTenth,
+  whiteboardBbox,
+  whiteboardKeyAllowed,
+  type WhiteboardItem,
+  type WhiteboardNoteColorId,
+  type WhiteboardView,
+} from "./chat-whiteboard.ts";
+import {
+  createWhiteboardDom,
+  exportWhiteboardPng,
+  getWhiteboardPalette,
+  renderWhiteboardScene,
+  type WhiteboardDomRefs,
+  type WhiteboardDraft,
+} from "./whiteboard-render.ts";
+
+export type WhiteboardHostMode = "gateway" | "roundtable";
+
+export interface WhiteboardControllerDeps {
+  win: Window & Record<string, unknown>;
+  doc: Document;
+  host?: WhiteboardHostMode;
+  request?: (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+  now?: () => Date;
+  pollIntervalMs?: number;
+}
+
+export interface WhiteboardPublicApi {
+  open: () => void;
+  close: () => void;
+  toggle: () => void;
+  isOpen: () => boolean;
+  exportPng: () => Promise<boolean>;
+  allowed: (key: string) => boolean;
+}
+
+export interface WhiteboardController extends WhiteboardPublicApi {
+  syncEntry: () => void;
+  dispose: () => void;
+}
+
+type Request = (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+type Stop = () => void;
+type Point = [number, number];
+type Gesture =
+  | { type: "pan"; sx: number; sy: number; vx: number; vy: number }
+  | { type: "ink"; points: Point[] }
+  | { type: "box"; x0: number; y0: number; x1: number; y1: number }
+  | {
+      type: "move" | "resize";
+      id: string;
+      sx: number;
+      sy: number;
+      orig: WhiteboardItem;
+      moved: boolean;
+    };
+
+const MAX_INK_POINTS = 2000;
+const SERVER_FIELDS = new Set(["rev", "by", "updatedAt", "deleted"]);
+// Single-key tool shortcuts, matching the legacy toolbar.
+const TOOL_KEYS = new Map<string, Parameters<typeof describeWhiteboardHint>[0]>([
+  ["v", "select"],
+  ["n", "note"],
+  ["p", "ink"],
+  ["b", "box"],
+  ["l", "link"],
+]);
+const ENTRY_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="13" rx="2"/><path d="M7.5 13.5c1.6-2.4 3-3.2 4.3-1.4 1.1 1.5 2.3 1.2 4.4-1.6"/><path d="M9 20.5h6"/></svg><span>白板</span>';
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+const asRecord = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+const asItems = (v: unknown): WhiteboardItem[] => (Array.isArray(v) ? (v as WhiteboardItem[]) : []);
+const sized = (it: WhiteboardItem) => (it.kind === "note" || it.kind === "box" ? it : null);
+
+export function createWhiteboardController(deps: WhiteboardControllerDeps): WhiteboardController {
+  const { win, doc } = deps;
+  const host = deps.host ?? "gateway";
+  const now = deps.now ?? (() => new Date());
+  const request: Request =
+    deps.request ??
+    ((method, params, timeoutMs) => {
+      const sidebar = win["__laolaoSidebar"] as { gwRequest?: Request } | undefined;
+      return sidebar?.gwRequest
+        ? sidebar.gwRequest(method, params, timeoutMs)
+        : Promise.reject(new Error("网关未连接"));
+    });
+  const idSource = { now: () => now().getTime() };
+  let activeTool: Parameters<typeof describeWhiteboardHint>[0] = "select";
+  let activeColor: WhiteboardNoteColorId = "sun";
+  const refs: WhiteboardDomRefs = createWhiteboardDom(doc, {
+    onTool: (id) => setTool(id as Parameters<typeof describeWhiteboardHint>[0]),
+    onColor: (id) => {
+      activeColor = id;
+      const it = items.get(selected);
+      if (it?.kind === "note") {
+        it.color = id;
+        save(it.id);
+      }
+      for (const [colorId, btn] of refs.colorButtons) {
+        btn.setAttribute("aria-pressed", String(colorId === id));
+      }
+      render();
+    },
+    onFit: () => fit(),
+    onDelete: () => {
+      if (selected) {
+        removeItem(selected);
+      }
+    },
+    onExport: () => {
+      void exportPng();
+    },
+    onClose: () => close(),
+  });
+  const listeners = new AbortController();
+  const on = { signal: listeners.signal };
+
+  const items = new Map<string, WhiteboardItem>();
+  const lastRev = new Map<string, number>();
+  const pending = new Map<string, number>();
+  const generation = new Map<string, number>();
+  const gone = new Set<string>();
+  let key = "";
+  let rev = 0;
+  let loaded = false;
+  let selected = "";
+  let linkFrom = "";
+  let view: WhiteboardView = parseWhiteboardView(null);
+  let gesture: Gesture | null = null;
+  let draft: WhiteboardDraft | null = null;
+  let press: { t: number; x: number; y: number; id: string } | null = null;
+  let chain: Promise<void> = Promise.resolve();
+  let stopPoll: Stop | null = null;
+  let statusTimer = 0;
+  let entry: HTMLButtonElement | null = null;
+  let disposed = false;
+  refs.dialog.hidden = true;
+
+  // Shared schedulers pause themselves while the page is hidden; plain intervals are the fallback.
+  function schedule(fn: () => void, ms: number, quietName = ""): Stop {
+    let alive = true;
+    const tick = () => alive && !disposed && fn();
+    const quiet = win["__pinkieQuiet"] as
+      | { interval?: (n: string, f: () => void, ms: number) => unknown }
+      | undefined;
+    const watch = (
+      win["Pinkie"] as { domWatch?: { poll?: (f: () => void, ms: number) => unknown } } | undefined
+    )?.domWatch;
+    let handle: unknown;
+    if (quietName && quiet?.interval) {
+      handle = quiet.interval(quietName, tick, ms);
+    } else if (watch?.poll) {
+      handle = watch.poll(tick, ms);
+    } else {
+      handle = win.setInterval(tick, ms);
+    }
+    return () => {
+      alive = false;
+      if (typeof handle === "function") {
+        (handle as Stop)();
+      } else if (typeof handle === "number") {
+        win.clearInterval(handle);
+      } else if (typeof asRecord(handle).stop === "function") {
+        (handle as { stop: Stop }).stop();
+      }
+    };
+  }
+
+  function currentKey(): string {
+    const url = new URL(win.location.href);
+    if (host === "roundtable") {
+      return (
+        url.searchParams.get("r") ||
+        url.searchParams.get("id") ||
+        (/[a-f0-9]{32}/u.exec(url.pathname)?.[0] ?? "")
+      );
+    }
+    const pane = doc.querySelector("openclaw-chat-pane") as
+      | (Element & { state?: { sessionKey?: unknown } })
+      | null;
+    const sessionKey = pane?.state?.sessionKey;
+    return typeof sessionKey === "string" && sessionKey
+      ? sessionKey
+      : (url.searchParams.get("session") ?? "");
+  }
+  const allowed = (k: string): boolean => whiteboardKeyAllowed(k, host);
+  const isOpen = (): boolean => refs.dialog.isConnected && !refs.dialog.hidden;
+  const editingId = (): string => (refs.editor.hidden ? "" : (refs.editor.dataset.id ?? ""));
+  const hint = (): string =>
+    describeWhiteboardHint(activeTool, /Mac|iPhone|iPad/iu.test(win.navigator.userAgent));
+
+  function say(text: string): void {
+    refs.statusEl.textContent = text;
+    win.clearTimeout(statusTimer);
+    statusTimer = win.setTimeout(() => {
+      if (refs.statusEl.textContent === text) {
+        refs.statusEl.textContent = hint();
+      }
+    }, 6000);
+  }
+  function render(): void {
+    renderWhiteboardScene(doc, refs, { items, selected, view, draft });
+    refs.delBtn.disabled = !selected;
+    refs.zoomLabel.textContent = `${Math.round(view.z * 100)}%`;
+  }
+  function setTool(id: Parameters<typeof describeWhiteboardHint>[0]): void {
+    activeTool = id;
+    linkFrom = "";
+    for (const [toolId, btn] of refs.toolButtons) {
+      btn.setAttribute("aria-pressed", String(toolId === id));
+    }
+    say(hint());
+    render();
+  }
+
+  // ---------- sync ----------
+  function take(it: WhiteboardItem, keepLocal = false): void {
+    lastRev.set(it.id, it.rev);
+    const action = reconcileWhiteboardItem(it, {
+      existing: items.get(it.id),
+      isGone: gone.has(it.id),
+      keepLocal,
+      selectedId: selected,
+    });
+    if (action.kind === "delete") {
+      items.delete(it.id);
+      selected = action.clearSelection ? "" : selected;
+    } else if (action.kind !== "skip") {
+      items.set(it.id, action.item);
+    }
+  }
+  const busy = (id: string): boolean =>
+    pending.has(id) ||
+    (gesture !== null && "id" in gesture && gesture.id === id) ||
+    editingId() === id;
+
+  function queue(build: () => unknown[], id: string): void {
+    const k = key;
+    const gen = generation.get(id) ?? 0;
+    pending.set(id, (pending.get(id) ?? 0) + 1);
+    chain = chain.then(async () => {
+      try {
+        const ops = k === key && (generation.get(id) ?? 0) === gen ? build() : [];
+        if (!ops.length) {
+          return;
+        }
+        const r = asRecord(await request("pinkie.whiteboard.apply", { sessionKey: k, ops }));
+        if (k !== key) {
+          return;
+        }
+        for (const it of asItems(r.applied)) {
+          take(it, (pending.get(it.id) ?? 0) > 1);
+        }
+        const conflicts = asItems(r.conflicts);
+        for (const it of conflicts) {
+          generation.set(it.id, (generation.get(it.id) ?? 0) + 1);
+          gone.delete(it.id);
+          take(it);
+        }
+        if (conflicts.length) {
+          say("这处刚被改过，已换成最新的，没有盖掉别人的改动");
+        }
+      } catch (error) {
+        if (k === key) {
+          say(`没存上：${errorText(error)}`);
+          await pull(true);
+        }
+      } finally {
+        const n = (pending.get(id) ?? 1) - 1;
+        if (n) {
+          pending.set(id, n);
+        } else {
+          pending.delete(id);
+        }
+        render();
+      }
+    });
+  }
+  function save(id: string): void {
+    queue(() => {
+      const it = items.get(id);
+      if (!it || gone.has(id)) {
+        return [];
+      }
+      const item = Object.fromEntries(
+        Object.entries(it).filter(([field]) => !SERVER_FIELDS.has(field)),
+      );
+      return [{ op: "put", baseRev: lastRev.get(id) ?? 0, item }];
+    }, id);
+  }
+  function add<T extends WhiteboardItem>(item: T): T {
+    items.set(item.id, item);
+    selected = item.id;
+    save(item.id);
+    render();
+    return item;
+  }
+  function removeItem(id: string): void {
+    if (!items.delete(id)) {
+      return;
+    }
+    gone.add(id);
+    for (const l of items.values()) {
+      if (l.kind === "link" && (l.from === id || l.to === id)) {
+        items.delete(l.id);
+      }
+    }
+    selected = selected === id ? "" : selected;
+    queue(() => {
+      const baseRev = lastRev.get(id) ?? 0;
+      return baseRev ? [{ op: "del", id, baseRev }] : [];
+    }, id);
+    render();
+  }
+  async function pull(full = false): Promise<void> {
+    const k = key;
+    if (!k) {
+      return;
+    }
+    try {
+      const r = asRecord(
+        await request("pinkie.whiteboard.get", { sessionKey: k, since: full ? 0 : rev }),
+      );
+      if (k !== key) {
+        return;
+      }
+      if (full) {
+        items.clear();
+        gone.clear();
+        lastRev.clear();
+      }
+      let byPinkie = 0;
+      for (const it of asItems(r.items)) {
+        if (!full && busy(it.id)) {
+          continue;
+        }
+        byPinkie += !full && loaded && it.by === "pinkie" ? 1 : 0;
+        take(it);
+      }
+      const serverRev = typeof r.rev === "number" ? r.rev : 0;
+      rev = full ? serverRev : Math.max(rev, serverRev);
+      const first = !loaded;
+      loaded = true;
+      if (byPinkie) {
+        say(`碧琪刚动了白板上的 ${byPinkie} 处`);
+      } else if (first) {
+        say(hint());
+      }
+      render();
+    } catch (error) {
+      say(`白板没连上：${errorText(error)}`);
+    }
+  }
+
+  // ---------- view ----------
+  const viewKey = (k: string): string => `pinkie-whiteboard-view:${k}`;
+  function loadView(k: string): WhiteboardView {
+    try {
+      return parseWhiteboardView(win.localStorage.getItem(viewKey(k)));
+    } catch {
+      return parseWhiteboardView(null);
+    }
+  }
+  function saveView(): void {
+    try {
+      win.localStorage.setItem(viewKey(key), JSON.stringify(view));
+    } catch {
+      // Storage blocked or full: the view just won't survive a reload.
+    }
+  }
+  const stage = (): DOMRect => refs.svg.getBoundingClientRect();
+  function zoomAt(factor: number, cx: number, cy: number): void {
+    commitEdit();
+    const { x, y, z } = view;
+    if ((factor > 1 && z >= WHITEBOARD_MAX_ZOOM) || (factor < 1 && z <= WHITEBOARD_MIN_ZOOM)) {
+      return;
+    }
+    const nz = clampWhiteboardZoom(z * factor);
+    view = { x: cx - (cx - x) * (nz / z), y: cy - (cy - y) * (nz / z), z: nz };
+    saveView();
+    render();
+  }
+  const zoomCentre = (factor: number): void =>
+    zoomAt(factor, stage().width / 2, stage().height / 2);
+  function fit(): void {
+    commitEdit();
+    const boxes = [...items.values()].flatMap((it) => whiteboardBbox(it) ?? []);
+    const x = Math.min(...boxes.map((b) => b.x));
+    const y = Math.min(...boxes.map((b) => b.y));
+    const bounds = boxes.length
+      ? {
+          x,
+          y,
+          w: Math.max(...boxes.map((b) => b.x + b.w)) - x,
+          h: Math.max(...boxes.map((b) => b.y + b.h)) - y,
+        }
+      : null;
+    view = fitWhiteboardView(bounds, stage().width, stage().height);
+    saveView();
+    render();
+  }
+  const toWorld = (ev: PointerEvent): Point => [
+    (ev.clientX - stage().left - view.x) / view.z,
+    (ev.clientY - stage().top - view.y) / view.z,
+  ];
+
+  // ---------- inline editor ----------
+  function openEditor(it: WhiteboardItem | undefined): void {
+    const box = it && sized(it);
+    if (!box) {
+      return;
+    }
+    const ta = refs.editor;
+    const isNote = box.kind === "note";
+    const { x, y, z } = view;
+    ta.value = (box.kind === "note" ? box.text : box.label) || "";
+    ta.dataset.id = box.id;
+    ta.maxLength = isNote ? 2000 : 200;
+    ta.placeholder = isNote ? "写点什么" : "分组名字";
+    ta.setAttribute("aria-label", isNote ? "便签内容" : "分组名字");
+    Object.assign(ta.style, {
+      left: `${roundToTenth(box.x * z + x)}px`,
+      top: `${roundToTenth(box.y * z + y)}px`,
+      width: `${roundToTenth(Math.max(120, box.w * z))}px`,
+      height: `${roundToTenth(isNote ? Math.max(60, box.h * z) : 36)}px`,
+      fontSize: `${roundToTenth(Math.max(12, 14 * z))}px`,
+    });
+    ta.hidden = false;
+    ta.focus({ preventScroll: true });
+    ta.select();
+    render();
+  }
+  function commitEdit(cancel = false): void {
+    const ta = refs.editor;
+    if (ta.hidden) {
+      return;
+    }
+    ta.hidden = true;
+    const it = items.get(ta.dataset.id ?? "");
+    if (it?.kind === "note" && !cancel && ta.value !== it.text) {
+      it.text = ta.value.slice(0, 2000);
+      save(it.id);
+    } else if (it?.kind === "box" && !cancel && ta.value !== it.label) {
+      it.label = ta.value.slice(0, 200);
+      save(it.id);
+    }
+    render();
+    refs.dialog.focus({ preventScroll: true });
+  }
+
+  // ---------- pointer / wheel / keys ----------
+  const newNote = ([wx, wy]: Point) =>
+    add({
+      id: generateWhiteboardId("note", idSource),
+      kind: "note",
+      rev: 0,
+      x: roundToTenth(wx - 80),
+      y: roundToTenth(wy - 60),
+      w: 160,
+      h: 120,
+      text: "",
+      color: activeColor,
+    });
+
+  function down(ev: PointerEvent): void {
+    if (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 1) {
+      return;
+    }
+    // Re-rendering swaps the pressed node, so focus and double-click are handled here, not natively.
+    ev.preventDefault();
+    commitEdit();
+    refs.dialog.focus({ preventScroll: true });
+    const world = toWorld(ev);
+    const target = ev.target instanceof Element ? ev.target : null;
+    const item = items.get(target?.closest("[data-id]")?.getAttribute("data-id") ?? "");
+    const handle = items.get(target?.closest("[data-handle]")?.getAttribute("data-handle") ?? "");
+    const t = win.performance.now();
+    const last = press;
+    press = { t, x: ev.clientX, y: ev.clientY, id: item?.id ?? "" };
+    if (
+      activeTool === "select" &&
+      ev.button === 0 &&
+      !handle &&
+      last?.id === press.id &&
+      t - last.t < 450 &&
+      Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 8
+    ) {
+      press = null;
+      gesture = null;
+      openEditor(item ?? newNote(world));
+      return;
+    }
+    refs.svg.setPointerCapture?.(ev.pointerId);
+    const base = { sx: ev.clientX, sy: ev.clientY, moved: false };
+    gesture = null;
+    if (ev.button === 1 || (activeTool === "select" && !item && !handle)) {
+      if (activeTool === "select") {
+        selected = "";
+      }
+      gesture = { type: "pan", sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
+    } else if (activeTool === "ink" || (ev.pointerType === "pen" && !item && !handle)) {
+      gesture = { type: "ink", points: [[roundToTenth(world[0]), roundToTenth(world[1])]] };
+    } else if (activeTool === "box") {
+      gesture = { type: "box", x0: world[0], y0: world[1], x1: world[0], y1: world[1] };
+    } else if (activeTool === "note") {
+      const it = newNote(world);
+      setTool("select");
+      openEditor(it);
+      return;
+    } else if (activeTool === "link") {
+      if (!item || item.kind === "link") {
+        linkFrom = "";
+        say("连线取消了");
+      } else if (!linkFrom) {
+        linkFrom = item.id;
+        say("再点要连到的那个");
+      } else if (linkFrom !== item.id) {
+        add({
+          id: generateWhiteboardId("link", idSource),
+          kind: "link",
+          rev: 0,
+          from: linkFrom,
+          to: item.id,
+          label: "",
+        });
+        linkFrom = "";
+        say("连上了");
+      }
+    } else if (handle) {
+      gesture = { type: "resize", id: handle.id, orig: structuredClone(handle), ...base };
+    } else if (item) {
+      selected = item.id;
+      gesture =
+        item.kind === "link"
+          ? null
+          : { type: "move", id: item.id, orig: structuredClone(item), ...base };
+    }
+    if (gesture?.type === "ink") {
+      draft = { kind: "ink", color: getWhiteboardPalette(doc).ink, points: gesture.points };
+    } else if (gesture?.type === "box") {
+      draft = {
+        kind: "box",
+        x: Math.min(gesture.x0, gesture.x1),
+        y: Math.min(gesture.y0, gesture.y1),
+        w: Math.abs(gesture.x1 - gesture.x0),
+        h: Math.abs(gesture.y1 - gesture.y0),
+      };
+    } else {
+      draft = null;
+    }
+    render();
+  }
+  function move(ev: PointerEvent): void {
+    const g = gesture;
+    if (g?.type === "pan") {
+      view = { ...view, x: g.vx + ev.clientX - g.sx, y: g.vy + ev.clientY - g.sy };
+    } else if (g?.type === "ink") {
+      const [x, y] = toWorld(ev);
+      const [lx, ly] = g.points[g.points.length - 1];
+      if (Math.hypot(x - lx, y - ly) * view.z < 2) {
+        return;
+      }
+      g.points.push([roundToTenth(x), roundToTenth(y)]);
+    } else if (g?.type === "box") {
+      [g.x1, g.y1] = toWorld(ev);
+      draft = {
+        kind: "box",
+        x: Math.min(g.x0, g.x1),
+        y: Math.min(g.y0, g.y1),
+        w: Math.abs(g.x1 - g.x0),
+        h: Math.abs(g.y1 - g.y0),
+      };
+    } else if (g) {
+      const it = items.get(g.id);
+      g.moved ||= Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) > 2;
+      if (!it || !g.moved) {
+        return;
+      }
+      const dx = (ev.clientX - g.sx) / view.z;
+      const dy = (ev.clientY - g.sy) / view.z;
+      const box = sized(it);
+      const orig = sized(g.orig);
+      if (it.kind === "ink" && g.orig.kind === "ink") {
+        it.points = g.orig.points.map(
+          ([x, y]): Point => [roundToTenth(x + dx), roundToTenth(y + dy)],
+        );
+      } else if (box && orig && g.type === "resize") {
+        box.w = roundToTenth(Math.max(48, orig.w + dx));
+        box.h = roundToTenth(Math.max(32, orig.h + dy));
+      } else if (box && orig) {
+        box.x = roundToTenth(orig.x + dx);
+        box.y = roundToTenth(orig.y + dy);
+      }
+    } else {
+      return;
+    }
+    render();
+  }
+  function up(): void {
+    const g = gesture;
+    gesture = null;
+    draft = null;
+    if (g?.type === "pan") {
+      saveView();
+    } else if (g?.type === "ink" && g.points.length >= 2) {
+      const step = Math.ceil(g.points.length / MAX_INK_POINTS);
+      const points = g.points.filter((point, i) => i % step === 0 || i === g.points.length - 1);
+      add({ id: generateWhiteboardId("ink", idSource), kind: "ink", rev: 0, points, width: 2 });
+      selected = "";
+    } else if (g?.type === "box") {
+      let x = Math.min(g.x0, g.x1);
+      let y = Math.min(g.y0, g.y1);
+      let w = Math.abs(g.x1 - g.x0);
+      let h = Math.abs(g.y1 - g.y0);
+      // A click (or a tiny drag) drops a default-sized group at the press point.
+      if (w < 24 || h < 24) {
+        x = g.x0;
+        y = g.y0;
+        w = 280;
+        h = 180;
+      }
+      const it = add({
+        id: generateWhiteboardId("box", idSource),
+        kind: "box",
+        rev: 0,
+        x: roundToTenth(x),
+        y: roundToTenth(y),
+        w: roundToTenth(w),
+        h: roundToTenth(h),
+        label: "",
+      });
+      setTool("select");
+      openEditor(it);
+    } else if (g && g.type !== "ink" && g.moved) {
+      save(g.id);
+    }
+    render();
+  }
+  function wheel(ev: WheelEvent): void {
+    ev.preventDefault();
+    if (ev.ctrlKey || ev.metaKey) {
+      zoomAt(Math.exp(-ev.deltaY / 300), ev.clientX - stage().left, ev.clientY - stage().top);
+      return;
+    }
+    commitEdit();
+    view = { ...view, x: view.x - ev.deltaX, y: view.y - ev.deltaY };
+    saveView();
+    render();
+  }
+  function keydown(ev: KeyboardEvent): void {
+    if (ev.target === refs.editor || ev.altKey) {
+      return;
+    }
+    const tool = ev.ctrlKey || ev.metaKey ? undefined : TOOL_KEYS.get(ev.key.toLowerCase());
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      if (selected) {
+        selected = "";
+        render();
+      } else {
+        close();
+      }
+    } else if ((ev.key === "Delete" || ev.key === "Backspace") && selected) {
+      ev.preventDefault();
+      removeItem(selected);
+    } else if (!ev.ctrlKey && !ev.metaKey && (ev.key === "+" || ev.key === "=" || ev.key === "-")) {
+      zoomCentre(ev.key === "-" ? 1 / 1.25 : 1.25);
+    } else if (!ev.ctrlKey && !ev.metaKey && ev.key === "0") {
+      fit();
+    } else if (tool) {
+      setTool(tool);
+    }
+  }
+
+  refs.svg.addEventListener("pointerdown", down, on);
+  refs.svg.addEventListener("pointermove", move, on);
+  refs.svg.addEventListener("pointerup", up, on);
+  refs.svg.addEventListener("pointercancel", up, on);
+  refs.svg.addEventListener("wheel", wheel, { ...on, passive: false });
+  refs.dialog.addEventListener("keydown", keydown, on);
+  // Toolbar buttons rendered by whiteboard-render.ts carry `data-action`.
+  refs.dialog.addEventListener(
+    "click",
+    (ev) => {
+      const action =
+        ev.target instanceof Element
+          ? ev.target.closest("[data-action]")?.getAttribute("data-action")
+          : null;
+      const actions: Record<string, () => void> = {
+        close,
+        fit,
+        export: () => void exportPng(),
+        "zoom-in": () => zoomCentre(1.25),
+        "zoom-out": () => zoomCentre(1 / 1.25),
+      };
+      actions[action ?? ""]?.();
+    },
+    on,
+  );
+  refs.editor.addEventListener("blur", () => commitEdit(), on);
+  refs.editor.addEventListener(
+    "keydown",
+    (ev) => {
+      ev.stopPropagation();
+      const isBox = items.get(refs.editor.dataset.id ?? "")?.kind === "box";
+      if (ev.key === "Escape" || (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey || isBox))) {
+        ev.preventDefault();
+        commitEdit(ev.key === "Escape");
+      }
+    },
+    on,
+  );
+  win.addEventListener("resize", () => commitEdit(), on);
+
+  // ---------- lifecycle ----------
+  async function exportPng(): Promise<boolean> {
+    if (!items.size) {
+      say("白板还是空的");
+      return false;
+    }
+    try {
+      const ok = Boolean(await exportWhiteboardPng(doc, win, items, now));
+      say(ok ? "已导出 PNG" : "导出没成功");
+      return ok;
+    } catch (error) {
+      say(`导出没成功：${errorText(error)}`);
+      return false;
+    }
+  }
+  function open(): void {
+    const k = currentKey();
+    if (!allowed(k)) {
+      return;
+    }
+    if (!refs.dialog.isConnected) {
+      doc.body.append(refs.dialog);
+    }
+    if (k !== key) {
+      key = k;
+      for (const store of [items, gone, lastRev, pending, generation]) {
+        store.clear();
+      }
+      rev = 0;
+      loaded = false;
+      selected = "";
+      linkFrom = "";
+      press = null;
+      view = loadView(k);
+      say("正在打开白板…");
+    }
+    refs.dialog.hidden = false;
+    stopPoll?.();
+    stopPoll = schedule(() => !gesture && !doc.hidden && void pull(), deps.pollIntervalMs ?? 2000);
+    render();
+    refs.dialog.focus({ preventScroll: true });
+    syncEntry();
+    void pull(true);
+  }
+  function close(): void {
+    if (!isOpen()) {
+      return;
+    }
+    commitEdit();
+    refs.dialog.hidden = true;
+    stopPoll?.();
+    stopPoll = null;
+    gesture = null;
+    draft = null;
+    syncEntry();
+    if (entry && !entry.hidden) {
+      entry.focus({ preventScroll: true });
+    }
+  }
+  const toggle = (): void => (isOpen() ? close() : open());
+
+  function syncEntry(): void {
+    if (disposed || !doc.body) {
+      return;
+    }
+    const k = currentKey();
+    const show = allowed(k);
+    if (show && !entry) {
+      entry = doc.createElement("button");
+      entry.type = "button";
+      entry.className = "pk-whiteboard-entry";
+      entry.title = "打开这个会话的白板";
+      entry.setAttribute("aria-haspopup", "dialog");
+      entry.innerHTML = ENTRY_ICON;
+      entry.addEventListener("click", toggle);
+      // Roundtable's top-right is the seat bar, so the entry joins the row above the composer.
+      const row = host === "roundtable" ? doc.querySelector(".compose-context") : null;
+      entry.classList.toggle("is-inline", Boolean(row));
+      (row ?? doc.body).append(entry);
+    }
+    if (entry) {
+      entry.hidden = !show;
+      entry.setAttribute("aria-expanded", String(isOpen()));
+    }
+    if (isOpen() && k !== key) {
+      if (show) {
+        open();
+      } else {
+        close();
+      }
+    }
+  }
+
+  if (doc.body) {
+    syncEntry();
+  } else {
+    doc.addEventListener("DOMContentLoaded", syncEntry, { ...on, once: true });
+  }
+
+  function dispose(): void {
+    close();
+    disposed = true;
+    listeners.abort();
+    win.clearTimeout(statusTimer);
+    entry?.remove();
+    entry = null;
+    refs.dialog.remove();
+  }
+
+  return { open, close, toggle, isOpen, exportPng, allowed, syncEntry, dispose };
+}
