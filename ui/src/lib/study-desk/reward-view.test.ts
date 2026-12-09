@@ -117,7 +117,17 @@ describe("N16 reward view wiring", () => {
     localStorage.setItem(
       pagesKey,
       JSON.stringify({
-        panes: [{ view: "reward", rewardSummary: { stars: 5, accuracy: 0.9, ms: 188_000 } }],
+        panes: [
+          {
+            view: "reward",
+            rewardSummary: {
+              stars: 5,
+              accuracy: 0.9,
+              ms: 188_000,
+              jar: { today: 2, goal: 2, unit: "sets", filledNow: true },
+            },
+          },
+        ],
       }),
     );
     const before = Object.keys(globalThis).filter((k) => k.startsWith("__"));
@@ -134,6 +144,7 @@ describe("N16 reward view wiring", () => {
     desk.toggleChat(false);
     const screen = document.querySelector<HTMLElement>("#pinkie-study-desk .pk-done");
     expect(screen?.dataset.state).toBe("ok");
+    expect(screen!.querySelector(".pk-done-event, .pk-done-line")).toBeNull();
     await tick(30);
     expect(screen?.querySelector(".pk-done-stats b")?.textContent).toBe("+5");
     expect(Object.keys(globalThis).filter((k) => k.startsWith("__"))).toEqual(before);

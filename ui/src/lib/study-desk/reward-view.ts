@@ -83,6 +83,7 @@ export function createRewardViewSpec(deps: RewardViewDeps = {}): RewardViewSpec 
           ? () => deps.onRetry?.(ctx, sessionId) ?? false
           : undefined;
       let screen: RewardCompleteHandle | null = controller.completeScreen(host, summary, {
+        showCommentary: false,
         onAgain: deps.onAgain ? () => deps.onAgain?.(ctx) : undefined,
         onBack: () => ctx.go("notes"),
         onRetry: retry,
