@@ -421,6 +421,79 @@ export function createMetreBoardHandlers(
       }
     },
 
+    "metre.subagent.stop": async ({ params, respond, ...request }) => {
+      try {
+        const current = resolveSubsystem();
+        const raw = paramRecord(params).childThreadId;
+        if (typeof raw !== "string" || raw.trim() === "") {
+          reject(respond, "childThreadId is required");
+          return;
+        }
+        const childThreadId = raw.trim();
+        const threads = current.listThreads();
+        const target = threads.find((entry) => entry.threadId === childThreadId);
+        if (!target) {
+          reject(respond, `unknown thread ${childThreadId}`);
+          return;
+        }
+        // Only a real child thread may be stopped: it must have a parent that is not itself,
+        // and must not be the parent of any other thread (i.e. a parent/root session).
+        const isParentOfOthers = threads.some((entry) => entry.parentThreadId === childThreadId);
+        if (!target.parentThreadId || target.parentThreadId === childThreadId || isParentOfOthers) {
+          reject(respond, `thread ${childThreadId} is not a child thread; refusing to stop`);
+          return;
+        }
+        const bridge = resolveBridge();
+        const parentHasOpenBridgeSession = bridge
+          .listSessions()
+          .some(
+            (session) => session.threadId === target.parentThreadId && session.status !== "closed",
+          );
+        const isExternal = bridge
+          .listSessions()
+          .some((session) => session.threadId === childThreadId && session.status !== "closed");
+        if (
+          !isExternal &&
+          parentHasOpenBridgeSession &&
+          !ACTIVE_LIFECYCLE_STATES.has(current.lifecycle.getState(childThreadId).state)
+        ) {
+          // External engine without an independent child thread: never fall back to the parent.
+          respond(true, {
+            changed: false,
+            stopped: false,
+            unsupported: true,
+            reason: "external engine has no independent child thread",
+            childThreadId,
+          });
+          return;
+        }
+        if (
+          !isExternal &&
+          !ACTIVE_LIFECYCLE_STATES.has(current.lifecycle.getState(childThreadId).state)
+        ) {
+          respond(true, { changed: false, stopped: false, childThreadId });
+          return;
+        }
+        let stopped = false;
+        try {
+          if (isExternal) {
+            await bridge.stopSession(childThreadId, { reason: "metre_subagent_stop" });
+            stopped = true;
+          } else {
+            stopped = await abortSession(childThreadId, request as MetreBoardAbortContext);
+          }
+        } catch {
+          stopped = false;
+        }
+        respond(true, { changed: stopped, stopped, childThreadId });
+      } catch (error) {
+        if (!isDomainError(error)) {
+          throw error;
+        }
+        respond(false, undefined, toInvalidRequest(error));
+      }
+    },
+
     "metre.board.snapshot": ({ params, respond }) => {
       const parsedScope = readScope(paramRecord(params), respond);
       if (!parsedScope.ok) {
