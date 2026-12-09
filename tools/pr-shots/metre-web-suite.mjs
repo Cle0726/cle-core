@@ -241,6 +241,45 @@ async function captureUrl(query, theme, filename, viewport) {
     await page.waitForFunction(() => Boolean(window.Pinkie?.metreWeb?.ready), null, {
       timeout: 15000,
     });
+    if (
+      new URLSearchParams(query).get("scenario") === "mw-split-board" &&
+      viewport === VIEWPORTS.narrow
+    ) {
+      const header = page.locator("metre-ensemble-board .board-head");
+      await header.waitFor({ state: "visible" });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await header.evaluate((head) => {
+        const title = head.querySelector(".board-title");
+        const actions = head.querySelectorAll(".board-head__actions button");
+        if (
+          title?.textContent.trim() !== "总谱" ||
+          !head.querySelector(".action-btn--pause") ||
+          !head.querySelector(".action-btn--stop")
+        ) {
+          throw new Error("Missing split-board title or transport controls");
+        }
+        // A text range measures both glyphs even if overflow clips the second one.
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const text = range.getBoundingClientRect();
+        const box = title.getBoundingClientRect();
+        const frame = head.getBoundingClientRect();
+        if (
+          text.width <= 0 ||
+          text.height <= 0 ||
+          text.left < Math.max(box.left, frame.left, 0) - 0.5 ||
+          text.right > Math.min(box.right, frame.right, innerWidth) + 0.5
+        ) {
+          throw new Error("Narrow split-board clips its title");
+        }
+        for (const action of actions) {
+          const button = action.getBoundingClientRect();
+          if (button.width <= 0 || button.height <= 0 || button.top < text.bottom - 0.5) {
+            throw new Error("Narrow split-board actions must be visible below the full title");
+          }
+        }
+      });
+    }
     // fullPage: true -- the gallery page (`?gallery=1`) stacks all eleven
     // labeled component sections vertically in one tall <main>, far taller
     // than any single viewport. Without this, the capture silently clips to
