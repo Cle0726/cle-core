@@ -121,6 +121,7 @@ describe("boot registry", () => {
       "670-game-hud.ts",
       "680-game-loadout.ts",
       "690-classic-shell.ts",
+      "745-deep-think.ts",
     ]);
   });
 
