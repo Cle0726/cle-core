@@ -190,6 +190,22 @@ await captureShots({
     if (!cover.opaque || cover.covered) {
       throw new Error(`outline panel not opaque/on top: ${JSON.stringify(cover)}`);
     }
+    // kreview4 ③: the panel must not run over the workspace rail (820 cut its top-left corner).
+    const rail = await page.evaluate(() => {
+      const p = document.querySelector(".pinkie-outline")?.getBoundingClientRect();
+      const r = document.querySelector(".chat-workspace-rail")?.getBoundingClientRect();
+      if (!p || !r || !r.width || !r.height) {
+        return { rail: false };
+      }
+      const overlap =
+        Math.max(0, Math.min(p.right, r.right) - Math.max(p.left, r.left)) *
+        Math.max(0, Math.min(p.bottom, r.bottom) - Math.max(p.top, r.top));
+      return { rail: true, overlap, gap: Math.round(r.left - p.right) };
+    });
+    console.log("[session-tools] outline rail", JSON.stringify(rail));
+    if (rail.rail && rail.overlap > 0) {
+      throw new Error(`outline panel overlaps .chat-workspace-rail: ${JSON.stringify(rail)}`);
+    }
   },
 });
 
