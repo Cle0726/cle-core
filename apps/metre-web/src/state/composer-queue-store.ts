@@ -52,6 +52,10 @@ export function clipQueueText(text: string, limit: number): string {
   return chars.length > limit ? chars.slice(0, limit).join("") + "…" : text;
 }
 
+export function queueItemInFlight(item: ComposerQueueItem | undefined): boolean {
+  return item?.kind === "steered" || item?.sendState === "unconfirmed";
+}
+
 /**
  * Swap `id` with its neighbor in the given direction. Returns the same array
  * reference (by value equality, a new array) or `null` when the move is a
@@ -66,7 +70,18 @@ export function reorderQueue(
   if (index < 0) {
     return null;
   }
-  const target = direction === "up" ? index - 1 : index + 1;
+  const step = direction === "up" ? -1 : 1;
+  let target = index + step;
+  while (
+    target >= 0 &&
+    target < items.length &&
+    items[target]?.sessionKey !== items[index]?.sessionKey
+  ) {
+    target += step;
+  }
+  if (queueItemInFlight(items[index]) || queueItemInFlight(items[target])) {
+    return null;
+  }
   if (target < 0 || target >= items.length) {
     return null;
   }
@@ -111,5 +126,5 @@ export function editQueueItem(
 
 /** Whether the "steer now" action is available for an item (not mid-steer already). */
 export function canSteerQueueItem(item: ComposerQueueItem): boolean {
-  return item.kind !== "steered";
+  return !queueItemInFlight(item);
 }

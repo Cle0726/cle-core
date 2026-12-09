@@ -244,7 +244,7 @@ const cardLuma = {};
 const browser = await chromium.launch({ headless: true });
 
 async function queueTexts(page) {
-  return page.locator("metre-composer-queue li .text").allTextContents();
+  return page.locator("metre-queue-strip li .text").allTextContents();
 }
 
 async function capture(viewport, theme) {
@@ -290,8 +290,9 @@ async function capture(viewport, theme) {
       await input.fill(text);
       await input.press("Enter");
     }
+    await page.locator("metre-queue-strip .toggle").click();
     await page
-      .locator("metre-composer-queue li")
+      .locator("metre-queue-strip li")
       .nth(1)
       .waitFor({ state: "visible", timeout: 10_000 });
     const queued = await queueTexts(page);
@@ -325,8 +326,8 @@ async function capture(viewport, theme) {
         }
         return null;
       };
-      const queue = deep(host?.shadowRoot ?? document, "metre-composer-queue");
-      const card = queue?.shadowRoot?.querySelector(".card");
+      const queue = deep(host?.shadowRoot ?? document, "metre-queue-strip");
+      const card = queue?.shadowRoot?.querySelector(".strip");
       const buttons = [...(queue?.shadowRoot?.querySelectorAll("li button") ?? [])];
       const textarea = deep(document, "metre-composer-bar")?.shadowRoot?.querySelector("textarea");
       const probe = document.createElement("div");
@@ -343,7 +344,7 @@ async function capture(viewport, theme) {
         textareaDisabled: textarea ? textarea.disabled : null,
         disabledButtons: buttons
           .filter((button) => button.disabled)
-          .map((button) => `${button.closest("li")?.dataset.id ?? "?"}:${button.dataset.action}`),
+          .map((button) => `${button.closest("li")?.dataset.id ?? "?"}:${button.className}`),
         buttonCount: buttons.length,
         firstRowId: queue?.shadowRoot?.querySelector("li")?.dataset.id ?? null,
         // The shell renders inside shadow roots, which body.textContent does not reach: walk them.
@@ -384,7 +385,7 @@ async function capture(viewport, theme) {
     }
     // Only the first row's "move up" and the last row's "move down" may be disabled.
     const allowedDisabled = new Set([`${visual.firstRowId}:up`]);
-    const lastId = await page.locator("metre-composer-queue li").last().getAttribute("data-id");
+    const lastId = await page.locator("metre-queue-strip li").last().getAttribute("data-id");
     allowedDisabled.add(`${lastId}:down`);
     const unexpected = visual.disabledButtons.filter((entry) => !allowedDisabled.has(entry));
     if (visual.buttonCount !== 10 || unexpected.length > 0) {
@@ -402,20 +403,24 @@ async function capture(viewport, theme) {
     }
     await page.screenshot({ path: path.join(out, `${name}-queued.png`), timeout: 30_000 });
 
-    // 2. The turn ends: exactly the first queued message goes out, the second keeps waiting.
+    // Stopping pauses this existing strip. Finishing the mocked turn must not
+    // send the head until the user resumes it through the same component.
+    await page.locator('metre-composer-bar button[aria-label="停止"]').click();
+    const resume = page.locator("metre-queue-strip .resume");
+    await resume.waitFor({ state: "visible" });
     await page.evaluate(() => window.prShotsK83.finishTurn());
+    await page.locator('metre-composer-bar button[aria-label="停止"]').waitFor({ state: "hidden" });
+    if (await page.evaluate(() => window.prShotsK83.state.sends.length !== 0)) {
+      fail("queue sent before resume");
+    }
+    await page.screenshot({ path: path.join(out, `${name}-paused.png`), timeout: 30_000 });
+    await resume.click();
     await page.waitForFunction(() => window.prShotsK83.state.sends.length >= 1, null, {
       timeout: 10_000,
     });
-    await page.waitForFunction(
-      () =>
-        document.querySelector("metre-app")?.shadowRoot?.querySelector("metre-composer-queue") !==
-        null,
-      null,
-      { timeout: 5_000 },
-    );
+    await page.locator("metre-queue-strip").waitFor({ state: "visible" });
     await page
-      .locator("metre-composer-queue li")
+      .locator("metre-queue-strip li")
       .nth(1)
       .waitFor({ state: "detached", timeout: 10_000 });
     await page.waitForTimeout(300);

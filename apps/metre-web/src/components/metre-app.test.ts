@@ -28,6 +28,7 @@ import {
   canRenderLiveLockGate,
   closeLiveOverlay,
   deriveConnectionModel,
+  HOME_STAGE_DEFAULT_MODEL,
   MetreApp,
   MetreThreadBridge,
   nextSidebarToggle,
@@ -58,6 +59,8 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import type { CompareModel } from "../state/compare-state.js";
+import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import { loadScenarioFixture } from "../testing/scenario-loader.js";
 import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
@@ -324,6 +327,12 @@ describe("deriveConnectionModel", () => {
 // by design (see metre-app.ts file header), so -- same rationale as
 // MetreThreadBridge/resolveWorkspaceShortcut/deriveConnectionModel above --
 // these are exercised directly without mounting any Lit component.
+
+describe("HOME_STAGE_DEFAULT_MODEL", () => {
+  it("keeps the empty stage free of explanatory copy (only the status pills)", () => {
+    expect(HOME_STAGE_DEFAULT_MODEL).toEqual({ catStatus: "idle", guideText: "" });
+  });
+});
 
 describe("resolveScenarioFromQuery", () => {
   it("returns null for an empty query string", () => {
@@ -680,37 +689,28 @@ describe("resolveEffectiveSettings & live safety overlay gates", () => {
   it("gates approval modal and lock gate on having both active state AND a controller", () => {
     const queueWithPrimary: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
       queued: [],
     };
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     expect(canRenderLiveApprovalModal(queueWithPrimary, null)).toBe(false);
     expect(canRenderLiveApprovalModal({ primary: null, queued: [] }, approvalController)).toBe(false);
     expect(canRenderLiveApprovalModal(queueWithPrimary, approvalController)).toBe(true);
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, null)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: false, configured: true }, lockController)).toBe(false);
-    expect(canRenderLiveLockGate({ locked: true, configured: true }, lockController)).toBe(true);
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, null)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: false, required: true, unlocked: true, lockedUntil: 0, configured: true }, lockController)).toBe(false);
+    expect(canRenderLiveLockGate({ locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true }, lockController)).toBe(true);
   });
 });
 
@@ -768,11 +768,11 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
   it("wires approvalController and onApprovalQueueChanged to metre-approval-modal, and omits modal without controller", async () => {
     const queue: ApprovalQueue = {
       primary: {
-        requestId: "req-1",
+        id: "req-1",
         threadId: "t1",
         source: "exec_approval",
-        isChildSession: false,
-        title: "运行测试",
+        state: "pending",
+        isDescendant: false,
         payload: null,
         createdAt: 1,
       },
@@ -792,12 +792,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(app.shadowRoot!.querySelector("metre-approval-modal")).toBeNull();
 
     const approvalController = new ApprovalController(
-      {
-        pendingList: vi.fn(async () => ({ items: [] })),
-        pendingResolve: vi.fn(async () => ({ ok: true })),
-        pendingCancel: vi.fn(async () => ({ ok: true })),
-        execApprovalResolve: vi.fn(async () => ({ ok: true })),
-      },
+      { request: vi.fn(async () => ({ items: [] })) },
       "t1",
     );
     const onApprovalQueueChanged = vi.fn();
@@ -821,7 +816,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
       sessions: [],
       connection: "connected",
       selectedKey: null,
-      lockStatus: { locked: true, configured: true },
+      lockStatus: { locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true },
     };
     document.body.appendChild(app);
     await app.updateComplete;
@@ -829,11 +824,7 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     // Without lockController, an un-unlockable dead-end gate must not mount.
     expect(app.shadowRoot!.querySelector("metre-lock-gate")).toBeNull();
 
-    const lockController = new MetreLockController({
-      metreStatus: vi.fn(async () => ({ locked: true, configured: true })),
-      metreLock: vi.fn(async () => ({ ok: true })),
-      metreUnlock: vi.fn(async () => ({ ok: true })),
-    });
+    const lockController = new MetreLockController({ request: vi.fn(async () => ({})) });
     const onLockUnlocked = vi.fn();
     app.model = {
       ...app.model,
@@ -1006,5 +997,182 @@ describe("MetreApp scenario-mode fullShell render (mw-split-board)", () => {
     // switches back to "主对话", which already owns its own column here.
     expect(workbenchPane!.textContent).not.toContain(snapshot.workbench!.mainDialogTitleZh);
     expect(app.shadowRoot!.querySelector("metre-ensemble-board, metre-diff-panel")).toBeNull();
+  });
+});
+
+describe("MetreApp W10 live compare entry/abort/reset buttons", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  const completedCompareModel: CompareModel = {
+    sides: [
+      { id: "a", label: "方案一", status: "complete", text: "答案一" },
+      { id: "b", label: "方案二", status: "complete", text: "答案二" },
+    ],
+    resolution: null,
+  };
+
+  const twoModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [
+          { id: "model-alpha", label: "Model Alpha" },
+          { id: "model-beta", label: "Model Beta" },
+        ],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
+  const oneModelEngineMenuState: EngineMenuState = {
+    engines: [
+      {
+        id: "built-in",
+        label: "内置引擎",
+        kind: "built-in",
+        available: true,
+        models: [{ id: "model-alpha", label: "Model Alpha" }],
+      },
+    ],
+    selectedEngineId: "built-in",
+    selectedModelId: "model-alpha",
+  };
+
+  it("enables compare-start-btn once a draft is typed and dispatches metre-compare-start with the draft", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "agent:metre:main",
+      engineMenuState: twoModelEngineMenuState,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const startBtn = () =>
+      app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-start-btn"]');
+    expect(startBtn()).not.toBeNull();
+    expect(startBtn()!.disabled).toBe(true);
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+    composer.dispatchEvent(
+      new CustomEvent("metre-composer-input", {
+        detail: { value: "  比较两种写法  " },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+    expect(startBtn()!.disabled).toBe(false);
+
+    const onStart = vi.fn();
+    document.body.addEventListener("metre-compare-start", onStart);
+    startBtn()!.click();
+    await app.updateComplete;
+    document.body.removeEventListener("metre-compare-start", onStart);
+
+    expect(onStart).toHaveBeenCalledTimes(1);
+    const event = onStart.mock.calls[0]![0] as CustomEvent;
+    expect(event.bubbles).toBe(true);
+    expect(event.composed).toBe(true);
+    expect(event.detail).toMatchObject({
+      sessionKey: "agent:metre:main",
+      prompt: "比较两种写法",
+    });
+    // Mirrors CompareLiveController.startCompare's guard: both models set and distinct.
+    const { sideA, sideB } = event.detail as { sideA: { model: unknown }; sideB: { model: unknown } };
+    expect(sideA.model).toBe("model-alpha");
+    expect(sideB.model).toBe("model-beta");
+    expect((composer as unknown as { value: string }).value).toBe("");
+  });
+
+  it("keeps compare-start-btn disabled with tooltip when fewer than two distinct models are available", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [],
+      connection: "connected",
+      selectedKey: "agent:metre:main",
+      engineMenuState: oneModelEngineMenuState,
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    const startBtn = () =>
+      app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-start-btn"]');
+    expect(startBtn()).not.toBeNull();
+
+    const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+    composer.dispatchEvent(
+      new CustomEvent("metre-composer-input", {
+        detail: { value: "比较两种写法" },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await app.updateComplete;
+
+    expect(startBtn()!.disabled).toBe(true);
+    expect(startBtn()!.title).toContain("两个可用模型");
+
+    const onStart = vi.fn();
+    document.body.addEventListener("metre-compare-start", onStart);
+    startBtn()!.click();
+    await app.updateComplete;
+    document.body.removeEventListener("metre-compare-start", onStart);
+
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("renders compare-abort-btn while compareActive and dispatches metre-compare-abort", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    const model = {
+      sessions: [],
+      connection: "connected" as const,
+      selectedKey: "agent:metre:main",
+      compareActive: true,
+    };
+    app.model = model;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector('[data-testid="compare-start-btn"]')).toBeNull();
+    const abortBtn = app.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="compare-abort-btn"]');
+    expect(abortBtn).not.toBeNull();
+
+    const onAbort = vi.fn();
+    app.addEventListener("metre-compare-abort", onAbort);
+    abortBtn!.click();
+    expect(onAbort).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders compare-reset-btn inside .live-compare-dock once compare is done and dispatches metre-compare-reset", async () => {
+    const app = document.createElement("metre-app") as MetreApp;
+    const model = {
+      sessions: [],
+      connection: "connected" as const,
+      selectedKey: "agent:metre:main",
+      compareModel: completedCompareModel,
+      compareActive: false,
+    };
+    app.model = model;
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    expect(app.shadowRoot!.querySelector('[data-testid="compare-abort-btn"]')).toBeNull();
+    const resetBtn = app.shadowRoot!.querySelector<HTMLButtonElement>(
+      '.live-compare-dock [data-testid="compare-reset-btn"]',
+    );
+    expect(resetBtn).not.toBeNull();
+
+    const onReset = vi.fn();
+    app.addEventListener("metre-compare-reset", onReset);
+    resetBtn!.click();
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 });
