@@ -12,7 +12,7 @@ import {
   tempoOf,
   tempoPeriod,
   type MetreSkinDeps,
-} from "./metre-skin";
+} from "./metre-skin.ts";
 
 function createDeps(overrides: Partial<MetreSkinDeps> = {}): MetreSkinDeps {
   return {
