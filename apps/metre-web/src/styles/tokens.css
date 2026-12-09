@@ -5,7 +5,6 @@
 
   --metre-bg: #f7f6f3;
   --metre-surface: #ffffff;
-  --metre-surface-2: #f5f4f1;
   --metre-card: #ffffff;
   --metre-text: #1b1a18;
   --metre-muted: #625e57;
@@ -53,7 +52,6 @@
 
   --metre-bg: #151514;
   --metre-surface: #232321;
-  --metre-surface-2: var(--metre-surface);
   --metre-card: #1b1b1a;
   --metre-text: #eceae4;
   --metre-muted: #98948b;

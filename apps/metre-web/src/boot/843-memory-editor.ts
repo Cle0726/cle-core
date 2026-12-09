@@ -56,9 +56,6 @@ export function install(ports: MemoryEditorBootPorts) {
       }
       wire.syncContext({ sessionKey, locked });
     },
-    loadIfConnected(): Promise<void> {
-      return wire?.loadIfConnected() ?? Promise.resolve();
-    },
     getSnapshot(): MemoryEditorBridgeSnapshot | null {
       return wire?.getModelFields().memoryEditor ?? null;
     },
