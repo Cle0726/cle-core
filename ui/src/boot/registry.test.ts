@@ -130,6 +130,7 @@ describe("boot registry", () => {
       "760-ask-user.ts",
       "770-metre-suggest.ts",
       "780-metre-find.ts",
+      "790-companion.ts",
     ]);
   });
 
