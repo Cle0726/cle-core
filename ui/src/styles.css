@@ -1,3 +1,5 @@
+/* New stylesheets go in ./styles/boot/<NNN>-name.css (auto-imported by
+   boot/registry.ts, after everything here). Do not add @import lines below. */
 @import "./styles/community-market.css";
 @import "./styles/base.css";
 @import "./styles/layout.css";
