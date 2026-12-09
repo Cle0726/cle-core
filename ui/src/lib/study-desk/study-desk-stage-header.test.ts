@@ -125,6 +125,24 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
     desk.destroy();
   });
 
+  it("groups the question, options, submit and hint in layout order", async () => {
+    const { desk } = mountDesk();
+    await desk.startSet();
+    await flush();
+    const column = stageHost()?.querySelector(":scope > .qcol");
+    expect(column).toBeTruthy();
+    expect([...column!.children].map((node) => node.className)).toEqual([
+      "q-meta",
+      "q-text",
+      "opts",
+      "confirm confirm-answer",
+      "link",
+      "say",
+    ]);
+    expect(column?.querySelectorAll(".opts > li")).toHaveLength(2);
+    desk.destroy();
+  });
+
   it("keeps the clock running after focus moves to the desk chat and back", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
