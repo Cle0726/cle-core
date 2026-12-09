@@ -121,7 +121,6 @@ describe("boot registry", () => {
       "630-sidebar-autohide.ts",
       "640-metre-pins.ts",
       "650-phrases.ts",
-      "659-cle-stage.ts",
       "660-study-desk.ts",
       "665-vocab-view.ts",
       "670-game-hud.ts",
