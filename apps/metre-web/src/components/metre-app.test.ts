@@ -28,6 +28,7 @@ import {
   canRenderLiveLockGate,
   closeLiveOverlay,
   deriveConnectionModel,
+  HOME_STAGE_DEFAULT_MODEL,
   MetreApp,
   MetreThreadBridge,
   nextSidebarToggle,
@@ -266,7 +267,30 @@ describe("resolveWorkspaceShortcut", () => {
     expect(effect).toEqual({ kind: "toggle-shortcuts-help" });
   });
 
-  it.each(["escape", "submit", "new-session", "none"] as const)(
+  it("resolves new-session to new-session, regardless of session state", () => {
+    const effect = resolveWorkspaceShortcut("new-session", baseEvent, {
+      visibleSessionKeys: [],
+      selectedKey: null,
+    });
+    expect(effect).toEqual({ kind: "new-session" });
+  });
+
+  it("resolves find-in-thread to open-find-bar only when a session is selected", () => {
+    expect(
+      resolveWorkspaceShortcut("find-in-thread", baseEvent, {
+        visibleSessionKeys: ["s1"],
+        selectedKey: "s1",
+      }),
+    ).toEqual({ kind: "open-find-bar" });
+    expect(
+      resolveWorkspaceShortcut("find-in-thread", baseEvent, {
+        visibleSessionKeys: ["s1"],
+        selectedKey: null,
+      }),
+    ).toEqual({ kind: "none" });
+  });
+
+  it.each(["escape", "submit", "none"] as const)(
     "resolves %s to none -- handled by higher layers or not claimed by workspace",
     (action) => {
       const effect = resolveWorkspaceShortcut(action, baseEvent, {
@@ -326,6 +350,12 @@ describe("deriveConnectionModel", () => {
 // by design (see metre-app.ts file header), so -- same rationale as
 // MetreThreadBridge/resolveWorkspaceShortcut/deriveConnectionModel above --
 // these are exercised directly without mounting any Lit component.
+
+describe("HOME_STAGE_DEFAULT_MODEL", () => {
+  it("keeps the empty stage free of explanatory copy (only the status pills)", () => {
+    expect(HOME_STAGE_DEFAULT_MODEL).toEqual({ catStatus: "idle", guideText: "" });
+  });
+});
 
 describe("resolveScenarioFromQuery", () => {
   it("returns null for an empty query string", () => {

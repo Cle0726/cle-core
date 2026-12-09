@@ -86,6 +86,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import {
   FocusManager,
   ShortcutRouter,
+  toShortcutKeyEvent,
   type ShortcutAction,
   type ShortcutKeyEvent,
 } from "../a11y/index.js";
@@ -172,6 +173,9 @@ import type {
   CommandRunEventDetail,
   MetreCommandPaletteCandidate,
 } from "./search/metre-command-palette.js";
+import "./search/metre-find-bar.js";
+import type { MetreFindBar } from "./search/metre-find-bar.js";
+import { ThreadFindController } from "./search/thread-find-controller.js";
 import "./shortcuts-help/metre-shortcuts-help.js";
 import "./settings/metre-settings-panel.js";
 import type { MetreSettingsState } from "./settings/settings-store.js";
@@ -392,9 +396,10 @@ export interface SidebarActionsPort {
 
 /** Static copy for the empty (no session selected) stage. No live data is
  * wired into the cat status / guide text yet -- see file header. */
-const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
+export const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
   catStatus: "idle",
-  guideText: "选择左侧的会话开始阅读，或等待新会话出现。",
+  // Metre has no explanatory copy: the empty stage keeps only its status pills.
+  guideText: "",
 };
 
 export interface MetreThreadBridgePorts {
@@ -478,6 +483,8 @@ export type WorkspaceShortcutEffect =
   | { readonly kind: "toggle-sidebar" }
   | { readonly kind: "toggle-palette" }
   | { readonly kind: "toggle-shortcuts-help" }
+  | { readonly kind: "new-session" }
+  | { readonly kind: "open-find-bar" }
   | { readonly kind: "jump"; readonly key: string }
   | { readonly kind: "none" };
 
@@ -508,6 +515,10 @@ export function resolveWorkspaceShortcut(
       return { kind: "toggle-palette" };
     case "shortcut-help":
       return { kind: "toggle-shortcuts-help" };
+    case "new-session":
+      return { kind: "new-session" };
+    case "find-in-thread":
+      return context.selectedKey ? { kind: "open-find-bar" } : { kind: "none" };
     case "jump-session": {
       const digit = Number(event.key);
       const key = nthVisibleSessionKey(context.visibleSessionKeys, digit);
@@ -601,6 +612,7 @@ export class MetreApp extends LitElement {
   /** The composer's uncommitted draft text; owned here since
    * `<metre-composer-bar>` never mutates its own `value` property. */
   @state() private composerDraft = "";
+  @state() private findBarOpen = false;
 
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
@@ -616,6 +628,18 @@ export class MetreApp extends LitElement {
    * engine menu's #842 Escape/focus-return contract). */
   private readonly focusManager = new FocusManager();
   private unregisterOverlayLayer: (() => void) | null = null;
+  private readonly findController = new ThreadFindController({
+    router: this.shortcutRouter,
+    onOpenChange: (open) => {
+      this.findBarOpen = open;
+    },
+    onRefocus: () => {
+      this.shadowRoot?.querySelector<MetreFindBar>("metre-find-bar")?.focusInput();
+    },
+    onFallbackAction: (action, event) => this.handleWorkspaceShortcut(action, event),
+  });
+  private readonly resolveFindScope = (): Element | null =>
+    this.shadowRoot?.querySelector("metre-timeline") ?? null;
   private narrowMediaQuery: MediaQueryList | null = null;
   private safety: SafetyAndA11yController | null = null;
   private safetyCache: { readonly basePorts: SafetyControllerPorts; readonly approvalThreadId: string } | null =
@@ -634,15 +658,10 @@ export class MetreApp extends LitElement {
   };
 
   private readonly handleWindowKeydown = (event: KeyboardEvent): void => {
-    const shortcutEvent: ShortcutKeyEvent = {
-      key: event.key,
-      metaKey: event.metaKey,
-      ctrlKey: event.ctrlKey,
-      shiftKey: event.shiftKey,
-      isComposing: event.isComposing,
-      keyCode: event.keyCode,
-    };
-    if (this.shortcutRouter.dispatch(shortcutEvent)) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (this.shortcutRouter.dispatch(toShortcutKeyEvent(event, this.shadowRoot))) {
       event.preventDefault();
     }
   };
@@ -984,6 +1003,7 @@ export class MetreApp extends LitElement {
     }
     this.addEventListener("metre-open-settings", this.handleOpenSettingsEvent);
     this.addEventListener("metre-open-export", this.handleOpenExportEvent);
+    this.findController.connect();
     window.addEventListener("keydown", this.handleWindowKeydown, true);
     this.maybeLoadScenarioFromUrl();
   }
@@ -1000,6 +1020,7 @@ export class MetreApp extends LitElement {
     this.unregisterWorkspaceLayer = null;
     this.unregisterOverlayLayer?.();
     this.unregisterOverlayLayer = null;
+    this.findController.disconnect();
     this.safety?.dispose();
     this.safety = null;
     this.safetyCache = null;
@@ -1098,6 +1119,7 @@ export class MetreApp extends LitElement {
 
     if (!key) {
       this.syncedKey = null;
+      this.findController.close(false);
       if (this.items.length > 0) {
         this.items = [];
       }
@@ -1483,6 +1505,15 @@ export class MetreApp extends LitElement {
             .usage=${this.model.telemetrySummary.usage}
           ></metre-telemetry-bar>`
         : nothing}
+      ${this.findBarOpen
+        ? html`<metre-find-bar
+            open
+            .theme=${this.model.theme ?? "light"}
+            .scopeResolver=${this.resolveFindScope}
+            .refreshKey=${this.items}
+            @metre-find-close=${() => this.findController.close(true)}
+          ></metre-find-bar>`
+        : nothing}
       <metre-timeline
         .items=${this.items}
         .backgroundJobs=${this.model.backgroundJobs ?? []}
@@ -1708,6 +1739,13 @@ export class MetreApp extends LitElement {
         return true;
       case "toggle-shortcuts-help":
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
+        return true;
+      case "new-session":
+        this.findController.close(false);
+        this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
+        return true;
+      case "open-find-bar":
+        this.findController.open();
         return true;
       case "jump":
         this.emitSessionJump(effect.key);
