@@ -28,7 +28,7 @@
 
 export interface MetreSkinDeps {
   doc: Document;
-  win: Window;
+  win: Window & typeof globalThis;
   now: () => number;
   setTimeout: typeof setTimeout;
   clearTimeout: typeof clearTimeout;

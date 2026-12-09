@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMetreLibrary, type MetreLibraryDeps, type PinkieWorkbench } from "./metre-library";
+import {
+  createMetreLibrary,
+  type MetreLibraryDeps,
+  type PinkieWorkbench,
+} from "./metre-library.ts";
 
 function createDeps(overrides: Partial<MetreLibraryDeps> = {}): MetreLibraryDeps {
   return {
