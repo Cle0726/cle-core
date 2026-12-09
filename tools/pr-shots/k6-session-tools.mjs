@@ -254,40 +254,52 @@ await captureShots({
       { timeout: 15000 },
     );
     // kreview4 ①: the paste chip was truncated, taller than the toolbar row, and the shared
-    // toast covered its lower half.
+    // toast covered its lower half. It now sits in its own row above the input box.
+    const area = (a, b) =>
+      Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+      Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
     await page
       .locator(".agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste]")
       .waitFor({ timeout: 15000 });
-    const chipBox = await page.evaluate(() => {
-      const chip = document.querySelector(
-        ".agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste]",
-      );
-      const name = chip.querySelector(".chat-attachment-file__name");
-      const c = chip.getBoundingClientRect();
-      const toast = [...document.querySelectorAll(".laolao-toast")]
-        .map((n) => n.getBoundingClientRect())
-        .find((r) => r.width && r.height);
-      const overlap = toast
-        ? Math.max(0, Math.min(c.right, toast.right) - Math.max(c.left, toast.left)) *
-          Math.max(0, Math.min(c.bottom, toast.bottom) - Math.max(c.top, toast.top))
-        : 0;
-      return {
-        text: name?.textContent?.trim(),
-        truncated: name ? name.scrollWidth > name.clientWidth + 1 : true,
-        height: Math.round(c.height),
-        toast: Boolean(toast),
-        overlap,
-      };
-    });
+    const rectOf = (selector) =>
+      page.evaluate((sel) => {
+        const r = [...document.querySelectorAll(sel)]
+          .map((n) => n.getBoundingClientRect())
+          .find((b) => b.width && b.height);
+        return r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      }, selector);
+    const CHIP = ".agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste]";
+    const chip = await rectOf(CHIP);
+    const box = await rectOf(".agent-chat__composer-combobox");
+    const toast = await rectOf(".laolao-toast");
+    const truncated = await page.evaluate((sel) => {
+      const name = document.querySelector(sel)?.querySelector(".chat-attachment-file__name");
+      return name ? name.scrollWidth > name.clientWidth + 1 : true;
+    }, CHIP);
+    const chipBox = {
+      truncated,
+      height: Math.round(chip.bottom - chip.top),
+      above: Boolean(box) && chip.bottom <= box.top + 1,
+      toast: Boolean(toast),
+      overlap: toast ? area(chip, toast) : 0,
+    };
     console.log("[session-tools] paste chip", JSON.stringify(chipBox));
-    if (chipBox.truncated || chipBox.height > 32 || chipBox.overlap > 0) {
+    if (chipBox.truncated || chipBox.height > 32 || !chipBox.above || chipBox.overlap > 0) {
       throw new Error(
-        `paste chip truncated / too tall / under the toast: ${JSON.stringify(chipBox)}`,
+        `paste chip truncated / too tall / not above the input / under the toast: ${JSON.stringify(chipBox)}`,
       );
     }
     await input.click();
     await input.fill("总结一下，对照 @");
     await page.locator(".pinkie-mention").waitFor({ timeout: 15000 });
+    // The @ menu opens above the composer shell, which now includes the lifted chip row.
+    const menu = await rectOf(".pinkie-mention");
+    const chipNow = await rectOf(CHIP);
+    const menuOverlap = menu && chipNow ? area(menu, chipNow) : 0;
+    console.log("[session-tools] mention vs chip", JSON.stringify({ menuOverlap }));
+    if (menuOverlap > 0) {
+      throw new Error(`@ menu covers the paste chip: ${JSON.stringify({ menu, chipNow })}`);
+    }
     console.log(
       "[session-tools] composer",
       await page.evaluate(() => ({

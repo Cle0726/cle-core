@@ -47,18 +47,23 @@ describe("styles/boot/745-session-tools.css (laolao-session-tools.css)", () => {
     expect(rule).toContain("white-space:nowrap");
   });
 
-  it("sizes only tagged paste chips to the toolbar row and drops the toast below it", () => {
-    // kreview4 ①: the 180×60 upstream file chip truncated 「粘贴的文字 · 1,250 字」 and the
-    // shared toast covered its lower half.
+  it("sizes only tagged paste chips and lifts their preview above the input box", () => {
+    // kreview4 ①: the 180×60 upstream file chip truncated 「粘贴的文字 · 1,250 字」, and the skin
+    // grid put it in the toolbar row, where the shared toast (#468) covered its lower half.
     const chip =
       'html:not([data-laolao-mode="metre"]) .agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste] {';
     const rule = text.split("\n").find((line) => line.startsWith(chip)) ?? "";
     expect(rule).toContain("width:max-content");
     expect(rule).toContain("max-width:min(360px,100%)");
     expect(rule).toContain("height:28px");
-    expect(text).toContain(
-      'html:not([data-laolao-mode="metre"]):has(.agent-chat__input .chat-attachment-thumb--file[data-pinkie-paste]) .laolao-toast { bottom:8px }',
-    );
+    // The preview row moves above row 1 (the input box): an implicit row before the grid.
+    const lift =
+      'html:not([data-laolao-plain-composer]):not([data-laolao-mode="metre"]) .agent-chat__input > .chat-attachments-preview:has(> .chat-attachment-thumb--file[data-pinkie-paste]) {';
+    const row = text.split("\n").find((line) => line.startsWith(lift)) ?? "";
+    expect(row).toContain("grid-row:-2 / -1");
+    expect(row).toContain("grid-column:1 / -1");
+    // The shared toast keeps its #468 position.
+    expect(text).not.toContain(".laolao-toast");
     // Untagged file chips (user-attached files) keep the upstream size.
     expect(text).not.toMatch(/\.chat-attachment-thumb--file(?!\[data-pinkie-paste\])[^{]*\{/u);
   });
