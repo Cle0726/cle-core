@@ -12,6 +12,7 @@ import { installPageWarmup } from "./lib/page-warmup-boot.ts";
 import { installPinkieIcons } from "./lib/pinkie-icons-boot.ts";
 import { installPlatformSurface } from "./lib/platform-surface-boot.ts";
 import { installSessionListBridge } from "./lib/session-list-boot.ts";
+import { registerVocabView } from "./lib/study-desk-views/vocab-wire.ts";
 import { installStudyDesk } from "./lib/study-desk/study-desk-boot.ts";
 import { installTokenFormat } from "./lib/token-format-boot.ts";
 import { installPinkieTuning } from "./lib/tuning-config-boot.ts";
@@ -79,7 +80,11 @@ installComposerBang();
 installSessionListBridge();
 // N10: native Study Desk host (replaces laolao-study-desk.js); inert when a legacy
 // script[src*="/laolao-study-desk.js"] entry is present. Passes syncNightMode so the day/night toggle re-applies the night attribute.
-installStudyDesk();
+const studyDesk = installStudyDesk();
+// N15: native vocab view on the N10 host (replaces laolao-study-de<redacted>.js).
+if (studyDesk) {
+  registerVocabView(studyDesk.controller);
+}
 // K6: Metre library viewer 「在工作台打开」 strip + read-only preview (window.Pinkie.metreLibrary);
 // inert with the legacy injection.
 installMetreLibrary();
