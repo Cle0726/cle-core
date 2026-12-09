@@ -177,7 +177,20 @@ describe("K6-23a study-desk core", () => {
     desk.reconcile();
     expect(desk.isMounted()).toBe(true);
     expect(document.getElementById("pinkie-study-desk")).not.toBeNull();
-    expect(document.querySelector("[data-desk-split]")).not.toBeNull();
+    const splitIcon = document.querySelector("[data-desk-split] svg path");
+    expect
+      .soft(splitIcon?.getAttribute("d"))
+      .toBe("M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z");
+    desk.go("today");
+    await vi.waitFor(() => expect(document.querySelector(".home .task")).not.toBeNull());
+    const home = document.querySelector(".home");
+    const heading = home?.querySelector(".greet");
+    const subtitle = home?.querySelector(".home-subtitle");
+    const task = home?.querySelector(".task");
+    expect.soft(heading?.parentElement).toBe(subtitle?.parentElement);
+    expect.soft(subtitle?.previousElementSibling).toBe(heading);
+    expect(task?.parentElement).toBe(heading?.parentElement);
+    expect(task?.textContent).toBe("开始练习");
 
     // Register deskchat view and toggle chat split via controller
     desk.registerView("deskchat", {
@@ -345,6 +358,8 @@ describe("K6-23a study-desk core", () => {
 
   it("enforces K6 CSS invariants on study-desk-core.css", () => {
     const css = readFileSync(cssPath, "utf8");
+    expect(css).toMatch(/#pinkie-study-desk \.home \.h-left\s*\{[^}]*align-self:\s*start/);
+    expect(css).toMatch(/#pinkie-study-desk \.home-subtitle\s*\{[^}]*margin:\s*8px 0 0/);
     expect(css.length).toBeGreaterThan(5000);
     expect(css).not.toContain("light-dark(");
     expect(css).not.toContain("!important");
