@@ -129,6 +129,24 @@ describe("DESENSITIZE_CSS", () => {
     expect(DESENSITIZE_CSS).toContain(`.${BTN_CLASS}`);
     expect(DESENSITIZE_CSS).toContain(`#${POP_ID}`);
   });
+
+  it("keeps the B11 daytime resting trigger on --muted-strong, scoped away from night, Metre and the pressed state", () => {
+    const rule = DESENSITIZE_CSS.split("\n").find((line) =>
+      line.includes("--fog-muted:var(--muted-strong)"),
+    );
+    expect(rule).toBeDefined();
+    expect(rule).toContain(`.agent-chat__input .${BTN_CLASS}`);
+    for (const guard of [
+      ":not([data-laolao-plain-composer])",
+      ":not([data-pinkie-night])",
+      ':not([data-theme-mode="dark"])',
+      ':not([data-laolao-mode="metre"])',
+      ':not([aria-pressed="true"])',
+      ":not(.is-active)",
+    ]) {
+      expect(rule).toContain(guard);
+    }
+  });
 });
 
 describe("createDesensitizeController", () => {

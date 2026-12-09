@@ -1,7 +1,7 @@
 /* laolao-metre-preview —— R4：回答下面「预览本地服务」一行（metre-preview.ts）。
  * 和来源签条同一套 Metre 变量，日夜跟着变量走；只在 Metre 里有这一行。
  * 由 ui/injections/laolao-metre-preview.css（super-pinkie 仓库）原样迁移，逐字对照。
- * 未接入 ui/src/styles.css：和 metre-brand.css / metre-library.css 一样，接线由后续任务统一处理。 */
+ * 已由 N11b 接入 ui/src/styles.css。 */
 html[data-laolao-mode="metre"] .pk-mprev-row {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; align-self: stretch; width: 100%;
   margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--metre-line, #E8E6DC);

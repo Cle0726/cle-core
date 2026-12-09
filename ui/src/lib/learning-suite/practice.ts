@@ -179,7 +179,7 @@ export function createLearningPracticeDialog(
     const head = el("header", "pinkie-il-header");
     const status = el("p", "pinkie-il-source");
     const tabs = el("nav", "pinkie-il-items");
-    const slot = el("div");
+    const slot = el("div", "pinkie-practice-slot");
 
     head.append(
       el("strong", "", "练习与实验"),
@@ -265,6 +265,26 @@ export function createLearningPracticeDialog(
       { once: true },
     );
 
+    currentDialog.addEventListener("click", (event) => {
+      if (event.target !== currentDialog) {
+        return;
+      }
+      const r = currentDialog.getBoundingClientRect();
+      if (
+        event.clientX < r.left ||
+        event.clientX > r.right ||
+        event.clientY < r.top ||
+        event.clientY > r.bottom
+      ) {
+        currentDialog.close?.();
+      }
+    });
+
+    // The modal opens below the app top bar instead of over its pills (cle-core#550 review).
+    const bar = doc.querySelector(".topbar")?.getBoundingClientRect();
+    if (bar && bar.bottom > 0) {
+      currentDialog.style.setProperty("--pinkie-practice-top", `${Math.round(bar.bottom)}px`);
+    }
     if (typeof currentDialog.showModal === "function") {
       currentDialog.showModal();
     } else {

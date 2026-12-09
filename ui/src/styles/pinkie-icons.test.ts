@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PINKIE_ICONS } from "../lib/pinkie-icons.ts";
 
-const read = (rel: string) => readFileSync(path.resolve(process.cwd(), rel), "utf8");
-const css = read("ui/src/styles/pinkie-icons.css");
+const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+const css = read("./boot/824-pinkie-icons.css");
 const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
 const motionStart = code.indexOf("@media (prefers-reduced-motion: no-preference)");
 const outside = code.slice(0, motionStart);
@@ -90,7 +90,10 @@ describe("pinkie-icons.css (K6: laolao-icons.css)", () => {
     expect(arrows[2][1]).toMatch(/\[aria-expanded="true"\]/);
   });
 
-  it("is imported by styles.css", () => {
-    expect(read("ui/src/styles.css")).toContain('@import "./styles/pinkie-icons.css";');
+  it("is picked up by the N21 stylesheet registry, not the shared styles entry", () => {
+    expect(read("../boot/registry.ts")).toContain(
+      'import.meta.glob("../styles/boot/*.css", { eager: true })',
+    );
+    expect(read("../styles.css")).not.toContain("pinkie-icons.css");
   });
 });
