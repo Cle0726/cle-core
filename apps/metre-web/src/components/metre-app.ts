@@ -209,7 +209,10 @@ import {
   toggleLiveOverlay,
 } from "./metre-app/live-overlays.js";
 import "./memory-editor/metre-memory-editor.js";
-import { install as installMemoryEditor } from "../boot/843-memory-editor.js";
+import {
+  install as installMemoryEditor,
+  memoryOverlayStyles,
+} from "../boot/843-memory-editor.js";
 import type { MemoryEditorBridgeSnapshot } from "../controllers/memory-editor-bridge.js";
 import {
   type CommandPaletteSelection,
@@ -767,34 +770,7 @@ export class MetreApp extends LitElement {
       padding: 16px;
       box-sizing: border-box;
     }
-    .memory-overlay-card {
-      width: min(560px, 100%);
-      max-height: 80vh;
-      overflow: auto;
-      background: var(--metre-surface);
-      border: 1px solid var(--metre-line);
-      border-radius: 10px;
-      padding: 16px;
-      box-sizing: border-box;
-      color: var(--metre-text);
-    }
-    .memory-overlay-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-    .memory-overlay-status {
-      margin: 0 0 8px;
-      color: var(--metre-muted);
-      font-size: 0.9em;
-    }
-    .memory-overlay-error {
-      margin: 0 0 8px;
-      color: var(--metre-danger);
-      font-size: 0.9em;
-    }
+    ${memoryOverlayStyles}
     .live-error-banner {
       padding: 10px 14px 0;
       box-sizing: border-box;
