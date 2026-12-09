@@ -1,4 +1,6 @@
+import { nothing, render, type TemplateResult } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ChatAttachment } from "../../lib/chat/chat-types.ts";
 
 // K6-15 ask-user: a reload straight into ?session= goes through
 // applyGatewaySnapshot -> refreshPageChat(startup) -> finishStartup and never
@@ -38,6 +40,8 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 
 import { createAskUserController } from "./ask-user-controller.ts";
 import "./chat-pane.ts";
+import { createSideBySideController } from "./side-by-side-controller.ts";
+import { SIDE_BY_SIDE_MESSAGES, type SideBySideView } from "./side-by-side-helpers.ts";
 
 const SESSION = "agent:main:main";
 const RESULT =
@@ -168,5 +172,158 @@ describe("chat-pane startup ask-user restore", () => {
     h.state.connected = false;
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
+  });
+});
+
+const MODEL_PAIR = ["provider/a", "provider/b"] as const;
+const runningView: SideBySideView = { phase: "running" };
+
+const hosts: HTMLElement[] = [];
+
+function sideBySideHarness() {
+  const request = vi.fn(async () => runningView);
+  const controller = createSideBySideController({
+    isActive: () => true,
+    getSessionKey: () => SESSION,
+    request,
+  });
+  const state = {
+    connected: true,
+    sessionKey: SESSION,
+    settings: {},
+    sessions: { state: { modelOverrides: {} } },
+    chatMessages: [],
+    chatToolMessages: [],
+    chatStreamSegments: [],
+    chatQueue: [],
+    chatModelCatalog: [],
+    chatModelSwitchPromises: {},
+    chatMessage: "   compare this   ",
+    chatAttachments: [] as ChatAttachment[],
+    handleChatDraftChange: vi.fn((draft: string) => {
+      state.chatMessage = draft;
+    }),
+    handleSendChat: vi.fn(async () => {}),
+  };
+  const interceptSend = vi.fn(async (send: () => Promise<void>) => send());
+  const pane = {
+    state,
+    paneId: "single",
+    context: { agents: { state: { agentsList: null } }, gateway: { snapshot: {} } },
+    renderPaneHeader: () => nothing,
+    sideBySideController: controller,
+    queueSteer: { interceptSend, view: () => null } as
+      | { interceptSend: typeof interceptSend; view: () => null }
+      | undefined,
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  hosts.push(host);
+
+  function renderPane() {
+    const ctor = customElements.get("openclaw-chat-pane");
+    if (!ctor) {
+      throw new Error("openclaw-chat-pane not defined");
+    }
+    const proto = ctor.prototype as { render(this: typeof pane): TemplateResult };
+    render(proto.render.call(pane), host);
+  }
+
+  function clickSend() {
+    renderPane();
+    const send = host.querySelector<HTMLButtonElement>(
+      ".chat-send-btn:not(.chat-send-btn--stop):not(.chat-send-btn--voice)",
+    );
+    if (!send) {
+      throw new Error("composer send button not rendered");
+    }
+    send.click();
+  }
+  function arm() {
+    expect(
+      controller.arm(SESSION, true, { currentModel: MODEL_PAIR[0], availableModels: MODEL_PAIR }),
+    ).toBe(true);
+    controller.setPick(SESSION, 1, MODEL_PAIR[1]);
+  }
+  return { controller, state, request, interceptSend, pane, host, renderPane, clickSend, arm };
+}
+
+afterEach(() => {
+  for (const host of hosts.splice(0)) {
+    render(nothing, host);
+    host.remove();
+  }
+});
+
+describe("chat-pane side-by-side send wiring", () => {
+  it("keeps ordinary sends going through queue steer, and directly when it is absent", () => {
+    const h = sideBySideHarness();
+    h.clickSend();
+    expect(h.interceptSend).toHaveBeenCalledOnce();
+    expect(h.state.handleSendChat).toHaveBeenCalledOnce();
+
+    h.pane.queueSteer = undefined;
+    h.clickSend();
+    expect(h.interceptSend).toHaveBeenCalledOnce();
+    expect(h.state.handleSendChat).toHaveBeenCalledTimes(2);
+    expect(h.request).not.toHaveBeenCalled();
+  });
+
+  it("shows the attachment warning without sending or clearing the comparison draft", () => {
+    const h = sideBySideHarness();
+    h.arm();
+    const attachment = { id: "report", mimeType: "application/pdf" };
+    h.state.chatAttachments = [attachment];
+    const toast = vi.fn();
+    window.addEventListener("laolao:toast", toast);
+    try {
+      h.clickSend();
+      expect(toast).toHaveBeenCalledOnce();
+      expect(toast.mock.calls[0]?.[0]).toMatchObject({
+        detail: { message: SIDE_BY_SIDE_MESSAGES.NO_ATTACH },
+      });
+      expect(h.state.chatMessage).toBe("   compare this   ");
+      expect(h.state.chatAttachments).toEqual([attachment]);
+      expect(h.state.handleSendChat).not.toHaveBeenCalled();
+      expect(h.interceptSend).not.toHaveBeenCalled();
+      expect(h.request).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("laolao:toast", toast);
+    }
+  });
+
+  it("wires the lost panel dismiss action to the current pane's comparison", async () => {
+    const h = sideBySideHarness();
+    h.request.mockResolvedValueOnce({ phase: "lost" });
+    await h.controller.refresh(SESSION);
+    h.request.mockClear();
+
+    h.renderPane();
+    const lost = await vi.waitFor(() => {
+      const button = h.host.querySelector<HTMLButtonElement>(
+        `.pinkie-sbs[data-phase="lost"][data-key="${SESSION}"] .pinkie-sbs__btn`,
+      );
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    lost.click();
+    h.renderPane();
+    expect(h.host.querySelector("laolao-side-by-side-panel")).toBeNull();
+    expect(h.request).not.toHaveBeenCalled();
+  });
+
+  it("starts only the comparison RPC with the current session and trimmed draft", async () => {
+    const h = sideBySideHarness();
+    h.arm();
+    h.clickSend();
+    expect(h.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+      key: SESSION,
+      models: MODEL_PAIR,
+      text: "compare this",
+    });
+    expect(h.state.handleChatDraftChange).toHaveBeenLastCalledWith("");
+    expect(h.state.handleSendChat).not.toHaveBeenCalled();
+    expect(h.interceptSend).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(h.controller.view(SESSION)?.phase).toBe("running"));
   });
 });

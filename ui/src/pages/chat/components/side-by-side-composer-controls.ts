@@ -103,8 +103,6 @@ export function renderSideBySideComposerControls(
       ?disabled=${toggleState.disabled}
       aria-pressed=${String(toggleState.on)}
       aria-label=${SIDE_BY_SIDE_COPY.title}
-      title=${toggleState.tip}
-      data-pinkie-tooltip=${toggleState.tip}
       @click=${() => props.onToggle()}
     >
       ${unsafeHTML(SIDE_BY_SIDE_ICON_SVG)}<span>${SIDE_BY_SIDE_COPY.title}</span>
