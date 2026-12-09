@@ -54,6 +54,7 @@ await captureShots({
       ".agent-chat__composer-combobox .pk-metre-perch canvas.pk-metre-cat",
     );
     await page.locator(".pk-metre-perch").first().waitFor({ timeout: 30_000 });
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
     // The companion's mount loop runs every 400 ms. Wait past that and the
     // cat's 1.5 s settle window before asserting each viewport/theme.
     await page.waitForTimeout(2000);
@@ -86,7 +87,7 @@ await captureShots({
       });
       assert.ok(
         rect.width <= 0 || rect.height <= 0 || !(await element.isVisible()),
-        `Metre mode must not show a Pinkie buddy/sticker (element ${i})`,
+        `Metre mode must not show a Pinkie buddy/sticker: ${await element.evaluate((node) => node.outerHTML)}`,
       );
     }
     await assertNoPinkieModeLabel(page);

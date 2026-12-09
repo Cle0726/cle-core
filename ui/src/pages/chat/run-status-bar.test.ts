@@ -19,9 +19,9 @@ describe("run status bar", () => {
     expect(action).toHaveBeenCalledWith("answer");
   });
 
-  it("hides native status stickers in Metre without hiding the status text", () => {
+  it("hides native and legacy status stickers in Metre without hiding the status text", () => {
     const style = document.createElement("style");
-    style.textContent = readFileSync("ui/src/styles/chat/run-status.css", "utf8");
+    style.textContent = readFileSync("ui/src/styles/chat/metre-cat.css", "utf8");
     document.head.append(style);
     const root = document.createElement("div");
     document.body.append(root);
@@ -30,6 +30,9 @@ describe("run status bar", () => {
       live: { active: true, state: "asking", ask: { text: "???" }, startedAt: 1000 },
     });
     render(renderRunStatusBar(view, vi.fn()), root);
+    const legacyFace = document.createElement("img");
+    legacyFace.className = "pk-run__face";
+    root.append(legacyFace);
     try {
       document.documentElement.setAttribute("data-laolao-mode", "metre");
       for (const face of root.querySelectorAll<HTMLElement>(".pk-run__face, .pk-run__dot-face")) {
