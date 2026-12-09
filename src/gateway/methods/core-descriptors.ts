@@ -170,6 +170,7 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "sessions.describe", scope: "operator.read" },
   { name: "sessions.compaction.list", scope: "operator.read" },
   { name: "sessions.compaction.get", scope: "operator.read" },
+  { name: "sessions.checkpoint.rollback-plan", scope: "operator.read" },
   { name: "sessions.compaction.branch", scope: "operator.write" },
   { name: "sessions.compaction.restore", scope: "operator.admin" },
   { name: "sessions.create", scope: "operator.write", startup: true },
@@ -238,6 +239,7 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "chat.message.get", scope: "operator.read", startup: true },
   { name: "chat.abort", scope: "operator.write" },
   { name: "chat.send", scope: "operator.write" },
+  { name: "queued-message.promote-to-steer", scope: "operator.write" },
   // Operator terminal: admin-only PTY surface. Appended to the advertised block
   // so existing advertised method indices stay stable for older clients.
   { name: "terminal.open", scope: "operator.admin" },
@@ -305,6 +307,7 @@ export const CORE_GATEWAY_METHOD_SPECS: readonly CoreGatewayMethodSpec[] = [
   { name: "metre.board.pause", scope: "operator.write" },
   { name: "metre.board.stopAll", scope: "operator.write" },
   { name: "metre.board.resume", scope: "operator.write" },
+  { name: "metre.subagent.stop", scope: "operator.write" },
   // K3: fail-closed operator preference gating the standalone Metre web frontend.
   { name: "pinkie.metreWeb.status", scope: "operator.read" },
   { name: "pinkie.metreWeb.set", scope: "operator.write" },

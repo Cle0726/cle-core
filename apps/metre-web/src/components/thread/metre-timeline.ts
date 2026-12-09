@@ -20,7 +20,46 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { customElement, property, query, state } from "lit/decorators.js";
 import { shouldStickToBottom, type ThreadTurnItem } from "../../state/thread-store.js";
 import type { BackgroundWorkRecord } from "../../transport/rpc-types.js";
+import {
+  isPinnableSessionKey,
+  loadMessagePins,
+  pinIdFor,
+  removeMessagePin,
+  saveMessagePins,
+  toggleMessagePin,
+  type MessagePin,
+  type MessagePinStorage,
+} from "../pin-bar/message-pins.js";
+import "../pin-bar/metre-message-pins.js";
+import {
+  extractReadableMessage,
+  type MetreTurnItem,
+  type TurnPinToggleDetail,
+} from "./metre-turn-item.js";
 import "./metre-turn-item.js";
+
+/**
+ * The pin id for a turn, or "" when the turn cannot be pinned (banners,
+ * hints, tool/thinking/code events, messages without a role).
+ */
+export function pinIdForTurn(item: ThreadTurnItem): string {
+  if (item.type !== "event") {
+    return "";
+  }
+  const readable = extractReadableMessage(item.kind, item.envelope.payload);
+  if (!readable?.role) {
+    return "";
+  }
+  return pinIdFor(item.envelope, readable.role, readable.text);
+}
+
+function defaultPinStorage(): MessagePinStorage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** Pixel tolerance for treating the viewport as "at the bottom". */
 const BOTTOM_TOLERANCE_PX = 24;
@@ -51,8 +90,15 @@ export class MetreTimeline extends LitElement {
   @property({ attribute: false }) items: readonly ThreadTurnItem[] = [];
   /** Active background jobs for this thread (`thread.background.list`); renders nothing when empty. */
   @property({ attribute: false }) backgroundJobs: readonly BackgroundWorkRecord[] = [];
+  /** Session the items belong to; pins are stored per session (Metre sessions only). */
+  @property({ attribute: false }) sessionKey = "";
+  /** Where pinned messages persist; `null` keeps pins off. */
+  @property({ attribute: false }) pinStorage: MessagePinStorage | null = defaultPinStorage();
 
   @query(".scroll") private scrollEl?: HTMLDivElement;
+
+  /** Pinned messages for `sessionKey`, as last read from / written to `pinStorage`. */
+  @state() private messagePins: readonly MessagePin[] = [];
 
   @state() private pinnedToBottom = true;
 
@@ -84,11 +130,18 @@ export class MetreTimeline extends LitElement {
       flex-direction: column;
       gap: 18px;
     }
+    /* Empty thread: same reading measure + padding as .column, filling the
+       stage so the copy sits centred like a normal empty conversation. */
     .empty {
+      box-sizing: border-box;
+      max-width: 760px;
+      min-height: 100%;
+      margin: 0 auto;
+      padding: 20px 28px 36px;
       display: grid;
       place-items: center;
-      height: 100%;
       color: var(--metre-muted);
+      font-size: 13px;
     }
     .back-to-bottom {
       position: absolute;
@@ -108,7 +161,10 @@ export class MetreTimeline extends LitElement {
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     }
     .back-to-bottom::before {
-      content: "\2193";
+      /* Keep the backslash doubled: a single one before a digit is an invalid
+         template-literal escape, the cooked string becomes undefined and Lit's
+         css tag then drops this whole stylesheet (no .column padding). */
+      content: "\\2193";
       font-size: 12px;
       line-height: 1;
     }
@@ -166,10 +222,19 @@ export class MetreTimeline extends LitElement {
         ${this.items.length === 0
           ? html`<div class="empty">暂无内容</div>`
           : html`
-              <div class="column">
-                ${this.items.map(
-                  (item) => html`<metre-turn-item .item=${item}></metre-turn-item>`,
-                )}
+              <div
+                class="column"
+                @metre-turn-pin-toggle=${(event: CustomEvent<TurnPinToggleDetail>) =>
+                  this.handlePinToggle(event.detail)}
+              >
+                ${this.messagePins.length > 0
+                  ? html`<metre-message-pins
+                      .pins=${this.messagePins}
+                      .onJump=${(id: string) => this.jumpToPin(id)}
+                      .onUnpin=${(id: string) => this.unpinFromBar(id)}
+                    ></metre-message-pins>`
+                  : nothing}
+                ${this.renderItems()}
               </div>
             `}
       </div>
@@ -186,6 +251,50 @@ export class MetreTimeline extends LitElement {
     `;
   }
 
+  private renderItems(): TemplateResult[] {
+    const pinnedIds = new Set(this.messagePins.map((pin) => pin.id));
+    const pinsOn = this.pinStorage !== null && isPinnableSessionKey(this.sessionKey);
+    return this.items.map((item) => {
+      const pinId = pinsOn ? pinIdForTurn(item) : "";
+      return html`<metre-turn-item
+        .item=${item}
+        .pinId=${pinId}
+        .pinned=${pinId !== "" && pinnedIds.has(pinId)}
+      ></metre-turn-item>`;
+    });
+  }
+
+  private turnItemForPin(id: string): MetreTurnItem | null {
+    const turns = this.renderRoot.querySelectorAll<MetreTurnItem>("metre-turn-item");
+    return [...turns].find((turn) => turn.pinId === id) ?? null;
+  }
+
+  private handlePinToggle(detail: TurnPinToggleDetail): void {
+    this.messagePins = toggleMessagePin(this.messagePins, detail, Date.now());
+    saveMessagePins(this.pinStorage, this.sessionKey, this.messagePins);
+  }
+
+  private jumpToPin(id: string): boolean {
+    const turn = this.turnItemForPin(id);
+    if (!turn) {
+      return false;
+    }
+    // Instant, not smooth: a smooth scroll can be interrupted halfway by the
+    // stick-to-bottom bookkeeping and land somewhere else.
+    turn.scrollIntoView({ block: "center", behavior: "instant" });
+    turn.flashPin();
+    return true;
+  }
+
+  private unpinFromBar(id: string): void {
+    this.messagePins = removeMessagePin(this.messagePins, id);
+    saveMessagePins(this.pinStorage, this.sessionKey, this.messagePins);
+    if (this.messagePins.length === 0) {
+      // The bar is gone with its last pin: hand focus to that message's own pin button.
+      void this.updateComplete.then(() => this.turnItemForPin(id)?.focusPinButton());
+    }
+  }
+
   override firstUpdated(): void {
     this.scrollToBottom();
   }
@@ -194,6 +303,9 @@ export class MetreTimeline extends LitElement {
   // property write here is reflected in the SAME render pass, so the
   // unread badge shows immediately rather than one update cycle late.
   override willUpdate(changed: PropertyValues): void {
+    if (!this.hasUpdated || changed.has("sessionKey") || changed.has("pinStorage")) {
+      this.messagePins = loadMessagePins(this.pinStorage, this.sessionKey);
+    }
     if (changed.has("items")) {
       const nextItemCount = this.items.length;
       // A shrinking item list means the thread was replaced (e.g. a session

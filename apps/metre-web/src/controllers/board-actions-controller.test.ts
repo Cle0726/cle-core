@@ -126,8 +126,8 @@ describe("BoardActionsController voice routing", () => {
     await controller.sendToVoice({ threadId: "voice-a", external: false }, "hello");
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].method).toBe("chat.send");
-    const params = calls[0].params as { sessionKey: string; message: string; idempotencyKey: string };
+    expect(calls[0]!.method).toBe("chat.send");
+    const params = calls[0]!.params as { sessionKey: string; message: string; idempotencyKey: string };
     expect(params.sessionKey).toBe("voice-a");
     expect(params.message).toBe("hello");
     expect(typeof params.idempotencyKey).toBe("string");
