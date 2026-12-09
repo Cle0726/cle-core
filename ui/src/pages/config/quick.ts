@@ -542,7 +542,8 @@ function renderPermissionPresetRow(
               class="qs-segmented__btn qs-segmented__btn--compact ${card.id === active
                 ? "qs-segmented__btn--active"
                 : ""}"
-              title=${card.detail}
+              aria-description=${card.detail}
+              aria-pressed=${card.id === active}
               @click=${() => onChange(card.id as PresetId)}
             >
               ${card.title}
