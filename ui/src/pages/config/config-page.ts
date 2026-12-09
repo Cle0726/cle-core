@@ -31,6 +31,7 @@ import {
   type QuickSettingsChannel,
   type QuickSettingsSecurity,
 } from "./quick.ts";
+import { observeSettingsUserReady } from "./settings-user-ready.ts";
 import { matchingPreset, presetChanges, type PresetId } from "./user-settings-rules.ts";
 import {
   createConfigViewState,
@@ -371,15 +372,7 @@ export class ConfigPage extends LitElement {
         this.settings = loadSettings();
       }),
     ];
-    if (globalThis.document && document.readyState !== "complete") {
-      // The legacy settings-user flag is published by a defer script. Deferred and module
-      // scripts run while readyState is already "interactive", and DOMContentLoaded fires
-      // after all of them; render again then so the preset row can yield to it. If the
-      // event has already fired the listener never runs and is removed on disconnect.
-      const rerender = () => this.requestUpdate();
-      document.addEventListener("DOMContentLoaded", rerender, { once: true });
-      this.stops.push(() => document.removeEventListener("DOMContentLoaded", rerender));
-    }
+    this.stops.push(observeSettingsUserReady(() => this.requestUpdate()));
     this.handleSystemInfoGatewaySnapshot(this.context.gateway.snapshot);
     const config = this.context.runtimeConfig.state;
     if (!config.configSnapshot && !config.configLoading) {
