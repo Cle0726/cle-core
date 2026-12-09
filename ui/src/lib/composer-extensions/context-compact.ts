@@ -150,9 +150,7 @@ export function createContextCompactDom(
     copy.className = "laolao-context-compact__copy";
     const title = doc.createElement("strong");
     title.textContent = "整理上下文";
-    const desc = doc.createElement("span");
-    desc.textContent = "浓缩较早内容，最近对话和工作检查点继续保留。";
-    copy.append(title, desc);
+    copy.append(title);
     const actions = doc.createElement("div");
     actions.className = "laolao-context-compact__actions";
     const cancel = doc.createElement("button");
