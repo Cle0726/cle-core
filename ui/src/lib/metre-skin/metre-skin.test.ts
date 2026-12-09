@@ -316,3 +316,85 @@ describe("createMetreSkin（控制器，碧琪文案改写范围）", () => {
     container.remove();
   });
 });
+
+describe("createMetreSkin（控制器，共用 Pinkie.domWatch）", () => {
+  it("tempo、文案改写根节点 / scope、窗口标题走注入的 domWatch，不自建 MutationObserver", async () => {
+    setMetre(true);
+    const tempo = document.createElement("span");
+    tempo.className = "pinkie-reasoning-current";
+    tempo.textContent = "High";
+    document.body.append(tempo);
+    const settings = document.createElement("div");
+    settings.id = "laolao-user-settings";
+    settings.textContent = "碧琪";
+    document.body.append(settings);
+    const title =
+      document.querySelector("title") ?? document.head.appendChild(document.createElement("title"));
+
+    const watched: [Node, MutationObserverInit | undefined][] = [];
+    const disconnects: ReturnType<typeof vi.fn>[] = [];
+    const createObserver = vi.fn(() => {
+      const disconnect = vi.fn();
+      disconnects.push(disconnect);
+      return {
+        watch: (node: Node, options?: MutationObserverInit) => {
+          watched.push([node, options]);
+        },
+        disconnect,
+      };
+    });
+    const rootDisconnect = vi.fn();
+    const watch = vi.fn((_selector: string, _handler: () => void) => ({
+      disconnect: rootDisconnect,
+    }));
+    const privateTargets: [Node, MutationObserverInit | undefined][] = [];
+    vi.spyOn(window.MutationObserver.prototype, "observe").mockImplementation(
+      (node: Node, options?: MutationObserverInit) => {
+        privateTargets.push([node, options]);
+      },
+    );
+
+    const skin = createMetreSkin(createDeps({ createObserver, watch }));
+    skin.start();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(watch.mock.calls[0]?.[0]).toContain("#laolao-user-settings");
+    const optionsFor = (node: Node) => watched.find(([target]) => target === node)?.[1];
+    expect(optionsFor(tempo)).toEqual({ childList: true, characterData: true });
+    expect(optionsFor(title)).toEqual({ childList: true, characterData: true });
+    expect(optionsFor(settings)).toEqual({
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: expect.arrayContaining(["title", "aria-label", "placeholder"]),
+    });
+    const privateNodes = privateTargets.map(([node]) => node);
+    for (const node of [tempo, title, settings]) {
+      expect(privateNodes).not.toContain(node);
+    }
+    // The popover observer on <body> (childList only) stays private, as in the legacy skin;
+    // the old subtree-wide body observer for late word scopes is gone (domWatch.watch now).
+    expect(
+      privateTargets.some(([node, options]) => node === document.body && options?.subtree),
+    ).toBe(false);
+
+    skin.dispose();
+    expect(rootDisconnect).toHaveBeenCalled();
+    for (const disconnect of disconnects) {
+      expect(disconnect).toHaveBeenCalled();
+    }
+  });
+
+  it("没有注入 domWatch 时不观察、不抛异常", () => {
+    setMetre(true);
+    const observe = vi.spyOn(window.MutationObserver.prototype, "observe");
+    const skin = createMetreSkin(createDeps());
+    expect(() => skin.start()).not.toThrow();
+    const title = document.querySelector("title");
+    expect(observe.mock.calls.some(([node]) => node === title)).toBe(false);
+    skin.dispose();
+  });
+});

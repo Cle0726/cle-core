@@ -126,6 +126,7 @@ describe("boot registry", () => {
       "720-composer-dock.ts",
       "730-metre-board.ts",
       "740-classic-shell.ts",
+      "750-metre-skin.ts",
     ]);
   });
 

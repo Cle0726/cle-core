@@ -26,13 +26,24 @@
  * new API mapping used in the migration report.
  */
 
+/** The shared `Pinkie.domWatch` observer as used here; `watch` adds `subtree: true`. */
+export interface DomWatchObserver {
+  watch(target: Node, options?: MutationObserverInit): void;
+  disconnect(): void;
+}
+
 export interface MetreSkinDeps {
   doc: Document;
+  /** With its globals: the controller builds its own observers from it. */
   win: Window & typeof globalThis;
   now: () => number;
   setTimeout: typeof setTimeout;
   clearTimeout: typeof clearTimeout;
   requestAnimationFrame: typeof requestAnimationFrame;
+  /** `Pinkie.domWatch.createObserver`: tempo marks, word-rewrite scopes and the title. */
+  createObserver?: (callback: MutationCallback) => DomWatchObserver | null | undefined;
+  /** `Pinkie.domWatch.watch`: picks up word-rewrite scopes that mount late. */
+  watch?: (selector: string, handler: () => void) => { disconnect(): void } | null | undefined;
 }
 
 export interface MetreSkinController {
@@ -474,9 +485,11 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
         continue;
       }
       tempoWatched.add(el);
-      const observer = new win.MutationObserver(() => syncTempo(el));
-      observer.observe(el, { childList: true, characterData: true, subtree: true });
-      cleanups.push(() => observer.disconnect());
+      const observer = deps.createObserver?.(() => syncTempo(el));
+      observer?.watch(el, { childList: true, characterData: true });
+      if (observer) {
+        cleanups.push(() => observer.disconnect());
+      }
     }
   }
 
@@ -516,7 +529,7 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     Element,
     Record<string, { original: string | null; rewritten: string | null }>
   >();
-  const wordWatched = new Map<Node, MutationObserver | null>();
+  const wordWatched = new Map<Node, { disconnect(): void } | null | undefined>();
 
   function insideCron(el: Element | null | undefined): boolean {
     return Boolean(el?.closest("openclaw-cron-page"));
@@ -579,27 +592,28 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     }
   }
 
-  let wordBodyObserver: MutationObserver | null = null;
   function attachWordRewriter(): void {
     if (!metre()) {
       return;
     }
-    if (doc.body && !wordBodyObserver) {
-      wordBodyObserver = new win.MutationObserver(() => attachWordRewriter());
-      wordBodyObserver.observe(doc.body, { childList: true, subtree: true });
+    // Scopes that mount after the script (settings page, workbench) are picked up when they appear.
+    if (!wordWatched.has(doc)) {
+      wordWatched.set(
+        doc,
+        deps.watch?.(WORD_SCOPE, () => attachWordRewriter()),
+      );
     }
     for (const scope of doc.querySelectorAll(WORD_SCOPE)) {
       if (wordWatched.has(scope)) {
         continue;
       }
       rewriteScope(scope);
-      const observer = new win.MutationObserver(onWordMutation);
-      observer.observe(scope, {
+      const observer = deps.createObserver?.(onWordMutation);
+      observer?.watch(scope, {
         childList: true,
         characterData: true,
         attributes: true,
         attributeFilter: [...WORD_ATTRS],
-        subtree: true,
       });
       wordWatched.set(scope, observer);
     }
@@ -607,8 +621,6 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
   }
 
   function detachWordRewriter(): void {
-    wordBodyObserver?.disconnect();
-    wordBodyObserver = null;
     for (const observer of wordWatched.values()) {
       observer?.disconnect();
     }
@@ -635,7 +647,7 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
   }
 
   // ---------- window/tab title ----------
-  let titleObserver: MutationObserver | null = null;
+  let titleObserver: DomWatchObserver | null = null;
   function fixTitle(): void {
     const next = rewriteTitle(doc.title);
     if (next !== doc.title) {
@@ -646,8 +658,8 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     fixTitle();
     const el = doc.querySelector("title");
     if (el && !titleObserver) {
-      titleObserver = new win.MutationObserver(fixTitle);
-      titleObserver.observe(el, { childList: true, characterData: true, subtree: true });
+      titleObserver = deps.createObserver?.(fixTitle) ?? null;
+      titleObserver?.watch(el, { childList: true, characterData: true });
     }
   }
   function detachTitleRewriter(): void {
