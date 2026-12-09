@@ -85,5 +85,8 @@ describe("K6 motion-system / divider native ports", () => {
     expect(css).toMatch(
       /html \.chat-group\.assistant \.chat-group-footer \.msg-meta__summary > \.chat-group-timestamp \{\s*order: 1;/,
     );
+    expect(css).toMatch(
+      /\.chat-group\.assistant \.chat-group-footer__meta > :is\(\.msg-meta__summary, \.msg-meta\):has\(\.msg-meta__model\) \{\s*order: -1;/,
+    );
   });
 });

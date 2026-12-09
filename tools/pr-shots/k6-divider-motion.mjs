@@ -61,6 +61,7 @@ async function readFooterLayout(page) {
       model: group?.querySelector(".chat-group-footer .msg-meta__model"),
       timestamp: group?.querySelector(".chat-group-footer .chat-group-timestamp"),
       summary: group?.querySelector(".chat-group-footer .msg-meta__summary"),
+      sender: group?.querySelector(".chat-group-footer .chat-sender-name"),
       footer: group?.querySelector(".chat-group-footer"),
     };
     const read = (el) => {
@@ -81,7 +82,9 @@ async function readFooterLayout(page) {
         }
       }
       return {
+        text: el.textContent.trim(),
         x: el.getBoundingClientRect().left,
+        right: el.getBoundingClientRect().right,
         wordX,
         display: css.display,
         position: css.position,
@@ -95,6 +98,35 @@ async function readFooterLayout(page) {
     };
     return Object.fromEntries(Object.entries(els).map(([key, el]) => [key, read(el)]));
   });
+}
+
+async function assertFooterOrderScope(page) {
+  const state = await page.evaluate(() => {
+    const footer = document.querySelector(".chat-group.assistant .chat-group-footer__meta");
+    const model = footer?.querySelector(".msg-meta__model");
+    const meta = model?.closest(".msg-meta") ?? model?.closest(".msg-meta__summary");
+    const userMeta = document.querySelector(".chat-group.user .chat-group-footer__meta");
+    const order = (el) => (el ? getComputedStyle(el).order : null);
+    const current = order(meta);
+    let withoutModel = null;
+    if (model?.parentNode) {
+      const parent = model.parentNode;
+      const next = model.nextSibling;
+      model.remove();
+      try {
+        withoutModel = order(meta);
+      } finally {
+        parent.insertBefore(model, next);
+      }
+    }
+    return { current, withoutModel, user: Array.from(userMeta?.children ?? [], order) };
+  });
+  assert.equal(state.current, "-1", "assistant model metadata leads the footer");
+  assert.equal(state.withoutModel, "0", "assistant metadata without a label is unaffected");
+  assert.ok(
+    state.user.length > 0 && state.user.every((order) => order !== "-1"),
+    "user footer order is unchanged",
+  );
 }
 
 await captureShots({
@@ -164,6 +196,7 @@ await captureShots({
     }
     const footer = await readFooterLayout(page);
     console.log(`[${SHOT_NAME}] ${width} ${theme} boot footer: ${JSON.stringify(footer)}`);
+    await assertFooterOrderScope(page);
     const got = await page.evaluate(() => {
       const thread =
         document.querySelector(".chat-main > .chat-thread") ||
@@ -226,6 +259,15 @@ await captureShots({
       Math.abs(footer.model.wordX - footer.body.wordX) <= 2,
       `model label text x=${footer.model.wordX} must align within 2px of reply text x=${footer.body.wordX}`,
     );
+    if (width === 1440 && theme === "light") {
+      assert.ok(
+        footer.sender?.text === "Pinkie" &&
+          footer.sender.wordX != null &&
+          footer.sender.x >= (footer.summary?.right ?? Infinity) &&
+          footer.sender.right > footer.sender.x,
+        "the visible sender label stays intact after the assistant metadata",
+      );
+    }
     console.log(
       `[${SHOT_NAME}] blocked ${[...hits.keys()].join(", ")}; checks ok ${JSON.stringify(got)}`,
     );

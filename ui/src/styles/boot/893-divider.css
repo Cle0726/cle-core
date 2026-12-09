@@ -289,3 +289,8 @@ html .chat-group.assistant .chat-group-footer .msg-meta__summary > .chat-group-t
   order: 1;
   margin-left: 6px;
 }
+
+/* Keep the model at the paragraph edge even when the preceding sender name is visible. */
+html .chat-group.assistant .chat-group-footer__meta > :is(.msg-meta__summary, .msg-meta):has(.msg-meta__model) {
+  order: -1;
+}
