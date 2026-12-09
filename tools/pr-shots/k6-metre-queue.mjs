@@ -214,6 +214,14 @@ await captureShots({
     await page.locator(".metre-queue__count", { hasText: "待发送 2" }).waitFor({ timeout: 10_000 });
     await strip.locator(".metre-queue__btn--toggle").click({ timeout: 8_000 });
     await page.locator('.metre-queue[data-open="true"] .metre-queue__row').nth(1).waitFor();
+    // The separate backstage badge paints on gateway updates, not on the
+    // synchronous queue render. Give the same active run its next update and
+    // require both displays to describe the two real queued messages.
+    await keepBusy();
+    await page
+      .locator(".pk-metre-backstage")
+      .getByText("排队 2", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
     await page.waitForTimeout(300);
 
     const report = await page.evaluate(() => {
