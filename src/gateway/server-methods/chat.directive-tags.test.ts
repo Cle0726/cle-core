@@ -88,6 +88,8 @@ const mockState = vi.hoisted(() => ({
   lastDispatchImages: undefined as Array<{ mimeType: string; data: string }> | undefined,
   lastDispatchImageOrder: undefined as string[] | undefined,
   lastDispatchThinkingLevelOverride: undefined as string | undefined,
+  lastDispatchModelOverride: undefined as string | undefined,
+  lastDispatchModelOverrideUnrestricted: undefined as boolean | undefined,
   lastDispatchUserTurnInput: undefined as unknown,
   modelCatalog: null as ModelCatalogEntry[] | null,
   emittedTranscriptUpdates: [] as Array<{
@@ -244,12 +246,17 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
         images?: Array<{ mimeType: string; data: string }>;
         imageOrder?: string[];
         thinkingLevelOverride?: string;
+        modelOverride?: string;
+        modelOverrideUnrestricted?: boolean;
       };
     }) => {
       mockState.lastDispatchCtx = params.ctx;
       mockState.lastDispatchImages = params.replyOptions?.images;
       mockState.lastDispatchImageOrder = params.replyOptions?.imageOrder;
       mockState.lastDispatchThinkingLevelOverride = params.replyOptions?.thinkingLevelOverride;
+      mockState.lastDispatchModelOverride = params.replyOptions?.modelOverride;
+      mockState.lastDispatchModelOverrideUnrestricted =
+        params.replyOptions?.modelOverrideUnrestricted;
       const recorder = params.replyOptions?.userTurnTranscriptRecorder;
       mockState.lastDispatchUserTurnInput = recorder?.resolveMessage
         ? await recorder.resolveMessage()
@@ -591,7 +598,10 @@ function responseErrorMessage(error: unknown): string {
 }
 
 function lastBroadcastPayload(context: ChatContext): Record<string, any> | undefined {
-  const chatCall = mockCallAt(context.broadcast as unknown as ReturnType<typeof vi.fn>, -1);
+  const chatCalls = (context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(
+    (call) => call[0] === "chat",
+  );
+  const chatCall = chatCalls[chatCalls.length - 1];
   expect(chatCall?.[0]).toBe("chat");
   return chatCall?.[1] as Record<string, any> | undefined;
 }
@@ -815,11 +825,15 @@ async function runNonStreamingChatSend(params: {
 
   await waitForAssertion(() => {
     expect(
-      (params.context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
+      (params.context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(
+        (call) => call[0] === "chat",
+      ).length,
     ).toBe(1);
   });
 
-  const chatCall = mockCallAt(params.context.broadcast as unknown as ReturnType<typeof vi.fn>, 0);
+  const chatCall = (
+    params.context.broadcast as unknown as ReturnType<typeof vi.fn>
+  ).mock.calls.find((call) => call[0] === "chat");
   expect(chatCall?.[0]).toBe("chat");
   return chatCall?.[1] as Record<string, any> | undefined;
 }
@@ -847,6 +861,8 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     mockState.lastDispatchImages = undefined;
     mockState.lastDispatchImageOrder = undefined;
     mockState.lastDispatchThinkingLevelOverride = undefined;
+    mockState.lastDispatchModelOverride = undefined;
+    mockState.lastDispatchModelOverrideUnrestricted = undefined;
     mockState.lastDispatchUserTurnInput = undefined;
     mockState.modelCatalog = null;
     mockState.emittedTranscriptUpdates = [];
@@ -3732,6 +3748,59 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       | undefined;
     expect(userTurnInput?.content).toBe("hello from phone");
     expect(mockState.lastDispatchThinkingLevelOverride).toBe("low");
+    expect(mockState.lastDispatchModelOverride).toBeUndefined();
+  });
+
+  it("chat.send forwards a one-turn model and thinking tier to dispatch without touching command text", async () => {
+    await createTranscriptFixture("openclaw-chat-send-one-turn-model-");
+    mockState.finalText = "ok";
+    const respond = vi.fn();
+    const context = createChatContext();
+
+    await runNonStreamingChatSend({
+      context,
+      respond,
+      idempotencyKey: "idem-one-turn-model",
+      message: "hello with a picked model",
+      requestParams: {
+        model: "openai/gpt-4o",
+        thinking: "high",
+      },
+      expectBroadcast: false,
+    });
+
+    expect(mockState.lastDispatchModelOverride).toBe("openai/gpt-4o");
+    expect(mockState.lastDispatchThinkingLevelOverride).toBe("high");
+    expect(mockState.lastDispatchCtx?.BodyForCommands).toBe("hello with a picked model");
+    expect(mockState.lastDispatchModelOverrideUnrestricted).toBe(false);
+  });
+
+  it("chat.send marks a one-turn model unrestricted only for operator.admin callers", async () => {
+    await createTranscriptFixture("openclaw-chat-send-one-turn-model-admin-");
+    mockState.finalText = "ok";
+
+    await runNonStreamingChatSend({
+      context: createChatContext(),
+      respond: vi.fn(),
+      idempotencyKey: "idem-one-turn-model-write",
+      message: "write caller",
+      client: createScopedCliClient(["operator.write"]),
+      requestParams: { model: "xai/grok-4" },
+      expectBroadcast: false,
+    });
+    expect(mockState.lastDispatchModelOverride).toBe("xai/grok-4");
+    expect(mockState.lastDispatchModelOverrideUnrestricted).toBe(false);
+
+    await runNonStreamingChatSend({
+      context: createChatContext(),
+      respond: vi.fn(),
+      idempotencyKey: "idem-one-turn-model-admin",
+      message: "admin caller",
+      client: createScopedCliClient(["operator.admin"]),
+      requestParams: { model: "xai/grok-4" },
+      expectBroadcast: false,
+    });
+    expect(mockState.lastDispatchModelOverrideUnrestricted).toBe(true);
   });
 
   it("chat.send keeps explicit delivery routes for Feishu channel-scoped sessions", async () => {
@@ -4921,11 +4990,15 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       waitForCompletion: false,
     });
 
-    expect((context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+    const chatBroadcastCount = () =>
+      (context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(
+        (call) => call[0] === "chat",
+      ).length;
+    expect(chatBroadcastCount()).toBe(0);
     releaseSave();
 
     await waitForAssertion(() => {
-      expect((context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+      expect(chatBroadcastCount()).toBe(1);
       if (findUserUpdate()?.message === undefined) {
         throw new Error("Expected streamed user transcript update message");
       }

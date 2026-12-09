@@ -1,6 +1,6 @@
 // Run with: node --import tsx tools/pr-shots/n3a-immersion-boot.mjs --out shots
 // N3a: native immersion + native-rpc boots (ui/src/lib/immersion-boot.ts,
-// ui/src/lib/native-rpc-boot.ts), installed from ui/src/main.ts.
+// ui/src/lib/native-rpc-boot.ts), installed through ui/src/boot/821-native-rpc-immersion.ts.
 //
 // Both legacy injections are blocked, so anything immersion does on the page can
 // only come from the native boot. Visible proof: CommonMark leaves `**能合并：**明天`
