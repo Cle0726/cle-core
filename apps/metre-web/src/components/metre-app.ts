@@ -392,9 +392,10 @@ export interface SidebarActionsPort {
 
 /** Static copy for the empty (no session selected) stage. No live data is
  * wired into the cat status / guide text yet -- see file header. */
-const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
+export const HOME_STAGE_DEFAULT_MODEL: HomeStageModel = {
   catStatus: "idle",
-  guideText: "选择左侧的会话开始阅读，或等待新会话出现。",
+  // Metre has no explanatory copy: the empty stage keeps only its status pills.
+  guideText: "",
 };
 
 export interface MetreThreadBridgePorts {
