@@ -131,6 +131,7 @@ describe("boot registry", () => {
       "770-metre-suggest.ts",
       "780-metre-find.ts",
       "790-companion.ts",
+      "800-startup-home.ts",
     ]);
   });
 
