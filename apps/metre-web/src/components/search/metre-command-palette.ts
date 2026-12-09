@@ -261,7 +261,7 @@ export class MetreCommandPalette extends LitElement {
       <ul class="result-list" role="listbox" id="metre-command-listbox" aria-label="命令结果">
         ${results.map((result, index) => {
           const selected = index === this.selectedIndex;
-          const candidate = result.candidate;
+          const candidate = result.candidate as MetreCommandPaletteCandidate;
           return html`
             <li
               id=${this.optionId(index)}

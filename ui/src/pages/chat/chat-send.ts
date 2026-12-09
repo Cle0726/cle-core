@@ -15,6 +15,7 @@ import type {
 } from "../../lib/chat/chat-types.ts";
 import { isUnconfirmedQueueItem } from "../../lib/chat/chat-types.ts";
 import { parseSlashCommand } from "../../lib/chat/commands.ts";
+import { runWebGptBeforeSend } from "../../lib/composer-extensions/web-gpt-collab-send-hook.ts";
 import {
   scopedAgentIdForSession,
   visibleSessionMatches,
@@ -1279,6 +1280,32 @@ export async function handleSendChat(
 
   const replyTarget = host.chatReplyTarget;
   const effectiveMessage = replyTarget ? prependReplyQuote(message, replyTarget) : message;
+
+  if (messageOverride == null && shouldInterpretChatCommands && effectiveMessage) {
+    const webGptOutcome = await runWebGptBeforeSend({
+      sessionKey: submittedSessionKey,
+      message: effectiveMessage,
+      hasAttachments,
+      isCurrent: () => host.sessionKey === submittedSessionKey,
+    });
+    if (webGptOutcome === "cancelled" || webGptOutcome === "blocked") {
+      return;
+    }
+    if (webGptOutcome === "web-direct") {
+      if (host.sessionKey === submittedSessionKey) {
+        recordNonTranscriptInputHistory(host, message);
+        if (host.chatMessage === previousDraft) {
+          host.chatMessage = "";
+        }
+        if (host.chatReplyTarget === replyTarget) {
+          host.chatReplyTarget = null;
+        }
+        resetChatInputHistoryNavigation(host);
+        await loadChatHistory(host as unknown as ChatState);
+      }
+      return;
+    }
+  }
 
   const refreshSessions = shouldInterpretChatCommands && isChatResetCommand(message);
   const submitKey = chatSubmitKey(
