@@ -96,8 +96,9 @@ async function openMetreSettings(page) {
   await openSettings(page);
   const panel = page.locator("#laolao-user-settings");
   await panel.locator(".pinkie-user-settings__card").first().waitFor({ timeout: 30_000 });
-  // Late mounts: game-fx settings and the Metre allow-list card.
-  await panel.locator(".pk-gamefx-reduced").first().waitFor({ state: "attached", timeout: 30_000 });
+  // Late mount: the Metre allow-list card (metre-allow.ts). The game-fx
+  // reduced-motion note is not awaited: nothing in cle-core calls fx.ts
+  // buildSettings(), so the settings page may not have it.
   await panel
     .locator(".pk-metre-allow .pk-metre-allow__status")
     .first()
@@ -167,11 +168,12 @@ function auditInPage() {
     messagingBound: q(".pinkie-user-settings__messaging-bound"),
     proxyEffective: directNotes(cardByTitle("浏览器网络")),
     engineNote: q(".pk-eng-settings-note"),
-    gamefxReduced: q(".pk-gamefx-reduced"),
     counter: q(".pinkie-user-settings__counter"),
     statusLines: q(".pinkie-user-settings__status"),
   };
   const optional = {
+    // Only when game-fx settings are mounted; checked for "not hidden by us".
+    gamefxReduced: q(".pk-gamefx-reduced"),
     qrGuides: q(
       ".pinkie-user-settings__messaging-panel > .pinkie-user-settings__soft-note, .pinkie-user-settings__wechat > .pinkie-user-settings__soft-note",
     ),
