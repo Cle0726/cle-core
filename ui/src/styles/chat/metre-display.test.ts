@@ -4,11 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "metre-display.css"), "utf8");
-// Strip /* ... */ comments before asserting on actual rules: the file's header
-// comment documents, by name, the source blocks that were deliberately NOT
-// ported (e.g. mentions ".is-media" and "pk-mq-born" as prose explaining why
-// they're absent) — matching against raw `css` would make those exclusion
-// checks fail on the documentation that justifies them, not on real CSS.
+// Strip /* ... */ comments: the header names blocks in prose (e.g. the image viewer that is
+// deliberately not ported), and the checks below are about real rules only.
 const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("metre display patches", () => {
@@ -16,15 +13,26 @@ describe("metre display patches", () => {
     expect(code).not.toMatch(/!important/);
   });
 
-  it("scopes every selector to Metre mode, leaving the other five modes untouched", () => {
+  it("scopes every style rule to Metre mode, leaving the other five modes untouched", () => {
     const selectorLines = code
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line.endsWith("{"));
+      .filter((line) => line.endsWith("{"))
+      // @media / @keyframes preludes and keyframe steps are not style rules.
+      .filter((line) => !line.startsWith("@") && !/^(?:from|to|\d+%)\s*\{$/.test(line));
     expect(selectorLines.length).toBeGreaterThan(0);
     for (const line of selectorLines) {
-      expect(line.startsWith('html[data-laolao-mode="metre"]')).toBe(true);
+      expect(line.startsWith('html[data-laolao-mode="metre"]'), line).toBe(true);
     }
+  });
+
+  it("ports the wide-table minimum column widths (B-M1) for tables with >= 4 columns", () => {
+    expect(code).toContain(
+      ".chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td) {",
+    );
+    expect(code).toMatch(/:is\(th, td\) \{\s*min-width: 84px;/);
+    expect(code).toMatch(/:is\(th, td\):nth-child\(n\+3\) \{\s*min-width: 196px;/);
+    expect(code).toMatch(/overscroll-behavior-x: contain/);
   });
 
   it("ports the thumbnail minimum box and crop (B-I3/B-I4) with metre-variable fallbacks", () => {
@@ -41,28 +49,32 @@ describe("metre display patches", () => {
     expect(code).toMatch(/var\(--metre-line-strong,\s*var\(--border-strong\)\)/);
   });
 
-  it("does not duplicate the wide-table rule (B-M1), already covered in skin-redesign.css", () => {
-    expect(code).not.toMatch(/table:has\(/);
+  it("ports the one-card-per-row attachment rule (B-A1) inside the 920px breakpoint only", () => {
+    const media = /@media \(max-width: 920px\) \{([\s\S]*?)\n\}/.exec(code);
+    expect(media?.[1]).toContain(".chat-assistant-attachments:has(> .laolao-delivery-card)");
+    expect(media?.[1]).toContain(":not(:has(> .laolao-delivery-card.is-media))");
+    expect(media?.[1]).toMatch(/grid-template-columns: minmax\(0, 1fr\)/);
+  });
+
+  it("keeps the pk-mq-born queue hook laolao-metre-queue.js listens for", () => {
+    expect(code).toMatch(/:is\(\.chat-queue, \.chat-queue__item\) \{\s*animation: pk-mq-born 1ms;/);
+    expect(code).toMatch(/@keyframes pk-mq-born \{/);
+  });
+
+  it("ports T3#5 copy-key dedupe and T3#6 footer room / key row / edit box", () => {
+    expect(code).toContain(
+      ".chat-group-footer-actions:has(.pinkie-msg-row) > openclaw-tooltip > .chat-copy-btn {\n  display: none;",
+    );
+    expect(code).toMatch(
+      /\.chat-group\.user:has\(\.pinkie-msg-row\) \.chat-group-footer \{\s*padding-right: 62px;/,
+    );
+    expect(code).toMatch(/\.chat-bubble > \.pinkie-msg-row \{\s*z-index: 1;/);
+    expect(code).toMatch(/\.chat-bubble\[data-pinkie-editing\] \{[^}]*width: min\(520px, 100%\)/);
+    expect(code).toMatch(/\[data-pinkie-editing\] \.pinkie-msg-edit \{\s*min-width: 0;/);
   });
 
   it("does not duplicate the image-viewer colors (B-I2), already migrated into image-viewer.css", () => {
     expect(code).not.toContain("laolao-image-viewer");
-  });
-
-  it("does not port the attachment-card breakpoint (B-A1): source assumed a grid container and an .is-media class neither of which exist on cle-core's actual flex-column .chat-assistant-attachments / data-laolao-material-kind markup", () => {
-    expect(code).not.toContain("chat-assistant-attachments");
-    expect(code).not.toContain("is-media");
-  });
-
-  it("does not port the queue-appear animation: it exists only to give an external injection script an animationstart hook that cle-core has no listener for", () => {
-    expect(code).not.toContain("pk-mq-born");
-    expect(code).not.toContain("chat-queue");
-  });
-
-  it("does not port T3#5/T3#6: .pinkie-msg-row / .pinkie-msg-edit / [data-pinkie-editing] do not exist anywhere in cle-core's own message action row or edit flow", () => {
-    expect(code).not.toContain("pinkie-msg-row");
-    expect(code).not.toContain("pinkie-msg-edit");
-    expect(code).not.toContain("data-pinkie-editing");
   });
 
   it("carries no brand word", () => {
