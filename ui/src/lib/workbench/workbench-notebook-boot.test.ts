@@ -75,7 +75,7 @@ describe("workbench-notebook styles", () => {
   });
 
   it("raw stylesheet and boot source stay free of overrides, host-context and raw observers", () => {
-    const css = readSource("../.../workbench-notebook.css");
+    const css = readSource("../../styles/workbench-notebook.css");
     expect(css).toContain(".pk-nb-bar");
     expect(css).toContain("html[data-pinkie-night] .pk-nb-host");
     expect(css).not.toContain(IMPORTANT);

@@ -233,11 +233,11 @@ describe("learning-devices wiring", () => {
     expect(rule(".pinkie-il-button.pld-pointer {")).toContain("white-space: normal;");
   });
 
-  it("is installed from main.ts", () => {
-    const main = read("ui/src/main.ts");
+  it("is installed from its boot module", () => {
+    const main = read("ui/src/boot/940-learning-devices.ts");
     expect(main).toContain(
-      'import { installLearningDevices } from "./lib/learning-suite/learning-devices-boot.ts";',
+      'import { installLearningDevices } from "../lib/learning-suite/learning-devices-boot.ts";',
     );
-    expect(main).toMatch(/^installLearningDevices\(\);$/m);
+    expect(main).toMatch(/^\s*installLearningDevices\(\);$/m);
   });
 });

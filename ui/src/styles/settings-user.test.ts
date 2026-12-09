@@ -172,7 +172,7 @@ const selectors = rules.flatMap((rule) =>
 
 describe("settings-user.css (K6-17b, migrated from laolao-settings-user.css)", () => {
   it("is wired into the app stylesheet", () => {
-    expect(read("../styles.css")).toMatch(/@import "\.\/styles\/settings-user\.css";/);
+    expect(read("boot/250-settings-user.css")).toMatch(/@import "\.\.\/settings-user\.css";/);
   });
 
   it("has no forced-priority marker and no host-context selector", () => {

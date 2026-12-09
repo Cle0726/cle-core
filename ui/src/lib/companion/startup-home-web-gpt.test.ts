@@ -28,33 +28,40 @@ let controller: StartupHomeController | null = null;
 let unregister: (() => void) | null = null;
 let hookResult: Deferred<WebGptBeforeSendResult> | null = null;
 
-function buildChatDom(): { pane: Pane; textarea: HTMLTextAreaElement; button: HTMLButtonElement } {
-  const page = document.createElement("openclaw-chat-page");
+function buildChatDom(): {
+  doc: Document;
+  pane: Pane;
+  textarea: HTMLTextAreaElement;
+  button: HTMLButtonElement;
+} {
+  // An inert document avoids upgrading the fixture to the real custom element.
+  const doc = document.implementation.createHTMLDocument();
+  const page = doc.createElement("openclaw-chat-page");
   Object.assign(page, { data: { sessionKey: KEY } });
-  const main = document.createElement("div");
+  const main = doc.createElement("div");
   main.className = "chat-main";
-  const pane = document.createElement("openclaw-chat-pane") as unknown as Pane;
+  const pane = doc.createElement("openclaw-chat-pane") as unknown as Pane;
   Object.assign(pane, {
     state: { sessionKey: KEY, chatSending: false, chatRunId: null, chatMessages: [] },
   });
-  const combobox = document.createElement("div");
+  const combobox = doc.createElement("div");
   combobox.className = "agent-chat__composer-combobox";
-  const textarea = document.createElement("textarea");
+  const textarea = doc.createElement("textarea");
   textarea.value = "hello";
   combobox.append(textarea);
-  const button = document.createElement("button");
+  const button = doc.createElement("button");
   button.className = "chat-send-btn";
   button.type = "button";
   button.textContent = "发送";
   pane.append(combobox, button);
   main.append(pane);
   page.append(main);
-  document.body.append(page);
-  return { pane, textarea, button };
+  doc.body.append(page);
+  return { doc, pane, textarea, button };
 }
 
 async function runScenario(outcome: WebGptBeforeSendResult) {
-  const { pane, textarea, button } = buildChatDom();
+  const { doc, pane, textarea, button } = buildChatDom();
   const invoked = deferred<void>();
   hookResult = deferred<WebGptBeforeSendResult>();
   const pendingResult = hookResult.promise;
@@ -72,6 +79,7 @@ async function runScenario(outcome: WebGptBeforeSendResult) {
   let href = "http://localhost/chat?session=agent:main:previous";
   const notify = vi.fn<(message: string) => void>();
   controller = createStartupHomeController({
+    document: doc,
     sessionStorage: null,
     localStorage: null,
     getHref: () => href,

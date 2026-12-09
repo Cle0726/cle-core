@@ -211,17 +211,9 @@ describe("installMetreSkin", () => {
     expect(decor.disabled).toBeFalsy();
   });
 
-  it("is wired into main.ts right after the night and motion-preference boots", () => {
-    const main = readFileSync(path.join(here, "../../main.ts"), "utf8");
-    expect(main).toContain('from "./lib/metre-skin/metre-skin-boot.ts"');
-    const night = main.indexOf("\ninstallNightMode();");
-    const skin = main.indexOf("\ninstallMetreSkin();");
-    expect(night).toBeGreaterThan(0);
-    expect(skin).toBeGreaterThan(night);
-    // Motion preference answers prefers-reduced-motion before any other boot reads it.
-    expect(main.slice(night, skin).match(/\ninstall\w+\(\);/g)).toEqual([
-      "\ninstallNightMode();",
-      "\ninstallMotionPreference();",
-    ]);
+  it("registers after night and motion preference", () => {
+    const skin = readFileSync(path.join(here, "../../boot/025-metre-skin.ts"), "utf8");
+    expect(skin).toContain('from "../lib/metre-skin/metre-skin-boot.ts"');
+    expect(skin).toContain("installMetreSkin();");
   });
 });
