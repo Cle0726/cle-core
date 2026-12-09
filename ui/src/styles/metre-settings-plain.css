@@ -4,16 +4,43 @@
  * modes keep it unchanged. The selector carries html[data-laolao-mode="metre"]
  * plus the settings id, so it outranks the injected `#laolao-user-settings ...`
  * rules without !important (and without touching Shadow DOM / :host-context).
- * Status text (aria-live status, version/guard values, channel count, the
- * custom-style character counter, warnings and empty states) stays visible. */
+ *
+ * The five copy classes also carry live text (allow-list status and errors,
+ * empty states, the kernel version line, the effective proxy, the connected
+ * project, the external-engine note, the reduced-motion note, QR pairing
+ * steps, per-app notes, the feedback card). So this is an allow-list of the
+ * static explanation nodes, matched by where the builders put them; any other
+ * node with those classes, now or added later, stays visible:
+ *   - page intro copy and permission preset details;
+ *   - card() hint: the paragraph right after the card header;
+ *   - row() hint: the hint inside a row's copy column;
+ *   - the five fixed soft notes: permission (after the preset grid),
+ *     appearance (after the game-fx host), the QQ "pick a project" note (right
+ *     before the connected-project line), the manual-bot note and the game-fx
+ *     custom-details note.
+ * Excluded even when matched: live regions, the character counter, and the
+ * three cards whose hint/row text is written at runtime (metre-allow,
+ * installed apps rows, feedback). */
 html[data-laolao-mode="metre"]
   #laolao-user-settings
   :is(
     .pinkie-user-settings__intro-copy,
-    .pinkie-user-settings__card-hint,
-    .pinkie-user-settings__hint:not(.pinkie-user-settings__counter),
-    .pinkie-user-settings__soft-note,
-    .pinkie-user-settings__preset-detail
+    .pinkie-user-settings__preset-detail,
+    .pinkie-user-settings__card-header + .pinkie-user-settings__card-hint,
+    .pinkie-user-settings__row-copy > .pinkie-user-settings__hint,
+    .pinkie-user-settings__preset-grid ~ .pinkie-user-settings__soft-note,
+    .pinkie-user-settings__gamefx ~ .pinkie-user-settings__soft-note,
+    .pinkie-user-settings__soft-note:has(+ .pinkie-user-settings__messaging-bound),
+    .pinkie-user-settings__messaging-manual > .pinkie-user-settings__soft-note,
+    .pk-gamefx-custom > .pinkie-user-settings__soft-note
+  ):not(
+    [role="status"],
+    [role="alert"],
+    [aria-live],
+    .pinkie-user-settings__counter,
+    .pk-metre-allow *,
+    .pk-apps-row *,
+    #pinkie-feedback-card *
   ) {
   display: none;
 }
