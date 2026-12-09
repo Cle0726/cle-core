@@ -1,14 +1,13 @@
 // K6: Metre sidebar session-row hover preview card (name, last-message
 // preview, state · model · time) -- ported from laolao-metre-peek.js as
 // lib/metre-peek/peek-card.ts over the already-migrated peek.ts, installed
-// from main.ts via metre-peek-boot.ts as Pinkie.metrePeek, styled by
-// styles/metre-peek.css.
+// from boot/894-metre-peek.ts as Pinkie.metrePeek, styled by
+// styles/boot/894-metre-peek.css.
 //
 // Metre mode, 1440 and 820, day / night. The pointer rests on the running
 // session's row; after the 450 ms delay the card shows to the right of the
-// sidebar. At 820 the sidebar can be collapsed, where the row is off screen
-// and the card does not pop by design, so the card is only required when the
-// row is visible. When it is, setup ends only once the card has stayed open
+// sidebar. At 820 the screenshot opens the sidebar if it is collapsed, so
+// every case exercises the card. Setup ends only once the card has stayed open
 // for HOLD_MS (see holdCard): an earlier green run asserted the card and then
 // shot an empty sidebar because the card had closed before the picture.
 //
@@ -113,35 +112,8 @@ const TRIES = 5;
 const PREVIEW = "抖动已经加在上限之前";
 
 async function holdCard(page, row) {
-  await page.evaluate(() => {
-    if (globalThis.k6PeekCloses) {
-      return;
-    }
-    const log = [];
-    globalThis.k6PeekCloses = log;
-    const name = (t) =>
-      t === document || t === document.documentElement
-        ? "document"
-        : t?.id
-          ? `#${t.id}`
-          : String(t?.className || t?.tagName || "?").slice(0, 60);
-    document.addEventListener("scroll", (e) => log.push(`scroll ${name(e.target)}`), true);
-    window.addEventListener("resize", () => log.push("resize"));
-    window.addEventListener("blur", () => log.push("blur"));
-    window.addEventListener("laolao:modechange", () => log.push("modechange"));
-    new MutationObserver((records) => {
-      for (const r of records) {
-        for (const n of r.removedNodes) {
-          if (n.nodeType === 1 && n.matches?.(".session-row-host, :has(.session-row-host)")) {
-            log.push("sidebar rows redrawn");
-          }
-        }
-      }
-    }).observe(document.body, { childList: true, subtree: true });
-  });
-
   const card = page.locator("#pk-mpeek");
-  const link = row.locator(".sidebar-recent-session__link").first();
+  const link = row.locator(".sidebar-recent-session__link:visible").first();
   const notes = [];
   for (let attempt = 1; attempt <= TRIES; attempt += 1) {
     await link.waitFor({ state: "visible", timeout: 10_000 });
@@ -152,17 +124,27 @@ async function holdCard(page, row) {
     await link.hover();
     await card.waitFor({ state: "visible", timeout: 10_000 });
     await card.locator(".pk-mpeek__text").filter({ hasText: PREVIEW }).waitFor();
-    await page.evaluate(() => globalThis.k6PeekCloses.splice(0));
     await page.waitForTimeout(HOLD_MS);
     if ((await card.count()) === 1 && (await card.isVisible())) {
+      const cardBox = await card.boundingBox();
+      const viewport = page.viewportSize();
+      if (
+        !cardBox ||
+        !viewport ||
+        cardBox.x < 0 ||
+        cardBox.y < 0 ||
+        cardBox.x + cardBox.width > viewport.width + 1 ||
+        cardBox.y + cardBox.height > viewport.height + 1
+      ) {
+        throw new Error("peek card is outside the screenshot viewport");
+      }
       console.log(
         `k6-metre-peek: card held at ${page.viewportSize()?.width} on try ${attempt}` +
           (notes.length ? `; earlier closes: ${notes.join(" | ")}` : ""),
       );
       return;
     }
-    const why = await page.evaluate(() => [...new Set(globalThis.k6PeekCloses)].join(", "));
-    notes.push(`try ${attempt}: ${why || "no scroll/resize/blur/redraw seen"}`);
+    notes.push(`try ${attempt}: card closed before capture`);
   }
   throw new Error(`peek card did not stay open ${HOLD_MS} ms: ${notes.join(" | ")}`);
 }
@@ -171,7 +153,7 @@ await captureShots({
   name: "k6-metre-peek",
   route: "chat",
   scenario,
-  async setup({ page, theme }) {
+  async setup({ page, theme, width }) {
     const blocked = new Set();
     await page.route(BLOCKED_RE, (route) => {
       const file = new URL(route.request().url()).pathname.split("/").pop();
@@ -213,10 +195,6 @@ await captureShots({
       throw new Error("Pinkie.metrePeek is not the cle-core bridge");
     }
 
-    const row = page
-      .locator(`aside.sidebar .session-row-host[data-session-key="${sessionKey}"]`)
-      .first();
-    await row.waitFor({ state: "attached", timeout: 30_000 });
     // The reload above brings the Metre splash back, and captureShots only
     // waits for it after setup: until it leaves it intercepts the hover.
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
@@ -227,14 +205,21 @@ await captureShots({
     // the hover is the last thing before the shot.
     await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
     await page.locator("#laolao-session-manager").waitFor({ timeout: 30_000 });
-    await page.waitForTimeout(800);
-    if (await row.isVisible()) {
-      await holdCard(page, row);
-    } else {
-      console.log(
-        `k6-metre-peek: sidebar row off screen at ${page.viewportSize()?.width}, no card by design`,
-      );
-      await page.waitForTimeout(300);
+    const row = page
+      .locator(`aside.sidebar .session-row-host[data-session-key="${sessionKey}"]:visible`)
+      .first();
+    if (width < 1024) {
+      const box = await row.boundingBox({ timeout: 1000 }).catch(() => null);
+      if (!box || box.x + box.width <= 0) {
+        const toggle = page
+          .locator(
+            ':is(.topbar-nav-toggle, button[aria-label="展开侧边栏"], [data-pinkie-sidebar-toggle]):visible',
+          )
+          .first();
+        await toggle.click({ timeout: 10000 });
+      }
     }
+    await row.waitFor({ state: "visible", timeout: 30000 });
+    await holdCard(page, row);
   },
 });

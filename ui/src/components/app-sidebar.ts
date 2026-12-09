@@ -31,6 +31,7 @@ import { BRAND_NAME } from "../lib/brand.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
+import { startMetreBoardBoot, type MetreBoardBoot } from "../lib/metre-board-boot.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
   buildTree,
@@ -66,6 +67,11 @@ import {
   resolvePreferredSessionForAgent,
   resolveSessionAgentFilterOptions,
 } from "../lib/sessions/session-options.ts";
+import {
+  publishSidebarHandle,
+  resolveCurrentSidebarMode,
+} from "../lib/sidebar-publish/sidebar-publish.ts";
+import { SIDEBAR_ACTIVE_MODE_KEY } from "../lib/sidebar-state/state.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
@@ -160,6 +166,9 @@ class AppSidebar extends LitElement {
   @property({ attribute: false }) sidebarMoreExpanded = false;
   @property({ attribute: false }) themeMode: ThemeMode = "system";
   @state() private runNotifyMarks: Record<string, RunNotifyMark> = {};
+  @state() private runNotifyBeats: ReadonlySet<string> = new Set();
+  // Beats also notify the store's subscribers: copy marks only when they changed.
+  private lastRunNotifyMarks: Readonly<Record<string, RunNotifyMark>> | null = null;
   @property({ attribute: false }) onOpenPalette?: () => void;
   @property({ attribute: false }) onToggleSidebar?: () => void;
   @property({ attribute: false }) onToggleMore?: () => void;
@@ -208,6 +217,7 @@ class AppSidebar extends LitElement {
       this.selectSession(key);
     },
   });
+  private metreBoardBoot: MetreBoardBoot | null = null;
   private customizeMenuTrigger: HTMLElement | null = null;
   private sessionMenuTrigger: HTMLElement | null = null;
   private sessionGroupMenuTrigger: HTMLElement | null = null;
@@ -215,6 +225,7 @@ class AppSidebar extends LitElement {
   private sessionRowsByAgent: Record<string, SessionsListResult["sessions"]> = {};
   private sessionCreatedOrder = new Map<string, number>();
   private gatewayClient: GatewayBrowserClient | null = null;
+  private disposeSidebarHandle: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
     ReturnType<typeof globalThis.setTimeout>
@@ -224,6 +235,22 @@ class AppSidebar extends LitElement {
     super.connectedCallback();
     this.style.display = "contents";
     this.startSubscriptions();
+    this.disposeSidebarHandle = publishSidebarHandle({
+      getRequest: () => {
+        const client = this.gatewayClient;
+        return client ? (method, params) => client.request(method, params) : null;
+      },
+      navigateSession: (key) => this.selectSession(key),
+      isConnected: () => this.connected,
+      currentMode: () =>
+        resolveCurrentSidebarMode({
+          presented: document.documentElement.getAttribute("data-laolao-mode"),
+          pageSessionKey:
+            new URL(globalThis.location.href).searchParams.get("session") ||
+            this.getRouteSessionKey(),
+          stored: getSafeLocalStorage()?.getItem(SIDEBAR_ACTIVE_MODE_KEY),
+        }),
+    });
   }
 
   override disconnectedCallback() {
@@ -246,6 +273,10 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents?.();
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
+    this.disposeSidebarHandle?.();
+    this.disposeSidebarHandle = null;
+    this.metreBoardBoot?.dispose();
+    this.metreBoardBoot = null;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -281,19 +312,28 @@ class AppSidebar extends LitElement {
       this.requestUpdate();
     });
     this.sessionBoard.attach();
+    this.metreBoardBoot = startMetreBoardBoot(globalThis as never, this.gatewayClient);
     this.sessionBoard.handleConnection(context.gateway.snapshot.connected);
     this.stopSessionBoardEvents = context.gateway.subscribeEvents((event) => {
       this.sessionBoard.handleGatewayEvent(event);
     });
     this.stopGatewaySubscription = context.gateway.subscribe((snapshot) => {
       this.updateGatewayClient(snapshot);
+      this.metreBoardBoot?.setClient(this.gatewayClient);
       this.sessionBoard.handleConnection(snapshot.connected);
       this.requestUpdate();
     });
     const runNotifyStore = getRunNotifyStore();
-    this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+    this.lastRunNotifyMarks = runNotifyStore.snapshot().marks;
+    this.runNotifyMarks = { ...this.lastRunNotifyMarks };
+    this.runNotifyBeats = runNotifyStore.beats();
     this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
-      this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+      const marks = runNotifyStore.snapshot().marks;
+      if (marks !== this.lastRunNotifyMarks) {
+        this.lastRunNotifyMarks = marks;
+        this.runNotifyMarks = { ...marks };
+      }
+      this.runNotifyBeats = runNotifyStore.beats();
     });
   }
 
@@ -1347,6 +1387,7 @@ class AppSidebar extends LitElement {
       <div
         class=${rowClass}
         data-pinkie-run=${runNotifyMark || nothing}
+        data-pinkie-beat=${this.runNotifyBeats.has(session.key) ? "1" : nothing}
         data-session-key=${session.key}
         draggable="true"
         @dragstart=${(event: DragEvent) => {

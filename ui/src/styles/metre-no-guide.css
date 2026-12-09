@@ -1,0 +1,24 @@
+/* Metre 不放说明文字，也不把名字截成一个字母（协调者 11:5x，#742）。只在 data-laolao-mode="metre" 下生效，其他模式一字不变。
+ * 不加强制覆盖：旧皮肤 laolao-metre-skin.css 用两个 :not(#_m) 抬优先级，这里多抬一档就够。
+ *
+ * 1. 文件面板空态：未打开项目时，「打开项目文件夹…」按钮上面那句「打开项目文件夹，在项目里写代码、运行和管理 Git。」是说明文字，
+ *    不显示，只留按钮。旧注入 laolao-workbench.js 和原生 lib/workbench/workbench.ts 画的是同一个结构（.pk-wb-empty > p + .pk-wb-open-project），
+ *    一条规则两边都管。「这个文件夹还是空的。」是状态，不动。
+ * 2. 输入框下的模型名：文件面板开着时输入框变窄，旧皮肤给 .chat-controls__model 和触发键都写了 min-width: 0，
+ *    模型名被挤成「G…」。这里让芯片和触发键按内容算最小宽度，名字本身不缩，过长才出省略号。 */
+html[data-laolao-mode="metre"] .pk-wb-empty > p:has(+ .pk-wb-open-project) {
+  display: none;
+}
+
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
+  .agent-chat__input
+  :is(.chat-controls__model, .chat-controls__inline-select-trigger) {
+  min-width: auto;
+}
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
+  .agent-chat__input
+  .chat-controls__model
+  .chat-controls__inline-select-label {
+  flex: 0 0 auto;
+  max-width: 9em;
+}
