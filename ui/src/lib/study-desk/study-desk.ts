@@ -908,7 +908,9 @@ export function createStudyDeskController(
       return;
     }
     const { stem, code, judge } = parseQuestionStemParts(q);
-    host.append(
+    const questionColumn = el("div", "qcol");
+    host.append(questionColumn);
+    questionColumn.append(
       el(
         "div",
         "q-meta",
@@ -917,7 +919,7 @@ export function createStudyDeskController(
       el("div", "q-text", stem),
     );
     if (code) {
-      host.append(el("pre", "q-code", code));
+      questionColumn.append(el("pre", "q-code", code));
     }
     const opts = el("ol", "opts");
     (q.o ?? []).forEach((opt, i) => {
@@ -1003,7 +1005,7 @@ export function createStudyDeskController(
       },
       "link",
     );
-    host.append(opts, submitBtn, hintBtn, feedbackEl);
+    questionColumn.append(opts, submitBtn, hintBtn, feedbackEl);
   }
 
   /** Built-in mock / experiment only take the heavy slot once a stage mode actually mounts them. */
