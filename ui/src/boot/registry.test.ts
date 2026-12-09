@@ -90,6 +90,7 @@ describe("boot registry", () => {
       "350-biqi-notices.ts",
       "360-metre-home.ts",
       "370-composer-bang.ts",
+      "375-metre-cat.ts",
       "380-feedback.ts",
       "390-metre-prefs.ts",
       "400-metre-preview.ts",
