@@ -205,6 +205,8 @@ describe("metre board gateway handlers", () => {
       stale: false,
       staleVoiceCount: 0,
       lastSequence: 0,
+      stale: false,
+      staleVoiceCount: 0,
     });
   });
 
