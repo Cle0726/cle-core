@@ -368,8 +368,8 @@ describe("dispose", () => {
 
 describe("model-setup.css guardrails", () => {
   const candidates = [
-    path.resolve(process.cwd(), "ui/src/styles/model-setup.css"),
-    path.resolve(process.cwd(), "src/styles/model-setup.css"),
+    path.resolve(process.cwd(), "ui/src/styles/boot/742-model-setup.css"),
+    path.resolve(process.cwd(), "src/styles/boot/742-model-setup.css"),
   ];
   const cssPath = candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[1];
   const css = fs.readFileSync(cssPath, "utf8");

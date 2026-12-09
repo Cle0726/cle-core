@@ -5,7 +5,7 @@
 //
 // K6 migration (M6-3) moves Pinkie's injected `laolao-model-setup.js` +
 // `laolao-model-setup.css` into cle-core itself
-// (`ui/src/pages/config/model-setup-boot.ts` + `ui/src/styles/model-setup.css`).
+// (`ui/src/pages/config/model-setup-boot.ts` + `ui/src/styles/boot/742-model-setup.css`).
 //
 // To prove the native implementation renders on its own, `page.route` stubs
 // ONLY `**/laolao-model-setup.js*` -> 200 empty `text/javascript` and
