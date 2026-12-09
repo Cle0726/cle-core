@@ -65,6 +65,8 @@ async function prepare({ page }) {
   );
 }
 
+const finalThought = "文件内容已经读到了，接下来整理成一句话总结给用户。";
+
 async function driveLiveRun(page, gateway) {
   const followUp = "接下来请继续整理重点。";
   await page.locator("#laolao-session-manager").waitFor();
@@ -190,7 +192,7 @@ async function driveLiveRun(page, gateway) {
   );
   await emit("tool", { phase: "result", toolCallId: "read-1" });
 
-  await emit("thinking", { delta: "文件内容已经读到了，接下来整理成一句话总结给用户。" });
+  await emit("thinking", { delta: finalThought });
   await page.locator("laolao-process-status").first().waitFor();
   await page.locator(".pinkie-status-pill").first().waitFor();
 
@@ -219,6 +221,10 @@ await captureShots({
   themes: ["light"],
   async setup({ page, gateway }) {
     const { emit, runId, history, turn } = await driveLiveRun(page, gateway);
+    // The mock can emit a whole turn within one paint. Let the final thinking
+    // delta actually draw before ending the run, as opposed to photographing a
+    // working typewriter next to a done pill.
+    await turn.getByText(finalThought, { exact: true }).waitFor({ state: "visible" });
     const final = {
       role: "assistant",
       content: [{ type: "text", text: "项目说明已经看过，重点整理好了。" }],
@@ -263,5 +269,20 @@ await captureShots({
         cause: error,
       });
     });
+    const lastBox = turn.locator(".pinkie-thinking").filter({ hasText: finalThought });
+    const head = lastBox.locator(".pinkie-thinking__head");
+    const folded = lastBox.locator('.pinkie-thinking__head[aria-expanded="false"]');
+    await folded.waitFor({ state: "visible", timeout: 5000 });
+    // Verify the text remains accessible on request; return to the actual
+    // settled state for the screenshot.
+    await head.click();
+    await lastBox.locator('.pinkie-thinking__head[aria-expanded="true"]').waitFor();
+    await lastBox.getByText(finalThought, { exact: true }).waitFor({ state: "visible" });
+    await head.click();
+    await folded.waitFor({ state: "visible" });
+    if ((await turn.locator(".pinkie-thinking:is(.is-typing,.is-live,.is-open)").count()) !== 0) {
+      throw new Error("Finished process still displays an active thinking box");
+    }
+    await done.waitFor({ state: "visible", timeout: 2000 });
   },
 });
