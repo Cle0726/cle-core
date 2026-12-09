@@ -2,8 +2,8 @@
 // K8-3 core wiring test for main.ts's own new logic.
 //
 // bootstrap() itself touches fetch/WebSocket/document and is exercised by
-// the e2e harness; here it only gets a live-mode startup smoke regression
-// (paint TDZ, see the last describe). This file covers the pure, easy-to-get-
+// the e2e harness; here we exercise live-mode startup and notification routing
+// (see the last describe). This file also covers the pure, easy-to-get-
 // silently-wrong logic main.ts adds:
 // - `resolveScenarioThemeOverride`, which decides how a §5.3 scenario query
 //   string is merged with the user's persisted theme/contrast/motion
@@ -44,6 +44,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   bindLiveShellActions,
+  bindNotificationActions,
   bootstrap,
   type LiveShellEventTarget,
   extractBootstrapToken,
@@ -65,6 +66,15 @@ import {
 import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
 import type { MetreApp } from "./components/metre-app.js";
 import { DEFAULT_METRE_SETTINGS } from "./components/settings/settings-store.js";
+import {
+  EMPTY_NOTIFICATION_STATE,
+  type MetreNotification,
+  type NotificationState,
+} from "./components/notifications/notification-store.js";
+import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import { GatewayClient } from "./transport/gateway-client.js";
+import type { MetreTopbar } from "./components/topbar/metre-topbar.js";
+import type { MetreNotificationCenter } from "./components/notifications/metre-notification-center.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import { createMemoryStorage } from "./state/workspace-prefs-bridge.js";
@@ -776,6 +786,95 @@ describe("bindLiveShellActions", () => {
   });
 });
 
+describe("bindNotificationActions (K8-3 W12 notification-center wiring)", () => {
+  function createHarness() {
+    const target = new FakeShellTarget();
+    let notificationState: NotificationState = EMPTY_NOTIFICATION_STATE;
+    const repaint = vi.fn();
+    const handle = bindNotificationActions(target, {
+      getNotificationState: () => notificationState,
+      setNotificationState: (next) => {
+        notificationState = next;
+      },
+      repaint,
+    });
+    return {
+      target,
+      getNotificationState: () => notificationState,
+      seedNotification: (notification: MetreNotification) => {
+        notificationState = { items: [notification] };
+      },
+      repaint,
+      handle,
+    };
+  }
+
+  const SAMPLE_NOTIFICATION: MetreNotification = {
+    id: "n1",
+    kind: "approval_prompt",
+    threadId: "agent:main:main",
+    title: "待你审批",
+    summary: "有新的待审批请求",
+    createdAt: 0,
+    read: false,
+    count: 1,
+  };
+
+  it("marks a single notification read and repaints", () => {
+    const { target, getNotificationState, seedNotification, repaint } = createHarness();
+    seedNotification(SAMPLE_NOTIFICATION);
+    dispatchDetail(target, "metre-notification-mark-read", { id: "n1" });
+    expect(getNotificationState().items[0]!.read).toBe(true);
+    expect(repaint).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a mark-read event with no detail or a non-string id", () => {
+    const { target, getNotificationState, seedNotification, repaint } = createHarness();
+    seedNotification(SAMPLE_NOTIFICATION);
+    dispatchDetail(target, "metre-notification-mark-read", undefined);
+    dispatchDetail(target, "metre-notification-mark-read", { id: 42 });
+    expect(getNotificationState().items[0]!.read).toBe(false);
+    expect(repaint).not.toHaveBeenCalled();
+  });
+
+  it("marks all notifications read and repaints", () => {
+    const { target, getNotificationState, seedNotification, repaint } = createHarness();
+    seedNotification(SAMPLE_NOTIFICATION);
+    dispatchDetail(target, "metre-notification-mark-all-read", undefined);
+    expect(getNotificationState().items[0]!.read).toBe(true);
+    expect(repaint).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a single notification by id and repaints", () => {
+    const { target, getNotificationState, seedNotification, repaint } = createHarness();
+    seedNotification(SAMPLE_NOTIFICATION);
+    dispatchDetail(target, "metre-notification-clear", { id: "n1" });
+    expect(getNotificationState().items).toStrictEqual([]);
+    expect(repaint).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears every notification and repaints", () => {
+    const { target, getNotificationState, seedNotification, repaint } = createHarness();
+    seedNotification(SAMPLE_NOTIFICATION);
+    dispatchDetail(target, "metre-notification-clear-all", undefined);
+    expect(getNotificationState().items).toStrictEqual([]);
+    expect(repaint).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops responding to every bound event once disposed", () => {
+    const { target, getNotificationState, seedNotification, repaint, handle } = createHarness();
+    seedNotification(SAMPLE_NOTIFICATION);
+    handle.dispose();
+    repaint.mockClear();
+    dispatchDetail(target, "metre-notification-mark-read", { id: "n1" });
+    dispatchDetail(target, "metre-notification-mark-all-read", undefined);
+    dispatchDetail(target, "metre-notification-clear", { id: "n1" });
+    dispatchDetail(target, "metre-notification-clear-all", undefined);
+    expect(getNotificationState().items[0]!.read).toBe(false);
+    expect(repaint).not.toHaveBeenCalled();
+  });
+});
+
 describe("Phase 2b live-shell projections", () => {
   it("projects BoardControllerState across loading, ready, stale, and locked states", () => {
     const baseState: BoardControllerState = {
@@ -832,9 +931,13 @@ describe("Phase 2b live-shell projections", () => {
       pendingCount: 2,
       loading: false,
       stale: false,
+      error: false,
     });
     expect(projectBoardStateToEnsembleModel({ ...baseState, status: "loading" }).loading).toBe(true);
     expect(projectBoardStateToEnsembleModel({ ...baseState, status: "stale" }).stale).toBe(true);
+    expect(
+      projectBoardStateToEnsembleModel({ ...baseState, status: "error", snapshot: null, messageZh: "x" }).error,
+    ).toBe(true);
     expect(projectBoardStateToEnsembleModel({ ...baseState, status: "locked" })).toEqual({
       voices: [],
       pendingCount: 0,
@@ -1143,7 +1246,7 @@ describe("bootstrap (live mode)", () => {
     }
   }
 
-  it("starts without a paint TDZ ReferenceError and paints app.model", async () => {
+  async function withLiveApp(check: (app: MetreApp) => Promise<void>) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     vi.stubGlobal(
       "fetch",
@@ -1160,8 +1263,7 @@ describe("bootstrap (live mode)", () => {
     document.body.append(app);
     try {
       await expect(bootstrap()).resolves.toBeUndefined();
-      expect(app.model).toBeTruthy();
-      expect(app.model.connection).toBeDefined();
+      await check(app);
     } finally {
       window.dispatchEvent(new Event("beforeunload"));
       vi.clearAllTimers();
@@ -1170,6 +1272,133 @@ describe("bootstrap (live mode)", () => {
       Reflect.deleteProperty(window, "Pinkie");
       history.replaceState(null, "", "/");
       document.body.innerHTML = "";
+    }
+  }
+
+  it("starts without a paint TDZ ReferenceError and paints app.model", async () => {
+    await withLiveApp(async (app) => {
+      await app.updateComplete;
+      expect(app.model.connection).toBeDefined();
+    });
+  });
+
+  it("routes live signals through the bell and applies all four notification actions", async () => {
+    // Keep the real registrations and callbacks. Only deliver deterministic upstream
+    // events in place of the fake WebSocket and board poller.
+    const states = vi.spyOn(GatewayClient.prototype, "onState");
+    const threads = vi.spyOn(GatewayClient.prototype, "onThreadEvent");
+    const boards = vi.spyOn(LiveShellFacade.prototype, "onBoardStateChange");
+    try {
+      await withLiveApp(async (app) => {
+        for (const [listener] of states.mock.calls) {
+          listener("connected");
+        }
+        for (const [listener] of states.mock.calls) {
+          listener("reconnecting");
+        }
+        for (const [listener] of threads.mock.calls) {
+          listener({
+            sequence: 1,
+            threadId: "agent:metre:main",
+            kind: "pending_request",
+            reason: "Approval test",
+          });
+        }
+        const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 };
+        for (const mark of ["run", "done", "done"] as const) {
+          for (const [listener] of boards.mock.calls) {
+            listener({
+              status: "ready",
+              lastUpdatedAt: 1,
+              onlyPending: false,
+              externalOnly: false,
+              messageZh: null,
+              snapshot: {
+                generatedAt: 1,
+                voices: [
+                  {
+                    threadId: "worker-1",
+                    parentThreadId: null,
+                    title: "Task test",
+                    model: null,
+                    external: false,
+                    provider: null,
+                    mark,
+                    status: null,
+                    doing: mark === "run",
+                    startedAt: null,
+                    endedAt: null,
+                    requestAt: null,
+                    usage,
+                  },
+                ],
+                plan: [],
+                pending: [],
+                changes: [],
+                measures: [],
+                errors: [],
+                usage,
+                rawCount: 1,
+                lastSequence: 1,
+              },
+            });
+          }
+        }
+        expect(app.model.notifications?.map((item) => item.kind).toSorted()).toEqual([
+          "approval_prompt",
+          "disconnect_anomaly",
+          "task_complete",
+        ]);
+        await app.updateComplete;
+        const topbar = app.shadowRoot!.querySelector<MetreTopbar>("metre-topbar")!;
+        await topbar.updateComplete;
+        const badge = () => topbar.shadowRoot!.querySelector(".unread-badge")?.textContent;
+        expect(badge()).toBe("3");
+        const bell = topbar.shadowRoot!.querySelector<HTMLButtonElement>(".notifications-button")!;
+        expect(app.shadowRoot!.querySelector("metre-notification-center")).toBeNull();
+        bell.click();
+        await app.updateComplete;
+        const center = app.shadowRoot!.querySelector<MetreNotificationCenter>(
+          "metre-notification-center",
+        )!;
+        await center.updateComplete;
+        const panel = center.shadowRoot!;
+        expect(panel.querySelectorAll('li[data-read="false"]')).toHaveLength(3);
+        const settle = async () => {
+          await app.updateComplete;
+          await Promise.all([topbar.updateComplete, center.updateComplete]);
+        };
+        panel.querySelector<HTMLButtonElement>('li button[aria-label="标为已读"]')!.click();
+        await settle();
+        expect(badge()).toBe("2");
+        expect(panel.querySelectorAll('li[data-read="true"]')).toHaveLength(1);
+        const toolbarButtons = () =>
+          Array.from(panel.querySelectorAll<HTMLButtonElement>(".toolbar button"));
+        toolbarButtons()
+          .find((btn) => btn.textContent?.includes("全部标为已读"))!
+          .click();
+        await settle();
+        expect(badge()).toBeUndefined();
+        expect(panel.querySelectorAll('li[data-read="true"]')).toHaveLength(3);
+        const firstId = center.items[0]!.id;
+        panel.querySelector<HTMLButtonElement>('li button[aria-label="清除"]')!.click();
+        await settle();
+        expect(center.items.map((item) => item.id)).not.toContain(firstId);
+        expect(panel.querySelectorAll("li")).toHaveLength(2);
+        toolbarButtons()
+          .find((btn) => btn.textContent?.includes("清空"))!
+          .click();
+        await settle();
+        expect(app.model.notifications).toEqual([]);
+        expect(panel.querySelector('[role="status"]')?.textContent).toBe("暂无通知");
+        bell.click();
+        await app.updateComplete;
+        expect(app.shadowRoot!.querySelector("metre-notification-center")).toBeNull();
+      });
+    } finally {
+      states.mockRestore();
+      threads.mockRestore();
+      boards.mockRestore();
     }
   });
 });
