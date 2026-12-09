@@ -12,9 +12,10 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   classifyShortcutAction,
+  toShortcutKeyEvent,
   type ShortcutAction,
   type ShortcutKeyEvent,
-} from "../a11y/shortcut-router.ts";
+} from "../a11y/index.ts";
 import { resolveWorkspaceShortcut, type WorkspaceShortcutEffect } from "../components/metre-app.ts";
 import "../components/composer/metre-composer-bar.ts";
 import type { MetreComposerBar } from "../components/composer/metre-composer-bar.ts";
@@ -95,9 +96,24 @@ const ROWS: readonly Row[] = [
     id: "help-question-typing-guard",
     legacy: { keys: "输入框 / 编辑器 / 模态里按 ? 是一个字，不拦", source: "laolao-metre-keymap.js TYPING / EDITOR / MODAL" },
     expected: "none",
-    status: "diverges",
-    note: "ShortcutKeyEvent 没有 target，分类器与 workspace 层无从判断焦点在输入框；输入框里打 ? 会开快捷键一览并被 preventDefault",
-    probe: () => workspace(ev({ key: "?" })) === "toggle-shortcuts-help" ? "toggle-shortcuts-help" : "none",
+    status: "wired",
+    probe: async () => {
+      const el = await mountComposer({ value: "" });
+      const input = el.shadowRoot!.querySelector(".input") as HTMLTextAreaElement;
+      let observed = "none";
+      const onKey = (event: KeyboardEvent): void => {
+        observed = workspace(toShortcutKeyEvent(event, document));
+      };
+      window.addEventListener("keydown", onKey, true);
+      try {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "?", bubbles: true, composed: true, cancelable: true }),
+        );
+      } finally {
+        window.removeEventListener("keydown", onKey, true);
+      }
+      return observed;
+    },
   },
   {
     id: "help-mod-slash",
@@ -131,8 +147,7 @@ const ROWS: readonly Row[] = [
     id: "new-session-mod-n",
     legacy: { keys: "Ctrl/⌘ + N", source: "原生 app-shell 新建会话" },
     expected: "new-session",
-    status: "missing",
-    note: "分类器认得 new-session，但 workspace 层不处理（resolveWorkspaceShortcut 返回 none），按了没反应；入口只有侧栏按钮",
+    status: "wired",
     probe: () => workspace(ev({ key: "n", ctrlKey: true })),
   },
   {
@@ -167,8 +182,7 @@ const ROWS: readonly Row[] = [
     id: "find-in-thread",
     legacy: { keys: "Ctrl/⌘ + F", source: "laolao-metre-find.js onKey()" },
     expected: "open-find-bar",
-    status: "missing",
-    note: "新前台没有会话内查找；Ctrl/⌘+F 落到浏览器自带查找，且快捷键一览里也没有这一行",
+    status: "wired",
     probe: () => workspace(ev({ key: "f", ctrlKey: true })),
   },
   {
@@ -282,9 +296,6 @@ describe("T2 键位对照核验表", () => {
   it("缺口清单（对着这份清单派单，补上一项就把对应行改成 wired）", () => {
     const gaps = ROWS.filter((row) => row.status !== "wired").map((row) => `${row.status}:${row.id}`);
     expect(gaps).toStrictEqual([
-      "diverges:help-question-typing-guard",
-      "missing:new-session-mod-n",
-      "missing:find-in-thread",
       "missing:send-key-preference-modifier",
     ]);
   });
@@ -293,11 +304,21 @@ describe("T2 键位对照核验表", () => {
     const text = flattenShortcutEntries()
       .map((entry) => entry.keys.join("+"))
       .join("|");
-    for (const needle of ["Ctrl/Cmd+K", "Ctrl/Cmd+N", "Ctrl/Cmd+1..9", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl/Cmd+B", "?", "Ctrl/Cmd+/", "Esc", "Enter"]) {
+    for (const needle of [
+      "Ctrl/Cmd+K",
+      "Ctrl/Cmd+N",
+      "Ctrl/Cmd+F",
+      "Ctrl/Cmd+1..9",
+      "Ctrl+Tab",
+      "Ctrl+Shift+Tab",
+      "Ctrl/Cmd+B",
+      "?",
+      "Ctrl/Cmd+/",
+      "Esc",
+      "Enter",
+    ]) {
       expect(text, needle).toContain(needle);
     }
-    // 一览里没有 Ctrl/Cmd+F：与 find-in-thread 缺失一致。
-    expect(text).not.toContain("Ctrl/Cmd+F");
   });
 
   it("composerEscAction 的状态机本身与旧版一致（running 一次即停；空闲 500ms 内连按清空）", () => {
