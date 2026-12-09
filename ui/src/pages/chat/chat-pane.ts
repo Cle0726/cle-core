@@ -19,6 +19,7 @@ import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
 import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
+import { registerMetreBackstageSource } from "../../lib/metre-backstage-boot.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { resolveSessionKey, scopedAgentParamsForSession } from "../../lib/sessions/index.ts";
 import {
@@ -31,6 +32,7 @@ import {
 } from "../../lib/sessions/session-key.ts";
 import { SessionUnreadPatchGuard } from "../../lib/sessions/unread.ts";
 import { getSafeLocalStorage } from "../../local-storage.ts";
+import { attachAskUserController } from "./ask-user-boot.ts";
 import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
 import type { AskUserCardView } from "./ask-user-controller.ts";
 import { refreshChatAvatar } from "./chat-avatar.ts";
@@ -101,6 +103,13 @@ import {
   createMessageActionsRuntime,
   type MessageActionsRuntime,
 } from "./message-actions-runtime.ts";
+import {
+  createMetreFilesController,
+  isLegacyMetreFilesPresent,
+  type MetreFilesControllerApi,
+  type MetreFilesWorkbench,
+  whenDeferredScriptsRan,
+} from "./metre-files-controller.ts";
 import { createPlanCardDom, type PlanCardDom } from "./plan-card-dom.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
@@ -137,6 +146,7 @@ import { readRunNotifyPrefs, takeNotifyPrefs, type NotifyPrefs } from "./run-not
 import { hasNativeRunNotifier, startRunNotifyHost, type RunNotifyHost } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
+import { bindRunStatusVisibility } from "./run-status-visibility.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
@@ -215,6 +225,7 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
+  private metreFilesController: MetreFilesControllerApi | null = null;
   private runNotifyAsk: RunNotifyAsk | null = null;
   private runNotifyAskOpen = false;
   private runNotifyNotifyPrefs: NotifyPrefs = { done: true, waiting: true };
@@ -706,12 +717,65 @@ class ChatPane extends LitElement {
       },
     });
     this.runStatusRuntime = runStatusRuntime;
+    const unbindRunStatusVisibility = bindRunStatusVisibility(document, () => {
+      if (this.active) {
+        void runStatusRuntime.refresh();
+      }
+    });
+    // N13 metre-backstage: this pane feeds the Metre backstage band while it is the active pane.
+    const backstageState = () =>
+      pageState as unknown as {
+        chatRunId?: unknown;
+        chatSending?: unknown;
+        chatStream?: unknown;
+        chatQueue?: unknown;
+      };
+    const stopBackstageSource = registerMetreBackstageSource({
+      snapshot: () => {
+        if (!this.active || this.state !== pageState) {
+          return null;
+        }
+        const page = backstageState();
+        const run = runStatusRuntime.backstage();
+        return {
+          key: run.key || pageState.sessionKey,
+          conn: run.conn,
+          status: run.status,
+          page: {
+            busy: Boolean(page.chatRunId || page.chatSending || page.chatStream),
+            writing: Boolean(page.chatStream),
+          },
+          queue: Array.isArray(page.chatQueue) ? page.chatQueue.length : 0,
+        };
+      },
+      refreshStatus: () => runStatusRuntime.refresh(),
+      engines: () =>
+        pageState.client
+          ? pageState.client.request("pinkie.engines.status", {})
+          : Promise.reject(new Error("gateway unavailable")),
+      resync: async () => {
+        await runStatusRuntime.refresh();
+        const status = runStatusRuntime.backstage().status;
+        if (status && !status.active) {
+          // The backend has stopped: drop the page's leftover "running" state.
+          const page = backstageState();
+          page.chatRunId = null;
+          page.chatStream = null;
+          page.chatSending = false;
+        }
+        await loadChatHistory(pageState);
+        pageState.requestUpdate?.();
+        this.requestUpdate();
+      },
+    });
+    chatState.addCleanup(stopBackstageSource);
     const runStatusTimer = window.setInterval(() => runStatusRuntime.tick(), 1000);
     const updateRunStatusPlacement = () => this.requestUpdate();
     window.addEventListener("resize", updateRunStatusPlacement);
     window.addEventListener("laolao:modechange", updateRunStatusPlacement);
     chatState.addCleanup(() => {
       clearInterval(runStatusTimer);
+      unbindRunStatusVisibility();
       window.removeEventListener("resize", updateRunStatusPlacement);
       window.removeEventListener("laolao:modechange", updateRunStatusPlacement);
       runStatusRuntime.dispose();
@@ -911,7 +975,13 @@ class ChatPane extends LitElement {
       },
     });
     this.askUserController = askUserController;
+    // window.__laolaoAskUser.show/close/current (ask-user-boot.ts) forward here.
+    const detachAskUserBridge = attachAskUserController(
+      askUserController,
+      () => this.state?.sessionKey ?? "",
+    );
     chatState.addCleanup(() => {
+      detachAskUserBridge();
       askUserController.dispose();
       if (this.askUserController === askUserController) {
         this.askUserController = null;
@@ -962,6 +1032,10 @@ class ChatPane extends LitElement {
           event.payload as Parameters<RunNotifyHost["handleGatewayEvent"]>[1],
         );
         this.runNotifyAsk?.check();
+        this.metreFilesController?.handleGatewayEvent(
+          event.event,
+          event.payload as Parameters<MetreFilesControllerApi["handleGatewayEvent"]>[1],
+        );
         this.processCardController?.handleGatewayEvent(event.event, event.payload);
         this.planController?.handleGatewayEvent({
           ...(event.payload as Record<string, unknown> | null),
@@ -1104,6 +1178,51 @@ class ChatPane extends LitElement {
         }
       }),
     );
+    // N11 metre-files: hold-while-writing decisions drive the workbench held map.
+    // Reads the workbench's own public held map (read-only access; no new window global).
+    // The legacy `laolao-metre-files.js` injection writes the same held map. It is a
+    // `defer` script that runs after this module even when readyState is already
+    // "interactive", so the controller is only built once deferred scripts ran, only if
+    // `window.Pinkie.metreFiles` is absent, and it re-checks that before every hold.
+    const metreFilesDisposers: Array<() => void> = [];
+    const WORKBENCH_GLOBAL = ["__pinkie", "Workbench"].join("");
+    const startMetreFiles = () => {
+      if (this.metreFilesController || isLegacyMetreFilesPresent(window)) {
+        return;
+      }
+      const metreFiles = createMetreFilesController({
+        getWorkbench: () =>
+          Reflect.get(window, WORKBENCH_GLOBAL) as MetreFilesWorkbench | undefined,
+        isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+        getSessionKey: () => this.state?.sessionKey ?? "",
+        legacyPresent: () => isLegacyMetreFilesPresent(window),
+      });
+      this.metreFilesController = metreFiles;
+      const handleRunView = (event: Event) => {
+        const detail = (event as CustomEvent<{ live?: { active?: boolean } } | null>).detail;
+        metreFiles.handleRunView(detail?.live?.active);
+      };
+      const handleMetreSessionSelected = () => metreFiles.handleSessionSelected();
+      const handleMetreModeChange = () => metreFiles.handleModeChange();
+      window.addEventListener("pinkie:run-view", handleRunView);
+      window.addEventListener("pinkie:session-selected", handleMetreSessionSelected);
+      window.addEventListener("laolao:modechange", handleMetreModeChange);
+      metreFilesDisposers.push(() => {
+        window.removeEventListener("pinkie:run-view", handleRunView);
+        window.removeEventListener("pinkie:session-selected", handleMetreSessionSelected);
+        window.removeEventListener("laolao:modechange", handleMetreModeChange);
+        metreFiles.dispose();
+        if (this.metreFilesController === metreFiles) {
+          this.metreFilesController = null;
+        }
+      });
+    };
+    metreFilesDisposers.push(whenDeferredScriptsRan(document, window, startMetreFiles));
+    chatState.addCleanup(() => {
+      for (const dispose of metreFilesDisposers.splice(0)) {
+        dispose();
+      }
+    });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
     void runStatusRuntime.connection(this.context.gateway.snapshot.connected);
     void runStatusRuntime.selectSession(pageState.sessionKey);
@@ -1388,6 +1507,13 @@ class ChatPane extends LitElement {
         }
         state.requestUpdate?.();
         if (state.sessionKey === startupSessionKey) {
+          // K6-15 ask-user: a reload straight into ?session= never goes through
+          // switchPaneSession, so restore the unanswered question here as well.
+          if (this.active) {
+            this.askUserController?.restoreFromHistory(
+              state.chatMessages as Parameters<AskUserControllerApi["restoreFromHistory"]>[0],
+            );
+          }
           this.sendPendingSkillWorkshopRevision(startupSessionKey);
         }
       };
