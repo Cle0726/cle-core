@@ -36,6 +36,7 @@ describe("the real chat pane process-card wiring", () => {
       settings: {},
       sessions: { state: {} },
       chatModelSwitchPromises: {},
+      chatModelCatalog: [],
       chatMessages: [],
       chatQueue: [],
       chatAttachments: [],
