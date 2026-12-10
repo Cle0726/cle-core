@@ -45,8 +45,14 @@ import {
 } from "./chat-message.ts";
 import { renderRealtimeTalkConversation } from "./chat-realtime-controls.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
-import { renderTimelineGroup, renderTimelineMessageGroup } from "./chat-timeline-render.ts";
+import {
+  renderTimelineGroup,
+  renderTimelineMessageGroup,
+  type ProcessSnapshotGetter,
+} from "./chat-timeline-render.ts";
 import { renderWelcomeState, resolveAssistantDisplayAvatar } from "./chat-welcome.ts";
+import "./side-by-side-panel.ts";
+import type { SideBySidePanelHandlers, SideBySidePanelView } from "./side-by-side-panel.ts";
 
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
 const deletedMessagesMap = new Map<string, DeletedMessages>();
@@ -117,6 +123,9 @@ type ChatThreadProps = {
   onFocusComposer?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
+  /** K6-8d native side-by-side comparison panel, rendered at the end of the thread. */
+  sideBySidePanel?: SideBySidePanelView | null;
+  sideBySidePanelHandlers?: SideBySidePanelHandlers;
   messageActions?: MessageActionsRuntime;
   messageActionsVersion?: number;
   messageActionModels?: ModelCatalogEntry[];
@@ -125,6 +134,9 @@ type ChatThreadProps = {
     entryId: string;
     text: string;
   }) => void | boolean | Promise<boolean>;
+  /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
+  getProcessSnapshot?: ProcessSnapshotGetter;
+  processCardRenderVersion?: number;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -750,6 +762,7 @@ export function renderChatThread(input: ChatThreadProps) {
             props.sessionKey,
             props.isPaneBusy,
             props.messageActionsVersion,
+            props.processCardRenderVersion,
             props.messageActionModels,
             editingMessageSignature(props.sessionKey),
             props.fullMessageAgentId,
@@ -870,6 +883,7 @@ export function renderChatThread(input: ChatThreadProps) {
                             (group as unknown as MessageGroup).messages[0]?.message,
                           ) ?? "",
                       }),
+                    props.getProcessSnapshot,
                   );
                 }
                 return nothing;
@@ -882,6 +896,12 @@ export function renderChatThread(input: ChatThreadProps) {
           ${ref(redrawThreadNoticesOnHostMount)}
         ></div>
         ${renderRealtimeTalkConversation(props)}
+        ${props.sideBySidePanel
+          ? html`<laolao-side-by-side-panel
+              .view=${props.sideBySidePanel}
+              .handlers=${props.sideBySidePanelHandlers ?? null}
+            ></laolao-side-by-side-panel>`
+          : nothing}
       </div>
     </div>
   `;

@@ -32,18 +32,23 @@ export interface MetreWorktreeDeps {
   gwRequest?: (method: string, params?: unknown) => Promise<unknown>;
   isMetre: () => boolean;
   createEvent?: (type: string, detail?: unknown) => Event;
+  /** worktrees.list 的超时（原注入 `gw('worktrees.list', {}, 10_000)`）；超时与出错一样当没有。 */
+  timeoutMs?: number;
 }
 
 export interface MetreWorktreeApi {
   mark(groups: ParentNode | null | undefined): void;
   index(reply: WorktreeListReply | null | undefined): WorktreeIndex;
   label(w: WorktreeInfo): string;
+  /** 会话有变化：下一次 mark 最多隔 MIN_GAP 重取（和 laolao:sessions-changed 同一条路）。 */
+  invalidate(): void;
   attach(): void;
   detach(): void;
 }
 
 export const TTL = 30_000;
 export const MIN_GAP = 5_000;
+export const REQUEST_TIMEOUT = 10_000;
 
 const SESSIONS_CHANGED_EVENT = "laolao:sessions-changed";
 
@@ -87,6 +92,29 @@ function label(w: WorktreeInfo): string {
   return [f, b].filter(Boolean).join(" · ");
 }
 
+/**
+ * 「目录 · 分支」拆成三段，窄的时候目录先让（metre-worktree.css 里目录先缩），
+ * 分支名尽量完整；textContent 仍是 label() 的原文。只有一段时照旧放纯文本。
+ */
+function fillText(doc: Document, textEl: HTMLElement, w: WorktreeInfo, text: string): void {
+  if (text !== w.folder + " · " + w.branch) {
+    textEl.textContent = text;
+    return;
+  }
+  const part = (cls: string, value: string): HTMLElement => {
+    const span = doc.createElement("span");
+    span.className = cls;
+    span.textContent = value;
+    return span;
+  };
+  // 协调者 12-08 13:1x：比整行还长的分支单行省略号；完整分支名只走 .pk-ml-wt 的
+  // data-pinkie-tooltip（paint 里写），不加原生 title，免得两个提示叠在一起。
+  // Keep the separator with the project when the whole prefix wraps out of view.
+  const project = part("pk-ml-wt__project", "");
+  project.append(part("pk-ml-wt__dir", w.folder), part("pk-ml-wt__sep", " · "));
+  textEl.replaceChildren(project, part("pk-ml-wt__branch", w.branch));
+}
+
 function paint(
   doc: Document,
   root: ParentNode | null | undefined,
@@ -115,8 +143,9 @@ function paint(
       (tag.firstChild as HTMLElement).className = "pk-ml-wt__text";
       link.append(tag);
     }
-    if (tag.firstChild && tag.firstChild.textContent !== text) {
-      tag.firstChild.textContent = text;
+    const textEl = tag.firstChild as HTMLElement | null;
+    if (textEl && textEl.textContent !== text) {
+      fillText(doc, textEl, w, text);
     }
     const tip = "工作树 " + (w.path || w.folder) + (w.branch ? "，分支 " + w.branch : "");
     tag.dataset.pinkieTooltip = tip;
@@ -148,8 +177,22 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     if (fetchedAt && Date.now() - fetchedAt < (stale ? MIN_GAP : TTL)) {
       return null;
     }
-    pending = Promise.resolve()
-      .then(() => gw("worktrees.list", {}))
+    const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT;
+    const win = deps.win;
+    const canTime =
+      typeof win?.setTimeout === "function" && typeof win?.clearTimeout === "function";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const request = Promise.resolve().then(() => gw("worktrees.list", {}));
+    // 没有计时能力的 win（测试桩）就不设超时，行为退回原样，不去读全局。
+    const raced = canTime
+      ? Promise.race([
+          request,
+          new Promise<never>((_, reject) => {
+            timer = win.setTimeout(() => reject(new Error("worktrees.list timeout")), timeoutMs);
+          }),
+        ]).finally(() => win.clearTimeout(timer))
+      : request;
+    pending = raced
       .then(
         (reply) => index(reply as WorktreeListReply),
         () => new Map<string, WorktreeInfo>(),
@@ -164,6 +207,10 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     return pending;
   }
 
+  function invalidate(): void {
+    stale = true;
+  }
+
   function mark(groups: ParentNode | null | undefined): void {
     if (!deps.isMetre()) {
       return;
@@ -176,9 +223,7 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     if (listener) {
       return;
     }
-    listener = () => {
-      stale = true;
-    };
+    listener = invalidate;
     try {
       deps.win.addEventListener(SESSIONS_CHANGED_EVENT, listener);
     } catch {
@@ -202,7 +247,36 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     mark,
     index,
     label,
+    invalidate,
     attach,
     detach,
+  };
+}
+
+/** 原注入挂在 window 上的名字；碧琪皮肤里还在跑的旧列表（laolao-metre-list.js）画完行会调它的 mark。 */
+export const LEGACY_BRIDGE_KEY = "PinkieMetreWorktree";
+
+/**
+ * 兼容桥：旧注入不在时，把 `{mark, index, label}` 挂到 `window.PinkieMetreWorktree`，
+ * 让旧列表自己重画的会话行也由这里补上「目录 · 分支」。旧注入已占用（或目标不是对象）时不动，
+ * 返回 null；否则返回撤下函数（只撤自己挂上的那一个）。
+ */
+export function publishMetreWorktreeBridge(
+  target: Record<string, unknown>,
+  api: Pick<MetreWorktreeApi, "mark" | "index" | "label">,
+): (() => void) | null {
+  if (!target || Object.hasOwn(target, LEGACY_BRIDGE_KEY)) {
+    return null;
+  }
+  const bridge = Object.freeze({
+    mark: (groups: ParentNode | null | undefined) => api.mark(groups),
+    index: (reply: WorktreeListReply | null | undefined) => api.index(reply),
+    label: (w: WorktreeInfo) => api.label(w),
+  });
+  target[LEGACY_BRIDGE_KEY] = bridge;
+  return () => {
+    if (target[LEGACY_BRIDGE_KEY] === bridge) {
+      delete target[LEGACY_BRIDGE_KEY];
+    }
   };
 }

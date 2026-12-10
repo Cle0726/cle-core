@@ -478,7 +478,7 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
           }),
           createEl("span", "", r.title || r.text || ""),
         );
-        if (r.origin?.messageId) {
+        if (r.origin?.messageId && deps.revealOrigin) {
           li.append(
             k.button(
               "出处",
@@ -587,7 +587,7 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
     }
 
     const left = host.querySelector<HTMLElement>(".h-left");
-    if (left && !left.querySelector(".pk-drill-go")) {
+    if (left && deps.startDrill && !left.querySelector(".pk-drill-go")) {
       const go = deps.kit.button(
         "背一组",
         () =>
@@ -610,6 +610,9 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
     }
 
     host.querySelectorAll<HTMLElement>(".q-row").forEach((row) => {
+      if (!deps.startDrill) {
+        return;
+      }
       const label = row.querySelector(".stroke")?.textContent || "";
       if (label !== "背单词" && label !== "笔记回顾") {
         return;
@@ -914,12 +917,12 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
         const body = createEl("div", "pk-entry-body", card.detail || card.subtitle || "");
         const actions = createEl("footer", "pk-entry-actions");
         actions.append(deps.kit.button("问碧琪", () => ctx.desk?.askRef?.(ref, card.title)));
-        if (card.origin) {
+        if (card.origin && deps.revealOrigin) {
           actions.append(
             deps.kit.button("回到出处", () => deps.revealOrigin?.(card.origin!), { kind: "link" }),
           );
         }
-        if (card.kind === "point") {
+        if (card.kind === "point" && deps.openLessonPoint) {
           const id = ref.slice(6);
           const cut = id.lastIndexOf(".");
           actions.append(
@@ -931,7 +934,7 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
             ),
           );
         }
-        if (card.kind === "attempt" || card.kind === "wrong") {
+        if ((card.kind === "attempt" || card.kind === "wrong") && deps.retryWrongAttempt) {
           actions.append(
             deps.kit.button("独立重做", () =>
               deps.retryWrongAttempt?.(ref.slice(ref.indexOf(":") + 1)),
@@ -943,7 +946,7 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
             deps.kit.button("再练一组", () => ctx.desk?.startSet?.({ chapter: card.chapter })),
           );
         }
-        if (card.kind === "lesson" && card.point) {
+        if (card.kind === "lesson" && card.point && deps.openLessonPoint) {
           const p = card.point;
           actions.append(
             deps.kit.button("回到课程", () =>
@@ -951,14 +954,14 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
             ),
           );
         }
-        if (card.kind === "page" && card.bookId) {
+        if (card.kind === "page" && card.bookId && deps.openLibraryPage) {
           actions.append(
             deps.kit.button("打开这一页", () =>
               deps.openLibraryPage?.(card.bookId!, Number(card.location) || 1),
             ),
           );
         }
-        if (card.kind === "mat") {
+        if (card.kind === "mat" && deps.openMaterials) {
           actions.append(deps.kit.button("查找这份讲义", () => deps.openMaterials?.(ctx.pane)));
         }
         host.replaceChildren(
