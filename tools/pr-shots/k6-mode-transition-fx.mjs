@@ -317,7 +317,19 @@ await captureShots({
       });
       await switchThroughMenu(page, "metre", CHAT_SESSION, METRE_SESSION, checks.errors);
       await switchThroughMenu(page, "chat", METRE_SESSION, CHAT_SESSION, checks.errors);
-      await page.getByText(ASSISTANT_REPLY).first().waitFor({ state: "visible", timeout: 15_000 });
+      // Returning to the default chat can open its real startup page. Resume
+      // the same conversation through its card; a hidden transcript is not proof.
+      const reply = page.getByText(ASSISTANT_REPLY, { exact: true }).filter({ visible: true });
+      const resume = page
+        .getByRole("region", { name: "继续之前的工作" })
+        .getByTitle(SESSION_TITLE, { exact: true })
+        .filter({ visible: true });
+      await reply.or(resume).first().waitFor({ state: "visible", timeout: 15_000 });
+      if (!(await reply.first().isVisible())) {
+        await resume.click();
+      }
+      await reply.first().waitFor({ state: "visible", timeout: 15_000 });
+      assert.equal(new URL(page.url()).searchParams.get("session"), CHAT_SESSION);
     }
   },
 });
