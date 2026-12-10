@@ -1981,6 +1981,7 @@ function renderAssistantAttachments(
                 rel="noreferrer"
                 >${attachment.label}</a
               >
+              <button type="button" class="laolao-video-workspace-open">在侧栏打开</button>
             </div>
           `;
         }
