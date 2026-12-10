@@ -17,6 +17,11 @@
 // mounted into the new rail. After each swap both entries must be there, one
 // each and party before roundtable; a missing entry fails the run, it is never
 // skipped.
+//
+// 重挂的第二条路径（离开 Metre 再回来）在这个 harness 里**没有验成**，不是通过：
+// run 48478006740 实测——点 `.laolao-mode-menu__option[data-mode="metre"]` 之后 30s 内
+// `data-laolao-mode` 始终不是 metre（lib.mjs:164-168 记着：pinkie 模式下 legacy 模式切换器会按
+// session / 存储模式重算 data-laolao-mode，Metre 要通过 session 进）。这里不假装测过。
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-party-entry\.js(?:\?|$)/;
@@ -48,6 +53,7 @@ async function readEntries(page) {
     const roundtable = roundtables[0] ?? null;
     const img = node?.querySelector("img");
     return {
+      mode: document.documentElement.getAttribute("data-laolao-mode"),
       count: entries.length,
       roundtableCount: roundtables.length,
       // A missing roundtable link is a failure, not a pass: this stays false
@@ -173,7 +179,7 @@ await captureShots({
     await waitForPartyImage(page);
 
     const report = await readEntries(page);
-    console.log(`k6-party-entry ${width}-${theme}: ${JSON.stringify(report)}`);
+    console.log(`k6-party-entry initial ${width}-${theme}: ${JSON.stringify(report)}`);
     assertEntries(report, "initial", width, theme);
 
     // Remount: collapsed → expanded → collapsed through the rail's own toggle.
@@ -190,6 +196,11 @@ await captureShots({
       `k6-party-entry remount ${width}-${theme}: ${JSON.stringify({ ...remounted, legacy })}`,
     );
     assertEntries(remounted, "remount", width, theme);
+
+    // 离开 Metre 的重挂没有验成（见文件头），只把已量的部分说清楚，不当成通过。
+    console.log(
+      `k6-party-entry ${width}-${theme}: rail 重渲染后的重挂已量（initial / remount-expanded / remount）；离开 Metre 后的重挂未验证（harness 无法进入 Metre）`,
+    );
 
     if (blocked.size === 0) {
       // Not fatal for the shot, but the evidence would be ambiguous: say so.
