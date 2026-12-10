@@ -153,7 +153,7 @@ export interface ProcessCardControllerOptions {
   /** Current pane session key. */
   getSessionKey: () => string;
   /** Optional callback returning the currently live card key if resolved externally. */
-  resolveCardKey?: () => string;
+  resolveCardKey?: (gatewayRunId?: string) => string;
   /** Optional callback returning the current work-row anchor for a new burst (defaults to 0). */
   getRowAnchor?: (cardKey: string) => number | null | undefined;
   /** Optional storage override (tests); pass `null` to disable persistence. */
@@ -1036,6 +1036,11 @@ export function createProcessCardController(
     const own = !typedPayload.sessionKey || typedPayload.sessionKey === session;
     const nowMs = now();
 
+    // The gateway already knows the durable turn id before chat.history has
+    // reconciled the pane's transient chatRunId. Bind only a matching session.
+    const gatewayId = typeof typedPayload.runId === "string" ? typedPayload.runId.trim() : "";
+    const startingKey = () =>
+      (own && gatewayId ? options.resolveCardKey?.(gatewayId)?.trim() : "") || "";
     // Mid-run adoption when lifecycle.start was missed.
     let adopted = false;
     if (
@@ -1045,7 +1050,7 @@ export function createProcessCardController(
       shouldAdoptProcessRun({ stream: typedPayload.stream, run, nowMs })
     ) {
       run.session = session;
-      run.key = "";
+      run.key = startingKey();
       run.startedAt = nowMs;
       run.boundaryAt = nowMs;
       run.boundaryToolId = "";
@@ -1066,7 +1071,7 @@ export function createProcessCardController(
       case "run-start": {
         stopThinking();
         run.session = session;
-        run.key = "";
+        run.key = startingKey();
         run.startedAt = nowMs;
         run.boundaryAt = nowMs;
         run.boundaryToolId = "";

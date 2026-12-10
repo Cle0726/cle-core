@@ -1,4 +1,5 @@
-/* laolao-rich-chart —— 回复里 ```chart 图表的配色、数据表和底下两个键（laolao-rich-chart.js 第一次画图时才加载）
+/* rich-chart —— 回复里 ```chart 图表的配色、数据表和底下两个键（原生 ui/src/lib/rich-chart/rich-chart-boot.ts 画图，
+ * 取代 laolao-rich-chart.js / .css；由 styles/boot 自动加载）
  * 配色全在 --pk-chart-* 里：画布上的线、字、网格和「复制图片」的底色都从这里取，日、夜、Metre 日、Metre 夜各一套。
  * 非 Metre 模式的取值和原来 laolao-rich.js 里写死的一样。:not(#p1):not(#p2):not(#p3) 和 laolao-rich.css 同一个级别。 */
 html:not(#p1):not(#p2):not(#p3) .pk-rich--chart {
@@ -100,7 +101,7 @@ html:not(#p1):not(#p2):not(#p3) .pk-chart__grid {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   border-radius: 8px;
-  border: 1px solid var(--pk-faint); /* 用边框不用内阴影：粘住的表头有实底，会把内阴影盖掉 */
+  border: 1px solid var(--pk-faint, var(--border)); /* 用边框不用内阴影：粘住的表头有实底，会把内阴影盖掉 */
 }
 html:not(#p1):not(#p2):not(#p3) .pk-chart:not(.is-table) .pk-chart__grid {
   display: none;
@@ -117,9 +118,9 @@ html:not(#p1):not(#p2):not(#p3) .chat-text table.pk-chart__table {
 html:not(#p1):not(#p2):not(#p3) .chat-text table.pk-chart__table :is(th, td) {
   padding: 6px 12px;
   border: 0;
-  border-bottom: 1px solid var(--pk-faint);
+  border-bottom: 1px solid var(--pk-faint, var(--border));
   background: none;
-  color: var(--pk-fg);
+  color: var(--pk-fg, var(--text));
   text-align: right;
   white-space: nowrap;
   font-family: var(--pk-chart-font); /* 主题给 th 配了等宽字体 */
@@ -143,7 +144,7 @@ html:not(#p1):not(#p2):not(#p3) .chat-text table.pk-chart__table thead th {
   top: 0;
   z-index: 1;
   background: var(--pk-chart-paper);
-  color: var(--pk-mute);
+  color: var(--pk-mute, var(--muted));
   font-weight: 500;
 }
 html:not(#p1):not(#p2):not(#p3) .chat-text table.pk-chart__table tbody th {
@@ -169,25 +170,25 @@ html:not(#p1):not(#p2):not(#p3) .pk-chart__key {
   border-radius: 7px;
   font-size: 12.5px;
   line-height: 20px;
-  color: var(--pk-fg);
-  box-shadow: inset 0 0 0 1px var(--pk-mute);
+  color: var(--pk-fg, var(--text));
+  box-shadow: inset 0 0 0 1px var(--pk-mute, var(--muted));
   transition:
     background 0.18s,
     color 0.18s,
     box-shadow 0.18s;
 } /* 字用正文色；边用 --pk-mute（不用 --pk-faint 那类浅线色），日夜、Metre 和非 Metre 对键底和图卡底都 ≥ 3:1。键本身不加 opacity，免得把边一起冲淡 */
 html:not(#p1):not(#p2):not(#p3) .pk-chart__key:hover:not(:disabled) {
-  background: var(--pk-chip);
-  color: var(--pk-fg);
+  background: var(--pk-chip, color-mix(in srgb, var(--text) 8%, transparent));
+  color: var(--pk-fg, var(--text));
 }
 html:not(#p1):not(#p2):not(#p3) .pk-chart__key[aria-pressed="true"] {
   opacity: 1;
-  background: var(--pk-on);
-  color: var(--pk-accent-ink);
-  box-shadow: inset 0 0 0 1px var(--pk-accent);
+  background: var(--pk-on, color-mix(in srgb, var(--accent) 14%, transparent));
+  color: var(--pk-accent-ink, var(--accent));
+  box-shadow: inset 0 0 0 1px var(--pk-accent, var(--accent));
 }
 html:not(#p1):not(#p2):not(#p3) .pk-chart__key:focus-visible {
-  outline: 2px solid var(--pk-accent);
+  outline: 2px solid var(--pk-accent, var(--accent));
   outline-offset: 1px;
 }
 html:not(#p1):not(#p2):not(#p3) .pk-chart__key:disabled {
@@ -197,14 +198,14 @@ html:not(#p1):not(#p2):not(#p3) .pk-chart__key:disabled {
 html:not(#p1):not(#p2):not(#p3) .pk-chart__note {
   font-size: 12.5px;
   line-height: 20px;
-  color: var(--pk-mute);
+  color: var(--pk-mute, var(--muted));
 }
 /* 格式不对：提示在原文上面，用强调色的一道左边线，看得出是在说下面那段写错了（不用红：不是出故障，只是写法不对） */
 html:not(#p1):not(#p2):not(#p3) .pk-rich--chart.is-error {
   padding: 8px 12px 8px 18px;
   margin-bottom: 4px;
   border-radius: 8px;
-  box-shadow: inset 0 0 0 1px var(--pk-faint);
+  box-shadow: inset 0 0 0 1px var(--pk-faint, var(--border));
 }
 html:not(#p1):not(#p2):not(#p3) .pk-rich--chart.is-error::before {
   content: "";
@@ -214,23 +215,77 @@ html:not(#p1):not(#p2):not(#p3) .pk-rich--chart.is-error::before {
   bottom: 8px;
   width: 3px;
   border-radius: 2px;
-  background: var(--pk-accent);
+  background: var(--pk-accent, var(--accent));
 } /* 竖条缩进、自带圆角：贴边会被外框圆角裁成月牙 */
 html:not(#p1):not(#p2):not(#p3) .pk-rich--chart.is-error .pk-rich__tools {
   display: none;
 }
 html:not(#p1):not(#p2):not(#p3) .pk-rich--chart.is-error .pk-rich__error {
-  color: var(--pk-fg);
+  color: var(--pk-fg, var(--text));
   font-size: 13px;
 }
 html:not(#p1):not(#p2):not(#p3) .pk-chart__unit {
   margin-left: 8px;
   font-size: 12px;
   font-weight: 400;
-  color: var(--pk-mute);
+  color: var(--pk-mute, var(--muted));
   white-space: nowrap;
 }
 /* Metre 的气泡宽度跟着内容走：回复字少时图会被挤窄。给图表块一个建议宽度，最多到整行 */
 html[data-laolao-mode="metre"]:not(#p1):not(#p2):not(#p3) .pk-rich--chart:not(.is-error) {
   width: 640px;
+}
+
+/* 外壳：和 laolao-rich.css 的 .pk-rich 同值，只作用在图表块上，旧 laolao-rich.css 不在时图表照样有底和「源码」键。
+ * --pk-* 是碧琪皮肤的变量，没有时退回 Control UI 自己的 --card / --border / --text / --muted / --accent。 */
+html:not(#p1):not(#p2):not(#p3) .chat-text [data-pk-hidden] {
+  display: none;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart {
+  position: relative;
+  margin: 10px 0 12px;
+  padding: 14px 16px 16px;
+  border-radius: 14px;
+  background: var(--pk-panel, var(--card));
+  box-shadow:
+    inset 0 0 0 1px var(--pk-faint, var(--border)),
+    var(--pk-shadow, none);
+  color: var(--pk-fg, var(--text));
+  font-size: 14px;
+  line-height: 1.6;
+  max-width: 100%;
+  overflow: hidden;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  z-index: 1;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__src {
+  all: unset;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font: 11.5px/18px ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--pk-mute, var(--muted));
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    background 0.2s;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart:hover .pk-rich__src,
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__src:focus-visible,
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__src[aria-pressed="true"] {
+  opacity: 1;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__src:focus-visible {
+  outline: 2px solid var(--pk-accent, var(--accent));
+  outline-offset: 1px;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__error {
+  color: var(--pk-mute, var(--muted));
+  font-size: 13px;
 }

@@ -1,5 +1,5 @@
 import { consume } from "@lit/context";
-import { html, LitElement, nothing } from "lit";
+import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { property } from "lit/decorators.js";
 import { styleMap } from "lit/directives/style-map.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
@@ -17,6 +17,8 @@ import {
 import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
+import { resolveChatModelSelectState } from "../../lib/chat/model-select-state.ts";
+import { attachContextCompactPane } from "../../lib/composer-extensions/context-compact-bridge.ts";
 import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
 import { registerMetreBackstageSource } from "../../lib/metre-backstage-boot.ts";
@@ -78,6 +80,7 @@ import {
   type ChatPageHost,
 } from "./chat-state.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
+import { getChatViewport } from "./chat-viewport-boot.ts";
 import { isCheckpointRunActive } from "./checkpoint-helpers.ts";
 import { createNativeCheckpoint, type NativeCheckpoint } from "./checkpoint-native.ts";
 import { renderChatControls } from "./components/chat-controls.ts";
@@ -93,12 +96,21 @@ import {
 } from "./components/chat-sidebar.ts";
 import { toast } from "./components/message-actions-view.ts";
 import {
+  renderSideBySideComposerControls,
+  type SideBySideComposerControlsProps,
+} from "./components/side-by-side-composer-controls.ts";
+import type {
+  SideBySidePanelHandlers,
+  SideBySidePanelView,
+} from "./components/side-by-side-panel.ts";
+import {
   startContextCompactionController,
   type ContextCompactionController,
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { sharedLinkPreview } from "./link-viewer-preview.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
@@ -150,8 +162,19 @@ import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { bindRunStatusVisibility } from "./run-status-visibility.ts";
 import { scheduleChatScroll } from "./scroll.ts";
+import "./components/side-by-side-panel.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
-import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
+import {
+  resolveNativeSideBySideSnapshot,
+  startSideBySideController,
+  type SideBySideController,
+} from "./side-by-side-controller.ts";
+import {
+  sideBySideModelOptionsFromCatalog,
+  sideBySideUnavailableModelValues,
+  sideBySideWords,
+} from "./side-by-side-helpers.ts";
+import { bindWorkspaceRailEntriesModeSync } from "./workspace-rail-entries.ts";
 
 type ChatPageContext = ApplicationContext;
 type PaneSessionChangeOptions = { replace?: boolean };
@@ -184,6 +207,11 @@ function keyboardEventPathMatches(event: KeyboardEvent, selector: string): boole
   return event
     .composedPath()
     .some((target) => target instanceof Element && target.matches(selector));
+}
+
+function paneAgentDefaultModel(agentId: string, context: ChatPageContext) {
+  return context.agents.state.agentsList?.agents.find((agent) => agent.id === agentId)?.model
+    ?.primary;
 }
 
 class ChatPane extends LitElement {
@@ -233,6 +261,9 @@ class ChatPane extends LitElement {
   private runNotifyAskOpen = false;
   private runNotifyNotifyPrefs: NotifyPrefs = { done: true, waiting: true };
   private processCardController: ProcessCardController | null = null;
+  /** K6-12d: rAF handle while a process card's typewriter animation is live. */
+  private processCardTypingFrame = 0;
+  private processCardRenderVersion = 0;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
   private planCardDom: PlanCardDom | null = null;
@@ -325,7 +356,7 @@ class ChatPane extends LitElement {
       }
       void this.planController?.refresh();
     }
-    void state.loadAssistantIdentity();
+    void this.loadAssistantIdentity(state);
     void refreshChatAvatar(state);
     void refreshChatMetadata(state).finally(() => state.requestUpdate?.());
     const subscriptionSync = syncSelectedSessionMessageSubscription(state);
@@ -568,8 +599,20 @@ class ChatPane extends LitElement {
     return this;
   }
 
+  // The identity load writes the configured assistant name; re-apply the
+  // public-progress alias right after it lands.
+  private async loadAssistantIdentity(state: { loadAssistantIdentity: () => Promise<void> }) {
+    await state.loadAssistantIdentity();
+    this.publicProgressController?.prepare();
+  }
+
   override connectedCallback() {
     super.connectedCallback();
+    // A moved pane is released on disconnect and Lit does not re-render on
+    // reconnect, so re-register its (kept) thread with the viewport here.
+    if (this.hasUpdated) {
+      getChatViewport()?.sync(this);
+    }
     this.addEventListener("pointerdown", this.handlePaneFocus);
     this.addEventListener("focusin", this.handlePaneFocus);
     this.addEventListener("click", this.handleChatLinkClick, true);
@@ -583,10 +626,20 @@ class ChatPane extends LitElement {
       this.removeEventListener("focusin", this.handlePaneFocus);
       this.removeEventListener("click", this.handleChatLinkClick, true);
     });
-    // K6-15 link viewer: native click delegation. The legacy injection still
-    // owns the iframe preview dialog and the rail launcher until the visual
-    // cutover, so this controller is a no-op while a foreign legacy bridge is
-    // present. It adds no DOM observers and no window.__* globals.
+    // K6 party / roundtable entry (#525): the rail refs only fire when the rail
+    // re-renders, and a mode switch does not re-render the sidebar. Drive the
+    // same sync pass from this pane's lifecycle so the links mounted before the
+    // switch detach in Metre and fresh nodes come back in Pinkie. Several panes
+    // collapse into one pass through the shared microtask.
+    const unbindRailEntriesModeSync = bindWorkspaceRailEntriesModeSync();
+    chatState.addCleanup(() => {
+      unbindRailEntriesModeSync();
+    });
+    // K6 link viewer (laolao-link-viewer.js): native click delegation for chat
+    // links, the rail globe launcher and the attachment-video "在侧栏打开" action.
+    // The iframe preview only takes over in Pinkie mode (html[data-laolao-mode]);
+    // elsewhere a link keeps its stock target="_blank" behaviour. No DOM
+    // observers and no window.__* globals.
     const linkViewerController = createLinkViewerController({
       browserBridge: () => {
         const scope = globalThis as Record<string, unknown>;
@@ -628,7 +681,13 @@ class ChatPane extends LitElement {
           | undefined;
         pywebview?.api?.open_external?.(url);
       },
-      showPreview: () => false,
+      showPreview: (url, trigger) => {
+        if (!globalThis.document?.documentElement?.hasAttribute("data-laolao-mode")) {
+          return false;
+        }
+        sharedLinkPreview().open(url, trigger);
+        return true;
+      },
     });
     this.linkViewerController = linkViewerController;
     chatState.addCleanup(() => {
@@ -881,6 +940,10 @@ class ChatPane extends LitElement {
         this.compactionController = null;
       }
     });
+    // K6-3d context-compact DOM: renders the button/viewer/notice that the
+    // K6-3c controller above is data-only for. No-ops while legacy
+    // laolao-context-compact.js is still active (defaultIsLegacyActive).
+    chatState.addCleanup(attachContextCompactPane(compactionController));
     const sideBySideController = startSideBySideController({
       isActive: () => this.active,
       getSessionKey: () => this.state?.sessionKey ?? "",
@@ -901,31 +964,64 @@ class ChatPane extends LitElement {
           void loadChatHistory(state);
         }
       },
+      getMode: () => document.documentElement.getAttribute("data-laolao-mode") ?? undefined,
+      getCurrentModel: () => {
+        const state = this.state;
+        if (!state) {
+          return undefined;
+        }
+        const { currentOverride, defaultModel } = resolveChatModelSelectState({
+          agentDefaultModel: paneAgentDefaultModel(resolveChatAgentId(state), this.context),
+          chatModelCatalog: state.chatModelCatalog,
+          modelOverrides: state.sessions.state.modelOverrides,
+          sessionKey: state.sessionKey,
+          sessionsResult: state.sessionsResult,
+        });
+        return currentOverride || defaultModel || undefined;
+      },
+      getAvailableModels: () =>
+        sideBySideModelOptionsFromCatalog(this.state?.chatModelCatalog ?? []).map(
+          (option) => option.value,
+        ),
     });
+    const sideBySideUnsubscribe = sideBySideController.subscribe(() => this.requestUpdate());
     this.sideBySideController = sideBySideController;
     chatState.addCleanup(() => {
       sideBySideController.dispose();
+      sideBySideUnsubscribe();
       if (this.sideBySideController === sideBySideController) {
         this.sideBySideController = null;
       }
     });
     // K6-12c process-card: runtime controller & coexistence-safe bridge.
-    const processCardController = startProcessCardController({
-      isActive: () => this.active,
-      getSessionKey: () => this.state?.sessionKey ?? "",
-      listenWindowGatewayEvents: false,
-    });
+    const processCardController = this.startPaneProcessCards();
     this.processCardController = processCardController;
+    // K6-12d: repaint the pane whenever a process card's live snapshot changes
+    // (status text, typing progress) so the status pill stays current. A
+    // snapshot alone only reflects state at the moment a gateway event
+    // arrives; the typewriter effect (`visibleText`) advances with elapsed
+    // time between events, so also keep a rAF loop alive for as long as
+    // some episode is still typing.
+    const unsubscribeProcessCard = processCardController.subscribe(() => {
+      this.processCardRenderVersion++;
+      this.requestUpdate();
+      this.ensureProcessCardTypingLoop();
+    });
+    this.ensureProcessCardTypingLoop();
     chatState.addCleanup(() => {
+      unsubscribeProcessCard();
+      this.cancelProcessCardTypingLoop();
       processCardController.dispose();
       if (this.processCardController === processCardController) {
         this.processCardController = null;
       }
     });
-    // K6-15 progress: one-time v3 settings migration + default assistant-name
-    // alias. The legacy laolao-progress.js still owns the pane marker class
-    // until the visual cutover; like the other controllers this is a no-op
-    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    // K6-15 progress (laolao-progress.js): one-time v3 settings migration,
+    // default assistant-name alias and the pane marker class that scopes the
+    // public-progress styles in skin-theme.css. prepare() runs on mount, on
+    // every gateway snapshot, after each identity load and on mode
+    // change -- the points that write the assistant name. No DOM observer.
+    this.classList.add("pinkie-public-progress");
     const publicProgressController = createPublicProgressController({
       getSessionKey: () => this.state?.sessionKey ?? "",
       getAssistantName: () => this.state?.assistantName ?? "",
@@ -957,6 +1053,11 @@ class ChatPane extends LitElement {
       }
     });
     publicProgressController.prepare();
+    const preparePublicProgress = () => this.publicProgressController?.prepare();
+    window.addEventListener("laolao:modechange", preparePublicProgress);
+    chatState.addCleanup(() => {
+      window.removeEventListener("laolao:modechange", preparePublicProgress);
+    });
     // K6-15 plan: native pinkie.plan.get orchestration, painted by the K6
     // plan-card-dom layer (syncPlanCard, run after every render). Both stay
     // inert while the legacy laolao-plan.js bridge is present. No DOM
@@ -1050,9 +1151,6 @@ class ChatPane extends LitElement {
         this.applyGatewaySnapshot(snapshot);
         void runStatusRuntime.connection(snapshot.connected);
         this.resumeController?.onConnectionChange(snapshot.connected);
-        if (snapshot.connected) {
-          this.publicProgressController?.prepare();
-        }
       }),
     );
     chatState.addCleanup(
@@ -1293,6 +1391,9 @@ class ChatPane extends LitElement {
   }
 
   override updated() {
+    // K6 laolao-perf: rows/anchors resync after each render (no observer, no polling).
+    // First, so a throw in the hooks below cannot leave the thread unregistered.
+    getChatViewport()?.sync(this);
     // K6 live-voice: render-driven reply tracking (free unless a dictated turn is pending).
     this.liveVoice?.notifyRendered(this);
     const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
@@ -1357,6 +1458,26 @@ class ChatPane extends LitElement {
    * card. Runs after every render, so a group the render replaced gets the
    * card back without a DOM observer. Inert while laolao-plan.js is loaded.
    */
+  private startPaneProcessCards(): ProcessCardController {
+    return startProcessCardController({
+      isActive: () => this.active,
+      getSessionKey: () => this.state?.sessionKey ?? "",
+      listenWindowGatewayEvents: false,
+      // K6-12d: without this, `appendThinking`/`finish` never resolve a card
+      // key (handleGatewayEvent alone never calls bindCardKey), so every
+      // thinking burst only buffers and the thinking box/status pill never
+      // get an episode to render. Match `pinkieProcessTurnKey`'s run-keyed
+      // form exactly so the controller's card key lines up with the DOM's
+      // `data-pinkie-process` key the timeline already rendered.
+      resolveCardKey: (gatewayRunId) => {
+        const state = this.state;
+        const runId = gatewayRunId || state?.chatRunId;
+        const sessionKey = state?.sessionKey;
+        return runId && sessionKey ? `pinkie:process:${sessionKey}:run:${runId}` : "";
+      },
+    });
+  }
+
   private syncPlanCard() {
     const controller = this.planController;
     const dom = this.planCardDom;
@@ -1377,10 +1498,46 @@ class ChatPane extends LitElement {
     dom.paint(this.querySelector(".chat-thread-inner") ?? this, controller.getPlan());
   }
 
+  // K6-12d: a process card's typewriter effect (`visibleText`) advances with
+  // elapsed time, not just with gateway events, so repainting only from
+  // `processCardController.subscribe` leaves it frozen between events. While
+  // `hasActiveTyping()` is true, keep requesting frames and repainting; the
+  // loop stops itself once every episode has finished typing, so it never
+  // runs during an idle pane.
+  private ensureProcessCardTypingLoop(): void {
+    if (this.processCardTypingFrame || !this.processCardController) {
+      return;
+    }
+    const step = (): void => {
+      this.processCardTypingFrame = 0;
+      const controller = this.processCardController;
+      if (!controller || !this.isConnected) {
+        return;
+      }
+      this.processCardRenderVersion++;
+      this.requestUpdate();
+      if (controller.hasActiveTyping()) {
+        this.processCardTypingFrame = window.requestAnimationFrame(step);
+      }
+    };
+    if (this.processCardController.hasActiveTyping()) {
+      this.processCardTypingFrame = window.requestAnimationFrame(step);
+    }
+  }
+
+  private cancelProcessCardTypingLoop(): void {
+    if (this.processCardTypingFrame) {
+      window.cancelAnimationFrame(this.processCardTypingFrame);
+      this.processCardTypingFrame = 0;
+    }
+  }
+
   override disconnectedCallback() {
+    getChatViewport()?.release(this);
     this.nativeDraftCleanup?.();
     this.nativeDraftCleanup = null;
     this.announceCommandPaletteTarget(null);
+    this.cancelProcessCardTypingLoop();
     resetChatViewState(this.paneId);
     this.state = undefined;
     this.connectedClient = null;
@@ -1502,6 +1659,8 @@ class ChatPane extends LitElement {
       return;
     }
     state.assistantName = this.context.config.current.assistantIdentity.name;
+    // Every snapshot restores the configured name, including disconnects.
+    this.publicProgressController?.prepare();
     if (!snapshot.connected) {
       if (wasConnected) {
         this.connectionGeneration += 1;
@@ -1564,7 +1723,7 @@ class ChatPane extends LitElement {
         void finishStartup();
       });
       void refreshChatModelAuthStatus(state).finally(() => state.requestUpdate?.());
-      void state.loadAssistantIdentity();
+      void this.loadAssistantIdentity(state);
     }
     state.requestUpdate?.();
   }
@@ -1671,9 +1830,7 @@ class ChatPane extends LitElement {
       this.checkpointNative?.sync();
     }
     const currentAgentId = resolveChatAgentId(state);
-    const agentDefaultModel = this.context.agents.state.agentsList?.agents.find(
-      (agent) => agent.id === currentAgentId,
-    )?.model?.primary;
+    const agentDefaultModel = paneAgentDefaultModel(currentAgentId, this.context);
     const selectedSessionArchived =
       state.selectedChatSessionArchived ||
       state.sessionsResult?.sessions.some(
@@ -1687,6 +1844,34 @@ class ChatPane extends LitElement {
     const canOpenRealtimeTalkSettings = hasOperatorAdminAccess(
       this.context.gateway.snapshot.hello?.auth ?? null,
     );
+    const sideBySideSnapshot = resolveNativeSideBySideSnapshot(
+      this.sideBySideController,
+      state.sessionKey,
+    );
+    const sideBySideOptions = sideBySideModelOptionsFromCatalog(state.chatModelCatalog);
+    const sideBySideUnavailable = sideBySideUnavailableModelValues(state.chatModelCatalog);
+    const sideBySideModelNames = new Map(
+      sideBySideOptions.map((option) => [option.value, option.label]),
+    );
+    const sideBySideControls: TemplateResult | typeof nothing = sideBySideSnapshot
+      ? renderSideBySideComposerControls({
+          toggleState: sideBySideSnapshot.toggleState,
+          pickRow: sideBySideSnapshot.armed
+            ? {
+                pick: sideBySideSnapshot.pick,
+                options: sideBySideOptions,
+                modelNames: sideBySideModelNames,
+                unavailableValues: sideBySideUnavailable,
+              }
+            : null,
+          onToggle: () => {
+            this.sideBySideController?.arm(state.sessionKey);
+          },
+          onPickChange: (index, value) => {
+            this.sideBySideController?.setPick(state.sessionKey, index, value);
+          },
+        } satisfies SideBySideComposerControlsProps)
+      : nothing;
     const props: ChatProps = {
       paneId: this.paneId,
       sessionKey: state.sessionKey,
@@ -1702,6 +1887,9 @@ class ChatPane extends LitElement {
       canAbort: hasAbortableSessionRun(state),
       runStatus: state.chatRunStatus,
       pinkieRunStatus: this.runStatusRuntime?.view(),
+      processCardRenderVersion: this.processCardRenderVersion,
+      getProcessSnapshot: (cardKey: string) =>
+        this.processCardController?.getSnapshot(cardKey) ?? null,
       onPinkieRunStatusAction: (id) => {
         if (id === "stop") {
           void state.handleAbortChat({ preserveDraft: true });
@@ -1746,6 +1934,7 @@ class ChatPane extends LitElement {
         basePath: state.basePath,
         modelAuthStatusResult: state.modelAuthStatusResult,
       },
+      sideBySideControls,
       composerControls: renderChatControls({
         paneId: this.paneId,
         agentsList: state.agentsList,
@@ -1841,6 +2030,23 @@ class ChatPane extends LitElement {
         state.requestUpdate?.();
       },
       onSend: () => {
+        const controller = this.sideBySideController;
+        const text = state.chatMessage;
+        const attachmentCount = state.chatAttachments?.length ?? 0;
+        const decision = controller?.decideSend({ key: state.sessionKey, text, attachmentCount });
+        if (decision?.action === "toast") {
+          window.dispatchEvent(
+            new CustomEvent("laolao:toast", { detail: { message: decision.message } }),
+          );
+          return;
+        }
+        if (decision?.action === "start") {
+          const trimmedText = text.trim();
+          state.handleChatDraftChange("");
+          state.chatAttachments = [];
+          void controller?.startComparison({ key: state.sessionKey, text: trimmedText });
+          return;
+        }
         // K6 queue-steer: busy + "立即追加" interrupts the run and sends next.
         const queueSteer = this.queueSteer;
         if (queueSteer) {
@@ -1895,6 +2101,26 @@ class ChatPane extends LitElement {
         chatStream: state.chatStream,
       }),
       onEditMessage: (detail) => handleEditChatMessage(state, detail),
+      sideBySidePanel:
+        sideBySideSnapshot?.view && sideBySideSnapshot.sessionKey
+          ? ({
+              key: sideBySideSnapshot.sessionKey,
+              metre: document.documentElement.getAttribute("data-laolao-mode") === "metre",
+              busy: sideBySideSnapshot.busy,
+              question: sideBySideSnapshot.question,
+              view: sideBySideSnapshot.view,
+              texts: sideBySideSnapshot.texts,
+              words: sideBySideWords(document.documentElement.getAttribute("data-laolao-mode")),
+              modelNames: sideBySideModelNames,
+            } satisfies SideBySidePanelView)
+          : null,
+      sideBySidePanelHandlers: {
+        onStopAll: () => void this.sideBySideController?.abort(state.sessionKey),
+        onStopSide: (side) => void this.sideBySideController?.abort(state.sessionKey, side),
+        onAdopt: (side) => void this.sideBySideController?.adopt(state.sessionKey, side),
+        onDiscard: () => void this.sideBySideController?.discard(state.sessionKey),
+        onDismissLost: () => this.sideBySideController?.dismissLost(state.sessionKey),
+      } satisfies SideBySidePanelHandlers,
       onNewSession: () => void this.createSession(),
       onClearHistory: () => void clearChatHistory(state),
       agentsList: state.agentsList,

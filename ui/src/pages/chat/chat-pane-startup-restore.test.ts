@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { nothing, render, type TemplateResult } from "lit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatAttachment } from "../../lib/chat/chat-types.ts";
 
 // K6-15 ask-user: a reload straight into ?session= goes through
 // applyGatewaySnapshot -> refreshPageChat(startup) -> finishStartup and never
@@ -37,21 +39,79 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 }));
 
 import { createAskUserController } from "./ask-user-controller.ts";
-import "./chat-pane.ts";
+import type { ChatPageHost } from "./chat-state.ts";
+import { createPublicProgressController } from "./public-progress-controller.ts";
+import { createSideBySideController } from "./side-by-side-controller.ts";
+import {
+  SIDE_BY_SIDE_MESSAGES,
+  sideBySidePairStorageKey,
+  type SideBySideView,
+} from "./side-by-side-helpers.ts";
+
+// unit tests run with isolate: false, so an earlier file in this worker may have
+// already evaluated chat-pane.ts and registered "openclaw-chat-pane" from that
+// file's module graph (chat-pane.ts:2175-2177 only defines the tag while it is
+// free). Reading that tag back would hand us the other file's class: the
+// process-card test registers one whose renderChat is mocked away and
+// chat-page.test.ts a bare HTMLElement, so the assertions below would run
+// against a foreign closure. Re-evaluate the pane graph here and keep the class
+// this evaluation produced: the shared tag is neither read nor registered from
+// here, that class is registered under a tag only this file uses, and every pane
+// this file renders or mounts comes from it.
+type PaneConstructor = { new (): HTMLElement; prototype: object };
+const realGet = customElements.get.bind(customElements);
+const realDefine = customElements.define.bind(customElements);
+let paneCtor: PaneConstructor | undefined;
+const getSpy = vi
+  .spyOn(customElements, "get")
+  .mockImplementation((name: string) =>
+    name === "openclaw-chat-pane" ? undefined : realGet(name),
+  );
+const defineSpy = vi
+  .spyOn(customElements, "define")
+  .mockImplementation((name: string, ctor: CustomElementConstructor) => {
+    if (name === "openclaw-chat-pane") {
+      paneCtor = ctor as unknown as PaneConstructor;
+      return;
+    }
+    if (!realGet(name)) {
+      realDefine(name, ctor);
+    }
+  });
+vi.resetModules();
+await import("./chat-pane.ts");
+getSpy.mockRestore();
+defineSpy.mockRestore();
+if (!paneCtor) {
+  throw new Error("the freshly evaluated chat-pane.ts did not define openclaw-chat-pane");
+}
+const capturedPaneCtor = paneCtor;
+
+// The registry refuses a second name for a class it already holds, so this file
+// never takes the shared tag: it claims a private one and mounts through it,
+// whatever another file registered under "openclaw-chat-pane" first.
+function claimPaneTag(ctor: CustomElementConstructor): string {
+  let tag = "openclaw-chat-pane-startup-restore";
+  for (let suffix = 2; realGet(tag); suffix += 1) {
+    tag = `openclaw-chat-pane-startup-restore-${suffix}`;
+  }
+  realDefine(tag, ctor);
+  return tag;
+}
+const PANE_TAG = claimPaneTag(capturedPaneCtor);
 
 const SESSION = "agent:main:main";
 const RESULT =
   '[[PINKIE_ASK_V1]]{"id":"ask-1","question":"用哪个配色？","options":[' +
   '{"label":"暖粉"},{"label":"冷蓝"}]}\n已把问题展示给用户，正在等用户选择。';
 
-type SnapshotApplier = { applyGatewaySnapshot(this: unknown, snapshot: unknown): void };
+type SnapshotApplier = {
+  applyGatewaySnapshot(this: unknown, snapshot: unknown): void;
+  loadAssistantIdentity(this: unknown, state: unknown): Promise<void>;
+};
 
 function paneProto(): SnapshotApplier {
-  const ctor = customElements.get("openclaw-chat-pane");
-  if (!ctor) {
-    throw new Error("openclaw-chat-pane not defined");
-  }
-  return ctor.prototype as unknown as SnapshotApplier;
+  return capturedPaneCtor.prototype as unknown as SnapshotApplier;
 }
 
 function harness(
@@ -65,6 +125,7 @@ function harness(
   ];
   const state = {
     sessionKey: SESSION,
+    assistantName: "碧琪",
     chatMessages,
     client: null as unknown,
     connected: false,
@@ -75,6 +136,7 @@ function harness(
   };
   const pane = {
     state,
+    loadAssistantIdentity: paneProto().loadAssistantIdentity,
     active: options.active ?? true,
     sessionKey: SESSION,
     paneId: "single",
@@ -113,11 +175,65 @@ async function flush() {
   }
 }
 
+// refreshPageChat is the only awaited step before finishStartup
+// (chat-pane.ts:1543-1545), so its promise stays pending until the test settles
+// it: nothing may be restored before that, and exactly one restore must follow.
+// It only ever resolves, so the `.finally(...)` chain never rejects.
+let refreshResolvers: Array<() => void> = [];
+
+function settleRefresh() {
+  for (const resolve of refreshResolvers.splice(0)) {
+    resolve();
+  }
+}
+
+beforeEach(() => {
+  refreshResolvers = [];
+  mocks.refreshPageChat.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        refreshResolvers.push(() => resolve());
+      }),
+  );
+});
+
 afterEach(() => {
   vi.clearAllMocks();
 });
 
 describe("chat-pane startup ask-user restore", () => {
+  it("keeps the default assistant alias when a disconnected snapshot writes the configured name", () => {
+    const h = harness();
+    h.pane.context.config.current.assistantIdentity.name = "Assistant";
+    const controller = createPublicProgressController({
+      getSessionKey: () => h.state.sessionKey,
+      getAssistantName: () => h.state.assistantName,
+      getSettings: () => ({
+        chatShowThinking: false,
+        chatShowToolCalls: true,
+        chatPersistCommentary: true,
+      }),
+      applySettings: vi.fn(),
+      renameAssistant: (name) => {
+        h.state.assistantName = name;
+      },
+      storage: null,
+      legacyActive: () => false,
+    });
+    Object.assign(h.pane, { publicProgressController: controller });
+    try {
+      paneProto().applyGatewaySnapshot.call(h.pane, {
+        ...h.snapshot,
+        connected: false,
+        client: null,
+      });
+      expect(h.state.assistantName).toBe("碧琪");
+      expect(h.state.requestUpdate).toHaveBeenCalled();
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it("restores the unanswered question after a reload straight into ?session=", async () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
@@ -125,6 +241,9 @@ describe("chat-pane startup ask-user restore", () => {
       startup: true,
       awaitHistory: true,
     });
+    await flush();
+    expect(h.restoreFromHistory).not.toHaveBeenCalled();
+    settleRefresh();
     await flush();
     expect(h.restoreFromHistory).toHaveBeenCalledTimes(1);
     expect(h.restoreFromHistory).toHaveBeenCalledWith(h.chatMessages);
@@ -135,6 +254,9 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness({ active: false });
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     await flush();
+    expect(h.restoreFromHistory).not.toHaveBeenCalled();
+    settleRefresh();
+    await flush();
     expect(h.sendPendingSkillWorkshopRevision).toHaveBeenCalledWith(SESSION);
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
   });
@@ -143,6 +265,7 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     h.state.sessionKey = "agent:main:other";
+    settleRefresh();
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
     expect(h.sendPendingSkillWorkshopRevision).not.toHaveBeenCalled();
@@ -153,6 +276,7 @@ describe("chat-pane startup ask-user restore", () => {
     const controller = createAskUserController({ getSessionKey: () => SESSION, onChange });
     const h = harness({ askUserController: controller });
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
+    settleRefresh();
     await flush();
     expect(controller.getSnapshot().card?.record.id).toBe("ask-1");
     expect(controller.getSnapshot().card?.fromHistory).toBe(true);
@@ -166,7 +290,537 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     h.state.connected = false;
+    settleRefresh();
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
+  });
+});
+
+const MODEL_PAIR = ["provider/a", "provider/b"] as const;
+const runningView: SideBySideView = { phase: "running" };
+
+const hosts: HTMLElement[] = [];
+
+function sideBySideHarness() {
+  const request = vi.fn(async () => runningView);
+  const controller = createSideBySideController({
+    isActive: () => true,
+    getSessionKey: () => SESSION,
+    request,
+  });
+  const state = {
+    connected: true,
+    sessionKey: SESSION,
+    settings: {},
+    sessions: { state: { modelOverrides: {} } },
+    chatMessages: [],
+    chatToolMessages: [],
+    chatStreamSegments: [],
+    chatQueue: [],
+    chatModelCatalog: [],
+    chatModelSwitchPromises: {},
+    chatMessage: "   compare this   ",
+    chatAttachments: [] as ChatAttachment[],
+    handleChatDraftChange: vi.fn((draft: string) => {
+      state.chatMessage = draft;
+    }),
+    handleSendChat: vi.fn(async () => {}),
+  };
+  const interceptSend = vi.fn(async (send: () => Promise<void>) => send());
+  const pane = {
+    state,
+    paneId: "single",
+    context: { agents: { state: { agentsList: null } }, gateway: { snapshot: {} } },
+    renderPaneHeader: () => nothing,
+    sideBySideController: controller,
+    queueSteer: { interceptSend, view: () => null } as
+      | { interceptSend: typeof interceptSend; view: () => null }
+      | undefined,
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  hosts.push(host);
+
+  function renderPane() {
+    const proto = capturedPaneCtor.prototype as { render(this: typeof pane): TemplateResult };
+    render(proto.render.call(pane), host);
+  }
+
+  function clickSend() {
+    renderPane();
+    const send = host.querySelector<HTMLButtonElement>(
+      ".chat-send-btn:not(.chat-send-btn--stop):not(.chat-send-btn--voice)",
+    );
+    if (!send) {
+      throw new Error("composer send button not rendered");
+    }
+    send.click();
+  }
+  function arm() {
+    expect(
+      controller.arm(SESSION, true, { currentModel: MODEL_PAIR[0], availableModels: MODEL_PAIR }),
+    ).toBe(true);
+    controller.setPick(SESSION, 1, MODEL_PAIR[1]);
+  }
+  return { controller, state, request, interceptSend, pane, host, renderPane, clickSend, arm };
+}
+
+afterEach(() => {
+  for (const host of hosts.splice(0)) {
+    render(nothing, host);
+    host.remove();
+  }
+});
+
+type MountedSideBySidePane = {
+  pane: HTMLElement & {
+    state: ChatPageHost;
+    requestUpdate(): void;
+    updateComplete: Promise<boolean>;
+  };
+  modelOverrides: Record<string, string | null>;
+  pickers: () => HTMLSelectElement[];
+  clickToggle: () => Promise<void>;
+  cleanup: () => void;
+};
+
+async function mountSideBySidePane(options: {
+  catalog: Array<{ provider: string; id: string; name: string; available?: boolean }>;
+  sessionModel: { model: string; modelProvider: string };
+  rememberedPair: [string, string];
+}): Promise<MountedSideBySidePane> {
+  const pane = document.createElement(PANE_TAG) as HTMLElement & {
+    state: ChatPageHost;
+    requestUpdate(): void;
+    updateComplete: Promise<boolean>;
+  };
+  const modelOverrides: Record<string, string | null> = {};
+  const subscribe = () => () => {};
+  Object.assign(pane, {
+    context: {
+      basePath: "",
+      config: {
+        current: { assistantIdentity: { name: "Pinkie" }, localMediaPreviewRoots: [] },
+        subscribe,
+      },
+      agentSelection: { state: { selectedId: "main" } },
+      agents: {
+        state: { agentsList: { agents: [{ id: "main", model: { primary: "p/default" } }] } },
+      },
+      sessions: { state: { modelOverrides, deletedSessions: [], result: null }, subscribe },
+      gateway: {
+        snapshot: { connected: false, client: null, hello: null },
+        subscribe,
+        subscribeEvents: subscribe,
+      },
+    },
+  });
+  const root = document.documentElement;
+  const priorMode = root.getAttribute("data-laolao-mode");
+  const pairKey = sideBySidePairStorageKey("metre");
+  const priorPair = localStorage.getItem(pairKey);
+  root.setAttribute("data-laolao-mode", "metre");
+  localStorage.setItem(pairKey, JSON.stringify(options.rememberedPair));
+  document.body.append(pane);
+  await pane.updateComplete;
+  const state = pane.state;
+  state.sessionKey = SESSION;
+  state.chatModelCatalog = options.catalog;
+  Object.assign(state, {
+    sessionsResult: {
+      sessions: [
+        {
+          key: SESSION,
+          model: options.sessionModel.model,
+          modelProvider: options.sessionModel.modelProvider,
+        },
+      ],
+    },
+  });
+  pane.requestUpdate();
+  await pane.updateComplete;
+  const queryToggle = () => {
+    const toggle = pane.querySelector<HTMLButtonElement>(".pinkie-sbs-toggle");
+    expect(toggle).not.toBeNull();
+    return toggle!;
+  };
+  return {
+    pane,
+    modelOverrides,
+    pickers: () => [...pane.querySelectorAll<HTMLSelectElement>(".pinkie-sbs-pick__select")],
+    clickToggle: async () => {
+      queryToggle().click();
+      await pane.updateComplete;
+    },
+    cleanup: () => {
+      pane.remove();
+      if (priorMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", priorMode);
+      }
+      if (priorPair === null) {
+        localStorage.removeItem(pairKey);
+      } else {
+        localStorage.setItem(pairKey, priorPair);
+      }
+    },
+  };
+}
+describe("chat-pane side-by-side send wiring", () => {
+  it("arms the mounted native controls with the live session model, mode and catalog", async () => {
+    const pane = document.createElement(PANE_TAG) as HTMLElement & {
+      state: ChatPageHost;
+      requestUpdate(): void;
+      updateComplete: Promise<boolean>;
+    };
+    const modelOverrides: Record<string, string | null> = {};
+    const subscribe = () => () => {};
+    Object.assign(pane, {
+      context: {
+        basePath: "",
+        config: {
+          current: { assistantIdentity: { name: "Pinkie" }, localMediaPreviewRoots: [] },
+          subscribe,
+        },
+        agentSelection: { state: { selectedId: "main" } },
+        agents: {
+          state: { agentsList: { agents: [{ id: "main", model: { primary: "p/default" } }] } },
+        },
+        sessions: { state: { modelOverrides, deletedSessions: [], result: null }, subscribe },
+        gateway: {
+          snapshot: { connected: false, client: null, hello: null },
+          subscribe,
+          subscribeEvents: subscribe,
+        },
+      },
+    });
+    const root = document.documentElement;
+    const priorMode = root.getAttribute("data-laolao-mode");
+    const pairKey = sideBySidePairStorageKey("metre");
+    const priorPair = localStorage.getItem(pairKey);
+    const queryToggle = () => {
+      const toggle = pane.querySelector<HTMLButtonElement>(".pinkie-sbs-toggle");
+      expect(toggle).not.toBeNull();
+      return toggle!;
+    };
+    const pickers = () => [...pane.querySelectorAll<HTMLSelectElement>(".pinkie-sbs-pick__select")];
+    const clickToggle = async () => {
+      queryToggle().click();
+      await pane.updateComplete;
+    };
+    try {
+      root.setAttribute("data-laolao-mode", "metre");
+      localStorage.setItem(pairKey, JSON.stringify(["p/retired", "p/remembered"]));
+      document.body.append(pane);
+      await pane.updateComplete;
+      const state = pane.state;
+      state.sessionKey = SESSION;
+      state.chatModelCatalog = ["first", "default", "server", "live", "remembered"].map((id) => ({
+        provider: "p",
+        id,
+        name: id,
+      }));
+      state.chatModelCatalog.push({
+        provider: "p",
+        id: "retired",
+        name: "retired",
+        available: false,
+      });
+      Object.assign(state, {
+        sessionsResult: { sessions: [{ key: SESSION, modelProvider: "p", model: "server" }] },
+      });
+      pane.requestUpdate();
+      await pane.updateComplete;
+      // The override arrives after render. The click must not reuse a stale default or session row.
+      modelOverrides[SESSION] = "p/live";
+      expect(queryToggle().getAttribute("aria-pressed")).toBe("false");
+      await clickToggle();
+      expect(queryToggle().getAttribute("aria-pressed")).toBe("true");
+      expect(pickers().map((pick) => pick.value)).toEqual(["p/live", "p/remembered"]);
+
+      expect([...pickers()[0]!.options].map((option) => option.value)).not.toContain("p/retired");
+      const [left, right] = pickers();
+      right!.value = left!.value;
+      right!.dispatchEvent(new Event("change", { bubbles: true }));
+      await pane.updateComplete;
+      expect(
+        pane.querySelector(".pinkie-sbs-models.is-invalid .pinkie-sbs-models__hint")?.textContent,
+      ).toBe(SIDE_BY_SIDE_MESSAGES.PICK_TWO);
+      left!.value = "p/first";
+      left!.dispatchEvent(new Event("change", { bubbles: true }));
+      await pane.updateComplete;
+      expect(pane.querySelector(".pinkie-sbs-models.is-invalid")).toBeNull();
+      expect(pickers().map((pick) => pick.value)).toEqual(["p/first", "p/live"]);
+
+      await clickToggle();
+      expect(pickers()).toHaveLength(0);
+      delete modelOverrides[SESSION];
+      await clickToggle();
+      expect(pickers()[0]?.value).toBe("p/server");
+      await clickToggle();
+      modelOverrides[SESSION] = null; // "use default" beats a stale server override
+      await clickToggle();
+      expect(pickers()[0]?.value).toBe("p/default");
+    } finally {
+      pane.remove();
+      if (priorMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", priorMode);
+      }
+      if (priorPair === null) {
+        localStorage.removeItem(pairKey);
+      } else {
+        localStorage.setItem(pairKey, priorPair);
+      }
+    }
+  });
+
+  it("keeps ordinary sends going through queue steer, and directly when it is absent", () => {
+    const h = sideBySideHarness();
+    h.clickSend();
+    expect(h.interceptSend).toHaveBeenCalledOnce();
+    expect(h.state.handleSendChat).toHaveBeenCalledOnce();
+
+    h.pane.queueSteer = undefined;
+    h.clickSend();
+    expect(h.interceptSend).toHaveBeenCalledOnce();
+    expect(h.state.handleSendChat).toHaveBeenCalledTimes(2);
+    expect(h.request).not.toHaveBeenCalled();
+  });
+
+  it("shows the attachment warning without sending or clearing the comparison draft", () => {
+    const h = sideBySideHarness();
+    h.arm();
+    const attachment = { id: "report", mimeType: "application/pdf" };
+    h.state.chatAttachments = [attachment];
+    const toast = vi.fn();
+    window.addEventListener("laolao:toast", toast);
+    try {
+      h.clickSend();
+      expect(toast).toHaveBeenCalledOnce();
+      expect(toast.mock.calls[0]?.[0]).toMatchObject({
+        detail: { message: SIDE_BY_SIDE_MESSAGES.NO_ATTACH },
+      });
+      expect(h.state.chatMessage).toBe("   compare this   ");
+      expect(h.state.chatAttachments).toEqual([attachment]);
+      expect(h.state.handleSendChat).not.toHaveBeenCalled();
+      expect(h.interceptSend).not.toHaveBeenCalled();
+      expect(h.request).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("laolao:toast", toast);
+    }
+  });
+
+  it("wires the lost panel dismiss action to the current pane's comparison", async () => {
+    const h = sideBySideHarness();
+    h.request.mockResolvedValueOnce({ phase: "lost" });
+    await h.controller.refresh(SESSION);
+    h.request.mockClear();
+
+    h.renderPane();
+    const lost = await vi.waitFor(() => {
+      const button = h.host.querySelector<HTMLButtonElement>(
+        `.pinkie-sbs[data-phase="lost"][data-key="${SESSION}"] .pinkie-sbs__btn`,
+      );
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    lost.click();
+    h.renderPane();
+    expect(h.host.querySelector("laolao-side-by-side-panel")).toBeNull();
+    expect(h.request).not.toHaveBeenCalled();
+  });
+
+  it("starts only the comparison RPC with the current session and trimmed draft", async () => {
+    const h = sideBySideHarness();
+    h.arm();
+    h.clickSend();
+    expect(h.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+      key: SESSION,
+      models: MODEL_PAIR,
+      text: "compare this",
+    });
+    expect(h.state.handleChatDraftChange).toHaveBeenLastCalledWith("");
+    expect(h.state.handleSendChat).not.toHaveBeenCalled();
+    expect(h.interceptSend).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(h.controller.view(SESSION)?.phase).toBe("running"));
+  });
+  it("keeps the live session model when the catalog id already carries its provider prefix", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "openrouter", id: "openrouter/auto", name: "Auto" },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "openrouter/auto", modelProvider: "openrouter" },
+      rememberedPair: ["p/retired", "p/remembered"],
+    });
+    try {
+      await h.clickToggle();
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["openrouter/auto", "p/remembered"]);
+      expect([...h.pickers()[0]!.options].map((option) => option.value)).toEqual([
+        "",
+        "openrouter/auto",
+        "p/first",
+        "p/remembered",
+      ]);
+      const right = h.pickers()[1]!;
+      right.value = "p/first";
+      right.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["openrouter/auto", "p/first"]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps a session model the catalog lists as unavailable without making it selectable", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "zai", id: "glm-4.6", name: "GLM", available: false },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "glm-4.6", modelProvider: "zai" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      // 不无声换模型：左栏仍是会话自己的值。
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["zai/glm-4.6", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      const kept = [...left.options].find((option) => option.value === "zai/glm-4.6");
+      expect(kept).toBeDefined();
+      // 标明旧值、且不可再选：禁用项不能变成可选项。
+      expect(kept!.disabled).toBe(true);
+      expect(kept!.textContent).toContain("已不可用");
+      // 目录里那条不可用项没有混进可选项。
+      expect(
+        [...left.options].filter((option) => !option.disabled).map((option) => option.value),
+      ).toEqual(["", "p/first", "p/remembered"]);
+      // 用户真改左栏：换成可选项后照常生效，禁用项不会被重新选回。
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+      expect([...h.pickers()[0]!.options].some((option) => option.value === "zai/glm-4.6")).toBe(
+        false,
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps a session or override model the catalog cannot resolve", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "glm-4.6", modelProvider: "zai" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["zai/glm-4.6", "p/remembered"]);
+      expect([...h.pickers()[0]!.options].map((option) => option.value)).toEqual([
+        "",
+        "zai/glm-4.6",
+        "p/first",
+        "p/remembered",
+      ]);
+      await h.clickToggle();
+      expect(h.pickers()).toHaveLength(0);
+      h.modelOverrides[SESSION] = "q/other";
+      await h.clickToggle();
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["q/other", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps an alias-spelled unavailable session model without making it selectable", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "openai", id: "gpt-5", name: "GPT", available: false },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "codex/gpt-5", modelProvider: "codex" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      // 不无声换模型：左栏仍是会话自己的写法，不换成目录写法，也不换成第一个可选项。
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["codex/gpt-5", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      const kept = [...left.options].find((option) => option.value === "codex/gpt-5");
+      expect(kept).toBeDefined();
+      // 标明旧值、且不可再选：旧 provider 别名写法的不可用项不能变成可选项。
+      expect(kept!.disabled).toBe(true);
+      expect(kept!.textContent).toContain("已不可用");
+      // 不可用项没有混进可选项。
+      expect(
+        [...left.options].filter((option) => !option.disabled).map((option) => option.value),
+      ).toEqual(["", "p/first", "p/remembered"]);
+      // 用户真改左栏：换成可选项后照常生效，禁用项不会被重新选回。
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+      expect(
+        [...h.pickers()[0]!.options].some((option) =>
+          ["codex/gpt-5", "openai/gpt-5"].includes(option.value),
+        ),
+      ).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps a case-different unavailable session model without making it selectable", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "zai", id: "glm-4.6", name: "GLM", available: false },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "ZAI/GLM-4.6", modelProvider: "ZAI" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      // 不无声换模型：左栏仍是会话自己的大小写写法。
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["ZAI/GLM-4.6", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      const kept = [...left.options].find((option) => option.value === "ZAI/GLM-4.6");
+      expect(kept).toBeDefined();
+      // 标明旧值、且不可再选：大小写不同的不可用项不能变成可选项。
+      expect(kept!.disabled).toBe(true);
+      expect(kept!.textContent).toContain("已不可用");
+      // 不可用项没有混进可选项。
+      expect(
+        [...left.options].filter((option) => !option.disabled).map((option) => option.value),
+      ).toEqual(["", "p/first", "p/remembered"]);
+      // 用户真改左栏：换成可选项后照常生效，禁用项不会被重新选回。
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+      expect(
+        [...h.pickers()[0]!.options].some((option) =>
+          ["ZAI/GLM-4.6", "zai/glm-4.6"].includes(option.value),
+        ),
+      ).toBe(false);
+    } finally {
+      h.cleanup();
+    }
   });
 });
