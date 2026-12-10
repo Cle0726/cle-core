@@ -543,6 +543,9 @@ export class MetreEnsembleBoard extends LitElement {
     }
   }
 
+  @property({ type: Boolean, attribute: false })
+  useLiveDetails = false;
+
   override render(): TemplateResult {
     const model = this.model;
     return html`
@@ -550,11 +553,11 @@ export class MetreEnsembleBoard extends LitElement {
         ${this.renderHead()}
         ${this.renderStatCard(model)}
         <div class="sections">
-          ${this.renderProgrammeCard()}
+          ${this.useLiveDetails ? nothing : this.renderProgrammeCard()}
           ${this.renderPartsCard(model)}
-          ${this.renderCuesCard(model)}
-          ${this.renderBarsCard()}
-          ${this.renderRevisionsCard()}
+          ${this.useLiveDetails
+            ? html`<slot name="live-details"></slot>`
+            : html`${this.renderCuesCard(model)}${this.renderBarsCard()}${this.renderRevisionsCard()}`}
         </div>
       </div>
     `;
@@ -568,7 +571,9 @@ export class MetreEnsembleBoard extends LitElement {
           <h2 class="board-title">总谱</h2>
         </div>
         <div class="board-head__actions">
-          <button type="button" class="action-btn action-btn--pause" @click=${this.handlePause}>
+          ${this.useLiveDetails
+            ? nothing
+            : html`<button type="button" class="action-btn action-btn--pause" @click=${this.handlePause}>
             暂停分谱
           </button>
           <button type="button" class="action-btn action-btn--stop" @click=${this.handleStopAll}>
@@ -582,7 +587,7 @@ export class MetreEnsembleBoard extends LitElement {
             @click=${this.handleRefresh}
           >
             ${unsafeSVG(REFRESH_ICON_SVG)}
-          </button>
+          </button>`}
           <button
             type="button"
             class="icon-btn close-btn"
@@ -635,7 +640,7 @@ export class MetreEnsembleBoard extends LitElement {
       <div class="board-card__head">
         ${unsafeSVG(sectionIconSvg(icon))}
         <h3 class="board-card__title">${title}</h3>
-        <span class="board-card__en" aria-hidden="true">${en}</span>
+        ${this.useLiveDetails ? nothing : html`<span class="board-card__en" aria-hidden="true">${en}</span>`}
       </div>
     `;
   }
