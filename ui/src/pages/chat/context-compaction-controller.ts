@@ -226,8 +226,12 @@ function isBridgeObject(value: unknown): value is object {
  * `laolao-context-compact.js` is present. Excludes anything this module
  * installed itself (see `ownedBridgeValues`), so a native-takeover install
  * can never be mistaken for legacy evidence on a later check.
+ *
+ * Exported so a native DOM render layer (K6-3d) can reuse the exact same
+ * coexistence guard instead of re-deriving it, mirroring chat-resume.ts's
+ * exported `defaultLegacyResumeActive`.
  */
-function defaultIsLegacyActive(): boolean {
+export function defaultIsLegacyActive(): boolean {
   const g = bridgeGlobalScope();
   const value = g["__laolaoContextCompact"];
   if (value === undefined) {

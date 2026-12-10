@@ -83,7 +83,8 @@ export class MetreLockGate extends LitElement {
     .lock-gate__dialog {
       width: min(400px, 100%);
       box-sizing: border-box;
-      border: 1px solid var(--metre-line);
+      /* --metre-line is ~1.2:1 on --metre-bg; line-strong keeps the card edge >= 3:1 day and night. */
+      border: 1px solid var(--metre-line-strong);
       border-radius: 16px;
       background: var(--metre-card);
       color: var(--metre-text);
