@@ -56,7 +56,9 @@ function chartOf(box: HTMLElement): ChartInstance | undefined {
 // boundary after removal; reparenting within a single tick is a different case.
 async function flushDom(): Promise<void> {
   for (let i = 0; i < 3; i += 1) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
   }
 }
 
