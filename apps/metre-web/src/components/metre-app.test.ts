@@ -1016,6 +1016,57 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(gate!.dismissible).toBe(true);
   });
 
+  it.each([
+    {
+      reason: "unknown method: pinkie.metre.memory",
+      expectedAlert: "记忆服务未启用",
+      editorAvailable: false,
+    },
+    {
+      reason: "connection lost",
+      expectedAlert: "加载项目记忆失败",
+      editorAvailable: true,
+    },
+  ])("shows one project memory alert for $reason", async ({ reason, expectedAlert, editorAvailable }) => {
+    const sessionKey = "agent:metre:memory-errors";
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.metre.memory") {
+        throw new Error(reason);
+      }
+      if (method === "chat.history") {
+        return { sessionKey, messages: [] };
+      }
+      return { threadId: sessionKey, mode: "snapshot", events: [], lastSequence: 0, synchronized: true };
+    });
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [{ key: sessionKey, label: "主对话" }],
+      connection: "connected",
+      selectedKey: sessionKey,
+      rpc: { request },
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true }));
+    await app.updateComplete;
+    const palette = app.shadowRoot!.querySelector("metre-command-palette")!;
+    const command = [...palette.shadowRoot!.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent?.includes("项目记忆"));
+    expect(command).toBeDefined();
+    command!.click();
+
+    await vi.waitFor(() => {
+      const overlay = app.shadowRoot!.querySelector('section[aria-label="项目记忆"]');
+      expect(overlay).not.toBeNull();
+      const feedback = [...overlay!.querySelectorAll('[role="status"], [role="alert"]')];
+      expect(feedback.map((message) => [message.getAttribute("role"), message.textContent]))
+        .toEqual([["alert", expectedAlert]]);
+      expect(overlay!.querySelector("metre-memory-editor") !== null).toBe(editorAvailable);
+    });
+    expect(request).toHaveBeenCalledWith("pinkie.metre.memory", { sessionKey, action: "list" });
+  });
+
   it("loads chat.history on session select and immediately echoes optimistic user messages via recordOptimisticUserMessage", async () => {
     const rpc: ThreadRpc = {
       request: vi.fn(async (method: string) => {
