@@ -38,6 +38,7 @@ import {
   reconcileHistoryAnchors,
   resetTypingDoneAt,
   resolvePendingToolAnchors,
+  resolveThoughtSlotSeg,
   RUN_IDLE,
   serializeProcessStore,
   settledTypingKeys,
@@ -1005,5 +1006,16 @@ describe("processThoughtLabel", () => {
       nowMs: 0,
     });
     expect(label).toBe("思考了 4 秒");
+  });
+});
+
+describe("thought slot segment", () => {
+  it("holds an unbound tool burst in the tail even with a valid earlier anchor", () => {
+    expect(resolveThoughtSlotSeg({ anchor: 1, pendingTool: true }, 4)).toBe(4);
+  });
+  it("clamps beyond the visible rows, while retaining the last in-range anchor", () => {
+    expect(resolveThoughtSlotSeg({ anchor: 3 }, 4)).toBe(3);
+    expect(resolveThoughtSlotSeg({ anchor: 4 }, 4)).toBe(4);
+    expect(resolveThoughtSlotSeg({ anchor: 7 }, 4)).toBe(4);
   });
 });

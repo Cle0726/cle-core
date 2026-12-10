@@ -57,6 +57,12 @@ const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
     state.toolsEffectiveResult = { agentId, profile: "coding", groups: [] };
   }),
 );
+// None of the composer, routing or timeline-view behaviors under test require
+// the optional math renderer's stylesheet or browser-side math typesetting.
+vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
+  renderMarkdownMath: () => {},
+  hasPendingMath: () => false,
+}));
 const buildChatItemsMock = vi.hoisted(() =>
   vi.fn((props: { messages: unknown[]; stream: string | null; streamStartedAt: number | null }) => {
     if (
@@ -4362,4 +4368,55 @@ describe("right-click Reply", () => {
     // Without onSetReply, the handler returns early and no menu is created
     expect(document.querySelector(".chat-reply-context-menu")).toBeNull();
   });
+});
+
+it("updates live process slots when only the pane snapshot version changes", async () => {
+  const key = "pinkie:process:main:run:fresh";
+  const item = {
+    kind: "group",
+    role: "assistant",
+    key,
+    messages: [],
+    timestamp: 1,
+    isProcessCard: true,
+    processRows: [],
+    processRowCount: 1,
+    processLive: true,
+  };
+  const items = [item] as unknown as ReturnType<typeof buildChatItemsMock>;
+  const { createProcessCardController } = await import("./process-card-controller.ts");
+  const controller = createProcessCardController({
+    getSessionKey: () => "main",
+    resolveCardKey: () => key,
+    reducedMotion: () => true,
+    storage: { getItem: () => null, setItem: () => {} },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    controller.start();
+    const emit = (stream: string, data: Record<string, unknown>) =>
+      controller.handleGatewayEvent("agent", { stream, data, runId: "fresh", sessionKey: "main" });
+    const props = createChatProps({ getProcessSnapshot: (id) => controller.getSnapshot(id) });
+    const paint = async (version: number) => {
+      buildChatItemsMock.mockReturnValueOnce(items);
+      render(renderChat({ ...props, processCardRenderVersion: version }), host);
+      await Promise.all(
+        [...host.querySelectorAll("laolao-process-status,laolao-process-thinking")].map(
+          (node) => (node as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete,
+        ),
+      );
+    };
+    emit("lifecycle", { phase: "start" });
+    await paint(1);
+    expect(host.querySelector(".pinkie-thinking__text")).toBeNull();
+    emit("thinking", { delta: "real update" });
+    emit("tool", { phase: "start", name: "read" });
+    await paint(2);
+    expect(host.querySelector(".pinkie-thinking__text")?.textContent).toBe("real update");
+    expect(host.querySelector(".pinkie-status-pill")?.getAttribute("data-state")).toBe("working");
+  } finally {
+    controller.dispose();
+    host.remove();
+  }
 });
