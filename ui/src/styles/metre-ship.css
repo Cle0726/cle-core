@@ -7,6 +7,10 @@ html[data-laolao-mode="metre"] .pk-ship {
   color: var(--metre-text, #1f1e1d);
   font: 400 13px/1.45 var(--metre-sans, system-ui, sans-serif);
 }
+/* Ship 用不了时整块藏起来：上面的 display: grid 会盖过浏览器默认的 [hidden]。 */
+html[data-laolao-mode="metre"] .pk-ship[hidden] {
+  display: none;
+}
 html[data-laolao-mode="metre"] .pk-ship__head {
   display: flex;
   align-items: baseline;
