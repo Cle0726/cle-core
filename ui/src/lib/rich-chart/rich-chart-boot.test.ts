@@ -23,7 +23,8 @@ const SPEC = JSON.stringify({
 type FakeChart = {
   canvas: HTMLCanvasElement;
   config: { type: string; data: { labels: string[]; datasets: unknown[] }; options: unknown };
-  destroy: ReturnType<typeof vi.fn>;
+  destroy: () => void;
+  destroySpy: ReturnType<typeof vi.fn>;
 };
 
 let boot: RichChartBoot | null = null;
@@ -36,7 +37,8 @@ const FakeChartCtor = function (
 ) {
   this.canvas = canvas;
   this.config = config;
-  this.destroy = vi.fn();
+  this.destroySpy = vi.fn();
+  this.destroy = this.destroySpy;
   charts.push(this);
 } as unknown as ChartConstructor;
 
@@ -215,7 +217,7 @@ describe("installRichChart", () => {
     document.documentElement.setAttribute("data-pinkie-night", "");
     await flush();
 
-    expect(first.destroy).toHaveBeenCalledTimes(1);
+    expect(first.destroySpy).toHaveBeenCalledTimes(1);
     expect(charts).toHaveLength(2);
     expect(text.querySelectorAll(".pk-rich--chart")).toHaveLength(1);
   });
@@ -241,7 +243,7 @@ describe("installRichChart", () => {
     await flush();
     group.remove();
     await flush();
-    expect(charts[0].destroy).toHaveBeenCalled();
+    expect(charts[0].destroySpy).toHaveBeenCalled();
   });
 
   it("loads the vendored Chart.js through __pinkieAsset only once a chart block appears", async () => {
@@ -283,7 +285,7 @@ describe("installRichChart", () => {
     boot?.dispose();
     boot = null;
     expect(Object.hasOwn(host, "__pinkieRichChart")).toBe(false);
-    expect(charts[0].destroy).toHaveBeenCalled();
+    expect(charts[0].destroySpy).toHaveBeenCalled();
     expect(text.querySelector(".pk-rich--chart")).toBeNull();
     expect(wrapper.hasAttribute("data-pk-hidden")).toBe(false);
     expect(code.hasAttribute("data-pk-seen")).toBe(false);
@@ -333,8 +335,8 @@ describe("installRichChart", () => {
       await flush();
       expect(text.querySelectorAll(".pk-rich--chart[data-pk-native-chart]")).toHaveLength(1);
       expect(charts).toHaveLength(2);
-      expect(charts[0].destroy).toHaveBeenCalledTimes(1);
-      expect(charts[1].destroy).not.toHaveBeenCalled();
+      expect(charts[0].destroySpy).toHaveBeenCalledTimes(1);
+      expect(charts[1].destroySpy).not.toHaveBeenCalled();
     } finally {
       rich?.dispose();
       vi.unstubAllGlobals();

@@ -45,6 +45,12 @@ export const LEGACY_CHART_PROP = "__pkChart";
 /** Legacy interop: Super Pinkie's asset-URL resolver for files shipped next to the Control UI. */
 const PINKIE_ASSET_KEY = "__pinkieAsset";
 
+const SEEN_ATTR = "data-pk-seen";
+const HIDDEN_ATTR = "data-pk-hidden";
+// Other rich renderers use the same presence markers with an empty value.
+const NATIVE_SOURCE_OWNER = "native-chart";
+const NATIVE_BOX_SELECTOR = ".pk-rich--chart[" + OWNED_CHART_ATTR + "]";
+
 const STREAMING_SELECTOR = ".chat-bubble.streaming";
 const THEME_ATTRIBUTES = ["data-pinkie-night", "data-theme", "data-laolao-mode"];
 const GENERIC_ERROR = "这段内容格式有误，下面是原文。";
@@ -105,13 +111,40 @@ interface Entry {
   epoch: number;
 }
 
+const nativeCharts = new WeakMap<ChartBox, ChartInstance>();
+
+function exposeNativeChart(box: ChartBox, chart: ChartInstance): void {
+  const destroy = chart.destroy.bind(chart);
+  let destroyed = false;
+  // The legacy rich host can also dispose a native box during a redraw.
+  // Keep its actual Chart instance but give both paths one teardown.
+  chart.destroy = () => {
+    if (destroyed) {
+      return;
+    }
+    destroyed = true;
+    nativeCharts.delete(box);
+    if (chartOf(box) === chart) {
+      setChart(box, undefined);
+    }
+    destroy();
+  };
+  nativeCharts.set(box, chart);
+  setChart(box, chart);
+}
+
 function destroyChart(box: ChartBox): void {
   try {
-    chartOf(box)?.destroy();
+    nativeCharts.get(box)?.destroy();
   } catch {
     // A chart whose canvas is already gone may throw on destroy; nothing to keep.
   }
-  setChart(box, undefined);
+}
+
+function clearOwnedSourceMarker(node: Element, name: string): void {
+  if (node.getAttribute(name) === NATIVE_SOURCE_OWNER) {
+    node.removeAttribute(name);
+  }
 }
 
 /**
@@ -268,7 +301,7 @@ export function installRichChart(
       data: { labels: spec.labels, datasets: datasetsOf(spec, pal) },
       options: optionsOf(spec, pal, formatterOf(spec), reducedMotion()),
     });
-    setChart(box, chart);
+    exposeNativeChart(box, chart);
 
     let grid: HTMLElement | null = null;
     let noteTimer: Timer | null = null;
@@ -315,6 +348,8 @@ export function installRichChart(
       return;
     }
     entries.delete(code);
+    clearOwnedSourceMarker(code, SEEN_ATTR);
+    clearOwnedSourceMarker(entry.wrapper, HIDDEN_ATTR);
     destroyChart(entry.box);
     entry.box.remove();
   };
@@ -334,24 +369,35 @@ export function installRichChart(
     const sourceKey = el("button", "pk-rich__src", "源码") as HTMLButtonElement;
     sourceKey.type = "button";
     sourceKey.addEventListener("click", () => {
-      const show = wrapper.hasAttribute("data-pk-hidden");
-      wrapper.toggleAttribute("data-pk-hidden", !show);
-      sourceKey.setAttribute("aria-pressed", String(show));
+      if (entries.get(code) !== entry) {
+        return;
+      }
+      const owner = wrapper.getAttribute(HIDDEN_ATTR);
+      if (owner === NATIVE_SOURCE_OWNER) {
+        wrapper.removeAttribute(HIDDEN_ATTR);
+      } else if (owner === null) {
+        wrapper.setAttribute(HIDDEN_ATTR, NATIVE_SOURCE_OWNER);
+      } else {
+        return;
+      }
+      sourceKey.setAttribute("aria-pressed", String(owner !== null));
     });
     tools.append(sourceKey);
     box.append(tools);
     const entry: Entry = { src, box, wrapper, epoch };
     entries.set(code, entry);
     // The legacy laolao-rich.js host skips blocks carrying this mark.
-    code.setAttribute("data-pk-seen", "");
-    wrapper.setAttribute("data-pk-hidden", "");
+    code.setAttribute(SEEN_ATTR, NATIVE_SOURCE_OWNER);
+    if (!wrapper.hasAttribute(HIDDEN_ATTR)) {
+      wrapper.setAttribute(HIDDEN_ATTR, NATIVE_SOURCE_OWNER);
+    }
     wrapper.after(box);
     render(box, src).catch((error: unknown) => {
       if (entries.get(code) !== entry) {
         return;
       }
       // Show the original block again so the content never disappears.
-      wrapper.removeAttribute("data-pk-hidden");
+      clearOwnedSourceMarker(wrapper, HIDDEN_ATTR);
       wrapper.before(box);
       box.classList.add("is-error");
       box.append(
@@ -377,15 +423,18 @@ export function installRichChart(
       }
       const src = (code.textContent ?? "").trim();
       const entry = entries.get(code);
+      const owner = code.getAttribute(SEEN_ATTR);
       if (entry) {
-        if (entry.src !== src || !entry.box.isConnected || entry.epoch !== epoch) {
+        if (owner !== null && owner !== NATIVE_SOURCE_OWNER) {
+          drop(code);
+        } else if (entry.src !== src || !entry.box.isConnected || entry.epoch !== epoch) {
           build(code, src);
-        } else if (!code.hasAttribute("data-pk-seen")) {
-          code.setAttribute("data-pk-seen", "");
+        } else if (owner === null) {
+          code.setAttribute(SEEN_ATTR, NATIVE_SOURCE_OWNER);
         }
         continue;
       }
-      if (code.hasAttribute("data-pk-seen")) {
+      if (owner !== null) {
         // Already claimed by the legacy laolao-rich.js host.
         continue;
       }
@@ -410,10 +459,10 @@ export function installRichChart(
         if (!(node instanceof Element) || node.isConnected) {
           continue;
         }
-        if (node.classList.contains("pk-rich--chart")) {
+        if (node.matches(NATIVE_BOX_SELECTOR)) {
           destroyChart(node as ChartBox);
         }
-        for (const box of node.querySelectorAll<ChartBox>(".pk-rich--chart")) {
+        for (const box of node.querySelectorAll<ChartBox>(NATIVE_BOX_SELECTOR)) {
           destroyChart(box);
         }
       }
@@ -450,10 +499,8 @@ export function installRichChart(
         cancel(pending);
         pending = null;
       }
-      for (const [code, entry] of entries) {
+      for (const code of entries.keys()) {
         drop(code);
-        entry.wrapper.removeAttribute("data-pk-hidden");
-        code.removeAttribute("data-pk-seen");
       }
       activeTargets.delete(target);
       activeChartDocuments.delete(doc);
