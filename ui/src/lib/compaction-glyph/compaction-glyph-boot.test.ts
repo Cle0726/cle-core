@@ -73,12 +73,34 @@ describe("installCompactionGlyph", () => {
   it("uses PinkieTuning.pixelRatio when present", () => {
     const pixelRatio = vi.fn(() => 1);
     const { target } = makeTarget({ PinkieTuning: { pixelRatio } });
+    // Like the injection, the ratio is read when the notice is laid out.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(240);
     const glyph = installCompactionGlyph(target as never);
     const notice = document.createElement("div");
     document.body.append(notice);
     glyph?.mount(notice, "complete");
     expect(pixelRatio).toHaveBeenCalledWith(2);
     glyph?.dispose();
+    notice.remove();
+  });
+
+  it("follows the theme through the shared Pinkie.domWatch observer", () => {
+    const observer = { watch: vi.fn(), disconnect: vi.fn() };
+    const createObserver = vi.fn(() => observer);
+    const { target } = makeTarget();
+    const glyph = installCompactionGlyph(target as never);
+    // Resolved when a notice first mounts, so dom-watch may install later.
+    (target.Pinkie as Record<string, unknown>).domWatch = { createObserver };
+    const notice = document.createElement("div");
+    document.body.append(notice);
+    glyph?.mount(notice, "complete");
+    expect(createObserver).toHaveBeenCalledTimes(1);
+    expect(observer.watch).toHaveBeenCalledWith(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-pinkie-night", "data-theme-mode"],
+    });
+    glyph?.dispose();
+    expect(observer.disconnect).toHaveBeenCalled();
     notice.remove();
   });
 

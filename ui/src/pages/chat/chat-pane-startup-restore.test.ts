@@ -39,6 +39,7 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 }));
 
 import { createAskUserController } from "./ask-user-controller.ts";
+import { createPublicProgressController } from "./public-progress-controller.ts";
 import "./chat-pane.ts";
 import type { ChatPageHost } from "./chat-state.ts";
 import { createSideBySideController } from "./side-by-side-controller.ts";
@@ -53,7 +54,10 @@ const RESULT =
   '[[PINKIE_ASK_V1]]{"id":"ask-1","question":"用哪个配色？","options":[' +
   '{"label":"暖粉"},{"label":"冷蓝"}]}\n已把问题展示给用户，正在等用户选择。';
 
-type SnapshotApplier = { applyGatewaySnapshot(this: unknown, snapshot: unknown): void };
+type SnapshotApplier = {
+  applyGatewaySnapshot(this: unknown, snapshot: unknown): void;
+  loadAssistantIdentity(this: unknown, state: unknown): Promise<void>;
+};
 
 function paneProto(): SnapshotApplier {
   const ctor = customElements.get("openclaw-chat-pane");
@@ -74,6 +78,7 @@ function harness(
   ];
   const state = {
     sessionKey: SESSION,
+    assistantName: "碧琪",
     chatMessages,
     client: null as unknown,
     connected: false,
@@ -84,6 +89,7 @@ function harness(
   };
   const pane = {
     state,
+    loadAssistantIdentity: paneProto().loadAssistantIdentity,
     active: options.active ?? true,
     sessionKey: SESSION,
     paneId: "single",
@@ -127,6 +133,38 @@ afterEach(() => {
 });
 
 describe("chat-pane startup ask-user restore", () => {
+  it("keeps the default assistant alias when a disconnected snapshot writes the configured name", () => {
+    const h = harness();
+    h.pane.context.config.current.assistantIdentity.name = "Assistant";
+    const controller = createPublicProgressController({
+      getSessionKey: () => h.state.sessionKey,
+      getAssistantName: () => h.state.assistantName,
+      getSettings: () => ({
+        chatShowThinking: false,
+        chatShowToolCalls: true,
+        chatPersistCommentary: true,
+      }),
+      applySettings: vi.fn(),
+      renameAssistant: (name) => {
+        h.state.assistantName = name;
+      },
+      storage: null,
+      legacyActive: () => false,
+    });
+    Object.assign(h.pane, { publicProgressController: controller });
+    try {
+      paneProto().applyGatewaySnapshot.call(h.pane, {
+        ...h.snapshot,
+        connected: false,
+        client: null,
+      });
+      expect(h.state.assistantName).toBe("碧琪");
+      expect(h.state.requestUpdate).toHaveBeenCalled();
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it("restores the unanswered question after a reload straight into ?session=", async () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
