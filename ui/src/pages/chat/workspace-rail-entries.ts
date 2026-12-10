@@ -84,6 +84,11 @@ function ensureEntryStyle(doc: Document, entry: WorkspaceRailEntry): void {
 /** One pass of each legacy `mount()`. Metre has no party / roundtable entry. */
 export function syncWorkspaceRailEntries(doc: Document = document): void {
   if (isMetreMode(doc)) {
+    // Metre hides the rail, so a link mounted before the switch would stay
+    // connected. Detach it here; the next Pinkie pass mounts a fresh node.
+    for (const entry of WORKSPACE_RAIL_ENTRIES) {
+      doc.getElementById(entry.id)?.remove();
+    }
     return;
   }
   const rail = doc.querySelector(WORKSPACE_RAIL_SELECTOR);
