@@ -79,6 +79,7 @@ import {
   type ChatPageHost,
 } from "./chat-state.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
+import { getChatViewport } from "./chat-viewport-boot.ts";
 import { renderChatControls } from "./components/chat-controls.ts";
 import {
   createSessionWorkspaceProps,
@@ -569,6 +570,11 @@ class ChatPane extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    // A moved pane is released on disconnect and Lit does not re-render on
+    // reconnect, so re-register its (kept) thread with the viewport here.
+    if (this.hasUpdated) {
+      getChatViewport()?.sync(this);
+    }
     this.addEventListener("pointerdown", this.handlePaneFocus);
     this.addEventListener("focusin", this.handlePaneFocus);
     this.addEventListener("click", this.handleChatLinkClick, true);
@@ -1266,6 +1272,9 @@ class ChatPane extends LitElement {
   }
 
   override updated() {
+    // K6 laolao-perf: rows/anchors resync after each render (no observer, no polling).
+    // First, so a throw in the hooks below cannot leave the thread unregistered.
+    getChatViewport()?.sync(this);
     // K6 live-voice: render-driven reply tracking (free unless a dictated turn is pending).
     this.liveVoice?.notifyRendered(this);
     const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
@@ -1351,6 +1360,7 @@ class ChatPane extends LitElement {
   }
 
   override disconnectedCallback() {
+    getChatViewport()?.release(this);
     this.nativeDraftCleanup?.();
     this.nativeDraftCleanup = null;
     this.announceCommandPaletteTarget(null);
