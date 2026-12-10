@@ -1382,7 +1382,7 @@ export class ComposerLiveWiring {
 
 export interface ComposerLiveAppHost extends ComposerLiveEventTarget {
   recordOptimisticUserMessage(threadId: string, text: string, idempotencyKey?: string): void;
-  setComposerDraft(text: string): void;
+  setComposerDraft(text: string, options?: { readonly focus?: boolean }): void;
 }
 
 /** Instantiates `ComposerLiveWiring`, binds all composer events to `app`, and returns one dispose handle. */
@@ -1395,7 +1395,7 @@ export function createBoundComposerWiring(
     readAttachmentContent: readBrowserFileAsBase64,
     onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) =>
       app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey),
-    onRestoreDraft: (text) => app.setComposerDraft(text),
+    onRestoreDraft: (text) => app.setComposerDraft(text, { focus: true }),
     ...ports,
   });
   const unbind = wiring.bind(app);
