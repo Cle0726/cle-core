@@ -1,3 +1,11 @@
+import {
+  createHandbookController,
+  type HandbookContext,
+  type HandbookController,
+  type HandbookControllerDeps,
+  type HandbookKitAdapter,
+  type HandbookTodayData,
+} from "../study-desk-views/handbook.ts";
 /**
  * Native Study Desk shell controller (migrated from `laolao-study-desk.js`).
  *
@@ -157,6 +165,11 @@ export interface StudyDeskControllerOptions {
   onApplyNightTheme?: () => void;
   onMountLearningInline?: (payload: unknown, slot: HTMLElement) => void;
   onMountLibraryShelf?: () => Promise<void> | void;
+  onStartDrill?: HandbookControllerDeps["startDrill"];
+  onOpenLessonPoint?: HandbookControllerDeps["openLessonPoint"];
+  onOpenMaterials?: HandbookControllerDeps["openMaterials"];
+  onRetryWrongAttempt?: HandbookControllerDeps["retryWrongAttempt"];
+  onOpenLibraryPage?: HandbookControllerDeps["openLibraryPage"];
   storage?: Storage;
   document?: Document;
   window?: Window;
@@ -746,21 +759,39 @@ export function createStudyDeskController(
             | { title?: string; subtitle?: string; payload?: Record<string, unknown> }
             | undefined) ?? {};
         const title = focus.title || "今日练习";
-        const heading = el("h2", "greet", `${String(data.date ?? "")} · ${title}`);
+        const left = el("div", "h-left");
+        const right = el("div", "h-right");
+        // Page header: the date sits in .desk-date-row, where the handbook adds 本月 → / 剪报本.
+        const rawDate = String(data.date ?? "");
+        const date = new Date(`${rawDate}T12:00:00+08:00`);
+        const dateLabel = Number.isFinite(date.getTime())
+          ? `${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日 · 星期${"日一二三四五六"[date.getUTCDay()]}`
+          : rawDate;
+        const dateRow = el("div", "desk-date-row");
+        dateRow.append(el("div", "date", dateLabel));
+        const heading = el("h2", "greet", `${rawDate} · ${title}`);
         const startBtn = button(
           "开始练习",
           () => void startSetForPane(pane, focus.payload),
           "task",
         );
-        const content = el("div", "h-left");
-        content.append(
+        left.append(
+          dateRow,
           heading,
           el("p", "home-subtitle", focus.subtitle || "先从一小组开始。"),
           startBtn,
         );
-        host.append(content);
+        host.append(left, right);
         if (pane.state.demo) {
           host.append(el("small", "demo-label", "示意数据"));
+        }
+        const hb = getHandbook();
+        if (hb && host.isConnected) {
+          try {
+            hb.mountToday(host, data as HandbookTodayData, handbookContext(pane));
+          } catch (error) {
+            console.warn("[study-desk] handbook", error);
+          }
         }
       })
       .catch((error: unknown) => {
@@ -1651,6 +1682,62 @@ export function createStudyDeskController(
     }
   };
 
+  const handbookKit = (): HandbookKitAdapter | null => {
+    const kit = options.deskKit?.();
+    return kit ? (kit as unknown as HandbookKitAdapter) : null;
+  };
+  let handbook: HandbookController | null = null;
+  const getHandbook = (): HandbookController | null => {
+    const kit = handbookKit();
+    if (!kit) {
+      return null;
+    }
+    handbook ??= createHandbookController({
+      kit,
+      startDrill: options.onStartDrill,
+      revealOrigin: options.onRevealOrigin
+        ? (origin) => options.onRevealOrigin?.(origin)
+        : undefined,
+      openLessonPoint: options.onOpenLessonPoint,
+      openMaterials: options.onOpenMaterials,
+      retryWrongAttempt: options.onRetryWrongAttempt,
+      openLibraryPage: options.onOpenLibraryPage,
+    });
+    return handbook;
+  };
+  const handbookContext = (pane: StudyDeskPaneRecord): HandbookContext => ({
+    pane,
+    motion,
+    local: () => pane.state,
+    request: (method, params, timeout) => request(method, params ?? {}, timeout) as Promise<never>,
+    go: (id, opts) => goPane(pane, id, opts),
+    desk: {
+      askRef: (ref, title) => void askBiqi(`${title}\n${ref}`),
+      startSet: (opts) => void startSetForPane(pane, opts),
+    },
+  });
+  const registerHandbookView = (id: "month" | "clippings" | "entry", title: string): void => {
+    registerView(id, {
+      title,
+      mount: (host) => {
+        const hb = getHandbook();
+        if (!hb) {
+          host.append(el("p", "desk-empty", "手账正在连接"));
+          return;
+        }
+        const ctx = handbookContext(focusedPane());
+        if (id === "month") {
+          hb.mountMonth(host, ctx);
+          return;
+        }
+        return id === "clippings" ? hb.mountClippingsView(host, ctx) : hb.mountEntryView(host, ctx);
+      },
+    });
+  };
+  registerHandbookView("month", "本月");
+  registerHandbookView("clippings", "剪报本");
+  registerHandbookView("entry", "手账条目");
+
   registerView("today", {
     title: "今日",
     mount: (host) => mountTodayView(focusedPane(), host),
@@ -1724,6 +1811,8 @@ export function createStudyDeskController(
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
     drillSpec.dispose();
+    handbook?.dispose();
+    handbook = null;
   }
 
   return {
