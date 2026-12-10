@@ -206,7 +206,7 @@ describe("createNativeCheckpoint", () => {
       params: { sessionKey: "agent:main:main", assistantEntryId: "b1", overwrite: ["src/b.ts"] },
     });
     expect(t.reload).toHaveBeenCalledTimes(1);
-    expect(t.fillDraft).toHaveBeenCalledWith("上一轮的提问");
+    expect(t.fillDraft).toHaveBeenCalledWith("上一轮的提问", expect.any(Function));
     expect(t.notify).toHaveBeenCalledTimes(1);
     expect(t.notify).toHaveBeenCalledWith("已回到第 2 轮之前，还原了 3 个文件");
     expect(t.host.dialog()).toBeNull();
@@ -257,5 +257,137 @@ describe("createNativeCheckpoint", () => {
     t.host.dialog()?.cancel();
     expect(t.host.dialog()).toBeNull();
     expect(t.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("checkpoint generation ownership", () => {
+  const restore = "pinkie.checkpoint.restore";
+  const preview = "pinkie.checkpoint.preview";
+  const putativeSuccess = { ok: true, turn: 2, restored: 1 };
+
+  it("discards old preview and saved confirm handlers across disconnect", async () => {
+    let generation = 1;
+    let connected = true;
+    let historyReady = true;
+    let resolvePreview!: (payload: unknown) => void;
+    const request = vi.fn(async (method: string) =>
+      method === preview ? new Promise((resolve) => { resolvePreview = resolve; }) : {},
+    );
+    const t = setup({
+      request,
+      connected: () => connected,
+      historyReady: () => historyReady,
+      connectionGeneration: () => generation,
+      sessionId: () => "same",
+    });
+    const firstView = t.host.view();
+    firstView?.open("b1");
+    await flush();
+    expect(request.mock.calls.map(([method]) => method)).toEqual([preview]);
+
+    connected = false;
+    generation += 1;
+    t.host.sync();
+    expect(t.host.view()).toBeNull();
+    connected = true;
+    historyReady = false;
+    generation += 1;
+    expect(t.host.view()).toBeNull();
+    resolvePreview(PLAN);
+    firstView?.open("b1");
+    await flush();
+    expect(t.host.dialog()).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    historyReady = true;
+    t.host.view()?.open("b1");
+    await flush();
+    resolvePreview(PLAN);
+    await flush();
+    const stale = t.host.dialog();
+    expect(stale?.plan.turn).toBe(2);
+    generation += 1;
+    stale?.confirm(["src/b.ts"]);
+    expect(t.host.dialog()).toBeNull();
+    expect(request.mock.calls.map(([method]) => method)).toEqual([preview, preview]);
+  });
+
+  it("blocks late success without a re-render when the same key gets a new transcript ID", async () => {
+    let id = "old-id";
+    let resolveRestore!: (payload: unknown) => void;
+    const request = vi.fn(async (method: string) => {
+      if (method === preview) {
+        return PLAN;
+      }
+      if (method === restore) {
+        return new Promise((resolve) => { resolveRestore = resolve; });
+      }
+      return {};
+    });
+    const t = setup({ request, sessionId: () => id });
+    t.host.view()?.open("b1");
+    await flush();
+    t.host.dialog()?.confirm([]);
+    expect(request.mock.calls.map(([method]) => method)).toEqual([preview, restore]);
+    id = "new-id";
+    resolveRestore(putativeSuccess);
+    await flush();
+    expect(t.reload).not.toHaveBeenCalled();
+    expect(t.fillDraft).not.toHaveBeenCalled();
+    expect(t.notify).not.toHaveBeenCalled();
+    expect(t.host.dialog()).toBeNull();
+    expect(request.mock.calls.map(([method]) => method)).toEqual([preview, restore]);
+  });
+
+  it("does not refill or announce a restore if reconnect happens during history reload", async () => {
+    let generation = 1;
+    let finishReload!: () => void;
+    const reload = vi.fn(() => new Promise<void>((resolve) => { finishReload = resolve; }));
+    const t = setup({ reload, connectionGeneration: () => generation, sessionId: () => "same" });
+    t.host.view()?.open("b1");
+    await flush();
+    t.host.dialog()?.confirm([]);
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+    generation += 1;
+    finishReload();
+    await flush();
+    expect(t.fillDraft).not.toHaveBeenCalled();
+    expect(t.notify).not.toHaveBeenCalled();
+    expect(t.host.dialog()).toBeNull();
+    expect(t.calls.map(({ method }) => method)).toEqual([preview, restore]);
+  });
+
+  it("keeps same-ID success and suppresses a deferred focus after disconnect", async () => {
+    let generation = 1;
+    let id = "same-id";
+    const focus = vi.fn();
+    const deferredFocus: Array<() => void> = [];
+    const fillDraft = vi.fn((_text: string, isCurrent: () => boolean) => {
+      deferredFocus.push(() => {
+        if (isCurrent()) {
+          focus();
+        }
+      });
+    });
+    const t = setup({ fillDraft, connectionGeneration: () => generation, sessionId: () => id });
+    t.host.view()?.open("b1");
+    await flush();
+    id = "";
+    expect(t.host.dialog()?.plan.turn).toBe(2);
+    id = "same-id";
+    t.host.dialog()?.confirm([]);
+    await flush();
+    expect(t.reload).toHaveBeenCalledTimes(1);
+    expect(fillDraft.mock.calls[0]?.[0]).toBe(PLAN.text);
+    expect(t.notify).toHaveBeenCalledTimes(1);
+    expect(t.host.dialog()).toBeNull();
+    const finishFocus = deferredFocus[0];
+    expect(finishFocus).toBeTypeOf("function");
+    finishFocus?.();
+    expect(focus).toHaveBeenCalledTimes(1);
+    generation += 1;
+    finishFocus?.();
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 });

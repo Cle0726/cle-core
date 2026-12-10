@@ -709,19 +709,26 @@ class ChatPane extends LitElement {
           ? pageState.client.request(method, params)
           : Promise.reject(new Error("网关未连接")),
       sessionKey: () => pageState.sessionKey,
+      sessionId: () => pageState.currentSessionId,
+      connectionGeneration: () => this.connectionGeneration,
+      connected: () =>
+        pageState.connected && pageState.client === this.connectedClient,
+      historyReady: () => !pageState.chatLoading,
       history: () => pageState.chatMessages,
       running: () => isCheckpointRunActive(pageState),
       reload: async () => {
         await loadChatHistory(pageState);
       },
-      fillDraft: (text) => {
+      fillDraft: (text, isCurrent) => {
         pageState.handleChatDraftChange(text);
         this.requestUpdate();
-        requestAnimationFrame(() =>
-          this.querySelector<HTMLTextAreaElement>(
-            ".agent-chat__composer-combobox textarea",
-          )?.focus(),
-        );
+        requestAnimationFrame(() => {
+          if (isCurrent()) {
+            this.querySelector<HTMLTextAreaElement>(
+              ".agent-chat__composer-combobox textarea",
+            )?.focus();
+          }
+        });
       },
       changed: () => this.requestUpdate(),
     });
