@@ -36,13 +36,23 @@ export interface TransitionPlayMode {
   label?: string;
   phrases?: readonly string[];
   transition?: string;
+  readyPhrase?: string;
 }
 
 export interface TransitionPlayHooks {
   onReady?: () => void;
+  onExit?: () => void;
+  /** Optional cue from the outgoing Metre cover; textures may load before it. */
+  hold?: Promise<void>;
+  intro?: number;
 }
 
 export interface TransitionPlayHandle {
+  overlay: HTMLElement;
+  /** Resolves after the first native frame has been drawn into the mounted overlay. */
+  ready: Promise<void>;
+  /** Resolves only after the revealed overlay has had a frame to cover the old route. */
+  covered: Promise<void>;
   done: Promise<void>;
   finish: () => Promise<void>;
   waiting: (text: string) => void;
@@ -73,6 +83,7 @@ const PHRASE_EVERY = 600; // minimum time each phrase stays up
 const COPY_DELAY = 200; // copy appears this long after the reveal starts
 const EXPECTED_WAIT = 1500; // progress reaches 72% over this, then creeps
 const LOAD_TIMEOUT = 2500;
+const COVER_GRACE = 6000; // fall back if visible RAF never advances the reveal
 const MAX_STEP = 40; // max animation time per frame: a stalled main thread pauses, never skips
 const AFTER_SPLASH = 700; // wait after the splash clears before warming the stage
 const SPLASH_FALLBACK = 15_000; // warm anyway if the splash never signals
@@ -128,26 +139,10 @@ interface TransitionOverlayUi {
   percentage: HTMLElement;
 }
 
-interface RainParticle {
-  at: number;
-  x: number;
-  vy: number;
-  sway: number;
-  phase: number;
-  freq: number;
-}
-
-interface DoneBurstFrame {
-  at: number;
-  x: number;
-  y: number;
-}
-
 interface LiveScene {
   stage: TransitionWebGLStage;
   canvas: HTMLCanvasElement;
   fx: CanvasRenderingContext2D;
-  size: { w: number; h: number };
 }
 
 type AssetHook = (path: string) => unknown;
@@ -219,6 +214,7 @@ export function installModeTransitionFx(
   // One shared WebGL stage for the whole app: shaders compile once and each
   // mode's textures are uploaded during idle time after the splash.
   let stage: TransitionWebGLStage | null = null;
+  const busyStages = new Set<TransitionWebGLStage>();
   const ensureStage = (): TransitionWebGLStage | null => {
     if (disposed) {
       return null;
@@ -258,13 +254,12 @@ export function installModeTransitionFx(
   const isMetre = () => doc.documentElement.getAttribute("data-laolao-mode") === "metre";
   const releaseWarmStage = () => {
     warmQueue.length = 0;
-    if (!stage || stage.busy) {
+    if (!stage || busyStages.has(stage)) {
       return;
     }
     const idle = stage;
     stage = null;
-    idle.lost = true;
-    idle.gl.getExtension("WEBGL_lose_context")?.loseContext();
+    idle.dispose();
   };
 
   let unregisterQuiet: Callback | null = null;
@@ -314,7 +309,7 @@ export function installModeTransitionFx(
             break;
           }
           try {
-            await stageTransitionMode(target, next, { urgent: false, resolveAsset: asset });
+            await stageTransitionMode(target, doc, next, asset);
           } catch {
             // Background warm-up is best-effort; play() retries on demand.
           }
@@ -415,7 +410,7 @@ export function installModeTransitionFx(
     mode: TransitionPlayMode,
     hooks: TransitionPlayHooks = {},
   ): TransitionPlayHandle | null => {
-    if (disposed || !isModeId(mode.id) || !supported(mode.id)) {
+    if (disposed || doc.hidden || !isModeId(mode.id) || !supported(mode.id)) {
       return null;
     }
     const id = mode.id;
@@ -428,11 +423,13 @@ export function installModeTransitionFx(
     const parts = makeParticles(id);
     const view: TransitionView = { w: 1, h: 1, glScale: 1, fxScale: 1 };
     const phrases: readonly string[] = mode.phrases?.length ? mode.phrases : [""];
-    const readyPhrase = mode.transition ?? "";
+    const readyPhrase = mode.readyPhrase ?? "";
+    const motion = win.matchMedia?.("(prefers-reduced-motion: reduce)");
+    void hooks.hold?.catch(() => {});
 
     let live: LiveScene | null = null;
     let s: TransitionWebGLStage | null = null;
-    let clock = 0;
+    let clock = Math.max(0, POP - (hooks.intro ?? POP));
     let lastNow = 0;
     let readyAt = Infinity;
     let readyProgress = 0.72;
@@ -443,16 +440,33 @@ export function installModeTransitionFx(
     let waitingText = "";
     let finished = false;
     let destroyed = false;
-    let doneOrigin: { x: number; y: number } | null = null;
+    let drewFullReveal = false;
+    let hasCoverage = false;
     let finishTimer = 0;
+    let coverTimer = 0;
+    let resolveReady!: () => void;
+    let rejectReady!: (reason: unknown) => void;
+    let resolveCovered!: () => void;
+    let rejectCovered!: (reason: unknown) => void;
     let resolveFinished: () => void = () => {};
+    const readyPromise = new Promise<void>((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    const coveredPromise = new Promise<void>((resolve, reject) => {
+      resolveCovered = resolve;
+      rejectCovered = reject;
+    });
+    // The legacy caller awaits ready, then covered. A failed entry may reject
+    // both before the caller subscribes to the second, but both still reject.
+    void readyPromise.catch(() => {});
+    void coveredPromise.catch(() => {});
     const done = new Promise<void>((resolve) => {
       resolveFinished = resolve;
     });
 
     const resize = () => {
       const rect = ui.overlay.getBoundingClientRect();
-      doneOrigin = null;
       view.w = Math.max(1, rect.width);
       view.h = Math.max(1, rect.height);
       const dpr = win.devicePixelRatio || 1;
@@ -695,118 +709,48 @@ export function installModeTransitionFx(
       };
     };
 
-    // Screen position of an image point (`char` follows Pinkie, `plate` the background).
-    const toScreen = (
-      ix: number,
-      iy: number,
-      fs: TransitionFrameState,
-      layer: "char" | "plate" = "char",
-    ) => {
-      const size = live?.size ?? { w: 1, h: 1 };
-      let u = ix;
-      let v = 1 - iy;
-      let p0: [number, number];
-      const ia = size.w / size.h;
-      if (layer === "char") {
-        const rx = (u - m.anchor[0]) * fs.sx * ia;
-        const ry = (v - (1 - m.anchor[1])) * fs.sy;
-        const c = Math.cos(fs.rot);
-        const sn = Math.sin(fs.rot);
-        const qx = c * rx - sn * ry;
-        const qy = sn * rx + c * ry;
-        u = m.anchor[0] + qx / ia;
-        v = 1 - m.anchor[1] + qy + fs.ty;
-        const zc = 1 + (fs.zoom - 1) * m.charDepth;
-        p0 = [0.5 + (u - 0.5 - fs.panX * m.charDepth) * zc, 0.5 + (v - 0.5) * zc];
-      } else {
-        const depth = lerp(0.35, 1, 1 - smooth(clamp((v - 0.05) / 0.5)));
-        const zb = lerp(1, fs.zoom, depth);
-        p0 = [0.5 + (u - 0.5 - fs.panX * depth) * zb, 0.5 + (v - 0.5) * zb];
-      }
-      const sa = view.w / view.h;
-      let [x, y] = p0;
-      if (sa > ia) {
-        y = (y - 0.5) / (ia / sa) + 0.5;
-      } else {
-        x = (x - 0.5) / (sa / ia) + 0.5;
-      }
-      return { x: x * view.w, y: (1 - y) * view.h };
-    };
-    const fallRain = <P extends RainParticle>(
-      t: number,
-      list: readonly P[],
-      draw: (x: number, y: number, p: P, dt: number) => void,
-    ) => {
-      for (const p of list) {
-        const dt = t - POP - p.at;
-        if (dt < 0) {
-          continue;
-        }
-        const y = -20 + p.vy * dt;
-        if (y > view.h + 20) {
-          continue;
-        }
-        draw(p.x * view.w + Math.sin(p.phase + dt * p.freq) * p.sway, y, p, dt);
-      }
-    };
-    const env: {
-      view: TransitionView;
-      parts: ReturnType<typeof makeParticles>;
-      POP: number;
-      HOP: number;
-      REVEAL: number;
-      m: TransitionMode;
-      toScreen: typeof toScreen;
-      fallRain: typeof fallRain;
-      done: DoneBurstFrame | null;
-    } = { view, parts, POP, HOP, REVEAL, m, toScreen, fallRain, done: null };
-
     const render = (t: number) => {
       if (!live) {
         return;
       }
-      const { gl, U } = live.stage;
+      const { gl, u } = live.stage;
+      const uniform = (name: string) => u[name] ?? null;
       const { canvas, fx } = live;
       const fs = state(t);
       const rv = revealAt(t);
-      gl.uniform2f(U.uRes, canvas.width, canvas.height);
-      gl.uniform1f(U.uPx, view.glScale);
-      gl.uniform1f(U.uTime, t / 1000);
-      gl.uniform1f(U.uZoom, fs.zoom);
-      gl.uniform2f(U.uPan, fs.panX, 0);
-      gl.uniform2f(U.uHopT, 0, fs.ty);
-      gl.uniform2f(U.uHopS, fs.sx, fs.sy);
-      gl.uniform1f(U.uRot, fs.rot);
-      gl.uniform1f(U.uFade, fs.fade);
-      gl.uniform1f(U.uWobble, clamp((t - POP) / 600));
-      gl.uniform1f(U.uBlurBg, fs.blurBg);
-      gl.uniform1f(U.uBlurChar, fs.blurChar);
-      gl.uniform1f(U.uHaze, fs.haze);
-      gl.uniform3f(U.uReveal, rv.o[0], rv.o[1], rv.z);
-      gl.uniform4f(U.uRevealB, rv.b[0], rv.b[1], rv.b[2], m.shadow ? m.shadow[4] : 0);
-      gl.uniform1f(U.uRimFade, rv.rimFade);
+      gl.uniform2f(uniform("uRes"), canvas.width, canvas.height);
+      gl.uniform1f(uniform("uPx"), view.glScale);
+      gl.uniform1f(uniform("uTime"), t / 1000);
+      gl.uniform1f(uniform("uZoom"), fs.zoom);
+      gl.uniform2f(uniform("uPan"), fs.panX, 0);
+      gl.uniform2f(uniform("uHopT"), 0, fs.ty);
+      gl.uniform2f(uniform("uHopS"), fs.sx, fs.sy);
+      gl.uniform1f(uniform("uRot"), fs.rot);
+      gl.uniform1f(uniform("uFade"), fs.fade);
+      gl.uniform1f(uniform("uWobble"), clamp((t - POP) / 600));
+      gl.uniform1f(uniform("uBlurBg"), fs.blurBg);
+      gl.uniform1f(uniform("uBlurChar"), fs.blurChar);
+      gl.uniform1f(uniform("uHaze"), fs.haze);
+      gl.uniform3f(uniform("uReveal"), rv.o[0], rv.o[1], rv.z);
+      gl.uniform4f(uniform("uRevealB"), rv.b[0], rv.b[1], rv.b[2], m.shadow?.[4] ?? 0);
+      gl.uniform1f(uniform("uRimFade"), rv.rimFade);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // Loaded: the confetti burst fires off the end of the progress bar.
-      const doneAt = t - (readyAt + FINISH);
-      if (doneAt > 0) {
-        // The bar is static while finishing: measure once, not every frame
-        // (measuring right after style writes forces a relayout).
-        if (!doneOrigin) {
-          const bar = ui.progress.getBoundingClientRect();
-          const box = ui.overlay.getBoundingClientRect();
-          doneOrigin = { x: bar.right - box.left - 14, y: bar.top - box.top + bar.height / 2 };
-        }
-        env.done = { at: doneAt, x: doneOrigin.x, y: doneOrigin.y };
-      } else {
-        env.done = null;
-      }
       fx.setTransform(view.fxScale, 0, 0, view.fxScale, 0, 0);
       fx.clearRect(0, 0, view.w, view.h);
       fx.globalAlpha = fs.fade;
-      paintTransitionParticles(fx, id, t, fs, env);
+      paintTransitionParticles(id, {
+        ctx: fx,
+        w: view.w,
+        h: view.h,
+        t,
+        hopT: HOP,
+        readyAt: Number.isFinite(readyAt) ? readyAt + FINISH : null,
+        anchor: m.anchor,
+        particles: parts,
+      });
     };
 
     const setMessage = (text: string, ready = false) => {
@@ -884,11 +828,16 @@ export function installModeTransitionFx(
       if (t >= exitAt && copyStep === 1) {
         copyStep = 2;
         ui.overlay.classList.add("is-leaving");
+        try {
+          hooks.onExit?.();
+        } catch {
+          // Scene-entry hooks must not prevent our overlay from closing.
+        }
       }
       lateFrame = false;
     };
 
-    const cleanup = () => {
+    const cleanup = (reason: unknown = new Error("mode transition aborted")) => {
       if (destroyed) {
         return;
       }
@@ -896,8 +845,9 @@ export function installModeTransitionFx(
       activePlays.delete(cleanup);
       win.cancelAnimationFrame(raf);
       cancelLater(finishTimer);
-      finishTimer = 0;
+      cancelLater(coverTimer);
       doc.removeEventListener("visibilitychange", onVisibility);
+      motion?.removeEventListener?.("change", onMotionPreference);
       for (const animation of progressAnimations) {
         animation.cancel();
       }
@@ -905,28 +855,36 @@ export function installModeTransitionFx(
       win.removeEventListener("resize", resize);
       if (s) {
         // Drop the full-screen drawing buffer; the textures stay for next time.
-        s.busy = false;
+        busyStages.delete(s);
         s.canvas.remove();
         s.canvas.width = 2;
         s.canvas.height = 2;
-        if (s === stage && isMetre()) {
-          releaseWarmStage();
-        } else if (s !== stage) {
-          try {
-            s.gl.getExtension("WEBGL_lose_context")?.loseContext();
-          } catch {
-            // Context already gone.
+        try {
+          if (s === stage && isMetre()) {
+            releaseWarmStage();
+          } else if (s !== stage) {
+            s.dispose();
           }
+        } catch {
+          // Context already gone. The consumer still needs its fallback.
         }
       }
       live = null;
       ui.overlay.remove();
+      rejectReady(reason);
+      rejectCovered(reason);
       resolveFinished();
     };
-    // The animation clock stops while hidden: never leave a finished overlay up.
+    // Hidden tabs do not paint. Before coverage, explicitly let the established
+    // fallback run instead of allowing navigation as though a frame was shown.
     const onVisibility = () => {
-      if (doc.hidden && finished) {
-        cleanup();
+      if (doc.hidden && (finished || !hasCoverage)) {
+        cleanup(new Error("mode transition hidden"));
+      }
+    };
+    const onMotionPreference = () => {
+      if (motion?.matches) {
+        cleanup(new Error("mode transition reduced motion"));
       }
     };
 
@@ -934,8 +892,16 @@ export function installModeTransitionFx(
       if (destroyed) {
         return;
       }
-      if (s?.lost) {
-        cleanup();
+      if (doc.hidden && !hasCoverage) {
+        onVisibility();
+        return;
+      }
+      if (motion?.matches) {
+        onMotionPreference();
+        return;
+      }
+      if (s?.lost || !ui.overlay.isConnected) {
+        cleanup(new Error("mode transition overlay unavailable"));
         return;
       }
       // When the main thread is busy (e.g. rendering the destination), pause
@@ -945,8 +911,22 @@ export function installModeTransitionFx(
       clock += Math.min(elapsed, MAX_STEP);
       lastNow = now;
       const t = clock;
-      syncDom(t);
-      render(t);
+      try {
+        syncDom(t);
+        render(t);
+      } catch (error) {
+        cleanup(error);
+        return;
+      }
+      // The prior RAF drew a fully revealed frame, and the browser has
+      // crossed a paint opportunity since then. Do not resolve on mount,
+      // on a timer, or from the RAF that first finishes drawing the reveal.
+      if (!hasCoverage && drewFullReveal) {
+        hasCoverage = true;
+        cancelLater(coverTimer);
+        resolveCovered();
+      }
+      drewFullReveal = t >= POP + REVEAL;
       if (t >= exitAt + EXIT) {
         cleanup();
         return;
@@ -955,30 +935,36 @@ export function installModeTransitionFx(
     };
 
     activePlays.add(cleanup);
-    const ready = (async () => {
+    doc.addEventListener("visibilitychange", onVisibility);
+    motion?.addEventListener?.("change", onMotionPreference);
+    void (async () => {
       let target = ensureStage();
       // The shared stage is held by another playback (should not happen):
       // open a throwaway one.
-      if (target?.busy) {
+      if (target && busyStages.has(target)) {
         target = createTransitionStage(doc);
       }
       if (!target) {
         throw new Error("webgl");
       }
       s = target;
-      target.busy = true;
+      busyStages.add(target);
       const tex = await withTimeout(
-        stageTransitionMode(target, id, { urgent: true, resolveAsset: asset }),
+        stageTransitionMode(target, doc, id, asset, true),
         LOAD_TIMEOUT,
+        win,
       );
-      if (destroyed || target.lost) {
+      if (hooks.hold && !destroyed) {
+        await withTimeout(hooks.hold, COVER_GRACE, win);
+      }
+      if (destroyed || target.lost || doc.hidden || motion?.matches) {
         throw new Error("aborted");
       }
       const fx = ui.fxCanvas.getContext("2d");
       if (!fx) {
         throw new Error("canvas");
       }
-      live = { stage: target, canvas: target.canvas, fx, size: { w: tex.w, h: tex.h } };
+      live = { stage: target, canvas: target.canvas, fx };
       ui.glCanvas = target.canvas;
       ui.overlay.prepend(target.canvas);
       doc.body.append(ui.overlay);
@@ -989,19 +975,23 @@ export function installModeTransitionFx(
       setMessage(phrases[0] ?? "");
       syncDom(clock);
       render(clock);
-      doc.addEventListener("visibilitychange", onVisibility);
       raf = win.requestAnimationFrame(tick);
+      coverTimer = later(
+        () => cleanup(new Error("mode transition coverage timed out")),
+        POP + REVEAL + COVER_GRACE,
+      );
+      resolveReady();
       try {
         hooks.onReady?.();
       } catch {
         // A failing hook must not tear down the transition.
       }
-    })();
-    ready.catch(() => {
-      cleanup();
-    });
+    })().catch(cleanup);
 
     return {
+      overlay: ui.overlay,
+      ready: readyPromise,
+      covered: coveredPromise,
       done,
       // Destination ready: run out the progress, play the done burst, exit,
       // then remove the overlay.
