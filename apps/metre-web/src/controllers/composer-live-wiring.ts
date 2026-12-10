@@ -53,7 +53,7 @@ import {
   type QueueItemEventDetail,
   type QueueReorderEventDetail,
 } from "../components/composer/metre-queue-strip.js";
-import { MetreTempoChangeEvent } from "../components/composer/metre-tempo-chip.js";
+import { MetreTempoChangeEvent, MetreTempoMenuEvent, type TempoChoice } from "../components/composer/metre-tempo-chip.js";
 import {
   mapError,
   type ErrorCategory,
@@ -80,6 +80,8 @@ import { isGatewayConnectionError } from "../transport/gateway-client.js";
 export const COMPOSER_QUOTE_SET_EVENT = "metre-composer-quote-set";
 export const TEMPO_DEFAULT_STORAGE_KEY = "pk.metre.tempo.tier";
 export const TEMPO_SESSION_STORAGE_KEY = "pk.metre.tempo.sessions";
+// Old builds mirrored every session override into TEMPO_DEFAULT_STORAGE_KEY.
+const EXPLICIT_DEFAULT_STORAGE_KEY = "pk.metre.tempo.default.v2";
 const MAX_STORED_SESSION_TEMPOS = 64;
 
 export const DEFAULT_METRE_SLASH_COMMANDS: readonly SlashCommand[] = Object.freeze([
@@ -127,7 +129,7 @@ export interface LiveQueuedMessage extends ComposerQueueItem {
 
 export interface ComposerLiveState {
   readonly sendKey: SendKeyPreference;
-  readonly tempoTier: TempoTier;
+  readonly tempoTier: TempoChoice;
   readonly queuePaused?: boolean;
   readonly queuedItems: readonly ComposerQueueItem[];
   readonly attachments: AttachmentModel;
@@ -462,6 +464,7 @@ export class ComposerLiveWiring {
   private disposed = false;
 
   private defaultTempo: TempoTier | null;
+  private tempoMenuScope: AbortController | null = null;
   private readonly sessionTempos: Map<string, TempoTier>;
   private queue: readonly LiveQueuedMessage[] = [];
   private readonly streamingBySession = new Map<string, boolean>();
@@ -484,19 +487,29 @@ export class ComposerLiveWiring {
     this.createId = ports.createId ?? defaultCreateId;
     this.now = ports.now ?? (() => Date.now());
     this.sendKey = ports.initialSendKey ?? "enter";
-    const storedDefault = readStorageRaw(ports.storage, TEMPO_DEFAULT_STORAGE_KEY);
-    this.defaultTempo = isTempoTier(storedDefault) ? storedDefault : null;
     this.sessionTempos = readStoredSessionTempos(ports.storage);
+    let storedDefault = readStorageRaw(ports.storage, EXPLICIT_DEFAULT_STORAGE_KEY);
+    if (storedDefault === null) {
+      const legacy = readStorageRaw(ports.storage, TEMPO_DEFAULT_STORAGE_KEY);
+      if (isTempoTier(legacy)) {
+        // Preserve a standalone default. With session records, the old global
+        // was ambiguous: keep every session choice but never assign it to others.
+        storedDefault = this.sessionTempos.size === 0 ? legacy : "inherit";
+        writeStorageRaw(ports.storage, EXPLICIT_DEFAULT_STORAGE_KEY, storedDefault);
+      }
+    }
+    this.defaultTempo = isTempoTier(storedDefault) ? storedDefault : null;
   }
 
   getState(): ComposerLiveState {
+    const tempo = this.resolveTempoSelection(this.activeSessionKey);
     const visibleQueue =
       this.locked || !this.activeSessionKey
         ? []
         : visibleQueueItems(this.queue, this.activeSessionKey);
     return {
       sendKey: this.sendKey,
-      tempoTier: this.resolveTempoSelection(this.activeSessionKey).tier,
+      tempoTier: tempo.explicit ? tempo.tier : "inherit",
       queuedItems: visibleQueue,
       ...(!this.locked && this.activeSessionKey && this.pausedSessions.has(this.activeSessionKey)
         ? { queuePaused: true }
@@ -545,15 +558,20 @@ export class ComposerLiveWiring {
     this.sendKey = sendKey;
   }
 
-  setTempoTier(tier: TempoTier, sessionKey: string | null = this.activeSessionKey): void {
-    if (!isTempoTier(tier)) {
+  setTempoTier(tier: TempoChoice, sessionKey: string | null = this.activeSessionKey): void {
+    if (tier !== "inherit" && !isTempoTier(tier)) {
       return;
     }
-    this.defaultTempo = tier;
-    writeStorageRaw(this.ports.storage, TEMPO_DEFAULT_STORAGE_KEY, tier);
     if (sessionKey) {
-      this.sessionTempos.set(sessionKey, tier);
+      if (tier === "inherit") {
+        this.sessionTempos.delete(sessionKey);
+      } else {
+        this.sessionTempos.set(sessionKey, tier);
+      }
       writeStoredSessionTempos(this.ports.storage, this.sessionTempos);
+    } else {
+      this.defaultTempo = tier === "inherit" ? null : tier;
+      writeStorageRaw(this.ports.storage, EXPLICIT_DEFAULT_STORAGE_KEY, tier);
     }
     this.ports.onChange();
   }
@@ -659,6 +677,10 @@ export class ComposerLiveWiring {
     }
     const becameAvailable = input.connected && !input.locked && (!this.connected || this.locked);
     this.connectionKnown = true;
+    if (input.sessionKey !== this.activeSessionKey || input.locked) {
+      this.tempoMenuScope?.abort();
+      this.tempoMenuScope = null;
+    }
     this.activeSessionKey = input.sessionKey;
     this.activeStreaming = input.streaming;
     this.locked = input.locked;
@@ -1103,9 +1125,26 @@ export class ComposerLiveWiring {
 
   /** Subscribes to composer, queue, tempo, error-dismiss, and toast DOM events on `target`. */
   bind(target: ComposerLiveEventTarget): () => void {
+    const onTempoMenu = (event: Event): void => {
+      if (!(event instanceof MetreTempoMenuEvent)) {
+        return;
+      }
+      if (this.disposed || this.locked) {
+        event.preventDefault();
+        return;
+      }
+      this.tempoMenuScope ??= new AbortController();
+      event.scope = this.tempoMenuScope.signal;
+    };
     const onTempoChange = (event: Event): void => {
       const detail = (event as CustomEvent<{ tier?: unknown }>).detail;
-      if (isTempoTier(detail?.tier)) {
+      const staleMenu = event instanceof MetreTempoChangeEvent && event.scope !== undefined &&
+        event.scope !== this.tempoMenuScope?.signal;
+      if (this.disposed || this.locked || staleMenu) {
+        event.preventDefault();
+        return;
+      }
+      if (detail?.tier === "inherit" || isTempoTier(detail?.tier)) {
         this.setTempoTier(detail.tier);
       }
     };
@@ -1186,6 +1225,7 @@ export class ComposerLiveWiring {
     };
 
     const bindings: ReadonlyArray<readonly [string, (event: Event) => void]> = [
+      [MetreTempoMenuEvent.eventType, onTempoMenu],
       [MetreTempoChangeEvent.eventType, onTempoChange],
       [COMPOSER_ATTACH_EVENT, onAttach],
       [COMPOSER_ATTACHMENT_REMOVE_EVENT, onAttachmentRemove],
@@ -1206,6 +1246,8 @@ export class ComposerLiveWiring {
       target.addEventListener(type, handler);
     }
     return () => {
+      this.tempoMenuScope?.abort();
+      this.tempoMenuScope = null;
       for (const [type, handler] of bindings) {
         target.removeEventListener(type, handler);
       }
@@ -1214,6 +1256,8 @@ export class ComposerLiveWiring {
 
   dispose(): void {
     this.disposed = true;
+    this.tempoMenuScope?.abort();
+    this.tempoMenuScope = null;
     this.clearToastTimer();
     this.drainingSessions.clear();
     this.parkedSessions.clear();
