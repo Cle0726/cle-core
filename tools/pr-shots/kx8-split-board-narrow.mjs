@@ -55,6 +55,7 @@ execFileSync(
     distDir,
     "--scenarios",
     "mw-split-board",
+    "--assert-split-board-header",
     "--themes",
     "day,night",
     "--viewports",
