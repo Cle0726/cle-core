@@ -407,16 +407,19 @@ async function openSidebarDrawer(page) {
 
 const cells = [];
 
-function targetsFor(mode) {
+function targetsFor(mode, inputOnly = false) {
   const composer = {
     id: "placeholder",
     selector: ".agent-chat__composer-combobox textarea",
     placeholder: true,
   };
   const rest = { id: "rest", selector: ".pk-stash__btn", text: "Rest" };
+  // 本单的侧栏规则只写在「没选中的会话行」上（高亮行 / 组日期 / 高对比都不动），
+  // 所以闸门也只量没选中行里的「刚刚」；量不到就照实判失败，不换目标。
+  const row = ".sidebar-recent-session:not(.sidebar-recent-session--active) .pinkie-session-time";
   const justNow = {
     id: "just-now",
-    selector: "aside.sidebar .pinkie-session-time, .sidebar .pinkie-session-time",
+    selector: `aside.sidebar ${row}, .sidebar ${row}`,
     text: "刚刚",
   };
   const sideTime = {
@@ -424,6 +427,9 @@ function targetsFor(mode) {
     selector: "aside.sidebar .pinkie-session-time, .sidebar .pinkie-session-time",
     optional: true,
   };
+  if (inputOnly) {
+    return mode === "metre" ? [composer, rest] : [composer];
+  }
   return mode === "metre"
     ? [composer, rest, justNow]
     : [composer, { ...justNow, na: true }, sideTime];
@@ -554,8 +560,8 @@ async function measureTarget(page, cell, target) {
   }
 }
 
-async function runCell({ page, mode, width, theme }) {
-  const label = `${mode} ${width} ${theme}`;
+async function runCell({ page, mode, width, theme, inputOnly = false }) {
+  const label = `${mode} ${width} ${theme}${inputOnly ? " input" : ""}`;
   const cell = { label, mode, width, theme, error: null, env: null, list: null, entries: [] };
   try {
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
@@ -583,7 +589,7 @@ async function runCell({ page, mode, width, theme }) {
       ? `${cell.error} / probe: ${message(error)}`
       : `probe: ${message(error)}`;
   }
-  for (const target of targetsFor(mode)) {
+  for (const target of targetsFor(mode, inputOnly)) {
     cell.entries.push(await measureTarget(page, cell, target));
   }
   return cell;
@@ -658,6 +664,44 @@ for (const m of MODES) {
             entries: [],
           });
         }
+      }
+    }
+  }
+}
+
+// 820 下主循环量侧栏时间时抽屉是打开的（遮罩盖住输入区）。协调者 21:48：另补一组「抽屉关着」的
+// 输入框 / Rest 实测与截图，避免拿遮罩图当输入区验收。新开页面默认就是收起状态，不点抽屉键。
+for (const m of MODES) {
+  for (const theme of ["light", "dark"]) {
+    const label = `${m.mode} 820 ${theme} input`;
+    try {
+      await captureShots({
+        name: `${m.name}-input`,
+        route: "chat",
+        scenario: scenario(m.sessionKey, m.agentId),
+        widths: [820],
+        themes: [theme],
+        async setup({ page }) {
+          cells.push(await runCell({ page, mode: m.mode, width: 820, theme, inputOnly: true }));
+        },
+      });
+    } catch (error) {
+      const known = cells.find((cell) => cell.label === label);
+      if (known) {
+        known.error = known.error
+          ? `${known.error} / captureShots: ${message(error)}`
+          : `captureShots: ${message(error)}`;
+      } else {
+        cells.push({
+          label,
+          mode: m.mode,
+          width: 820,
+          theme,
+          error: `captureShots: ${message(error)}`,
+          env: null,
+          list: null,
+          entries: [],
+        });
       }
     }
   }
