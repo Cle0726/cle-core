@@ -173,6 +173,24 @@ import type {
   EnsembleBoardSelectThreadDetail,
 } from "./ensemble/metre-ensemble-board.js";
 import type { MetreBoardSnapshotView } from "../controllers/board-controller.js";
+import { install as installEnsembleBoard, scoreDetailsStyles } from "../boot/844-ensemble-board.js";
+import "./ensemble/metre-program-card.js";
+import "./ensemble/metre-waiting-card.js";
+import type { WaitingAnswerDetail } from "./ensemble/metre-waiting-card.js";
+import "./ensemble/metre-measures-patches-card.js";
+import type { MetreBoardOpenPatchDetail } from "./ensemble/metre-measures-patches-card.js";
+import "./ensemble/metre-board-controls.js";
+import "./ensemble/metre-tuning-rehearsal-card.js";
+import {
+  buildVoiceTitleMap,
+  projectBoardControlVoices,
+  projectMeasuresAndPatches,
+  projectMemoryEntries,
+  projectProgramSteps,
+  projectProgramVoiceMetrics,
+  projectTuningSummary,
+  projectWaitingCardItems,
+} from "./ensemble/board-cards-projection.js";
 import "./search/metre-command-palette.js";
 import type {
   CommandRunEventDetail,
@@ -642,6 +660,8 @@ export class MetreApp extends LitElement {
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
 
+  private readonly ensembleBoardLive = installEnsembleBoard(() => this.requestUpdate());
+  private scoreMemorySession: string | null = null;
   private readonly memoryEditorLive = installMemoryEditor({
     target: this,
     getConnectionState: () => this.model.connection,
@@ -697,7 +717,7 @@ export class MetreApp extends LitElement {
     }
   };
 
-  static override styles = css`
+  static override styles = [scoreDetailsStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -1009,11 +1029,12 @@ export class MetreApp extends LitElement {
       color: var(--metre-muted);
       opacity: 0.72;
     }
-  `;
+  `];
 
   override connectedCallback(): void {
     super.connectedCallback();
     this.syncMemoryEditor();
+    this.syncEnsembleBoard();
     this.requestUpdate();
     this.unregisterWorkspaceLayer = this.shortcutRouter.registerLayer({
       id: "workspace",
@@ -1057,6 +1078,8 @@ export class MetreApp extends LitElement {
 
   override disconnectedCallback(): void {
     this.memoryEditorLive.dispose();
+    this.ensembleBoardLive.dispose();
+    this.scoreMemorySession = null;
     window.removeEventListener("keydown", this.handleWindowKeydown, true);
     this.removeEventListener("metre-open-settings", this.handleOpenSettingsEvent);
     this.removeEventListener("metre-open-export", this.handleOpenExportEvent);
@@ -1083,12 +1106,45 @@ export class MetreApp extends LitElement {
     });
   }
 
+  private syncEnsembleBoard(): void {
+    this.ensembleBoardLive.sync({
+      rpc: this.model.rpc ?? null,
+      sessionKey: this.model.selectedKey,
+      connected: this.model.connection === "connected",
+      locked: Boolean(this.model.locked || this.model.lockStatus?.locked),
+    });
+  }
+
+  private loadScoreMemory(): void {
+    const session = this.model.selectedKey;
+    if (
+      this.activePaneMode !== "score" ||
+      this.model.connection !== "connected" ||
+      this.model.locked ||
+      this.model.lockStatus?.locked ||
+      !session
+    ) {
+      this.scoreMemorySession = null;
+      return;
+    }
+    if (this.scoreMemorySession !== session) {
+      this.scoreMemorySession = session;
+      this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
+    }
+  }
+
   override willUpdate(changed: PropertyValues): void {
     this.maybeLoadScenarioFromUrl();
-    if (changed.has("model")) {
-      if (this.isConnected) {
+    if (this.isConnected) {
+      if (changed.has("model")) {
         this.syncMemoryEditor();
+        this.syncEnsembleBoard();
       }
+      if (changed.has("model") || changed.has("activePaneMode")) {
+        this.loadScoreMemory();
+      }
+    }
+    if (changed.has("model")) {
       if (this.model.settings !== this.lastModelSettingsRef) {
         this.lastModelSettingsRef = this.model.settings;
         this.localSettingsDraft = null;
@@ -1709,13 +1765,7 @@ export class MetreApp extends LitElement {
           ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
           : nothing}</metre-workbench-pane>`;
       case "score":
-        return html`<metre-ensemble-board
-          .model=${this.ensembleBoardModel()}
-          @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
-            this.emitSessionJump(event.detail.threadId)}
-          @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
-            this.emitSessionJump(event.detail.threadId)}
-        ></metre-ensemble-board>`;
+        return this.renderScoreSlot();
       default:
         return nothing;
     }
@@ -1723,6 +1773,80 @@ export class MetreApp extends LitElement {
 
   private ensembleBoardModel(): EnsembleBoardModel {
     return projectLiveEnsembleBoardModel(this.model.boardSnapshot);
+  }
+
+  private renderScoreSlot(): TemplateResult {
+    const locked = Boolean(this.model.locked || this.model.lockStatus?.locked);
+    const boardState = this.ensembleBoardLive.getState();
+    const supplied = this.model.boardSnapshot;
+    const raw = supplied && "plan" in supplied ? supplied : null;
+    // Consumers with only the existing thin/legacy projection retain its
+    // pending filter and controls. The genuine facade and full snapshot
+    // callers get the single detailed pane in place of those placeholders.
+    const useLiveDetails = locked || Boolean(boardState || raw || !supplied);
+    const snapshot = locked ? null : (boardState?.snapshot ?? raw);
+    const loading = !locked && (boardState?.status === "loading" || (!boardState && !snapshot));
+    const actions = this.ensembleBoardLive.getActions();
+    const memory = locked ? null : (this.model.memoryEditor ?? this.memoryEditorLive.getSnapshot());
+    const change = projectMeasuresAndPatches(snapshot);
+    return html`
+      <metre-ensemble-board
+        .model=${locked ? projectLiveEnsembleBoardModel(null) : this.ensembleBoardModel()}
+        .useLiveDetails=${useLiveDetails}
+        @metre-board-select-thread=${(event: CustomEvent<EnsembleBoardSelectThreadDetail>) =>
+          this.emitSessionJump(event.detail.threadId)}
+        @metre-board-open-pending=${(event: CustomEvent<EnsembleBoardOpenPendingDetail>) =>
+          this.emitSessionJump(event.detail.threadId)}
+      >
+        ${useLiveDetails
+          ? html`
+              <div slot="live-details" class="score-live-details">
+                ${actions
+                  ? html`<metre-board-controls
+                      .controller=${actions}
+                      .voices=${projectBoardControlVoices(snapshot)}
+                      @metre-board-open-voice=${(event: CustomEvent<{ threadId: string }>) =>
+                        this.emitSessionJump(event.detail.threadId)}
+                    ></metre-board-controls>`
+                  : nothing}
+                <metre-program-card
+                  .steps=${projectProgramSteps(snapshot)}
+                  .voices=${projectProgramVoiceMetrics(snapshot)}
+                  ?loading=${loading}
+                ></metre-program-card>
+                <metre-waiting-card
+                  .items=${projectWaitingCardItems(snapshot)}
+                  ?loading=${loading}
+                  ?disabled=${locked}
+                  .disabledReason=${locked ? "已锁定" : ""}
+                  @metre-waiting-answer=${(event: CustomEvent<WaitingAnswerDetail>) =>
+                    this.emitSessionJump(event.detail.threadId)}
+                ></metre-waiting-card>
+                <metre-measures-patches-card
+                  .measures=${change.measures}
+                  .changes=${change.changes}
+                  .voiceTitles=${buildVoiceTitleMap(snapshot)}
+                  ?loading=${loading}
+                  @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
+                    this.emitSessionJump(event.detail.threadId)}
+                ></metre-measures-patches-card>
+                <metre-tuning-rehearsal-card
+                  .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, actions?.getSnapshot().paused)}
+                  .memoryEntries=${projectMemoryEntries(memory?.items ?? [])}
+                  .memoryError=${memory?.error ?? null}
+                  ?loading=${loading}
+                  @metre-board-open-memory=${() => {
+                    if (!locked) {
+                      this.activeOverlay = "memory";
+                      this.dispatchEvent(new CustomEvent<void>("metre-memory-open", { bubbles: true, composed: true }));
+                    }
+                  }}
+                ></metre-tuning-rehearsal-card>
+              </div>
+            `
+          : nothing}
+      </metre-ensemble-board>
+    `;
   }
 
   private commandPaletteCandidates(): readonly MetreCommandPaletteCandidate[] {
