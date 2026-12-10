@@ -55,6 +55,22 @@ export class TopbarShortcutsHelpEvent extends Event {
   }
 }
 
+/** Fired when the user activates the bell button to open the notification center. */
+export class TopbarNotificationsEvent extends Event {
+  static readonly type = "metre-topbar-notifications";
+  constructor() {
+    super(TopbarNotificationsEvent.type, { bubbles: true, composed: true });
+  }
+}
+
+/** Fired when the user activates the topbar settings entry to open `<metre-settings-panel>`. */
+export class TopbarSettingsEvent extends Event {
+  static readonly type = "metre-open-settings";
+  constructor() {
+    super(TopbarSettingsEvent.type, { bubbles: true, composed: true });
+  }
+}
+
 @customElement("metre-topbar")
 export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   @property({ attribute: false }) sessionLabel: string | undefined = undefined;
@@ -64,6 +80,8 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   @property({ type: String }) theme: "light" | "dark" = "light";
   /** Whether the main sidebar is currently expanded, for the hamburger's aria-expanded. */
   @property({ type: Boolean, attribute: "sidebar-expanded" }) sidebarExpanded = true;
+  /** Unread notification count for the bell button's badge; 0 hides the badge. */
+  @property({ type: Number, attribute: "unread-count" }) unreadCount = 0;
 
   static override styles = css`
     :host {
@@ -137,6 +155,24 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       display: flex;
       gap: 2px;
     }
+    .notifications-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .unread-badge {
+      flex: none;
+      box-sizing: border-box;
+      min-width: 14px;
+      height: 14px;
+      padding: 0 3px;
+      border-radius: 999px;
+      background: var(--metre-accent);
+      color: var(--metre-surface);
+      font-size: 10px;
+      line-height: 14px;
+      text-align: center;
+    }
   `;
 
   private onHamburgerClick(): void {
@@ -161,6 +197,14 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
 
   private onShortcutsHelpClick(): void {
     this.dispatchEvent(new TopbarShortcutsHelpEvent());
+  }
+
+  private onNotificationsClick(): void {
+    this.dispatchEvent(new TopbarNotificationsEvent());
+  }
+
+  private onSettingsClick(): void {
+    this.dispatchEvent(new TopbarSettingsEvent());
   }
 
   private renderPaneGroup(writeDisabled: boolean, activeTopbarPane: TopbarPaneMode | null): TemplateResult {
@@ -217,10 +261,24 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
         : nothing}
       ${this.renderPaneGroup(model.writeDisabled, model.activeTopbarPane)}
       <div class="actions">
+        <button type="button" class="notifications-button" aria-label="通知" @click=${this.onNotificationsClick}>
+          <span class="bell-glyph" aria-hidden="true">\u{1F514}</span>
+          ${this.unreadCount > 0
+            ? html`<span class="unread-badge">${this.unreadCount > 99 ? "99+" : this.unreadCount}</span>`
+            : nothing}
+        </button>
         <button type="button" aria-label="切换日/夜主题" @click=${this.onThemeClick}>
           ${this.theme === "dark" ? "☀" : "☽"}
         </button>
         <button type="button" aria-label="锁定 Metre" @click=${this.onLockClick}>\u{1F512}</button>
+        <button
+          type="button"
+          data-testid="topbar-settings"
+          aria-label="打开设置"
+          @click=${this.onSettingsClick}
+        >
+          ⚙
+        </button>
         <button type="button" aria-label="快捷键一览" @click=${this.onShortcutsHelpClick}>?</button>
       </div>
     `;

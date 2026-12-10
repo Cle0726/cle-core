@@ -396,6 +396,8 @@ import {
   SessionsCompactionBranchParamsSchema,
   type SessionsCompactionGetParams,
   SessionsCompactionGetParamsSchema,
+  type SessionsCheckpointRollbackPlanParams,
+  SessionsCheckpointRollbackPlanParamsSchema,
   type SessionsCompactionListParams,
   SessionsCompactionListParamsSchema,
   type SessionsCompactionRestoreParams,
@@ -900,6 +902,8 @@ export const validateSessionsCompactionListParams = lazyCompile<SessionsCompacti
 export const validateSessionsCompactionGetParams = lazyCompile<SessionsCompactionGetParams>(
   SessionsCompactionGetParamsSchema,
 );
+export const validateSessionsCheckpointRollbackPlanParams =
+  lazyCompile<SessionsCheckpointRollbackPlanParams>(SessionsCheckpointRollbackPlanParamsSchema);
 export const validateSessionsCompactionBranchParams = lazyCompile<SessionsCompactionBranchParams>(
   SessionsCompactionBranchParamsSchema,
 );
@@ -1300,6 +1304,7 @@ export {
   SessionsFilesListResultSchema,
   SessionsCompactionListParamsSchema,
   SessionsCompactionGetParamsSchema,
+  SessionsCheckpointRollbackPlanParamsSchema,
   SessionsCompactionBranchParamsSchema,
   SessionsCompactionRestoreParamsSchema,
   SessionWorktreeInfoSchema,

@@ -437,7 +437,8 @@ export function modelFamily(
   return model && Array.isArray(catalog) ? dynamicFamily(model, catalog) : null;
 }
 
-function familyForSession(state: ModelSelectionState): ModelFamily | null {
+/** The family of the model the session currently runs, or null. */
+export function familyForSession(state: ModelSelectionState): ModelFamily | null {
   const session = state.session;
   if (!session?.model) {
     return null;
