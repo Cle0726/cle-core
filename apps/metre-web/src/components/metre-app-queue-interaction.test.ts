@@ -120,6 +120,43 @@ describe("MetreApp queue interactions", () => {
     }
   });
 
+  it("restores a draft without stealing preexisting focus from an unrelated shadow input", async () => {
+    const { app, wiring, request, dispose } = mountApp();
+    const overlay = document.createElement("div");
+    const overlayInput = document.createElement("input");
+    overlay.attachShadow({ mode: "open" }).append(overlayInput);
+    document.body.append(overlay);
+    try {
+      const direct = await wiring.submit({ sessionKey: A, text: "直接恢复的草稿" });
+      const click = await wiring.submit({ sessionKey: A, text: "未聚焦按钮恢复的草稿" });
+      await wiring.submit({ sessionKey: A, text: "仍在队尾" });
+      overlayInput.focus();
+      expect(deepActiveElement(document)).toBe(overlayInput);
+
+      expect(wiring.editQueuedItem(direct.queueItemId!)).toBe("直接恢复的草稿");
+      const { bar, strip } = await composerAndStrip(app);
+      const composerInput = bar.shadowRoot!.querySelector("textarea")!;
+      expect(composerInput.value).toBe("直接恢复的草稿");
+      expect(deepActiveElement(document)).toBe(overlayInput);
+
+      toggle(strip).click();
+      await strip.updateComplete;
+      const row = Array.from(strip.shadowRoot!.querySelectorAll<HTMLElement>(".row")).find(
+        (item) => item.dataset.id === click.queueItemId,
+      );
+      row!.querySelector<HTMLButtonElement>(".edit")!.click();
+      await composerAndStrip(app);
+      expect(composerInput.value).toBe("未聚焦按钮恢复的草稿");
+      expect(deepActiveElement(document)).toBe(overlayInput);
+      expect(wiring.getState().queuedItems.map((item) => item.text)).toEqual(["仍在队尾"]);
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+      app.remove();
+      overlay.remove();
+    }
+  });
+
   it("does not steal focus after an edit when the user moves to another composer control", async () => {
     const { app, wiring, request, dispose } = mountApp();
     try {
