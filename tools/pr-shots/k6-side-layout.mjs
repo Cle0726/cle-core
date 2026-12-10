@@ -13,6 +13,7 @@
 // The blocked set fails unless both files were requested and blocked and the
 // native label is the only More control and the collapsed rail occupies just the
 // reserved 44px grid track, leaving chat content unobstructed in either mode.
+// An additional native-only 820px shot checks the contextual Show in Files route.
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -130,29 +131,35 @@ async function checkLayout(page, label) {
   }
 }
 
+async function prepareNative({ page }) {
+  const blocked = new Set();
+  blockedByPage.set(page, blocked);
+  await page.route(BLOCKED_RE, (route) => {
+    const file = new URL(route.request().url()).pathname.split("/").pop();
+    blocked.add(file);
+    return route.fulfill({
+      status: 200,
+      contentType: file.endsWith(".css") ? "text/css" : "text/javascript",
+      body: "",
+    });
+  });
+}
+
+function assertLegacyBlocked(page) {
+  const missing = BLOCKED.filter((file) => !blockedByPage.get(page)?.has(file));
+  if (missing.length) {
+    throw new Error("legacy injection not requested/blocked: " + missing.join(", "));
+  }
+}
+
 await captureShots({
   name: "k6-side-layout",
   route: "chat",
   scenario,
-  async prepare({ page }) {
-    const blocked = new Set();
-    blockedByPage.set(page, blocked);
-    await page.route(BLOCKED_RE, (route) => {
-      const file = new URL(route.request().url()).pathname.split("/").pop();
-      blocked.add(file);
-      return route.fulfill({
-        status: 200,
-        contentType: file.endsWith(".css") ? "text/css" : "text/javascript",
-        body: "",
-      });
-    });
-  },
+  prepare: prepareNative,
   async setup({ page }) {
     await ready(page);
-    const missing = BLOCKED.filter((file) => !blockedByPage.get(page)?.has(file));
-    if (missing.length) {
-      throw new Error(`legacy injection not requested/blocked: ${missing.join(", ")}`);
-    }
+    assertLegacyBlocked(page);
     await checkLayout(page, "native");
     await page.waitForTimeout(300);
   },
@@ -166,5 +173,148 @@ await captureShots({
     await ready(page);
     await checkLayout(page, "with-legacy");
     await page.waitForTimeout(300);
+  },
+});
+
+const fixtureFile = {
+  path: "src/layout-fixture.ts",
+  workspacePath: "src/layout-fixture.ts",
+  name: "layout-fixture.ts",
+  kind: "read",
+  missing: false,
+};
+const fixtureRoot = "/mock/workspace";
+const revealScenario = {
+  ...scenario,
+  historyMessages: [
+    ...scenario.historyMessages,
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "请查看 \u0060" + fixtureFile.path + ":2\u0060。" }],
+      stopReason: "stop",
+      timestamp: now - 110_000,
+    },
+  ],
+  methodResponses: {
+    ...scenario.methodResponses,
+    "sessions.files.get": {
+      cases: [
+        {
+          match: { sessionKey, path: fixtureFile.path },
+          response: {
+            sessionKey,
+            root: fixtureRoot,
+            file: { ...fixtureFile, content: "// Test fixture only\nexport const sample = 1;\n" },
+          },
+        },
+      ],
+    },
+    "sessions.files.list": {
+      cases: [
+        {
+          match: { sessionKey, path: "src" },
+          response: {
+            sessionKey,
+            root: fixtureRoot,
+            files: [fixtureFile],
+            browser: {
+              path: "src",
+              entries: [{ path: fixtureFile.path, name: fixtureFile.name, kind: "file" }],
+            },
+          },
+        },
+      ],
+    },
+  },
+};
+
+async function railGeometry(rail) {
+  return rail.evaluate((node) => {
+    const workbench = node.parentElement;
+    const main = workbench?.querySelector(":scope > .chat-workbench__main");
+    if (!workbench || !main) {
+      throw new Error("Native workbench or conversation is missing");
+    }
+    const railBox = node.getBoundingClientRect();
+    const mainBox = main.getBoundingClientRect();
+    const benchBox = workbench.getBoundingClientRect();
+    const railStyle = getComputedStyle(node);
+    return {
+      railLeft: railBox.left,
+      railWidth: railBox.width,
+      railRight: railBox.right,
+      mainLeft: mainBox.left,
+      mainRight: mainBox.right,
+      benchRight: benchBox.right,
+      reserve: Number.parseFloat(getComputedStyle(workbench).gridTemplateColumns.split(/\s+/).at(-1)),
+      position: railStyle.position,
+      column: railStyle.gridColumnStart,
+    };
+  });
+}
+
+function assertCollapsedGeometry(box) {
+  if (
+    box.position !== "relative" ||
+    box.column !== "2" ||
+    !Number.isFinite(box.reserve) ||
+    Math.abs(box.reserve - 44) > 1 ||
+    box.railWidth <= 0 ||
+    box.mainRight > box.railLeft + 1 ||
+    box.railLeft < box.benchRight - box.reserve - 1 ||
+    box.railRight > box.benchRight + 1
+  ) {
+    throw new Error("Collapsed rail should reserve 44px outside chat: " + JSON.stringify(box));
+  }
+}
+
+await captureShots({
+  name: "k6-side-layout-reveal",
+  route: "chat",
+  scenario: revealScenario,
+  widths: [820],
+  prepare: prepareNative,
+  async setup({ page }) {
+    await ready(page);
+    assertLegacyBlocked(page);
+    await checkLayout(page, "native reveal");
+    const rail = page.locator(
+      ".chat-workbench > aside.chat-workspace-rail:not([data-laolao-fallback-rail])",
+    );
+    const compact = await railGeometry(rail);
+    assertCollapsedGeometry(compact);
+
+    await page.locator('a.markdown-file-link[data-file-path="' + fixtureFile.path + '"]').click();
+    const reveal = page.getByRole("button", { name: "Show in Files", exact: true });
+    const collapse = rail.locator(
+      'button.chat-workspace-rail__collapse-toggle[aria-expanded="true"]',
+    );
+    const revealFile = async () => {
+      await reveal.click();
+      await collapse.waitFor({ state: "visible" });
+      await rail.getByText(fixtureFile.name, { exact: true }).waitFor({ state: "visible" });
+      const expanded = await railGeometry(rail);
+      if (
+        expanded.position !== "absolute" ||
+        expanded.railWidth <= compact.reserve + 1 ||
+        Math.abs(expanded.railRight - expanded.benchRight) > 1 ||
+        Math.abs(expanded.mainLeft - compact.mainLeft) > 1 ||
+        Math.abs(expanded.mainRight - compact.mainRight) > 1
+      ) {
+        throw new Error(
+          "Expanded rail should overlay at right without reflowing chat: " +
+            JSON.stringify(expanded),
+        );
+      }
+    };
+
+    await revealFile();
+    await collapse.click();
+    await rail
+      .locator('button.chat-workspace-rail__collapse-toggle[aria-expanded="false"]')
+      .waitFor({ state: "attached" });
+    assertCollapsedGeometry(await railGeometry(rail));
+    // Capture the expanded state; the original shots still cover the resting rail.
+    await revealFile();
   },
 });
