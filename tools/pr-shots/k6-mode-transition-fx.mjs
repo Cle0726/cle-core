@@ -117,6 +117,17 @@ async function switchThroughMenu(page, mode, fromSessionKey, sessionKey, errors)
           const canvasStyle = canvas && getComputedStyle(canvas);
           trace.overlay = overlay;
           trace.cover = {
+            shell: layout && {
+              position: layout.position,
+              visibility: layout.visibility,
+              display: layout.display,
+              opacity: layout.opacity,
+              bounds: [box.width, box.height],
+            },
+            candidates: Array.from(
+              document.querySelectorAll(".laolao-mode-transition, .pk-metre-transition"),
+              (candidate) => candidate.className,
+            ),
             visible: Boolean(
               overlay?.isConnected &&
               layout?.display !== "none" &&
@@ -167,7 +178,11 @@ async function switchThroughMenu(page, mode, fromSessionKey, sessionKey, errors)
     assert.equal(proof.session, sessionKey, mode + ": route did not reach the real session");
     assert.equal(proof.mode, mode, mode + ": presentation never settled");
     assert.equal(proof.pending, false, mode + ": pending state was not cleared");
-    assert.equal(proof.cover?.visible, true, mode + ": no real visible cover at handoff");
+    assert.equal(
+      proof.cover?.visible,
+      true,
+      mode + ": no real visible cover at handoff " + JSON.stringify(proof.cover),
+    );
     assert.equal(proof.cover.canvas, true, mode + ": cover had no sized canvas surface");
     assert.match(
       proof.navigation ?? "",
@@ -176,6 +191,7 @@ async function switchThroughMenu(page, mode, fromSessionKey, sessionKey, errors)
     );
     assert.equal(proof.overlayRemoved, true, mode + ": transition cover leaked after finish");
     if (mode === "chat") {
+      assert.equal(proof.cover.shell.position, "fixed", "native cover is not viewport-fixed");
       assert.deepEqual(proof.cover.fxStyle, ["absolute", "none", "0"], "native WebGL CSS");
     }
     assert.deepEqual(errors, [], mode + ": runtime error during the real switch");
