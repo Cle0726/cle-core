@@ -3578,3 +3578,14 @@ openclaw-chat-page {
 
 /* Mobile dropdown toggle — hidden on desktop */
 /* Mobile gear toggle + dropdown are hidden by default in layout.css */
+
+/* M-close：输入框下方工具栏「• 关闭」思考档位按钮的点和字太贴。
+   Metre 皮肤把节拍点画在按钮 ::before 上（absolute，left 2px、宽 4px，右缘落在 6px），
+   按钮沿用碧琪选择器的左内边距 7px，点与文字只隔 1px。把左内边距放到 11px，
+   点与文字留 5px（>= 4px）。选择器比注入里 :not(#_m1)…:not(#_m5) 的同名规则多一层
+   :not(#_m6)，靠特异性取胜，不用强制标记。 */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5):not(#_m6)
+  .agent-chat__input
+  .pinkie-effort-trigger {
+  padding-left: 11px;
+}
