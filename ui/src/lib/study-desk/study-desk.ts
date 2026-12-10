@@ -115,6 +115,7 @@ export interface StudyDeskPaneRecord {
     notesRoute?: Record<string, unknown>;
     vocabRoute?: Record<string, unknown>;
     drillRoute?: Record<string, unknown>;
+    rewardSummary?: Record<string, unknown>;
     entryRef?: string;
     loadingSet?: boolean;
     focusAsk?: boolean;
@@ -335,6 +336,7 @@ export function createStudyDeskController(
             deskView: rawView,
             notesRoute: config.notesRoute as Record<string, unknown> | undefined,
             vocabRoute: config.vocabRoute as Record<string, unknown> | undefined,
+            rewardSummary: config.rewardSummary as Record<string, unknown> | undefined,
           },
           z: i + 1,
           host: null,
@@ -397,6 +399,7 @@ export function createStudyDeskController(
             view: p.view,
             notesRoute: p.state.notesRoute,
             vocabRoute: p.state.vocabRoute,
+            rewardSummary: p.view === "reward" ? p.state.rewardSummary : undefined,
             z: p.z,
           })),
         }),
@@ -1424,6 +1427,9 @@ export function createStudyDeskController(
       if (id === "drill" && opts) {
         pane.state.drillRoute = opts;
       }
+      if (id === "reward" && opts) {
+        pane.state.rewardSummary = opts;
+      }
       if (!views.has(id)) {
         notice("这一页正在准备，请稍后再试");
         return;
@@ -1464,6 +1470,7 @@ export function createStudyDeskController(
         }
       }
       views.delete(id);
+      spec.dispose?.();
     };
   }
 
@@ -1801,7 +1808,12 @@ export function createStudyDeskController(
     saveWorkspace();
   }
 
+  let destroyed = false;
   function destroy(): void {
+    if (destroyed) {
+      return;
+    }
+    destroyed = true;
     if (state.root) {
       unmount();
     }
@@ -1810,7 +1822,11 @@ export function createStudyDeskController(
     win.removeEventListener("popstate", onReconcile);
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
-    drillSpec.dispose();
+    // The native drill can be replaced in the registry but remains owned by this host.
+    for (const spec of new Set([drillSpec, ...views.values()])) {
+      spec.dispose?.();
+    }
+    views.clear();
     handbook?.dispose();
     handbook = null;
   }
