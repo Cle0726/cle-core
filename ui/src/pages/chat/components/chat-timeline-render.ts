@@ -5,6 +5,8 @@ import { html, nothing, type TemplateResult } from "lit";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
 import { normalizeRoleForGrouping } from "../../../lib/chat/message-normalizer.ts";
 import { extractToolCardsCached } from "../../../lib/chat/tool-cards.ts";
+import "./process-status-pill.ts";
+import "./process-thinking-box.ts";
 import {
   pinkieProcessOpen,
   pinkieTimelineMore,
@@ -18,14 +20,19 @@ import {
   type TimelineProcessCard,
   type TimelineToolParser,
 } from "../chat-timeline.ts";
+import type { ProcessCardSnapshot } from "../process-card-controller.ts";
 import {
   buildGroupedMessageRenderOptions,
   renderGroupedMessage,
   renderMessageGroup,
   type RenderMessageGroupOptions,
 } from "./chat-message.ts";
+import type { ProcessThinkingSlotEpisode } from "./process-thinking-box.ts";
 
 export type PlainGroupRenderer = (group: TimelineItem) => unknown;
+
+/** Live snapshot lookup for one process card, supplied by the pane's `ProcessCardController`. */
+export type ProcessSnapshotGetter = (cardKey: string) => ProcessCardSnapshot | null;
 
 type TimelineRowItem = TimelineItem & {
   pinkieThinkingAnchor?: number;
@@ -36,26 +43,60 @@ function flag(value: unknown): string {
   return value ? "1" : "0";
 }
 
+/**
+ * Episodes for the thinking-box slots of one card, read from the pane's
+ * live `ProcessCardController` snapshot. Empty for a card that is not the
+ * live one (its history is already shown via the static `.pinkie-process`
+ * title/meta text; backfilling its own recorded thinking bursts into these
+ * slots needs `hydrateRecord()` wiring, tracked separately — not a
+ * regression, these slots render nothing today either).
+ */
+function liveThoughtEpisodes(
+  card: TimelineProcessCard,
+  getSnapshot: ProcessSnapshotGetter | undefined,
+): readonly ProcessThinkingSlotEpisode[] {
+  const snapshot = getSnapshot?.(card.key);
+  if (!snapshot || snapshot.cardKey !== card.key) {
+    return [];
+  }
+  return snapshot.typingViews.map((typing, index) => ({
+    episode: snapshot.episodes[index] ?? { anchor: 0, legacy: true },
+    typing,
+  }));
+}
+
 function renderRow(
   row: TimelineRowItem,
   thinkingKey: string,
+  rowCount: number,
+  episodes: readonly ProcessThinkingSlotEpisode[],
   render: (group: TimelineItem) => unknown,
 ): TemplateResult {
   return html`${row.pinkieThinkingAnchor
-    ? html`<div
+    ? html`<laolao-process-thinking
         class="pinkie-process__thinking"
+        .seg=${row.pinkieThinkingAnchor}
+        .rowCount=${rowCount}
+        .episodes=${episodes}
         data-pinkie-thinking=${thinkingKey}
         data-pinkie-thinking-seg=${row.pinkieThinkingAnchor}
-      ></div>`
+      ></laolao-process-thinking>`
     : nothing}${row.kind === "group" ? render(row) : nothing}`;
 }
 
 function renderProcessCard(
   card: TimelineProcessCard,
   render: (group: TimelineItem) => unknown,
+  getSnapshot?: ProcessSnapshotGetter,
 ): TemplateResult {
   const open = pinkieProcessOpen(card);
   const rowCount = card.processRowCount || 0;
+  const snapshot = getSnapshot?.(card.key);
+  const episodes = liveThoughtEpisodes(card, getSnapshot);
+  const statusView =
+    snapshot && snapshot.cardKey === card.key
+      ? { state: snapshot.statusState, phrase: snapshot.statusPhrase, time: snapshot.statusTime }
+      : null;
   return html`<div
     class="chat-group assistant chat-group--process"
     data-pinkie-process=${card.key}
@@ -74,8 +115,11 @@ function renderProcessCard(
           <span class="pinkie-process__meta">${card.processMeta}</span>
         </summary>
         ${open
-          ? html`<div
+          ? html`<laolao-process-thinking
                 class="pinkie-process__thinking"
+                .seg=${0}
+                .rowCount=${rowCount}
+                .episodes=${episodes}
                 data-pinkie-thinking=${card.key}
                 data-pinkie-thinking-seg="0"
                 data-pinkie-history-revision=${card.processHistoryVersion || 0}
@@ -83,24 +127,30 @@ function renderProcessCard(
                 .pinkieHistorySegments=${card.processThinkingSegments || []}
                 .pinkieToolAnchors=${card.processToolAnchors || {}}
                 .pinkieLegacyKey=${card.processLegacyKey || ""}
-              ></div>
+              ></laolao-process-thinking>
               <div class="pinkie-process__rows">
-                ${card.processRows.map((row) => renderRow(row, card.key, render))}
+                ${card.processRows.map((row) =>
+                  renderRow(row, card.key, rowCount, episodes, render),
+                )}
               </div>
-              <div
+              <laolao-process-thinking
                 class="pinkie-process__thinking"
+                .seg=${rowCount}
+                .rowCount=${rowCount}
+                .episodes=${episodes}
                 data-pinkie-thinking=${card.key}
                 data-pinkie-thinking-seg=${rowCount}
                 data-pinkie-thinking-tail="1"
-              ></div>`
+              ></laolao-process-thinking>`
           : nothing}
       </details>
-      <div
+      <laolao-process-status
         class="pinkie-process__status"
+        .view=${statusView}
         data-pinkie-status=${card.key}
         data-live=${flag(card.processLive)}
         data-state=${card.processState || ""}
-      ></div>
+      ></laolao-process-status>
     </div>
   </div>`;
 }
@@ -131,7 +181,13 @@ function renderOverflow(
     ${view.open
       ? html`<div class="chat-timeline-overflow__body">
           ${pinkieTimelineRows(item, hidden).map((row) =>
-            renderRow({ ...row, timelineOverflow: false }, row.pinkieThinkingKey || "", render),
+            renderRow(
+              { ...row, timelineOverflow: false },
+              row.pinkieThinkingKey || "",
+              hidden.length,
+              [],
+              render,
+            ),
           )}
           ${view.count < hidden.length
             ? html`<button
@@ -221,11 +277,12 @@ export function renderTimelineGroup(
   item: TimelineItem,
   sessionKey: string,
   renderPlain: PlainGroupRenderer,
+  getSnapshot?: ProcessSnapshotGetter,
 ): unknown {
   const render = (group: TimelineItem): unknown =>
-    renderTimelineGroup(group, sessionKey, renderPlain);
+    renderTimelineGroup(group, sessionKey, renderPlain, getSnapshot);
   if (item.isProcessCard) {
-    return renderProcessCard(item as TimelineProcessCard, render);
+    return renderProcessCard(item as TimelineProcessCard, render, getSnapshot);
   }
   if (item.isLearningCard) {
     return renderLearningCard(item, sessionKey);

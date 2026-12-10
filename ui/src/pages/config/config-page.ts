@@ -24,12 +24,15 @@ import { renderSettingsWorkspace } from "../../components/settings-workspace.ts"
 import { t } from "../../i18n/index.ts";
 import { isMissingOperatorReadScopeError } from "../../lib/gateway-errors.ts";
 import { renderMcp } from "./mcp.ts";
+import { PermissionPresetSaver } from "./permission-preset-save.ts";
 import { getPresetById } from "./presets.ts";
 import {
   renderQuickSettings,
   type QuickSettingsChannel,
   type QuickSettingsSecurity,
 } from "./quick.ts";
+import { observeSettingsUserReady } from "./settings-user-ready.ts";
+import { matchingPreset, presetChanges, type PresetId } from "./user-settings-rules.ts";
 import {
   createConfigViewState,
   renderConfig,
@@ -106,6 +109,15 @@ const KNOWN_CHANNELS = [
 
 const BASE_RADII = { sm: 6, md: 10, lg: 14, xl: 20, full: 9999, default: 10 };
 const SYSTEM_INFO_POLL_INTERVAL_MS = 10_000;
+
+/**
+ * Pinkie mode: the legacy laolao-settings-user.js (a defer script, lines 5-6) publishes this
+ * flag and renders its own 「碧琪能做什么」 preset card, so the Quick settings preset row
+ * yields to it. Read-only; never written here.
+ */
+export function legacyUserSettingsLoaded(target: object = globalThis): boolean {
+  return Boolean(Reflect.get(target, "__laolaoUserSettingsPageLoaded"));
+}
 
 function isUnknownSystemInfoMethodError(error: unknown): boolean {
   return (
@@ -328,6 +340,7 @@ export class ConfigPage extends LitElement {
   @state() private customThemeImportFocusToken = 0;
   private customThemeImportSelectOnSuccess = false;
   private readonly configViewState: ConfigViewState = createConfigViewState();
+  private readonly permissionPresetSaver = new PermissionPresetSaver(() => this.requestUpdate());
   private systemInfoClient: GatewayBrowserClient | null = null;
   private systemInfoLoading = false;
   private systemInfoRequestId = 0;
@@ -359,6 +372,7 @@ export class ConfigPage extends LitElement {
         this.settings = loadSettings();
       }),
     ];
+    this.stops.push(observeSettingsUserReady(() => this.requestUpdate()));
     this.handleSystemInfoGatewaySnapshot(this.context.gateway.snapshot);
     const config = this.context.runtimeConfig.state;
     if (!config.configSnapshot && !config.configLoading) {
@@ -766,6 +780,32 @@ export class ConfigPage extends LitElement {
     });
   }
 
+  /**
+   * 17a: a preset click saves at once (the quick view has no Save/Apply), same call as the
+   * legacy settings-user card. After the save, a clean form reloads from the gateway; a dirty
+   * draft keeps its other edits and takes the preset values so the row stays highlighted.
+   */
+  private savePermissionPreset(id: PresetId): Promise<boolean> {
+    const runtimeConfig = this.context.runtimeConfig;
+    const { client, connected } = runtimeConfig.state;
+    return this.permissionPresetSaver.select(
+      id,
+      client && connected ? (method, params) => client.request(method, params) : null,
+      {
+        extraParams: () => ({ sessionKey: runtimeConfig.state.applySessionKey }),
+        afterSave: async () => {
+          const configState = runtimeConfig.state;
+          if (configState.configFormDirty && configState.configForm) {
+            for (const [path, value] of presetChanges(id, configState.configForm)) {
+              runtimeConfig.patchForm(path, value);
+            }
+          }
+          await runtimeConfig.refresh();
+        },
+      },
+    );
+  }
+
   private renderQuickConfig(configObject: Record<string, unknown>) {
     const runtimeConfig = this.context.runtimeConfig;
     const agentsDefaults = asConfigRecord(asConfigRecord(configObject.agents)?.defaults);
@@ -859,6 +899,10 @@ export class ConfigPage extends LitElement {
       onPairMobile: () => void this.context.overlays.openDevicePairSetup(),
       onBrowserEnabledToggle: (enabled) => runtimeConfig.patchForm(["browser", "enabled"], enabled),
       onToolProfileChange: (profile) => runtimeConfig.patchForm(["tools", "profile"], profile),
+      permissionPreset: this.permissionPresetSaver.active(matchingPreset(configObject)),
+      permissionPresetsHidden: legacyUserSettingsLoaded(),
+      permissionPresetError: this.permissionPresetSaver.error,
+      onPermissionPresetChange: (id) => void this.savePermissionPreset(id),
       assistantAvatar: appConfig.assistantIdentity.avatar,
       assistantAvatarUrl: appConfig.assistantIdentity.avatar,
       assistantAvatarSource: appConfig.assistantIdentity.avatarSource,
