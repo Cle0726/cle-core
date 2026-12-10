@@ -145,6 +145,7 @@ describe("boot registry", () => {
       "800-startup-home.ts",
       "805-metre-worktree.ts",
       "810-metre-tasks.ts",
+      "814-rich-chart.ts",
       "815-metre-usage.ts",
       "820-model-setup.ts",
       "821-native-rpc-immersion.ts",
