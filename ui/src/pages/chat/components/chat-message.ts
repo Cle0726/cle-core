@@ -41,8 +41,8 @@ import { resolveToolDisplay } from "../../../lib/chat/tool-display.ts";
 import { resolveUiHourCycleOptions } from "../../../lib/format.ts";
 import { formatCompactTokenCount } from "../../../lib/format.ts";
 import { openExternalUrlSafe } from "../../../lib/open-external-url.ts";
-import "../../../components/tooltip.ts";
 import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
+import "../../../components/tooltip.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
@@ -55,6 +55,8 @@ import {
 } from "../message-actions-helpers.ts";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { formatChatModelLabel } from "../model-display.ts";
+import { localizedToolDetail } from "../phrases.ts";
+import { STREAM_CURSOR_CLASS } from "../stream-fx.ts";
 import {
   resolveToolRowKind,
   shouldShowToolLiveBadge,
@@ -66,6 +68,7 @@ import {
   renderRawOutputToggle,
   renderToolCard,
   renderToolPreview,
+  renderToolStreamRowDecor,
   resolveCollapsedToolDetail,
   shouldToggleSelectableDisclosure,
 } from "./chat-tool-cards.ts";
@@ -1004,6 +1007,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
                         editable:
                           Boolean(assistantUserEntryId) && !isReadonlySessionKey(opts.sessionKey),
                         models: opts.messageActionModels ?? [],
+                        sessionKey: opts.sessionKey,
                       })
                     : wholeTurnMarkdown
                       ? html`
@@ -1977,6 +1981,7 @@ function renderAssistantAttachments(
                 rel="noreferrer"
                 >${attachment.label}</a
               >
+              <button type="button" class="laolao-video-workspace-open">在侧栏打开</button>
             </div>
           `;
         }
@@ -2572,6 +2577,10 @@ export function renderGroupedMessage(
     toolMessageLabel,
   );
   const toolMessageIcon = singleToolDisplay ? renderChatIcon(singleToolDisplay.icon) : icons.zap;
+  const standaloneToolRowKind = resolveToolRowKind(
+    null,
+    [rowToolName, toolMessageLabel, toolSummaryLabel].filter(Boolean).join(" "),
+  );
   const assistantViewContent =
     sourceRole === "assistant" && assistantViewBlocks.length > 0
       ? html`${assistantViewBlocks.map(
@@ -2592,6 +2601,7 @@ export function renderGroupedMessage(
       class="${bubbleClasses}"
       data-message-id=${messageKey}
       data-message-text=${extractedText || nothing}
+      data-pinkie-streaming=${opts.isStreaming ? "true" : nothing}
     >
       ${renderReplyPill(normalizedMessage.replyTarget)}
       ${isStandaloneToolMessage
@@ -2607,10 +2617,7 @@ export function renderGroupedMessage(
                   : ""}"
                 type="button"
                 aria-expanded=${String(toolMessageExpanded)}
-                data-tool-kind=${resolveToolRowKind(
-                  null,
-                  [rowToolName, toolMessageLabel, toolSummaryLabel].filter(Boolean).join(" "),
-                ).kind}
+                data-tool-kind=${standaloneToolRowKind.kind}
                 data-tool-live=${opts.toolRowLive ? "1" : nothing}
                 @click=${(event: MouseEvent) => {
                   if (shouldToggleSelectableDisclosure(event)) {
@@ -2618,10 +2625,13 @@ export function renderGroupedMessage(
                   }
                 }}
               >
+                ${renderToolStreamRowDecor(standaloneToolRowKind.kind, opts.toolRowLive)}
                 <span class="chat-tool-msg-summary__icon">${toolMessageIcon}</span>
                 <span class="chat-tool-msg-summary__label">${toolMessageLabel}</span>
                 ${toolSummaryLabel
-                  ? html`<span class="chat-tool-msg-summary__names">${toolSummaryLabel}</span>`
+                  ? html`<span class="chat-tool-msg-summary__names"
+                      >${localizedToolDetail(toolSummaryLabel)}</span
+                    >`
                   : toolPreview
                     ? html`<span class="chat-tool-msg-summary__preview">${toolPreview}</span>`
                     : nothing}
@@ -2768,6 +2778,11 @@ export function renderGroupedMessage(
           >
             ×${duplicateCount}
           </div>`
+        : nothing}
+      ${opts.isStreaming
+        ? // K6 stream-fx: the breathing cursor laolao-stream-fx.js appended with a
+          // MutationObserver, rendered by the host as the bubble's last child.
+          html`<span class=${STREAM_CURSOR_CLASS} data-cle-cursor aria-hidden="true"></span>`
         : nothing}
     </div>
   `;

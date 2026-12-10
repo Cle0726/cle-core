@@ -1,4 +1,5 @@
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
+import { bindCompareLive } from "./controllers/compare-live-wire.js";
 import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
 // Bootstrap for the standalone Metre frontend. Reads the gateway-provided
 // bootstrap config, opens the read-only session stream, and binds the shell.
@@ -40,15 +41,28 @@ import {
 import { ThreadRpcClient } from "./transport/thread-rpc-client.js";
 import { ThreadReconnectCatchup } from "./transport/reconnect-catchup.js";
 import { LiveShellFacade } from "./controllers/live-shell-facade.js";
+import { createBoundComposerWiring, type ComposerLiveWiring } from "./controllers/composer-live-wiring.js";
+import {
+  SidebarManagementBridge,
+  type SidebarSessionRow,
+} from "./controllers/sidebar-management-bridge.js";
+import type { SidebarActionsPort } from "./components/metre-app.js";
 import { createSafetyLivePort } from "./controllers/safety-live-port.js";
 import type { BoardControllerState } from "./controllers/board-controller.js";
 import type { ProviderMenuEntry } from "./controllers/provider-availability-controller.js";
 import type { EnsembleBoardModel } from "./components/ensemble/metre-ensemble-board.js";
 import type { EngineDescriptor, EngineMenuState } from "./components/engine-menu/engine-menu-state.js";
+import { buildExternalBridgePolicy } from "./components/permissions/external-perm-wiring.js";
+import type { RuntimeModeId } from "./components/permissions/perm-policy.js";
 import type { MetreSettingsState } from "./components/settings/settings-store.js";
 import type { ExportConfirmDetail } from "./components/export/metre-export-dialog.js";
 import { ApprovalController } from "./components/approval/approval-controller.js";
 import type { ApprovalQueue } from "./components/approval/approval-queue-store.js";
+import {
+  describeSubagentStopError,
+  describeSubagentStopReply,
+  type SubagentStopDetail,
+} from "./components/thread/subagent-stop.js";
 import {
   MetreLockController,
   type MetreLockStatus,
@@ -56,6 +70,24 @@ import {
 import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } from "./testing/scenario-loader.js";
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
+import {
+  enqueueNotification,
+  markNotificationRead,
+  markAllNotificationsRead,
+  clearNotification,
+  clearAllNotifications,
+  EMPTY_NOTIFICATION_STATE,
+  type NotificationState,
+  type NotificationKind,
+} from "./components/notifications/notification-store.js";
+import { redactNotifications } from "./components/notifications/notification-redactor.js";
+import {
+  isDisconnectAnomalyTransition,
+  isApprovalPromptThreadEvent,
+  detectTaskCompletions,
+  notificationEventTitle,
+} from "./components/notifications/notification-triggers.js";
+import type { MetreBoardMarkView } from "./controllers/board-controller.js";
 import { parseGalleryQuery, type GalleryQuerySuccess } from "./testing/gallery/gallery-fixtures.js";
 import type { MetreGalleryPage } from "./testing/gallery/gallery-page.js";
 
@@ -247,9 +279,10 @@ export function projectBoardStateToEnsembleModel(state: BoardControllerState): E
   }));
   return {
     voices,
-    pendingCount: state.pendingCount,
+    pendingCount: state.snapshot?.pending.length ?? 0,
     loading: state.status === "loading",
     stale: state.status === "stale",
+    error: state.status === "error",
   };
 }
 
@@ -607,6 +640,10 @@ export interface LiveShellActionPorts {
     readonly text: string;
     readonly idempotencyKey: string;
   }) => void;
+  /** Optional live composer wiring handling queue/tempo/attachments/quote/errors. */
+  readonly composerWiring?: ComposerLiveWiring;
+  /** Optional error callback invoked when `chat.send` or `chat.abort` rejects. */
+  readonly onSendError?: (error: unknown) => void;
 }
 
 export interface LiveShellActionHandle {
@@ -718,7 +755,8 @@ export function bindLiveShellActions(
       return;
     }
     const text = detail.text.trim();
-    if (!text) {
+    const hasAttachments = Boolean(ports.composerWiring?.hasPendingAttachments());
+    if (!text && !hasAttachments) {
       return;
     }
     const eventKey = normalizeSessionKey(detail.key);
@@ -729,6 +767,10 @@ export function bindLiveShellActions(
       // sending -- updates the selection state, URL `?session=`, and UI repaint -- so the send is
       // never silently dropped (K8-3 Bootstrap Phase 2) and a refresh/share keeps pointing at it.
       ports.setSelectedKey(sessionKey);
+    }
+    if (ports.composerWiring) {
+      void ports.composerWiring.submit({ sessionKey, text });
+      return;
     }
     const idempotencyKey = randomIdempotencyKey();
     try {
@@ -743,8 +785,8 @@ export function bindLiveShellActions(
         idempotencyKey,
       })
       .then(() => ports.refreshSessions())
-      .catch(() => {
-        // Safe fallback: no error-surfacing UI slot for a failed send yet.
+      .catch((error: unknown) => {
+        ports.onSendError?.(error);
       });
   };
 
@@ -754,8 +796,9 @@ export function bindLiveShellActions(
     if (!sessionKey) {
       return;
     }
-    void ports.rpc.request("chat.abort", { sessionKey }).catch(() => {
-      // Safe fallback: no error-surfacing UI slot for a failed abort yet.
+    ports.composerWiring?.pauseQueued(sessionKey);
+    void ports.rpc.request("chat.abort", { sessionKey }).catch((error: unknown) => {
+      ports.onSendError?.(error);
     });
   };
 
@@ -830,6 +873,64 @@ export function bindLiveShellActions(
       target.removeEventListener("metre-topbar-lock", handleLock);
       target.removeEventListener("metre-export-confirm", handleExportConfirm);
       target.removeEventListener("metre-board-refresh", handleBoardRefresh);
+    },
+  };
+}
+
+export interface NotificationActionPorts {
+  /** Current notification queue; read fresh on every event so this stays a
+   * thin forwarder with no state copy of its own, same no-state-ownership
+   * rule `<metre-notification-center>` itself follows. */
+  readonly getNotificationState: () => NotificationState;
+  readonly setNotificationState: (next: NotificationState) => void;
+  readonly repaint: () => void;
+}
+
+/**
+ * Binds `<metre-notification-center>`'s four state-transition intents,
+ * decoupled from `bootstrap()`'s own closure via `ports` so this is directly unit-testable
+ * (see main.test.ts), same rationale as `bindLiveShellActions` above.
+ */
+export function bindNotificationActions(
+  target: LiveShellEventTarget,
+  ports: NotificationActionPorts,
+): LiveShellActionHandle {
+  const handleMarkRead = (event: Event): void => {
+    const detail = (event as CustomEvent<{ id: string } | undefined>).detail;
+    if (!detail || typeof detail.id !== "string") {
+      return;
+    }
+    ports.setNotificationState(markNotificationRead(ports.getNotificationState(), detail.id));
+    ports.repaint();
+  };
+  const handleMarkAllRead = (): void => {
+    ports.setNotificationState(markAllNotificationsRead(ports.getNotificationState()));
+    ports.repaint();
+  };
+  const handleClear = (event: Event): void => {
+    const detail = (event as CustomEvent<{ id: string } | undefined>).detail;
+    if (!detail || typeof detail.id !== "string") {
+      return;
+    }
+    ports.setNotificationState(clearNotification(ports.getNotificationState(), detail.id));
+    ports.repaint();
+  };
+  const handleClearAll = (): void => {
+    ports.setNotificationState(clearAllNotifications(ports.getNotificationState()));
+    ports.repaint();
+  };
+
+  target.addEventListener("metre-notification-mark-read", handleMarkRead);
+  target.addEventListener("metre-notification-mark-all-read", handleMarkAllRead);
+  target.addEventListener("metre-notification-clear", handleClear);
+  target.addEventListener("metre-notification-clear-all", handleClearAll);
+
+  return {
+    dispose(): void {
+      target.removeEventListener("metre-notification-mark-read", handleMarkRead);
+      target.removeEventListener("metre-notification-mark-all-read", handleMarkAllRead);
+      target.removeEventListener("metre-notification-clear", handleClear);
+      target.removeEventListener("metre-notification-clear-all", handleClearAll);
     },
   };
 }
@@ -914,17 +1015,29 @@ export async function bootstrap(): Promise<void> {
     url: resolveWebSocketUrl(config.basePath, location),
     ...(tokenInfo.token ? { token: tokenInfo.token } : {}),
     platform: typeof navigator !== "undefined" && navigator.platform ? navigator.platform : "web",
+    // Sidebar pin/archive/rename (sessions.patch) and archivedOnly sessions.delete
+    // are write-level; the client default is operator.read only.
+    scopes: ["operator.read", "operator.write"],
   });
 
   let sessions: readonly SessionRow[] = [];
   let selectedKey: string | null = new URLSearchParams(location.search).get("session");
   let currentSettings: MetreSettingsState = readMetreSettings(window.localStorage);
   let selectedEngineMenu: EngineMenuState | null = null;
+  const selectedRuntimeModes = new Map<string, RuntimeModeId>();
   let runtimeError: { message: string; code?: number } | null = null;
   const actionRpc = createExternalEngineDispatch({
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
     getMenu: () => selectedEngineMenu,
+    getPolicy: () => {
+      const engineId = selectedEngineMenu?.selectedEngineId?.trim();
+      return buildExternalBridgePolicy({
+        selectedEngineId: engineId,
+        safetyRuntimePolicy: safety.runtimePolicy,
+        selectedRuntimeMode: engineId ? (selectedRuntimeModes.get(engineId) ?? null) : null,
+      });
+    },
     onError: (error) => {
       runtimeError = describeDispatchError(error);
       requestRepaint?.();
@@ -938,6 +1051,27 @@ export async function bootstrap(): Promise<void> {
   let approvalController: ApprovalController | null = null;
   let approvalThreadId: string | null = null;
   let approvalQueue: ApprovalQueue | null = null;
+  let notificationState: NotificationState = EMPTY_NOTIFICATION_STATE;
+  let lastConnectionState: GatewayConnectionState = gateway.getState();
+  /** Last-seen `MetreBoardVoiceView.mark` per threadId, fed into
+   * `detectTaskCompletions` to find a run -> done transition (the only real
+   * "task complete" signal available today) without re-notifying on every
+   * unrelated board repaint. */
+  const lastVoiceMarkByThreadId = new Map<string, MetreBoardMarkView>();
+  let notificationSeq = 0;
+
+  const pushNotification = (kind: NotificationKind, threadId: string, title: string, summary: string): void => {
+    notificationSeq += 1;
+    notificationState = enqueueNotification(notificationState, {
+      id: `${kind}:${threadId}:${notificationSeq}`,
+      kind,
+      threadId,
+      title,
+      summary,
+      createdAt: Date.now(),
+    });
+    paint();
+  };
   let approvalRefreshSeq = 0;
   let disposed = false;
 
@@ -945,13 +1079,72 @@ export async function bootstrap(): Promise<void> {
   // and metre-board state under the gateway's own connection lifecycle.
   const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
   const lockController = new MetreLockController(gateway);
+  const compareWire = bindCompareLive({
+    target: app,
+    rpc: gateway,
+    onChange: () => requestRepaint?.(),
+  });
+  const { wiring: composerWiring, dispose: disposeComposer } = createBoundComposerWiring(app, {
+    rpc: gateway,
+    storage: window.localStorage,
+    refreshSessions: () => refreshSessions(),
+    onChange: () => requestRepaint?.(),
+    scheduler: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (h) => window.clearTimeout(h as number) },
+    initialSendKey: currentSettings.sendKey,
+  });
   const diffWorkbenchWire = bindDiffWorkbenchLive({
     target: app,
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
-    onChange: () => paint(),
+    onChange: () => requestRepaint?.(),
   });
-  diffWorkbenchWire.setActiveThread(selectedKey);
+
+  // W7-WIRE (#426): sidebar pin/archive/rename/delete + status filter,
+  // backed by the gateway's sessions.patch/sessions.delete via the bridge.
+  // lastErrorByKey is tracked here (not inside the bridge, which only keeps
+  // one global lastError) so a failed row keeps its own inline message even
+  // while another row's action is in flight or just succeeded.
+  const sidebarBridge = new SidebarManagementBridge(gateway);
+  let sidebarLastErrorByKey: ReadonlyMap<string, string> = new Map();
+  const runSidebarAction = (key: string, action: () => Promise<{ ok: boolean; error?: string }>): void => {
+    void action().then((result) => {
+      if (disposed) {
+        return;
+      }
+      const next = new Map(sidebarLastErrorByKey);
+      if (result.ok) {
+        next.delete(key);
+      } else {
+        next.set(key, result.error ?? "操作失败，请重试");
+      }
+      sidebarLastErrorByKey = next;
+      paint();
+    });
+  };
+  const sidebarActions: SidebarActionsPort = {
+    get filter() {
+      return sidebarBridge.getSnapshot().filter;
+    },
+    get metaByKey() {
+      return sidebarBridge.getMetaByKey();
+    },
+    get pendingKeys() {
+      return new Set(sidebarBridge.getSnapshot().pendingKeys);
+    },
+    get lastErrorByKey() {
+      return sidebarLastErrorByKey;
+    },
+    setFilter: (filter) => {
+      sidebarBridge.setFilter(filter);
+    },
+    togglePin: (key) => runSidebarAction(key, () => sidebarBridge.togglePin(key)),
+    toggleArchive: (key) => runSidebarAction(key, () => sidebarBridge.toggleArchive(key)),
+    renameSession: (key, label) => runSidebarAction(key, () => sidebarBridge.renameSession(key, label)),
+    // Write scope may delete only archived sessions, and only with archivedOnly.
+    deleteSession: (key) =>
+      runSidebarAction(key, () => sidebarBridge.deleteSession(key, { archivedOnly: true })),
+  };
+  const unsubSidebar = sidebarBridge.subscribe(() => paint());
 
   let refreshSessions: () => Promise<void> = async () => {};
   let refreshLockStatus: () => Promise<void> = async () => {};
@@ -999,6 +1192,15 @@ export async function bootstrap(): Promise<void> {
     paint();
   };
 
+  const handleRuntimeModeChange = (modeId: RuntimeModeId): void => {
+    const engineId = selectedEngineMenu?.selectedEngineId?.trim();
+    if (!engineId || engineId === "built-in") {
+      return;
+    }
+    selectedRuntimeModes.set(engineId, modeId);
+    paint();
+  };
+
   const handleLockUnlocked = (): void => {
     void refreshLockStatus().then(() => {
       void refreshApprovals();
@@ -1019,6 +1221,7 @@ export async function bootstrap(): Promise<void> {
     }
     const locked = Boolean(lockStatus?.locked);
     const boardState = liveFacade.getBoardState();
+    const streaming = isSelectedSessionStreaming(selectedKey, sessions, boardState, locked);
     app.model = {
       sessions,
       connection: gateway.getState(),
@@ -1028,7 +1231,8 @@ export async function bootstrap(): Promise<void> {
       onManualRetry: () => gateway.start(),
       theme,
       locked,
-      streaming: isSelectedSessionStreaming(selectedKey, sessions, boardState, locked),
+      streaming,
+      ...composerWiring.syncAndProjectModelPatch({ sessionKey: selectedKey, streaming, locked, connected: gateway.getState() === "connected", sendKey: currentSettings.sendKey }),
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,
@@ -1044,19 +1248,48 @@ export async function bootstrap(): Promise<void> {
         selectedEngineMenu,
       ),
       onEngineMenuChange: handleEngineMenuChange,
+      // Caller-must-redact contract (notification-redactor.ts's file header):
+      // <metre-notification-center> renders `items` as-is with no fallback
+      // redaction, so the lock-screen guard (ACCEPTANCE K8-4 §3.2 L242) is
+      // enforced here, once, before the model ever reaches the component.
+      notifications: redactNotifications(notificationState.items, { locked }),
+      selectedRuntimeMode: selectedEngineMenu?.selectedEngineId
+        ? (selectedRuntimeModes.get(selectedEngineMenu.selectedEngineId.trim()) ?? null)
+        : null,
+      onRuntimeModeChange: handleRuntimeModeChange,
+      sidebarActions,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
+      ...compareWire.getModelFields(),
       ...diffWorkbenchWire.getModelFields(),
     };
   };
   requestRepaint = paint;
+  diffWorkbenchWire.setActiveThread(selectedKey);
 
   refreshSessions = async () => {
     try {
-      const payload = (await gateway.request("sessions.list", {})) as SessionsListResult;
+      // sessions.list returns active rows only; archived rows need archived: true.
+      // Without the second read an archived row vanishes and can never be deleted.
+      const [payload, archivedPayload] = await Promise.all([
+        gateway.request("sessions.list", {}) as Promise<SessionsListResult>,
+        (gateway.request("sessions.list", { archived: true }) as Promise<SessionsListResult>).catch(
+          () => null,
+        ),
+      ]);
       if (disposed) {
         return;
       }
-      sessions = (payload.sessions ?? []).filter(isSessionRow);
+      const activeRows = (payload.sessions ?? []).filter(isSessionRow);
+      const activeKeys = new Set(activeRows.map((row) => row.key));
+      const archivedRows: SessionRow[] = [];
+      for (const row of (archivedPayload?.sessions ?? []).filter(isSessionRow)) {
+        if (!activeKeys.has(row.key)) {
+          // the bridge reads the archived flag off the row
+          archivedRows.push(Object.assign({}, row, { archived: true }));
+        }
+      }
+      sessions = [...activeRows, ...archivedRows];
+      sidebarBridge.syncSessions(sessions as readonly SidebarSessionRow[]);
       paint();
     } catch {
       // PR-1 keeps last known tree on transient read failure.
@@ -1126,24 +1359,43 @@ export async function bootstrap(): Promise<void> {
     if (state === "connected") {
       void refreshLockStatus();
       void refreshApprovals();
+      void composerWiring.refreshSlashCommands();
       void refreshSessions().then(() => runReconnectCatchup());
       void diffWorkbenchWire.refreshActiveDiff();
+    } else if (isDisconnectAnomalyTransition(lastConnectionState, state)) {
+      pushNotification(
+        "disconnect_anomaly",
+        selectedKey ?? "gateway",
+        "连接已断开",
+        state === "reconnecting" ? "正在尝试重新连接" : "已断开连接",
+      );
     }
+    lastConnectionState = state;
   });
   gateway.onEvent((event) => {
+    compareWire.ingestGatewayEvent(event);
     if (event.event === "sessions.changed") {
       void refreshSessions();
     }
     diffWorkbenchWire.ingestGatewayEvent(event);
   });
 
-  const unsubBoard = liveFacade.onBoardStateChange(() => paint());
+  const unsubBoard = liveFacade.onBoardStateChange((boardState) => {
+    paint();
+    // Task-complete signal: unfiltered snapshot -- this must fire regardless
+    // of the user's own externalOnly/onlyPending board filter choice.
+    const voices = boardState.snapshot?.voices ?? [];
+    for (const signal of detectTaskCompletions(voices, lastVoiceMarkByThreadId)) {
+      pushNotification("task_complete", signal.threadId, notificationEventTitle("task_complete", signal.title), signal.title);
+    }
+  });
   const unsubProviders = liveFacade.onProviderStateChange(() => paint());
   liveFacade.hostConnected();
 
   gateway.onThreadEvent((envelope: ThreadEventEnvelope) => {
     app.onThreadEvent(envelope);
     liveFacade.notifyThreadEvent();
+    composerWiring.notifyThreadEvent(envelope);
     if (reconnectCatchup.applyLiveThreadEvent(envelope)) {
       paint();
     }
@@ -1155,6 +1407,37 @@ export async function bootstrap(): Promise<void> {
         void reconnectCatchup.refreshPendingForThread(envelope.threadId);
       }
     }
+    if (isApprovalPromptThreadEvent(envelope)) {
+      pushNotification(
+        "approval_prompt",
+        envelope.threadId,
+        notificationEventTitle("approval_prompt", envelope.reason),
+        envelope.reason ?? "有新的待审批请求",
+      );
+    }
+  });
+
+  // One stop request per child at a time; the card shows why a stop did not take.
+  const stoppingSubagents = new Set<string>();
+  app.addEventListener("metre-subagent-stop", (event) => {
+    const detail = (event as CustomEvent<SubagentStopDetail>).detail;
+    if (!detail || typeof detail.childThreadId !== "string") {
+      return;
+    }
+    const { childThreadId } = detail;
+    const settle = typeof detail.settle === "function" ? detail.settle : () => {};
+    if (stoppingSubagents.has(childThreadId)) {
+      settle(null);
+      return;
+    }
+    stoppingSubagents.add(childThreadId);
+    void gateway
+      .request("metre.subagent.stop", { childThreadId })
+      .then(
+        (reply) => settle(describeSubagentStopReply(reply)),
+        (error) => settle(describeSubagentStopError(error)),
+      )
+      .finally(() => stoppingSubagents.delete(childThreadId));
   });
 
   // The shell owns sidebar selection changes locally (keyboard jump/cycle,
@@ -1178,6 +1461,34 @@ export async function bootstrap(): Promise<void> {
         paint();
       }
     });
+  });
+
+  // <metre-session-meta>'s inline title edit commits here: `sessions.patch`
+  // persists the new label, then a sessions refresh repaints the sidebar/topbar
+  // with it. Swallows a failed patch the same way bindLiveShellActions's own
+  // handlers do -- no error-surfacing UI slot for this yet.
+  app.addEventListener("metre-session-rename", (event) => {
+    const detail = (event as CustomEvent<{ key: string; title: string }>).detail;
+    if (!detail || typeof detail.key !== "string" || typeof detail.title !== "string") {
+      return;
+    }
+    void gateway
+      .request("sessions.patch", { key: detail.key, label: detail.title })
+      .then(() => refreshSessions())
+      .catch(() => {
+        // Safe fallback: no error-surfacing UI slot for a failed rename yet.
+      });
+  });
+
+  // <metre-notification-center>'s four state-transition intents, decoupled
+  // from this closure via bindNotificationActions so they are directly
+  // unit-testable (see main.test.ts), same rationale as bindLiveShellActions.
+  const notificationActionsHandle = bindNotificationActions(app, {
+    getNotificationState: () => notificationState,
+    setNotificationState: (next) => {
+      notificationState = next;
+    },
+    repaint: () => paint(),
   });
 
   const threadRpc = new ThreadRpcClient({
@@ -1223,6 +1534,8 @@ export async function bootstrap(): Promise<void> {
     onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) => {
       app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey);
     },
+    composerWiring,
+    onSendError: (error) => composerWiring.reportError(error, "操作失败"),
   });
 
   const disposeLiveShell = () => {
@@ -1230,8 +1543,12 @@ export async function bootstrap(): Promise<void> {
     approvalRefreshSeq += 1;
     unsubBoard();
     unsubProviders();
+    disposeComposer();
+    unsubSidebar();
     liveFacade.dispose();
     actionsHandle.dispose();
+    notificationActionsHandle.dispose();
+    compareWire.dispose();
   };
   window.addEventListener("pagehide", disposeLiveShell);
   window.addEventListener("beforeunload", disposeLiveShell);

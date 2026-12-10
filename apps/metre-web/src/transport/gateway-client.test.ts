@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   GatewayClient,
+  GatewayConnectionError,
+  isGatewayConnectionError,
   type GatewaySocket,
   type GatewaySocketFactory,
   type Scheduler,
@@ -170,6 +172,32 @@ describe("GatewayClient handshake", () => {
     const req = JSON.parse(socket.sent.at(-1) ?? "{}") as { id: string };
     client.handleFrame({ type: "res", id: req.id, ok: true, payload: { sessions: [] } });
     await expect(promise).resolves.toEqual({ sessions: [] });
+  });
+
+  it("tags connection-loss rejections: not-connected before sending, disconnected in flight", async () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+
+    const early = await client.request("chat.send", {}).catch((error: unknown) => error);
+    expect(isGatewayConnectionError(early)).toBe(true);
+    expect(early).toMatchObject({ code: "not-connected", message: "gateway not connected" });
+
+    socket.fire("open");
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    client.handleFrame({
+      type: "res",
+      id: "connect-1",
+      ok: true,
+      payload: { type: "hello-ok", protocol: 4 },
+    });
+    const inFlight = client.request("chat.send", {}).catch((error: unknown) => error);
+    socket.fire("close");
+    const lost = await inFlight;
+    expect(lost).toBeInstanceOf(GatewayConnectionError);
+    expect(lost).toMatchObject({ code: "disconnected", message: "gateway disconnected" });
+    expect(client.getState()).toBe("reconnecting");
   });
 
   it("closes the socket on connect rejection without going online or resetting backoff", () => {
