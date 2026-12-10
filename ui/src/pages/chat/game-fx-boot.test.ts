@@ -109,7 +109,7 @@ describe("installGameFx", () => {
     expect(engine.getRenderer).toHaveBeenCalled();
   });
 
-  it("resolves signature motifs and GSAP live, as the injection did", () => {
+  it("only borrows the running desk timeline and releases that exact instance", () => {
     const { read, seen, target } = harness();
     read();
     const [options] = seen;
@@ -119,14 +119,29 @@ describe("installGameFx", () => {
     expect(options.getSig?.()).toBe(sig);
 
     expect(() => options.gsap?.globalTimeline?.pause()).not.toThrow();
-    const pageGsap = { globalTimeline: { pause: vi.fn(), resume: vi.fn() } };
+    const timeline = (paused = false) => ({
+      paused: () => paused,
+      pause: vi.fn(),
+      resume: vi.fn(),
+    });
+    const pageGsap = { globalTimeline: timeline() };
     (target as Record<string, unknown>).gsap = pageGsap;
+    document.body.innerHTML = '<div id="pinkie-study-desk"></div>';
     options.gsap?.globalTimeline?.pause();
-    expect(pageGsap.globalTimeline.pause).toHaveBeenCalledTimes(1);
-    const deskGsap = { globalTimeline: { pause: vi.fn(), resume: vi.fn() } };
+    expect(pageGsap.globalTimeline.pause).not.toHaveBeenCalled();
+    const deskGsap = { globalTimeline: timeline() };
     (target as Record<string, unknown>)[VENDORS] = { gsap: deskGsap };
+    options.gsap?.globalTimeline?.pause();
+    options.gsap?.globalTimeline?.pause();
+    expect(deskGsap.globalTimeline.pause).toHaveBeenCalledTimes(1);
+    const replacement = { globalTimeline: timeline(true) };
+    (target as Record<string, unknown>)[VENDORS] = { gsap: replacement };
     options.gsap?.globalTimeline?.resume();
     expect(deskGsap.globalTimeline.resume).toHaveBeenCalledTimes(1);
+    options.gsap?.globalTimeline?.pause();
+    options.gsap?.globalTimeline?.resume();
+    expect(replacement.globalTimeline.pause).not.toHaveBeenCalled();
+    expect(replacement.globalTimeline.resume).not.toHaveBeenCalled();
     expect(pageGsap.globalTimeline.resume).not.toHaveBeenCalled();
   });
 
@@ -217,6 +232,17 @@ describe("installGameFx", () => {
       expect(alreadyPaused.pause).not.toHaveBeenCalled();
       expect(alreadyPaused.play).not.toHaveBeenCalled();
       expect(document.documentElement.dataset.pinkieHitstop).toBeUndefined();
+
+      const leaving = fx.hitstop(160);
+      expect(animation.playState).toBe("paused");
+      target.dispatchEvent(new Event("pinkie:study-desk-unmount"));
+      expect(document.documentElement.dataset.pinkieHitstop).toBeUndefined();
+      expect(animation.playState).toBe("running");
+      expect(alreadyPaused.play).not.toHaveBeenCalled();
+      desk.remove();
+      await vi.advanceTimersByTimeAsync(160);
+      await expect(leaving).resolves.toBe(true);
+      expect(animation.play).toHaveBeenCalledTimes(2);
     } finally {
       fx.destroy();
       desk.remove();
