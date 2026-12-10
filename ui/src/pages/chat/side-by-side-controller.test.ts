@@ -2,10 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSideBySideController,
+  resolveNativeSideBySideSnapshot,
   startSideBySideController,
   type SideBySideBridge,
   type SideBySideController,
   type SideBySideControllerOptions,
+  type SideBySideSnapshot,
   type SideBySideStorage,
 } from "./side-by-side-controller.ts";
 import {
@@ -620,6 +622,30 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     expect(pinkieGlobal()?.["other"]).toBe("keep");
   });
 
+  it("leaves Pinkie.sideBySide for a legacy laolao-side-by-side.js tag in the page, then yields once it claims the slot", () => {
+    const tag = document.createElement("script");
+    tag.src = "/laolao-side-by-side.js?v=1";
+    document.head.append(tag);
+    try {
+      const { controller } = makeHarness();
+      const pinkie = pinkieGlobal();
+      expect(pinkie?.["sideBySideNative"]).toBeDefined();
+      // The legacy first-owner rule is `if (ns.sideBySide) return;`: the slot must stay empty.
+      expect(pinkie && Object.hasOwn(pinkie, "sideBySide")).toBe(false);
+      expect(controller.isLegacyActive()).toBe(false);
+
+      const legacy = Object.freeze({ supported: () => true, active: () => false });
+      pinkie!.sideBySide = legacy;
+      expect(controller.isLegacyActive()).toBe(true);
+      expect(resolveNativeSideBySideSnapshot(controller, SESSION_KEY)).toBeNull();
+
+      controller.dispose();
+      expect(pinkieGlobal()?.["sideBySide"]).toBe(legacy);
+    } finally {
+      tag.remove();
+    }
+  });
+
   it("deletes window.Pinkie when created by this module and routes bridge calls & subscriptions to the active pane", async () => {
     expect(pinkieGlobal()).toBeUndefined();
 
@@ -646,6 +672,36 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     unsubscribe();
     h.controller.dispose();
     expect(pinkieGlobal()).toBeUndefined();
+  });
+
+  it("locally dismisses only the lost comparison for the requested session via the bridge", async () => {
+    const h = makeHarness();
+    const bridge = pinkieGlobal()?.["sideBySideNative"] as SideBySideBridge;
+    const otherKey = "agent:main:other";
+    h.request.mockResolvedValueOnce({ phase: "lost" }).mockResolvedValueOnce(runningView());
+    await h.controller.refresh(SESSION_KEY);
+    await h.controller.refresh(otherKey);
+    expect(h.controller.view(SESSION_KEY)?.phase).toBe("lost");
+    expect(h.controller.view(otherKey)?.phase).toBe("running");
+    h.request.mockClear();
+
+    const listener = vi.fn();
+    const unsubscribe = h.controller.subscribe(listener);
+    try {
+      expect(bridge.dismissLost(otherKey)).toBe(false);
+      expect(h.controller.view(otherKey)?.phase).toBe("running");
+      expect(listener).not.toHaveBeenCalled();
+      expect(bridge.dismissLost(SESSION_KEY)).toBe(true);
+      expect(h.controller.getSnapshot(SESSION_KEY).view).toBeNull();
+      expect(h.controller.getSnapshot(SESSION_KEY).phase).toBe("");
+      expect(h.controller.view(otherKey)?.phase).toBe("running");
+      expect(listener).toHaveBeenCalledOnce();
+      expect(bridge.dismissLost(SESSION_KEY)).toBe(false);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(h.request).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("never overwrites a pre-existing legacy window.Pinkie.sideBySide and suppresses passive events and wake listeners", async () => {
@@ -742,5 +798,128 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     h.controller.dispose();
     expect(pinkieGlobal()?.["sideBySideNative"]).toBeUndefined();
     expect(pinkieGlobal()?.["sideBySide"]).toBe(lateLegacy);
+  });
+
+  it("exposes isLegacyActive() reflecting a foreign window.Pinkie.sideBySide, ignoring its own installed compat shim", () => {
+    const h = makeHarness();
+
+    // No foreign bridge yet: this module's own compat shim must not count as legacy.
+    expect(h.controller.isLegacyActive()).toBe(false);
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(pinkieGlobal()?.["sideBySideNative"]);
+
+    // A foreign laolao-side-by-side.js attaching after start() flips it to true.
+    const lateLegacy = { marker: "late-legacy" };
+    const pinkie = pinkieGlobal();
+    if (pinkie) {
+      pinkie["sideBySide"] = lateLegacy;
+    }
+    expect(h.controller.isLegacyActive()).toBe(true);
+
+    h.controller.dispose();
+  });
+});
+
+describe("resolveNativeSideBySideSnapshot", () => {
+  const snapshot = { sessionKey: SESSION_KEY } as unknown as SideBySideSnapshot;
+
+  it("returns the controller snapshot when no legacy bridge owns rendering", () => {
+    const getSnapshot = vi.fn(() => snapshot);
+    const result = resolveNativeSideBySideSnapshot(
+      { isLegacyActive: () => false, getSnapshot },
+      SESSION_KEY,
+    );
+    expect(result).toBe(snapshot);
+    expect(getSnapshot).toHaveBeenCalledWith(SESSION_KEY);
+  });
+
+  it("yields (null) while the legacy injection owns window.Pinkie.sideBySide", () => {
+    const getSnapshot = vi.fn(() => snapshot);
+    const result = resolveNativeSideBySideSnapshot(
+      { isLegacyActive: () => true, getSnapshot },
+      SESSION_KEY,
+    );
+    expect(result).toBeNull();
+    expect(getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("returns null when the pane has no controller yet", () => {
+    expect(resolveNativeSideBySideSnapshot(null, SESSION_KEY)).toBeNull();
+    expect(resolveNativeSideBySideSnapshot(undefined, SESSION_KEY)).toBeNull();
+  });
+});
+
+describe("legacy bridge claiming ownership after start", () => {
+  function setup(readyState: DocumentReadyState) {
+    let legacy = false;
+    const doc = Object.assign(new EventTarget(), { readyState }) as unknown as Document;
+    const win = new EventTarget() as unknown as Window;
+    const controller = createSideBySideController({
+      isActive: () => true,
+      getSessionKey: () => SESSION_KEY,
+      request: vi.fn(async () => ({})),
+      isLegacyActive: () => legacy,
+      storage: null,
+      document: doc,
+      window: win,
+    });
+    const listener = vi.fn();
+    controller.subscribe(listener);
+    controller.start();
+    return {
+      controller,
+      doc,
+      win,
+      listener,
+      setLegacy: (value: boolean) => {
+        legacy = value;
+      },
+    };
+  }
+
+  it("notifies at DOMContentLoaded when a deferred legacy script took over", () => {
+    const h = setup("loading");
+    expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).not.toBeNull();
+    h.setLegacy(true);
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).toHaveBeenCalledTimes(1);
+    expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).toBeNull();
+    h.controller.dispose();
+  });
+
+  it.each(["DOMContentLoaded", "load"] as const)(
+    "rechecks interactive ownership at %s exactly once",
+    (event) => {
+      const h = setup("interactive");
+      expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).not.toBeNull();
+      h.setLegacy(true);
+      (event === "load" ? h.win : h.doc).dispatchEvent(new Event(event));
+      h.win.dispatchEvent(new Event("load"));
+      expect(h.listener).toHaveBeenCalledTimes(1);
+      expect(resolveNativeSideBySideSnapshot(h.controller, SESSION_KEY)).toBeNull();
+      h.controller.dispose();
+    },
+  );
+
+  it("stays quiet at DOMContentLoaded when ownership did not change", () => {
+    const h = setup("loading");
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).not.toHaveBeenCalled();
+    h.controller.dispose();
+  });
+
+  it("does not listen once the document is already parsed", () => {
+    const h = setup("complete");
+    h.setLegacy(true);
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).not.toHaveBeenCalled();
+    h.controller.dispose();
+  });
+
+  it("drops the DOMContentLoaded listener on dispose", () => {
+    const h = setup("loading");
+    h.controller.dispose();
+    h.setLegacy(true);
+    h.doc.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(h.listener).not.toHaveBeenCalled();
   });
 });
