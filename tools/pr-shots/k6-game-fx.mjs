@@ -98,19 +98,40 @@ await captureShots({
   },
 });
 
-// A real mode change must release this desk's hitstop before the desk disappears.
-// Enter through the installed learning desk and exit using its normal mode menu.
+// Selecting a different learning conversation tears down the old desk and mounts
+// a new one. Use a real sidebar link, not the cross-mode transition (a separate
+// concern), and check the old element's identity, not just matching selectors.
 // The three small Web Animations are probes on real elements, not synthetic UI.
+const firstLearningSession = "agent:learning:main";
+const nextLearningSession = "agent:learning:fx-regression";
+const nextLearningLabel = "复习练习";
+const learningSessions = [firstLearningSession, nextLearningSession].map((key, index) => ({
+  key,
+  agentId: "learning",
+  displayName: index ? nextLearningLabel : "今日学习",
+  label: index ? nextLearningLabel : "今日学习",
+  lastMessagePreview: index ? "这三道题留到明天复习。" : "先看今天的练习计划。",
+  kind: "direct",
+  updatedAt: Date.now() - index * 60_000,
+  status: "done",
+}));
+
 await captureShots({
-  name: "k6-game-fx-exit",
+  name: "k6-game-fx-session-switch",
   route: "chat",
   scenario: {
     ...scenario,
     activeMode: "learning",
-    sessionKey: "agent:learning:main",
+    sessionKey: firstLearningSession,
+    defaultAgentId: "learning",
     methodResponses: {
       ...scenario.methodResponses,
-      "sessions.list": { sessions: [{ key: "agent:project:main", agentId: "project" }] },
+      "sessions.list": {
+        count: learningSessions.length,
+        defaults: { contextTokens: null, model: "gpt-5.5", modelProvider: "openai" },
+        sessions: learningSessions,
+        ts: Date.now(),
+      },
     },
   },
   widths: [820],
@@ -118,65 +139,91 @@ await captureShots({
   setup: async ({ page }) => {
     const desk = page.locator("#pinkie-study-desk");
     await desk.waitFor({ state: "attached", timeout: 30_000 });
-    const deskBridge = "__pinkieStudyDesk";
-    await page.waitForFunction((name) => typeof window[name]?.go === "function", deskBridge);
-    await page.evaluate((name) => window[name].go("today"), deskBridge);
-    await desk.getByRole("button", { name: "切换模式", exact: true }).click();
-    const project = page.locator('.laolao-mode-menu__option[data-mode="project"]');
-    await project.waitFor();
-    const proof = await desk.evaluateHandle((element, bridgeName) => {
-      const bridge = window[bridgeName];
-      if (
-        typeof Object.getOwnPropertyDescriptor(window, bridgeName)?.get !== "function" ||
-        !bridge.settings().hitstop
-      ) {
-        throw new Error("native game FX with hitstop required");
-      }
-      const root = document.documentElement;
-      const play = (node) =>
-        node.animate([{ outlineOffset: "0px" }, { outlineOffset: "1px" }], {
-          duration: 60_000,
-          iterations: Infinity,
-        });
-      const local = play(element),
-        prePaused = play(element),
-        outside = play(root);
-      prePaused.pause();
-      const sample = () => [
-        root.hasAttribute("data-pinkie-hitstop"),
-        local.playState,
-        prePaused.playState,
-        outside.playState,
-      ];
-      const result = {};
-      window.addEventListener(
-        "pinkie:study-desk-unmount",
-        () => {
-          result.before = sample();
-          // Start on the actual exit event so even a slow mode transition overlaps
-          // the 160ms hitstop. The engine's normal (non-capture) listener runs next.
-          void bridge.hitstop(160);
-          result.during = sample();
-        },
-        { capture: true, once: true },
-      );
-      window.addEventListener(
-        "pinkie:study-desk-unmount",
-        () => {
-          result.after = sample();
-          for (const animation of [local, prePaused, outside]) {
-            animation.cancel();
-          }
-        },
-        { once: true },
-      );
-      return result;
-    }, BRIDGE);
+    const nextLink = page
+      .locator(
+        `#laolao-session-manager .session-row-host[data-session-key="${nextLearningSession}"]`,
+      )
+      .getByRole("link", { name: nextLearningLabel, exact: true });
+    const toggle = page.locator("button.topbar-nav-toggle:visible");
+    await toggle.click();
+    await page.locator('button.topbar-nav-toggle[aria-expanded="true"]:visible').waitFor();
+    await nextLink.waitFor({ state: "visible" });
+    const proof = await desk.evaluateHandle(
+      (element, { bridgeName, firstKey, nextKey, deskBridge }) => {
+        const bridge = window[bridgeName];
+        if (
+          typeof Object.getOwnPropertyDescriptor(window, bridgeName)?.get !== "function" ||
+          !bridge.settings().hitstop ||
+          window[deskBridge]?.sessionKey() !== firstKey
+        ) {
+          throw new Error("native game FX with hitstop on the first learning desk required");
+        }
+        const root = document.documentElement;
+        const play = (node) =>
+          node.animate([{ outlineOffset: "0px" }, { outlineOffset: "1px" }], {
+            duration: 60_000,
+            iterations: Infinity,
+          });
+        const local = play(element),
+          prePaused = play(element),
+          outside = play(root);
+        prePaused.pause();
+        const sample = () => [
+          root.hasAttribute("data-pinkie-hitstop"),
+          local.playState,
+          prePaused.playState,
+          outside.playState,
+        ];
+        const result = { element, nextKey, samples: {} };
+        window.addEventListener(
+          "pinkie:study-desk-unmount",
+          (event) => {
+            result.samples.unmountedKey = event.detail?.sessionKey;
+            result.samples.before = sample();
+            // Start on the actual unmount event so route/gateway latency cannot consume
+            // the 160ms hitstop. The engine's normal (non-capture) listener runs next.
+            void bridge.hitstop(160);
+            result.samples.during = sample();
+          },
+          { capture: true, once: true },
+        );
+        window.addEventListener(
+          "pinkie:study-desk-unmount",
+          () => {
+            result.samples.after = sample();
+            for (const animation of [local, prePaused, outside]) {
+              animation.cancel();
+            }
+          },
+          { once: true },
+        );
+        return result;
+      },
+      {
+        bridgeName: BRIDGE,
+        firstKey: firstLearningSession,
+        nextKey: nextLearningSession,
+        deskBridge: "__pinkieStudyDesk",
+      },
+    );
     try {
-      await project.click();
-      await desk.waitFor({ state: "detached", timeout: 30_000 });
-      await page.locator('html[data-laolao-mode="project"]').waitFor();
-      assert.deepEqual(await proof.jsonValue(), {
+      await nextLink.click();
+      await page.waitForFunction(
+        ({ element, nextKey }) => {
+          const mounted = document.getElementById("pinkie-study-desk");
+          return (
+            new URL(location.href).searchParams.get("session") === nextKey &&
+            !element.isConnected &&
+            mounted !== null &&
+            mounted !== element &&
+            document.documentElement.dataset.laolaoMode === "learning"
+          );
+        },
+        proof,
+        { timeout: 30_000 },
+      );
+      assert.deepEqual(await proof.evaluate(({ samples }) => samples), {
+        unmountedKey: firstLearningSession,
         before: [false, "running", "paused", "running"],
         during: [true, "paused", "paused", "running"],
         after: [false, "running", "paused", "running"],
