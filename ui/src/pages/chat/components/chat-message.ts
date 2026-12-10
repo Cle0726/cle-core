@@ -68,6 +68,7 @@ import {
   renderRawOutputToggle,
   renderToolCard,
   renderToolPreview,
+  renderToolStreamRowDecor,
   resolveCollapsedToolDetail,
   shouldToggleSelectableDisclosure,
 } from "./chat-tool-cards.ts";
@@ -2575,6 +2576,10 @@ export function renderGroupedMessage(
     toolMessageLabel,
   );
   const toolMessageIcon = singleToolDisplay ? renderChatIcon(singleToolDisplay.icon) : icons.zap;
+  const standaloneToolRowKind = resolveToolRowKind(
+    null,
+    [rowToolName, toolMessageLabel, toolSummaryLabel].filter(Boolean).join(" "),
+  );
   const assistantViewContent =
     sourceRole === "assistant" && assistantViewBlocks.length > 0
       ? html`${assistantViewBlocks.map(
@@ -2611,10 +2616,7 @@ export function renderGroupedMessage(
                   : ""}"
                 type="button"
                 aria-expanded=${String(toolMessageExpanded)}
-                data-tool-kind=${resolveToolRowKind(
-                  null,
-                  [rowToolName, toolMessageLabel, toolSummaryLabel].filter(Boolean).join(" "),
-                ).kind}
+                data-tool-kind=${standaloneToolRowKind.kind}
                 data-tool-live=${opts.toolRowLive ? "1" : nothing}
                 @click=${(event: MouseEvent) => {
                   if (shouldToggleSelectableDisclosure(event)) {
@@ -2622,6 +2624,7 @@ export function renderGroupedMessage(
                   }
                 }}
               >
+                ${renderToolStreamRowDecor(standaloneToolRowKind.kind, opts.toolRowLive)}
                 <span class="chat-tool-msg-summary__icon">${toolMessageIcon}</span>
                 <span class="chat-tool-msg-summary__label">${toolMessageLabel}</span>
                 ${toolSummaryLabel
