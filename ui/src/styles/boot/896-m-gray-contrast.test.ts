@@ -5,12 +5,15 @@ import { describe, expect, it } from "vitest";
 
 // M-gray：输入框占位字、Metre「Rest」、侧栏「刚刚」这几处次要灰字的颜色变量，
 // 日 / 夜对实际底色 ≥ 4.8:1（WCAG 2.1 相对亮度；比 4.5 多留抗锯齿余量）。
+// 规则住在 ui/src/styles/boot/896-m-gray-contrast.css（registry 自动收，级联末尾）；
+// skin-theme.css / metre-contrast.css 不进 control-ui 产物，只在这里读它的 --accent / --muted-strong 配方。
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (file: string) => readFileSync(path.join(here, file), "utf8");
-const skin = read("skin-theme.css");
-const surface = read("sidebar-surface.css");
-const metre = read("metre-contrast.css");
-const shots = read("../../../tools/pr-shots/m-gray-contrast.mjs");
+const skin = read("../skin-theme.css");
+const surface = read("../sidebar-surface.css");
+const metre = read("../metre-contrast.css");
+const boot = read("896-m-gray-contrast.css");
+const shots = read("../../../../tools/pr-shots/m-gray-contrast.mjs");
 const MIN = 4.8;
 
 type Rgb = [number, number, number];
@@ -88,13 +91,24 @@ const M = 'html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)';
 const M_NIGHT = `${M}:is([data-pinkie-night], [data-theme="dark"])`;
 
 describe("M-gray secondary gray contrast", () => {
+  it("the rules live in styles/boot (auto-collected) and not in the frozen entry", () => {
+    const registry = read("../../boot/registry.ts");
+    expect(registry).toContain('import.meta.glob("../styles/boot/*.css", { eager: true })');
+    const styles = read("../../styles.css");
+    expect(styles).not.toMatch(/@import\s+["'][^"']*styles\/boot\//u);
+    // 本单不再往这三个不进产物的文件里加规则
+    expect(skin).not.toContain("M-gray");
+    expect(surface).not.toContain("M-gray");
+    expect(metre).not.toContain("M-gray");
+  });
+
   it("Pinkie composer placeholder is >= 4.8:1 day and night in every mode", () => {
     const combo = ".agent-chat__composer-combobox textarea";
-    expect(rule(skin, `${P} ${combo}`).get("--fog-muted")).toBe(
+    expect(rule(boot, `${P} ${combo}`).get("--fog-muted")).toBe(
       "color-mix(in srgb, var(--muted-strong) 78%, #000)",
     );
-    expect(rule(skin, `${P}${NIGHT} ${combo}`).get("--fog-muted")).toBe("#b0a0a9");
-    const fill = rule(skin, `${P}:not([data-laolao-mode="metre"]) ${combo}::placeholder`);
+    expect(rule(boot, `${P}${NIGHT} ${combo}`).get("--fog-muted")).toBe("#b0a0a9");
+    const fill = rule(boot, `${P}:not([data-laolao-mode="metre"]) ${combo}::placeholder`);
     expect(fill.get("-webkit-text-fill-color")).toBe("var(--fog-muted)");
     for (const { accent, strong } of PINKIE) {
       expect(skin).toContain(`--accent: ${accent};`);
@@ -106,11 +120,11 @@ describe("M-gray secondary gray contrast", () => {
   });
 
   it("Pinkie sidebar 刚刚 is opaque and >= 4.8:1 day and night", () => {
-    expect(rule(surface, `${NO_METRE} .sidebar ${SIDE}`).get("--sb-muted")).toBe(
+    expect(rule(boot, `${NO_METRE} .sidebar ${SIDE}`).get("--sb-muted")).toBe(
       "color-mix(in srgb, var(--accent) 18%, #564a50)",
     );
-    expect(rule(surface, `${NO_METRE}${NIGHT} .sidebar ${SIDE}`).get("--sb-muted")).toBe("#b0a0a9");
-    const opaque = rule(surface, `${NO_METRE}${NIGHT} .sidebar #laolao-session-manager ${SIDE}`);
+    expect(rule(boot, `${NO_METRE}${NIGHT} .sidebar ${SIDE}`).get("--sb-muted")).toBe("#b0a0a9");
+    const opaque = rule(boot, `${NO_METRE}${NIGHT} .sidebar #laolao-session-manager ${SIDE}`);
     expect(opaque.get("opacity")).toBe("1");
     expect(opaque.get("color")).toBe("var(--sb-muted)");
     for (const { accent } of PINKIE) {
@@ -123,10 +137,10 @@ describe("M-gray secondary gray contrast", () => {
   it("Metre placeholder (opacity .85), Rest and sidebar 刚刚 are >= 4.8:1 day and night", () => {
     const combo = ".agent-chat__composer-combobox";
     const tokens = [
-      rule(metre, `${M} ${combo}`).get("--metre-muted"),
-      rule(metre, `${M_NIGHT} ${combo}`).get("--metre-muted"),
-      rule(metre, `${M} aside.sidebar`).get("--metre-side-muted"),
-      rule(metre, `${M_NIGHT} aside.sidebar`).get("--metre-side-muted"),
+      rule(boot, `${M} ${combo}`).get("--metre-muted"),
+      rule(boot, `${M_NIGHT} ${combo}`).get("--metre-muted"),
+      rule(boot, `${M} aside.sidebar`).get("--metre-side-muted"),
+      rule(boot, `${M_NIGHT} aside.sidebar`).get("--metre-side-muted"),
     ];
     expect(tokens).toEqual(["#57534c", "#ada9a0", "#5e5a53", "#ada9a0"]);
     // 占位字：皮肤样式表 opacity .85 叠在输入框表面上
@@ -152,7 +166,7 @@ describe("M-gray secondary gray contrast", () => {
       ["Mutation", "Observer"],
       ["process", ".cwd("],
     ].map((parts) => parts.join(""));
-    for (const text of [skin, surface, metre, shots]) {
+    for (const text of [boot, shots, skin, surface, metre]) {
       for (const literal of banned) {
         expect(text.includes(literal)).toBe(false);
       }

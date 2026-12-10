@@ -8,7 +8,11 @@
 //
 // Every cell (mode x width x theme) runs to the end and every measurement is collected before
 // anything is thrown: a target that is not in the DOM, an empty session list or a text that is
-// not the expected one is a failure, never a silent skip. Run with:
+// not the expected one is a failure, never a silent skip. Sidebar targets at 820 first open the
+// real drawer (.topbar-nav-toggle); a drawer that will not open is reported, not skipped.
+// The rules under test live in ui/src/styles/boot/896-m-gray-contrast.css (auto-collected by
+// ui/src/boot/registry.ts); skin-theme.css / metre-contrast.css never reach the control-ui bundle.
+// Run with:
 //   SHOTS_MODE=pinkie node --import tsx tools/pr-shots/m-gray-contrast.mjs --out shots
 import { captureShots } from "./lib.mjs";
 
@@ -352,6 +356,49 @@ function listProbe() {
 }
 
 const message = (error) => String(error?.message ?? error);
+
+// 820 下侧栏是抽屉（ui/src/styles/layout.mobile.css），默认收起：先点顶栏的真抽屉键
+// （app-topbar.ts:51-60 的 .topbar-nav-toggle，aria-expanded=false 时才点），把抽屉打开再量侧栏时间。
+// 打不开就照实记下来，由 measureTarget 判失败，不把「量不到」变成跳过。
+async function openSidebarDrawer(page) {
+  const probe = () =>
+    page.evaluate(() => {
+      const toggle = document.querySelector(".topbar-nav-toggle");
+      const side = document.querySelector("aside.sidebar");
+      const box = side ? side.getBoundingClientRect() : null;
+      return {
+        hasToggle: Boolean(toggle),
+        expanded: toggle ? toggle.getAttribute("aria-expanded") : null,
+        collapsed: Boolean(document.querySelector(".sidebar--collapsed")),
+        sidebarLeft: box ? Math.round(box.left) : null,
+        sidebarWidth: box ? Math.round(box.width) : null,
+      };
+    });
+  const before = await probe();
+  const clicked = before.hasToggle && before.expanded === "false";
+  if (clicked) {
+    await page.locator(".topbar-nav-toggle").first().click();
+  }
+  let opened = false;
+  try {
+    await page.waitForFunction(
+      () => {
+        const side = document.querySelector("aside.sidebar");
+        if (!side) return false;
+        const box = side.getBoundingClientRect();
+        return box.width > 0 && box.left >= 0;
+      },
+      null,
+      { timeout: 10000 },
+    );
+    opened = true;
+  } catch {
+    opened = false;
+  }
+  await page.waitForTimeout(300);
+  return { before, clicked, opened, after: await probe() };
+}
+
 const cells = [];
 
 function targetsFor(mode) {
@@ -387,6 +434,11 @@ async function measureTarget(page, cell, target) {
     pixel: null,
   };
   try {
+    if (target.id === "just-now" || target.id === "sidebar-time") {
+      entry.drawer = await openSidebarDrawer(page);
+      // 抽屉打开后重探一次列表：na 判定要看「打开抽屉后」的真实可见时间文案
+      cell.list = await page.evaluate(listProbe);
+    }
     if (target.id === "rest") {
       // laolao-metre-stash.js:104-148 mounts .pk-stash on these events only.
       await page.evaluate(() => {
@@ -466,7 +518,9 @@ async function measureTarget(page, cell, target) {
       return entry;
     }
     if (!data.inViewport) {
-      entry.reason = `元素不在视口内（clip ${JSON.stringify(data.clip)}），像素对比测不了`;
+      entry.reason =
+        `元素不在视口内（clip ${JSON.stringify(data.clip)}），像素对比测不了` +
+        (entry.drawer ? `；抽屉 ${JSON.stringify(entry.drawer)}` : "");
       return entry;
     }
     const png = await page.screenshot({
@@ -544,6 +598,7 @@ const describe = (entry) => {
     `tokens ${tokens}`,
     `目标色 ${d.equalsTarget.length ? d.equalsTarget.join(",") : "（不等于 #57534c / #b0a0a9）"}`,
     d.ariaDisabled ? "aria-disabled=true" : "",
+    entry.drawer ? `抽屉 ${JSON.stringify(entry.drawer)}` : "",
   ]
     .filter(Boolean)
     .join(" | ");
