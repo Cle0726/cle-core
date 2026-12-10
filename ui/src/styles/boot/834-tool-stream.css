@@ -1,0 +1,122 @@
+/* Tool-kind dot: a small colored marker carried over from the old laolao
+   tool-stream injection, now driven by the shared tool-kind classifier
+   instead of a DOM scan. */
+.chat-tool-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  align-self: center;
+}
+
+.chat-tool-dot[data-kind="read"] {
+  background: #4f8fce;
+}
+
+.chat-tool-dot[data-kind="write"] {
+  background: #9a6dd7;
+}
+
+.chat-tool-dot[data-kind="edit"] {
+  background: #d9863d;
+}
+
+.chat-tool-dot[data-kind="exec"] {
+  background: #3d9b83;
+}
+
+.chat-tool-dot[data-kind="process"] {
+  background: #6b9e4f;
+}
+
+.chat-tool-dot[data-kind="search"] {
+  background: var(--accent);
+}
+
+.chat-tool-dot[data-kind="fetch"] {
+  background: #5aa3c9;
+}
+
+.chat-tool-dot[data-kind="browser"] {
+  background: #7d8fe0;
+}
+
+.chat-tool-dot[data-kind="cron"] {
+  background: #b0893d;
+}
+
+.chat-tool-dot[data-kind="image"] {
+  background: #cf6fb7;
+}
+
+.chat-tool-dot[data-kind="memory"] {
+  background: #a276ac;
+}
+
+/* Live badge: only the last row of a still-running activity group gets one
+   (see shouldShowToolLiveBadge). Uses the theme accent instead of a hardcoded
+   brand color so it follows the active skin. */
+.chat-tool-live-badge {
+  flex: none;
+  align-self: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.6;
+  animation: chatToolLiveBadgePulse 1.1s ease-in-out infinite;
+}
+
+@keyframes chatToolLiveBadgePulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.chat-tool-msg-summary:has(> .chat-tool-live-badge):not(:has(> .laolao-tool-dot)) {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-tool-live-badge {
+    animation: none;
+  }
+}
+
+/* The skin inserts a run summary before the native message column. Keep
+   those as stacked rows, as the legacy stream did, without changing the
+   default flex layout of other chat groups or overriding the fold rule. */
+.pinkie-process .chat-group--timeline-step.chat-group--timeline-tools {
+  display: block;
+}
+
+/* Timeline tool rows stay flat. The public-progress skin gives every
+   .chat-tool-msg-collapse card chrome (1px border, 16px radius and an
+   `inset 0 1px 0` white top highlight); on a timeline row that highlight
+   showed as a half outline over the top of each step at night (white on
+   near-white by day, so invisible there). laolao-tool-stream.css used to
+   reset it for .chat-group--timeline-tools; this is that reset, now native.
+   Both group classes are needed: the skin rule is two classes deep and loads
+   later, so equal specificity would lose and !important is off-limits. */
+.chat-group--timeline-step.chat-group--timeline-tools .chat-tool-msg-collapse {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The skin has a timeline marker of its own. Only one dot should paint:
+   the native marker wins when present, otherwise leave the skin marker alone. */
+.pinkie-process .chat-tool-msg-summary:has(> .chat-tool-dot)::before {
+  display: none;
+}
+
+/* A legacy script that arrives after the initial paint owns the activity row. */
+.chat-tool-msg-summary:has(> .laolao-tool-dot) > .chat-tool-dot,
+.chat-tool-msg-summary:has(> .laolao-tool-dot) > .chat-tool-live-badge {
+  display: none;
+}
