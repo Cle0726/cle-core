@@ -438,6 +438,8 @@ export const nl: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "Voorinstellingen voor machtigingen",
+      permissionPresetSaveFailed: "De voorinstelling kon niet worden opgeslagen: {error}",
     },
   },
   execApproval: {

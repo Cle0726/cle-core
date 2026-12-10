@@ -19,6 +19,7 @@
 // controller 文件；零 DOM 全局依赖、零 `any`、零凭据字面量、零第三方品牌词。
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
+import { provideShellBoard } from "../boot/844-ensemble-board.js";
 import {
   ProviderAvailabilityClient,
   type ProviderAvailabilitySnapshot as TransportProviderSnapshot,
@@ -272,6 +273,7 @@ export interface LiveShellFacadeOptions {
  * and #332 + #342 (`BoardController`) under one connection-aware lifecycle.
  */
 export class LiveShellFacade {
+  private readonly removeBoardPort: () => void;
   private readonly connection: LiveShellConnectionPort;
   private readonly externalHost: ReactiveControllerHost | undefined;
   private readonly providerController: ProviderAvailabilityController;
@@ -345,6 +347,7 @@ export class LiveShellFacade {
       boardPorts.now = options.now;
     }
     this.boardController = new BoardController(internalHost, boardPorts);
+    this.removeBoardPort = provideShellBoard(options.rpc, () => this.getBoardState());
   }
 
   // --- Provider availability delegation (#333) ---------------------------------
@@ -427,6 +430,7 @@ export class LiveShellFacade {
 
   hostDisconnected(): void {
     this.disposed = true;
+    this.removeBoardPort();
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = null;
     this.boardController.hostDisconnected();
