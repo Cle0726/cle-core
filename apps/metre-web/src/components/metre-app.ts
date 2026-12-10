@@ -88,6 +88,7 @@ import {
   FocusManager,
   ShortcutRouter,
   toShortcutKeyEvent,
+  deepActiveElement,
   type ShortcutAction,
   type ShortcutKeyEvent,
 } from "../a11y/index.js";
@@ -611,11 +612,29 @@ export function nextSidebarToggle(
 
 @customElement("metre-app")
 export class MetreApp extends LitElement {
-  @property({ attribute: false }) model: MetreAppModel = {
+  private modelValue: MetreAppModel = {
     sessions: [],
     connection: "disconnected",
     selectedKey: null,
   };
+  private queueSessionRevision = 0;
+  private queueEditFocus: AbortController | null = null;
+
+  @property({ attribute: false, noAccessor: true })
+  get model(): MetreAppModel {
+    return this.modelValue;
+  }
+
+  set model(value: MetreAppModel) {
+    const previous = this.modelValue;
+    if (value.selectedKey !== previous.selectedKey) {
+      // Count even an A → B → A switch coalesced into a single Lit update.
+      this.queueSessionRevision++;
+      this.queueEditFocus?.abort();
+    }
+    this.modelValue = value;
+    this.requestUpdate("model", previous);
+  }
 
   /** Set directly by a host that already resolved a §5.3 scenario, or
    * auto-populated from `?scenario=<id>` in the URL on first update when
@@ -1080,6 +1099,8 @@ export class MetreApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.queueEditFocus?.abort();
+    this.queueEditFocus = null;
     this.memoryEditorLive.dispose();
     this.ensembleBoardLive.dispose();
     this.scoreMemorySession = null;
@@ -1186,9 +1207,62 @@ export class MetreApp extends LitElement {
     });
   }
 
-  /** Restores draft text into the composer (e.g. when editing a queued item). */
-  setComposerDraft(text: string): void {
+  /** Updates the draft; an edit from a focused row of this composer can also return focus. */
+  setComposerDraft(text: string, focusOrigin?: Element): void {
     this.composerDraft = text;
+    if (!focusOrigin) {
+      return;
+    }
+    const doc = this.ownerDocument;
+    const composer = this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar");
+    const ownStrip = composer?.shadowRoot?.querySelector("metre-queue-strip");
+    const origin = deepActiveElement(doc);
+    if (
+      origin !== focusOrigin ||
+      origin.getRootNode() !== ownStrip?.shadowRoot ||
+      !origin.closest(".row")
+    ) {
+      return;
+    }
+    this.queueEditFocus?.abort();
+    const focusIntent = new AbortController();
+    this.queueEditFocus = focusIntent;
+    const sessionRevision = this.queueSessionRevision;
+    const isUnfocused = (element: Element | null): boolean =>
+      element === null || element === doc.body || element === doc.documentElement;
+    doc.addEventListener(
+      "focusin",
+      () => {
+        const focused = deepActiveElement(doc);
+        if (focused !== origin && !isUnfocused(focused)) {
+          focusIntent.abort();
+        }
+      },
+      { capture: true, signal: focusIntent.signal },
+    );
+    void this.updateComplete
+      .then(async () => {
+        const bar = this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar");
+        await bar?.updateComplete;
+        if (
+          focusIntent.signal.aborted ||
+          !bar?.isConnected ||
+          this.queueSessionRevision !== sessionRevision
+        ) {
+          return;
+        }
+        const focused = deepActiveElement(doc);
+        if (focused === origin || (!origin.isConnected && isUnfocused(focused))) {
+          focusIntent.abort();
+          bar.focusInput();
+        }
+      })
+      .finally(() => {
+        focusIntent.abort();
+        if (this.queueEditFocus === focusIntent) {
+          this.queueEditFocus = null;
+        }
+      });
   }
 
   /** Called by the bootstrap right before `chat.send` to echo the user message optimistically. */
@@ -1357,6 +1431,7 @@ export class MetreApp extends LitElement {
             .value=${this.composerDraft}
             .sendKey=${this.localSettingsDraft?.sendKey ?? this.model.composerLive?.sendKey ?? this.model.settings?.sendKey ?? "enter"}
             .queuedItems=${this.model.composerLive?.queuedItems ?? []}
+            .queueSessionRevision=${this.queueSessionRevision}
             .queuePaused=${this.model.composerLive?.queuePaused ?? false}
             .attachments=${this.model.composerLive?.attachments ?? INITIAL_ATTACHMENT_MODEL}
             .quotedReply=${this.model.composerLive?.quotedReply ?? NO_QUOTED_REPLY}
