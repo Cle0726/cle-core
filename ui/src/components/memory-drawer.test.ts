@@ -321,6 +321,75 @@ describe("sidebar memory entry", () => {
 });
 
 describe("sidebar memory native session lifecycle", () => {
+  it("revokes on gateway replacement without closing when the client and key are unchanged", async () => {
+    let resolveOld!: (value: { records: Array<typeof RECORD> }) => void;
+    const lateOld = new Promise<{ records: Array<typeof RECORD> }>((resolve) => {
+      resolveOld = resolve;
+    });
+    let oldReads = 0;
+    const oldRequest = vi.fn<MemoryRequest>(async (method) => {
+      expect(method).toBe("pinkie.memory.list");
+      return ++oldReads === 1 ? { records: [{ ...RECORD, text: "fixture old client" }] } : lateOld;
+    });
+    const newRequest = vi.fn<MemoryRequest>(async (method) => {
+      expect(method).toBe("pinkie.memory.list");
+      return { records: [{ ...RECORD, text: "fixture new client" }] };
+    });
+    const oldClient = { request: oldRequest };
+    const newClient = { request: newRequest };
+    const sidebar = document.createElement("openclaw-app-sidebar") as unknown as HTMLElement & {
+      sessionKey: string;
+      updateComplete: Promise<unknown>;
+      updateGatewayClient(snapshot: { client: typeof oldClient; connected: boolean }): void;
+    };
+    const publish = (client: typeof oldClient) =>
+      sidebar.updateGatewayClient({ connected: true, client });
+    const openDrawer = () => {
+      q<HTMLButtonElement>(sidebar, ".sidebar-footer-bar > .laolao-memory-entry").click();
+      return q<MemoryDrawer>(document.body, "body > openclaw-memory-drawer");
+    };
+    sidebar.sessionKey = SESSION;
+    publish(oldClient);
+    document.body.append(sidebar);
+    try {
+      await sidebar.updateComplete;
+      const old = openDrawer();
+      await settle(old);
+      expect(old.textContent).toContain("fixture old client");
+      const pending = old.load();
+      expect(oldRequest).toHaveBeenCalledTimes(2);
+
+      publish(oldClient);
+      sidebar.sessionKey = SESSION;
+      expect(old.isConnected).toBe(true);
+      expect(openDrawer()).toBe(old);
+      expect(newRequest).not.toHaveBeenCalled();
+
+      publish(newClient);
+      expect(old.isConnected).toBe(false);
+      const fresh = openDrawer();
+      await settle(fresh);
+      expect(fresh).not.toBe(old);
+      expect(fresh.sessionKey).toBe(SESSION);
+      expect(fresh.textContent).toContain("fixture new client");
+
+      resolveOld({ records: [{ ...RECORD, text: "fixture late old response" }] });
+      await pending;
+      await settle(fresh);
+      expect(fresh.textContent).not.toContain("fixture late old response");
+      expect(old.textContent).not.toContain("fixture late old response");
+      const list = { sessionKey: SESSION, query: "", limit: 300 };
+      expect(oldRequest.mock.calls).toEqual([
+        ["pinkie.memory.list", list],
+        ["pinkie.memory.list", list],
+      ]);
+      expect(newRequest.mock.calls).toEqual([["pinkie.memory.list", list]]);
+    } finally {
+      resolveOld({ records: [] });
+      sidebar.remove();
+    }
+  });
+
   const routeCases = [
     ["sidebar", "remember"],
     ["sidebar", "forget"],

@@ -292,6 +292,7 @@ class AppSidebar extends LitElement {
     const routeKey = route.searchParams.get("session");
     const sidebarKey = this.sessionKey;
     const gatewayKey = readGatewayKey();
+    const client = this.gatewayClient;
     const mode = readMode();
     const sessionKey = routeKey || sidebarKey || gatewayKey;
     drawer.mode = mode;
@@ -303,13 +304,11 @@ class AppSidebar extends LitElement {
       return this.isConnected && this.memoryDrawer === drawer &&
         drawer.sessionKey === sessionKey && drawer.mode === mode &&
         this.sessionKey === sidebarKey && readGatewayKey() === gatewayKey &&
-        current.pathname === route.pathname &&
+        this.gatewayClient === client && current.pathname === route.pathname &&
         current.searchParams.get("session") === routeKey && readMode() === mode;
     };
-    drawer.request = (method, params) => {
-      const client = this.gatewayClient;
-      return client ? client.request(method, params) : Promise.reject(new Error(MEMORY_NOT_READY));
-    };
+    drawer.request = (method, params) =>
+      client ? client.request(method, params) : Promise.reject(new Error(MEMORY_NOT_READY));
     drawer.onClose = () => this.closeMemoryDrawer(drawer);
     this.memoryDrawer = drawer;
     document.body.append(drawer);
@@ -471,6 +470,7 @@ class AppSidebar extends LitElement {
     if (client === this.gatewayClient) {
       return;
     }
+    this.closeMemoryDrawer();
     this.sessionRowsByAgent = {};
     this.sessionCreatedOrder.clear();
     this.gatewayClient = client;
