@@ -153,6 +153,7 @@ import { bindRunStatusVisibility } from "./run-status-visibility.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import { startSideBySideController, type SideBySideController } from "./side-by-side-controller.ts";
+import { bindWorkspaceRailEntriesModeSync } from "./workspace-rail-entries.ts";
 
 type ChatPageContext = ApplicationContext;
 type PaneSessionChangeOptions = { replace?: boolean };
@@ -594,6 +595,15 @@ class ChatPane extends LitElement {
       this.removeEventListener("pointerdown", this.handlePaneFocus);
       this.removeEventListener("focusin", this.handlePaneFocus);
       this.removeEventListener("click", this.handleChatLinkClick, true);
+    });
+    // K6 party / roundtable entry (#525): the rail refs only fire when the rail
+    // re-renders, and a mode switch does not re-render the sidebar. Drive the
+    // same sync pass from this pane's lifecycle so the links mounted before the
+    // switch detach in Metre and fresh nodes come back in Pinkie. Several panes
+    // collapse into one pass through the shared microtask.
+    const unbindRailEntriesModeSync = bindWorkspaceRailEntriesModeSync();
+    chatState.addCleanup(() => {
+      unbindRailEntriesModeSync();
     });
     // K6 link viewer (laolao-link-viewer.js): native click delegation for chat
     // links, the rail globe launcher and the attachment-video "在侧栏打开" action.

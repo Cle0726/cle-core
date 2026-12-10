@@ -85,9 +85,12 @@ function ensureEntryStyle(doc: Document, entry: WorkspaceRailEntry): void {
 export function syncWorkspaceRailEntries(doc: Document = document): void {
   if (isMetreMode(doc)) {
     // Metre hides the rail, so a link mounted before the switch would stay
-    // connected. Detach it here; the next Pinkie pass mounts a fresh node.
+    // connected. Detach every node here (a stale pass could have left more
+    // than one); the next Pinkie pass mounts a fresh node.
     for (const entry of WORKSPACE_RAIL_ENTRIES) {
-      doc.getElementById(entry.id)?.remove();
+      for (const node of doc.querySelectorAll(`#${entry.id}`)) {
+        node.remove();
+      }
     }
     return;
   }
@@ -118,4 +121,23 @@ export function scheduleWorkspaceRailEntriesSync(): void {
     syncScheduled = false;
     syncWorkspaceRailEntries();
   });
+}
+
+/** The mode-switcher dispatches this on `window` after `data-laolao-mode` is set. */
+export const WORKSPACE_RAIL_MODE_EVENT = "laolao:modechange";
+
+/**
+ * Runs the same sync pass on a mode switch. The rail refs only fire when the
+ * rail itself re-renders, and a mode switch does not re-render the sidebar, so
+ * without this the links mounted before the switch stay connected in Metre.
+ * The pane calls this from its own lifecycle and unbind on cleanup.
+ */
+export function bindWorkspaceRailEntriesModeSync(win: Window = window): () => void {
+  const onModeChange = () => {
+    scheduleWorkspaceRailEntriesSync();
+  };
+  win.addEventListener(WORKSPACE_RAIL_MODE_EVENT, onModeChange);
+  return () => {
+    win.removeEventListener(WORKSPACE_RAIL_MODE_EVENT, onModeChange);
+  };
 }
