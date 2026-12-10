@@ -159,6 +159,7 @@ describe("boot registry", () => {
       "855-context-compact.ts",
       "856-settings-user.ts",
       "857-metre-lock.ts",
+      "858-side-by-side.ts",
       "859-side-layout.ts",
       "860-game-practice.ts",
       "870-learning-reminder.ts",
