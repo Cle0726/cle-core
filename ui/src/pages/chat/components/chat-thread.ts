@@ -45,7 +45,11 @@ import {
 } from "./chat-message.ts";
 import { renderRealtimeTalkConversation } from "./chat-realtime-controls.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
-import { renderTimelineGroup, renderTimelineMessageGroup } from "./chat-timeline-render.ts";
+import {
+  renderTimelineGroup,
+  renderTimelineMessageGroup,
+  type ProcessSnapshotGetter,
+} from "./chat-timeline-render.ts";
 import { renderWelcomeState, resolveAssistantDisplayAvatar } from "./chat-welcome.ts";
 import "./side-by-side-panel.ts";
 import type { SideBySidePanelHandlers, SideBySidePanelView } from "./side-by-side-panel.ts";
@@ -130,6 +134,9 @@ type ChatThreadProps = {
     entryId: string;
     text: string;
   }) => void | boolean | Promise<boolean>;
+  /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
+  getProcessSnapshot?: ProcessSnapshotGetter;
+  processCardRenderVersion?: number;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -755,6 +762,7 @@ export function renderChatThread(input: ChatThreadProps) {
             props.sessionKey,
             props.isPaneBusy,
             props.messageActionsVersion,
+            props.processCardRenderVersion,
             props.messageActionModels,
             editingMessageSignature(props.sessionKey),
             props.fullMessageAgentId,
@@ -875,6 +883,7 @@ export function renderChatThread(input: ChatThreadProps) {
                             (group as unknown as MessageGroup).messages[0]?.message,
                           ) ?? "",
                       }),
+                    props.getProcessSnapshot,
                   );
                 }
                 return nothing;
