@@ -319,3 +319,144 @@ describe("sidebar memory entry", () => {
     expect(document.querySelector("openclaw-memory-drawer")).toBeNull();
   });
 });
+
+describe("sidebar memory native session lifecycle", () => {
+  const routeCases = [
+    ["sidebar", "remember"],
+    ["sidebar", "forget"],
+    ["sidebar", "clear"],
+    ["raw-url", "remember"],
+    ["raw-url", "forget"],
+    ["raw-url", "clear"],
+  ] as const;
+
+  it.each(routeCases)("invalidates stale memory %s / %s on same-mode navigation", async (route, action) => {
+    // The published sidebar handle maps agent:main:* to chat (not agent:chat:*).
+    const a = "agent:main:scope-a";
+    const b = "agent:main:scope-b";
+    const recA = { ...RECORD, id: "a-only", key: "fixture-a", text: "PRIVATE_A_FIXTURE", tags: [], pinned: false };
+    const recB = { ...RECORD, id: "b-only", key: "fixture-b", text: "PRIVATE_B_FIXTURE", tags: [], pinned: false };
+    type List = { records: Array<typeof RECORD> };
+    let finishLateA!: (value: List) => void;
+    const lateA = new Promise<List>((resolve) => { finishLateA = resolve; });
+    const calls: Call[] = [];
+    let aReads = 0;
+    const request: MemoryRequest = async (method, input) => {
+      const params = input as Record<string, unknown>;
+      calls.push({ method, params: { ...params } });
+      if (method === "pinkie.memory.list") {
+        if (params.sessionKey === a) return ++aReads === 1 ? { records: [recA] } : lateA;
+        if (params.sessionKey === b) return { records: [recB] };
+        throw new Error("Unexpected test session");
+      }
+      return method === "pinkie.memory.clear" ? { deleted: 1 } : { ok: true };
+    };
+    const listCalls = (): Call[] => calls.filter(({ method }) => method === "pinkie.memory.list");
+    const writeCalls = (): Call[] => calls.filter(({ method }) => method !== "pinkie.memory.list");
+    const arm = async (drawer: MemoryDrawer, draft: string): Promise<HTMLButtonElement> => {
+      if (action === "remember") {
+        buttonByText(drawer, "编辑").click();
+        await settle(drawer);
+        type(drawer, '[name="text"]', draft);
+        return buttonByText(drawer, "保存记忆");
+      }
+      if (action === "forget") {
+        buttonByText(drawer, "删除").click();
+        await settle(drawer);
+        return buttonByText(drawer, "确认");
+      }
+      buttonByText(drawer, "清空当前范围").click();
+      await settle(drawer);
+      expect(q(drawer, ".laolao-memory-confirm").hidden).toBe(false);
+      return buttonByText(drawer, "确认清空");
+    };
+
+    const sidebar = document.createElement("openclaw-app-sidebar") as unknown as HTMLElement & {
+      sessionKey: string;
+      updateComplete: Promise<unknown>;
+      gatewayClient: { request: MemoryRequest };
+      onNavigate: (routeId: string, options?: { search?: string }) => void;
+    };
+    const hrefBefore = location.href;
+    const stateBefore = history.state;
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    const search = (k: string): string => "?session=" + encodeURIComponent(k);
+    const go = (query: string): void => history.pushState(null, "", location.pathname + query);
+    const navigate = vi.fn((routeId: string, options?: { search?: string }) => {
+      if (routeId !== "chat" || !options?.search) throw new Error("Expected real sidebar chat navigation");
+      go(options.search); // simulate the app router's commit (no popstate/modechange)
+      sidebar.sessionKey = new URLSearchParams(options.search).get("session") ?? "";
+    });
+    sidebar.sessionKey = a;
+    sidebar.gatewayClient = { request }; // only mock boundary for memory RPC
+    sidebar.onNavigate = navigate;
+    history.replaceState(null, "", location.pathname + search(a));
+    document.body.append(sidebar);
+
+    const openDrawer = (): MemoryDrawer => {
+      q<HTMLButtonElement>(sidebar, ".sidebar-footer-bar > .laolao-memory-entry").click();
+      expect(document.querySelectorAll("body > openclaw-memory-drawer")).toHaveLength(1);
+      return q<MemoryDrawer>(document.body, "body > openclaw-memory-drawer");
+    };
+    try {
+      await sidebar.updateComplete;
+      const old = openDrawer();
+      await settle(old);
+      expect(old.textContent).toContain(recA.text);
+      const stale = await arm(old, "A_DRAFT_MUST_NOT_ESCAPE");
+      const oldLoad = old.load(); // A's second read is deliberately unresolved.
+      expect(listCalls().map(({ params }) => params.sessionKey)).toEqual([a, a]);
+      expect(writeCalls()).toEqual([]);
+
+      if (route === "sidebar") {
+        const handle = (globalThis as typeof globalThis & {
+          __laolaoSidebar?: { navigateSession(k: string): void };
+        }).__laolaoSidebar;
+        expect(handle).toBeDefined();
+        handle!.navigateSession(b); // public handle -> actual AppSidebar.selectSession
+        expect(navigate).toHaveBeenCalledExactlyOnceWith("chat", { search: search(b) });
+      } else {
+        go(search(b)); // purposely leave Lit's prop stale during the attack-free check
+      }
+      expect(new URLSearchParams(location.search).get("session")).toBe(b);
+      // Retained DOM reference simulates a stale queued click, even after removal.
+      stale.click(); // intentionally before awaiting any flush
+      expect(writeCalls()).toEqual([]);
+      if (route === "raw-url") sidebar.sessionKey = b;
+      await sidebar.updateComplete;
+      expect(old.isConnected).toBe(false);
+
+      const fresh = openDrawer();
+      expect(fresh).not.toBe(old);
+      await settle(fresh);
+      expect(listCalls().map(({ params }) => params.sessionKey)).toEqual([a, a, b]);
+      expect(fresh.textContent).toContain(recB.text);
+      expect(fresh.textContent).not.toContain(recA.text);
+      expect(q<HTMLTextAreaElement>(fresh, '[name="text"]').value).toBe("");
+      expect(q(fresh, ".laolao-memory-confirm").hidden).toBe(true);
+
+      finishLateA({ records: [{ ...recA, text: "DELAYED_A_FIXTURE" }] });
+      await oldLoad;
+      await settle(fresh);
+      expect(fresh.textContent).toContain(recB.text);
+      expect(fresh.textContent).not.toContain("DELAYED_A_FIXTURE");
+
+      const live = await arm(fresh, "B_FRESH_DRAFT");
+      live.click();
+      await settle(fresh);
+      const expected =
+        action === "remember"
+          ? { sessionKey: b, id: recB.id, kind: recB.kind, key: recB.key, text: "B_FRESH_DRAFT", tags: [], pinned: false }
+          : action === "forget"
+            ? { sessionKey: b, id: recB.id }
+            : { sessionKey: b, confirm: "CLEAR_CURRENT_MEMORY" };
+      expect(writeCalls()).toEqual([{ method: "pinkie.memory." + action, params: expected }]);
+      expect(listCalls().slice(2).every(({ params }) => params.sessionKey === b)).toBe(true);
+    } finally {
+      finishLateA({ records: [] });
+      sidebar.remove();
+      history.replaceState(stateBefore, "", hrefBefore);
+      document.documentElement.removeAttribute("data-laolao-mode");
+    }
+  });
+});

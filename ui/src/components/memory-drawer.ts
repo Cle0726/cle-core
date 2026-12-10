@@ -40,6 +40,8 @@ export class MemoryDrawer extends LitElement {
   @property({ attribute: false }) sessionKey = "";
   @property({ attribute: false }) mode = "chat";
   @property({ attribute: false }) onClose?: () => void;
+  /** The native sidebar validates the original session and route without retargeting. */
+  isScopeCurrent?: () => boolean;
 
   @state() private records: MemoryRecord[] = [];
   @state() private status = "正在读取当前模式…";
@@ -50,6 +52,7 @@ export class MemoryDrawer extends LitElement {
   @state() private armedId: string | null = null;
   @state() private clearConfirm = false;
 
+  private revoked = false;
   private editing: MemoryRecord | null = null;
   private loadSeq = 0;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -74,14 +77,38 @@ export class MemoryDrawer extends LitElement {
     document.removeEventListener("keydown", this.onKeydown);
     window.removeEventListener("laolao:modechange", this.onLeave);
     window.removeEventListener("popstate", this.onLeave);
-    clearTimeout(this.searchTimer);
-    clearTimeout(this.armTimer);
-    this.loadSeq += 1;
+    this.revoke();
     super.disconnectedCallback();
   }
 
   close() {
-    this.onClose?.();
+    const notify = this.onClose;
+    this.revoke();
+    notify?.();
+  }
+
+  private revoke() {
+    if (this.revoked) {
+      return;
+    }
+    this.revoked = true;
+    this.loadSeq += 1;
+    clearTimeout(this.searchTimer);
+    clearTimeout(this.armTimer);
+    this.request = null;
+    this.onClose = undefined;
+    this.isScopeCurrent = undefined;
+  }
+
+  ensureCurrentScope(): boolean {
+    if (this.revoked || !this.isConnected) {
+      return false;
+    }
+    if (this.isScopeCurrent?.() === false) {
+      this.close();
+      return false;
+    }
+    return true;
   }
 
   private call(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
@@ -106,6 +133,9 @@ export class MemoryDrawer extends LitElement {
   }
 
   async load() {
+    if (!this.ensureCurrentScope()) {
+      return;
+    }
     const seq = ++this.loadSeq;
     this.setStatus("正在读取当前模式…");
     try {
@@ -114,14 +144,14 @@ export class MemoryDrawer extends LitElement {
         { sessionKey: this.sessionKey, query: this.query, limit: 300 },
         MEMORY_REQUEST_TIMEOUT_MS,
       )) as { records?: unknown } | null;
-      if (seq !== this.loadSeq) {
+      if (seq !== this.loadSeq || !this.ensureCurrentScope()) {
         return;
       }
       const records = Array.isArray(result?.records) ? (result.records as MemoryRecord[]) : [];
       this.records = records;
       this.setStatus(listStatus(records.length, this.mode));
     } catch (error) {
-      if (seq !== this.loadSeq) {
+      if (seq !== this.loadSeq || !this.ensureCurrentScope()) {
         return;
       }
       this.records = [];
@@ -160,18 +190,29 @@ export class MemoryDrawer extends LitElement {
   }
 
   private async save() {
+    if (!this.ensureCurrentScope()) {
+      return;
+    }
     const payload = memoryPayload(this.draft, this.sessionKey, this.editing);
     try {
       await this.call("pinkie.memory.remember", payload, MEMORY_REQUEST_TIMEOUT_MS);
+      if (!this.ensureCurrentScope()) {
+        return;
+      }
       this.closeEditor();
       this.setStatus("已保存到当前模式，不会同步到其他模式");
       await this.load();
     } catch (error) {
-      this.setStatus(errorMessage(error) || "保存失败", true);
+      if (this.ensureCurrentScope()) {
+        this.setStatus(errorMessage(error) || "保存失败", true);
+      }
     }
   }
 
   private async forget(record: MemoryRecord) {
+    if (!this.ensureCurrentScope()) {
+      return;
+    }
     const id = String(record.id ?? "");
     if (this.armedId !== id) {
       clearTimeout(this.armTimer);
@@ -185,25 +226,38 @@ export class MemoryDrawer extends LitElement {
     this.armedId = null;
     try {
       await this.call("pinkie.memory.forget", { sessionKey: this.sessionKey, id: record.id });
+      if (!this.ensureCurrentScope()) {
+        return;
+      }
       this.setStatus("已从当前模式删除");
       await this.load();
     } catch (error) {
-      this.setStatus(errorMessage(error), true);
+      if (this.ensureCurrentScope()) {
+        this.setStatus(errorMessage(error), true);
+      }
     }
   }
 
   private async clearAll() {
+    if (!this.ensureCurrentScope()) {
+      return;
+    }
     try {
       const result = (await this.call(
         "pinkie.memory.clear",
         { sessionKey: this.sessionKey, confirm: "CLEAR_CURRENT_MEMORY" },
         MEMORY_REQUEST_TIMEOUT_MS,
       )) as { deleted?: number } | null;
+      if (!this.ensureCurrentScope()) {
+        return;
+      }
       this.clearConfirm = false;
       this.setStatus(`已清空 ${result?.deleted || 0} 条，仅限当前范围`);
       await this.load();
     } catch (error) {
-      this.setStatus(errorMessage(error) || "清空失败", true);
+      if (this.ensureCurrentScope()) {
+        this.setStatus(errorMessage(error) || "清空失败", true);
+      }
     }
   }
 

@@ -161,7 +161,21 @@ class AppSidebar extends LitElement {
   @property({ attribute: false }) collapsed = false;
   @property({ attribute: false }) connected = false;
   @property({ attribute: false }) canPairDevice = false;
-  @property({ attribute: false }) sessionKey = "";
+  private memorySessionKey = "";
+
+  @property({ attribute: false, noAccessor: true })
+  get sessionKey(): string {
+    return this.memorySessionKey;
+  }
+
+  set sessionKey(value: string) {
+    const previous = this.memorySessionKey;
+    if (value !== previous) {
+      this.closeMemoryDrawer();
+    }
+    this.memorySessionKey = value;
+    this.requestUpdate("sessionKey", previous);
+  }
   @property({ attribute: false }) sidebarPinnedRoutes: readonly SidebarNavRoute[] =
     DEFAULT_SIDEBAR_PINNED_ROUTES;
   @property({ attribute: false }) sidebarMoreExpanded = false;
@@ -259,9 +273,10 @@ class AppSidebar extends LitElement {
   /** K6 laolao-memory: the drawer is appended to <body> (like the injection)
    *  so its fixed layer is never clipped by the sidebar's own stacking box. */
   private openMemoryDrawer() {
-    if (this.memoryDrawer) {
+    if (this.memoryDrawer?.ensureCurrentScope()) {
       return;
     }
+    this.closeMemoryDrawer();
     // The installed skin may have started after Lit rendered the footer button.
     // Its public handle is published by the running script (not just a script tag).
     const legacy = this.legacyMemoryOwner();
@@ -270,23 +285,42 @@ class AppSidebar extends LitElement {
       return;
     }
     const drawer = document.createElement("openclaw-memory-drawer");
-    drawer.mode = document.documentElement.getAttribute("data-laolao-mode") || "chat";
-    drawer.sessionKey =
-      this.sessionKey ||
-      new URLSearchParams(globalThis.location?.search ?? "").get("session") ||
-      "";
+    const readRoute = () => new URL(document.location.href);
+    const readMode = () => document.documentElement.getAttribute("data-laolao-mode") || "chat";
+    const readGatewayKey = () => this.context?.gateway.snapshot.sessionKey ?? "";
+    const route = readRoute();
+    const routeKey = route.searchParams.get("session");
+    const sidebarKey = this.sessionKey;
+    const gatewayKey = readGatewayKey();
+    const mode = readMode();
+    const sessionKey = routeKey || sidebarKey || gatewayKey;
+    drawer.mode = mode;
+    drawer.sessionKey = sessionKey;
+    drawer.isScopeCurrent = () => {
+      // A direct history.pushState does not emit popstate. Validate at action
+      // and reply time as well as closing on the normal sidebar/session signals.
+      const current = readRoute();
+      return this.isConnected && this.memoryDrawer === drawer &&
+        drawer.sessionKey === sessionKey && drawer.mode === mode &&
+        this.sessionKey === sidebarKey && readGatewayKey() === gatewayKey &&
+        current.pathname === route.pathname &&
+        current.searchParams.get("session") === routeKey && readMode() === mode;
+    };
     drawer.request = (method, params) => {
       const client = this.gatewayClient;
       return client ? client.request(method, params) : Promise.reject(new Error(MEMORY_NOT_READY));
     };
-    drawer.onClose = () => this.closeMemoryDrawer();
+    drawer.onClose = () => this.closeMemoryDrawer(drawer);
     this.memoryDrawer = drawer;
     document.body.append(drawer);
   }
 
-  private closeMemoryDrawer() {
-    this.memoryDrawer?.remove();
+  private closeMemoryDrawer(drawer = this.memoryDrawer) {
+    if (!drawer || drawer !== this.memoryDrawer) {
+      return;
+    }
     this.memoryDrawer = null;
+    drawer.remove();
   }
 
   private legacyMemoryOwner() {
@@ -580,6 +614,9 @@ class AppSidebar extends LitElement {
   }
 
   private readonly selectSession = (sessionKey: string) => {
+    if (this.memoryDrawer && this.memoryDrawer.sessionKey !== sessionKey) {
+      this.closeMemoryDrawer();
+    }
     this.context?.gateway.setSessionKey(sessionKey);
     this.onNavigate?.("chat", {
       search: searchForSession(sessionKey),
@@ -587,6 +624,9 @@ class AppSidebar extends LitElement {
   };
 
   private readonly replaceCurrentSession = (sessionKey: string) => {
+    if (this.memoryDrawer && this.memoryDrawer.sessionKey !== sessionKey) {
+      this.closeMemoryDrawer();
+    }
     this.context?.gateway.setSessionKey(sessionKey);
     if (this.activeRouteId === "chat") {
       this.onNavigate?.("chat", {
