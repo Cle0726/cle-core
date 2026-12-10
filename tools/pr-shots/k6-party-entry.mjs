@@ -41,8 +41,8 @@
 //   - 820-light / 820-dark：run 48528727626 实测只有离屏侧栏里的切换器
 //     （box [-306,18,292,38]，真实指针点不到）；本版改为先点顶栏汉堡展开抽屉再点，
 //     是否验成以本次 run 的日志为准，这里不预先声明通过。
-//   - 抽屉展开后真实点击仍不可达时，脚本打印「未验证（真实点击不可达）」+ 全部候选
-//     坐标，不跑这一腿、也不报通过（这一条不让脚本变红）；腿内的等待仍然抛错。
+//   - 抽屉展开后真实点击仍不可达时，脚本直接抛错失败（错误里带全部候选坐标），
+//     不跑这一腿、也绝不报通过；腿内的等待同样抛错。
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-party-entry\.js(?:\?|$)/;
@@ -631,51 +631,49 @@ await captureShots({
       const reach = await reachSwitcher(page);
       let drawerOpened = reach.openedDrawer;
       if (!reach.target) {
-        // Not a pass and not a failure: the real click cannot be made here.
-        console.log(
-          `k6-party-entry ${width}-${theme}: 未验证（真实点击不可达） mode switcher ${JSON.stringify(reach.candidates)}`,
+        // A leg that cannot be clicked for real is a failed run, never a pass:
+        // the candidate coordinates stay in the message so the reachability
+        // can be read off a red run.
+        throw new Error(
+          `k6-party-entry ${width}-${theme}: real click out of reach for the mode switcher (drawer opened: ${drawerOpened}) candidates ${JSON.stringify(reach.candidates)}`,
         );
-        if (drawerOpened) {
-          await closeNavDrawer(page);
-        }
-      } else {
-        await installProbe(page);
-        if (await switchThroughMenu(page, "metre")) {
-          drawerOpened = true;
-        }
-        await waitForSessionAndMode(page, METRE_SESSION, "metre");
-        const detached = await readAfterMetre(page);
-        console.log(`k6-party-entry to-metre ${width}-${theme}: ${JSON.stringify(detached)}`);
-        assertDetached(detached, width, theme);
-
-        if (await switchThroughMenu(page, "chat")) {
-          drawerOpened = true;
-        }
-        await waitForSessionAndMode(page, CHAT_SESSION, "chat");
-        await page
-          .locator("#pinkie-party-entry")
-          .first()
-          .waitFor({ state: "attached", timeout: 30_000 });
-        await page
-          .locator("#pinkie-roundtable-entry")
-          .first()
-          .waitFor({ state: "attached", timeout: 30_000 });
-        if (drawerOpened) {
-          const restored = await closeNavDrawer(page);
-          console.log(`k6-party-entry ${width}-${theme}: nav drawer restored: ${restored}`);
-        }
-        await waitForEntryOnScreen(page);
-        await waitForPartyImage(page);
-        const returned = await readAfterReturn(page);
-        console.log(`k6-party-entry back-to-chat ${width}-${theme}: ${JSON.stringify(returned)}`);
-        assertReturned(returned, width, theme);
-        const back = await readEntries(page);
-        const legacyBack = await probeLegacyBlocked(page);
-        console.log(
-          `k6-party-entry mode-return ${width}-${theme}: ${JSON.stringify({ ...back, legacy: legacyBack })}`,
-        );
-        assertEntries(back, "mode-return", width, theme);
       }
+      await installProbe(page);
+      if (await switchThroughMenu(page, "metre")) {
+        drawerOpened = true;
+      }
+      await waitForSessionAndMode(page, METRE_SESSION, "metre");
+      const detached = await readAfterMetre(page);
+      console.log(`k6-party-entry to-metre ${width}-${theme}: ${JSON.stringify(detached)}`);
+      assertDetached(detached, width, theme);
+
+      if (await switchThroughMenu(page, "chat")) {
+        drawerOpened = true;
+      }
+      await waitForSessionAndMode(page, CHAT_SESSION, "chat");
+      await page
+        .locator("#pinkie-party-entry")
+        .first()
+        .waitFor({ state: "attached", timeout: 30_000 });
+      await page
+        .locator("#pinkie-roundtable-entry")
+        .first()
+        .waitFor({ state: "attached", timeout: 30_000 });
+      if (drawerOpened) {
+        const restored = await closeNavDrawer(page);
+        console.log(`k6-party-entry ${width}-${theme}: nav drawer restored: ${restored}`);
+      }
+      await waitForEntryOnScreen(page);
+      await waitForPartyImage(page);
+      const returned = await readAfterReturn(page);
+      console.log(`k6-party-entry back-to-chat ${width}-${theme}: ${JSON.stringify(returned)}`);
+      assertReturned(returned, width, theme);
+      const back = await readEntries(page);
+      const legacyBack = await probeLegacyBlocked(page);
+      console.log(
+        `k6-party-entry mode-return ${width}-${theme}: ${JSON.stringify({ ...back, legacy: legacyBack })}`,
+      );
+      assertEntries(back, "mode-return", width, theme);
     } catch (error) {
       console.log(
         `k6-party-entry mode-roundtrip ${width}-${theme} failed at ${page.url()}: ${JSON.stringify(diagnostics)}`,
