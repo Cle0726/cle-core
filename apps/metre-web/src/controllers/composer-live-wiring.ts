@@ -49,6 +49,7 @@ import {
   QUEUE_REMOVE_EVENT,
   QUEUE_REORDER_EVENT,
   QUEUE_STEER_EVENT,
+  type QueueEditEventDetail,
   type QueueItemEventDetail,
   type QueueReorderEventDetail,
 } from "../components/composer/metre-queue-strip.js";
@@ -171,7 +172,7 @@ export interface ComposerLiveWiringPorts {
     readonly text: string;
     readonly idempotencyKey: string;
   }) => void;
-  readonly onRestoreDraft?: (text: string) => void;
+  readonly onRestoreDraft?: (text: string, focusOrigin?: Element) => void;
   readonly readAttachmentContent?: (file: Blob) => Promise<string | undefined>;
   readonly createId?: () => string;
   readonly now?: () => number;
@@ -873,6 +874,10 @@ export class ComposerLiveWiring {
   }
 
   editQueuedItem(id: string): string | null {
+    return this.restoreQueuedItem(id);
+  }
+
+  private restoreQueuedItem(id: string, focusOrigin?: Element): string | null {
     const target = this.queue.find((item) => item.id === id);
     if (!target || queueItemInFlight(target)) {
       return null;
@@ -896,7 +901,11 @@ export class ComposerLiveWiring {
         }
       }
     }
-    this.ports.onRestoreDraft?.(result.draftText);
+    if (focusOrigin) {
+      this.ports.onRestoreDraft?.(result.draftText, focusOrigin);
+    } else {
+      this.ports.onRestoreDraft?.(result.draftText);
+    }
     this.ports.onChange();
     return result.draftText;
   }
@@ -1140,9 +1149,15 @@ export class ComposerLiveWiring {
       }
     };
     const onQueueEdit = (event: Event): void => {
-      const detail = (event as CustomEvent<QueueItemEventDetail>).detail;
+      const detail = (event as CustomEvent<QueueEditEventDetail>).detail;
       if (detail && typeof detail.id === "string") {
-        this.editQueuedItem(detail.id);
+        const origin = detail.focusOrigin;
+        const root =
+          typeof origin?.getRootNode === "function"
+            ? (origin.getRootNode() as Partial<ShadowRoot>)
+            : undefined;
+        const source = event.composedPath()[0];
+        this.restoreQueuedItem(detail.id, source && root?.host === source ? origin : undefined);
       }
     };
     const onQueueClear = (): void => {
@@ -1382,7 +1397,7 @@ export class ComposerLiveWiring {
 
 export interface ComposerLiveAppHost extends ComposerLiveEventTarget {
   recordOptimisticUserMessage(threadId: string, text: string, idempotencyKey?: string): void;
-  setComposerDraft(text: string): void;
+  setComposerDraft(text: string, focusOrigin?: Element): void;
 }
 
 /** Instantiates `ComposerLiveWiring`, binds all composer events to `app`, and returns one dispose handle. */
@@ -1395,7 +1410,7 @@ export function createBoundComposerWiring(
     readAttachmentContent: readBrowserFileAsBase64,
     onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) =>
       app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey),
-    onRestoreDraft: (text) => app.setComposerDraft(text),
+    onRestoreDraft: (text, focusOrigin) => app.setComposerDraft(text, focusOrigin),
     ...ports,
   });
   const unbind = wiring.bind(app);
