@@ -323,7 +323,7 @@ class ChatPane extends LitElement {
       }
       void this.planController?.refresh();
     }
-    void state.loadAssistantIdentity();
+    void this.loadAssistantIdentity(state);
     void refreshChatAvatar(state);
     void refreshChatMetadata(state).finally(() => state.requestUpdate?.());
     const subscriptionSync = syncSelectedSessionMessageSubscription(state);
@@ -564,6 +564,13 @@ class ChatPane extends LitElement {
 
   override createRenderRoot() {
     return this;
+  }
+
+  // The identity load writes the configured assistant name; re-apply the
+  // public-progress alias right after it lands.
+  private async loadAssistantIdentity(state: { loadAssistantIdentity: () => Promise<void> }) {
+    await state.loadAssistantIdentity();
+    this.publicProgressController?.prepare();
   }
 
   override connectedCallback() {
@@ -887,10 +894,12 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
-    // K6-15 progress: one-time v3 settings migration + default assistant-name
-    // alias. The legacy laolao-progress.js still owns the pane marker class
-    // until the visual cutover; like the other controllers this is a no-op
-    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    // K6-15 progress (laolao-progress.js): one-time v3 settings migration,
+    // default assistant-name alias and the pane marker class that scopes the
+    // public-progress styles in skin-theme.css. prepare() runs on mount, on
+    // every gateway snapshot, after each identity load and on mode
+    // change -- the points that write the assistant name. No DOM observer.
+    this.classList.add("pinkie-public-progress");
     const publicProgressController = createPublicProgressController({
       getSessionKey: () => this.state?.sessionKey ?? "",
       getAssistantName: () => this.state?.assistantName ?? "",
@@ -922,6 +931,11 @@ class ChatPane extends LitElement {
       }
     });
     publicProgressController.prepare();
+    const preparePublicProgress = () => this.publicProgressController?.prepare();
+    window.addEventListener("laolao:modechange", preparePublicProgress);
+    chatState.addCleanup(() => {
+      window.removeEventListener("laolao:modechange", preparePublicProgress);
+    });
     // K6-15 plan: native pinkie.plan.get orchestration, painted by the K6
     // plan-card-dom layer (syncPlanCard, run after every render). Both stay
     // inert while the legacy laolao-plan.js bridge is present. No DOM
@@ -1015,9 +1029,6 @@ class ChatPane extends LitElement {
         this.applyGatewaySnapshot(snapshot);
         void runStatusRuntime.connection(snapshot.connected);
         this.resumeController?.onConnectionChange(snapshot.connected);
-        if (snapshot.connected) {
-          this.publicProgressController?.prepare();
-        }
       }),
     );
     chatState.addCleanup(
@@ -1467,6 +1478,8 @@ class ChatPane extends LitElement {
       return;
     }
     state.assistantName = this.context.config.current.assistantIdentity.name;
+    // Every snapshot restores the configured name, including disconnects.
+    this.publicProgressController?.prepare();
     if (!snapshot.connected) {
       if (wasConnected) {
         this.connectionGeneration += 1;
@@ -1529,7 +1542,7 @@ class ChatPane extends LitElement {
         void finishStartup();
       });
       void refreshChatModelAuthStatus(state).finally(() => state.requestUpdate?.());
-      void state.loadAssistantIdentity();
+      void this.loadAssistantIdentity(state);
     }
     state.requestUpdate?.();
   }
