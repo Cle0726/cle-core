@@ -1,6 +1,10 @@
 // Control UI tests cover side-by-side helper behavior.
 import { describe, expect, it } from "vitest";
 import {
+  buildCatalogDisplayLookup,
+  buildChatModelOptionFromLookup,
+} from "../../lib/chat/model-ref.ts";
+import {
   computeSideBySidePickHint,
   computeSideBySideSendLabel,
   computeSideBySideToggleState,
@@ -40,6 +44,8 @@ import {
   sideBySideFailureReason,
   sideBySideLostMessage,
   sideBySideModelLabel,
+  sideBySideModelOptionsFromCatalog,
+  sideBySideModelValueKey,
   sideBySidePairStorageKey,
   sideBySidePanelPhase,
   sideBySideQuestionFor,
@@ -127,7 +133,6 @@ describe("isSideBySideLivePhase", () => {
 describe("sideBySideWords", () => {
   it("returns the metre copy only for metre mode", () => {
     expect(sideBySideWords("metre")).toEqual({
-      hint: "下一拍两个模型对着写",
       adopt: "留下这一边",
       discard: "都不留，回到刚才",
     });
@@ -137,7 +142,6 @@ describe("sideBySideWords", () => {
   it("falls back to the default copy for every other mode", () => {
     for (const mode of [undefined, null, "", "default", "pinkie"]) {
       expect(sideBySideWords(mode)).toEqual({
-        hint: "下一句用两个模型同时答",
         adopt: "用这一边继续",
         discard: "都不要，回到刚才",
       });
@@ -263,26 +267,15 @@ describe("computeSideBySideToggleState", () => {
       on: false,
       why: "先打开一个会话",
       disabled: true,
-      tip: "先打开一个会话",
     });
   });
 
-  it("shows the armed tip when switched on", () => {
+  it("stays enabled when switched on", () => {
     expect(computeSideBySideToggleState({ sessionKey: "agent:main:main", armed: true })).toEqual({
       on: true,
       why: "",
       disabled: false,
-      tip: "下一句会让两个模型同时答（再点一下取消）",
     });
-  });
-
-  it("uses the mode hint when idle and respects metre copy", () => {
-    expect(computeSideBySideToggleState({ sessionKey: "agent:main:main", mode: "metre" }).tip).toBe(
-      "下一拍两个模型对着写",
-    );
-    expect(
-      computeSideBySideToggleState({ sessionKey: "agent:main:main", mode: "default" }).tip,
-    ).toBe("下一句用两个模型同时答");
   });
 
   it("blocks with WAIT while comparing and with BUSY while running", () => {
@@ -467,6 +460,53 @@ describe("panel view model", () => {
     expect(sideBySideModelLabel("p/b", null)).toBe("p/b");
   });
 
+  it("maps the catalog to {value, label} options qualified as provider/id, dropping unavailable entries", () => {
+    const catalog = [
+      { id: "a", name: "模型甲", provider: "p" },
+      { id: "b", name: "", provider: "p" },
+      { id: "retired", name: "retired", provider: "p", available: false },
+    ];
+    expect(sideBySideModelOptionsFromCatalog(catalog)).toEqual([
+      { value: "p/a", label: "模型甲" },
+      { value: "p/b", label: "b" },
+    ]);
+  });
+
+  it("never double-qualifies an id that already carries its provider prefix", () => {
+    const catalog = [
+      { id: "openrouter/auto", name: "Auto", provider: "openrouter" },
+      { id: "plain", name: "Plain", provider: "openrouter" },
+    ];
+    expect(sideBySideModelOptionsFromCatalog(catalog)).toEqual([
+      { value: "openrouter/auto", label: "Auto" },
+      { value: "openrouter/plain", label: "Plain" },
+    ]);
+  });
+
+  it("picks the same selection value as the model picker for every catalog entry", () => {
+    const catalog = [
+      { id: "openrouter/auto", name: "Auto", provider: "openrouter" },
+      { id: "a", name: "模型甲", provider: "p" },
+      { id: "gpt-5", name: "GPT", provider: "codex" },
+    ];
+    const displayLookup = buildCatalogDisplayLookup(catalog);
+    expect(sideBySideModelOptionsFromCatalog(catalog).map((option) => option.value)).toEqual(
+      catalog.map((entry) => buildChatModelOptionFromLookup(entry, displayLookup).value),
+    );
+  });
+
+  it("normalizes a model value to the picker availability key", () => {
+    expect(sideBySideModelValueKey("  P/A  ")).toBe("p/a");
+    expect(sideBySideModelValueKey("codex/gpt-5")).toBe("openai/gpt-5");
+    expect(sideBySideModelValueKey("openai/gpt-5")).toBe("openai/gpt-5");
+    expect(sideBySideModelValueKey("gpt-5")).toBe("gpt-5");
+    expect(sideBySideModelValueKey("")).toBe("");
+  });
+
+  it("returns an empty list for an empty catalog", () => {
+    expect(sideBySideModelOptionsFromCatalog([])).toEqual([]);
+  });
+
   it("only keeps a composer question when there is no entry id", () => {
     expect(sideBySideQuestionFor("E-u1", "讲讲光合作用")).toBe("");
     expect(sideBySideQuestionFor(null, "讲讲光合作用")).toBe("讲讲光合作用");
@@ -583,7 +623,6 @@ describe("copy table", () => {
   it("keeps the panel copy verbatim", () => {
     expect(SIDE_BY_SIDE_COPY.title).toBe("并排答");
     expect(SIDE_BY_SIDE_COPY.sendLabel).toBe("并排发送");
-    expect(SIDE_BY_SIDE_COPY.pickLead).toBe("选两个模型，对这一题各答一份");
     expect(SIDE_BY_SIDE_COPY.statusFinal).toBe("答完了");
     expect(SIDE_BY_SIDE_COPY.statusFailed).toBe("未完成");
     expect(SIDE_BY_SIDE_UNSUPPORTED_MESSAGE).toBe("当前内核暂不支持并排对比回答");

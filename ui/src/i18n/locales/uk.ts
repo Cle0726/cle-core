@@ -436,6 +436,8 @@ export const uk: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "Профілі дозволів",
+      permissionPresetSaveFailed: "Не вдалося зберегти профіль: {error}",
     },
   },
   execApproval: {

@@ -1,3 +1,11 @@
+import {
+  createHandbookController,
+  type HandbookContext,
+  type HandbookController,
+  type HandbookControllerDeps,
+  type HandbookKitAdapter,
+  type HandbookTodayData,
+} from "../study-desk-views/handbook.ts";
 /**
  * Native Study Desk shell controller (migrated from `laolao-study-desk.js`).
  *
@@ -11,6 +19,11 @@
  * - ZERO new `window.__*` globals (all collaborators injected via options).
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
+import {
+  mountNotesView,
+  type NotesViewContext,
+  type NotesViewHandle,
+} from "../study-desk-views/notes.ts";
 import { createStudyDeskBoardViewSpec } from "./board.ts";
 import { createDrillViewSpec } from "./drill-view.ts";
 import {
@@ -107,6 +120,7 @@ export interface StudyDeskPaneRecord {
     notesRoute?: Record<string, unknown>;
     vocabRoute?: Record<string, unknown>;
     drillRoute?: Record<string, unknown>;
+    rewardSummary?: Record<string, unknown>;
     entryRef?: string;
     loadingSet?: boolean;
     focusAsk?: boolean;
@@ -142,6 +156,11 @@ interface WorkspaceRecord {
   conversation?: string;
 }
 
+interface NotesBinding {
+  mount: (pane: StudyDeskPaneRecord, host: HTMLElement) => NotesViewHandle;
+  dispose: () => void;
+}
+
 export interface StudyDeskControllerOptions {
   gwRequest?: StudyDeskRequestFn;
   getSessionKey?: () => string;
@@ -157,6 +176,15 @@ export interface StudyDeskControllerOptions {
   onApplyNightTheme?: () => void;
   onMountLearningInline?: (payload: unknown, slot: HTMLElement) => void;
   onMountLibraryShelf?: () => Promise<void> | void;
+  onStartDrill?: HandbookControllerDeps["startDrill"];
+  onOpenLessonPoint?: HandbookControllerDeps["openLessonPoint"];
+  onOpenMaterials?: HandbookControllerDeps["openMaterials"];
+  onRetryWrongAttempt?: HandbookControllerDeps["retryWrongAttempt"];
+  onOpenLibraryPage?: HandbookControllerDeps["openLibraryPage"];
+  onQuizNotes?: NotesViewContext["quizNotes"];
+  onRetryAttempt?: NotesViewContext["retryAttempt"];
+  onAttachCorrection?: NotesViewContext["attachCorrection"];
+  onOpenLibrary?: NotesViewContext["openLibrary"];
   storage?: Storage;
   document?: Document;
   window?: Window;
@@ -322,6 +350,7 @@ export function createStudyDeskController(
             deskView: rawView,
             notesRoute: config.notesRoute as Record<string, unknown> | undefined,
             vocabRoute: config.vocabRoute as Record<string, unknown> | undefined,
+            rewardSummary: config.rewardSummary as Record<string, unknown> | undefined,
           },
           z: i + 1,
           host: null,
@@ -384,6 +413,7 @@ export function createStudyDeskController(
             view: p.view,
             notesRoute: p.state.notesRoute,
             vocabRoute: p.state.vocabRoute,
+            rewardSummary: p.view === "reward" ? p.state.rewardSummary : undefined,
             z: p.z,
           })),
         }),
@@ -746,21 +776,39 @@ export function createStudyDeskController(
             | { title?: string; subtitle?: string; payload?: Record<string, unknown> }
             | undefined) ?? {};
         const title = focus.title || "今日练习";
-        const heading = el("h2", "greet", `${String(data.date ?? "")} · ${title}`);
+        const left = el("div", "h-left");
+        const right = el("div", "h-right");
+        // Page header: the date sits in .desk-date-row, where the handbook adds 本月 → / 剪报本.
+        const rawDate = String(data.date ?? "");
+        const date = new Date(`${rawDate}T12:00:00+08:00`);
+        const dateLabel = Number.isFinite(date.getTime())
+          ? `${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日 · 星期${"日一二三四五六"[date.getUTCDay()]}`
+          : rawDate;
+        const dateRow = el("div", "desk-date-row");
+        dateRow.append(el("div", "date", dateLabel));
+        const heading = el("h2", "greet", `${rawDate} · ${title}`);
         const startBtn = button(
           "开始练习",
           () => void startSetForPane(pane, focus.payload),
           "task",
         );
-        const content = el("div", "h-left");
-        content.append(
+        left.append(
+          dateRow,
           heading,
           el("p", "home-subtitle", focus.subtitle || "先从一小组开始。"),
           startBtn,
         );
-        host.append(content);
+        host.append(left, right);
         if (pane.state.demo) {
           host.append(el("small", "demo-label", "示意数据"));
+        }
+        const hb = getHandbook();
+        if (hb && host.isConnected) {
+          try {
+            hb.mountToday(host, data as HandbookTodayData, handbookContext(pane));
+          } catch (error) {
+            console.warn("[study-desk] handbook", error);
+          }
         }
       })
       .catch((error: unknown) => {
@@ -1393,6 +1441,9 @@ export function createStudyDeskController(
       if (id === "drill" && opts) {
         pane.state.drillRoute = opts;
       }
+      if (id === "reward" && opts) {
+        pane.state.rewardSummary = opts;
+      }
       if (!views.has(id)) {
         notice("这一页正在准备，请稍后再试");
         return;
@@ -1433,6 +1484,7 @@ export function createStudyDeskController(
         }
       }
       views.delete(id);
+      spec.dispose?.();
     };
   }
 
@@ -1651,6 +1703,133 @@ export function createStudyDeskController(
     }
   };
 
+  const handbookKit = (): HandbookKitAdapter | null => {
+    const kit = options.deskKit?.();
+    return kit ? (kit as unknown as HandbookKitAdapter) : null;
+  };
+  let handbook: HandbookController | null = null;
+  const getHandbook = (): HandbookController | null => {
+    const kit = handbookKit();
+    if (!kit) {
+      return null;
+    }
+    handbook ??= createHandbookController({
+      kit,
+      startDrill: options.onStartDrill,
+      revealOrigin: options.onRevealOrigin
+        ? (origin) => options.onRevealOrigin?.(origin)
+        : undefined,
+      openLessonPoint: options.onOpenLessonPoint,
+      openMaterials: options.onOpenMaterials,
+      retryWrongAttempt: options.onRetryWrongAttempt,
+      openLibraryPage: options.onOpenLibraryPage,
+    });
+    return handbook;
+  };
+  const handbookContext = (pane: StudyDeskPaneRecord): HandbookContext => ({
+    pane,
+    motion,
+    local: () => pane.state,
+    request: (method, params, timeout) => request(method, params ?? {}, timeout) as Promise<never>,
+    go: (id, opts) => goPane(pane, id, opts),
+    desk: {
+      askRef: (ref, title) => void askBiqi(`${title}\n${ref}`),
+      startSet: (opts) => void startSetForPane(pane, opts),
+    },
+  });
+  const registerHandbookView = (id: "month" | "clippings" | "entry", title: string): void => {
+    registerView(id, {
+      title,
+      mount: (host) => {
+        const hb = getHandbook();
+        if (!hb) {
+          host.append(el("p", "desk-empty", "手账正在连接"));
+          return;
+        }
+        const ctx = handbookContext(focusedPane());
+        if (id === "month") {
+          hb.mountMonth(host, ctx);
+          return;
+        }
+        return id === "clippings" ? hb.mountClippingsView(host, ctx) : hb.mountEntryView(host, ctx);
+      },
+    });
+  };
+  registerHandbookView("month", "本月");
+  registerHandbookView("clippings", "剪报本");
+  registerHandbookView("entry", "手账条目");
+  async function revealNoteRef(ref: string): Promise<void> {
+    try {
+      const resolved = await request<{ cards?: Array<{ origin?: Record<string, unknown> }> }>(
+        "pinkie.learning.ref.resolve",
+        { refs: [ref] },
+      );
+      options.onRevealOrigin?.(resolved.cards?.[0]?.origin);
+    } catch (error) {
+      notice(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  function buildNotesContext(pane: StudyDeskPaneRecord): NotesViewContext {
+    return {
+      desk: {
+        icon,
+        sticker,
+        local: () => pane.state,
+        isFocused: () => isFocused(pane),
+        askRef: (ref, label) => {
+          void askBiqi(`请帮我讲清楚「${label}」，先引导我回忆。\n\n[[DESK_REF_V1 ${ref}]]`).catch(
+            (error: unknown) => notice(error instanceof Error ? error.message : String(error)),
+          );
+        },
+        revealRef: (ref) => void revealNoteRef(ref),
+        openBuiltinModel,
+      },
+      pane: { state: pane.state },
+      motion,
+      local: () => pane.state,
+      sessionKey: conversationKey,
+      request,
+      startDrill: (opts) => goPane(pane, "drill", { ...opts }),
+      openConversation: () => toggleChat(true),
+      quizNotes: options.onQuizNotes,
+      retryAttempt: options.onRetryAttempt,
+      attachCorrection: options.onAttachCorrection,
+      openLibrary: options.onOpenLibrary,
+    };
+  }
+
+  // Notebook view (from laolao-study-desk-notes.js): created on first mount, disposed by destroy().
+  let notes: NotesBinding | null = null;
+  const notesBinding = (): NotesBinding => {
+    if (notes) {
+      return notes;
+    }
+    const live = new Set<NotesViewHandle>();
+    notes = {
+      mount: (pane, host) => {
+        const handle = mountNotesView(host, buildNotesContext(pane));
+        live.add(handle);
+        return {
+          keydown: (event) => handle.keydown(event),
+          pause: () => handle.pause(),
+          resume: () => handle.resume(),
+          unmount: () => {
+            live.delete(handle);
+            handle.unmount();
+          },
+        };
+      },
+      dispose: () => {
+        for (const handle of live) {
+          handle.unmount();
+        }
+        live.clear();
+      },
+    };
+    return notes;
+  };
+
   registerView("today", {
     title: "今日",
     mount: (host) => mountTodayView(focusedPane(), host),
@@ -1679,6 +1858,16 @@ export function createStudyDeskController(
         notice(error instanceof Error ? error.message : String(error)),
       );
     },
+  });
+
+  registerView("notes", {
+    title: "笔记本",
+    icon: "notebook-text",
+    mount: (host, ctx) =>
+      notesBinding().mount(
+        workspace().panes.find((p) => p.state === ctx.pane?.state) ?? focusedPane(),
+        host,
+      ),
   });
 
   win.addEventListener("pinkie:session-selected", onSessionSelected);
@@ -1714,16 +1903,29 @@ export function createStudyDeskController(
     saveWorkspace();
   }
 
+  let destroyed = false;
   function destroy(): void {
+    if (destroyed) {
+      return;
+    }
+    destroyed = true;
     if (state.root) {
       unmount();
     }
+    notes?.dispose();
+    notes = null;
     win.removeEventListener("pinkie:session-selected", onSessionSelected);
     win.removeEventListener("laolao:modechange", onReconcile);
     win.removeEventListener("popstate", onReconcile);
     win.removeEventListener("pinkie:night", onReconcile);
     win.removeEventListener("pagehide", onPageHide);
-    drillSpec.dispose();
+    // The native drill can be replaced in the registry but remains owned by this host.
+    for (const spec of new Set([drillSpec, ...views.values()])) {
+      spec.dispose?.();
+    }
+    views.clear();
+    handbook?.dispose();
+    handbook = null;
   }
 
   return {
