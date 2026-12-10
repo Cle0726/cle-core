@@ -238,21 +238,113 @@ const scenario = {
 /**
  * The real menu, never a hand-set attribute: the native switcher stands down
  * while the page still carries laolao-mode-switcher.js
- * (mode-switcher-boot.ts:79-103), so the pinkie bundle is driving. A trigger
- * or an option that never turns visible fails the run, it is never skipped.
+ * (mode-switcher-boot.ts:79-103), so the pinkie bundle is driving.
+ *
+ * The click has to be a real pointer click, so the candidate inside the
+ * viewport wins: at narrow widths a second switcher can sit in the off-canvas
+ * sidebar, where Playwright still reports it visible but cannot click it.
+ * Nothing is skipped — no in-viewport candidate fails the run with the list.
  */
-async function switchThroughMenu(page, mode) {
-  const trigger = page.locator(MODE_SWITCHER).filter({ visible: true }).first();
-  await trigger.waitFor({ state: "visible", timeout: 30_000 });
-  await trigger.click();
-  const option = page
-    .locator(`.laolao-mode-menu__option[data-mode="${mode}"]`)
-    .filter({ visible: true })
-    .first();
-  await option.waitFor({ state: "visible", timeout: 30_000 });
-  await option.click();
+async function clickInViewport(page, selector, what) {
+  await page.locator(selector).first().waitFor({ state: "attached", timeout: 30_000 });
+  const candidates = await page.evaluate((sel) => {
+    return [...document.querySelectorAll(sel)].map((node, index) => {
+      const box = node.getBoundingClientRect();
+      const layout = getComputedStyle(node);
+      const painted = layout.display !== "none" && layout.visibility !== "hidden";
+      return {
+        index,
+        label: node.getAttribute("aria-label"),
+        text: (node.textContent ?? "").trim(),
+        box: [
+          Math.round(box.left),
+          Math.round(box.top),
+          Math.round(box.width),
+          Math.round(box.height),
+        ],
+        inViewport:
+          painted &&
+          box.width > 0 &&
+          box.height > 0 &&
+          box.right > 0 &&
+          box.bottom > 0 &&
+          box.left < innerWidth &&
+          box.top < innerHeight,
+      };
+    });
+  }, selector);
+  console.log(`k6-party-entry ${what}: ${JSON.stringify(candidates)}`);
+  const target = candidates.find((candidate) => candidate.inViewport);
+  if (!target) {
+    throw new Error(`no in-viewport ${what}: ${JSON.stringify(candidates)}`);
+  }
+  const locator = page.locator(selector).nth(target.index);
+  await locator.waitFor({ state: "visible", timeout: 30_000 });
+  await locator.click();
 }
 
+async function switchThroughMenu(page, mode) {
+  await clickInViewport(page, MODE_SWITCHER, "mode switcher");
+  await clickInViewport(
+    page,
+    `.laolao-mode-menu__option[data-mode="${mode}"]`,
+    `mode option ${mode}`,
+  );
+}
+
+/**
+ * The final shot is the Chat state after the way back, so the entry has to be
+ * on screen and uncovered: the mode transition cover can still be up when the
+ * route and the attribute have already settled.
+ */
+async function waitForEntryOnScreen(page) {
+  const covers = await page.evaluate(() => {
+    return [...document.querySelectorAll(".laolao-mode-transition, .pk-metre-transition")].map(
+      (cover) => cover.className,
+    );
+  });
+  console.log(`k6-party-entry covers before the final shot: ${JSON.stringify(covers)}`);
+  try {
+    await page.waitForFunction(
+      () => {
+        const node = document.querySelector("#pinkie-party-entry");
+        if (!node) {
+          return false;
+        }
+        const box = node.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return Boolean(top && (top === node || node.contains(top)));
+      },
+      null,
+      { timeout: 30_000 },
+    );
+  } catch (error) {
+    const state = await page
+      .evaluate(() => {
+        const node = document.querySelector("#pinkie-party-entry");
+        const box = node?.getBoundingClientRect();
+        const top = box
+          ? document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+          : null;
+        return {
+          entry: box
+            ? [
+                Math.round(box.left),
+                Math.round(box.top),
+                Math.round(box.width),
+                Math.round(box.height),
+              ]
+            : null,
+          top: top ? `${top.tagName}.${top.className}` : null,
+          covers: [
+            ...document.querySelectorAll(".laolao-mode-transition, .pk-metre-transition"),
+          ].map((cover) => cover.className),
+        };
+      })
+      .catch(() => null);
+    throw new Error(`party entry never came on screen: ${JSON.stringify(state)}`, { cause: error });
+  }
+}
 /** Route and presentation both have to settle; a timeout fails the run. */
 async function waitForSessionAndMode(page, sessionKey, mode) {
   await page.waitForFunction(
@@ -442,6 +534,7 @@ await captureShots({
         .locator("#pinkie-roundtable-entry")
         .first()
         .waitFor({ state: "attached", timeout: 30_000 });
+      await waitForEntryOnScreen(page);
       await waitForPartyImage(page);
       const returned = await readAfterReturn(page);
       console.log(`k6-party-entry back-to-chat ${width}-${theme}: ${JSON.stringify(returned)}`);
