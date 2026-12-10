@@ -127,38 +127,74 @@ async function ready(page, theme) {
   await page.locator(targetRows).first().waitFor({ state: "attached", timeout: 30_000 });
 }
 
-async function releaseDelayedRow(page, gateway) {
-  // This is the real session-manager gateway refresh event, not an input event.
-  // Defer only the next list; require it to belong to the real Metre sidebar.
-  const before = await page.evaluate(() => {
-    const mock = window.openclawControlUiE2eGateway;
-    const count = mock.requests.filter((request) => request.method === "sessions.list").length;
-    mock.deferNext("sessions.list");
+// The Pinkie session manager debounces refresh by 250ms. A native sessions.list
+// can race ahead of it; arm the method-only mock deferral at the matching send,
+// not at dispatch. All frames still travel unchanged through the installed mock.
+function waitForSidebarList() {
+  const mock = window.openclawControlUiE2eGateway;
+  const proto = window.WebSocket.prototype;
+  const originalSend = proto.send;
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      proto.send = originalSend;
+      reject(new Error("fixture: the Metre sidebar did not send its active sessions.list"));
+    }, 10_000);
+    proto.send = function (raw) {
+      // Both the native gateway client and the Pinkie sidebar send JSON text.
+      const frame = typeof raw === "string" ? JSON.parse(raw) : null;
+      const p = frame?.params;
+      if (
+        frame?.type !== "req" || frame.method !== "sessions.list" || !frame.id ||
+        p?.agentId !== "metre" || p.archived !== false ||
+        p.includeLastMessage !== true || p.limit !== 1000
+      ) {
+        return originalSend.call(this, raw);
+      }
+      proto.send = originalSend;
+      window.clearTimeout(timer);
+      mock.deferNext(frame.method);
+      originalSend.call(this, raw);
+      resolve({ id: frame.id, socket: this });
+    };
+    // Real gateway refresh notification, not a synthetic input or hover.
     window.dispatchEvent(new Event("laolao:sessions-changed"));
-    return count;
   });
-  await page.waitForFunction(
-    (index) => window.openclawControlUiE2eGateway.requests
-      .filter((request) => request.method === "sessions.list").length > index,
-    before,
-    { timeout: 10_000 },
-  );
-  const first = (await gateway.getRequests("sessions.list"))[before];
-  assert.ok(
-    first?.params?.agentId === "metre" && first.params.includeLastMessage === true,
-    "fixture: deferral was not consumed by the Metre sidebar sessions.list",
-  );
-  assert.equal(await page.locator(targetRows).filter({ hasText: LATE_TITLE }).count(), 0);
-  await page.evaluate(({ key, patch }) => {
-    const mock = window.openclawControlUiE2eGateway;
-    // Same JS task: the changed data is first available with this release;
-    // any later refresh gets the same source data, not a rollback to the seed.
-    mock.patchSession(key, patch);
-    mock.resolveDeferred("sessions.list");
-  }, {
-    key: TARGET,
-    patch: { label: LATE_TITLE, displayName: LATE_TITLE, lastMessagePreview: LATE_PREVIEW },
-  });
+}
+
+async function releaseDelayedRow(page, gateway) {
+  const held = await page.evaluateHandle(waitForSidebarList);
+  try {
+    const id = await held.evaluate((request) => request.id);
+    const request = (await gateway.getRequests("sessions.list")).find((entry) => entry.id === id);
+    assert.deepEqual(request?.params, {
+      agentId: "metre", archived: false, includeLastMessage: true, limit: 1000,
+    }, "fixture: deferral was not consumed by the Metre sidebar sessions.list");
+    assert.equal(await page.locator(targetRows).filter({ hasText: LATE_TITLE }).count(), 0);
+
+    const released = await page.evaluate(({ held: { id, socket }, key, patch }) => {
+      const mock = window.openclawControlUiE2eGateway;
+      let received = false;
+      const onMessage = (event) => {
+        const reply = JSON.parse(event.data);
+        if (reply.type === "res" && reply.id === id && reply.ok === true) received = true;
+      };
+      socket.addEventListener("message", onMessage);
+      try {
+        // One task: change the real mock data, then release the pending reply.
+        mock.patchSession(key, patch);
+        mock.resolveDeferred("sessions.list");
+        return received;
+      } finally {
+        socket.removeEventListener("message", onMessage);
+      }
+    }, {
+      held, key: TARGET,
+      patch: { label: LATE_TITLE, displayName: LATE_TITLE, lastMessagePreview: LATE_PREVIEW },
+    });
+    assert.ok(released, "fixture: release did not reply to the held Metre sidebar request");
+  } finally {
+    await held.dispose();
+  }
   await page.locator(targetRows).filter({ hasText: LATE_TITLE }).first()
     .waitFor({ state: "attached", timeout: 10_000 });
 }
