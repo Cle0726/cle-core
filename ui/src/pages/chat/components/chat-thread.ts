@@ -51,6 +51,8 @@ import {
   type ProcessSnapshotGetter,
 } from "./chat-timeline-render.ts";
 import { renderWelcomeState, resolveAssistantDisplayAvatar } from "./chat-welcome.ts";
+import "./side-by-side-panel.ts";
+import type { SideBySidePanelHandlers, SideBySidePanelView } from "./side-by-side-panel.ts";
 
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
 const deletedMessagesMap = new Map<string, DeletedMessages>();
@@ -121,6 +123,9 @@ type ChatThreadProps = {
   onFocusComposer?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
+  /** K6-8d native side-by-side comparison panel, rendered at the end of the thread. */
+  sideBySidePanel?: SideBySidePanelView | null;
+  sideBySidePanelHandlers?: SideBySidePanelHandlers;
   messageActions?: MessageActionsRuntime;
   messageActionsVersion?: number;
   messageActionModels?: ModelCatalogEntry[];
@@ -891,6 +896,12 @@ export function renderChatThread(input: ChatThreadProps) {
           ${ref(redrawThreadNoticesOnHostMount)}
         ></div>
         ${renderRealtimeTalkConversation(props)}
+        ${props.sideBySidePanel
+          ? html`<laolao-side-by-side-panel
+              .view=${props.sideBySidePanel}
+              .handlers=${props.sideBySidePanelHandlers ?? null}
+            ></laolao-side-by-side-panel>`
+          : nothing}
       </div>
     </div>
   `;
