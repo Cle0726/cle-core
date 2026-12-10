@@ -60,12 +60,108 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import { RECAP_DISMISSED_MONTH_STORAGE_KEY } from "../controllers/recap-telemetry-wire.js";
 import type { CompareModel } from "../state/compare-state.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import { loadScenarioFixture } from "../testing/scenario-loader.js";
 import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
 const THREAD_ID = "t1";
+
+describe("MetreApp live recap boot", () => {
+  afterEach(() => {
+    document.querySelector("metre-app")?.remove();
+    localStorage.removeItem(RECAP_DISMISSED_MONTH_STORAGE_KEY);
+  });
+
+  it("loads from the live session model, persists dismissal, and stops listening on detach", async () => {
+    const request = vi.fn(async (_method: string, _params: Readonly<Record<string, unknown>>) => ({
+      totals: { input: 100, output: 25 },
+      sessions: [{ key: "t1", input: 100, output: 25 }],
+      latency: { sampleCount: 1, avgFirstTokenMs: 100, avgTotalMs: 300, p95TotalMs: 300 },
+    }));
+    const app = document.createElement("metre-app");
+    app.model = { ...app.model, rpc: { request }, sessions: [{ key: "t1", label: "主对话" }] };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    expect(request).not.toHaveBeenCalledWith("sessions.usage", expect.anything());
+
+    app.model = { ...app.model, connection: "connected" };
+    await vi.waitFor(() => expect(app.shadowRoot?.querySelector("metre-recap-bar")).not.toBeNull());
+    expect(request).toHaveBeenCalledWith("sessions.usage", {
+      sessions: ["t1"],
+      month: expect.stringMatching(/^\d{4}-\d{2}$/),
+    });
+
+    app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));
+    await app.updateComplete;
+    expect(app.shadowRoot?.querySelector("metre-recap-bar")).toBeNull();
+    expect(localStorage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toMatch(/^\d{4}-\d{2}$/);
+    app.remove();
+    localStorage.removeItem(RECAP_DISMISSED_MONTH_STORAGE_KEY);
+    app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));
+    expect(localStorage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it("refreshes live usage when an onThreadEvent arrives after the throttle window", async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method !== "sessions.usage") {
+        return {};
+      }
+      return { sessions: [{ key: THREAD_ID }], totals: { input: 1, output: 2 } };
+    });
+    const app = document.createElement("metre-app");
+    app.model = {
+      ...app.model,
+      rpc: { request },
+      sessions: [{ key: THREAD_ID, label: "Test" }],
+      connection: "connected",
+    };
+    document.body.appendChild(app);
+    await vi.waitFor(() => expect(app.shadowRoot?.querySelector("metre-recap-bar")).not.toBeNull());
+    const usageCalls = () => request.mock.calls.filter(([method]) => method === "sessions.usage");
+    expect(usageCalls()).toHaveLength(1);
+    const now = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 60_000);
+    try {
+      app.onThreadEvent(envelope(1));
+      expect(usageCalls()).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("renders live context as the composer's usage-ratio unless the shell supplies telemetrySummary", async () => {
+    const totals = { input: 100, output: 25, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
+    const latency = { sampleCount: 1, avgFirstTokenMs: 10, avgTotalMs: 30, p95TotalMs: 30 };
+    const request = vi.fn(async () => ({
+      sessions: [{ key: THREAD_ID }],
+      totals,
+      latency,
+      context: { used: 128, limit: 512 },
+    }));
+    const app = document.createElement("metre-app");
+    app.model = {
+      ...app.model,
+      rpc: { request },
+      sessions: [{ key: THREAD_ID, label: "Test" }],
+      connection: "connected",
+    };
+    document.body.appendChild(app);
+    const usageRatio = () => app.shadowRoot?.querySelector("metre-composer-bar")?.getAttribute("usage-ratio");
+    await vi.waitFor(() => expect(usageRatio()).toBe("0.25"));
+    app.model = {
+      ...app.model,
+      telemetrySummary: {
+        usage: totals,
+        latency,
+        context: { used: 384, limit: 512, approximate: false, compactionBudget: null },
+      },
+    };
+    await app.updateComplete;
+    expect(usageRatio()).toBe("0.75");
+  });
+});
 
 function envelope(sequence: number, kind = "assistant_message"): ThreadEventEnvelope {
   return { sequence, threadId: THREAD_ID, kind, at: sequence * 10, payload: { n: sequence } };
