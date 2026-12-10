@@ -190,6 +190,34 @@ describe("syncWorkspaceRailEntries", () => {
     expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
     expect(document.getElementById(ROUNDTABLE_ENTRY_STYLE_ID)).toBeNull();
   });
+
+  it("detaches links mounted before Metre and mounts fresh nodes on return", () => {
+    const rail = addRail();
+    syncWorkspaceRailEntries();
+    const party = document.getElementById(PARTY_ENTRY_ID);
+    const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID);
+    expect(party?.isConnected).toBe(true);
+    expect(roundtable?.isConnected).toBe(true);
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    syncWorkspaceRailEntries();
+
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
+    expect(party?.isConnected).toBe(false);
+    expect(roundtable?.isConnected).toBe(false);
+    expect(rail.querySelector(`#${PARTY_ENTRY_ID}`)).toBeNull();
+    expect(rail.querySelector(`#${ROUNDTABLE_ENTRY_ID}`)).toBeNull();
+
+    document.documentElement.removeAttribute("data-laolao-mode");
+    syncWorkspaceRailEntries();
+
+    const next = document.getElementById(PARTY_ENTRY_ID);
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(party);
+    expect(next?.parentElement).toBe(rail);
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).not.toBe(roundtable);
+  });
 });
 
 describe("renderSessionWorkspaceRail roundtable wiring", () => {
