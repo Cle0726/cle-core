@@ -1232,7 +1232,7 @@ export async function bootstrap(): Promise<void> {
       theme,
       locked,
       streaming,
-      ...composerWiring.syncAndProjectModelPatch({ sessionKey: selectedKey, streaming, locked, connected: gateway.getState() === "connected", sendKey: currentSettings.sendKey }),
+      ...composerWiring.syncAndProjectModelPatch({ sessionKey: selectedKey, sessionTempoRow: sessions.find(row => row.key === selectedKey) ?? null, streaming, locked, connected: gateway.getState() === "connected", sendKey: currentSettings.sendKey }),
       lockStatus,
       lockController,
       onLockUnlocked: handleLockUnlocked,

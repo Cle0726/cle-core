@@ -1488,6 +1488,10 @@ export class MetreApp extends LitElement {
             <metre-tempo-chip
               slot="tempo"
               .tier=${this.model.composerLive?.tempoTier ?? "off"}
+              .allowed=${this.model.composerLive?.sessionTempo?.allowed}
+              .inherited=${this.model.composerLive?.sessionTempo?.inherited ?? false}
+              .disabled=${!this.model.composerLive || (this.model.composerLive.sessionTempo?.disabled ?? false)}
+              .controlled=${this.model.composerLive?.sessionTempo !== undefined}
             ></metre-tempo-chip>
             <metre-draft-stash
               slot="stash"

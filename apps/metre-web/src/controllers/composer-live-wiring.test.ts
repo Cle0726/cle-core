@@ -409,6 +409,53 @@ describe("ComposerLiveWiring streaming queue, steer, cancel, and auto-dequeue", 
 });
 
 describe("ComposerLiveWiring tempo persistence, error surfacing, attachments, quote, and slash commands", () => {
+  it("projects the server default and writes an explicit off only once, without optimistic state", async () => {
+    const h = createWiringHarness();
+    const row = { key: "s1", effectiveThinkingLevel: "low", thinkingLevels: [{ id: "low" }, { id: "off" }] };
+    const sync = { sessionKey: "s1", sessionTempoRow: row, connected: true, locked: false, streaming: false };
+    h.wiring.syncSessionState(sync);
+    expect(h.wiring.getState()).toMatchObject({ tempoTier: "low", sessionTempo: {
+      inherited: true, allowed: ["off", "low"], disabled: false,
+    } });
+    let accept!: () => void;
+    h.request.mockImplementationOnce(() => new Promise<void>(resolve => { accept = resolve; }));
+    h.target.dispatchEvent(new MetreTempoChangeEvent("ultra"));
+    expect(h.request).not.toHaveBeenCalled();
+    h.target.dispatchEvent(new MetreTempoChangeEvent("off"));
+    h.target.dispatchEvent(new MetreTempoChangeEvent("low"));
+    expect(h.request.mock.calls).toEqual([["sessions.patch", { key: "s1", thinkingLevel: "off" }]]);
+    expect(h.wiring.getState()).toMatchObject({ tempoTier: "low", sessionTempo: {disabled: true} });
+    h.refreshSessions.mockImplementationOnce(async () => {
+      h.wiring.syncSessionState({ ...sync, sessionTempoRow: { ...row, thinkingLevel: "off" } });
+    });
+    accept();
+    await vi.waitFor(() => expect(h.wiring.getState()).toMatchObject({
+      tempoTier: "off", sessionTempo: {inherited: false, disabled: false},
+    }));
+  });
+
+  it("rejects without storing a fake selected tier, and ignores edits without a live session", async () => {
+    const h = createWiringHarness();
+    const sync = { connected: true, locked: false, streaming: false };
+    h.wiring.syncSessionState({ ...sync, sessionKey: null, sessionTempoRow: null });
+    h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.wiring.getState().sessionTempo?.disabled).toBe(true);
+    const sessionTempoRow = {
+      key: "s1", thinkingLevel: "future-tier", effectiveThinkingLevel: "low",
+      thinkingLevels: [{id:"future-tier"}, {id:"low"}, {id:"high"}],
+    };
+    h.wiring.syncSessionState({ ...sync, sessionKey: "s1", sessionTempoRow });
+    h.request.mockRejectedValueOnce(new Error("permission denied"));
+    h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
+    await vi.waitFor(() => expect(h.wiring.getState().sessionTempo?.disabled).toBe(false));
+    expect(h.wiring.getState()).toMatchObject({
+      tempoTier: "low", sessionTempo: { allowed: ["low", "high"], inherited: true },
+    });
+    expect(h.storage.getItem(TEMPO_SESSION_STORAGE_KEY)).toBeNull();
+    expect(h.wiring.getRuntimeError()).not.toBeNull();
+  });
+
   it("persists metre-tempo-change per session and sends thinking parameter in chat.send", async () => {
     const storage = createMemoryStorage();
     const h = createWiringHarness({ storage });

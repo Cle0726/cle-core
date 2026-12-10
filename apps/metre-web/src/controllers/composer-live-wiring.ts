@@ -25,6 +25,7 @@ import {
   type QueueSendState,
 } from "../state/composer-queue-store.js";
 import type { StorageLike } from "../state/workspace-prefs-bridge.js";
+import type { SessionRow } from "../transport/rpc-types.js";
 import {
   clearQuotedReply,
   consumeQuotedReplyForSubmit,
@@ -128,6 +129,11 @@ export interface LiveQueuedMessage extends ComposerQueueItem {
 export interface ComposerLiveState {
   readonly sendKey: SendKeyPreference;
   readonly tempoTier: TempoTier;
+  readonly sessionTempo?: {
+    readonly allowed: readonly TempoTier[];
+    readonly inherited: boolean;
+    readonly disabled: boolean;
+  };
   readonly queuePaused?: boolean;
   readonly queuedItems: readonly ComposerQueueItem[];
   readonly attachments: AttachmentModel;
@@ -137,6 +143,8 @@ export interface ComposerLiveState {
 
 export interface ComposerSessionSyncInput {
   readonly sessionKey: string | null;
+  /** Live list row; null means no session, undefined retains the offline composer. */
+  readonly sessionTempoRow?: SessionRow | null;
   readonly streaming: boolean;
   readonly locked: boolean;
   readonly connected: boolean;
@@ -451,6 +459,8 @@ export class ComposerLiveWiring {
 
   private sendKey: SendKeyPreference;
   private activeSessionKey: string | null = null;
+  private tempoRow: SessionRow | null | undefined;
+  private readonly pendingTempo = new Set<string>();
   private activeStreaming = false;
   private locked = false;
   private connected = false;
@@ -494,9 +504,17 @@ export class ComposerLiveWiring {
       this.locked || !this.activeSessionKey
         ? []
         : visibleQueueItems(this.queue, this.activeSessionKey);
+    const selection = this.resolveTempoSelection(this.activeSessionKey);
+    const allowed = this.allowedTempo();
     return {
       sendKey: this.sendKey,
-      tempoTier: this.resolveTempoSelection(this.activeSessionKey).tier,
+      tempoTier: selection.tier,
+      ...(this.tempoRow !== undefined ? { sessionTempo: {
+        allowed,
+        inherited: !selection.explicit,
+        disabled: !this.activeSessionKey || this.locked || !this.connected ||
+          !allowed.length || this.pendingTempo.has(this.activeSessionKey),
+      } } : {}),
       queuedItems: visibleQueue,
       ...(!this.locked && this.activeSessionKey && this.pausedSessions.has(this.activeSessionKey)
         ? { queuePaused: true }
@@ -529,6 +547,13 @@ export class ComposerLiveWiring {
     readonly tier: TempoTier;
     readonly explicit: boolean;
   } {
+    if (this.tempoRow !== undefined && sessionKey === this.activeSessionKey) {
+      const tier = this.tempoRow?.thinkingLevel;
+      const effective = this.tempoRow?.effectiveThinkingLevel;
+      return isTempoTier(tier) ? {tier, explicit: true} : {
+        tier: isTempoTier(effective) ? effective : "off", explicit: false,
+      };
+    }
     if (sessionKey) {
       const perSession = this.sessionTempos.get(sessionKey);
       if (perSession !== undefined) {
@@ -543,6 +568,43 @@ export class ComposerLiveWiring {
 
   setSendKey(sendKey: SendKeyPreference): void {
     this.sendKey = sendKey;
+  }
+
+  private allowedTempo(): readonly TempoTier[] {
+    const offered = this.tempoRow?.thinkingLevels;
+    return Array.isArray(offered)
+      ? TEMPO_TIER_ORDER.filter(tier => offered.some(level => level?.id === tier)) : [];
+  }
+
+  private async commitTempo(tier: TempoTier): Promise<void> {
+    if (this.tempoRow === undefined) {
+      this.setTempoTier(tier);
+      return;
+    }
+    const key = this.activeSessionKey;
+    if (!key || this.tempoRow?.key !== key || this.locked || !this.connected ||
+        !this.allowedTempo().includes(tier) || this.pendingTempo.has(key)) {
+      return;
+    }
+    // One in-flight change per session. Keep rendering the last server row until
+    // refresh confirms the new value; a late reply never selects another session.
+    this.pendingTempo.add(key);
+    this.ports.onChange();
+    try {
+      await this.ports.rpc.request("sessions.patch", { key, thinkingLevel: tier });
+      if (!this.disposed) {
+        await this.ports.refreshSessions();
+      }
+    } catch (error) {
+      if (!this.disposed && this.activeSessionKey === key) {
+        this.reportError(error, "思考档位未保存");
+      }
+    } finally {
+      this.pendingTempo.delete(key);
+      if (!this.disposed) {
+        this.ports.onChange();
+      }
+    }
   }
 
   setTempoTier(tier: TempoTier, sessionKey: string | null = this.activeSessionKey): void {
@@ -660,6 +722,7 @@ export class ComposerLiveWiring {
     const becameAvailable = input.connected && !input.locked && (!this.connected || this.locked);
     this.connectionKnown = true;
     this.activeSessionKey = input.sessionKey;
+    this.tempoRow = input.sessionTempoRow;
     this.activeStreaming = input.streaming;
     this.locked = input.locked;
     this.connected = input.connected;
@@ -1106,7 +1169,7 @@ export class ComposerLiveWiring {
     const onTempoChange = (event: Event): void => {
       const detail = (event as CustomEvent<{ tier?: unknown }>).detail;
       if (isTempoTier(detail?.tier)) {
-        this.setTempoTier(detail.tier);
+        void this.commitTempo(detail.tier);
       }
     };
     const onAttach = (event: Event): void => {
