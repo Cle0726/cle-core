@@ -47,3 +47,11 @@
 | `patch/apply-chat-timeline.mjs`                | 基准 `71806012`；末改 `6890089b`                                                                                                                                                         | K3 #25：时间线投影、早回显、同发折叠与按记录时间排序                                                                                       | 已同步（sha256 匹配）     | 未发布；`core/k3-25-chat-timeline`@`292f4485`；版本待查                                                                                        |
 | `patch/apply-optimistic-user-reconcile.mjs`    | 基准 `71806012`；末改 `16c46f12`                                                                                                                                                         | K3 #26：按发送 runId 对账，删掉乐观用户行                                                                                                  | 已同步（sha256 匹配）     | 未发布；`core/k3-26-optimistic-user-reconcile`@`5fef8ade`；版本待查                                                                            |
 | `patch/apply-work-first-chat.mjs`              | 基准 `71806012`；末改 `fb37826a`                                                                                                                                                         | K3 #27：工作会话里 assistant-media 镜像替换它复制的原生回复                                                                                | 已同步（sha256 匹配）     | 未发布；`core/k3-27-work-first-chat`@`04a296e8`；版本待查                                                                                      |
+
+## K6 迁注入：配套旧注入守卫与合并顺序
+
+K6 把 super-pinkie `ui/injections/` 的旧注入迁成原生模块时，若旧注入要保留（部分迁移），就要配一个 super-pinkie 守卫 PR，让旧注入在原生模块在时让位。下表登记两边的合并顺序。
+
+| cle-core 单                 | 配套 super-pinkie 单                                                  | 旧注入                   | 合并顺序                                                                                                            |
+| --------------------------- | --------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| #623（model-picker 列表面） | #904（`syncCatalogSurface` 与 4 个列表面 document 处理各加 1 行让位） | `laolao-model-picker.js` | **#904 先合或同批合**：否则打包里的旧注入没有守卫，会和原生 Lit 各画一条 `.pinkie-model-filters`，互抢 `row.hidden` |
