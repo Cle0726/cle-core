@@ -1300,6 +1300,10 @@ describe("grouped chat rendering", () => {
     const rows = Array.from(container.querySelectorAll("[data-tool-kind]"));
     expect(rows.map((row) => row.getAttribute("data-tool-kind"))).toEqual(["search", "read"]);
 
+    // Each row also carries a colored kind dot, matched to the same kind.
+    const dots = Array.from(container.querySelectorAll(".chat-tool-dot"));
+    expect(dots.map((dot) => dot.getAttribute("data-kind"))).toEqual(["search", "read"]);
+
     // The header keeps its native label and adds the classified summary.
     const summary = expectElement(container, ".chat-activity-group__summary", HTMLButtonElement);
     expect(summary.textContent).toContain("Activity: 2 tools");
@@ -1309,7 +1313,7 @@ describe("grouped chat rendering", () => {
     expect(kindSummary.textContent).toContain("读取 1");
   });
 
-  it("marks only the last tool row of a live group, without auto-expanding it", () => {
+  it.each([false, true])("renders live tool rows with legacy stream present: %s", (legacy) => {
     const container = document.createElement("div");
     document.body.append(container);
     const group: MessageGroup = {
@@ -1342,13 +1346,32 @@ describe("grouped chat rendering", () => {
       isStreaming: true,
     };
 
-    renderMessageGroups(container, [group], {
-      isToolMessageExpanded: (id) => (id === "activity:live-tool-group" ? true : undefined),
-    });
+    if (legacy) {
+      vi.stubGlobal("__laolaoToolStream", { refresh: vi.fn() });
+    }
+    try {
+      renderMessageGroups(container, [group], {
+        isToolMessageExpanded: (id) => (id === "activity:live-tool-group" ? true : undefined),
+      });
+    } finally {
+      if (legacy) {
+        vi.unstubAllGlobals();
+      }
+    }
 
     const live = Array.from(container.querySelectorAll("[data-tool-live]"));
     expect(live).toHaveLength(1);
     expect(live[0]?.getAttribute("data-tool-kind")).toBe("exec");
+    // Only the live row gets the pulsing badge; the dot still marks every row.
+    const badges = Array.from(container.querySelectorAll(".chat-tool-live-badge"));
+    expect(badges).toHaveLength(legacy ? 0 : 1);
+    if (!legacy) {
+      expect(live[0]?.querySelector(".chat-tool-live-badge")).not.toBeNull();
+    }
+    const dots = Array.from(container.querySelectorAll(".chat-tool-dot"));
+    expect(dots.map((dot) => dot.getAttribute("data-kind"))).toEqual(
+      legacy ? [] : ["read", "exec"],
+    );
     // Summary wording switches to the running form.
     const kindSummary = expectElement(container, ".chat-activity-group__kinds", HTMLElement);
     expect(kindSummary.textContent).toContain("工具实时输出");

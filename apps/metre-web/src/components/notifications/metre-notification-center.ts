@@ -101,10 +101,6 @@ export class MetreNotificationCenter extends LitElement {
     .title {
       font-weight: 600;
       color: var(--metre-text);
-    }
-    .summary {
-      font-size: 13px;
-      color: var(--metre-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -156,7 +152,6 @@ export class MetreNotificationCenter extends LitElement {
             ${item.title}
             ${item.count > 1 ? html`<span class="count">· ${item.count}</span>` : nothing}
           </span>
-          <span class="summary">${item.summary}</span>
         </div>
         <div class="actions">
           ${!item.read

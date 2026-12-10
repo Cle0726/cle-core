@@ -4,9 +4,6 @@
 // transport parser, through BoardController and main.ts's projection into the
 // live score pane. No socket, filesystem or gateway module (the gateway side of
 // the same flow is src/gateway/metre-board-pending.test.ts).
-//
-// The `it.fails` case is a known defect written with the correct expectation:
-// drop `.fails` in the PR that fixes it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MetreEnsembleBoard } from "../components/ensemble/metre-ensemble-board.js";
 import "../components/ensemble/metre-ensemble-board.js";
@@ -105,9 +102,7 @@ describe("K8-4 late approval score wiring", () => {
     actions.dispose();
   });
 
-  // Known defect: an initial snapshot failure reaches the board as an empty,
-  // error-free model, so the live score pane never says the read failed.
-  it.fails("shows an initial snapshot error on the live score pane", async () => {
+  it("shows an initial snapshot error on the live score pane", async () => {
     const model = projectBoardStateToEnsembleModel({
       status: "error",
       messageZh: "读取失败",
