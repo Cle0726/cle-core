@@ -282,6 +282,7 @@ export function projectBoardStateToEnsembleModel(state: BoardControllerState): E
     pendingCount: state.snapshot?.pending.length ?? 0,
     loading: state.status === "loading",
     stale: state.status === "stale",
+    error: state.status === "error",
   };
 }
 
@@ -795,6 +796,7 @@ export function bindLiveShellActions(
     if (!sessionKey) {
       return;
     }
+    ports.composerWiring?.pauseQueued(sessionKey);
     void ports.rpc.request("chat.abort", { sessionKey }).catch((error: unknown) => {
       ports.onSendError?.(error);
     });
