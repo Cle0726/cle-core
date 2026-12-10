@@ -69,6 +69,8 @@ export interface EnsembleBoardModel {
   readonly pendingCount: number;
   readonly loading: boolean;
   readonly stale: boolean;
+  /** The board read failed with no earlier snapshot to fall back on. */
+  readonly error?: boolean;
   /** Pre-formatted elapsed-time text for the "奏了多久" tile, e.g. "12 分钟". */
   readonly elapsedLabel?: string | null;
   /** The concurrency cap for the "在奏 / 上限" tile's denominator. */
@@ -219,6 +221,7 @@ export class MetreEnsembleBoard extends LitElement {
     /* ---------- head: mark + title, transport actions ---------- */
     .board-head {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -227,7 +230,7 @@ export class MetreEnsembleBoard extends LitElement {
       display: flex;
       align-items: center;
       gap: 10px;
-      min-width: 0;
+      flex: none;
     }
     .board-logo {
       width: 22px;
@@ -239,12 +242,12 @@ export class MetreEnsembleBoard extends LitElement {
       margin: 0;
       font: 400 22px/1.2 var(--metre-serif, Georgia, serif);
       color: var(--metre-text, #1b1a18);
-      overflow: hidden;
-      text-overflow: ellipsis;
       white-space: nowrap;
     }
     .board-head__actions {
       display: flex;
+      flex-wrap: wrap;
+      max-width: 100%;
       align-items: center;
       gap: 8px;
       flex: none;
@@ -443,6 +446,10 @@ export class MetreEnsembleBoard extends LitElement {
       background: var(--metre-sidebar, #f0efeb);
       border-bottom: 1px solid var(--metre-line, #e4e2dc);
       border-radius: 14px 14px 0 0;
+    }
+    .inline-error {
+      color: var(--metre-danger);
+      font-size: 0.875rem;
     }
     .loading,
     .empty-state {
@@ -663,7 +670,9 @@ export class MetreEnsembleBoard extends LitElement {
           : nothing}
         ${model.loading
           ? html`<div class="loading" role="status">正在读取总谱…</div>`
-          : this.renderVoiceList(visible)}
+          : model.error
+            ? html`<p class="inline-error" role="alert">读取失败</p>`
+            : this.renderVoiceList(visible)}
       </section>
     `;
   }
