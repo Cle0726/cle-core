@@ -18,10 +18,24 @@
 // each and party before roundtable; a missing entry fails the run, it is never
 // skipped.
 //
+// Mode round trip (every width / theme, after the remount check): the real
+// legacy menu drives both legs — `button.laolao-mode-switcher`, then
+// `.laolao-mode-menu__option[data-mode="metre"]` — and the page has to reach
+// `?session=agent:metre:main` with `data-laolao-mode === "metre"` inside the
+// document the probe pinned. Both entries captured before the switch must be
+// detached, and no entry may be left in the document or inside the rail. The
+// way back through `[data-mode="chat"]` has to reach `?session=agent:main:main`
+// with `data-laolao-mode === "chat"` and put two brand new nodes — one each,
+// party before roundtable — into the rail, which then go through
+// assertEntries. Every wait throws on timeout, nothing in this leg is skipped,
+// and the screenshot is the Chat state after the way back.
+//
 // 重挂的第二条路径（离开 Metre 再回来）在这个 harness 里**没有验成**，不是通过：
 // run 48478006740 实测——点 `.laolao-mode-menu__option[data-mode="metre"]` 之后 30s 内
 // `data-laolao-mode` 始终不是 metre（lib.mjs:164-168 记着：pinkie 模式下 legacy 模式切换器会按
-// session / 存储模式重算 data-laolao-mode，Metre 要通过 session 进）。这里不假装测过。
+// session / 存储模式重算 data-laolao-mode，Metre 要通过 session 进）。上面的真菜单腿补上了显式
+// `pinkie.guard.metreStatus` 夹具与 session/mode 双等待；它是否成立以 CI 实跑日志为准，这里不预先
+// 声明通过。
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-party-entry\.js(?:\?|$)/;
@@ -30,6 +44,11 @@ const blocked = new Set();
 const COLLAPSED_RAIL = ".chat-workspace-rail--collapsed";
 const EXPANDED_RAIL = ".chat-workspace-rail:not(.chat-workspace-rail--collapsed)";
 const RAIL_TOGGLE = "button.chat-workspace-rail__collapse-toggle";
+
+const MODE_SWITCHER = "button.laolao-mode-switcher";
+const CHAT_SESSION = "agent:main:main";
+const METRE_SESSION = "agent:metre:main";
+const diagnosticsByPage = new WeakMap();
 
 async function waitForPartyImage(page) {
   await page
@@ -162,12 +181,218 @@ async function probeLegacyBlocked(page) {
   return probe;
 }
 
+/** Default mock session row (control-ui-e2e.ts:409-423) with the key the switcher asks for. */
+function sessionRow(key) {
+  return {
+    contextTokens: null,
+    displayName: "Main",
+    hasActiveRun: false,
+    key,
+    kind: "direct",
+    label: "Main",
+    model: "gpt-5.5",
+    modelProvider: "openai",
+    status: "done",
+    totalTokens: 0,
+    updatedAt: Date.now(),
+  };
+}
+
+/** sessions.list envelope (control-ui-e2e.ts:567-578) carrying exactly one row. */
+function sessionsList(key) {
+  return {
+    count: 1,
+    defaults: { contextTokens: null, model: "gpt-5.5", modelProvider: "openai" },
+    path: "",
+    sessions: [sessionRow(key)],
+    ts: Date.now(),
+  };
+}
+
+const scenario = {
+  assistantName: "Pinkie",
+  sessionKey: CHAT_SESSION,
+  methodResponses: {
+    "skills.status": {
+      workspaceDir: "/mock/workspace",
+      managedSkillsDir: "/mock/skills",
+      skills: [],
+    },
+    "pinkie.session.lineage": { children: {}, states: {}, away: {} },
+    "pinkie.session.title.metadata": { rows: {} },
+    // The switcher gives up silently when fetchStatus cannot read a boolean
+    // `locked` (laolao-metre-lock.js:59-70 / :294-310), so this stays explicit.
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
+    // resolveTargetSession asks for agentIdForMode(mode.id): metre → metre,
+    // every other mode → main (laolao-mode-switcher.js:255 / :261-296).
+    "sessions.list": {
+      cases: [
+        { match: { agentId: "metre" }, response: sessionsList(METRE_SESSION) },
+        { match: { agentId: "main" }, response: sessionsList(CHAT_SESSION) },
+        { match: {}, response: sessionsList(CHAT_SESSION) },
+      ],
+    },
+  },
+};
+
+/**
+ * The real menu, never a hand-set attribute: the native switcher stands down
+ * while the page still carries laolao-mode-switcher.js
+ * (mode-switcher-boot.ts:79-103), so the pinkie bundle is driving. A trigger
+ * or an option that never turns visible fails the run, it is never skipped.
+ */
+async function switchThroughMenu(page, mode) {
+  const trigger = page.locator(MODE_SWITCHER).filter({ visible: true }).first();
+  await trigger.waitFor({ state: "visible", timeout: 30_000 });
+  await trigger.click();
+  const option = page
+    .locator(`.laolao-mode-menu__option[data-mode="${mode}"]`)
+    .filter({ visible: true })
+    .first();
+  await option.waitFor({ state: "visible", timeout: 30_000 });
+  await option.click();
+}
+
+/** Route and presentation both have to settle; a timeout fails the run. */
+async function waitForSessionAndMode(page, sessionKey, mode) {
+  await page.waitForFunction(
+    ([key, target]) =>
+      new URLSearchParams(location.search).get("session") === key &&
+      document.documentElement.getAttribute("data-laolao-mode") === target,
+    [sessionKey, mode],
+    { timeout: 30_000 },
+  );
+}
+
+/** Pin the two live nodes and the document identity, so a full reload shows up later. */
+async function installProbe(page) {
+  const installed = await page.evaluate(() => {
+    const party = document.querySelector("#pinkie-party-entry");
+    const roundtable = document.querySelector("#pinkie-roundtable-entry");
+    if (!party || !roundtable) {
+      return false;
+    }
+    window["__k6PartyEntryProbe"] = {
+      doc: document,
+      timeOrigin: performance.timeOrigin,
+      party,
+      roundtable,
+    };
+    return true;
+  });
+  if (!installed) {
+    throw new Error("mode round trip: no entries to pin before the switch");
+  }
+}
+
+/** The document once Metre is up, measured against the pinned probe. */
+async function readAfterMetre(page) {
+  return page.evaluate(() => {
+    const probe = window["__k6PartyEntryProbe"];
+    return {
+      sameDocument: Boolean(
+        probe && probe.doc === document && probe.timeOrigin === performance.timeOrigin,
+      ),
+      partyConnected: probe ? probe.party.isConnected : null,
+      roundtableConnected: probe ? probe.roundtable.isConnected : null,
+      documentParty: document.querySelectorAll("#pinkie-party-entry").length,
+      documentRoundtable: document.querySelectorAll("#pinkie-roundtable-entry").length,
+      railParty: document.querySelectorAll(".chat-workspace-rail #pinkie-party-entry").length,
+      railRoundtable: document.querySelectorAll(".chat-workspace-rail #pinkie-roundtable-entry")
+        .length,
+      rails: document.querySelectorAll(".chat-workspace-rail").length,
+      session: new URLSearchParams(location.search).get("session"),
+      mode: document.documentElement.getAttribute("data-laolao-mode"),
+    };
+  });
+}
+
+function assertDetached(state, width, theme) {
+  const stage = `to-metre ${width}-${theme}`;
+  if (!state.sameDocument) {
+    throw new Error(`${stage}: the switch left the pinned document (probe lost)`);
+  }
+  if (state.partyConnected !== false || state.roundtableConnected !== false) {
+    throw new Error(
+      `${stage}: old entries still connected ${state.partyConnected}/${state.roundtableConnected}`,
+    );
+  }
+  if (state.documentParty !== 0 || state.documentRoundtable !== 0) {
+    throw new Error(
+      `${stage}: entries left in the document ${state.documentParty}/${state.documentRoundtable}`,
+    );
+  }
+  if (state.railParty !== 0 || state.railRoundtable !== 0) {
+    throw new Error(
+      `${stage}: entries left in the rail ${state.railParty}/${state.railRoundtable}`,
+    );
+  }
+}
+
+/** The document once Chat is back, measured against the pinned probe. */
+async function readAfterReturn(page) {
+  return page.evaluate(() => {
+    const probe = window["__k6PartyEntryProbe"];
+    const parties = document.querySelectorAll("#pinkie-party-entry");
+    const roundtables = document.querySelectorAll("#pinkie-roundtable-entry");
+    const party = parties[0] ?? null;
+    const roundtable = roundtables[0] ?? null;
+    return {
+      sameDocument: Boolean(
+        probe && probe.doc === document && probe.timeOrigin === performance.timeOrigin,
+      ),
+      partyCount: parties.length,
+      roundtableCount: roundtables.length,
+      freshParty: Boolean(party && probe && party !== probe.party),
+      freshRoundtable: Boolean(roundtable && probe && roundtable !== probe.roundtable),
+      sameParent: Boolean(party && roundtable && party.parentElement === roundtable.parentElement),
+      partyFirst: Boolean(
+        party &&
+        roundtable &&
+        (party.compareDocumentPosition(roundtable) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      ),
+      session: new URLSearchParams(location.search).get("session"),
+      mode: document.documentElement.getAttribute("data-laolao-mode"),
+    };
+  });
+}
+
+function assertReturned(state, width, theme) {
+  const stage = `back-to-chat ${width}-${theme}`;
+  if (!state.sameDocument) {
+    throw new Error(`${stage}: the way back left the pinned document (probe lost)`);
+  }
+  if (state.partyCount !== 1 || state.roundtableCount !== 1) {
+    throw new Error(
+      `${stage}: expected one entry each, found ${state.partyCount}/${state.roundtableCount}`,
+    );
+  }
+  if (!state.freshParty || !state.freshRoundtable) {
+    throw new Error(
+      `${stage}: entries are not new nodes ${state.freshParty}/${state.freshRoundtable}`,
+    );
+  }
+  if (!state.sameParent || !state.partyFirst) {
+    throw new Error(`${stage}: party is not before roundtable inside one parent`);
+  }
+}
+
 await captureShots({
   name: "k6-party-entry",
   route: "chat",
   widths: [1440, 820],
-  scenario: { assistantName: "Pinkie", sessionKey: "agent:main:main" },
+  scenario,
   async prepare({ page }) {
+    const diagnostics = [];
+    diagnosticsByPage.set(page, diagnostics);
+    page.on("pageerror", (error) => {
+      diagnostics.push(`pageerror: ${error.message}`);
+    });
+    page.on("console", (message) => {
+      if (message.type() === "error") {
+        diagnostics.push(`console: ${message.text()}`);
+      }
+    });
     await page.route(BLOCKED, (route) => {
       blocked.add(new URL(route.request().url()).pathname);
       return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
@@ -197,10 +422,48 @@ await captureShots({
     );
     assertEntries(remounted, "remount", width, theme);
 
-    // 离开 Metre 的重挂没有验成（见文件头），只把已量的部分说清楚，不当成通过。
-    console.log(
-      `k6-party-entry ${width}-${theme}: rail 重渲染后的重挂已量（initial / remount-expanded / remount）；离开 Metre 后的重挂未验证（harness 无法进入 Metre）`,
-    );
+    // Mode round trip through the real menu: Chat → Metre → Chat.
+    const diagnostics = diagnosticsByPage.get(page) ?? [];
+    try {
+      await installProbe(page);
+      await switchThroughMenu(page, "metre");
+      await waitForSessionAndMode(page, METRE_SESSION, "metre");
+      const detached = await readAfterMetre(page);
+      console.log(`k6-party-entry to-metre ${width}-${theme}: ${JSON.stringify(detached)}`);
+      assertDetached(detached, width, theme);
+
+      await switchThroughMenu(page, "chat");
+      await waitForSessionAndMode(page, CHAT_SESSION, "chat");
+      await page
+        .locator("#pinkie-party-entry")
+        .first()
+        .waitFor({ state: "attached", timeout: 30_000 });
+      await page
+        .locator("#pinkie-roundtable-entry")
+        .first()
+        .waitFor({ state: "attached", timeout: 30_000 });
+      await waitForPartyImage(page);
+      const returned = await readAfterReturn(page);
+      console.log(`k6-party-entry back-to-chat ${width}-${theme}: ${JSON.stringify(returned)}`);
+      assertReturned(returned, width, theme);
+      const back = await readEntries(page);
+      const legacyBack = await probeLegacyBlocked(page);
+      console.log(
+        `k6-party-entry mode-return ${width}-${theme}: ${JSON.stringify({ ...back, legacy: legacyBack })}`,
+      );
+      assertEntries(back, "mode-return", width, theme);
+    } catch (error) {
+      console.log(
+        `k6-party-entry mode-roundtrip ${width}-${theme} failed at ${page.url()}: ${JSON.stringify(diagnostics)}`,
+      );
+      throw error;
+    }
+
+    if (diagnostics.length > 0) {
+      console.log(
+        `k6-party-entry ${width}-${theme}: page diagnostics ${JSON.stringify(diagnostics)}`,
+      );
+    }
 
     if (blocked.size === 0) {
       // Not fatal for the shot, but the evidence would be ambiguous: say so.
