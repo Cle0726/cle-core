@@ -40,6 +40,10 @@ import {
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
 import type { ProcessSnapshotGetter } from "./components/chat-timeline-render.ts";
+import type {
+  SideBySidePanelHandlers,
+  SideBySidePanelView,
+} from "./components/side-by-side-panel.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
 import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
 import type { QueueSteerView } from "./queue-steer-native.ts";
@@ -148,6 +152,8 @@ export type ChatProps = {
   onChatScroll?: (event: Event) => void;
   basePath?: string;
   composerControls?: TemplateResult | typeof nothing;
+  /** K6-8d native side-by-side toggle + model-pair row, forwarded to the composer. */
+  sideBySideControls?: TemplateResult | typeof nothing;
   /** K6 composer-tray: the 「深度研究」 switch; omitted when the pane has no gateway. */
   research?: ChatComposerResearch;
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
@@ -167,6 +173,9 @@ export type ChatProps = {
   /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
   getProcessSnapshot?: ProcessSnapshotGetter;
   processCardRenderVersion?: number;
+  /** K6-8d native side-by-side comparison panel, forwarded to the thread. */
+  sideBySidePanel?: SideBySidePanelView | null;
+  sideBySidePanelHandlers?: SideBySidePanelHandlers;
 };
 
 export function resetChatViewState(paneId?: string) {
@@ -222,6 +231,8 @@ export function renderChat(props: ChatProps) {
     onEditMessage: props.onEditMessage,
     getProcessSnapshot: props.getProcessSnapshot,
     processCardRenderVersion: props.processCardRenderVersion,
+    sideBySidePanel: props.sideBySidePanel,
+    sideBySidePanelHandlers: props.sideBySidePanelHandlers,
     messageActions: props.messageActions,
     messageActionsVersion: props.messageActionsVersion,
     messageActionModels: props.messageActionModels,
@@ -262,6 +273,7 @@ export function renderChat(props: ChatProps) {
     realtimeTalkDetail: props.realtimeTalkDetail,
     realtimeTalkConversation: props.realtimeTalkConversation,
     composerControls: props.composerControls,
+    sideBySideControls: props.sideBySideControls,
     research: props.research,
     getDraft: props.getDraft,
     onDraftChange: props.onDraftChange,

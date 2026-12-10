@@ -1,9 +1,16 @@
 /* WebGL 模式转场的补层。基础胶囊、配色和小纹理由 laolao-theme.css 提供；
    本文件只把它们接到新的画布、揭幕和完成反馈上。 */
-.laolao-mode-transition--fx {
+/* Own the native cover even if the later-injected classic theme would
+   hide the shell or its base layout is not active during the handoff. */
+.laolao-mode-transition.laolao-mode-transition--fx {
   --laolao-transition-tip: 255, 240, 248;
   --laolao-transition-ring: 239, 95, 158;
   --laolao-transition-glow: 231, 77, 145;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  overflow: hidden;
+  isolation: isolate;
   display: block;
   background: transparent;
   opacity: 1;
