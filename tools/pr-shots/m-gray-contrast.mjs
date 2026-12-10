@@ -10,7 +10,7 @@
 // anything is thrown: a target that is not in the DOM, an empty session list or a text that is
 // not the expected one is a failure, never a silent skip. Sidebar targets at 820 first open the
 // real drawer (.topbar-nav-toggle); a drawer that will not open is reported, not skipped.
-// The rules under test live in ui/src/styles/boot/896-m-gray-contrast.css (auto-collected by
+// The rules under test live in ui/src/styles/boot/897-m-gray-contrast.css (auto-collected by
 // ui/src/boot/registry.ts); skin-theme.css / metre-contrast.css never reach the control-ui bundle.
 // Run with:
 //   SHOTS_MODE=pinkie node --import tsx tools/pr-shots/m-gray-contrast.mjs --out shots
@@ -357,6 +357,39 @@ function listProbe() {
   };
 }
 
+// 820 的「关抽屉」输入区实拍自检：抽屉关着时 .shell-nav 不接收事件、.shell-nav-backdrop 不画
+// （ui/src/styles/layout.mobile.css:108-149）。这张图要当输入区验收，所以先把「抽屉确实关着、
+// 顶层元素没被遮罩 / 抽屉盖住」量出来写进日志；任何一条不成立都按失败算，不把带遮罩的图当输入区验收。
+function closedDrawerCheck({ selector, text }) {
+  const toggle = document.querySelector(".topbar-nav-toggle");
+  const backdrop = document.querySelector(".shell-nav-backdrop");
+  const side = document.querySelector("aside.sidebar");
+  const sideBox = side ? side.getBoundingClientRect() : null;
+  const backdropStyle = backdrop ? getComputedStyle(backdrop) : null;
+  const all = [...document.querySelectorAll(selector)];
+  const visible = all.filter((node) => node.getClientRects().length > 0);
+  const wanted = text
+    ? visible.filter((node) => (node.textContent || "").trim() === text)
+    : visible;
+  const el = wanted[0] ?? null;
+  const box = el ? el.getBoundingClientRect() : null;
+  const top = box ? document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) : null;
+  return {
+    drawerOpenClass: Boolean(document.querySelector(".shell--nav-drawer-open")),
+    ariaExpanded: toggle ? toggle.getAttribute("aria-expanded") : null,
+    backdrop: backdropStyle
+      ? { opacity: backdropStyle.opacity, pointerEvents: backdropStyle.pointerEvents }
+      : null,
+    sidebarLeft: sideBox ? Math.round(sideBox.left) : null,
+    topmost: top
+      ? {
+          tag: top.tagName.toLowerCase(),
+          cls: String(top.className || "").slice(0, 60),
+          inMask: Boolean(top.closest(".shell-nav-backdrop, .shell-nav")),
+        }
+      : null,
+  };
+}
 const message = (error) => String(error?.message ?? error);
 
 // 820 下侧栏是抽屉（ui/src/styles/layout.mobile.css），默认收起：先点顶栏的真抽屉键
@@ -510,6 +543,24 @@ async function measureTarget(page, cell, target) {
         `文案 ${JSON.stringify(data.texts)}`;
       return entry;
     }
+    if (cell.inputOnly) {
+      entry.closedDrawer = await page.evaluate(closedDrawerCheck, {
+        selector: target.selector,
+        text: target.text ?? null,
+      });
+      const area = entry.closedDrawer;
+      const drawerOpen = area.drawerOpenClass || area.ariaExpanded === "true";
+      const backdropPainted =
+        Boolean(area.backdrop) &&
+        (Number(area.backdrop.opacity) > 0 || area.backdrop.pointerEvents !== "none");
+      const masked = Boolean(area.topmost?.inMask);
+      if (drawerOpen || backdropPainted || masked) {
+        entry.reason =
+          `关抽屉实拍不成立：抽屉开着=${drawerOpen}，遮罩在画=${backdropPainted}，` +
+          `顶层被遮罩 / 抽屉盖住=${masked}；自检 ${JSON.stringify(area)}`;
+        return entry;
+      }
+    }
     if (target.placeholder) {
       const expected = COMPOSER_HINT[cell.list?.mode ?? ""];
       if (!expected) {
@@ -562,7 +613,17 @@ async function measureTarget(page, cell, target) {
 
 async function runCell({ page, mode, width, theme, inputOnly = false }) {
   const label = `${mode} ${width} ${theme}${inputOnly ? " input" : ""}`;
-  const cell = { label, mode, width, theme, error: null, env: null, list: null, entries: [] };
+  const cell = {
+    label,
+    mode,
+    width,
+    theme,
+    inputOnly,
+    error: null,
+    env: null,
+    list: null,
+    entries: [],
+  };
   try {
     await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
     if (mode === "metre") {
@@ -611,6 +672,7 @@ const describe = (entry) => {
     `目标色 ${d.equalsTarget.length ? d.equalsTarget.join(",") : "（不等于 #57534c / #b0a0a9）"}`,
     d.ariaDisabled ? "aria-disabled=true" : "",
     entry.drawer ? `抽屉 ${JSON.stringify(entry.drawer)}` : "",
+    entry.closedDrawer ? `关抽屉自检 ${JSON.stringify(entry.closedDrawer)}` : "",
   ]
     .filter(Boolean)
     .join(" | ");
@@ -719,7 +781,7 @@ for (const cell of cells) {
   }
 }
 console.log(
-  "=== 表：mode | width | theme | target | status | computed | pixels | 叠底后 fg | bg | 等于目标色",
+  "=== 表：cell | mode | width | theme | target | status | computed | pixels | 叠底后 fg | bg | 等于目标色",
 );
 for (const cell of cells) {
   for (const entry of cell.entries) {
@@ -727,6 +789,7 @@ for (const cell of cells) {
     const ok = d && !d.missing;
     console.log(
       [
+        cell.label,
         cell.mode,
         cell.width,
         cell.theme,
