@@ -1,64 +1,78 @@
+/* @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as studyDeskStep from "./boot/660-study-desk.ts";
+import * as vocabStep from "./boot/665-vocab-view.ts";
+import { runBootModules } from "./boot/registry.ts";
+import * as vocabWire from "./lib/study-desk-views/vocab-wire.ts";
+import * as deskBoot from "./lib/study-desk/study-desk-boot.ts";
 
-const { installStudyDesk, registerVocabView, otherBoot } = vi.hoisted(() => ({
-  installStudyDesk: vi.fn<() => { controller: object } | null>(),
-  registerVocabView: vi.fn(),
-  otherBoot: () => undefined,
-}));
+const STUDY_DESK = "./660-study-desk.ts";
+const VOCAB = "./665-vocab-view.ts";
 
-vi.mock("./lib/study-desk/study-desk-boot.ts", () => ({ installStudyDesk }));
-vi.mock("./lib/study-desk-views/vocab-wire.ts", () => ({ registerVocabView }));
+function runDeskBootSteps(): string[] {
+  // Use the production registry runner and real installers. Feeding only
+  // these entries avoids starting unrelated listeners in the unit test worker.
+  return runBootModules({ [VOCAB]: vocabStep, [STUDY_DESK]: studyDeskStep });
+}
 
-// Boot the real entry point without leaving unrelated global listeners or timers
-// in the non-isolated UI test worker.
-vi.mock("./app/app-host.ts", () => ({}));
-vi.mock("./lib/compaction-glyph/compaction-glyph-boot.ts", () => ({
-  installCompactionGlyph: otherBoot,
-}));
-vi.mock("./lib/crew/crew-boot.ts", () => ({ installPinkieCrew: otherBoot }));
-vi.mock("./lib/dom-watch/dom-watch-boot.ts", () => ({ installDomWatch: otherBoot }));
-vi.mock("./lib/metre-library/metre-library-boot.ts", () => ({ installMetreLibrary: otherBoot }));
-vi.mock("./lib/motion-boot.ts", () => ({ installPinkieMotion: otherBoot }));
-vi.mock("./lib/night-mode-boot.ts", () => ({ installNightMode: otherBoot }));
-vi.mock("./lib/page-warmup-boot.ts", () => ({ installPageWarmup: otherBoot }));
-vi.mock("./lib/pinkie-icons-boot.ts", () => ({ installPinkieIcons: otherBoot }));
-vi.mock("./lib/platform-surface-boot.ts", () => ({ installPlatformSurface: otherBoot }));
-vi.mock("./lib/session-list-boot.ts", () => ({ installSessionListBridge: otherBoot }));
-vi.mock("./lib/token-format-boot.ts", () => ({ installTokenFormat: otherBoot }));
-vi.mock("./lib/tuning-config-boot.ts", () => ({ installPinkieTuning: otherBoot }));
-vi.mock("./pages/chat/composer-bang-boot.ts", () => ({ installComposerBang: otherBoot }));
-vi.mock("./pages/chat/first-person-boot.ts", () => ({ installFirstPerson: otherBoot }));
-vi.mock("./pages/chat/image-viewer-boot.ts", () => ({ installImageViewer: otherBoot }));
-vi.mock("./pages/chat/model-name-util-boot.ts", () => ({ installModelNameUtil: otherBoot }));
-vi.mock("./pages/chat/pinkie-engines.ts", () => ({ installPinkieEnginesSync: otherBoot }));
-vi.mock("./pages/chat/selection-actions-boot.ts", () => ({ installSelectionActions: otherBoot }));
+function observeViewRegistration(boot: deskBoot.StudyDeskBoot) {
+  return vi.spyOn(boot.controller, "registerView");
+}
+
+const liveBoots = new Map<deskBoot.StudyDeskBoot, ReturnType<typeof observeViewRegistration>>();
+let legacyScript: HTMLScriptElement | undefined;
+
+function observeDeskInstall() {
+  const install = deskBoot.installStudyDesk;
+  return vi.spyOn(deskBoot, "installStudyDesk").mockImplementation((...args) => {
+    const boot = install(...args);
+    if (boot && !liveBoots.has(boot)) {
+      liveBoots.set(boot, observeViewRegistration(boot));
+    }
+    return boot;
+  });
+}
 
 describe("Control UI Study Desk boot", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
-    installStudyDesk.mockReset();
-    registerVocabView.mockClear();
-    vi.resetModules();
+    for (const boot of liveBoots.keys()) {
+      boot.dispose();
+    }
+    liveBoots.clear();
+    legacyScript?.remove();
+    legacyScript = undefined;
+    vi.restoreAllMocks();
   });
 
-  it("registers vocab exactly once with the native Study Desk controller", async () => {
-    const controller = {};
-    installStudyDesk.mockReturnValue({ controller });
-    vi.stubGlobal("OPENCLAW_CONTROL_UI_BUILD_ID", "test");
+  it("registers vocab once on the same native Study Desk instance that step 660 created", () => {
+    const install = observeDeskInstall();
 
-    await import("./main.ts");
+    expect(runDeskBootSteps()).toEqual([STUDY_DESK, VOCAB]);
 
-    expect(installStudyDesk).toHaveBeenCalledTimes(1);
-    expect(registerVocabView).toHaveBeenCalledExactlyOnceWith(controller);
+    expect(install).toHaveBeenCalledTimes(2);
+    const [first, second] = install.mock.results.map((result) => result.value);
+    expect(first).not.toBeNull();
+    expect(second).toBe(first);
+    expect(liveBoots.size).toBe(1);
+    expect(liveBoots.get(first!)).toHaveBeenCalledExactlyOnceWith(
+      "vocab",
+      expect.objectContaining({ title: "生词本", mount: expect.any(Function) }),
+    );
   });
 
-  it("does not register vocab when the native Study Desk yields to the legacy host", async () => {
-    installStudyDesk.mockReturnValue(null);
-    vi.stubGlobal("OPENCLAW_CONTROL_UI_BUILD_ID", "test");
+  it("does not register vocab when the native Study Desk yields to the legacy host", () => {
+    legacyScript = document.createElement("script");
+    legacyScript.type = "application/x-pinkie-legacy";
+    legacyScript.src = "/laolao-study-desk.js";
+    document.head.append(legacyScript);
+    const install = observeDeskInstall();
+    const registerVocab = vi.spyOn(vocabWire, "registerVocabView");
 
-    await import("./main.ts");
+    expect(runDeskBootSteps()).toEqual([STUDY_DESK, VOCAB]);
 
-    expect(installStudyDesk).toHaveBeenCalledTimes(1);
-    expect(registerVocabView).not.toHaveBeenCalled();
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(install.mock.results.map((result) => result.value)).toEqual([null, null]);
+    expect(liveBoots.size).toBe(0);
+    expect(registerVocab).not.toHaveBeenCalled();
   });
 });
