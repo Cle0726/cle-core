@@ -98,6 +98,7 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { sharedLinkPreview } from "./link-viewer-preview.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
@@ -581,10 +582,11 @@ class ChatPane extends LitElement {
       this.removeEventListener("focusin", this.handlePaneFocus);
       this.removeEventListener("click", this.handleChatLinkClick, true);
     });
-    // K6-15 link viewer: native click delegation. The legacy injection still
-    // owns the iframe preview dialog and the rail launcher until the visual
-    // cutover, so this controller is a no-op while a foreign legacy bridge is
-    // present. It adds no DOM observers and no window.__* globals.
+    // K6 link viewer (laolao-link-viewer.js): native click delegation for chat
+    // links, the rail globe launcher and the attachment-video "在侧栏打开" action.
+    // The iframe preview only takes over in Pinkie mode (html[data-laolao-mode]);
+    // elsewhere a link keeps its stock target="_blank" behaviour. No DOM
+    // observers and no window.__* globals.
     const linkViewerController = createLinkViewerController({
       browserBridge: () => {
         const scope = globalThis as Record<string, unknown>;
@@ -626,7 +628,13 @@ class ChatPane extends LitElement {
           | undefined;
         pywebview?.api?.open_external?.(url);
       },
-      showPreview: () => false,
+      showPreview: (url, trigger) => {
+        if (!globalThis.document?.documentElement?.hasAttribute("data-laolao-mode")) {
+          return false;
+        }
+        sharedLinkPreview().open(url, trigger);
+        return true;
+      },
     });
     this.linkViewerController = linkViewerController;
     chatState.addCleanup(() => {
