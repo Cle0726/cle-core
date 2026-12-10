@@ -213,6 +213,75 @@ describe("createNativeCheckpoint", () => {
     expect(t.calls[3]?.method).toBe("pinkie.checkpoint.list");
   });
 
+  describe("a click while the turn list is still loading", () => {
+    function pendingList() {
+      let history: readonly unknown[] = HISTORY;
+      const lists: Array<(value: unknown) => void> = [];
+      const methods: string[] = [];
+      const t = setup({
+        history: () => history,
+        request: async (method) => {
+          methods.push(method);
+          if (method === "pinkie.checkpoint.list") {
+            return new Promise((resolve) => {
+              lists.push(resolve);
+            });
+          }
+          if (method === "pinkie.checkpoint.preview") {
+            return PLAN;
+          }
+          return { ok: true, turn: 2, restored: 3 };
+        },
+      });
+      const settleList = async () => {
+        lists.shift()?.({ ok: true, turns: TURNS, running: false });
+        // list -> load -> finally -> wait -> preview is longer than flush(): drain it all.
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      };
+      const grow = () => {
+        history = [...history, entry("user", `u${history.length}`)];
+      };
+      return { t, methods, settleList, grow };
+    }
+
+    it("still opens the box once the list lands, and later syncs still reload", async () => {
+      const { t, methods, settleList, grow } = pendingList();
+      t.host.sync();
+      t.host.view()?.open("b1");
+      t.host.view()?.open("b1");
+      await settleList();
+      expect(methods.filter((m) => m === "pinkie.checkpoint.preview")).toHaveLength(1);
+      expect(t.host.dialog()?.plan.turn).toBe(2);
+      expect(t.notify).not.toHaveBeenCalled();
+
+      t.host.dialog()?.cancel();
+      grow();
+      t.host.sync();
+      expect(methods.filter((m) => m === "pinkie.checkpoint.list")).toHaveLength(2);
+    });
+
+    it("does not replay the previous restore toast", async () => {
+      const { t, settleList, grow } = pendingList();
+      t.host.sync();
+      await settleList();
+      t.host.view()?.open("b1");
+      await flush();
+      t.host.dialog()?.confirm([]);
+      await flush();
+      expect(t.notify).toHaveBeenCalledTimes(1);
+      await settleList();
+
+      grow();
+      t.host.sync();
+      t.host.view()?.open("b1");
+      await settleList();
+      expect(t.notify).toHaveBeenCalledTimes(1);
+      expect(t.host.dialog()?.plan.turn).toBe(2);
+    });
+  });
+
   it("toasts 先停下再回退 when the backend reports a run, without opening the box", async () => {
     const t = setup({}, { "pinkie.checkpoint.preview": { ok: true, running: true } });
     t.host.sync();
