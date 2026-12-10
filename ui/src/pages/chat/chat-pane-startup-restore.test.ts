@@ -260,6 +260,101 @@ afterEach(() => {
   }
 });
 
+type MountedSideBySidePane = {
+  pane: HTMLElement & {
+    state: ChatPageHost;
+    requestUpdate(): void;
+    updateComplete: Promise<boolean>;
+  };
+  modelOverrides: Record<string, string | null>;
+  pickers: () => HTMLSelectElement[];
+  clickToggle: () => Promise<void>;
+  cleanup: () => void;
+};
+
+async function mountSideBySidePane(options: {
+  catalog: Array<{ provider: string; id: string; name: string; available?: boolean }>;
+  sessionModel: { model: string; modelProvider: string };
+  rememberedPair: [string, string];
+}): Promise<MountedSideBySidePane> {
+  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+    state: ChatPageHost;
+    requestUpdate(): void;
+    updateComplete: Promise<boolean>;
+  };
+  const modelOverrides: Record<string, string | null> = {};
+  const subscribe = () => () => {};
+  Object.assign(pane, {
+    context: {
+      basePath: "",
+      config: {
+        current: { assistantIdentity: { name: "Pinkie" }, localMediaPreviewRoots: [] },
+        subscribe,
+      },
+      agentSelection: { state: { selectedId: "main" } },
+      agents: {
+        state: { agentsList: { agents: [{ id: "main", model: { primary: "p/default" } }] } },
+      },
+      sessions: { state: { modelOverrides, deletedSessions: [], result: null }, subscribe },
+      gateway: {
+        snapshot: { connected: false, client: null, hello: null },
+        subscribe,
+        subscribeEvents: subscribe,
+      },
+    },
+  });
+  const root = document.documentElement;
+  const priorMode = root.getAttribute("data-laolao-mode");
+  const pairKey = sideBySidePairStorageKey("metre");
+  const priorPair = localStorage.getItem(pairKey);
+  root.setAttribute("data-laolao-mode", "metre");
+  localStorage.setItem(pairKey, JSON.stringify(options.rememberedPair));
+  document.body.append(pane);
+  await pane.updateComplete;
+  const state = pane.state;
+  state.sessionKey = SESSION;
+  state.chatModelCatalog = options.catalog;
+  Object.assign(state, {
+    sessionsResult: {
+      sessions: [
+        {
+          key: SESSION,
+          model: options.sessionModel.model,
+          modelProvider: options.sessionModel.modelProvider,
+        },
+      ],
+    },
+  });
+  pane.requestUpdate();
+  await pane.updateComplete;
+  const queryToggle = () => {
+    const toggle = pane.querySelector<HTMLButtonElement>(".pinkie-sbs-toggle");
+    expect(toggle).not.toBeNull();
+    return toggle!;
+  };
+  return {
+    pane,
+    modelOverrides,
+    pickers: () => [...pane.querySelectorAll<HTMLSelectElement>(".pinkie-sbs-pick__select")],
+    clickToggle: async () => {
+      queryToggle().click();
+      await pane.updateComplete;
+    },
+    cleanup: () => {
+      pane.remove();
+      if (priorMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", priorMode);
+      }
+      if (priorPair === null) {
+        localStorage.removeItem(pairKey);
+      } else {
+        localStorage.setItem(pairKey, priorPair);
+      }
+    },
+  };
+}
 describe("chat-pane side-by-side send wiring", () => {
   it("arms the mounted native controls with the live session model, mode and catalog", async () => {
     const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
@@ -439,5 +534,66 @@ describe("chat-pane side-by-side send wiring", () => {
     expect(h.state.handleSendChat).not.toHaveBeenCalled();
     expect(h.interceptSend).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(h.controller.view(SESSION)?.phase).toBe("running"));
+  });
+  it("keeps the live session model when the catalog id already carries its provider prefix", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "openrouter", id: "openrouter/auto", name: "Auto" },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "openrouter/auto", modelProvider: "openrouter" },
+      rememberedPair: ["p/retired", "p/remembered"],
+    });
+    try {
+      await h.clickToggle();
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["openrouter/auto", "p/remembered"]);
+      expect([...h.pickers()[0]!.options].map((option) => option.value)).toEqual([
+        "",
+        "openrouter/auto",
+        "p/first",
+        "p/remembered",
+      ]);
+      const right = h.pickers()[1]!;
+      right.value = "p/first";
+      right.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["openrouter/auto", "p/first"]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps a session or override model the catalog cannot resolve", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "glm-4.6", modelProvider: "zai" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["zai/glm-4.6", "p/remembered"]);
+      expect([...h.pickers()[0]!.options].map((option) => option.value)).toEqual([
+        "",
+        "zai/glm-4.6",
+        "p/first",
+        "p/remembered",
+      ]);
+      await h.clickToggle();
+      expect(h.pickers()).toHaveLength(0);
+      h.modelOverrides[SESSION] = "q/other";
+      await h.clickToggle();
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["q/other", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+    } finally {
+      h.cleanup();
+    }
   });
 });

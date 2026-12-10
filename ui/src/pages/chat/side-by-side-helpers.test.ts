@@ -1,6 +1,10 @@
 // Control UI tests cover side-by-side helper behavior.
 import { describe, expect, it } from "vitest";
 import {
+  buildCatalogDisplayLookup,
+  buildChatModelOptionFromLookup,
+} from "../../lib/chat/model-ref.ts";
+import {
   computeSideBySidePickHint,
   computeSideBySideSendLabel,
   computeSideBySideToggleState,
@@ -41,6 +45,7 @@ import {
   sideBySideLostMessage,
   sideBySideModelLabel,
   sideBySideModelOptionsFromCatalog,
+  sideBySideModelValueKey,
   sideBySidePairStorageKey,
   sideBySidePanelPhase,
   sideBySideQuestionFor,
@@ -455,15 +460,47 @@ describe("panel view model", () => {
     expect(sideBySideModelLabel("p/b", null)).toBe("p/b");
   });
 
-  it("maps the catalog to {value, label} options qualified as provider/id, matching the legacy injection's options()", () => {
+  it("maps the catalog to {value, label} options qualified as provider/id, dropping unavailable entries", () => {
     const catalog = [
       { id: "a", name: "模型甲", provider: "p" },
       { id: "b", name: "", provider: "p" },
+      { id: "retired", name: "retired", provider: "p", available: false },
     ];
     expect(sideBySideModelOptionsFromCatalog(catalog)).toEqual([
       { value: "p/a", label: "模型甲" },
       { value: "p/b", label: "b" },
     ]);
+  });
+
+  it("never double-qualifies an id that already carries its provider prefix", () => {
+    const catalog = [
+      { id: "openrouter/auto", name: "Auto", provider: "openrouter" },
+      { id: "plain", name: "Plain", provider: "openrouter" },
+    ];
+    expect(sideBySideModelOptionsFromCatalog(catalog)).toEqual([
+      { value: "openrouter/auto", label: "Auto" },
+      { value: "openrouter/plain", label: "Plain" },
+    ]);
+  });
+
+  it("picks the same selection value as the model picker for every catalog entry", () => {
+    const catalog = [
+      { id: "openrouter/auto", name: "Auto", provider: "openrouter" },
+      { id: "a", name: "模型甲", provider: "p" },
+      { id: "gpt-5", name: "GPT", provider: "codex" },
+    ];
+    const displayLookup = buildCatalogDisplayLookup(catalog);
+    expect(sideBySideModelOptionsFromCatalog(catalog).map((option) => option.value)).toEqual(
+      catalog.map((entry) => buildChatModelOptionFromLookup(entry, displayLookup).value),
+    );
+  });
+
+  it("normalizes a model value to the picker availability key", () => {
+    expect(sideBySideModelValueKey("  P/A  ")).toBe("p/a");
+    expect(sideBySideModelValueKey("codex/gpt-5")).toBe("openai/gpt-5");
+    expect(sideBySideModelValueKey("openai/gpt-5")).toBe("openai/gpt-5");
+    expect(sideBySideModelValueKey("gpt-5")).toBe("gpt-5");
+    expect(sideBySideModelValueKey("")).toBe("");
   });
 
   it("returns an empty list for an empty catalog", () => {
@@ -586,7 +623,6 @@ describe("copy table", () => {
   it("keeps the panel copy verbatim", () => {
     expect(SIDE_BY_SIDE_COPY.title).toBe("并排答");
     expect(SIDE_BY_SIDE_COPY.sendLabel).toBe("并排发送");
-    expect(SIDE_BY_SIDE_COPY.pickLead).toBe("选两个模型，对这一题各答一份");
     expect(SIDE_BY_SIDE_COPY.statusFinal).toBe("答完了");
     expect(SIDE_BY_SIDE_COPY.statusFailed).toBe("未完成");
     expect(SIDE_BY_SIDE_UNSUPPORTED_MESSAGE).toBe("当前内核暂不支持并排对比回答");
