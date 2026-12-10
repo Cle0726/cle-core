@@ -158,6 +158,8 @@ export interface RewardSummary {
 }
 
 export interface RewardCompleteOptions {
+  /** Set false on the dedicated result page to show only labels, state and actions. */
+  showCommentary?: boolean;
   cheer?: Promise<string | { line?: string } | null> | string | { line?: string } | null;
   requireSuggestion?: boolean;
   onAgain?: () => void;
@@ -1558,7 +1560,15 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
     back.type = "button";
     back.setAttribute("aria-label", back.textContent || "回笔记本");
     actions.append(again, back);
-    screen.append(stickerHost, heading, event, board, streakHost, line, failNote, actions);
+    screen.append(stickerHost, heading);
+    if (opts.showCommentary !== false) {
+      screen.append(event);
+    }
+    screen.append(board, streakHost);
+    if (opts.showCommentary !== false) {
+      screen.append(line);
+    }
+    screen.append(failNote, actions);
     host.append(screen);
 
     const active = document.activeElement;
@@ -1632,7 +1642,7 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
       );
     }
 
-    const cheer = failed ? null : opts.cheer;
+    const cheer = failed || opts.showCommentary === false ? null : opts.cheer;
     if (cheer) {
       void Promise.race([
         Promise.resolve(cheer).then((v) =>
