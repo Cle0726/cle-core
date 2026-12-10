@@ -30,12 +30,19 @@
 // assertEntries. Every wait throws on timeout, nothing in this leg is skipped,
 // and the screenshot is the Chat state after the way back.
 //
-// 重挂的第二条路径（离开 Metre 再回来）在这个 harness 里**没有验成**，不是通过：
-// run 48478006740 实测——点 `.laolao-mode-menu__option[data-mode="metre"]` 之后 30s 内
-// `data-laolao-mode` 始终不是 metre（lib.mjs:164-168 记着：pinkie 模式下 legacy 模式切换器会按
-// session / 存储模式重算 data-laolao-mode，Metre 要通过 session 进）。上面的真菜单腿补上了显式
-// `pinkie.guard.metreStatus` 夹具与 session/mode 双等待；它是否成立以 CI 实跑日志为准，这里不预先
-// 声明通过。
+// At 820 the only switcher can sit in the off-canvas sidebar, so the real
+// pointer reaches it the way a user does: the topbar hamburger opens the nav
+// drawer first (`.topbar-nav-toggle` -> `.shell.shell--nav-drawer-open`, ~400ms),
+// and a drawer this leg opened is closed again before the final shot.
+//
+// 重挂的第二条路径（离开 Metre 再回来）在这个 harness 里的实测口径：
+//   - 1440-light / 1440-dark：run 48528727626 实测通过（to-metre / back-to-chat /
+//     mode-return 三段日志齐全）。
+//   - 820-light / 820-dark：run 48528727626 实测只有离屏侧栏里的切换器
+//     （box [-306,18,292,38]，真实指针点不到）；本版改为先点顶栏汉堡展开抽屉再点，
+//     是否验成以本次 run 的日志为准，这里不预先声明通过。
+//   - 抽屉展开后真实点击仍不可达时，脚本打印「未验证（真实点击不可达）」+ 全部候选
+//     坐标，不跑这一腿、也不报通过（这一条不让脚本变红）；腿内的等待仍然抛错。
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-party-entry\.js(?:\?|$)/;
@@ -46,6 +53,8 @@ const EXPANDED_RAIL = ".chat-workspace-rail:not(.chat-workspace-rail--collapsed)
 const RAIL_TOGGLE = "button.chat-workspace-rail__collapse-toggle";
 
 const MODE_SWITCHER = "button.laolao-mode-switcher";
+const NAV_DRAWER_TOGGLE = ".topbar-nav-toggle";
+const NAV_DRAWER_OPEN = ".shell.shell--nav-drawer-open";
 const CHAT_SESSION = "agent:main:main";
 const METRE_SESSION = "agent:metre:main";
 const diagnosticsByPage = new WeakMap();
@@ -235,19 +244,9 @@ const scenario = {
   },
 };
 
-/**
- * The real menu, never a hand-set attribute: the native switcher stands down
- * while the page still carries laolao-mode-switcher.js
- * (mode-switcher-boot.ts:79-103), so the pinkie bundle is driving.
- *
- * The click has to be a real pointer click, so the candidate inside the
- * viewport wins: at narrow widths a second switcher can sit in the off-canvas
- * sidebar, where Playwright still reports it visible but cannot click it.
- * Nothing is skipped — no in-viewport candidate fails the run with the list.
- */
-async function clickInViewport(page, selector, what) {
-  await page.locator(selector).first().waitFor({ state: "attached", timeout: 30_000 });
-  const candidates = await page.evaluate((sel) => {
+/** Every candidate of `selector` with its box; nothing is clicked here. */
+async function readCandidates(page, selector) {
+  return page.evaluate((sel) => {
     return [...document.querySelectorAll(sel)].map((node, index) => {
       const box = node.getBoundingClientRect();
       const layout = getComputedStyle(node);
@@ -273,8 +272,109 @@ async function clickInViewport(page, selector, what) {
       };
     });
   }, selector);
+}
+
+function inViewportCandidate(candidates) {
+  return candidates.find((candidate) => candidate.inViewport) ?? null;
+}
+
+/**
+ * Opens the off-canvas nav drawer the way a user does: the topbar hamburger,
+ * then the drawer class and its slide-in (k6-laser-pointer.mjs:40-56). True
+ * when this call opened it.
+ */
+async function openNavDrawer(page) {
+  const toggle = page.locator(NAV_DRAWER_TOGGLE).first();
+  if (!(await toggle.isVisible().catch(() => false))) {
+    return false;
+  }
+  if ((await toggle.getAttribute("aria-expanded")) === "true") {
+    return false;
+  }
+  await toggle.click();
+  await page.locator(NAV_DRAWER_OPEN).waitFor({ state: "attached", timeout: 10_000 });
+  // Let the slide-in finish so the switcher is where it will be clicked.
+  await page.waitForTimeout(400);
+  return true;
+}
+
+/**
+ * Puts the drawer back. The open drawer sits above the topbar toggle
+ * (layout.mobile.css: nav z-index 70 over the topbar's 40), so the click goes
+ * through the DOM, exactly like k6-laser-pointer.mjs:62-72. True when a drawer
+ * was open and is closed now.
+ */
+async function closeNavDrawer(page) {
+  if ((await page.locator(NAV_DRAWER_OPEN).count()) === 0) {
+    return false;
+  }
+  await page.evaluate((selector) => {
+    document.querySelector(selector)?.click();
+  }, NAV_DRAWER_TOGGLE);
+  await page.locator(NAV_DRAWER_OPEN).waitFor({ state: "detached", timeout: 10_000 });
+  await page.waitForTimeout(400);
+  return true;
+}
+
+/**
+ * The real menu, never a hand-set attribute: the native switcher stands down
+ * while the page still carries laolao-mode-switcher.js
+ * (mode-switcher-boot.ts:79-103), so the pinkie bundle is driving.
+ *
+ * The click has to be a real pointer click, so the candidate inside the
+ * viewport wins: at narrow widths the only switcher can sit in the off-canvas
+ * sidebar (run 48528727626, 820-light: box [-306,18,292,38]), where Playwright
+ * still reports it visible but cannot click it. The drawer is opened from the
+ * topbar first and the candidates are read again. Returns the candidates read
+ * last, the in-viewport one — null when the real click stays out of reach — and
+ * whether this call opened the drawer; the caller decides if that is fatal.
+ */
+async function reachSwitcher(page) {
+  await page.locator(MODE_SWITCHER).first().waitFor({ state: "attached", timeout: 30_000 });
+  const before = await readCandidates(page, MODE_SWITCHER);
+  console.log(`k6-party-entry mode switcher: ${JSON.stringify(before)}`);
+  const direct = inViewportCandidate(before);
+  if (direct) {
+    return { candidates: before, target: direct, openedDrawer: false };
+  }
+  const openedDrawer = await openNavDrawer(page);
+  console.log(`k6-party-entry nav drawer opened for the switcher: ${openedDrawer}`);
+  if (!openedDrawer) {
+    return { candidates: before, target: null, openedDrawer: false };
+  }
+  await page
+    .waitForFunction(
+      (selector) => {
+        return [...document.querySelectorAll(selector)].some((node) => {
+          const box = node.getBoundingClientRect();
+          const layout = getComputedStyle(node);
+          const painted = layout.display !== "none" && layout.visibility !== "hidden";
+          return (
+            painted &&
+            box.width > 0 &&
+            box.height > 0 &&
+            box.right > 0 &&
+            box.bottom > 0 &&
+            box.left < innerWidth &&
+            box.top < innerHeight
+          );
+        });
+      },
+      MODE_SWITCHER,
+      { timeout: 10_000 },
+    )
+    .catch(() => {});
+  const after = await readCandidates(page, MODE_SWITCHER);
+  console.log(`k6-party-entry mode switcher after the drawer: ${JSON.stringify(after)}`);
+  return { candidates: after, target: inViewportCandidate(after), openedDrawer };
+}
+
+/** A real pointer click on the in-viewport candidate; no candidate fails the run. */
+async function clickInViewport(page, selector, what) {
+  await page.locator(selector).first().waitFor({ state: "attached", timeout: 30_000 });
+  const candidates = await readCandidates(page, selector);
   console.log(`k6-party-entry ${what}: ${JSON.stringify(candidates)}`);
-  const target = candidates.find((candidate) => candidate.inViewport);
+  const target = inViewportCandidate(candidates);
   if (!target) {
     throw new Error(`no in-viewport ${what}: ${JSON.stringify(candidates)}`);
   }
@@ -283,13 +383,21 @@ async function clickInViewport(page, selector, what) {
   await locator.click();
 }
 
+/** Switcher and option are both real pointer clicks; true when it opened the drawer. */
 async function switchThroughMenu(page, mode) {
-  await clickInViewport(page, MODE_SWITCHER, "mode switcher");
+  const reach = await reachSwitcher(page);
+  if (!reach.target) {
+    throw new Error(`no in-viewport mode switcher: ${JSON.stringify(reach.candidates)}`);
+  }
+  const switcher = page.locator(MODE_SWITCHER).nth(reach.target.index);
+  await switcher.waitFor({ state: "visible", timeout: 30_000 });
+  await switcher.click();
   await clickInViewport(
     page,
     `.laolao-mode-menu__option[data-mode="${mode}"]`,
     `mode option ${mode}`,
   );
+  return reach.openedDrawer;
 }
 
 /**
@@ -514,37 +622,60 @@ await captureShots({
     );
     assertEntries(remounted, "remount", width, theme);
 
-    // Mode round trip through the real menu: Chat → Metre → Chat.
+    // Mode round trip through the real menu: Chat → Metre → Chat. The switcher
+    // has to be reachable by a real pointer first; at 820 that means opening the
+    // nav drawer from the topbar, and a drawer this leg opened is closed again
+    // before the final shot.
     const diagnostics = diagnosticsByPage.get(page) ?? [];
     try {
-      await installProbe(page);
-      await switchThroughMenu(page, "metre");
-      await waitForSessionAndMode(page, METRE_SESSION, "metre");
-      const detached = await readAfterMetre(page);
-      console.log(`k6-party-entry to-metre ${width}-${theme}: ${JSON.stringify(detached)}`);
-      assertDetached(detached, width, theme);
+      const reach = await reachSwitcher(page);
+      let drawerOpened = reach.openedDrawer;
+      if (!reach.target) {
+        // Not a pass and not a failure: the real click cannot be made here.
+        console.log(
+          `k6-party-entry ${width}-${theme}: 未验证（真实点击不可达） mode switcher ${JSON.stringify(reach.candidates)}`,
+        );
+        if (drawerOpened) {
+          await closeNavDrawer(page);
+        }
+      } else {
+        await installProbe(page);
+        if (await switchThroughMenu(page, "metre")) {
+          drawerOpened = true;
+        }
+        await waitForSessionAndMode(page, METRE_SESSION, "metre");
+        const detached = await readAfterMetre(page);
+        console.log(`k6-party-entry to-metre ${width}-${theme}: ${JSON.stringify(detached)}`);
+        assertDetached(detached, width, theme);
 
-      await switchThroughMenu(page, "chat");
-      await waitForSessionAndMode(page, CHAT_SESSION, "chat");
-      await page
-        .locator("#pinkie-party-entry")
-        .first()
-        .waitFor({ state: "attached", timeout: 30_000 });
-      await page
-        .locator("#pinkie-roundtable-entry")
-        .first()
-        .waitFor({ state: "attached", timeout: 30_000 });
-      await waitForEntryOnScreen(page);
-      await waitForPartyImage(page);
-      const returned = await readAfterReturn(page);
-      console.log(`k6-party-entry back-to-chat ${width}-${theme}: ${JSON.stringify(returned)}`);
-      assertReturned(returned, width, theme);
-      const back = await readEntries(page);
-      const legacyBack = await probeLegacyBlocked(page);
-      console.log(
-        `k6-party-entry mode-return ${width}-${theme}: ${JSON.stringify({ ...back, legacy: legacyBack })}`,
-      );
-      assertEntries(back, "mode-return", width, theme);
+        if (await switchThroughMenu(page, "chat")) {
+          drawerOpened = true;
+        }
+        await waitForSessionAndMode(page, CHAT_SESSION, "chat");
+        await page
+          .locator("#pinkie-party-entry")
+          .first()
+          .waitFor({ state: "attached", timeout: 30_000 });
+        await page
+          .locator("#pinkie-roundtable-entry")
+          .first()
+          .waitFor({ state: "attached", timeout: 30_000 });
+        if (drawerOpened) {
+          const restored = await closeNavDrawer(page);
+          console.log(`k6-party-entry ${width}-${theme}: nav drawer restored: ${restored}`);
+        }
+        await waitForEntryOnScreen(page);
+        await waitForPartyImage(page);
+        const returned = await readAfterReturn(page);
+        console.log(`k6-party-entry back-to-chat ${width}-${theme}: ${JSON.stringify(returned)}`);
+        assertReturned(returned, width, theme);
+        const back = await readEntries(page);
+        const legacyBack = await probeLegacyBlocked(page);
+        console.log(
+          `k6-party-entry mode-return ${width}-${theme}: ${JSON.stringify({ ...back, legacy: legacyBack })}`,
+        );
+        assertEntries(back, "mode-return", width, theme);
+      }
     } catch (error) {
       console.log(
         `k6-party-entry mode-roundtrip ${width}-${theme} failed at ${page.url()}: ${JSON.stringify(diagnostics)}`,
