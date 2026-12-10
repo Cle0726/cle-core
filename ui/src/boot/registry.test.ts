@@ -159,6 +159,7 @@ describe("boot registry", () => {
       "880-mode-transition-fx.ts",
       "890-artifacts.ts",
       "891-study-desk-reward.ts",
+      "894-metre-peek.ts",
       "900-web-gpt-collab.ts",
       "910-game-battle.ts",
       "920-metre-engine.ts",
