@@ -3,6 +3,7 @@
  * 扫描碧琪消息里带语言标记的代码块（ui / chart / mermaid / followups / app）、公式和表格，
  * 交给 rich-renderers 原地渲染。流式输出中的气泡先不动，写完再变。
  * 旧版 laolao-rich.js 已经接管时（window.__laolaoRich 已设置）这里什么都不做。 */
+import { activeChartDocuments, OWNED_CHART_ATTR } from "../rich-chart/native-chart-owner.ts";
 import { createRichRenderers } from "./rich-renderers.ts";
 
 export interface InstallRichOptions {
@@ -389,8 +390,11 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       if (live(code)) {
         continue;
       }
-      code.setAttribute("data-pk-seen", "");
       const lang = blockOf(code);
+      if (lang === "chart" && activeChartDocuments.has(doc)) {
+        continue;
+      }
+      code.setAttribute("data-pk-seen", "");
       if (lang) {
         void build(code, lang, (code.textContent ?? "").trim());
       }
@@ -423,10 +427,12 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
           continue;
         }
         const removed = node as Element;
-        if (removed.classList.contains("pk-rich--chart")) {
+        if (removed.matches(`.pk-rich--chart:not([${OWNED_CHART_ATTR}])`)) {
           destroyChart(removed);
         }
-        removed.querySelectorAll(".pk-rich--chart").forEach((box) => destroyChart(box));
+        removed
+          .querySelectorAll(`.pk-rich--chart:not([${OWNED_CHART_ATTR}])`)
+          .forEach((box) => destroyChart(box));
       }
     }
     schedule();
@@ -464,14 +470,16 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
     if (disposed) {
       return;
     }
-    doc.querySelectorAll(".pk-rich--chart, .pk-rich--mermaid").forEach((b) => {
-      destroyChart(b);
-      const sibling = b.classList.contains("is-error")
-        ? b.nextElementSibling
-        : b.previousElementSibling;
-      sibling?.querySelector("code[data-pk-seen]")?.removeAttribute("data-pk-seen");
-      b.remove();
-    });
+    doc
+      .querySelectorAll(`.pk-rich--chart:not([${OWNED_CHART_ATTR}]), .pk-rich--mermaid`)
+      .forEach((b) => {
+        destroyChart(b);
+        const sibling = b.classList.contains("is-error")
+          ? b.nextElementSibling
+          : b.previousElementSibling;
+        sibling?.querySelector("code[data-pk-seen]")?.removeAttribute("data-pk-seen");
+        b.remove();
+      });
     renderers.resetMermaidTheme();
     renderers.retheme();
     schedule();
