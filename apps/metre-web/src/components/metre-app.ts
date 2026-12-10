@@ -1207,23 +1207,27 @@ export class MetreApp extends LitElement {
     });
   }
 
-  /** Updates the draft; an explicit queued edit can also return focus to the input. */
-  setComposerDraft(text: string, { focus = false }: { readonly focus?: boolean } = {}): void {
+  /** Updates the draft; an edit from a focused row of this composer can also return focus. */
+  setComposerDraft(text: string, focusOrigin?: Element): void {
     this.composerDraft = text;
-    if (!focus) {
+    if (!focusOrigin) {
+      return;
+    }
+    const doc = this.ownerDocument;
+    const composer = this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar");
+    const ownStrip = composer?.shadowRoot?.querySelector("metre-queue-strip");
+    const origin = deepActiveElement(doc);
+    if (
+      origin !== focusOrigin ||
+      origin.getRootNode() !== ownStrip?.shadowRoot ||
+      !origin.closest(".row")
+    ) {
       return;
     }
     this.queueEditFocus?.abort();
     const focusIntent = new AbortController();
     this.queueEditFocus = focusIntent;
     const sessionRevision = this.queueSessionRevision;
-    const doc = this.ownerDocument;
-    const origin = deepActiveElement(doc);
-    const originRoot = origin?.getRootNode();
-    const wasQueueRow =
-      originRoot instanceof ShadowRoot &&
-      originRoot.host.localName === "metre-queue-strip" &&
-      Boolean(origin?.closest(".row"));
     const isUnfocused = (element: Element | null): boolean =>
       element === null || element === doc.body || element === doc.documentElement;
     doc.addEventListener(
@@ -1248,7 +1252,7 @@ export class MetreApp extends LitElement {
           return;
         }
         const focused = deepActiveElement(doc);
-        if (focused === origin || (wasQueueRow && !origin?.isConnected && isUnfocused(focused))) {
+        if (focused === origin || (!origin.isConnected && isUnfocused(focused))) {
           focusIntent.abort();
           bar.focusInput();
         }

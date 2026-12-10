@@ -25,6 +25,10 @@ export interface QueueItemEventDetail {
   readonly id: string;
 }
 
+export interface QueueEditEventDetail extends QueueItemEventDetail {
+  readonly focusOrigin?: Element;
+}
+
 export interface QueueReorderEventDetail {
   readonly id: string;
   readonly direction: "up" | "down";
@@ -386,9 +390,12 @@ export class MetreQueueStrip extends LitElement {
   }
 
   private emitEdit(id: string): void {
+    const focused = this.shadowRoot?.activeElement;
+    const focusedRow = focused?.closest<HTMLElement>(".row");
+    const focusOrigin = focusedRow?.dataset.id === id ? focused : null;
     this.dispatchEvent(
-      new CustomEvent<QueueItemEventDetail>(QUEUE_EDIT_EVENT, {
-        detail: { id },
+      new CustomEvent<QueueEditEventDetail>(QUEUE_EDIT_EVENT, {
+        detail: focusOrigin ? { id, focusOrigin } : { id },
         bubbles: true,
         composed: true,
       }),
