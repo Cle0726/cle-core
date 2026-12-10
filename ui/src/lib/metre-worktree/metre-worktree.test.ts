@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createMetreWorktree } from "./metre-worktree.ts";
+import {
+  createMetreWorktree,
+  LEGACY_BRIDGE_KEY,
+  MIN_GAP,
+  publishMetreWorktreeBridge,
+  REQUEST_TIMEOUT,
+  TTL,
+} from "./metre-worktree.ts";
 import type { MetreWorktreeDeps, WorktreeListReply } from "./metre-worktree.ts";
 
 function makeDeps(overrides: Partial<MetreWorktreeDeps> = {}): MetreWorktreeDeps {
@@ -48,8 +55,8 @@ describe("index", () => {
     const reply: WorktreeListReply = {
       worktrees: [
         {
-          name: "openclaw",
-          path: "/a/openclaw",
+          name: "pinkie-web",
+          path: "/a/pinkie-web",
           branch: "login-blue",
           ownerKind: "session",
           ownerId: "ABC",
@@ -58,9 +65,9 @@ describe("index", () => {
     };
     const map = api.index(reply);
     expect(map.get("abc")).toEqual({
-      folder: "openclaw",
+      folder: "pinkie-web",
       branch: "login-blue",
-      path: "/a/openclaw",
+      path: "/a/pinkie-web",
     });
   });
 
@@ -133,9 +140,9 @@ describe("index", () => {
   it("derives folder from path when name is absent", () => {
     const api = createMetreWorktree(makeDeps());
     const reply: WorktreeListReply = {
-      worktrees: [{ path: "/x/y/openclaw", branch: "b", ownerKind: "session", ownerId: "p" }],
+      worktrees: [{ path: "/x/y/pinkie-web", branch: "b", ownerKind: "session", ownerId: "p" }],
     };
-    expect(api.index(reply).get("p")?.folder).toBe("openclaw");
+    expect(api.index(reply).get("p")?.folder).toBe("pinkie-web");
   });
 
   it("keeps an entry with only a branch and no folder", () => {
@@ -168,19 +175,19 @@ describe("index", () => {
 describe("label", () => {
   it("joins folder and branch with a middle dot when they differ", () => {
     const api = createMetreWorktree(makeDeps());
-    expect(api.label({ folder: "openclaw", branch: "login-blue", path: "" })).toBe(
-      "openclaw · login-blue",
+    expect(api.label({ folder: "pinkie-web", branch: "login-blue", path: "" })).toBe(
+      "pinkie-web · login-blue",
     );
   });
 
   it("shows only the folder when branch equals folder", () => {
     const api = createMetreWorktree(makeDeps());
-    expect(api.label({ folder: "openclaw", branch: "openclaw", path: "" })).toBe("openclaw");
+    expect(api.label({ folder: "pinkie-web", branch: "pinkie-web", path: "" })).toBe("pinkie-web");
   });
 
   it("shows only the folder when branch ends with /folder", () => {
     const api = createMetreWorktree(makeDeps());
-    expect(api.label({ folder: "login-blue", branch: "openclaw/login-blue", path: "" })).toBe(
+    expect(api.label({ folder: "login-blue", branch: "pinkie-web/login-blue", path: "" })).toBe(
       "login-blue",
     );
   });
@@ -217,7 +224,7 @@ describe("mark", () => {
     makeRow("owner-1", root);
     const reply: WorktreeListReply = {
       worktrees: [
-        { name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+        { name: "pinkie-web", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
       ],
     };
     const gwRequest = vi.fn().mockResolvedValue(reply);
@@ -253,7 +260,7 @@ describe("load (via mark)", () => {
     const row = makeRow("owner-1", sidebar);
     const reply: WorktreeListReply = {
       worktrees: [
-        { name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+        { name: "pinkie-web", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
       ],
     };
     const gwRequest = vi.fn().mockResolvedValue(reply);
@@ -261,7 +268,7 @@ describe("load (via mark)", () => {
     api.mark(sidebar);
     await flushAsync();
     const tag = row.querySelector(".pk-ml-wt .pk-ml-wt__text");
-    expect(tag?.textContent).toBe("openclaw · login-blue");
+    expect(tag?.textContent).toBe("pinkie-web · login-blue");
   });
 });
 
@@ -274,11 +281,11 @@ describe("paint (via mark)", () => {
     const reply: WorktreeListReply = {
       worktrees: [
         {
-          name: "openclaw",
+          name: "pinkie-web",
           branch: "login-blue",
           ownerKind: "session",
           ownerId: "owner-1",
-          path: "/a/openclaw",
+          path: "/a/pinkie-web",
         },
       ],
     };
@@ -289,9 +296,11 @@ describe("paint (via mark)", () => {
     const link = row.querySelector(".sidebar-recent-session__link");
     const tag = link?.querySelector(":scope > .pk-ml-wt");
     expect(tag).not.toBeNull();
-    expect(tag?.querySelector(".pk-ml-wt__text")?.textContent).toBe("openclaw · login-blue");
-    expect((tag as HTMLElement)?.dataset.pinkieTooltip).toBe("工作树 /a/openclaw，分支 login-blue");
-    expect(tag?.getAttribute("aria-label")).toBe("工作树 /a/openclaw，分支 login-blue");
+    expect(tag?.querySelector(".pk-ml-wt__text")?.textContent).toBe("pinkie-web · login-blue");
+    expect((tag as HTMLElement)?.dataset.pinkieTooltip).toBe(
+      "工作树 /a/pinkie-web，分支 login-blue",
+    );
+    expect(tag?.getAttribute("aria-label")).toBe("工作树 /a/pinkie-web，分支 login-blue");
   });
 
   it("does not add anything for a row with no matching worktree entry", async () => {
@@ -301,7 +310,7 @@ describe("paint (via mark)", () => {
     const row = makeRow("owner-unmatched", sidebar);
     const reply: WorktreeListReply = {
       worktrees: [
-        { name: "openclaw", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+        { name: "pinkie-web", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
       ],
     };
     const gwRequest = vi.fn().mockResolvedValue(reply);
@@ -399,5 +408,294 @@ describe("attach / detach", () => {
     const api = createMetreWorktree(makeDeps({ win }));
     expect(() => api.detach()).not.toThrow();
     expect(removeEventListener).not.toHaveBeenCalled();
+  });
+});
+
+function timerWin() {
+  const timers: Array<{ id: number; cb: () => void; ms: number }> = [];
+  let next = 1;
+  const setTimeout = vi.fn((cb: () => void, ms: number) => {
+    const id = next++;
+    timers.push({ id, cb, ms });
+    return id;
+  });
+  const clearTimeout = vi.fn();
+  const win = {
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    setTimeout,
+    clearTimeout,
+  } as unknown as Window;
+  return { win, timers, setTimeout, clearTimeout };
+}
+
+const ownerReply: WorktreeListReply = {
+  worktrees: [
+    { name: "pinkie-web", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+  ],
+};
+
+describe("worktrees.list timeout", () => {
+  it("defaults to the original injection's 10s timeout", () => {
+    expect(REQUEST_TIMEOUT).toBe(10_000);
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    const gwRequest = vi.fn(() => new Promise<never>(() => {}));
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest }));
+    api.mark(root);
+    expect(t.setTimeout).toHaveBeenCalledTimes(1);
+    expect(t.setTimeout).toHaveBeenCalledWith(expect.any(Function), REQUEST_TIMEOUT);
+  });
+
+  it("honours a custom timeoutMs", () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    const gwRequest = vi.fn(() => new Promise<never>(() => {}));
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest, timeoutMs: 250 }));
+    api.mark(root);
+    expect(t.setTimeout).toHaveBeenCalledWith(expect.any(Function), 250);
+  });
+
+  it("treats a timeout as empty and ignores a reply that arrives later", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    let resolveLate: (value: unknown) => void = () => {};
+    const gwRequest = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveLate = resolve;
+        }),
+    );
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest }));
+    api.mark(root);
+    await flushAsync();
+    t.timers[0]?.cb();
+    await flushAsync();
+    expect(t.clearTimeout).toHaveBeenCalledWith(t.timers[0]?.id);
+    expect(root.querySelector(".pk-ml-wt")).toBeNull();
+    resolveLate(ownerReply);
+    await flushAsync();
+    expect(root.querySelector(".pk-ml-wt")).toBeNull();
+  });
+
+  it("clears the timer and paints when the request resolves first", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const t = timerWin();
+    const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+    const api = createMetreWorktree(makeDeps({ win: t.win, gwRequest }));
+    api.mark(root);
+    await flushAsync();
+    expect(t.clearTimeout).toHaveBeenCalledWith(t.timers[0]?.id);
+    expect(root.querySelector(".pk-ml-wt")).not.toBeNull();
+  });
+
+  it("skips the timer (without throwing) when win has no timer functions", async () => {
+    const root = makeRoot();
+    makeRow("owner-1", root);
+    const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as Window;
+    const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+    const api = createMetreWorktree(makeDeps({ win, gwRequest }));
+    expect(() => api.mark(root)).not.toThrow();
+    await flushAsync();
+    expect(gwRequest).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".pk-ml-wt")).not.toBeNull();
+  });
+});
+
+describe("invalidate", () => {
+  it("lets the next mark refetch after MIN_GAP instead of waiting out TTL", async () => {
+    let now = 1_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const root = makeRoot();
+      makeRow("owner-1", root);
+      const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+      const api = createMetreWorktree(makeDeps({ gwRequest }));
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      now += MIN_GAP + 1;
+      expect(MIN_GAP + 1).toBeLessThan(TTL);
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      api.invalidate();
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("still respects MIN_GAP right after a fetch", async () => {
+    let now = 2_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const root = makeRoot();
+      makeRow("owner-1", root);
+      const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+      const api = createMetreWorktree(makeDeps({ gwRequest }));
+      api.mark(root);
+      await flushAsync();
+      now += MIN_GAP - 1;
+      api.invalidate();
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("tag text parts", () => {
+  function sidebarWith(sessionKey: string): { sidebar: HTMLElement; row: HTMLElement } {
+    const sidebar = document.createElement("aside");
+    sidebar.className = "sidebar";
+    document.body.append(sidebar);
+    return { sidebar, row: makeRow(sessionKey, sidebar) };
+  }
+
+  it("splits folder · branch into dir / sep / branch spans so the folder can shrink first", async () => {
+    const { sidebar, row } = sidebarWith("owner-1");
+    const gwRequest = vi.fn().mockResolvedValue({
+      worktrees: [
+        { name: "pinkie-web", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+      ],
+    });
+    createMetreWorktree(makeDeps({ gwRequest })).mark(sidebar);
+    await flushAsync();
+    const text = row.querySelector(".pk-ml-wt__text");
+    expect(
+      [...(text?.querySelectorAll(".pk-ml-wt__project > *, .pk-ml-wt__branch") ?? [])].map((el) => [
+        el.className,
+        el.textContent,
+      ]),
+    ).toEqual([
+      ["pk-ml-wt__dir", "pinkie-web"],
+      ["pk-ml-wt__sep", " · "],
+      ["pk-ml-wt__branch", "login-blue"],
+    ]);
+    expect(text?.textContent).toBe("pinkie-web · login-blue");
+    // Hover goes through data-pinkie-tooltip only; no native title anywhere in the tag.
+    const tag = text?.closest<HTMLElement>(".pk-ml-wt");
+    expect(tag?.dataset.pinkieTooltip).toContain("，分支 login-blue");
+    expect(tag?.hasAttribute("title")).toBe(false);
+    expect(tag?.querySelectorAll("[title]").length).toBe(0);
+  });
+
+  it("keeps a single-part label as plain text", async () => {
+    const { sidebar, row } = sidebarWith("owner-1");
+    const gwRequest = vi.fn().mockResolvedValue({
+      worktrees: [
+        { name: "pinkie-web", branch: "feat/pinkie-web", ownerKind: "session", ownerId: "owner-1" },
+      ],
+    });
+    createMetreWorktree(makeDeps({ gwRequest })).mark(sidebar);
+    await flushAsync();
+    const text = row.querySelector(".pk-ml-wt__text");
+    expect(text?.children.length).toBe(0);
+    expect(text?.textContent).toBe("pinkie-web");
+  });
+
+  it("rebuilds the parts when the branch changes", async () => {
+    const { sidebar, row } = sidebarWith("owner-1");
+    const gwRequest = vi
+      .fn()
+      .mockResolvedValueOnce({
+        worktrees: [{ name: "pinkie-web", branch: "a", ownerKind: "session", ownerId: "owner-1" }],
+      })
+      .mockResolvedValueOnce({
+        worktrees: [{ name: "pinkie-web", branch: "b", ownerKind: "session", ownerId: "owner-1" }],
+      });
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      const api = createMetreWorktree(makeDeps({ gwRequest }));
+      api.mark(sidebar);
+      await flushAsync();
+      now.mockReturnValue(1_000_000 + TTL + 1);
+      api.mark(sidebar);
+      await flushAsync();
+    } finally {
+      now.mockRestore();
+    }
+    expect(gwRequest).toHaveBeenCalledTimes(2);
+    expect(row.querySelector(".pk-ml-wt__branch")?.textContent).toBe("b");
+    expect(row.querySelectorAll(".pk-ml-wt__dir").length).toBe(1);
+  });
+});
+
+describe("publishMetreWorktreeBridge", () => {
+  function fakeApi() {
+    return {
+      mark: vi.fn(),
+      index: vi.fn(() => new Map()),
+      label: vi.fn(() => "x"),
+    };
+  }
+
+  it("publishes a frozen {mark, index, label} that delegates, and unpublishes it", () => {
+    const target: Record<string, unknown> = {};
+    const api = fakeApi();
+    const unpublish = publishMetreWorktreeBridge(target, api);
+    expect(unpublish).toBeTypeOf("function");
+    const bridge = target[LEGACY_BRIDGE_KEY] as {
+      mark: (g: ParentNode | null) => void;
+      index: (r: null) => unknown;
+      label: (w: { folder: string; branch: string }) => string;
+    };
+    expect(Object.isFrozen(bridge)).toBe(true);
+    expect(Object.keys(bridge).toSorted()).toEqual(["index", "label", "mark"]);
+    const root = document.createElement("div");
+    bridge.mark(root);
+    bridge.index(null);
+    expect(bridge.label({ folder: "f", branch: "b" })).toBe("x");
+    expect(api.mark).toHaveBeenCalledWith(root);
+    expect(api.index).toHaveBeenCalledWith(null);
+    expect(api.label).toHaveBeenCalledWith({ folder: "f", branch: "b" });
+    unpublish?.();
+    expect(Object.hasOwn(target, LEGACY_BRIDGE_KEY)).toBe(false);
+  });
+
+  it("leaves a legacy owner alone (even an explicit undefined slot)", () => {
+    const legacy = { mark: vi.fn() };
+    const target: Record<string, unknown> = { [LEGACY_BRIDGE_KEY]: legacy };
+    expect(publishMetreWorktreeBridge(target, fakeApi())).toBeNull();
+    expect(target[LEGACY_BRIDGE_KEY]).toBe(legacy);
+    const empty: Record<string, unknown> = { [LEGACY_BRIDGE_KEY]: undefined };
+    expect(publishMetreWorktreeBridge(empty, fakeApi())).toBeNull();
+    expect(Object.hasOwn(empty, LEGACY_BRIDGE_KEY)).toBe(true);
+  });
+
+  it("unpublish only removes its own bridge", () => {
+    const target: Record<string, unknown> = {};
+    const unpublish = publishMetreWorktreeBridge(target, fakeApi());
+    const replacement = { mark: vi.fn() };
+    target[LEGACY_BRIDGE_KEY] = replacement;
+    unpublish?.();
+    expect(target[LEGACY_BRIDGE_KEY]).toBe(replacement);
+  });
+
+  it("a legacy-style caller gets its own repainted rows tagged natively", async () => {
+    const gwRequest = vi.fn().mockResolvedValue({
+      worktrees: [
+        { name: "pinkie-web", branch: "login-blue", ownerKind: "session", ownerId: "owner-1" },
+      ],
+    });
+    const target: Record<string, unknown> = {};
+    const api = createMetreWorktree(makeDeps({ gwRequest }));
+    const unpublish = publishMetreWorktreeBridge(target, api);
+    // Stand-in for #laolao-session-manager: rows the native sidebar never rendered.
+    const legacyHost = makeRoot();
+    const row = makeRow("owner-1", legacyHost);
+    (target[LEGACY_BRIDGE_KEY] as { mark: (g: ParentNode) => void }).mark(legacyHost);
+    await flushAsync();
+    expect(row.querySelector(".pk-ml-wt__text")?.textContent).toContain("login-blue");
+    unpublish?.();
   });
 });
