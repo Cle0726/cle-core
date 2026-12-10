@@ -26,7 +26,17 @@ await captureShots({
   },
   async setup({ page, width, theme }) {
     const link = page.locator(".chat-workspace-rail--collapsed > #pinkie-roundtable-entry");
-    await link.waitFor({ state: "visible", timeout: 30_000 });
+    await link.waitFor({ state: "attached", timeout: 30_000 });
+    // At narrow widths the whole workspace rail is hidden by the chat layout;
+    // the link goes with it. Only demand a visible link when the rail shows.
+    const railVisible = await page.locator(".chat-workspace-rail--collapsed").first().isVisible();
+    if (railVisible) {
+      await link.waitFor({ state: "visible", timeout: 30_000 });
+    } else {
+      console.log(
+        `k6-roundtable-entry ${width}-${theme}: rail hidden at this width, link attached`,
+      );
+    }
     await page
       .waitForFunction(
         () => {
@@ -43,7 +53,17 @@ await captureShots({
       const img = node?.querySelector("img");
       return {
         count: entries.length,
-        last: node?.parentElement?.lastElementChild === node,
+        inRail: Boolean(node?.parentElement?.matches(".chat-workspace-rail")),
+        // Pinkie mode still loads the other rail injections (party entry,
+        // laser launcher, ...); they append after this link, as they did
+        // after the legacy one, so what follows is logged, not asserted.
+        after: (() => {
+          const rest = [];
+          for (let next = node?.nextElementSibling; next; next = next.nextElementSibling) {
+            rest.push(next.id ? `#${next.id}` : `${next.localName}.${next.classList[0] ?? ""}`);
+          }
+          return rest;
+        })(),
         href: node?.getAttribute("href") ?? null,
         label: node?.querySelector("span")?.textContent ?? null,
         aria: node?.getAttribute("aria-label") ?? null,
@@ -56,8 +76,12 @@ await captureShots({
     if (report.count !== 1) {
       throw new Error(`expected one roundtable entry, found ${report.count}`);
     }
-    if (!report.last) {
-      throw new Error("roundtable entry is not the last child of the rail");
+    // The legacy mount only kept the link a direct child of the rail
+    // (`if (link?.parentElement === rail) return;`); it never stayed last once
+    // later injections appended. CI run 47977307297 (Pinkie mode) failed the
+    // old "last child" check for that reason.
+    if (!report.inRail) {
+      throw new Error("roundtable entry is not a direct child of the rail");
     }
     if (report.label !== "灵感圆桌" || report.aria !== "进入灵感圆桌") {
       throw new Error(`unexpected entry text ${report.label} / ${report.aria}`);

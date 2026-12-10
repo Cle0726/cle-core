@@ -190,6 +190,51 @@ describe("metre-recap-bar dismissal event", () => {
   });
 });
 
+function buttonLabels(el: MetreRecapBar): string[] {
+  return Array.from(el.shadowRoot!.querySelectorAll("button"), (button) => button.textContent?.trim() ?? "");
+}
+
+describe("metre-recap-bar never shows 展开 and 收起 together", () => {
+  it("a collapsed multi-line bar renders only the 展开 button", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+
+    expect(closeButton(el)).toBeNull();
+    const labels = buttonLabels(el);
+    expect(labels).toEqual(["展开"]);
+    expect(labels.includes("展开") && labels.includes("收起")).toBe(false);
+  });
+
+  it("an expanded multi-line bar renders 收拢 and 关闭, never 收起", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+
+    expandButton(el).click();
+    await el.updateComplete;
+
+    const labels = buttonLabels(el);
+    expect(labels).toEqual(["收拢", "关闭"]);
+    expect(labels).not.toContain("收起");
+  });
+
+  it("clicking 关闭 on an expanded multi-line bar dispatches the close event", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+    const handler = vi.fn();
+    document.body.addEventListener(RECAP_BAR_CLOSE_EVENT, handler);
+
+    expandButton(el).click();
+    await el.updateComplete;
+    closeButton(el).click();
+
+    expect(handler).toHaveBeenCalledOnce();
+    document.body.removeEventListener(RECAP_BAR_CLOSE_EVENT, handler);
+  });
+
+  it("a single-line bar labels its dismiss button 关闭", async () => {
+    const { el } = await mountRecapBar(model());
+
+    expect(buttonLabels(el)).toEqual(["关闭"]);
+  });
+});
+
 describe("metre-recap-bar brand hygiene", () => {
   it("never emits !important in its stylesheet", () => {
     const ctor = customElements.get("metre-recap-bar") as unknown as { styles: unknown };
