@@ -292,7 +292,14 @@ await captureShots({
     const revealFile = async () => {
       await reveal.click();
       await collapse.waitFor({ state: "visible" });
-      await rail.getByText(fixtureFile.name, { exact: true }).waitFor({ state: "visible" });
+      // Classic Workspace Focus hides the duplicate directory row by default.
+      await rail
+        .locator(
+          ".chat-workspace-rail__list:not(.chat-workspace-rail__list--browser) " +
+            ".chat-workspace-rail__file--active",
+        )
+        .filter({ has: page.getByText(fixtureFile.path, { exact: true }) })
+        .waitFor({ state: "visible" });
       const expanded = await railGeometry(rail);
       if (
         expanded.position !== "absolute" ||
