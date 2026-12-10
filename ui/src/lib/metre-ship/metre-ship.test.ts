@@ -244,16 +244,112 @@ describe("createMetreShip: 数据渲染（文件列表、分支状态、未就�
     expect(items[8].textContent).toBe("…还有 1 个");
   });
 
-  it("ready=false 且有 why 时，显示该 why 文案", async () => {
+  it("ready=false 且有 why 时，整个 Ship 块隐藏，why 文案不渲染", async () => {
     const { drawer } = await setupOpen(makeStatus({ ready: false, why: "不是 git 仓库" }));
-    const note = drawer.querySelector(".pk-ship__note");
-    expect(note?.textContent).toBe("不是 git 仓库");
+    const bar = drawer.querySelector(".pk-ship") as HTMLElement;
+    expect(bar.hidden).toBe(true);
+    expect(bar.childElementCount).toBe(0);
+    expect(drawer.textContent).not.toContain("不是 git 仓库");
+    expect(drawer.querySelector(".pk-ship__note")).toBeNull();
   });
 
-  it('ready=false 且没有 why 时，显示默认文案"这里用不了。"', async () => {
+  it('ready=false 且没有 why 时，整个 Ship 块隐藏，不出现"这里用不了。"', async () => {
     const { drawer } = await setupOpen(makeStatus({ ready: false, why: undefined }));
-    const note = drawer.querySelector(".pk-ship__note");
-    expect(note?.textContent).toBe("这里用不了。");
+    const bar = drawer.querySelector(".pk-ship") as HTMLElement;
+    expect(bar.hidden).toBe(true);
+    expect(bar.childElementCount).toBe(0);
+    expect(drawer.textContent).not.toContain("这里用不了。");
+    expect(drawer.querySelector(".pk-ship__title")).toBeNull();
+    expect(drawer.querySelector(".pk-ship__btn")).toBeNull();
+    expect(drawer.querySelector(".pk-ship__link")).toBeNull();
+  });
+
+  it("ready=false 时即使 canCommit/canPr 为 true，也不渲染提交/开 PR 按钮", async () => {
+    const { drawer } = await setupOpen(
+      makeStatus({
+        ready: false,
+        canCommit: true,
+        canPr: true,
+        files: [{ status: "M", file: "a" }],
+      }),
+    );
+    expect((drawer.querySelector(".pk-ship") as HTMLElement).hidden).toBe(true);
+    expect(drawer.querySelectorAll("button").length).toBe(0);
+    expect(drawer.textContent).toBe("");
+  });
+
+  it("ready=true 时 Ship 块可见：有标题、刷新、提交…、开 PR… 按钮", async () => {
+    const { drawer } = await setupOpen(makeStatus());
+    const bar = drawer.querySelector(".pk-ship") as HTMLElement;
+    expect(bar.hidden).toBe(false);
+    expect(bar.querySelector(".pk-ship__title")?.textContent).toBe("Ship");
+    const labels = Array.from(bar.querySelectorAll("button")).map((b) => b.textContent);
+    expect(labels).toEqual(["刷新", "提交…", "开 PR…"]);
+    expect(bar.textContent).not.toContain("这里用不了。");
+  });
+
+  it("从 ready=false 刷新到 ready=true 时，Ship 块重新显示；再变回 false 又隐藏", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const drawer = makeDrawer();
+    let status = makeStatus({ ready: false });
+    const gwRequest = vi.fn((method: string) =>
+      method === "pinkie.engines.ship.status"
+        ? Promise.resolve(status)
+        : Promise.reject(new Error("unexpected")),
+    );
+    const ship = createMetreShip(makeDeps({ gwRequest }));
+    ship.decorate(drawer);
+    const state = await waitForLoaded(ship, drawer);
+    expect(state.bar.hidden).toBe(true);
+
+    status = makeStatus({ ready: true, branch: "feature-x" });
+    state.open = false;
+    ship.decorate(drawer);
+    await vi.waitFor(() => {
+      if (state.loading || state.data?.ready !== true) {
+        throw new Error("still loading");
+      }
+    });
+    expect(state.bar.hidden).toBe(false);
+    expect(drawer.querySelector(".pk-ship__where")?.textContent).toBe("feature-x · 都提交了");
+
+    status = makeStatus({ ready: false });
+    state.open = false;
+    ship.decorate(drawer);
+    await vi.waitFor(() => {
+      if (state.loading || state.data?.ready !== false) {
+        throw new Error("still loading");
+      }
+    });
+    expect(state.bar.hidden).toBe(true);
+    expect(drawer.querySelector(".pk-ship__btn")).toBeNull();
+  });
+
+  it("ready=false 的数据在重新加载期间保持隐藏，不会先闪出「正在看 git…」", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const drawer = makeDrawer();
+    let resolveSecond: (value: ShipStatus) => void = () => {};
+    let calls = 0;
+    const gwRequest = vi.fn(() => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve(makeStatus({ ready: false }));
+      }
+      return new Promise<ShipStatus>((resolve) => {
+        resolveSecond = resolve;
+      });
+    });
+    const ship = createMetreShip(makeDeps({ gwRequest }));
+    ship.decorate(drawer);
+    const state = await waitForLoaded(ship, drawer);
+    state.open = false;
+    ship.decorate(drawer);
+    expect(state.loading).toBe(true);
+    expect(state.bar.hidden).toBe(true);
+    expect(drawer.textContent).toBe("");
+    resolveSecond(makeStatus({ ready: false }));
+    await waitForLoaded(ship, drawer);
+    expect(state.bar.hidden).toBe(true);
   });
 
   it('status 请求失败时，显示"读不到 git 状态："前缀的错误提示', async () => {

@@ -260,6 +260,29 @@ html[data-laolao-classic-shell="1"] body .chat-bubble :is(pre, table) {
   html[data-laolao-classic-shell="1"] body .chat-workbench > .chat-workspace-rail {
     display: flex;
   }
+
+  /* When the real rail overlays a detail preview, keep the preview mounted but
+     prevent its text from bleeding through the legacy glass background. The
+     positioned rail's own stacking context keeps this backing below controls. */
+  html[data-laolao-classic-shell="1"]
+    body
+    .chat-workbench:has(> .chat-workbench__main .chat-split-container--open)
+    > aside.chat-workspace-rail:not(.chat-workspace-rail--collapsed, [data-laolao-fallback-rail])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background-color: #fff9fc;
+  }
+
+  html[data-laolao-classic-shell="1"]:is([data-pinkie-night], [data-theme-mode="dark"])
+    body
+    .chat-workbench:has(> .chat-workbench__main .chat-split-container--open)
+    > aside.chat-workspace-rail:not(.chat-workspace-rail--collapsed, [data-laolao-fallback-rail])::before {
+    background-color: #241b29;
+  }
 }
 
 html[data-laolao-classic-shell="1"] .sidebar,
