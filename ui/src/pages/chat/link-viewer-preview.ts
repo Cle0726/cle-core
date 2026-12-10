@@ -29,7 +29,7 @@ export type LinkPreviewOptions = {
 };
 
 export type LinkPreview = {
-  open: (url: string) => void;
+  open: (url: string, trigger?: HTMLElement) => void;
   close: () => void;
 };
 
@@ -73,23 +73,34 @@ export function createLinkPreview(options: LinkPreviewOptions = {}): LinkPreview
 
   let view: EmbedViewState = "idle";
   let loadTimer: unknown = null;
-  let removeKeyListener: (() => void) | null = null;
+  let ownedViewer: HTMLElement | null = null;
+  let opener: HTMLElement | null = null;
+  let focusWasTaken = false;
+  let removeFocusListeners: (() => void) | null = null;
 
-  const close = (): void => {
-    const viewer = doc.getElementById(LINK_VIEWER_ID);
+  const dismiss = (restoreFocus: boolean): void => {
+    const viewer = ownedViewer;
+    const restoreTo =
+      restoreFocus && !focusWasTaken && viewer?.contains(doc.activeElement) ? opener : null;
+    ownedViewer = null;
+    opener = null;
+    removeFocusListeners?.();
+    removeFocusListeners = null;
     if (viewer) {
       viewer.classList.remove("is-open");
       // Let the fade-out finish before removing.
       setTimer(() => viewer.remove(), CLOSE_DELAY_MS);
     }
-    removeKeyListener?.();
-    removeKeyListener = null;
     if (loadTimer !== null) {
       clearTimer(loadTimer);
       loadTimer = null;
     }
     view = nextEmbedView(view, "close").state;
+    if (restoreTo?.isConnected) {
+      restoreTo.focus({ preventScroll: true });
+    }
   };
+  const close = (): void => dismiss(true);
 
   const flashButton = (button: HTMLButtonElement, text: string, resetText: string): void => {
     button.textContent = text;
@@ -111,15 +122,22 @@ export function createLinkPreview(options: LinkPreviewOptions = {}): LinkPreview
     return node;
   };
 
-  const open = (url: string): void => {
+  const open = (url: string, trigger?: HTMLElement): void => {
     if (!url) {
       return;
     }
-    close();
+    const active = doc.activeElement;
+    const previousOpener = ownedViewer?.contains(active)
+      ? opener
+      : active?.closest<HTMLElement>("a[href], button") ?? null;
+    dismiss(false);
+    opener = trigger ?? previousOpener;
+    focusWasTaken = false;
     // A closing viewer from the previous open must not linger next to the new one.
     doc.getElementById(LINK_VIEWER_ID)?.remove();
 
     const viewer = el("div", "laolao-link-viewer");
+    ownedViewer = viewer;
     viewer.id = LINK_VIEWER_ID;
     viewer.setAttribute("role", "dialog");
     viewer.setAttribute("aria-modal", "true");
@@ -225,18 +243,40 @@ export function createLinkPreview(options: LinkPreviewOptions = {}): LinkPreview
       }
     });
 
+    const onFocusIn = (): void => {
+      if (!viewer.contains(doc.activeElement)) {
+        focusWasTaken = true;
+      }
+    };
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
+      if (
+        event.key === "Escape" && !event.isComposing && !event.defaultPrevented &&
+        ownedViewer === viewer && viewer.contains(doc.activeElement)
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
         close();
       }
     };
-    doc.addEventListener("keydown", onKeyDown, true);
-    removeKeyListener = () => doc.removeEventListener("keydown", onKeyDown, true);
+    // Window capture runs before chat-pane's document capture. Events from a
+    // focused cross-origin frame never reach this listener; leave that boundary alone.
+    const keyTarget: EventTarget = doc.defaultView ?? doc;
+    keyTarget.addEventListener("keydown", onKeyDown as EventListener, true);
+    doc.addEventListener("focusin", onFocusIn, true);
+    removeFocusListeners = () => {
+      keyTarget.removeEventListener("keydown", onKeyDown as EventListener, true);
+      doc.removeEventListener("focusin", onFocusIn, true);
+    };
 
     // iframe.src is set after insertion; some WebKit builds miss `load` otherwise.
     doc.body.append(viewer);
     iframe.src = url;
-    frame(() => viewer.classList.add("is-open"));
+    closeBtn.focus({ preventScroll: true });
+    frame(() => {
+      if (ownedViewer === viewer && viewer.isConnected) {
+        viewer.classList.add("is-open");
+      }
+    });
   };
 
   return { open, close };
