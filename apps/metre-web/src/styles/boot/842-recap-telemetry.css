@@ -1,0 +1,12 @@
+/* Empty-stage recap bar: inset from the stage edges, and the home stage
+ * below it is pushed down so the bar's border/shadow never touches the
+ * METRE mark. Only applied while a recap is shown, so the plain empty
+ * stage keeps its existing layout. */
+.live-home-recap {
+  padding: 12px 20px 0;
+  box-sizing: border-box;
+}
+.live-home-stage {
+  display: block;
+  padding-top: 28px;
+}

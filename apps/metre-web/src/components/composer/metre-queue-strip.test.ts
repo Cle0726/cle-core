@@ -6,6 +6,7 @@ import "./metre-queue-strip.ts";
 import {
   MetreQueueStrip,
   QUEUE_CLEAR_EVENT,
+  QUEUE_RESUME_EVENT,
   QUEUE_EDIT_EVENT,
   QUEUE_REMOVE_EVENT,
   QUEUE_REORDER_EVENT,
@@ -100,6 +101,28 @@ describe("metre-queue-strip", () => {
     const { el } = await mountStrip([{ id: "q1", text: "插话内容", kind: "steered" }]);
     expect(el.shadowRoot!.querySelector(".tag")?.textContent).toBe("确认追加中");
     expect((el.shadowRoot!.querySelector(".steer") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows one resume action and cannot move a neighbor past a pending delivery", async () => {
+    const { el } = await mountStrip([
+      { id: "a", text: "first", sendState: "unconfirmed" },
+      { id: "b", text: "second" },
+    ]);
+    el.paused = true;
+    await el.updateComplete;
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelectorAll(".resume")).toHaveLength(1);
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('[data-id="b"] .up')?.disabled).toBe(
+      true,
+    );
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('[data-id="a"] .remove')?.disabled).toBe(
+      true,
+    );
+    const resume = vi.fn();
+    el.addEventListener(QUEUE_RESUME_EVENT, resume);
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".resume")!.click();
+    expect(resume).toHaveBeenCalledTimes(1);
   });
 
   it("keeps 30px bar height contract with zero !important and zero hardcoded hex colors", () => {
