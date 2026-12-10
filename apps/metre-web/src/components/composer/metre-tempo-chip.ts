@@ -34,6 +34,8 @@ export type { TempoTier } from "./composer-tempo.ts";
 export type TempoChoice = TempoTier | "inherit";
 const LIVE_TEMPO_CHOICES: readonly TempoChoice[] = ["inherit", ...TEMPO_TIER_ORDER];
 
+const LOCAL_TEMPO_LABEL = "思考档位（仅此浏览器）";
+
 function choiceLabel(tier: TempoChoice): string {
   return tier === "inherit" ? "默认" : TEMPO_TIER_LABEL[tier];
 }
@@ -226,6 +228,8 @@ export class MetreTempoChip extends LitElement {
         class="popover"
         role="slider"
         tabindex="0"
+        aria-label=${this.scope ? LOCAL_TEMPO_LABEL : nothing}
+        title=${this.scope ? LOCAL_TEMPO_LABEL : nothing}
         aria-orientation="horizontal"
         aria-valuemin="0"
         aria-valuemax=${this.choices.length - 1}

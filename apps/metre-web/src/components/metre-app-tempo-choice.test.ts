@@ -46,6 +46,8 @@ describe("installed Metre composer tempo", () => {
       const first = await open();
       expect(first.trigger.textContent).toContain("默认");
       expect(first.slider.getAttribute("aria-valuetext")).toContain("沿用");
+      expect(first.slider.getAttribute("aria-label")).toBe("思考档位（仅此浏览器）");
+      expect(first.slider.title).toBe("思考档位（仅此浏览器）");
       press(first.slider, "ArrowRight"); // pending explicit off, not yet committed
       outside.focus();
       select("B");
