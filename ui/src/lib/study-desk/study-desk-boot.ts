@@ -22,6 +22,8 @@
  *   The legacy split rides on the same host, so yielding here also keeps ⌘J from
  *   being bound twice on `document`.
  */
+import type { LearningLibraryApi } from "../learning-suite/library-view.ts";
+import type { LearningNotesApi } from "../learning-suite/stage-view.ts";
 import { syncNightMode } from "../night-mode-boot.ts";
 import { createDeskConversationController } from "./conversation.ts";
 import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
@@ -79,6 +81,26 @@ export function installStudyDesk(
     return rpc(method, params ?? {}, timeoutMs);
   }) as StudyDeskRequestFn;
 
+  // The desk can be mounted before the learning library and may run with
+  // legacy providers still installed. Read the running provider per action.
+  const learning = () =>
+    (
+      target.Pinkie as
+        | {
+            learning?: {
+              notes?: Partial<LearningNotesApi>;
+              library?: Pick<LearningLibraryApi, "open">;
+            };
+          }
+        | undefined
+    )?.learning;
+  const learningNotes = () =>
+    learning()?.notes ??
+    (Reflect.get(target, "__pinkieLearningNotes") as Partial<LearningNotesApi> | undefined);
+  const learningLibrary = () =>
+    learning()?.library ??
+    (Reflect.get(target, "__pinkieLibrary") as Pick<LearningLibraryApi, "open"> | undefined);
+
   const win = target as unknown as Window;
   const kit = createDeskKit({ document: doc });
   // Built after the controller (split reads desk() while constructing); the controller's
@@ -90,6 +112,34 @@ export function installStudyDesk(
     gwRequest,
     deskKit: () => kit,
     onApplyNightTheme: syncNightMode,
+    onQuizNotes: async (notes) => {
+      const api = learningNotes();
+      if (typeof api?.quiz !== "function") {
+        throw new Error("聊天舞台还在连接，稍后再试");
+      }
+      await api.quiz(notes);
+    },
+    onRetryAttempt: async (attempt) => {
+      const api = learningNotes();
+      if (typeof api?.retry !== "function") {
+        throw new Error("聊天舞台还在连接，稍后再试");
+      }
+      await api.retry(attempt);
+    },
+    onAttachCorrection: (card, attemptId, correct) => {
+      learningNotes()?.correction?.(card, attemptId, correct);
+    },
+    onOpenLibrary: async (bookId, anchor) => {
+      const library = learningLibrary();
+      if (typeof library?.open !== "function") {
+        throw new Error("书架还在连接，稍后再试");
+      }
+      const location = Number(anchor?.location);
+      await library.open(bookId, {
+        ...(Number.isInteger(location) && location > 0 ? { location } : {}),
+        ...(anchor?.quote ? { quote: anchor.quote } : {}),
+      });
+    },
     onSendDeskChat: (text) => chat?.send(text) ?? Promise.resolve(undefined),
     onOpenSplit: () => split?.open(),
     onRevealOrigin: (origin) => {
