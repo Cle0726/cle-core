@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // K6-15 ask-user: a reload straight into ?session= goes through
 // applyGatewaySnapshot -> refreshPageChat(startup) -> finishStartup and never
@@ -37,7 +37,38 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 }));
 
 import { createAskUserController } from "./ask-user-controller.ts";
-import "./chat-pane.ts";
+
+// unit tests run with isolate: false, so an earlier file in this worker may have
+// already evaluated chat-pane.ts and registered "openclaw-chat-pane" from that
+// file's module graph (chat-pane.ts:1982-1984 only defines the tag while it is
+// free). Reading the tag back would then hand us that file's closure, whose
+// refreshPageChat is the real one, so the assertions below would never see a
+// call. Re-evaluate the pane graph here and keep the constructor this file's own
+// evaluation produced: the tag is registered only while it is still free, never
+// under a second name, and the captured prototype is called directly.
+type PaneConstructor = { new (): HTMLElement; prototype: object };
+const realGet = customElements.get.bind(customElements);
+const realDefine = customElements.define.bind(customElements);
+let paneCtor: PaneConstructor | undefined;
+const getSpy = vi
+  .spyOn(customElements, "get")
+  .mockImplementation((name: string) =>
+    name === "openclaw-chat-pane" ? undefined : realGet(name),
+  );
+const defineSpy = vi
+  .spyOn(customElements, "define")
+  .mockImplementation((name: string, ctor: CustomElementConstructor) => {
+    if (name === "openclaw-chat-pane") {
+      paneCtor = ctor as unknown as PaneConstructor;
+    }
+    if (!realGet(name)) {
+      realDefine(name, ctor);
+    }
+  });
+vi.resetModules();
+await import("./chat-pane.ts");
+getSpy.mockRestore();
+defineSpy.mockRestore();
 
 const SESSION = "agent:main:main";
 const RESULT =
@@ -47,11 +78,10 @@ const RESULT =
 type SnapshotApplier = { applyGatewaySnapshot(this: unknown, snapshot: unknown): void };
 
 function paneProto(): SnapshotApplier {
-  const ctor = customElements.get("openclaw-chat-pane");
-  if (!ctor) {
-    throw new Error("openclaw-chat-pane not defined");
+  if (!paneCtor) {
+    throw new Error("the freshly evaluated chat-pane.ts did not define openclaw-chat-pane");
   }
-  return ctor.prototype as unknown as SnapshotApplier;
+  return paneCtor.prototype as unknown as SnapshotApplier;
 }
 
 function harness(
@@ -113,6 +143,28 @@ async function flush() {
   }
 }
 
+// refreshPageChat is the only awaited step before finishStartup
+// (chat-pane.ts:1543-1545), so its promise stays pending until the test settles
+// it: nothing may be restored before that, and exactly one restore must follow.
+// It only ever resolves, so the `.finally(...)` chain never rejects.
+let refreshResolvers: Array<() => void> = [];
+
+function settleRefresh() {
+  for (const resolve of refreshResolvers.splice(0)) {
+    resolve();
+  }
+}
+
+beforeEach(() => {
+  refreshResolvers = [];
+  mocks.refreshPageChat.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        refreshResolvers.push(() => resolve());
+      }),
+  );
+});
+
 afterEach(() => {
   vi.clearAllMocks();
 });
@@ -126,6 +178,9 @@ describe("chat-pane startup ask-user restore", () => {
       awaitHistory: true,
     });
     await flush();
+    expect(h.restoreFromHistory).not.toHaveBeenCalled();
+    settleRefresh();
+    await flush();
     expect(h.restoreFromHistory).toHaveBeenCalledTimes(1);
     expect(h.restoreFromHistory).toHaveBeenCalledWith(h.chatMessages);
     expect(h.sendPendingSkillWorkshopRevision).toHaveBeenCalledWith(SESSION);
@@ -135,6 +190,9 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness({ active: false });
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     await flush();
+    expect(h.restoreFromHistory).not.toHaveBeenCalled();
+    settleRefresh();
+    await flush();
     expect(h.sendPendingSkillWorkshopRevision).toHaveBeenCalledWith(SESSION);
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
   });
@@ -143,6 +201,7 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     h.state.sessionKey = "agent:main:other";
+    settleRefresh();
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
     expect(h.sendPendingSkillWorkshopRevision).not.toHaveBeenCalled();
@@ -153,6 +212,7 @@ describe("chat-pane startup ask-user restore", () => {
     const controller = createAskUserController({ getSessionKey: () => SESSION, onChange });
     const h = harness({ askUserController: controller });
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
+    settleRefresh();
     await flush();
     expect(controller.getSnapshot().card?.record.id).toBe("ask-1");
     expect(controller.getSnapshot().card?.fromHistory).toBe(true);
@@ -166,6 +226,7 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     h.state.connected = false;
+    settleRefresh();
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
   });
