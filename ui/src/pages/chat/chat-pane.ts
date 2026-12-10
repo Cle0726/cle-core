@@ -167,7 +167,11 @@ import {
   startSideBySideController,
   type SideBySideController,
 } from "./side-by-side-controller.ts";
-import { sideBySideModelOptionsFromCatalog, sideBySideWords } from "./side-by-side-helpers.ts";
+import {
+  sideBySideModelOptionsFromCatalog,
+  sideBySideUnavailableModelValues,
+  sideBySideWords,
+} from "./side-by-side-helpers.ts";
 
 type ChatPageContext = ApplicationContext;
 type PaneSessionChangeOptions = { replace?: boolean };
@@ -1724,6 +1728,7 @@ class ChatPane extends LitElement {
       state.sessionKey,
     );
     const sideBySideOptions = sideBySideModelOptionsFromCatalog(state.chatModelCatalog);
+    const sideBySideUnavailable = sideBySideUnavailableModelValues(state.chatModelCatalog);
     const sideBySideModelNames = new Map(
       sideBySideOptions.map((option) => [option.value, option.label]),
     );
@@ -1735,6 +1740,7 @@ class ChatPane extends LitElement {
                 pick: sideBySideSnapshot.pick,
                 options: sideBySideOptions,
                 modelNames: sideBySideModelNames,
+                unavailableValues: sideBySideUnavailable,
               }
             : null,
           onToggle: () => {

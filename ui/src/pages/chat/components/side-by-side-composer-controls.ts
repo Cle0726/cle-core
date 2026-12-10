@@ -39,6 +39,8 @@ export type SideBySidePickRowProps = {
   pick: readonly [string, string];
   options: readonly SideBySideModelOption[];
   modelNames?: ReadonlyMap<string, string> | null;
+  /** Catalog values that exist but are unavailable: kept when already picked, never selectable. */
+  unavailableValues?: readonly string[];
 };
 
 export type SideBySideComposerControlsProps = {
@@ -57,6 +59,9 @@ function renderSideBySidePickSelect(
   const current = row.pick[index];
   const hasCurrentInCatalog = Boolean(current) && row.options.some((o) => o.value === current);
   const showsSyntheticOption = Boolean(current) && !hasCurrentInCatalog;
+  // A value the catalog lists as unavailable is not an option: it only stays
+  // visible (and selected) so the pick is not silently swapped for another model.
+  const currentUnavailable = Boolean(current) && (row.unavailableValues ?? []).includes(current);
   // Deliberately uses `?selected` on each <option> rather than a `.value`
   // property binding on the <select>: lit commits the select's own
   // attribute/property parts before the ChildParts that insert these
@@ -74,8 +79,10 @@ function renderSideBySidePickSelect(
         ${index === 0 ? SIDE_BY_SIDE_COPY.leftPlaceholder : SIDE_BY_SIDE_COPY.rightPlaceholder}
       </option>
       ${showsSyntheticOption
-        ? html`<option value=${current} ?selected=${true}>
-            ${sideBySideModelLabel(current, row.modelNames)}
+        ? html`<option value=${current} ?selected=${true} ?disabled=${currentUnavailable}>
+            ${sideBySideModelLabel(current, row.modelNames)}${currentUnavailable
+              ? SIDE_BY_SIDE_COPY.unavailableSuffix
+              : ""}
           </option>`
         : nothing}
       ${row.options.map(

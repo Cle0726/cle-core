@@ -44,6 +44,17 @@ export function sideBySideModelOptionsFromCatalog(
  * so `arm()` compares a session or remembered value against the catalog options
  * without an exact string compare.
  */
+/**
+ * Qualified values of the catalog entries that are configured but unavailable.
+ * They never become selectable options; a session or override that still points
+ * at one keeps its value and is shown as such, marked and not re-selectable.
+ */
+export function sideBySideUnavailableModelValues(catalog: readonly ModelCatalogEntry[]): string[] {
+  return catalog
+    .filter((entry) => entry.available === false)
+    .map((entry) => buildQualifiedChatModelValue(entry.id, entry.provider));
+}
+
 export function sideBySideModelValueKey(value: string): string {
   const normalized = String(value ?? "")
     .trim()
@@ -104,6 +115,7 @@ export const SIDE_BY_SIDE_COPY = {
   failureFallback: "出错了",
   failureAborted: "这一边停下了，没答完",
   modelNotSaved: "这一边的模型没存成这个会话的模型，下一句还用原来的",
+  unavailableSuffix: "（已不可用）",
   usageInput: "输入",
   usageOutput: "输出",
   usageTokens: "令牌",
