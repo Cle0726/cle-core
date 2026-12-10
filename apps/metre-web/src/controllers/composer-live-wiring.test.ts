@@ -21,6 +21,7 @@ import {
 } from "../components/composer/metre-composer-bar.js";
 import {
   QUEUE_CLEAR_EVENT,
+  QUEUE_RESUME_EVENT,
   QUEUE_EDIT_EVENT,
   QUEUE_REMOVE_EVENT,
   QUEUE_REORDER_EVENT,
@@ -28,6 +29,8 @@ import {
 } from "../components/composer/metre-queue-strip.js";
 import { MetreTempoChangeEvent } from "../components/composer/metre-tempo-chip.js";
 import { mapError } from "../components/error-boundary/error-zh-mapper.js";
+
+import { GatewayConnectionError } from "../transport/gateway-client.js";
 
 class FakeEventTarget extends EventTarget implements ComposerLiveEventTarget {}
 
@@ -355,10 +358,14 @@ describe("ComposerLiveWiring streaming queue, steer, cancel, and auto-dequeue", 
 
   it("插话 on an idle session sends directly without chat.abort", async () => {
     const h = createWiringHarness();
-    h.wiring.syncSessionState({ sessionKey: "s1", streaming: true, locked: true, connected: true });
-    const item = await h.wiring.submit({ sessionKey: "s1", text: "空闲时插话" });
-    // Turn ended while locked, so nothing drained and the item is still queued.
-    h.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: true, connected: true });
+    h.wiring.syncSessionState({
+      sessionKey: "s1",
+      streaming: false,
+      locked: false,
+      connected: true,
+    });
+    // Force this submit to queue without locking the whole application.
+    const item = await h.wiring.submit({ sessionKey: "s1", text: "空闲时插话", streaming: true });
     expect(h.request).not.toHaveBeenCalled();
 
     expect(await h.wiring.steerQueuedItem(item.queueItemId!)).toBe(true);
@@ -530,5 +537,113 @@ describe("ComposerLiveWiring tempo persistence, error surfacing, attachments, qu
 
     h.request.mockRejectedValueOnce(new Error("unsupported"));
     await expect(h.wiring.refreshSlashCommands()).resolves.toBeUndefined();
+  });
+});
+
+describe("existing live queue: parking and ownership", () => {
+  const state = (sessionKey: string, connected: boolean, streaming = false, locked = false) => ({
+    sessionKey,
+    connected,
+    streaming,
+    locked,
+  });
+
+  it("parks an offline submit and sends it once on reconnect with its original key", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState(state("a", false));
+    const result = await h.wiring.submit({
+      sessionKey: "a",
+      text: "first",
+      idempotencyKey: "retry-a",
+    });
+    expect(result.kind).toBe("queued");
+    expect(h.request).not.toHaveBeenCalled();
+    h.wiring.syncSessionState(state("a", true));
+    h.wiring.syncSessionState(state("a", true));
+    await vi.waitFor(() => expect(h.wiring.getState().queuedItems).toHaveLength(0));
+    expect(h.request).toHaveBeenCalledExactlyOnceWith(
+      "chat.send",
+      expect.objectContaining({ idempotencyKey: "retry-a" }),
+    );
+  });
+
+  it("replays an uncertain delivery only after reconnect, reusing the key without a second local echo", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState(state("a", true));
+    h.request.mockRejectedValueOnce(new GatewayConnectionError("disconnected"));
+    await h.wiring.submit({ sessionKey: "a", text: "packet", idempotencyKey: "packet-key" });
+    expect(h.wiring.getState().queuedItems).toHaveLength(1);
+    expect(h.wiring.getRuntimeError()).toBeNull();
+    h.wiring.syncSessionState(state("a", false));
+    h.wiring.syncSessionState(state("a", true));
+    await vi.waitFor(() => expect(h.wiring.getState().queuedItems).toHaveLength(0));
+    expect(h.request.mock.calls.map(([, params]) => params?.idempotencyKey)).toEqual([
+      "packet-key",
+      "packet-key",
+    ]);
+    expect(h.onOptimisticUserMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops at an error only for its own session and retries that head before its next item", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState(state("a", true));
+    h.request.mockRejectedValueOnce(new Error("service rejected"));
+    await h.wiring.submit({ sessionKey: "a", text: "a1", idempotencyKey: "a1" });
+    await h.wiring.submit({ sessionKey: "a", text: "a2", idempotencyKey: "a2" });
+    expect(await h.wiring.drainNextForSession("a")).toBe(false);
+    expect(h.wiring.getState().queuePaused).toBe(true);
+    await h.wiring.submit({ sessionKey: "b", text: "b1", idempotencyKey: "b1" });
+    dispatch(h.target, QUEUE_RESUME_EVENT);
+    await vi.waitFor(() =>
+      expect(h.wiring.getState().queuedItems.map((item) => item.text)).toEqual(["a2"]),
+    );
+    expect(h.request.mock.calls.map(([, params]) => params?.idempotencyKey)).toEqual([
+      "a1",
+      "b1",
+      "a1",
+    ]);
+  });
+
+  it("stop pauses the pending queue through turn end; resume is inert while locked", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState(state("a", true, true));
+    const item = await h.wiring.submit({ sessionKey: "a", text: "queued" });
+    h.wiring.pauseQueued("a");
+    h.wiring.syncSessionState(state("a", true, false, true));
+    h.wiring.resumeQueued("a");
+    expect(await h.wiring.steerQueuedItem(item.queueItemId!)).toBe(false);
+    expect(await h.wiring.drainNextForSession("a")).toBe(false);
+    expect(h.request).not.toHaveBeenCalled();
+    h.wiring.syncSessionState(state("a", true));
+    expect(await h.wiring.drainNextForSession("a")).toBe(false);
+    h.wiring.resumeQueued("a");
+    await vi.waitFor(() => expect(h.wiring.getState().queuedItems).toHaveLength(0));
+    expect(h.request).toHaveBeenCalledOnce();
+  });
+
+  it("prevents a neighbor moving across or deleting the in-flight immediate append", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState(state("a", true, true));
+    const first = await h.wiring.submit({ sessionKey: "a", text: "first" });
+    const second = await h.wiring.submit({ sessionKey: "a", text: "second" });
+    let release!: () => void;
+    h.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({});
+        }),
+    );
+    const pending = h.wiring.steerQueuedItem(first.queueItemId!);
+    h.wiring.reorderQueuedItem(second.queueItemId!, "up");
+    h.wiring.removeQueuedItem(first.queueItemId!);
+    expect(h.wiring.editQueuedItem(first.queueItemId!)).toBeNull();
+    expect(h.wiring.getState().queuedItems.map((item) => item.text)).toEqual(["first", "second"]);
+    release();
+    await pending;
+    expect(
+      h.request.mock.calls
+        .filter(([method]) => method === "chat.send")
+        .map(([, params]) => params?.message),
+    ).toEqual(["first"]);
   });
 });
