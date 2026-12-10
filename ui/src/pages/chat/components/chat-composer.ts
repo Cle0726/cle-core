@@ -105,6 +105,9 @@ type ChatComposerProps = {
   realtimeTalkDetail?: string | null;
   realtimeTalkConversation?: RealtimeTalkConversationEntry[];
   composerControls?: TemplateResult | typeof nothing;
+  /** K6-8d native side-by-side toggle + model-pair row, inlined into
+   * `.agent-chat__composer-actions` next to the primary send controls. */
+  sideBySideControls?: TemplateResult | typeof nothing;
   getDraft?: () => string;
   onDraftChange: (next: string) => void;
   onRequestUpdate?: () => void;
@@ -2552,7 +2555,7 @@ export function renderChatComposer(props: ChatComposerProps) {
             >
           </div>
           <div class="agent-chat__composer-actions">
-            ${renderChatPrimaryActions(runControlsProps)}
+            ${props.sideBySideControls ?? nothing} ${renderChatPrimaryActions(runControlsProps)}
             ${renderComposerResearchButton(props.research)}
             ${showAbortableUi ? renderFollowUpToggle(props.followUp) : nothing}
           </div>
