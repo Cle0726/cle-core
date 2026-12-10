@@ -18,6 +18,7 @@ export type ActiveLiveOverlay =
   | "shortcuts-help"
   | "settings"
   | "export"
+  | "memory"
   | "notifications"
   | null;
 
