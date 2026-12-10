@@ -19,7 +19,13 @@ import {
 } from "./link-viewer-preview.ts";
 import { EMBED_TIMEOUT_MS } from "./link-viewer.ts";
 
+const mountedPreviews = new Set<ReturnType<typeof createLinkPreview>>();
+
 afterEach(() => {
+  for (const preview of mountedPreviews) {
+    preview.close();
+  }
+  mountedPreviews.clear();
   document.body.innerHTML = "";
 });
 
@@ -45,6 +51,7 @@ function previewHarness(overrides: Partial<LinkPreviewOptions> = {}) {
     },
     ...overrides,
   });
+  mountedPreviews.add(preview);
   const run = (ms: number) => {
     for (const timer of timers) {
       if (!timer.done && timer.ms === ms) {
@@ -173,6 +180,65 @@ describe("createLinkPreview", () => {
     h.run(180);
     expect(document.getElementById(LINK_VIEWER_ID)).toBeNull();
   });
+
+  it("focuses the preview and isolates parent Escape from earlier document listeners", () => {
+    const h = previewHarness();
+    const trigger = document.createElement("a");
+    trigger.href = "https://example.com/";
+    document.body.append(trigger);
+    const chatEscape = vi.fn();
+    document.addEventListener("keydown", chatEscape, true);
+    try {
+      // Pointer activation may not focus the trigger on WebKit.
+      h.preview.open(trigger.href, trigger);
+      const close = h.q<HTMLButtonElement>(".laolao-link-viewer__close")!;
+      expect(document.activeElement).toBe(close);
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      close.dispatchEvent(escape);
+      expect(escape.defaultPrevented).toBe(true);
+      expect(chatEscape).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+      h.run(180);
+      expect(document.getElementById(LINK_VIEWER_ID)).toBeNull();
+
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(chatEscape).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener("keydown", chatEscape, true);
+      h.preview.close();
+    }
+  });
+
+  it("leaves outside Escape alone and does not reclaim focus once another control took it", () => {
+    const h = previewHarness();
+    const trigger = document.createElement("button");
+    const outside = document.createElement("button");
+    document.body.append(trigger, outside);
+    try {
+      h.preview.open("https://example.com/", trigger);
+      outside.focus();
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      outside.dispatchEvent(escape);
+      expect(escape.defaultPrevented).toBe(false);
+      expect(document.getElementById(LINK_VIEWER_ID)?.classList.contains("is-open")).toBe(true);
+      // If focus later returns to the preview, still do not resurrect the old trigger.
+      const close = h.q<HTMLButtonElement>(".laolao-link-viewer__close")!;
+      close.focus();
+      close.click();
+      h.run(180);
+      expect(document.activeElement).not.toBe(trigger);
+    } finally {
+      h.preview.close();
+    }
+  });
 });
 
 function controllerHarness(overrides: Partial<LinkViewerControllerOptions> = {}) {
@@ -224,7 +290,7 @@ describe("link-viewer controller: launcher and video action", () => {
     button.id = BROWSER_LAUNCHER_ID;
     document.body.append(button);
     h.controller.handleClick(clickOn(button));
-    expect(h.preview).toHaveBeenCalledWith(BROWSER_LAUNCHER_FALLBACK_URL);
+    expect(h.preview).toHaveBeenCalledWith(BROWSER_LAUNCHER_FALLBACK_URL, button);
 
     const win = controllerHarness({ browserBridge: () => null, platform: () => "windows" });
     win.controller.handleClick(clickOn(button));

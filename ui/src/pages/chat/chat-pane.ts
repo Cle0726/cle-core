@@ -628,11 +628,11 @@ class ChatPane extends LitElement {
           | undefined;
         pywebview?.api?.open_external?.(url);
       },
-      showPreview: (url) => {
+      showPreview: (url, trigger) => {
         if (!globalThis.document?.documentElement?.hasAttribute("data-laolao-mode")) {
           return false;
         }
-        sharedLinkPreview().open(url);
+        sharedLinkPreview().open(url, trigger);
         return true;
       },
     });

@@ -44,7 +44,7 @@ export interface LinkViewerControllerOptions {
   /** Opens an http(s) URL in the system browser; return value is ignored. */
   openExternal?: (url: string) => void;
   /** Shows the in-app iframe preview; return false to leave the event alone. */
-  showPreview?: (url: string) => boolean;
+  showPreview?: (url: string, trigger?: HTMLElement) => boolean;
   /** Override legacy-presence detection (tests / explicit cutover). */
   legacyActive?: () => boolean;
 }
@@ -53,7 +53,7 @@ export interface LinkViewerController {
   /** Handles one click event; returns true when the click was delegated. */
   handleClick: (event: MouseEvent) => boolean;
   /** The injection's `open(url)`: bridge, then Windows system browser, then preview. */
-  openUrl: (url: string) => boolean;
+  openUrl: (url: string, trigger?: HTMLElement) => boolean;
   /** True when a foreign legacy controller currently owns link behavior. */
   isLegacyActive: () => boolean;
 }
@@ -92,7 +92,7 @@ export function createLinkViewerController(
     post(message);
   };
 
-  const openUrl = (url: string): boolean => {
+  const openUrl = (url: string, trigger?: HTMLElement): boolean => {
     if (!url) {
       return false;
     }
@@ -111,7 +111,7 @@ export function createLinkViewerController(
       openExternal(url);
       return true;
     }
-    return showPreview(url);
+    return trigger ? showPreview(url, trigger) : showPreview(url);
   };
 
   const claim = (event: MouseEvent): true => {
@@ -121,18 +121,18 @@ export function createLinkViewerController(
   };
 
   // Rail globe: an empty native workspace when one exists, else a start page.
-  const openLauncher = (event: MouseEvent): boolean => {
+  const openLauncher = (button: HTMLElement, event: MouseEvent): boolean => {
     const bridge = options.browserBridge();
     if (bridge) {
       send(bridge, { action: "open" });
     } else {
-      openUrl(BROWSER_LAUNCHER_FALLBACK_URL);
+      openUrl(BROWSER_LAUNCHER_FALLBACK_URL, button);
     }
     return claim(event);
   };
 
   // "在侧栏打开" next to an attachment video; relative media URLs resolve against the page.
-  const openVideo = (button: Element, event: MouseEvent): boolean => {
+  const openVideo = (button: HTMLElement, event: MouseEvent): boolean => {
     claim(event);
     const video = button.parentElement?.querySelector("video");
     const source =
@@ -145,7 +145,7 @@ export function createLinkViewerController(
     try {
       const url = new URL(source, baseHref() || undefined);
       if (ALLOW_PROTOCOLS.test(url.protocol)) {
-        openUrl(url.href);
+        openUrl(url.href, button);
       }
     } catch {
       // Unresolvable media URL: nothing to open, same as the injection.
@@ -161,11 +161,11 @@ export function createLinkViewerController(
     if (!(target instanceof Element)) {
       return false;
     }
-    const launcher = target.closest(`#${BROWSER_LAUNCHER_ID}`);
+    const launcher = target.closest<HTMLElement>(`#${BROWSER_LAUNCHER_ID}`);
     if (launcher) {
-      return openLauncher(event);
+      return openLauncher(launcher, event);
     }
-    const videoButton = target.closest(`.${VIDEO_WORKSPACE_OPEN_CLASS}`);
+    const videoButton = target.closest<HTMLElement>(`.${VIDEO_WORKSPACE_OPEN_CLASS}`);
     if (videoButton) {
       return openVideo(videoButton, event);
     }
@@ -188,7 +188,7 @@ export function createLinkViewerController(
     if (classified.kind !== "open") {
       return false;
     }
-    return openUrl(classified.url) ? claim(event) : false;
+    return openUrl(classified.url, link) ? claim(event) : false;
   };
 
   return { handleClick, openUrl, isLegacyActive: legacyActive };
