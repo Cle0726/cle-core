@@ -26,6 +26,7 @@ import {
   computeSideBySidePickHint,
   SIDE_BY_SIDE_COPY,
   sideBySideModelLabel,
+  sideBySideModelValueKey,
   type SideBySideModelOption,
   type SideBySideToggleState,
 } from "../side-by-side-helpers.ts";
@@ -61,7 +62,14 @@ function renderSideBySidePickSelect(
   const showsSyntheticOption = Boolean(current) && !hasCurrentInCatalog;
   // A value the catalog lists as unavailable is not an option: it only stays
   // visible (and selected) so the pick is not silently swapped for another model.
-  const currentUnavailable = Boolean(current) && (row.unavailableValues ?? []).includes(current);
+  // Matched on the normalized availability key (`sideBySideModelValueKey`), the same
+  // key the model picker matches on, so a session value spelled with a legacy provider
+  // alias or a different case is still recognized as the unavailable catalog entry.
+  const currentUnavailable =
+    Boolean(current) &&
+    (row.unavailableValues ?? []).some(
+      (value) => sideBySideModelValueKey(value) === sideBySideModelValueKey(current),
+    );
   // Deliberately uses `?selected` on each <option> rather than a `.value`
   // property binding on the <select>: lit commits the select's own
   // attribute/property parts before the ChildParts that insert these

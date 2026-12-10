@@ -671,4 +671,82 @@ describe("chat-pane side-by-side send wiring", () => {
       h.cleanup();
     }
   });
+
+  it("keeps an alias-spelled unavailable session model without making it selectable", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "openai", id: "gpt-5", name: "GPT", available: false },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "codex/gpt-5", modelProvider: "codex" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      // 不无声换模型：左栏仍是会话自己的写法，不换成目录写法，也不换成第一个可选项。
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["codex/gpt-5", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      const kept = [...left.options].find((option) => option.value === "codex/gpt-5");
+      expect(kept).toBeDefined();
+      // 标明旧值、且不可再选：旧 provider 别名写法的不可用项不能变成可选项。
+      expect(kept!.disabled).toBe(true);
+      expect(kept!.textContent).toContain("已不可用");
+      // 不可用项没有混进可选项。
+      expect(
+        [...left.options].filter((option) => !option.disabled).map((option) => option.value),
+      ).toEqual(["", "p/first", "p/remembered"]);
+      // 用户真改左栏：换成可选项后照常生效，禁用项不会被重新选回。
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+      expect(
+        [...h.pickers()[0]!.options].some((option) =>
+          ["codex/gpt-5", "openai/gpt-5"].includes(option.value),
+        ),
+      ).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps a case-different unavailable session model without making it selectable", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "zai", id: "glm-4.6", name: "GLM", available: false },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "ZAI/GLM-4.6", modelProvider: "ZAI" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      // 不无声换模型：左栏仍是会话自己的大小写写法。
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["ZAI/GLM-4.6", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      const kept = [...left.options].find((option) => option.value === "ZAI/GLM-4.6");
+      expect(kept).toBeDefined();
+      // 标明旧值、且不可再选：大小写不同的不可用项不能变成可选项。
+      expect(kept!.disabled).toBe(true);
+      expect(kept!.textContent).toContain("已不可用");
+      // 不可用项没有混进可选项。
+      expect(
+        [...left.options].filter((option) => !option.disabled).map((option) => option.value),
+      ).toEqual(["", "p/first", "p/remembered"]);
+      // 用户真改左栏：换成可选项后照常生效，禁用项不会被重新选回。
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+      expect(
+        [...h.pickers()[0]!.options].some((option) =>
+          ["ZAI/GLM-4.6", "zai/glm-4.6"].includes(option.value),
+        ),
+      ).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
 });
