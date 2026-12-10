@@ -542,7 +542,8 @@ function renderPermissionPresetRow(
               class="qs-segmented__btn qs-segmented__btn--compact ${card.id === active
                 ? "qs-segmented__btn--active"
                 : ""}"
-              title=${card.detail}
+              aria-description=${card.detail}
+              aria-pressed=${card.id === active}
               @click=${() => onChange(card.id as PresetId)}
             >
               ${card.title}
@@ -550,11 +551,6 @@ function renderPermissionPresetRow(
           `,
         )}
       </div>
-      ${active === null
-        ? html`<span class="muted" data-testid="qs-permission-presets-custom"
-            >${t("quickSettings.security.permissionPresetCustom")}</span
-          >`
-        : nothing}
       ${error
         ? html`<div class="callout danger" role="alert" data-testid="qs-permission-presets-error">
             ${t("quickSettings.security.permissionPresetSaveFailed", { error })}
