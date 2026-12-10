@@ -267,6 +267,15 @@ function render(
   load: (s: ShipState) => Promise<void>,
 ): void {
   const d = s.data;
+  // Ship 用不了（ready=false，比如不是 git 仓库）时整块不显示，也不留「这里用不了。」
+  // 一类的灰字；数据还在，重新加载期间也保持隐藏，不会先闪出来再消失。
+  const unusable = Boolean(d && !d.ready);
+  s.bar.hidden = unusable;
+  if (unusable) {
+    s.ask = "";
+    s.bar.replaceChildren();
+    return;
+  }
   const kids: HTMLElement[] = [];
   const head = el(doc, "div", "pk-ship__head");
   const where = d?.ready
@@ -282,8 +291,6 @@ function render(
     kids.push(el(doc, "p", "pk-ship__note", s.busy));
   } else if (s.error) {
     kids.push(el(doc, "p", "pk-ship__note pk-ship__note--warn", "读不到 git 状态：" + s.error));
-  } else if (d && !d.ready) {
-    kids.push(el(doc, "p", "pk-ship__note", d.why || "这里用不了。"));
   }
   if (d?.ready && !s.busy) {
     if (s.ask === "commit" && d.canCommit) {
