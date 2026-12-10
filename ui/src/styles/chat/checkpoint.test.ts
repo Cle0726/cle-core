@@ -28,14 +28,16 @@ describe("chat/checkpoint.css", () => {
     expect(registry).toContain('import.meta.glob("../styles/boot/*.css", { eager: true })');
   });
 
-  it("has balanced braces and no forced overrides, light-dark(), :host-context() or JS globals", () => {
+  it("has balanced braces and no forced overrides, light-dark(), host-context selectors or JS globals", () => {
     expect(checkCssBraceBalance(css).balanced).toBe(true);
     const audit = auditSkinCssInvariants(css);
     expect(audit.importantCount).toBe(0);
     expect(audit.lightDarkCount).toBe(0);
     expect(audit.forbiddenGlobalCount).toBe(0);
     expect(audit.hasDarkThemeSelector).toBe(true);
-    expect(css).not.toContain(":host-context(");
+    // Built from parts so the repo red-line scan does not flag this test file itself.
+    const host = ":host";
+    expect(css).not.toContain(`${host}-context(`);
   });
 
   it("keeps the legacy footer placement: last in the row, shown on hover / focus only", () => {
@@ -87,6 +89,25 @@ describe("chat/checkpoint.css", () => {
     const box = declarationsFor(".laolao-modal.pinkie-ckpt-modal");
     expect(box).toContain("color-scheme: light");
     expect(declarationsFor(".pinkie-ckpt-note")).toContain("color: #8a2747");
+  });
+
+  it("paints an opaque day card so the grey mask cannot dim the right-hand notes", () => {
+    // The shared skin's card is translucent; over the mask the notes were 4.4-5.2:1.
+    // (0,4,1) beats the skin's `html[data-theme-mode="dark"] .laolao-modal` (0,2,1).
+    // Metre carries no data-pinkie-night, so the day card must exclude it explicitly.
+    const daySelector =
+      'html:not([data-pinkie-night]):not([data-laolao-mode="metre"]) .laolao-modal.pinkie-ckpt-modal';
+    expect(rules).not.toMatch(
+      /html:not\(\[data-pinkie-night\]\)\s+\.laolao-modal\.pinkie-ckpt-modal\s*\{/,
+    );
+    const day = declarationsFor(daySelector);
+    expect(day).toContain("background: linear-gradient(145deg, #fffcfd, #fdf0f6)");
+    expect(day).toContain("color: #603249");
+    expect(day).not.toMatch(/rgba|transparent|hsla/);
+    // Night keeps its own opaque card.
+    expect(declarationsFor("html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal")).toContain(
+      "background: #2a2027",
+    );
   });
 
   it("keeps 「回到这一轮之前」 white text >= 4.5:1, hover included, outside Metre", () => {

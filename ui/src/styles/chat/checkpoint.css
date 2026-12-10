@@ -132,6 +132,17 @@ html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--dang
   color-scheme: light;
 }
 
+/* Day card: opaque. The shared skin's card is translucent (0.86 -> 0.74), so
+   the grey mask showed through (#c8b6c1-#cfc2c9) and the right-hand notes
+   fell to 4.4-5.2:1. (0,4,1) outranks the skin's dark-theme card (0,2,1);
+   Pinkie night keeps #2a2027 below, and Metre is excluded so it keeps its own
+   skin (Metre has no data-pinkie-night, so without the :not() it was painted
+   pink). #603249 text >= 9.2:1 and 92% notes >= 7.4:1 across the gradient. */
+html:not([data-pinkie-night]):not([data-laolao-mode="metre"]) .laolao-modal.pinkie-ckpt-modal {
+  background: linear-gradient(145deg, #fffcfd, #fdf0f6);
+  color: #603249;
+}
+
 .pinkie-ckpt-groups {
   display: grid;
   gap: 12px;
@@ -181,8 +192,8 @@ html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--dang
   flex: 0 0 auto;
   margin-left: auto;
   /* Follows the box's own text colour, not the page's day/night, so it reads on
-     whichever card is painted (light skin card by day, #2a2027 at night).
-     92% stays >= 4.5:1 on the measured light card (#c8b6c1-#cfc2c9) and dark box. */
+     whichever card is painted (opaque day card, #2a2027 at night).
+     92% stays >= 7:1 on the day card and on the dark box. */
   color: color-mix(in srgb, currentColor 92%, transparent);
 }
 
@@ -219,8 +230,8 @@ html[data-pinkie-night] .pinkie-ckpt-file__pick input {
   margin: -4px 0 14px;
   font-size: 12px;
   line-height: 1.5;
-  /* The skin's translucent card measures darker than #f5daea in the shots:
-     #9c2f52 came out 4.31:1 there, #8a2747 is ~5.2:1. */
+  /* #8a2747: >= 7.7:1 on the opaque day card (was ~5.2:1 on the old
+     translucent skin card over the grey mask). */
   color: #8a2747;
 }
 
