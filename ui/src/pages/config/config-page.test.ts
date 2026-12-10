@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import type { SystemInfoResult } from "../../../../packages/gateway-protocol/src/index.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { ApplicationGatewaySnapshot } from "../../app/context.ts";
-import { ConfigPage, configSelectionFromSearch, supportsSystemInfo } from "./config-page.ts";
+import {
+  ConfigPage,
+  configSelectionFromSearch,
+  legacyUserSettingsLoaded,
+  supportsSystemInfo,
+} from "./config-page.ts";
 
 describe("configSelectionFromSearch", () => {
   it("opens a valid linked Settings section", () => {
@@ -59,5 +64,14 @@ describe("ConfigPage system info", () => {
     state.handleSystemInfoGatewaySnapshot(snapshot);
 
     expect(state.systemInfo).toBeNull();
+  });
+});
+
+describe("legacyUserSettingsLoaded", () => {
+  it("reads the legacy settings-user flag without writing it", () => {
+    const bare = {};
+    expect(legacyUserSettingsLoaded(bare)).toBe(false);
+    expect(Object.keys(bare)).toEqual([]);
+    expect(legacyUserSettingsLoaded({ __laolaoUserSettingsPageLoaded: true })).toBe(true);
   });
 });

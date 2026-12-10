@@ -1,0 +1,96 @@
+// The project skin folds manual compaction into the capacity ring. Its former
+// toolbar button is an intentionally transparent positioning anchor, not a click target.
+import { captureShots } from "./lib.mjs";
+
+const now = Date.now();
+const sessionKey = "agent:project:dashboard:current";
+const blockLegacy = /\/laolao-context-compact\.(?:js|css)(?:\?|$)/;
+for (const open of [false, true]) {
+  const percent = open ? 84 : 32;
+  await captureShots({
+    name: `437-context-compact-${open ? "details" : "ring"}`,
+    route: "/chat",
+    scenario: {
+      assistantName: "Pinkie",
+      sessionKey,
+      models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
+      methodResponses: {
+        "sessions.list": {
+          ts: now,
+          path: "",
+          count: 1,
+          defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: 100000 },
+          sessions: [
+            {
+              key: sessionKey,
+              kind: "direct",
+              displayName: "周末安排",
+              updatedAt: now,
+              model: "gpt-5.5",
+              totalTokens: percent * 1000,
+              totalTokensFresh: true,
+              contextTokens: 100000,
+            },
+          ],
+        },
+      },
+      historyMessages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "周六几点出门？" }],
+          timestamp: now - 3000,
+        },
+        {
+          role: "assistant",
+          model: "gpt-5.5",
+          provider: "openai",
+          content: [{ type: "text", text: "九点出门，十点在南门集合。" }],
+          stopReason: "stop",
+          timestamp: now - 2000,
+        },
+      ],
+    },
+    prepare: async ({ page }) => {
+      await page.route(blockLegacy, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: route.request().url().includes(".css") ? "text/css" : "text/javascript",
+          body: "",
+        }),
+      );
+    },
+    setup: async ({ page }) => {
+      const ring = page.locator(".agent-chat__composer-meta .laolao-context-viewer");
+      await page
+        .locator(".agent-chat__composer-actions .laolao-context-compact-btn")
+        .waitFor({ state: "attached" });
+      const summary = ring.locator("summary");
+      await summary.click();
+      const panel = page.locator(".laolao-context-viewer__popover.is-floating");
+      const action = panel.locator(".laolao-context-viewer__compact");
+      await action.waitFor({ state: "visible" });
+      await ring
+        .locator(".laolao-context-viewer__percent")
+        .filter({ hasText: `${percent}%` })
+        .waitFor();
+      if (!(await action.isEnabled())) {
+        throw new Error("Manual compact action is not usable");
+      }
+      if (open) {
+        await action.click({ trial: true });
+        if (
+          !(await panel.evaluate((element) => {
+            const r = element.getBoundingClientRect();
+            return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+          }))
+        ) {
+          throw new Error("Context panel exceeds the viewport");
+        }
+      } else {
+        await summary.click();
+        await panel.waitFor({ state: "hidden" });
+      }
+      await page.mouse.move(0, 0);
+    },
+  });
+}
