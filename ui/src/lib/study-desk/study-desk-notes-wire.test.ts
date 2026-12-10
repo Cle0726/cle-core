@@ -2,9 +2,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NotesViewContext } from "../study-desk-views/notes.ts";
 import { buildMockTodayData, createStudyDeskController } from "./index.ts";
 
-const notesSpy = vi.hoisted(() => ({ mounted: 0, unmounted: 0 }));
+const notesSpy = vi.hoisted(() => ({
+  mounted: 0,
+  unmounted: 0,
+  context: vi.fn<(ctx: NotesViewContext) => void>(),
+}));
 
 // Wrap the real notebook view so the test can count mounts and unmounts.
 vi.mock("../study-desk-views/notes.ts", async (importOriginal) => {
@@ -13,6 +18,7 @@ vi.mock("../study-desk-views/notes.ts", async (importOriginal) => {
     ...actual,
     mountNotesView: (root: HTMLElement, ctx: Parameters<typeof actual.mountNotesView>[1]) => {
       const handle = actual.mountNotesView(root, ctx);
+      notesSpy.context(ctx);
       notesSpy.mounted++;
       return {
         ...handle,
@@ -63,22 +69,50 @@ function mockGateway() {
   });
 }
 
-function createDesk(gwRequest: ReturnType<typeof mockGateway>) {
+function createDesk(
+  gwRequest: ReturnType<typeof mockGateway>,
+  options: NonNullable<Parameters<typeof createStudyDeskController>[0]> = {},
+) {
   document.documentElement.dataset.laolaoMode = "learning";
   return createStudyDeskController({
+    ...options,
     gwRequest: gwRequest as unknown as DeskRequest,
     getSessionKey: () => "agent:learning:main",
     randomId: () => "11111111-1111-4111-8111-111111111111",
   });
 }
 
+let mountedDesk: ReturnType<typeof createDesk> | undefined;
+
+function mountWithNotesHooks() {
+  const done = Promise.resolve();
+  const hooks = {
+    onQuizNotes: vi.fn<NonNullable<NotesViewContext["quizNotes"]>>(() => done),
+    onRetryAttempt: vi.fn<NonNullable<NotesViewContext["retryAttempt"]>>(() => done),
+    onAttachCorrection: vi.fn<NonNullable<NotesViewContext["attachCorrection"]>>(),
+    onOpenLibrary: vi.fn<NonNullable<NotesViewContext["openLibrary"]>>(() => done),
+  };
+  const desk = createDesk(mockGateway(), hooks);
+  mountedDesk = desk;
+  desk.reconcile();
+  desk.go("notes");
+  const ctx = notesSpy.context.mock.lastCall?.[0];
+  if (!ctx) {
+    throw new Error("the real Notes view was not mounted");
+  }
+  return { ctx, hooks, done };
+}
+
 afterEach(() => {
+  mountedDesk?.destroy();
+  mountedDesk = undefined;
   document.body.innerHTML = "";
   delete document.documentElement.dataset.pinkieStudyDesk;
   delete document.documentElement.dataset.laolaoMode;
   localStorage.clear();
   notesSpy.mounted = 0;
   notesSpy.unmounted = 0;
+  notesSpy.context.mockClear();
 });
 
 describe("K6 study-desk notes wiring", () => {
@@ -104,6 +138,35 @@ describe("K6 study-desk notes wiring", () => {
     desk.destroy();
     expect(notesSpy.unmounted).toBe(1);
     expect(document.getElementById("pinkie-study-desk")).toBeNull();
+  });
+
+  it("forwards quiz notes from the mounted view and preserves the completion promise", () => {
+    const { ctx, hooks, done } = mountWithNotesHooks();
+    const notes = [{ id: "note-a" }, { id: "note-b" }];
+    expect(ctx.quizNotes?.(notes)).toBe(done);
+    expect(hooks.onQuizNotes.mock.calls).toEqual([[notes]]);
+  });
+
+  it("forwards a retry attempt from the mounted view and preserves the completion promise", () => {
+    const { ctx, hooks, done } = mountWithNotesHooks();
+    const attempt = { attemptId: "wrong-17" };
+    expect(ctx.retryAttempt?.(attempt)).toBe(done);
+    expect(hooks.onRetryAttempt.mock.calls).toEqual([[attempt]]);
+  });
+
+  it("forwards the card, attempt ID and false correctness from the mounted view", () => {
+    const { ctx, hooks } = mountWithNotesHooks();
+    const card = document.createElement("article");
+    expect(ctx.attachCorrection?.(card, "wrong-17", false)).toBeUndefined();
+    expect(hooks.onAttachCorrection.mock.calls).toEqual([[card, "wrong-17", false]]);
+    expect(hooks.onAttachCorrection.mock.calls[0]?.[0]).toBe(card);
+  });
+
+  it("forwards the book and quote location from the mounted view and preserves its promise", () => {
+    const { ctx, hooks, done } = mountWithNotesHooks();
+    const anchor = { location: 83, quote: "seed text" };
+    expect(ctx.openLibrary?.("book-12", anchor)).toBe(done);
+    expect(hooks.onOpenLibrary.mock.calls).toEqual([["book-12", anchor]]);
   });
 
   it("passes the go() route into the notebook and disposes on destroy", async () => {
