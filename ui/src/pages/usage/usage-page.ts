@@ -17,6 +17,7 @@ import {
   formatMissingOperatorReadScopeMessage,
   isMissingOperatorReadScopeError,
 } from "../../lib/gateway-errors.ts";
+import { normalizeUsageResult } from "../../lib/metre-usage/metre-usage.ts";
 import {
   buildSessionUsageDateParams,
   requestSessionUsage,
@@ -66,6 +67,13 @@ const DEFAULT_VISIBLE_COLUMNS: UsageColumnId[] = [
 function currentLocalDate(): string {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+// K6 (laolao-metre-usage.js guardUsagePage): an older / isolated / fake gateway can answer
+// sessions.usage without `sessions`; render reads usageResult?.sessions.length, so a missing
+// array threw and left the page on loading. Fill it with [] so the page shows its own empty state.
+function guardUsageResult<T extends SessionsUsageResult | null | undefined>(result: T): T {
+  return result ? (normalizeUsageResult(result) as T) : result;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -238,7 +246,7 @@ class UsagePage extends LitElement {
     this.usageScope = data.query.scope;
     this.usageTimeZone = data.query.timeZone;
     this.usageAgentId = data.query.agentId;
-    this.usageResult = data.result;
+    this.usageResult = guardUsageResult(data.result);
     this.usageCostSummary = data.costSummary;
     this.providerUsageSummary = data.providerUsageSummary;
     this.usageError = data.error;
@@ -343,7 +351,7 @@ class UsagePage extends LitElement {
       if (!this.isCurrentRequest(requestId, client)) {
         return;
       }
-      this.usageResult = sessionsResult;
+      this.usageResult = guardUsageResult(sessionsResult);
       this.usageCostSummary = costSummary;
       this.providerUsageSummary = providerUsageSummary;
     } catch (error) {

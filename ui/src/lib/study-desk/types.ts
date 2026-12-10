@@ -65,6 +65,8 @@ export interface StudyDeskViewSpec {
   title: string;
   icon?: string;
   mount: (host: HTMLElement, ctx: StudyDeskViewContext) => StudyDeskViewHandle | void;
+  /** Tears down resources shared by this registration after its panes unmount. */
+  dispose?: () => void;
 }
 
 export interface StudyDeskMasteryItem {
