@@ -147,6 +147,7 @@ describe("boot registry", () => {
       "820-model-setup.ts",
       "821-native-rpc-immersion.ts",
       "830-usage-stats.ts",
+      "831-metre-read.ts",
       "840-game-stage.ts",
       "850-game-world.ts",
       "855-context-compact.ts",
