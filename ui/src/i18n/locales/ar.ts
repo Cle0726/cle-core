@@ -434,6 +434,8 @@ export const ar: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "إعدادات الأذونات المسبقة",
+      permissionPresetSaveFailed: "تعذّر حفظ الإعداد المسبق: {error}",
     },
   },
   execApproval: {

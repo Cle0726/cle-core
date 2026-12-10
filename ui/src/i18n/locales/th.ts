@@ -433,6 +433,8 @@ export const th: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "ชุดสิทธิ์ที่ตั้งไว้ล่วงหน้า",
+      permissionPresetSaveFailed: "บันทึกชุดสิทธิ์ไม่สำเร็จ: {error}",
     },
   },
   execApproval: {

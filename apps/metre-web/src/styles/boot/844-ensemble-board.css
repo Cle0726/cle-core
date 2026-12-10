@@ -1,0 +1,7 @@
+/* Mounted in MetreApp's shadow root, only on the live score details. */
+.score-live-details {
+  --metre-surface-2: light-dark(#f5f4f1, var(--metre-surface));
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
