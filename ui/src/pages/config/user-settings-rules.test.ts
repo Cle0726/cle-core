@@ -168,3 +168,25 @@ describe("misc formatting", () => {
     expect(tokenCount("nope")).toBe("—");
   });
 });
+
+describe("preset round trip (17a Quick settings row)", () => {
+  it("turns a custom config into the chosen preset", () => {
+    const config = {
+      tools: { profile: "full", exec: { security: "allowlist" } },
+      browser: { enabled: false },
+    };
+    expect(matchingPreset(config)).toBeNull();
+    for (const id of ["chat", "work", "open"] as const) {
+      const next = structuredClone(config) as Record<string, unknown>;
+      for (const [path, value] of presetChanges(id, config)) {
+        let node = next;
+        for (const key of path.slice(0, -1)) {
+          node[key] ??= {};
+          node = node[key] as Record<string, unknown>;
+        }
+        node[path.at(-1) as string] = value;
+      }
+      expect(matchingPreset(next)).toBe(id);
+    }
+  });
+});

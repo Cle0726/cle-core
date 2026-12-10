@@ -31,6 +31,8 @@ import { BRAND_NAME } from "../lib/brand.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
+import { startMetreBoardBoot, type MetreBoardBoot } from "../lib/metre-board-boot.ts";
+import { mountSidebarWorktree, type SidebarWorktree } from "../lib/metre-worktree/sidebar-port.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
   buildTree,
@@ -216,6 +218,7 @@ class AppSidebar extends LitElement {
       this.selectSession(key);
     },
   });
+  private metreBoardBoot: MetreBoardBoot | null = null;
   private customizeMenuTrigger: HTMLElement | null = null;
   private sessionMenuTrigger: HTMLElement | null = null;
   private sessionGroupMenuTrigger: HTMLElement | null = null;
@@ -223,6 +226,7 @@ class AppSidebar extends LitElement {
   private sessionRowsByAgent: Record<string, SessionsListResult["sessions"]> = {};
   private sessionCreatedOrder = new Map<string, number>();
   private gatewayClient: GatewayBrowserClient | null = null;
+  private sidebarWorktree: SidebarWorktree | null = null;
   private disposeSidebarHandle: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
@@ -271,8 +275,12 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents?.();
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
+    this.sidebarWorktree?.dispose();
+    this.sidebarWorktree = null;
     this.disposeSidebarHandle?.();
     this.disposeSidebarHandle = null;
+    this.metreBoardBoot?.dispose();
+    this.metreBoardBoot = null;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -308,12 +316,14 @@ class AppSidebar extends LitElement {
       this.requestUpdate();
     });
     this.sessionBoard.attach();
+    this.metreBoardBoot = startMetreBoardBoot(globalThis as never, this.gatewayClient);
     this.sessionBoard.handleConnection(context.gateway.snapshot.connected);
     this.stopSessionBoardEvents = context.gateway.subscribeEvents((event) => {
       this.sessionBoard.handleGatewayEvent(event);
     });
     this.stopGatewaySubscription = context.gateway.subscribe((snapshot) => {
       this.updateGatewayClient(snapshot);
+      this.metreBoardBoot?.setClient(this.gatewayClient);
       this.sessionBoard.handleConnection(snapshot.connected);
       this.requestUpdate();
     });
@@ -334,6 +344,8 @@ class AppSidebar extends LitElement {
   override updated() {
     this.startSubscriptions();
     this.sessionBoard.layout(this);
+    this.sidebarWorktree ??= mountSidebarWorktree(() => this.gatewayClient);
+    this.sidebarWorktree?.mark(this);
   }
 
   private readonly updateSessions = (snapshot: {
@@ -345,6 +357,7 @@ class AppSidebar extends LitElement {
     this.sessionsAgentId = snapshot.agentId;
     this.sessionsLoading = snapshot.loading;
     this.sessionBoard.noteSessionsChanged();
+    this.sidebarWorktree?.invalidate();
     if (snapshot.result) {
       for (const row of snapshot.result.sessions) {
         if (row.key && !this.sessionCreatedOrder.has(row.key)) {
@@ -368,6 +381,7 @@ class AppSidebar extends LitElement {
     this.sessionRowsByAgent = {};
     this.sessionCreatedOrder.clear();
     this.gatewayClient = client;
+    this.sidebarWorktree?.invalidate();
   }
 
   private renderBrand() {
