@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -21,6 +24,7 @@ import {
   PARTY_ENTRY_STYLE_ID,
   ROUNDTABLE_ENTRY_ASSET,
   ROUNDTABLE_ENTRY_STYLE_ID,
+  bindWorkspaceRailEntriesModeSync,
   syncWorkspaceRailEntries,
   workspaceRailAssetPath,
 } from "./workspace-rail-entries.ts";
@@ -54,7 +58,28 @@ function addRail(): HTMLElement {
 
 const flush = () => Promise.resolve();
 
+const unbinders: Array<() => void> = [];
+
+function bindModeSync(): () => void {
+  const unbind = bindWorkspaceRailEntriesModeSync();
+  unbinders.push(unbind);
+  return unbind;
+}
+
+function switchMode(mode: "metre" | "chat"): void {
+  // Same order as the mode switcher: attribute first, then the window event.
+  if (mode === "metre") {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+  } else {
+    document.documentElement.removeAttribute("data-laolao-mode");
+  }
+  window.dispatchEvent(new CustomEvent("laolao:modechange", { detail: { mode } }));
+}
+
 afterEach(() => {
+  for (const unbind of unbinders.splice(0)) {
+    unbind();
+  }
   document.body.innerHTML = "";
   document.getElementById(ROUNDTABLE_ENTRY_STYLE_ID)?.remove();
   document.getElementById(PARTY_ENTRY_STYLE_ID)?.remove();
@@ -255,5 +280,86 @@ describe("renderSessionWorkspaceRail roundtable wiring", () => {
     render(renderSessionWorkspaceRail(undefined), host);
     await flush();
     expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
+  });
+});
+
+describe("modechange lifecycle on a fixed rail", () => {
+  it("detaches both old links into Metre and mounts two fresh nodes in order on the way back, without a manual sync", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(renderSessionWorkspaceRail(workspaceProps(true)), host);
+    await flush();
+    const rail = host.querySelector(".chat-workspace-rail") as HTMLElement;
+    const party = document.getElementById(PARTY_ENTRY_ID) as HTMLElement;
+    const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLElement;
+    expect(party.parentElement).toBe(rail);
+    expect(roundtable.parentElement).toBe(rail);
+
+    // From here on the rail is never re-rendered and sync is never called by
+    // hand: only the real window listener installed by the pane lifecycle.
+    bindModeSync();
+
+    switchMode("metre");
+    await flush();
+
+    expect(party.isConnected).toBe(false);
+    expect(roundtable.isConnected).toBe(false);
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
+    expect(rail.querySelector(`#${PARTY_ENTRY_ID}`)).toBeNull();
+    expect(rail.querySelector(`#${ROUNDTABLE_ENTRY_ID}`)).toBeNull();
+
+    switchMode("chat");
+    await flush();
+
+    const nextParty = document.getElementById(PARTY_ENTRY_ID) as HTMLElement;
+    const nextRoundtable = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLElement;
+    expect(nextParty).not.toBeNull();
+    expect(nextRoundtable).not.toBeNull();
+    expect(nextParty).not.toBe(party);
+    expect(nextRoundtable).not.toBe(roundtable);
+    expect(nextParty.parentElement).toBe(rail);
+    expect(nextRoundtable.parentElement).toBe(rail);
+    expect(document.querySelectorAll(`#${PARTY_ENTRY_ID}`)).toHaveLength(1);
+    expect(document.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
+    expect(nextParty.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
+    expect(nextRoundtable.querySelector("span")?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
+    expect(nextRoundtable.href).toBe(ROUNDTABLE_ENTRY_HREF);
+    expect([...rail.children].map((node) => node.id).slice(-2)).toEqual([
+      PARTY_ENTRY_ID,
+      ROUNDTABLE_ENTRY_ID,
+    ]);
+  });
+
+  it("stops following mode switches after the pane unbinds", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(renderSessionWorkspaceRail(workspaceProps(true)), host);
+    await flush();
+    const party = document.getElementById(PARTY_ENTRY_ID) as HTMLElement;
+    const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLElement;
+
+    const unbind = bindModeSync();
+    unbind();
+
+    switchMode("metre");
+    await flush();
+
+    expect(party.isConnected).toBe(true);
+    expect(roundtable.isConnected).toBe(true);
+  });
+});
+
+describe("chat pane wiring", () => {
+  it("binds the mode sync from the pane lifecycle and unbinds it on cleanup", () => {
+    const source = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "chat-pane.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { bindWorkspaceRailEntriesModeSync } from "./workspace-rail-entries.ts";',
+    );
+    expect(source).toContain("bindWorkspaceRailEntriesModeSync()");
+    expect(source).toContain("unbindRailEntriesModeSync()");
   });
 });
