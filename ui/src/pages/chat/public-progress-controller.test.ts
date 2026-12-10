@@ -20,12 +20,15 @@ function settings(overrides: Partial<ProgressSettings> = {}): ProgressSettings {
 
 function makeHarness(overrides: Partial<PublicProgressControllerOptions> = {}) {
   const memory = new Map<string, string>();
+  const pane = { name: "Assistant" };
   const options: PublicProgressControllerOptions = {
     getSessionKey: () => "agent:main:main",
-    getAssistantName: () => "Assistant",
+    getAssistantName: () => pane.name,
     getSettings: () => settings(),
     applySettings: vi.fn(),
-    renameAssistant: vi.fn(),
+    renameAssistant: vi.fn((name: string) => {
+      pane.name = name;
+    }),
     requestUpdate: vi.fn(),
     storage: {
       getItem: (key: string) => memory.get(key) ?? null,
@@ -36,6 +39,7 @@ function makeHarness(overrides: Partial<PublicProgressControllerOptions> = {}) {
   return {
     options,
     memory,
+    pane,
     controller: createPublicProgressController(options),
   };
 }
@@ -84,6 +88,26 @@ describe("createPublicProgressController", () => {
     controller.prepare();
     expect(options.applySettings).not.toHaveBeenCalled();
     expect(options.renameAssistant).not.toHaveBeenCalled();
+  });
+
+  it("re-applies the alias when the native identity load writes a default name back", () => {
+    const { controller, options, pane } = makeHarness();
+    controller.prepare();
+    expect(pane.name).toBe("碧琪");
+    pane.name = "main";
+    controller.prepare();
+    expect(pane.name).toBe("碧琪");
+    expect(options.renameAssistant).toHaveBeenCalledTimes(2);
+    expect(options.requestUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it("never overrides a custom name that arrives later", () => {
+    const { controller, options, pane } = makeHarness();
+    controller.prepare();
+    pane.name = "小助手";
+    controller.prepare();
+    expect(pane.name).toBe("小助手");
+    expect(options.renameAssistant).toHaveBeenCalledTimes(1);
   });
 
   it("dispose is safe to call repeatedly", () => {
