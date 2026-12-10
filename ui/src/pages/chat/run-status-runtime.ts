@@ -337,6 +337,25 @@ export function createRunStatusRuntime(options: Options) {
     event,
     view,
     refresh,
+    /**
+     * Read-only snapshot for the Metre backstage band: connection, and whether the backend
+     * says the selected session's run is active (fresh `pinkie.run.status`, or a run start
+     * seen on the gateway event stream). `status` is null while the backend has not answered.
+     */
+    backstage(now = Date.now()) {
+      const conn = { online, attempt };
+      if (!key) {
+        return { key, conn, status: null };
+      }
+      const value = entry();
+      const known = currentStatus(value, now);
+      const live = Boolean(value.live.active);
+      return {
+        key,
+        conn,
+        status: known || live ? { active: Boolean(known?.active) || live } : null,
+      };
+    },
     async connection(connected: boolean) {
       if (online === connected) {
         if (!connected) {
