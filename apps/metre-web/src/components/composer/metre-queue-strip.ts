@@ -35,11 +35,13 @@ const COLLAPSED_PREVIEW_LIMIT = 30;
 @customElement("metre-queue-strip")
 export class MetreQueueStrip extends LitElement {
   @property({ attribute: false }) items: readonly ComposerQueueItem[] = [];
+  @property({ attribute: false }) sessionRevision = 0;
   @property({ type: Boolean, reflect: true }) disabled = false;
 
   @property({ type: Boolean }) paused = false;
 
   @state() private expanded = false;
+  private removedRowFocus: Element | null = null;
 
   static override styles = css`
     :host {
@@ -166,8 +168,27 @@ export class MetreQueueStrip extends LitElement {
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    if (changed.has("items") && this.items.length === 0 && this.expanded) {
+    const sessionChanged = changed.has("sessionRevision");
+    if (this.expanded && (sessionChanged || (changed.has("items") && this.items.length === 0))) {
+      const focused = this.shadowRoot?.activeElement;
+      if (sessionChanged && this.items.length > 0 && focused?.closest(".row")) {
+        this.removedRowFocus = focused;
+      }
       this.expanded = false;
+    }
+  }
+
+  protected override updated(): void {
+    const removed = this.removedRowFocus;
+    this.removedRowFocus = null;
+    const doc = this.ownerDocument;
+    const focused = doc.activeElement;
+    if (
+      removed &&
+      !removed.isConnected &&
+      (!focused || focused === doc.body || focused === doc.documentElement)
+    ) {
+      this.renderRoot.querySelector<HTMLButtonElement>(".toggle")?.focus();
     }
   }
 
