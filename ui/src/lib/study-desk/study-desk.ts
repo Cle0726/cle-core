@@ -19,6 +19,11 @@ import {
  * - ZERO new `window.__*` globals (all collaborators injected via options).
  * - ZERO module-load side effects (instantiated via `createStudyDeskController`).
  */
+import {
+  mountNotesView,
+  type NotesViewContext,
+  type NotesViewHandle,
+} from "../study-desk-views/notes.ts";
 import { createStudyDeskBoardViewSpec } from "./board.ts";
 import { createDrillViewSpec } from "./drill-view.ts";
 import {
@@ -150,6 +155,11 @@ interface WorkspaceRecord {
   conversation?: string;
 }
 
+interface NotesBinding {
+  mount: (pane: StudyDeskPaneRecord, host: HTMLElement) => NotesViewHandle;
+  dispose: () => void;
+}
+
 export interface StudyDeskControllerOptions {
   gwRequest?: StudyDeskRequestFn;
   getSessionKey?: () => string;
@@ -170,6 +180,10 @@ export interface StudyDeskControllerOptions {
   onOpenMaterials?: HandbookControllerDeps["openMaterials"];
   onRetryWrongAttempt?: HandbookControllerDeps["retryWrongAttempt"];
   onOpenLibraryPage?: HandbookControllerDeps["openLibraryPage"];
+  onQuizNotes?: NotesViewContext["quizNotes"];
+  onRetryAttempt?: NotesViewContext["retryAttempt"];
+  onAttachCorrection?: NotesViewContext["attachCorrection"];
+  onOpenLibrary?: NotesViewContext["openLibrary"];
   storage?: Storage;
   document?: Document;
   window?: Window;
@@ -1737,6 +1751,77 @@ export function createStudyDeskController(
   registerHandbookView("month", "本月");
   registerHandbookView("clippings", "剪报本");
   registerHandbookView("entry", "手账条目");
+  async function revealNoteRef(ref: string): Promise<void> {
+    try {
+      const resolved = await request<{ cards?: Array<{ origin?: Record<string, unknown> }> }>(
+        "pinkie.learning.ref.resolve",
+        { refs: [ref] },
+      );
+      options.onRevealOrigin?.(resolved.cards?.[0]?.origin);
+    } catch (error) {
+      notice(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  function buildNotesContext(pane: StudyDeskPaneRecord): NotesViewContext {
+    return {
+      desk: {
+        icon,
+        sticker,
+        local: () => pane.state,
+        isFocused: () => isFocused(pane),
+        askRef: (ref, label) => {
+          void askBiqi(`请帮我讲清楚「${label}」，先引导我回忆。\n\n[[DESK_REF_V1 ${ref}]]`).catch(
+            (error: unknown) => notice(error instanceof Error ? error.message : String(error)),
+          );
+        },
+        revealRef: (ref) => void revealNoteRef(ref),
+        openBuiltinModel,
+      },
+      pane: { state: pane.state },
+      motion,
+      local: () => pane.state,
+      sessionKey: conversationKey,
+      request,
+      startDrill: (opts) => goPane(pane, "drill", { ...opts }),
+      openConversation: () => toggleChat(true),
+      quizNotes: options.onQuizNotes,
+      retryAttempt: options.onRetryAttempt,
+      attachCorrection: options.onAttachCorrection,
+      openLibrary: options.onOpenLibrary,
+    };
+  }
+
+  // Notebook view (from laolao-study-desk-notes.js): created on first mount, disposed by destroy().
+  let notes: NotesBinding | null = null;
+  const notesBinding = (): NotesBinding => {
+    if (notes) {
+      return notes;
+    }
+    const live = new Set<NotesViewHandle>();
+    notes = {
+      mount: (pane, host) => {
+        const handle = mountNotesView(host, buildNotesContext(pane));
+        live.add(handle);
+        return {
+          keydown: (event) => handle.keydown(event),
+          pause: () => handle.pause(),
+          resume: () => handle.resume(),
+          unmount: () => {
+            live.delete(handle);
+            handle.unmount();
+          },
+        };
+      },
+      dispose: () => {
+        for (const handle of live) {
+          handle.unmount();
+        }
+        live.clear();
+      },
+    };
+    return notes;
+  };
 
   registerView("today", {
     title: "今日",
@@ -1766,6 +1851,16 @@ export function createStudyDeskController(
         notice(error instanceof Error ? error.message : String(error)),
       );
     },
+  });
+
+  registerView("notes", {
+    title: "笔记本",
+    icon: "notebook-text",
+    mount: (host, ctx) =>
+      notesBinding().mount(
+        workspace().panes.find((p) => p.state === ctx.pane?.state) ?? focusedPane(),
+        host,
+      ),
   });
 
   win.addEventListener("pinkie:session-selected", onSessionSelected);
@@ -1805,6 +1900,8 @@ export function createStudyDeskController(
     if (state.root) {
       unmount();
     }
+    notes?.dispose();
+    notes = null;
     win.removeEventListener("pinkie:session-selected", onSessionSelected);
     win.removeEventListener("laolao:modechange", onReconcile);
     win.removeEventListener("popstate", onReconcile);
