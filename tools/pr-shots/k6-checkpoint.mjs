@@ -9,6 +9,7 @@
 // draws — with the legacy script present (`Pinkie.checkpoint`) the native
 // layer stands down. captureShots runs `setup` after the first navigation, so
 // the route is installed there and the page reloaded.
+import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
 
 const BLOCKED = /\/laolao-checkpoint\.(?:js|css)(?:\?|$)/;
@@ -20,7 +21,7 @@ const message = (role, id, content, timestamp) => ({
   __openclaw: { id },
 });
 
-await captureShots({
+const previewFixture = {
   name: "k6-checkpoint",
   route: "chat",
   widths: [1440, 820],
@@ -153,5 +154,129 @@ await captureShots({
     } else {
       console.log(`k6-checkpoint: blocked ${[...blocked].join(", ")}`);
     }
+  },
+};
+
+// Preserve all four preview shots. Give each wire case a fresh page and mock
+// socket: a lost restore response is not equivalent to a successful restore.
+await captureShots(previewFixture);
+
+const restoreMethod = "pinkie.checkpoint.restore";
+const composerSelector = ".agent-chat__composer-combobox textarea";
+const conflictPath = "src/pages/signup.tsx";
+const oldDraft = previewFixture.scenario.historyMessages[2].content;
+const timeout = 30_000;
+
+async function nextRequest(page, gateway, method, previousCount) {
+  // waitForRequest alone can return the initial startup/history request.
+  await page.waitForFunction(
+    ({ name, count }) =>
+      window.openclawControlUiE2eGateway?.findRequests(name).length > count,
+    { name: method, count: previousCount },
+    { timeout },
+  );
+  return (await gateway.getRequests(method))[previousCount];
+}
+
+async function startRestore(page, gateway) {
+  assert.equal((await gateway.getRequests(restoreMethod)).length, 0);
+  const modal = page.locator(".pinkie-ckpt-modal");
+  await gateway.deferNext(restoreMethod);
+  await modal.getByRole("checkbox", { name: `覆盖 ${conflictPath}` }).check();
+  await modal.getByRole("button", { name: "回到这一轮之前", exact: true }).click();
+  const req = await gateway.waitForRequest(restoreMethod);
+  assert.ok(req.id);
+  assert.deepEqual(req.params, { sessionKey, assistantEntryId: "b1", overwrite: [conflictPath] });
+  return req;
+}
+
+const restored = { ok: true, turn: 2, restored: 1 };
+await captureShots({
+  ...previewFixture,
+  name: "k6-checkpoint-restored",
+  widths: [820],
+  themes: ["light"],
+  async setup(context) {
+    const { page, gateway } = context;
+    await previewFixture.setup(context);
+    const oldUserTurn = page.locator(".chat-group.user").filter({ hasText: oldDraft });
+    assert.equal(await oldUserTurn.count(), 1);
+    const req = await startRestore(page, gateway);
+    const before = (await gateway.getRequests("chat.history")).length;
+    const remaining = previewFixture.scenario.historyMessages.slice(0, 2);
+    await gateway.setHistoryMessages(remaining);
+    await gateway.deferNext("chat.history");
+    // resolveDeferred binds to the same socket and request ID. An envelope
+    // with no meaningful checkpoint payload is not the success fixture.
+    await gateway.resolveDeferred(restoreMethod, restored);
+    const reload = await nextRequest(page, gateway, "chat.history", before);
+    assert.equal(reload.params.sessionKey, sessionKey);
+    // Normal rollback truncates messages and keeps the transcript's session ID,
+    // the same one returned by this harness's initial chat.startup.
+    await gateway.resolveDeferred("chat.history", {
+      messages: remaining, sessionId: "control-ui-e2e-session", thinkingLevel: null,
+    });
+    await page.locator(".pinkie-ckpt-modal").waitFor({ state: "detached", timeout });
+    await page.locator('.pinkie-ckpt[data-entry-id="a1"]').waitFor({ state: "attached", timeout });
+    await page.locator('.pinkie-ckpt[data-entry-id="b1"]').waitFor({ state: "detached", timeout });
+    await oldUserTurn.waitFor({ state: "detached", timeout });
+    await page.waitForFunction(
+      ({ selector, value }) => {
+        return [...document.querySelectorAll(selector)].some(
+          (input) => input.value === value && input.matches(":focus") && input.getClientRects().length,
+        );
+      },
+      { selector: composerSelector, value: oldDraft },
+      { timeout },
+    );
+    assert.deepEqual((await gateway.getRequests(restoreMethod)).map((r) => r.id), [req.id]);
+  },
+});
+
+await captureShots({
+  ...previewFixture,
+  name: "k6-checkpoint-disconnected",
+  widths: [820],
+  themes: ["light"],
+  async setup(context) {
+    const { page, gateway } = context;
+    await previewFixture.setup(context);
+    const req = await startRestore(page, gateway);
+    const startups = (await gateway.getRequests("chat.startup")).length;
+    const sockets = await gateway.getSocketCount();
+    assert.ok(startups > 0);
+    await gateway.deferNext("chat.startup");
+    await gateway.closeLatest(1006, "fixture: connection lost before restore reply");
+    const startup = await nextRequest(page, gateway, "chat.startup", startups);
+    assert.ok((await gateway.getSocketCount()) > sockets);
+    assert.equal(startup.params.sessionKey, sessionKey);
+    const newText = "这是重连后的新记录";
+    const fresh = [message("user", "new-u", newText, 1700000004000)];
+    await gateway.setHistoryMessages(fresh);
+    await gateway.resolveDeferred("chat.startup", {
+      messages: fresh, sessionId: "checkpoint-after-reconnect", thinkingLevel: null,
+    });
+    await page.getByText(newText, { exact: true }).first().waitFor({ state: "visible", timeout });
+    await page.locator(".pinkie-ckpt-modal").waitFor({ state: "detached", timeout });
+    const composer = page.locator(`${composerSelector}:visible`);
+    await composer.waitFor({ state: "visible", timeout });
+    await composer.focus();
+    await page.keyboard.press("Tab");
+    const focusTarget = await page.evaluateHandle(() => {
+      let el = document.activeElement;
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return el;
+    });
+    assert.ok(await focusTarget.evaluate((el, selector) =>
+      Boolean(el && el !== document.body && !el.matches(selector)), composerSelector));
+    // The harness delivers only to the request's *original* socket; a reply
+    // arriving after that socket closed must not be invented on the new one.
+    await gateway.resolveDeferred(restoreMethod, restored);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await composer.inputValue(), "");
+    assert.ok(await focusTarget.evaluate((el) => el.isConnected && el.matches(":focus")));
+    await focusTarget.dispose();
+    assert.deepEqual((await gateway.getRequests(restoreMethod)).map((r) => r.id), [req.id]);
+    assert.equal(await page.getByText("已回到第 2 轮之前，还原了 1 个文件", { exact: true }).count(), 0);
   },
 });
