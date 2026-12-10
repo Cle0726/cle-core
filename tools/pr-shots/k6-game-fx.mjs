@@ -148,10 +148,12 @@ await captureShots({
     await toggle.click();
     await page.locator('button.topbar-nav-toggle[aria-expanded="true"]:visible').waitFor();
     await nextLink.waitFor({ state: "visible" });
-    const proof = await desk.evaluateHandle(
-      (element, { bridgeName, firstKey, nextKey, deskBridge }) => {
+    const proof = await nextLink.evaluateHandle(
+      (link, { bridgeName, firstKey, nextKey, deskBridge }) => {
         const bridge = window[bridgeName];
+        const element = document.getElementById("pinkie-study-desk");
         if (
+          !element ||
           typeof Object.getOwnPropertyDescriptor(window, bridgeName)?.get !== "function" ||
           !bridge.settings().hitstop ||
           window[deskBridge]?.sessionKey() !== firstKey
@@ -175,21 +177,28 @@ await captureShots({
           outside.playState,
         ];
         const result = { element, nextKey, samples: {} };
-        window.addEventListener(
-          "pinkie:study-desk-unmount",
+        let expired = false;
+        link.addEventListener(
+          "keydown",
           (event) => {
-            result.samples.unmountedKey = event.detail?.sessionKey;
+            if (!event.isTrusted || event.key !== "Enter") {
+              return;
+            }
+            // Enter starts the hitstop before the real zero-detail link click
+            // invokes the router, not from inside the teardown event.
             result.samples.before = sample();
-            // Start on the actual unmount event so route/gateway latency cannot consume
-            // the 160ms hitstop. The engine's normal (non-capture) listener runs next.
-            void bridge.hitstop(160);
+            void bridge.hitstop(160).then(() => {
+              expired = true;
+            });
             result.samples.during = sample();
           },
           { capture: true, once: true },
         );
         window.addEventListener(
           "pinkie:study-desk-unmount",
-          () => {
+          (event) => {
+            result.samples.unmountedKey = event.detail?.sessionKey;
+            result.samples.pendingAtUnmount = !expired;
             result.samples.after = sample();
             for (const animation of [local, prePaused, outside]) {
               animation.cancel();
@@ -207,7 +216,7 @@ await captureShots({
       },
     );
     try {
-      await nextLink.click();
+      await nextLink.press("Enter");
       await page.waitForFunction(
         ({ element, nextKey }) => {
           const mounted = document.getElementById("pinkie-study-desk");
@@ -224,6 +233,7 @@ await captureShots({
       );
       assert.deepEqual(await proof.evaluate(({ samples }) => samples), {
         unmountedKey: firstLearningSession,
+        pendingAtUnmount: true,
         before: [false, "running", "paused", "running"],
         during: [true, "paused", "paused", "running"],
         after: [false, "running", "paused", "running"],
