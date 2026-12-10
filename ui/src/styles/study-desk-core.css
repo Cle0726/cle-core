@@ -7183,6 +7183,12 @@ html[data-pinkie-study-desk]
   z-index: 7;
   padding: 0;
 }
+/* .desk-page-tools floats over the page's top-right corner: right 28px + the 26px close
+   button. The today page's .desk-date-row ends with 本月 → / 剪报本, so the row keeps out
+   of that corner (plus an 8px gap) or the tools take their clicks (820px, one column). */
+#pinkie-study-desk.pk-ink .desk-page .desk-date-row {
+  padding-right: 62px;
+}
 #pinkie-study-desk.pk-ink .desk-page-title {
   display: none;
 }
