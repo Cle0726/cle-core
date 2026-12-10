@@ -20,7 +20,6 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
   throw new Error("m-gray-contrast.mjs needs SHOTS_MODE=pinkie");
 }
 const MIN = 4.5;
-const now = Date.now();
 const TARGETS = ["#57534c", "#b0a0a9"];
 const TOKENS = [
   "--fog-muted",
@@ -41,6 +40,9 @@ const COMPOSER_HINT = {
 };
 
 function scenario(sessionKey, agentId) {
+  // Per cell, not per module: the sidebar labels are relative ("刚刚" / "3 分钟前"), so a
+  // module-level timestamp makes the last cells miss the 刚刚 target just because the run is slow.
+  const now = Date.now();
   return {
     assistantName: "Pinkie",
     sessionKey,
@@ -375,7 +377,11 @@ async function openSidebarDrawer(page) {
       };
     });
   const before = await probe();
-  const clicked = before.hasToggle && before.expanded === "false";
+  // Only touch the toggle when the sidebar really is off-screen: on desktop widths the rail
+  // toggle is present but hidden, and clicking it would just burn the 30s action timeout.
+  const sidebarVisible =
+    before.sidebarLeft !== null && before.sidebarLeft >= 0 && before.sidebarWidth > 0;
+  const clicked = !sidebarVisible && before.hasToggle && before.expanded === "false";
   if (clicked) {
     await page.locator(".topbar-nav-toggle").first().click();
   }
