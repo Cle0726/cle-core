@@ -83,6 +83,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { install as installRecapTelemetry, recapTelemetryStyles } from "../boot/842-recap-telemetry.js";
 import {
   FocusManager,
   ShortcutRouter,
@@ -656,6 +657,7 @@ export class MetreApp extends LitElement {
    * `<metre-composer-bar>` never mutates its own `value` property. */
   @state() private composerDraft = "";
   @state() private findBarOpen = false;
+  private readonly liveRecap = installRecapTelemetry(this);
 
   private lastModelSettingsRef: MetreSettingsState | null | undefined = undefined;
   private lastModelEngineMenuRef: EngineMenuState | null | undefined = undefined;
@@ -842,6 +844,7 @@ export class MetreApp extends LitElement {
       padding: 10px 14px 0;
       box-sizing: border-box;
     }
+    ${recapTelemetryStyles}
     .live-compare-dock {
       padding: 10px 14px 0;
       box-sizing: border-box;
@@ -1171,6 +1174,7 @@ export class MetreApp extends LitElement {
 
   /** Called by the bootstrap to reflect a newly observed thread event. */
   onThreadEvent(envelope: ThreadEventEnvelope): void {
+    this.liveRecap.notifyThreadEvent();
     const bridge = this.ensureBridge();
     if (!bridge) {
       return;
@@ -1359,7 +1363,7 @@ export class MetreApp extends LitElement {
             .slashCommands=${this.model.composerLive?.slashCommands ?? []}
             ?streaming=${Boolean(this.model.streaming)}
             ?disabled=${guard.disabled || Boolean(this.model.compareSendLocked)}
-            usage-ratio=${composerUsageRatio(this.model.telemetrySummary)}
+            usage-ratio=${composerUsageRatio(this.model.telemetrySummary ?? this.liveRecap.fields()?.telemetrySummary)}
             connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
               this.composerDraft = event.detail.value;
@@ -1649,6 +1653,9 @@ export class MetreApp extends LitElement {
     selectedKey: string | null,
     guard: { readonly disabled: boolean; readonly reason: string | null },
   ): TemplateResult {
+    const liveSummary = this.liveRecap.fields();
+    const recap = this.model.recap ?? liveSummary?.recap;
+    const telemetry = this.model.telemetrySummary ?? liveSummary?.telemetrySummary;
     const runtimeError =
       this.model.runtimeError && this.model.runtimeError !== this.dismissedErrorRef
         ? this.model.runtimeError
@@ -1669,15 +1676,22 @@ export class MetreApp extends LitElement {
       : nothing;
 
     if (!selectedKey) {
+      const homeStage = html`<metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>`;
+      if (!recap) {
+        return html`
+          ${errorBanner}
+          ${homeStage}
+        `;
+      }
       return html`
         ${errorBanner}
-        ${this.model.recap
-          ? html`<metre-recap-bar
-              .model=${this.model.recap}
-              @metre-recap-close=${() => this.handleRecapClose()}
-            ></metre-recap-bar>`
-          : nothing}
-        <metre-home-stage .model=${HOME_STAGE_DEFAULT_MODEL}></metre-home-stage>
+        <div class="live-home-recap">
+          <metre-recap-bar
+            .model=${recap}
+            @metre-recap-close=${() => this.handleRecapClose()}
+          ></metre-recap-bar>
+        </div>
+        <div class="live-home-stage">${homeStage}</div>
       `;
     }
     const sessionMeta = this.currentSessionMeta();
@@ -1690,11 +1704,11 @@ export class MetreApp extends LitElement {
               this.emitSessionRename(event.detail)}
           ></metre-session-meta>`
         : nothing}
-      ${this.model.telemetrySummary
+      ${telemetry
         ? html`<metre-telemetry-bar
-            .context=${this.model.telemetrySummary.context}
-            .latency=${this.model.telemetrySummary.latency}
-            .usage=${this.model.telemetrySummary.usage}
+            .context=${telemetry.context}
+            .latency=${telemetry.latency}
+            .usage=${telemetry.usage}
           ></metre-telemetry-bar>`
         : nothing}
       ${this.findBarOpen

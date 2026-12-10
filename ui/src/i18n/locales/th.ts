@@ -433,9 +433,8 @@ export const th: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
-      permissionPresets: "Permission presets",
-      permissionPresetCustom: "Current config: custom (change it in Advanced settings)",
-      permissionPresetSaveFailed: "Couldn't save the preset: {error}",
+      permissionPresets: "ชุดสิทธิ์ที่ตั้งไว้ล่วงหน้า",
+      permissionPresetSaveFailed: "บันทึกชุดสิทธิ์ไม่สำเร็จ: {error}",
     },
   },
   execApproval: {
