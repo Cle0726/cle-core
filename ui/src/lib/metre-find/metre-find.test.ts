@@ -298,7 +298,7 @@ describe("collect", () => {
     doc.blocks = [blockWith("one two one")];
     const ranges = collect("one", doc as unknown as Document);
     expect(ranges).toHaveLength(2);
-    expect((ranges[0]!.startContainer as FText).data).toBe("one two one");
+    expect((ranges[0]!.startContainer as unknown as FText).data).toBe("one two one");
     expect(ranges[0]!.startOffset).toBe(0);
     expect(ranges[0]!.endOffset).toBe(3);
   });
@@ -471,7 +471,7 @@ describe("onKey", () => {
     const { doc, winListeners, api } = setup();
     doc.thread = new FEl("div");
     api.attach();
-    const e = key("f");
+    const e = key({ key: "f" });
     keydownOf(winListeners)(e);
     expect(e.preventDefault).toHaveBeenCalled();
     expect(e.stopPropagation).toHaveBeenCalled();
