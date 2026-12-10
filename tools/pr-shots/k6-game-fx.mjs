@@ -44,11 +44,22 @@ await captureShots({
   name: "k6-game-fx-settings",
   route: "chat",
   scenario,
-  // The sidebar (and its gear) collapses at 820, so 1440 only, as k6-composer-bang.mjs.
-  widths: [1440],
+  widths: [1440, 820],
   prepare: stubLegacyInjection,
   setup: async ({ page }) => {
-    await page.locator('a.sidebar-footer-icon[aria-label="设置"]').click({ timeout: 30_000 });
+    const gear = page.locator('a.sidebar-footer-icon[aria-label="设置"]').first();
+    await gear.waitFor({ state: "attached", timeout: 30_000 });
+    const onscreen = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.left >= 0 && box.right <= innerWidth;
+    };
+    if (!(await gear.evaluate(onscreen))) {
+      await page
+        .locator('.topbar-nav-toggle:visible, button[aria-label="展开侧边栏"]:visible')
+        .first()
+        .click();
+    }
+    await gear.click({ timeout: 30_000 });
     await page.locator("#laolao-user-settings:not([hidden])").waitFor({ timeout: 30_000 });
     const card = page.locator(
       "#laolao-user-settings .pinkie-user-settings__gamefx .pk-gamefx-settings",
@@ -84,5 +95,94 @@ await captureShots({
     );
     assert.equal(styled, true, "study-game-fx.css must be loaded from cle-core");
     await card.scrollIntoViewIfNeeded();
+  },
+});
+
+// A real mode change must release this desk's hitstop before the desk disappears.
+// Enter through the installed learning desk and exit using its normal mode menu.
+// The three small Web Animations are probes on real elements, not synthetic UI.
+await captureShots({
+  name: "k6-game-fx-exit",
+  route: "chat",
+  scenario: {
+    ...scenario,
+    activeMode: "learning",
+    sessionKey: "agent:learning:main",
+    methodResponses: {
+      ...scenario.methodResponses,
+      "sessions.list": { sessions: [{ key: "agent:project:main", agentId: "project" }] },
+    },
+  },
+  widths: [820],
+  prepare: stubLegacyInjection,
+  setup: async ({ page }) => {
+    const desk = page.locator("#pinkie-study-desk");
+    await desk.waitFor({ state: "attached", timeout: 30_000 });
+    const deskBridge = "__pinkieStudyDesk";
+    await page.waitForFunction((name) => typeof window[name]?.go === "function", deskBridge);
+    await page.evaluate((name) => window[name].go("today"), deskBridge);
+    await desk.getByRole("button", { name: "切换模式", exact: true }).click();
+    const project = page.locator('.laolao-mode-menu__option[data-mode="project"]');
+    await project.waitFor();
+    const proof = await desk.evaluateHandle((element, bridgeName) => {
+      const bridge = window[bridgeName];
+      if (
+        typeof Object.getOwnPropertyDescriptor(window, bridgeName)?.get !== "function" ||
+        !bridge.settings().hitstop
+      ) {
+        throw new Error("native game FX with hitstop required");
+      }
+      const root = document.documentElement;
+      const play = (node) =>
+        node.animate([{ outlineOffset: "0px" }, { outlineOffset: "1px" }], {
+          duration: 60_000,
+          iterations: Infinity,
+        });
+      const local = play(element),
+        prePaused = play(element),
+        outside = play(root);
+      prePaused.pause();
+      const sample = () => [
+        root.hasAttribute("data-pinkie-hitstop"),
+        local.playState,
+        prePaused.playState,
+        outside.playState,
+      ];
+      const result = {};
+      window.addEventListener(
+        "pinkie:study-desk-unmount",
+        () => {
+          result.before = sample();
+          // Start on the actual exit event so even a slow mode transition overlaps
+          // the 160ms hitstop. The engine's normal (non-capture) listener runs next.
+          void bridge.hitstop(160);
+          result.during = sample();
+        },
+        { capture: true, once: true },
+      );
+      window.addEventListener(
+        "pinkie:study-desk-unmount",
+        () => {
+          result.after = sample();
+          for (const animation of [local, prePaused, outside]) {
+            animation.cancel();
+          }
+        },
+        { once: true },
+      );
+      return result;
+    }, BRIDGE);
+    try {
+      await project.click();
+      await desk.waitFor({ state: "detached", timeout: 30_000 });
+      await page.locator('html[data-laolao-mode="project"]').waitFor();
+      assert.deepEqual(await proof.jsonValue(), {
+        before: [false, "running", "paused", "running"],
+        during: [true, "paused", "paused", "running"],
+        after: [false, "running", "paused", "running"],
+      });
+    } finally {
+      await proof.dispose();
+    }
   },
 });

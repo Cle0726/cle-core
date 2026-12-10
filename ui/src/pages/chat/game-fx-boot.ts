@@ -75,10 +75,7 @@ function readStorage(target: GameFxTarget): Storage | undefined {
   }
 }
 
-function liveGsap(target: GameFxTarget): GsapLike | undefined {
-  const vendors = target[DESK_VENDORS] as { gsap?: GsapLike } | undefined;
-  return vendors?.gsap ?? (target.gsap as GsapLike | undefined);
-}
+type DeskTimeline = { paused(): boolean; pause(): void; resume(): void };
 
 /**
  * Publish `window.__pinkieGameFx`. Returns false (and changes nothing) when
@@ -101,11 +98,29 @@ export function installGameFx(
       (mod) => (mod as T) ?? null,
       () => null,
     );
-  // GSAP arrives later with the study vendors; resolve it at call time.
+  // The desk bundle restores the page's original GSAP after isolating its own.
+  // Never borrow the page timeline or resume a replacement/previously paused one.
+  let heldTimeline: DeskTimeline | undefined;
   const gsap: GsapLike = {
     globalTimeline: {
-      pause: () => liveGsap(target)?.globalTimeline?.pause(),
-      resume: () => liveGsap(target)?.globalTimeline?.resume(),
+      pause: () => {
+        if (heldTimeline || !doc.getElementById("pinkie-study-desk")) {
+          return;
+        }
+        const vendors = target[DESK_VENDORS] as
+          | { gsap?: { globalTimeline?: DeskTimeline } }
+          | undefined;
+        const timeline = vendors?.gsap?.globalTimeline;
+        if (timeline?.paused() === false) {
+          timeline.pause();
+          heldTimeline = timeline;
+        }
+      },
+      resume: () => {
+        const timeline = heldTimeline;
+        heldTimeline = undefined;
+        timeline?.resume();
+      },
     },
   };
 

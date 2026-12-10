@@ -5134,12 +5134,19 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
       applySettings();
       dispatchSettings();
     };
+    const onDeskUnmount = () => {
+      // The desk is still attached here, before its own animation teardown.
+      if (st.hitUntil) {
+        endHitstop();
+      }
+    };
     winRef.addEventListener("pointerdown", onPointerDown, true);
     winRef.addEventListener("keydown", onKeyDown, true);
     winRef.addEventListener("blur", onBlur);
     winRef.addEventListener("focus", onFocus);
     winRef.addEventListener("storage", onStorage);
     winRef.addEventListener("pinkie:motion-change", onMotionChange);
+    winRef.addEventListener("pinkie:study-desk-unmount", onDeskUnmount);
     cleanups.push(() => {
       winRef.removeEventListener("pointerdown", onPointerDown, true);
       winRef.removeEventListener("keydown", onKeyDown, true);
@@ -5147,6 +5154,7 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
       winRef.removeEventListener("focus", onFocus);
       winRef.removeEventListener("storage", onStorage);
       winRef.removeEventListener("pinkie:motion-change", onMotionChange);
+      winRef.removeEventListener("pinkie:study-desk-unmount", onDeskUnmount);
     });
   }
 
