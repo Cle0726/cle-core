@@ -143,6 +143,7 @@ describe("boot registry", () => {
       "780-metre-find.ts",
       "790-companion.ts",
       "800-startup-home.ts",
+      "805-metre-worktree.ts",
       "810-metre-tasks.ts",
       "820-model-setup.ts",
       "821-native-rpc-immersion.ts",
