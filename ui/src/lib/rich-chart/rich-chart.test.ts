@@ -22,7 +22,7 @@ import {
 
 const cssUrl = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../styles/rich-chart.css",
+  "../../styles/boot/814-rich-chart.css",
 );
 
 describe("rich-chart.css hygiene", () => {

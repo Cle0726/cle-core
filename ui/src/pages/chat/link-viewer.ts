@@ -9,9 +9,9 @@
  *   3. re-seat the globe launcher button in the workspace rail on a timer.
  *
  * Only (1) and the preview's tiny state machine are pure, so they live here.
- * The live DOM dialog and rail button remain with the legacy injection until
- * the visual cutover; this module exports decisions a native controller can
- * consume without adding DOM observers or `window.__*` globals.
+ * The live dialog is `link-viewer-preview.ts`, the rail button is rendered by
+ * `components/chat-session-workspace.ts`, and both are driven by
+ * `link-viewer-controller.ts` without DOM observers or `window.__*` globals.
  *
  * No DOM reads/writes, no CSS, no window globals: base URL and platform are
  * injected by the caller.

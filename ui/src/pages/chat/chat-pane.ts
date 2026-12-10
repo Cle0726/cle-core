@@ -17,8 +17,10 @@ import {
 import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
+import { attachContextCompactPane } from "../../lib/composer-extensions/context-compact-bridge.ts";
 import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
+import { registerMetreBackstageSource } from "../../lib/metre-backstage-boot.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { resolveSessionKey, scopedAgentParamsForSession } from "../../lib/sessions/index.ts";
 import {
@@ -77,6 +79,7 @@ import {
   type ChatPageHost,
 } from "./chat-state.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
+import { getChatViewport } from "./chat-viewport-boot.ts";
 import { renderChatControls } from "./components/chat-controls.ts";
 import {
   createSessionWorkspaceProps,
@@ -96,6 +99,7 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
+import { sharedLinkPreview } from "./link-viewer-preview.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
@@ -324,7 +328,7 @@ class ChatPane extends LitElement {
       }
       void this.planController?.refresh();
     }
-    void state.loadAssistantIdentity();
+    void this.loadAssistantIdentity(state);
     void refreshChatAvatar(state);
     void refreshChatMetadata(state).finally(() => state.requestUpdate?.());
     const subscriptionSync = syncSelectedSessionMessageSubscription(state);
@@ -567,8 +571,20 @@ class ChatPane extends LitElement {
     return this;
   }
 
+  // The identity load writes the configured assistant name; re-apply the
+  // public-progress alias right after it lands.
+  private async loadAssistantIdentity(state: { loadAssistantIdentity: () => Promise<void> }) {
+    await state.loadAssistantIdentity();
+    this.publicProgressController?.prepare();
+  }
+
   override connectedCallback() {
     super.connectedCallback();
+    // A moved pane is released on disconnect and Lit does not re-render on
+    // reconnect, so re-register its (kept) thread with the viewport here.
+    if (this.hasUpdated) {
+      getChatViewport()?.sync(this);
+    }
     this.addEventListener("pointerdown", this.handlePaneFocus);
     this.addEventListener("focusin", this.handlePaneFocus);
     this.addEventListener("click", this.handleChatLinkClick, true);
@@ -582,10 +598,11 @@ class ChatPane extends LitElement {
       this.removeEventListener("focusin", this.handlePaneFocus);
       this.removeEventListener("click", this.handleChatLinkClick, true);
     });
-    // K6-15 link viewer: native click delegation. The legacy injection still
-    // owns the iframe preview dialog and the rail launcher until the visual
-    // cutover, so this controller is a no-op while a foreign legacy bridge is
-    // present. It adds no DOM observers and no window.__* globals.
+    // K6 link viewer (laolao-link-viewer.js): native click delegation for chat
+    // links, the rail globe launcher and the attachment-video "在侧栏打开" action.
+    // The iframe preview only takes over in Pinkie mode (html[data-laolao-mode]);
+    // elsewhere a link keeps its stock target="_blank" behaviour. No DOM
+    // observers and no window.__* globals.
     const linkViewerController = createLinkViewerController({
       browserBridge: () => {
         const scope = globalThis as Record<string, unknown>;
@@ -627,7 +644,13 @@ class ChatPane extends LitElement {
           | undefined;
         pywebview?.api?.open_external?.(url);
       },
-      showPreview: () => false,
+      showPreview: (url, trigger) => {
+        if (!globalThis.document?.documentElement?.hasAttribute("data-laolao-mode")) {
+          return false;
+        }
+        sharedLinkPreview().open(url, trigger);
+        return true;
+      },
     });
     this.linkViewerController = linkViewerController;
     chatState.addCleanup(() => {
@@ -724,6 +747,53 @@ class ChatPane extends LitElement {
         void runStatusRuntime.refresh();
       }
     });
+    // N13 metre-backstage: this pane feeds the Metre backstage band while it is the active pane.
+    const backstageState = () =>
+      pageState as unknown as {
+        chatRunId?: unknown;
+        chatSending?: unknown;
+        chatStream?: unknown;
+        chatQueue?: unknown;
+      };
+    const stopBackstageSource = registerMetreBackstageSource({
+      snapshot: () => {
+        if (!this.active || this.state !== pageState) {
+          return null;
+        }
+        const page = backstageState();
+        const run = runStatusRuntime.backstage();
+        return {
+          key: run.key || pageState.sessionKey,
+          conn: run.conn,
+          status: run.status,
+          page: {
+            busy: Boolean(page.chatRunId || page.chatSending || page.chatStream),
+            writing: Boolean(page.chatStream),
+          },
+          queue: Array.isArray(page.chatQueue) ? page.chatQueue.length : 0,
+        };
+      },
+      refreshStatus: () => runStatusRuntime.refresh(),
+      engines: () =>
+        pageState.client
+          ? pageState.client.request("pinkie.engines.status", {})
+          : Promise.reject(new Error("gateway unavailable")),
+      resync: async () => {
+        await runStatusRuntime.refresh();
+        const status = runStatusRuntime.backstage().status;
+        if (status && !status.active) {
+          // The backend has stopped: drop the page's leftover "running" state.
+          const page = backstageState();
+          page.chatRunId = null;
+          page.chatStream = null;
+          page.chatSending = false;
+        }
+        await loadChatHistory(pageState);
+        pageState.requestUpdate?.();
+        this.requestUpdate();
+      },
+    });
+    chatState.addCleanup(stopBackstageSource);
     const runStatusTimer = window.setInterval(() => runStatusRuntime.tick(), 1000);
     const updateRunStatusPlacement = () => this.requestUpdate();
     window.addEventListener("resize", updateRunStatusPlacement);
@@ -796,6 +866,10 @@ class ChatPane extends LitElement {
         this.compactionController = null;
       }
     });
+    // K6-3d context-compact DOM: renders the button/viewer/notice that the
+    // K6-3c controller above is data-only for. No-ops while legacy
+    // laolao-context-compact.js is still active (defaultIsLegacyActive).
+    chatState.addCleanup(attachContextCompactPane(compactionController));
     const sideBySideController = startSideBySideController({
       isActive: () => this.active,
       getSessionKey: () => this.state?.sessionKey ?? "",
@@ -847,10 +921,12 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
-    // K6-15 progress: one-time v3 settings migration + default assistant-name
-    // alias. The legacy laolao-progress.js still owns the pane marker class
-    // until the visual cutover; like the other controllers this is a no-op
-    // while a foreign legacy bridge is present. No DOM observer, no globals.
+    // K6-15 progress (laolao-progress.js): one-time v3 settings migration,
+    // default assistant-name alias and the pane marker class that scopes the
+    // public-progress styles in skin-theme.css. prepare() runs on mount, on
+    // every gateway snapshot, after each identity load and on mode
+    // change -- the points that write the assistant name. No DOM observer.
+    this.classList.add("pinkie-public-progress");
     const publicProgressController = createPublicProgressController({
       getSessionKey: () => this.state?.sessionKey ?? "",
       getAssistantName: () => this.state?.assistantName ?? "",
@@ -882,6 +958,11 @@ class ChatPane extends LitElement {
       }
     });
     publicProgressController.prepare();
+    const preparePublicProgress = () => this.publicProgressController?.prepare();
+    window.addEventListener("laolao:modechange", preparePublicProgress);
+    chatState.addCleanup(() => {
+      window.removeEventListener("laolao:modechange", preparePublicProgress);
+    });
     // K6-15 plan: native pinkie.plan.get orchestration, painted by the K6
     // plan-card-dom layer (syncPlanCard, run after every render). Both stay
     // inert while the legacy laolao-plan.js bridge is present. No DOM
@@ -975,9 +1056,6 @@ class ChatPane extends LitElement {
         this.applyGatewaySnapshot(snapshot);
         void runStatusRuntime.connection(snapshot.connected);
         this.resumeController?.onConnectionChange(snapshot.connected);
-        if (snapshot.connected) {
-          this.publicProgressController?.prepare();
-        }
       }),
     );
     chatState.addCleanup(
@@ -1218,6 +1296,9 @@ class ChatPane extends LitElement {
   }
 
   override updated() {
+    // K6 laolao-perf: rows/anchors resync after each render (no observer, no polling).
+    // First, so a throw in the hooks below cannot leave the thread unregistered.
+    getChatViewport()?.sync(this);
     // K6 live-voice: render-driven reply tracking (free unless a dictated turn is pending).
     this.liveVoice?.notifyRendered(this);
     const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
@@ -1357,6 +1438,7 @@ class ChatPane extends LitElement {
   }
 
   override disconnectedCallback() {
+    getChatViewport()?.release(this);
     this.nativeDraftCleanup?.();
     this.nativeDraftCleanup = null;
     this.announceCommandPaletteTarget(null);
@@ -1482,6 +1564,8 @@ class ChatPane extends LitElement {
       return;
     }
     state.assistantName = this.context.config.current.assistantIdentity.name;
+    // Every snapshot restores the configured name, including disconnects.
+    this.publicProgressController?.prepare();
     if (!snapshot.connected) {
       if (wasConnected) {
         this.connectionGeneration += 1;
@@ -1544,7 +1628,7 @@ class ChatPane extends LitElement {
         void finishStartup();
       });
       void refreshChatModelAuthStatus(state).finally(() => state.requestUpdate?.());
-      void state.loadAssistantIdentity();
+      void this.loadAssistantIdentity(state);
     }
     state.requestUpdate?.();
   }

@@ -434,6 +434,8 @@ export const ko: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "권한 사전 설정",
+      permissionPresetSaveFailed: "사전 설정을 저장하지 못했습니다: {error}",
     },
   },
   execApproval: {

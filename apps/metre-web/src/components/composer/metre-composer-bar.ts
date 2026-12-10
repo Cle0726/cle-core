@@ -127,7 +127,9 @@ export class MetreComposerBar extends LitElement {
   @property({ type: Number, attribute: "queued-count" }) queuedCount = 0;
 
   /** Queued messages rendered inside the compact 30px strip flush above the composer bar. */
+  @property({ type: Boolean }) queuePaused = false;
   @property({ attribute: false }) queuedItems: readonly ComposerQueueItem[] = [];
+  @property({ attribute: false }) queueSessionRevision = 0;
 
   /** Active send-key preference (`"enter"` vs `"modifier-enter"`). */
   @property({ type: String, attribute: "send-key" }) sendKey: SendKeyPreference = "enter";
@@ -568,6 +570,8 @@ export class MetreComposerBar extends LitElement {
         ${hasQueueStrip
           ? html`<metre-queue-strip
               .items=${this.queuedItems}
+              .sessionRevision=${this.queueSessionRevision}
+              .paused=${this.queuePaused}
               ?disabled=${this.disabled}
             ></metre-queue-strip>`
           : nothing}
