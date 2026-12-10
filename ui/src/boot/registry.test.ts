@@ -166,6 +166,7 @@ describe("boot registry", () => {
       "890-artifacts.ts",
       "891-study-desk-reward.ts",
       "894-metre-peek.ts",
+      "896-study-game-fx.ts",
       "900-web-gpt-collab.ts",
       "910-game-battle.ts",
       "920-metre-engine.ts",
