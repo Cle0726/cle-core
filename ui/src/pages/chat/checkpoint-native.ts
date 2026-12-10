@@ -17,7 +17,11 @@
  * or the session is a subagent / persona session, `view()` returns null.
  * No observers, no new globals: toasts reuse `__laolaoToast` when present.
  */
-import { createCheckpointController, type CheckpointRequest } from "./checkpoint-controller.ts";
+import {
+  createCheckpointController,
+  type CheckpointControllerApi,
+  type CheckpointRequest,
+} from "./checkpoint-controller.ts";
 import {
   checkpointTargets,
   isCheckpointReadonlyKey,
@@ -98,10 +102,15 @@ export interface NativeCheckpoint {
 export interface NativeCheckpointOptions {
   request: CheckpointRequest;
   sessionKey: () => string;
+  sessionId?: () => string | null | undefined;
+  connectionGeneration?: () => number;
+  connected?: () => boolean;
+  /** Do not start an action against the previous history while startup is still loading. */
+  historyReady?: () => boolean;
   history: () => readonly unknown[] | null | undefined;
   running: () => boolean;
   reload: () => Promise<void>;
-  fillDraft: (text: string) => void;
+  fillDraft: (text: string, isCurrent: () => boolean) => void;
   changed: () => void;
   notify?: (message: string) => void;
   scope?: object;
@@ -110,11 +119,14 @@ export interface NativeCheckpointOptions {
 export function createNativeCheckpoint(options: NativeCheckpointOptions): NativeCheckpoint {
   const scope = options.scope ?? globalThis;
   const notify = options.notify ?? ((message: string) => notifyCheckpoint(message, scope));
+  const historyReady = () => options.historyReady?.() !== false;
   let version = 0;
-  // True from a click until the preview / restore flow settles with no dialog.
-  let acting = false;
-  let openKey = "";
-  let openEntryId = "";
+  let disposed = false;
+  let key = options.sessionKey();
+  let sessionId = options.sessionId?.()?.trim() ?? "";
+  let generation = options.connectionGeneration?.();
+  let opened: { entryId: string } | null = null;
+  let waitingForList = false;
   let signature = "";
   let loading: Promise<void> | null = null;
   let cache: {
@@ -123,53 +135,112 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
     targets: Map<string, number>;
   } | null = null;
 
-  const controller = createCheckpointController({
-    request: options.request,
-    onHistoryReload: () => options.reload(),
-    onDraftFill: (text) => options.fillDraft(text),
-    onChange: (snapshot) => {
-      if (acting && !snapshot.busy && !snapshot.preview) {
-        acting = false;
-        openEntryId = "";
-        // Preview refused ("先停下再回退"), preview failed, or restore done.
-        // List failures stay silent, as in the legacy injection.
-        const text = snapshot.status || snapshot.error;
-        if (text) {
-          notify(text);
-        }
-      }
-      version += 1;
-      options.changed();
-    },
-  });
-
-  const active = (): boolean => {
-    const key = options.sessionKey();
-    return Boolean(key) && !isCheckpointReadonlyKey(key) && !isLegacyCheckpointInstalled(scope);
-  };
-
-  const open = (entryId: string): void => {
-    const snapshot = controller.getSnapshot();
-    if (!entryId || acting || snapshot.busy || snapshot.running || options.running()) {
+  function ensureOwner(): void {
+    if (disposed) {
       return;
     }
-    acting = true;
-    openKey = options.sessionKey();
-    openEntryId = entryId;
-    const key = openKey;
-    // Let an in-flight list settle first: its result would close the dialog.
-    void (loading ?? Promise.resolve()).then(() => controller.preview(key, entryId));
+    const nextKey = options.sessionKey();
+    const nextId = options.sessionId?.()?.trim() ?? "";
+    const nextGeneration = options.connectionGeneration?.();
+    const moved = nextKey !== key;
+    // A transient omitted ID is not evidence of a different transcript.
+    const replaced = Boolean(sessionId && nextId && sessionId !== nextId);
+    sessionId = moved ? nextId : nextId || sessionId;
+    if (!moved && !replaced && nextGeneration === generation) {
+      return;
+    }
+    controller.dispose();
+    key = nextKey;
+    generation = nextGeneration;
+    opened = null;
+    waitingForList = false;
+    signature = "";
+    loading = null;
+    cache = null;
+    controller = bindController();
+    version += 1;
+  }
+
+  const active = () =>
+    !disposed &&
+    options.connected?.() !== false &&
+    Boolean(key) &&
+    !isCheckpointReadonlyKey(key) &&
+    !isLegacyCheckpointInstalled(scope);
+
+  const isCurrent = (owner: CheckpointControllerApi) => {
+    ensureOwner();
+    return owner === controller && active();
+  };
+
+  function bindController(): CheckpointControllerApi {
+    const owner = createCheckpointController({
+      request: options.request,
+      onHistoryReload: async () => {
+        if (isCurrent(owner)) {
+          await options.reload();
+        }
+      },
+      onDraftFill: (text) => {
+        if (isCurrent(owner)) {
+          options.fillDraft(text, () => isCurrent(owner));
+        }
+      },
+      onChange: (snapshot) => {
+        if (!isCurrent(owner)) {
+          return;
+        }
+        if (opened && !waitingForList && !snapshot.busy && !snapshot.preview) {
+          opened = null;
+          // Preview refused / failed, or restore completed. List failures stay silent.
+          const text = snapshot.status || snapshot.error;
+          if (text) {
+            notify(text);
+          }
+        }
+        version += 1;
+        options.changed();
+      },
+    });
+    return owner;
+  }
+  let controller = bindController();
+
+  const open = (owner: CheckpointControllerApi, entryId: string): void => {
+    if (!isCurrent(owner) || !historyReady() || !entryId || opened || options.running()) {
+      return;
+    }
+    const snapshot = owner.getSnapshot();
+    if (snapshot.busy || snapshot.running) {
+      return;
+    }
+    const flow = { entryId };
+    opened = flow;
+    waitingForList = Boolean(loading);
+    const sessionKey = key;
+    // Hold a concrete owner and flow while the in-flight list settles.
+    void (loading ?? Promise.resolve()).then(() => {
+      if (!isCurrent(owner) || opened !== flow) {
+        return;
+      }
+      if (historyReady()) {
+        waitingForList = false;
+        return owner.preview(sessionKey, entryId);
+      }
+      waitingForList = false;
+      opened = null;
+    });
   };
 
   return {
     sync() {
-      if (!active()) {
+      ensureOwner();
+      if (!active() || !historyReady()) {
         return;
       }
-      const key = options.sessionKey();
       const next = `${key}:${options.history()?.length ?? -1}:${options.running()}`;
       const snapshot = controller.getSnapshot();
-      if (next === signature || acting || snapshot.busy || snapshot.preview) {
+      if (next === signature || opened || snapshot.busy || snapshot.preview) {
         return;
       }
       signature = next;
@@ -181,11 +252,13 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
       loading = pending;
     },
     view() {
-      if (!active()) {
+      ensureOwner();
+      if (!active() || !historyReady()) {
         return null;
       }
-      const snapshot = controller.getSnapshot();
-      const turns = snapshot.key === options.sessionKey() ? snapshot.turns : [];
+      const owner = controller;
+      const snapshot = owner.getSnapshot();
+      const turns = snapshot.key === key ? snapshot.turns : [];
       const history = options.history();
       if (!cache || cache.turns !== turns || cache.history !== history) {
         cache = { turns, history, targets: checkpointTargets(turns, history) };
@@ -193,31 +266,38 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
       return {
         targets: cache.targets,
         busy: options.running() || snapshot.running,
-        open,
+        open: (entryId) => open(owner, entryId),
       };
     },
     dialog() {
-      const snapshot = controller.getSnapshot();
-      if (!snapshot.preview || !openEntryId) {
+      ensureOwner();
+      const owner = controller;
+      const flow = opened;
+      const snapshot = owner.getSnapshot();
+      if (!active() || !snapshot.preview || !flow) {
         return null;
       }
-      const key = openKey;
-      const entryId = openEntryId;
+      const canAct = () => isCurrent(owner) && opened === flow;
       return {
         plan: snapshot.preview,
         busy: snapshot.busy,
         error: snapshot.error,
         confirm: (overwrite) => {
-          void controller.confirm(key, entryId, overwrite);
+          if (canAct() && historyReady()) {
+            void owner.confirm(key, flow.entryId, overwrite);
+          }
         },
         cancel: () => {
-          if (!controller.getSnapshot().busy) {
-            controller.dismiss();
+          if (canAct() && !owner.getSnapshot().busy) {
+            owner.dismiss();
           }
         },
       };
     },
     version: () => version,
-    dispose: () => controller.dispose(),
+    dispose: () => {
+      disposed = true;
+      controller.dispose();
+    },
   };
 }
