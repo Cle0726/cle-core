@@ -268,15 +268,45 @@ function assertCollapsedGeometry(box) {
   }
 }
 
+async function assertSolidRevealSurface(rail, theme) {
+  const backing = await rail.evaluate((node) => {
+    const layer = getComputedStyle(node, "::before");
+    return {
+      color: layer.backgroundColor,
+      content: layer.content,
+      opacity: layer.opacity,
+      pointerEvents: layer.pointerEvents,
+      position: layer.position,
+      inset: [layer.top, layer.right, layer.bottom, layer.left],
+      zIndex: layer.zIndex,
+      railOpacity: getComputedStyle(node).opacity,
+    };
+  });
+  const expected = theme === "dark" ? "rgb(36, 27, 41)" : "rgb(255, 249, 252)";
+  if (
+    backing.color !== expected ||
+    backing.content === "none" ||
+    backing.opacity !== "1" ||
+    backing.railOpacity !== "1" ||
+    backing.pointerEvents !== "none" ||
+    backing.position !== "absolute" ||
+    backing.zIndex !== "-1" ||
+    backing.inset.some((edge) => edge !== "0px")
+  ) {
+    throw new Error("Reveal needs a solid backing below its controls: " + JSON.stringify(backing));
+  }
+}
+
 await captureShots({
   name: "k6-side-layout-reveal",
   route: "chat",
   scenario: revealScenario,
   widths: [820],
   prepare: prepareNative,
-  async setup({ page }) {
+  async setup({ page, theme }) {
     await ready(page);
     assertLegacyBlocked(page);
+    await page.locator('html[data-theme-mode="' + theme + '"]').waitFor();
     await checkLayout(page, "native reveal");
     const rail = page.locator(
       ".chat-workbench > aside.chat-workspace-rail:not([data-laolao-fallback-rail])",
@@ -285,7 +315,8 @@ await captureShots({
     assertCollapsedGeometry(compact);
 
     await page.locator('a.markdown-file-link[data-file-path="' + fixtureFile.path + '"]').click();
-    const reveal = page.getByRole("button", { name: "Show in Files", exact: true });
+    const preview = page.locator(".chat-workbench__main openclaw-chat-detail-panel");
+    const reveal = preview.getByRole("button", { name: "Show in Files", exact: true });
     const collapse = rail.locator(
       'button.chat-workspace-rail__collapse-toggle[aria-expanded="true"]',
     );
@@ -300,6 +331,8 @@ await captureShots({
         )
         .filter({ has: page.getByText(fixtureFile.path, { exact: true }) })
         .waitFor({ state: "visible" });
+      await preview.waitFor({ state: "visible" });
+      await assertSolidRevealSurface(rail, theme);
       const expanded = await railGeometry(rail);
       if (
         expanded.position !== "absolute" ||
@@ -321,6 +354,7 @@ await captureShots({
       .locator('button.chat-workspace-rail__collapse-toggle[aria-expanded="false"]')
       .waitFor({ state: "attached" });
     assertCollapsedGeometry(await railGeometry(rail));
+    await reveal.waitFor({ state: "visible" });
     // Capture the expanded state; the original shots still cover the resting rail.
     await revealFile();
   },
