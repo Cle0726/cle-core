@@ -602,6 +602,43 @@ describe("chat-pane side-by-side send wiring", () => {
     }
   });
 
+  it("keeps a session model the catalog lists as unavailable without making it selectable", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [
+        { provider: "zai", id: "glm-4.6", name: "GLM", available: false },
+        { provider: "p", id: "first", name: "first" },
+        { provider: "p", id: "remembered", name: "remembered" },
+      ],
+      sessionModel: { model: "glm-4.6", modelProvider: "zai" },
+      rememberedPair: ["p/remembered", "p/first"],
+    });
+    try {
+      await h.clickToggle();
+      // 不无声换模型：左栏仍是会话自己的值。
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["zai/glm-4.6", "p/remembered"]);
+      const left = h.pickers()[0]!;
+      const kept = [...left.options].find((option) => option.value === "zai/glm-4.6");
+      expect(kept).toBeDefined();
+      // 标明旧值、且不可再选：禁用项不能变成可选项。
+      expect(kept!.disabled).toBe(true);
+      expect(kept!.textContent).toContain("已不可用");
+      // 目录里那条不可用项没有混进可选项。
+      expect(
+        [...left.options].filter((option) => !option.disabled).map((option) => option.value),
+      ).toEqual(["", "p/first", "p/remembered"]);
+      // 用户真改左栏：换成可选项后照常生效，禁用项不会被重新选回。
+      left.value = "p/first";
+      left.dispatchEvent(new Event("change", { bubbles: true }));
+      await h.pane.updateComplete;
+      expect(h.pickers().map((pick) => pick.value)).toEqual(["p/first", "p/remembered"]);
+      expect([...h.pickers()[0]!.options].some((option) => option.value === "zai/glm-4.6")).toBe(
+        false,
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("keeps a session or override model the catalog cannot resolve", async () => {
     const h = await mountSideBySidePane({
       catalog: [
