@@ -41,6 +41,7 @@ import {
   shouldKeepSideBySideView,
   sideBySideAdoptNotice,
   sideBySideErrorMessage,
+  sideBySideModelValueKey,
   sideBySidePairStorageKey,
   sideBySidePanelPhase,
   sideBySideQuestionFor,
@@ -594,19 +595,40 @@ function extractHistoryMessages(response: unknown): readonly unknown[] {
   return [];
 }
 
+function createAvailableModelIndex(
+  availableModels: readonly string[] | undefined,
+): Map<string, string> | null {
+  if (!availableModels || availableModels.length === 0) {
+    return null;
+  }
+  const index = new Map<string, string>();
+  for (const model of availableModels) {
+    const key = sideBySideModelValueKey(model);
+    if (key && !index.has(key)) {
+      index.set(key, model);
+    }
+  }
+  return index;
+}
+
 function resolveArmInitialPick(
   currentModel: string,
   remembered: readonly string[] | null,
   availableModels: readonly string[] | undefined,
 ): [string, string] {
-  const hasAvailable = Boolean(availableModels && availableModels.length > 0);
-  const availableSet = hasAvailable ? new Set(availableModels) : null;
-  const validRemembered =
-    remembered && availableSet
-      ? remembered.map((model) => (availableSet.has(model) ? model : ""))
-      : remembered;
-  const validCurrent =
-    currentModel && (!availableSet || availableSet.has(currentModel)) ? currentModel : "";
+  const availableIndex = createAvailableModelIndex(availableModels);
+  const validRemembered = remembered
+    ? remembered.map((model) =>
+        availableIndex ? (availableIndex.get(sideBySideModelValueKey(model)) ?? "") : model,
+      )
+    : remembered;
+  // The live session model stays the left pick even when the catalog cannot
+  // resolve it: the model picker keeps such a value too, and silently swapping
+  // it for the first available model would compare against a model the user
+  // never picked. Only a missing current model falls back to the catalog.
+  const validCurrent = currentModel
+    ? (availableIndex?.get(sideBySideModelValueKey(currentModel)) ?? currentModel)
+    : "";
   const pair = resolveInitialModelPair(validCurrent, validRemembered);
   if (!pair[0] && availableModels && availableModels.length > 0) {
     pair[0] = availableModels[0] ?? "";

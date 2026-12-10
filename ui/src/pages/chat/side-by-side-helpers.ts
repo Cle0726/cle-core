@@ -3,6 +3,10 @@
 // the chat UI wires these helpers into its paint loop and gateway calls.
 
 import type { ModelCatalogEntry } from "../../api/types.ts";
+import {
+  buildQualifiedChatModelValue,
+  normalizeChatModelProviderId,
+} from "../../lib/chat/model-ref.ts";
 
 export type SideBySideModelOption = {
   value: string;
@@ -10,17 +14,17 @@ export type SideBySideModelOption = {
 };
 
 /**
- * Pure replica of the legacy injection's `options(key)` catalog mapping
- * (`laolao-side-by-side.js`): one {value, label} entry per catalog model,
- * value qualified as `${provider}/${id}`, label falling back to the id when
- * the catalog entry has no display name.
+ * One {value, label} entry per catalog model; the label falls back to the id
+ * when the catalog entry has no display name.
  *
- * Deliberately does NOT reuse `model-ref.ts`'s `buildCatalogDisplayLookup` /
- * `buildChatModelOptionFromLookup` (used by the model picker): that pair
- * adds cross-provider name-collision qualification the legacy injection
- * never had, which would make picked values diverge from the legacy
- * `${provider}/${id}` pairing. A configured catalog can include unavailable
- * entries; exclude them from both the native selectors and arm defaults.
+ * The selection value comes from `model-ref.ts` (`buildQualifiedChatModelValue`,
+ * the same call the model picker makes in `buildChatModelOptionFromLookup`), so
+ * both selectors agree on the value of a given catalog entry and an id that
+ * already carries its provider prefix is never double-qualified. The label
+ * deliberately stays the legacy `name || id` mapping, without the cross-provider
+ * name-collision qualification the model picker adds. A configured catalog can
+ * include unavailable entries; exclude them from both the native selectors and
+ * arm defaults.
  */
 export function sideBySideModelOptionsFromCatalog(
   catalog: readonly ModelCatalogEntry[],
@@ -28,9 +32,29 @@ export function sideBySideModelOptionsFromCatalog(
   return catalog
     .filter((entry) => entry.available !== false)
     .map((entry) => ({
-      value: `${entry.provider}/${entry.id}`,
+      value: buildQualifiedChatModelValue(entry.id, entry.provider),
       label: entry.name || entry.id,
     }));
+}
+
+/**
+ * Comparison key for a side-by-side model value: the availability key the model
+ * picker matches on (`normalizeChatModelAvailabilityKey` in
+ * `model-select-state.ts`), built on the `model-ref.ts` provider normalization,
+ * so `arm()` compares a session or remembered value against the catalog options
+ * without an exact string compare.
+ */
+export function sideBySideModelValueKey(value: string): string {
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  const separator = normalized.indexOf("/");
+  if (separator <= 0) {
+    return normalized;
+  }
+  return `${normalizeChatModelProviderId(normalized.slice(0, separator))}/${normalized.slice(
+    separator + 1,
+  )}`;
 }
 
 export const SIDE_BY_SIDE_MESSAGES = {
@@ -63,7 +87,6 @@ export const SIDE_BY_SIDE_COPY = {
   title: "并排答",
   sendLabel: "并排发送",
   noSession: "先打开一个会话",
-  pickLead: "选两个模型，对这一题各答一份",
   pickMissing: "再选右边的模型",
   start: "开始",
   cancel: "取消",
