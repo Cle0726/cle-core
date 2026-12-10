@@ -19,7 +19,9 @@ html .agent-chat__input .pinkie-sbs-toggle {
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 html .agent-chat__input .pinkie-sbs-toggle > span {
   display: none;
@@ -324,10 +326,14 @@ html[data-pinkie-night] .pinkie-sbs__go:hover:not(:disabled) {
 html[data-laolao-mode="metre"] .pinkie-sbs {
   border-color: currentColor;
   border-radius: 4px;
-  box-shadow: 0 0 0 3px var(--bg, #fdf8fa), 0 0 0 4px rgba(0, 0, 0, 0.18);
+  box-shadow:
+    0 0 0 3px var(--bg, #fdf8fa),
+    0 0 0 4px rgba(0, 0, 0, 0.18);
 }
 html[data-laolao-mode="metre"][data-pinkie-night] .pinkie-sbs {
-  box-shadow: 0 0 0 3px #2a2027, 0 0 0 4px rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 0 0 3px #2a2027,
+    0 0 0 4px rgba(255, 255, 255, 0.22);
 }
 html[data-laolao-mode="metre"] .pinkie-sbs__col {
   border-radius: 2px;

@@ -39,9 +39,9 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 }));
 
 import { createAskUserController } from "./ask-user-controller.ts";
-import { createPublicProgressController } from "./public-progress-controller.ts";
-import "./chat-pane.ts";
 import type { ChatPageHost } from "./chat-state.ts";
+import "./chat-pane.ts";
+import { createPublicProgressController } from "./public-progress-controller.ts";
 import { createSideBySideController } from "./side-by-side-controller.ts";
 import {
   SIDE_BY_SIDE_MESSAGES,
