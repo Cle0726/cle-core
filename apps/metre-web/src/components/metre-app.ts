@@ -1353,6 +1353,7 @@ export class MetreApp extends LitElement {
             .value=${this.composerDraft}
             .sendKey=${this.localSettingsDraft?.sendKey ?? this.model.composerLive?.sendKey ?? this.model.settings?.sendKey ?? "enter"}
             .queuedItems=${this.model.composerLive?.queuedItems ?? []}
+            .queuePaused=${this.model.composerLive?.queuePaused ?? false}
             .attachments=${this.model.composerLive?.attachments ?? INITIAL_ATTACHMENT_MODEL}
             .quotedReply=${this.model.composerLive?.quotedReply ?? NO_QUOTED_REPLY}
             .slashCommands=${this.model.composerLive?.slashCommands ?? []}

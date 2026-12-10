@@ -931,9 +931,13 @@ describe("Phase 2b live-shell projections", () => {
       pendingCount: 2,
       loading: false,
       stale: false,
+      error: false,
     });
     expect(projectBoardStateToEnsembleModel({ ...baseState, status: "loading" }).loading).toBe(true);
     expect(projectBoardStateToEnsembleModel({ ...baseState, status: "stale" }).stale).toBe(true);
+    expect(
+      projectBoardStateToEnsembleModel({ ...baseState, status: "error", snapshot: null, messageZh: "x" }).error,
+    ).toBe(true);
     expect(projectBoardStateToEnsembleModel({ ...baseState, status: "locked" })).toEqual({
       voices: [],
       pendingCount: 0,
