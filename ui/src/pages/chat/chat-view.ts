@@ -39,6 +39,7 @@ import {
   resetChatThreadPresentationState,
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
+import type { ProcessSnapshotGetter } from "./components/chat-timeline-render.ts";
 import type {
   SideBySidePanelHandlers,
   SideBySidePanelView,
@@ -169,6 +170,9 @@ export type ChatProps = {
   messageActionsVersion?: number;
   messageActionModels?: ModelCatalogEntry[];
   sessionWorkspace?: SessionWorkspaceProps;
+  /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
+  getProcessSnapshot?: ProcessSnapshotGetter;
+  processCardRenderVersion?: number;
   /** K6-8d native side-by-side comparison panel, forwarded to the thread. */
   sideBySidePanel?: SideBySidePanelView | null;
   sideBySidePanelHandlers?: SideBySidePanelHandlers;
@@ -225,6 +229,8 @@ export function renderChat(props: ChatProps) {
     onSetReply: props.onSetReply,
     isPaneBusy: props.isPaneBusy,
     onEditMessage: props.onEditMessage,
+    getProcessSnapshot: props.getProcessSnapshot,
+    processCardRenderVersion: props.processCardRenderVersion,
     sideBySidePanel: props.sideBySidePanel,
     sideBySidePanelHandlers: props.sideBySidePanelHandlers,
     messageActions: props.messageActions,

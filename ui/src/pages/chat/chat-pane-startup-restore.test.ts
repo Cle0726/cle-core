@@ -1,5 +1,5 @@
 import { nothing, render, type TemplateResult } from "lit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatAttachment } from "../../lib/chat/chat-types.ts";
 
 // K6-15 ask-user: a reload straight into ?session= goes through
@@ -40,7 +40,6 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 
 import { createAskUserController } from "./ask-user-controller.ts";
 import type { ChatPageHost } from "./chat-state.ts";
-import "./chat-pane.ts";
 import { createPublicProgressController } from "./public-progress-controller.ts";
 import { createSideBySideController } from "./side-by-side-controller.ts";
 import {
@@ -48,6 +47,58 @@ import {
   sideBySidePairStorageKey,
   type SideBySideView,
 } from "./side-by-side-helpers.ts";
+
+// unit tests run with isolate: false, so an earlier file in this worker may have
+// already evaluated chat-pane.ts and registered "openclaw-chat-pane" from that
+// file's module graph (chat-pane.ts:2175-2177 only defines the tag while it is
+// free). Reading that tag back would hand us the other file's class: the
+// process-card test registers one whose renderChat is mocked away and
+// chat-page.test.ts a bare HTMLElement, so the assertions below would run
+// against a foreign closure. Re-evaluate the pane graph here and keep the class
+// this evaluation produced: the shared tag is neither read nor registered from
+// here, that class is registered under a tag only this file uses, and every pane
+// this file renders or mounts comes from it.
+type PaneConstructor = { new (): HTMLElement; prototype: object };
+const realGet = customElements.get.bind(customElements);
+const realDefine = customElements.define.bind(customElements);
+let paneCtor: PaneConstructor | undefined;
+const getSpy = vi
+  .spyOn(customElements, "get")
+  .mockImplementation((name: string) =>
+    name === "openclaw-chat-pane" ? undefined : realGet(name),
+  );
+const defineSpy = vi
+  .spyOn(customElements, "define")
+  .mockImplementation((name: string, ctor: CustomElementConstructor) => {
+    if (name === "openclaw-chat-pane") {
+      paneCtor = ctor as unknown as PaneConstructor;
+      return;
+    }
+    if (!realGet(name)) {
+      realDefine(name, ctor);
+    }
+  });
+vi.resetModules();
+await import("./chat-pane.ts");
+getSpy.mockRestore();
+defineSpy.mockRestore();
+if (!paneCtor) {
+  throw new Error("the freshly evaluated chat-pane.ts did not define openclaw-chat-pane");
+}
+const capturedPaneCtor = paneCtor;
+
+// The registry refuses a second name for a class it already holds, so this file
+// never takes the shared tag: it claims a private one and mounts through it,
+// whatever another file registered under "openclaw-chat-pane" first.
+function claimPaneTag(ctor: CustomElementConstructor): string {
+  let tag = "openclaw-chat-pane-startup-restore";
+  for (let suffix = 2; realGet(tag); suffix += 1) {
+    tag = `openclaw-chat-pane-startup-restore-${suffix}`;
+  }
+  realDefine(tag, ctor);
+  return tag;
+}
+const PANE_TAG = claimPaneTag(capturedPaneCtor);
 
 const SESSION = "agent:main:main";
 const RESULT =
@@ -60,11 +111,7 @@ type SnapshotApplier = {
 };
 
 function paneProto(): SnapshotApplier {
-  const ctor = customElements.get("openclaw-chat-pane");
-  if (!ctor) {
-    throw new Error("openclaw-chat-pane not defined");
-  }
-  return ctor.prototype as unknown as SnapshotApplier;
+  return capturedPaneCtor.prototype as unknown as SnapshotApplier;
 }
 
 function harness(
@@ -128,6 +175,28 @@ async function flush() {
   }
 }
 
+// refreshPageChat is the only awaited step before finishStartup
+// (chat-pane.ts:1543-1545), so its promise stays pending until the test settles
+// it: nothing may be restored before that, and exactly one restore must follow.
+// It only ever resolves, so the `.finally(...)` chain never rejects.
+let refreshResolvers: Array<() => void> = [];
+
+function settleRefresh() {
+  for (const resolve of refreshResolvers.splice(0)) {
+    resolve();
+  }
+}
+
+beforeEach(() => {
+  refreshResolvers = [];
+  mocks.refreshPageChat.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        refreshResolvers.push(() => resolve());
+      }),
+  );
+});
+
 afterEach(() => {
   vi.clearAllMocks();
 });
@@ -173,6 +242,9 @@ describe("chat-pane startup ask-user restore", () => {
       awaitHistory: true,
     });
     await flush();
+    expect(h.restoreFromHistory).not.toHaveBeenCalled();
+    settleRefresh();
+    await flush();
     expect(h.restoreFromHistory).toHaveBeenCalledTimes(1);
     expect(h.restoreFromHistory).toHaveBeenCalledWith(h.chatMessages);
     expect(h.sendPendingSkillWorkshopRevision).toHaveBeenCalledWith(SESSION);
@@ -182,6 +254,9 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness({ active: false });
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     await flush();
+    expect(h.restoreFromHistory).not.toHaveBeenCalled();
+    settleRefresh();
+    await flush();
     expect(h.sendPendingSkillWorkshopRevision).toHaveBeenCalledWith(SESSION);
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
   });
@@ -190,6 +265,7 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     h.state.sessionKey = "agent:main:other";
+    settleRefresh();
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
     expect(h.sendPendingSkillWorkshopRevision).not.toHaveBeenCalled();
@@ -200,6 +276,7 @@ describe("chat-pane startup ask-user restore", () => {
     const controller = createAskUserController({ getSessionKey: () => SESSION, onChange });
     const h = harness({ askUserController: controller });
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
+    settleRefresh();
     await flush();
     expect(controller.getSnapshot().card?.record.id).toBe("ask-1");
     expect(controller.getSnapshot().card?.fromHistory).toBe(true);
@@ -213,6 +290,7 @@ describe("chat-pane startup ask-user restore", () => {
     const h = harness();
     paneProto().applyGatewaySnapshot.call(h.pane, h.snapshot);
     h.state.connected = false;
+    settleRefresh();
     await flush();
     expect(h.restoreFromHistory).not.toHaveBeenCalled();
   });
@@ -264,11 +342,7 @@ function sideBySideHarness() {
   hosts.push(host);
 
   function renderPane() {
-    const ctor = customElements.get("openclaw-chat-pane");
-    if (!ctor) {
-      throw new Error("openclaw-chat-pane not defined");
-    }
-    const proto = ctor.prototype as { render(this: typeof pane): TemplateResult };
+    const proto = capturedPaneCtor.prototype as { render(this: typeof pane): TemplateResult };
     render(proto.render.call(pane), host);
   }
 
@@ -315,7 +389,7 @@ async function mountSideBySidePane(options: {
   sessionModel: { model: string; modelProvider: string };
   rememberedPair: [string, string];
 }): Promise<MountedSideBySidePane> {
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+  const pane = document.createElement(PANE_TAG) as HTMLElement & {
     state: ChatPageHost;
     requestUpdate(): void;
     updateComplete: Promise<boolean>;
@@ -395,7 +469,7 @@ async function mountSideBySidePane(options: {
 }
 describe("chat-pane side-by-side send wiring", () => {
   it("arms the mounted native controls with the live session model, mode and catalog", async () => {
-    const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+    const pane = document.createElement(PANE_TAG) as HTMLElement & {
       state: ChatPageHost;
       requestUpdate(): void;
       updateComplete: Promise<boolean>;
