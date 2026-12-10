@@ -194,14 +194,18 @@ export class MetreRecapBar extends LitElement {
                 </button>
               `
             : nothing}
-          <button
-            type="button"
-            class="close"
-            aria-label=${`收起${label}回顾，这个月不再出现`}
-            @click=${this.close}
-          >
-            收起
-          </button>
+          ${multi && !this.expanded
+            ? nothing
+            : html`
+                <button
+                  type="button"
+                  class="close"
+                  aria-label=${`关闭${label}回顾，这个月不再出现`}
+                  @click=${this.close}
+                >
+                  关闭
+                </button>
+              `}
         </div>
       </div>
     `;
