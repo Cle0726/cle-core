@@ -10,8 +10,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PAIR = Object.freeze({
-  before: null, // exact actual main after #792, with #789 absent
-  after: null, // exact reviewed child of before with #789 and no other delta
+  before: "1254fc310e7ea0f9a25335b49cb4dd30bef9d76f", // exact actual main after #792, with #789 absent
+  after: "1771bce20abdf42bca9457f3a46a769147084f99", // exact reviewed child of before with #789 and no other delta
 });
 const TRACE = Object.freeze({
   anchorHelper: "1fa140dd5c279975043d9539c9bfe45f59fbfba8",
