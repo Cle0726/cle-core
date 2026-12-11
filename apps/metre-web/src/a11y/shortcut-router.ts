@@ -57,6 +57,8 @@ export interface ShortcutKeyEvent {
   readonly isTypingTarget?: boolean;
   /** True when the event originates inside an embedded code editor or workbench pane. */
   readonly isEditorTarget?: boolean;
+  /** A focused opt-in control handles its own Escape before the enclosing overlay. */
+  readonly isLocalEscapeTarget?: boolean;
   /** True when an open modal dialog (`dialog[open]` / `[aria-modal="true"]`) is present. */
   readonly isModalOpen?: boolean;
 }
@@ -184,6 +186,11 @@ export class ShortcutRouter {
       return false;
     }
     const layerId = this.resolveActiveLayerId(event);
+    // Keep the higher-priority lock/modal layer intact. Only let an owning
+    // control receive Escape before the ordinary enclosing overlay closes.
+    if (action === "escape" && layerId === "overlay" && event.isLocalEscapeTarget === true) {
+      return false;
+    }
     const layer = this.layers.get(layerId);
     if (!layer) {
       return false;
