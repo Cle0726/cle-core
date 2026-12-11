@@ -369,8 +369,11 @@ export class MetreComposerBar extends LitElement {
       box-sizing: border-box;
       display: flex;
       align-items: center;
-      gap: 14px;
-      height: 32px;
+      /* Let whole control groups wrap in the usable composer width. The
+         tablet workbench can make that width much smaller than the window. */
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      min-height: 32px;
       padding: 0 4px;
     }
     .mode-switch {
@@ -396,11 +399,17 @@ export class MetreComposerBar extends LitElement {
       display: flex;
       align-items: center;
       gap: 6px;
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow: hidden;
+      flex: 1 1 12rem;
+      min-inline-size: min(100%, 12rem);
+      flex-wrap: wrap;
+      --metre-perm-chip-wrap: wrap;
+      --metre-perm-label-space: nowrap;
       color: var(--metre-muted);
       font-size: 13px;
+    }
+    .leading slot::slotted(.compare-trigger-btn) {
+      flex: none;
+      white-space: nowrap;
     }
     .tempo {
       display: flex;
