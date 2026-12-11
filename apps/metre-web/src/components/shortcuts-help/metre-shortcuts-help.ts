@@ -1,17 +1,14 @@
 // Thin Lit dialog for the "?" / Ctrl+/ shortcuts cheat sheet
-// (K8-3-FRONTEND-DESIGN.md §3.4, rows 7-8). Pure presentational view: it only
-// renders whatever `open`/`groups`/`platformOrUserAgent` it is given and
-// forwards the user's dismiss intent as a `close-requested` CustomEvent --
-// the actual open/close bookkeeping, FocusManager layer, and ShortcutRouter
-// registration live in `./shortcuts-help-controller.ts`, same split as
-// metre-offline-banner.ts's model-vs-view convention.
+// (K8-3-FRONTEND-DESIGN.md §3.4, rows 7-8). The host owns open state and
+// shortcut priority. This view handles initial and return focus on dismissal.
 //
 // Scope note: wiring this component + its controller into metre-app.ts (or
 // any other host surface) is left to that host's own PR, matching the scope
 // note already on metre-offline-banner.ts and shortcuts-help-controller.ts.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { DialogFocusReturn } from "../../a11y/dialog-focus-return.js";
 import {
   SHORTCUT_CHEAT_SHEET_GROUPS,
   type ShortcutGroup,
@@ -28,6 +25,8 @@ function defaultPlatformOrUserAgent(): string {
 @customElement("metre-shortcuts-help")
 export class MetreShortcutsHelp extends LitElement {
   @property({ type: Boolean }) open = false;
+
+  private readonly dialogFocus = new DialogFocusReturn(this);
 
   @property({ attribute: false }) groups: readonly ShortcutGroup[] = SHORTCUT_CHEAT_SHEET_GROUPS;
 
@@ -139,10 +138,30 @@ export class MetreShortcutsHelp extends LitElement {
     }
   `;
 
+  protected override updated(changed: PropertyValues<this>): void {
+    if (changed.has("open") && this.open) {
+      this.dialogFocus.opened(this.renderRoot.querySelector<HTMLButtonElement>(".close-button"));
+    }
+  }
+
   private requestClose(): void {
     this.dispatchEvent(
       new CustomEvent("close-requested", { bubbles: true, composed: true }),
     );
+    this.dialogFocus.restoreAfterDismiss();
+  }
+
+  private handleDialogKeydown(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (event.defaultPrevented) {
+      // Live-shell capture may already be dismissing this overlay.
+      this.dialogFocus.restoreAfterDismiss();
+      return;
+    }
+    event.preventDefault();
+    this.requestClose();
   }
 
   private handleBackdropClick(event: MouseEvent): void {
@@ -180,7 +199,13 @@ export class MetreShortcutsHelp extends LitElement {
     }
     return html`
       <div class="backdrop" @click=${(event: MouseEvent) => this.handleBackdropClick(event)}>
-        <div class="dialog" role="dialog" aria-modal="true" aria-label="快捷键一览">
+        <div
+          class="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="快捷键一览"
+          @keydown=${(event: KeyboardEvent) => this.handleDialogKeydown(event)}
+        >
           <div class="header">
             <h2>快捷键一览</h2>
             <button
