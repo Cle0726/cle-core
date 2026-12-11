@@ -313,7 +313,20 @@ export class MetreTimeline extends LitElement {
       // over from the previous thread is stale and must not survive onto
       // the new one, even while still scrolled away from the bottom.
       const shrunk = nextItemCount < this.previousItemCount;
-      const arrived = Math.max(0, nextItemCount - this.previousItemCount);
+      let arrived = Math.max(0, nextItemCount - this.previousItemCount);
+      // A same-session replay snapshot can evict as many old rows as it adds.
+      if (
+        this.sessionKey &&
+        !changed.has("sessionKey") &&
+        nextItemCount === this.previousItemCount
+      ) {
+        const previousItems = changed.get("items") as readonly ThreadTurnItem[] | undefined;
+        const previousLastSequence =
+          previousItems?.reduce((max, item) => Math.max(max, item.sequence), 0) ?? 0;
+        if (previousLastSequence > 0) {
+          arrived = this.items.filter((item) => item.sequence > previousLastSequence).length;
+        }
+      }
       this.pinnedToBottom = shouldStickToBottom({
         wasAtBottom: this.wasAtBottom,
         isUserScrolledUp: this.isUserScrolledUp,
