@@ -390,6 +390,25 @@ async function oneContext(browser, origin, out, identity, theme, dimensions, lon
       const image = await page.screenshot({ path: path.join(out, name), fullPage: false });
       captures.push({ name, sha256: hash(image) });
     };
+    if (width === 390) {
+      // On phones the real sidebar drawer can cover the composer. Close it with
+      // the same topbar control a user has; leave the proven 820 path untouched.
+      const layout = page.locator("metre-app metre-live-layout");
+      const shell = layout.locator(".shell");
+      assert.equal(await shell.getAttribute("data-split-mode"), "overlay");
+      const sidebar = shell.locator(".stack-sidebar");
+      assert.equal(await sidebar.count(), 1);
+      const toggle = page.locator("metre-app").getByTestId("topbar-nav-toggle");
+      if (await sidebar.isVisible()) {
+        assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+        await toggle.click();
+      }
+      await shell.locator(".stack-sidebar[hidden]").waitFor({ state: "attached" });
+      assert.equal(await sidebar.isVisible(), false);
+      assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+      // Playwright's trial checks the real hit target without opening the menu.
+      await trigger.click({ trial: true, timeout: 8000 });
+    }
     await trigger.click();
     await popup.waitFor({ state: "attached" });
     assert.equal(await external.isDisabled(), true);
