@@ -6,6 +6,27 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { installPassiveReplaySocket } from "./k83-passive-replay-badge-shot.mjs";
 
 const STOCK = "05eda62974a1c08b5de0fec0365a1993d1d6f472";
+const CANDIDATE = "c7667a6bb6fb75eff8a49aafa360c669c1a42649";
+const TIMELINE = "apps/metre-web/src/components/thread/metre-timeline.ts";
+const PRODUCT_PINS = new Map([
+  [
+    STOCK,
+    {
+      variant: "stock-red-control",
+      tree: "3a371f28b438393a100ac8ef21d93dd94c6e8b0d",
+      timelineBlob: "2952ae13f34bce3bb37c132602e687a238d0fda0",
+    },
+  ],
+  [
+    CANDIDATE,
+    {
+      variant: "candidate-green",
+      tree: "90fccfa19b11cc8b1e9e5e61def13261792cec47",
+      timelineBlob: "f4449907f7b7181a5b93a7fc98a3e85081b32eb2",
+    },
+  ],
+]);
+const SOCKET_HELPER_BLOB = "61f699a00ecf316cd9d8cc2b13cc79972f4f1b6c";
 const RETENTION = "4978cadbe38738536b3b8bbb8a5af9553eeed5ec";
 const HISTORY = "989ba13f779299bde8075095ac116b1721914458";
 const ORIGIN = "https://metre-startup-trace.invalid";
@@ -36,8 +57,8 @@ export function installStartupTrace({ thread, targetRows }) {
   for (const kind of ["wheel", "pointerdown", "touchstart", "touchmove", "keydown"]) {
     window.addEventListener(
       kind,
-      () => {
-        inputs.push({ kind, t: time() });
+      (event) => {
+        inputs.push({ kind, t: time(), trusted: event.isTrusted });
       },
       { capture: true, passive: true },
     );
@@ -175,6 +196,18 @@ export function installStartupTrace({ thread, targetRows }) {
               return r.bottom > rect.top && r.top < rect.bottom;
             })
             .map((row) => row.item?.sequence);
+          const tailBody = rows.at(-1)?.shadowRoot?.querySelector(".message-body--user");
+          const tailRect = tailBody?.getBoundingClientRect();
+          // The last synthetic message text itself must intersect the actual
+          // scroll viewport, not merely the custom element's outer box.
+          const tailBodyVisible =
+            tailRect !== undefined &&
+            tailRect.height > 0 &&
+            tailRect.width > 0 &&
+            tailRect.top < rect.bottom &&
+            tailRect.bottom > rect.top &&
+            tailRect.left < rect.right &&
+            tailRect.right > rect.left;
           remember("stable-readback", {
             top: sample.top,
             gap: Math.max(0, sample.height - sample.client - sample.top),
@@ -182,6 +215,7 @@ export function installStartupTrace({ thread, targetRows }) {
             afterSnapshotMs: Math.round(t - firstSnapshot),
             visibleFirst: visible[0] ?? null,
             visibleLast: visible.at(-1) ?? null,
+            tailBodyVisible,
             clipped:
               rect.x >= 0 &&
               rect.y >= 0 &&
@@ -238,18 +272,121 @@ const mime = {
   ".png": "image/png",
 };
 
+/**
+ * Keep workflow success separate from product status: on exact stock an
+ * observed red is the expected control. Invalid/no observation never counts.
+ */
+export function startupAnchorVerdict({
+  head,
+  rows,
+  trace,
+  fixture,
+  timeout,
+  outside,
+  errors,
+  banners,
+}) {
+  const pin = PRODUCT_PINS.get(head);
+  assert.ok(pin && (rows === 4 || rows === 128), "Unknown product or evidence scenario");
+  const final = trace.events.find((event) => event.kind === "stable-readback");
+  const last = trace.samples.at(-1);
+  const finiteGeometry =
+    last && [last.top, last.height, last.client].every(Number.isFinite) && last.client > 0;
+  const valid =
+    !timeout &&
+    trace.settled &&
+    !trace.overflowed &&
+    finiteGeometry &&
+    trace.inputs.length === 0 &&
+    final?.clipped === true &&
+    final.top === last.top &&
+    final.gap === Math.max(0, last.height - last.client - last.top) &&
+    final.stableMs >= 1000 &&
+    final.afterSnapshotMs >= 1500 &&
+    Number.isFinite(trace.firstSnapshot) &&
+    Number.isFinite(trace.lastChange) &&
+    last.route === "/metre/" &&
+    last.sessionMatches &&
+    last.connected &&
+    last.dock &&
+    last.fonts === "loaded" &&
+    last.boundRows === rows &&
+    last.renderedRows === rows &&
+    last.firstRow === 1 &&
+    last.lastRow === rows &&
+    last.ordered &&
+    (rows === 4 || last.height - last.client > 300) &&
+    outside.length === 0 &&
+    errors.length === 0 &&
+    banners === 0 &&
+    fixture.hello === 1 &&
+    fixture.blocked.length === 0 &&
+    fixture.replays.some((r) => r.after === null && r.mode === "snapshot" && r.count === rows);
+  const expected = rows === 128 && head === STOCK ? "SETTLED_UNDERSCROLL" : "AT_BOTTOM";
+  let observed = "INVALID_TRACE";
+  if (valid) {
+    if (rows === 4) {
+      if (
+        last.height === last.client &&
+        last.top === 0 &&
+        final.gap === 0 &&
+        final.visibleFirst === 1 &&
+        final.visibleLast === rows &&
+        final.tailBodyVisible === true
+      ) {
+        observed = "AT_BOTTOM";
+      }
+    } else if (
+      final.gap <= 24 &&
+      last.top > 0 &&
+      final.visibleLast === rows &&
+      final.tailBodyVisible
+    ) {
+      observed = "AT_BOTTOM";
+    } else if (
+      final.gap > 24 &&
+      final.visibleLast !== null &&
+      final.visibleLast < rows &&
+      final.tailBodyVisible === false
+    ) {
+      observed = "SETTLED_UNDERSCROLL";
+    }
+  }
+  return { expected, observed, ok: observed === expected };
+}
+
 async function main() {
   if (process.env.GITHUB_ACTIONS !== "true") {
     throw new Error(
-      "Only the reviewed hosted PR-shots workflow may run this read-only browser trace",
+      "Only the reviewed hosted PR-shots workflow may run this no-input startup gate",
     );
   }
   const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
   const head = git("rev-parse", "HEAD");
-  assert.equal(head, STOCK, "Exact stock product only, deliberately not a #795 rerun");
+  const pin = PRODUCT_PINS.get(head);
+  assert.ok(pin, "Only the two exact reviewed product heads are allowed");
+  assert.equal(git("rev-parse", "HEAD^{tree}"), pin.tree);
+  assert.equal(git("rev-parse", "HEAD:" + TIMELINE), pin.timelineBlob);
+  assert.equal(
+    git("hash-object", "--no-filters", "tools/pr-shots/k83-passive-replay-badge-shot.mjs"),
+    SOCKET_HELPER_BLOB,
+  );
+  git("diff", "--quiet", "HEAD", "--", "apps/metre-web", "src/gateway/thread-events.ts");
+  const helper = {
+    workflow: process.env.GITHUB_SHA ?? null,
+    scriptBlob: git("hash-object", "--no-filters", fileURLToPath(import.meta.url)),
+    socketBlob: SOCKET_HELPER_BLOB,
+  };
   const backendPath = "src/gateway/thread-events.ts";
   assert.equal(git("rev-parse", "HEAD:" + backendPath), RETENTION);
   assert.equal(git("rev-parse", "HEAD:apps/metre-web/src/state/thread-history.ts"), HISTORY);
+  if (head === CANDIDATE) {
+    assert.equal(git("rev-parse", "HEAD^"), STOCK);
+    assert.equal(
+      git("rev-parse", "HEAD:" + TIMELINE.replace(/\.ts$/, "-initial-anchor.test.ts")),
+      "503869a89905d315b8640edc50311199f60efab4",
+    );
+  }
   const { createThreadEventStore, DEFAULT_MAX_ITEMS } = await import(
     pathToFileURL(path.join(repoRoot, backendPath)).href
   );
@@ -268,6 +405,7 @@ async function main() {
     headless: true,
     args: ["--disable-background-networking"],
   });
+  const gates = [];
   try {
     for (const rows of [4, DEFAULT_MAX_ITEMS]) {
       const context = await browser.newContext({
@@ -346,48 +484,43 @@ async function main() {
           trace: window.startupTrace.read(),
           fixture: window.passiveReplayFixture.status(),
         }));
-        const final = trace.events.find((event) => event.kind === "stable-readback");
-        const last = trace.samples.at(-1);
-        const longOverflowed =
-          rows !== DEFAULT_MAX_ITEMS || (last && last.height - last.client > 300);
-        const valid =
-          !timeout &&
-          !trace.overflowed &&
-          longOverflowed &&
-          trace.inputs.length === 0 &&
-          final?.clipped === true &&
-          outside.length === 0 &&
-          errors.length === 0 &&
-          fixture.hello === 1 &&
-          fixture.blocked.length === 0 &&
-          fixture.replays.some(
-            (r) => r.after === null && r.mode === "snapshot" && r.count === rows,
-          ) &&
-          (await page.locator("metre-app .live-error-banner").count()) === 0;
-        const comparison = !valid
-          ? "INVALID_TRACE"
-          : final.gap <= 24
-            ? "AT_BOTTOM"
-            : "SETTLED_UNDERSCROLL";
+        const banners = await page.locator("metre-app .live-error-banner").count();
+        const verdict = startupAnchorVerdict({
+          head,
+          rows,
+          trace,
+          fixture,
+          timeout,
+          outside,
+          errors,
+          banners,
+        });
         const record = {
           head,
+          ...pin,
+          helper,
+          retentionBlob: RETENTION,
           historyBlob: HISTORY,
           rows,
-          comparison,
           viewport: [1440, 900],
+          verdict,
+          validity: {
+            timeout,
+            outsideRequests: outside.length,
+            pageErrors: errors.length,
+            banners,
+          },
           trace,
           fixture,
         };
-        // Receipt is printed since the stock screenshot workflow uploads PNG only.
-        console.log("TIMELINE_STARTUP_TRACE " + JSON.stringify(record));
+        // Print since the stock workflow uploads PNG only. Never label control
+        // red as candidate green, even if both Actions jobs are successful.
+        console.log("TIMELINE_STARTUP_ANCHOR_GATE " + JSON.stringify(record));
         await page.screenshot({
           path: path.join(output, "timeline-startup-" + rows + "-rows.png"),
           animations: "disabled",
         });
-        assert.ok(
-          valid,
-          "Observation did not establish all no-input and stable-geometry preconditions",
-        );
+        gates.push({ rows, ...verdict });
       } finally {
         await context.close();
       }
@@ -395,6 +528,11 @@ async function main() {
   } finally {
     await browser.close();
   }
+  assert.equal(gates.length, 2);
+  assert.ok(
+    gates.every((gate) => gate.ok),
+    JSON.stringify(gates),
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
