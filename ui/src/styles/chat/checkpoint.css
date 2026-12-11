@@ -1,0 +1,294 @@
+/*
+ * K6: native styles for 「回到这一轮之前」 (super-pinkie `laolao-checkpoint.css`).
+ * The button sits last in the assistant footer actions (same row as copy /
+ * regenerate) and only shows on hover / focus; the confirm box reuses the
+ * shared `.laolao-modal` skin. No forced overrides; night via
+ * `[data-pinkie-night]` / `[data-theme-mode="dark"]` and base.css tokens.
+ */
+
+.chat-group.assistant .chat-group-footer .pinkie-ckpt {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chat-group.assistant:is(:hover, :focus-within) .chat-group-footer .pinkie-ckpt {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pinkie-ckpt__btn {
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pinkie-ckpt__btn:hover:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--text, inherit);
+}
+
+.pinkie-ckpt__btn:focus-visible {
+  outline: 2px solid var(--accent, #d9508d);
+  outline-offset: 1px;
+}
+
+.pinkie-ckpt__btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pinkie-ckpt__hint {
+  display: none;
+  white-space: nowrap;
+}
+
+.pinkie-ckpt[data-busy] > .pinkie-ckpt__hint {
+  display: inline;
+}
+
+/* Fallback box when no shared `.laolao-modal` skin is on the page (zero
+   specificity, so the shared skin still wins wherever it exists). */
+:where(.pinkie-ckpt-modal) {
+  box-sizing: border-box;
+  padding: 20px 22px;
+  border: 1px solid var(--border, rgba(96, 50, 73, 0.12));
+  border-radius: 16px;
+  background: var(--bg-elevated, #fff);
+  color: var(--text, inherit);
+  box-shadow: var(--shadow-xl, 0 24px 48px rgba(0, 0, 0, 0.2));
+}
+
+:where(.pinkie-ckpt-modal) :where(.laolao-modal__title) {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+:where(.pinkie-ckpt-modal) :where(.laolao-modal__body) {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+:where(.pinkie-ckpt-modal) :where(.laolao-modal__error) {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--danger, #b34264);
+}
+
+:where(.pinkie-ckpt-modal) :where(.laolao-modal__buttons) {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+:where(.pinkie-ckpt-modal) :where(.laolao-modal__btn) {
+  min-height: 30px;
+  padding: 5px 14px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+:where(.pinkie-ckpt-modal) :where(.laolao-modal__btn--danger) {
+  border-color: transparent;
+  background: #b34264;
+  color: #fff;
+}
+
+/* 「回到这一轮之前」: the shared skin's #dc4e8b -> #c9477e gradient (and its
+   lighter hover) puts white text at ~4.05:1. White on #b34264 is 5.4:1 and on
+   #9c2f52 7.1:1, day and night. Metre keeps its own button skin. */
+html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--danger,
+html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--danger:hover {
+  border-color: transparent;
+  background: linear-gradient(135deg, #b34264, #9c2f52);
+  color: #fff;
+}
+
+/* Two classes so the shared `.laolao-modal` skin (width 360px, loaded later)
+   does not narrow the box; centred inside the modal dialog. Outside Pinkie
+   night the box stays on the shared skin's light card (also in dark theme
+   mode), so its insides keep the day palette and light form controls. */
+.laolao-modal.pinkie-ckpt-modal {
+  width: min(520px, calc(100vw - 48px));
+  margin-inline: auto;
+  color-scheme: light;
+}
+
+/* Day card: opaque. The shared skin's card is translucent (0.86 -> 0.74), so
+   the grey mask showed through (#c8b6c1-#cfc2c9) and the right-hand notes
+   fell to 4.4-5.2:1. (0,4,1) outranks the skin's dark-theme card (0,2,1);
+   Pinkie night keeps #2a2027 below, and Metre is excluded so it keeps its own
+   skin (Metre has no data-pinkie-night, so without the :not() it was painted
+   pink). #603249 text >= 9.2:1 and 92% notes >= 7.4:1 across the gradient. */
+html:not([data-pinkie-night]):not([data-laolao-mode="metre"]) .laolao-modal.pinkie-ckpt-modal {
+  background: linear-gradient(145deg, #fffcfd, #fdf0f6);
+  color: #603249;
+}
+
+.pinkie-ckpt-groups {
+  display: grid;
+  gap: 12px;
+  max-height: min(46vh, 360px);
+  margin: 0 0 14px;
+  overflow: auto;
+}
+
+.pinkie-ckpt-group__title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pinkie-ckpt-group__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pinkie-ckpt-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pinkie-ckpt-modal .pinkie-ckpt-file__path {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(96, 50, 73, 0.06);
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+}
+
+.pinkie-ckpt-modal .pinkie-ckpt-file__note {
+  flex: 0 0 auto;
+  margin-left: auto;
+  /* Follows the box's own text colour, not the page's day/night, so it reads on
+     whichever card is painted (opaque day card, #2a2027 at night).
+     92% stays >= 7:1 on the day card and on the dark box. */
+  color: color-mix(in srgb, currentColor 92%, transparent);
+}
+
+html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__path {
+  background: rgba(255, 235, 245, 0.08);
+}
+
+html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
+  color: var(--metre-muted, #77736b);
+}
+
+.pinkie-ckpt-file__pick {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.pinkie-ckpt-file__pick input {
+  accent-color: #b34264;
+}
+
+html[data-pinkie-night] .pinkie-ckpt-file__pick input {
+  accent-color: #ff9bb8;
+}
+
+.pinkie-ckpt-file__pick input:focus-visible {
+  outline: 2px solid var(--accent, #d9508d);
+  outline-offset: 1px;
+}
+
+.pinkie-ckpt-note {
+  margin: -4px 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  /* #8a2747: >= 7.7:1 on the opaque day card (was ~5.2:1 on the old
+     translucent skin card over the grey mask). */
+  color: #8a2747;
+}
+
+html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-note {
+  color: #ff9bb8;
+}
+
+.pinkie-ckpt-modal .laolao-modal__btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.pinkie-ckpt-modal .laolao-modal__btn:focus-visible {
+  outline: 2px solid var(--accent, #d9508d);
+  outline-offset: 2px;
+}
+
+/* Night card: `.laolao-modal` + our class + the night attribute (0,3,1) so it
+   outranks the shared skin's `html[data-theme-mode="dark"] .laolao-modal`
+   (0,2,1, loaded later), which otherwise kept a translucent light gradient
+   under Pinkie night and hid the night hint (#ff9bb8 at 1.12:1). The
+   `background` shorthand also clears the skin's gradient image. */
+html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal {
+  color-scheme: dark;
+  background: #2a2027;
+  color: #f3e9ef;
+  border-color: rgba(255, 235, 245, 0.12);
+  box-shadow: 0 24px 62px rgba(0, 0, 0, 0.5);
+}
+
+html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal::before {
+  display: none;
+}
+
+.pinkie-ckpt-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  z-index: 2147483000;
+  transform: translate(-50%, 8px);
+  padding: 7px 14px;
+  border-radius: 9px;
+  background: rgba(43, 35, 40, 0.92);
+  color: #fff;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+
+.pinkie-ckpt-toast[data-show] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+html[data-pinkie-reduce-motion] .pinkie-ckpt-toast {
+  transition: none;
+}

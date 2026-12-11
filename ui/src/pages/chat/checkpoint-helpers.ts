@@ -144,3 +144,48 @@ export function normalizeCheckpointPlan(
 export function restoreSuccessMessage(turn: number, restored: number): string {
   return `已回到第 ${turn} 轮之前，还原了 ${restored} 个文件`;
 }
+
+/**
+ * Which assistant entry carries the per-turn button: for every listed turn,
+ * the last assistant history entry (send order) whose id the turn owns.
+ * Mirrors the legacy injection, which kept the last matching assistant bubble
+ * per turn and skipped tool shells (native role "tool" rows are skipped here).
+ * Returns entryId -> turn.
+ */
+export function checkpointTargets(
+  turns: readonly unknown[] | null | undefined,
+  history: readonly unknown[] | null | undefined,
+): Map<string, number> {
+  const byEntry = new Map<string, number>();
+  for (const raw of Array.isArray(turns) ? turns : []) {
+    const row = raw as { turn?: unknown; assistantEntryIds?: unknown } | null;
+    if (typeof row?.turn !== "number" || !Array.isArray(row.assistantEntryIds)) {
+      continue;
+    }
+    for (const id of row.assistantEntryIds) {
+      if (typeof id === "string" && id) {
+        byEntry.set(id, row.turn);
+      }
+    }
+  }
+  const lastByTurn = new Map<number, string>();
+  for (const raw of Array.isArray(history) ? history : []) {
+    if (!raw || typeof raw !== "object") {
+      continue;
+    }
+    const item = raw as Record<string, unknown>;
+    if (item.role !== "assistant") {
+      continue;
+    }
+    const id = entryIdOf(item);
+    const turn = id ? byEntry.get(id) : undefined;
+    if (turn !== undefined) {
+      lastByTurn.set(turn, id);
+    }
+  }
+  const targets = new Map<string, number>();
+  for (const [turn, id] of lastByTurn) {
+    targets.set(id, turn);
+  }
+  return targets;
+}
