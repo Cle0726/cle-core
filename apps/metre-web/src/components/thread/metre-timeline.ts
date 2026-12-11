@@ -108,6 +108,8 @@ export class MetreTimeline extends LitElement {
   private wasAtBottom = true;
   private isUserScrolledUp = false;
   private previousItemCount = 0;
+  private awaitingInitialSession: string | null = null;
+  private initialAnchorInteracted = false;
 
   static override styles = css`
     :host {
@@ -218,7 +220,13 @@ export class MetreTimeline extends LitElement {
             </div>
           `
         : nothing}
-      <div class="scroll" @scroll=${() => this.handleScroll()}>
+      <div
+        class="scroll"
+        @scroll=${() => this.handleScroll()}
+        @pointerdown=${() => this.cancelInitialAnchor()}
+        @wheel=${() => this.cancelInitialAnchor()}
+        @keydown=${() => this.cancelInitialAnchor()}
+      >
         ${this.items.length === 0
           ? html`<div class="empty">暂无内容</div>`
           : html`
@@ -296,6 +304,9 @@ export class MetreTimeline extends LitElement {
   }
 
   override firstUpdated(): void {
+    if (this.sessionKey && this.items.length === 0 && this.scrollEl?.scrollTop === 0) {
+      this.awaitingInitialSession = this.sessionKey;
+    }
     this.scrollToBottom();
   }
 
@@ -339,8 +350,66 @@ export class MetreTimeline extends LitElement {
   }
 
   override updated(): void {
+    const session = this.awaitingInitialSession;
+    const initialRowsArrived =
+      session !== null && session === this.sessionKey && this.items.length > 0;
+    const scroll = initialRowsArrived ? this.scrollEl : undefined;
+    const prePlacement = scroll?.scrollTop;
     if (this.pinnedToBottom) {
       this.scrollToBottom();
+    }
+    if (session !== null && (session !== this.sessionKey || initialRowsArrived)) {
+      this.awaitingInitialSession = null;
+    }
+    if (
+      initialRowsArrived &&
+      scroll &&
+      prePlacement === 0 &&
+      this.pinnedToBottom &&
+      !this.initialAnchorInteracted
+    ) {
+      void this.settleFirstHistoryAnchor(session, scroll, this.items);
+    }
+  }
+
+  private cancelInitialAnchor(): void {
+    this.initialAnchorInteracted = true;
+  }
+
+  private async settleFirstHistoryAnchor(
+    session: string,
+    scroll: HTMLDivElement,
+    items: readonly ThreadTurnItem[],
+  ): Promise<void> {
+    const placedTop = scroll.scrollTop;
+    const rows = [...this.renderRoot.querySelectorAll<MetreTurnItem>("metre-turn-item")];
+    if (rows.length !== items.length) {
+      return;
+    }
+    // The parent's initial update can clamp against a provisional height
+    // before its new rows render. Correct only this one untouched placement.
+    const committed = await Promise.allSettled(rows.map((row) => row.updateComplete));
+    if (
+      committed.some((row) => row.status === "rejected") ||
+      this.initialAnchorInteracted ||
+      !this.isConnected ||
+      this.sessionKey !== session ||
+      this.scrollEl !== scroll ||
+      scroll.scrollTop !== placedTop ||
+      this.items.length !== items.length ||
+      this.items.some((item, index) => {
+        const original = items[index];
+        return (
+          item !== original &&
+          !(item.type === "event" && original?.type === "event" && item.envelope === original.envelope)
+        );
+      })
+    ) {
+      return;
+    }
+    const distance = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+    if (distance > BOTTOM_TOLERANCE_PX) {
+      this.handleBackToBottom();
     }
   }
 
