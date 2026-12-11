@@ -28,6 +28,7 @@ import {
 } from "./allowlist-store.js";
 import {
   computeFloatingAnchorPlacement,
+  FLOATING_DEFAULT_MARGIN,
   foldChipsToFit,
   makeRect,
   Z_INDEX_LAYERS,
@@ -231,6 +232,8 @@ export class MetrePermChips extends LitElement {
     }
     .pk-perm-pop {
       position: fixed;
+      /* The placement width and maximum height describe this outer box. */
+      box-sizing: border-box;
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -460,11 +463,19 @@ export class MetrePermChips extends LitElement {
     // generic spot disconnected from the chip. Folding the chip's own rect into avoidRects makes
     // "hug the nearest avoidRects edge" hug the chip's own top/bottom edge instead.
     const viewport: Viewport = {
-      width: window.innerWidth || this.layoutInputs.viewport.width,
+      width: this.ownerDocument.documentElement.clientWidth || window.innerWidth || this.layoutInputs.viewport.width,
       height: window.innerHeight || this.layoutInputs.viewport.height,
     };
     const avoidRects = [...this.layoutInputs.avoidRects, anchor];
-    return computeFloatingAnchorPlacement({ anchorRect: anchor, avoidRects, contentWidth, contentHeight, viewport });
+    // Border-box width must fit between both viewport margins before horizontal placement.
+    const width = Math.min(contentWidth, Math.max(0, viewport.width - 2 * FLOATING_DEFAULT_MARGIN));
+    return computeFloatingAnchorPlacement({
+      anchorRect: anchor,
+      avoidRects,
+      contentWidth: width,
+      contentHeight,
+      viewport,
+    });
   }
 
   private renderLevelMenu(): TemplateResult | typeof nothing {
