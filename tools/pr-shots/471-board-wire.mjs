@@ -385,6 +385,7 @@ async function assertMaxDockTopbar(page, layout, topbar, grip, scenario) {
 }
 
 const COMBINED_LABELS = ["并排答", "问我", "允许清单"];
+const combinedFailures = [];
 
 function requireCombinedLabelGeometry(geometry, dockRegions, scenario) {
   const inside = (inner, outer) =>
@@ -434,9 +435,30 @@ async function assertMaxDockComposer(page, layout, scenario) {
     const compareButton = leading.find((el) => el.matches(".compare-trigger-btn"));
     const permissions = leading.find((el) => el.matches("metre-perm-chips")).shadowRoot;
     const box = ({ x, y, width, height }) => ({ x, y, width, height });
+    const ancestors = [];
+    for (let el = bar; el && ancestors.length < 24; ) {
+      const style = getComputedStyle(el);
+      ancestors.push({
+        tag: el.localName,
+        name: el.getAttribute("class"),
+        box: box(el.getBoundingClientRect()),
+        overflow: style.overflow,
+        minHeight: style.minHeight,
+        maxHeight: style.maxHeight,
+        display: style.display,
+        position: style.position,
+        flex: style.flex,
+        gridTemplateRows: style.gridTemplateRows,
+        client: [el.clientWidth, el.clientHeight],
+        scroll: [el.scrollLeft, el.scrollTop, el.scrollWidth, el.scrollHeight],
+      });
+      el = el.assignedSlot || el.parentElement || el.getRootNode().host;
+    }
     return {
       bar: box(bar.getBoundingClientRect()),
       viewport: { x: 0, y: 0, width: innerWidth, height: innerHeight },
+      visualViewport: [visualViewport.width, visualViewport.height, scrollX, scrollY],
+      ancestors,
       labels: [
         compareButton,
         permissions.querySelector('[data-chip-id="level"]'),
@@ -468,6 +490,9 @@ async function assertMaxDockComposer(page, layout, scenario) {
     [".stack-center", ".row-composer", ".row-body"].map((sel) =>
       layout.locator(sel).boundingBox({ timeout: 3000 }),
     ),
+  );
+  console.log(
+    scenario + " geometry " + JSON.stringify({ geometry, center, composerRow, shellRow }),
   );
   requireCombinedLabelGeometry(
     geometry,
@@ -640,7 +665,12 @@ async function acceptDockAndDrawer(page, width, theme) {
     assert.equal(await savedWidth(), String(max), "clamped pointer width was not persisted");
     if (width === 920 || width === 1024) {
       await assertMaxDockTopbar(page, layout, topbar, grip, `${width}/${theme} dock at max`);
-      await assertMaxDockComposer(page, layout, `${width}/${theme} combined dock at max`);
+      try {
+        await assertMaxDockComposer(page, layout, `${width}/${theme} combined dock at max`);
+      } catch (error) {
+        console.error("combined dock measurement failed", error);
+        combinedFailures.push(error);
+      }
       await page.screenshot({
         path: path.join(out, `471-board-wire-${width}-${theme}-dock-at-max.png`),
       });
@@ -798,7 +828,7 @@ try {
             [],
             "fixture attempted a chat send, permission write, or model selection",
           );
-          console.log(`471-board-wire: dock/drawer assertions passed (${width}, ${theme})`);
+          console.log(`471-board-wire: base dock/drawer assertions passed (${width}, ${theme})`);
         }
       } catch (error) {
         await page.screenshot({
@@ -819,4 +849,7 @@ try {
   await new Promise((resolve) => {
     server.close(resolve);
   });
+}
+if (combinedFailures.length > 0) {
+  throw new AggregateError(combinedFailures, "combined dock bounds: failed browser scenarios");
 }
