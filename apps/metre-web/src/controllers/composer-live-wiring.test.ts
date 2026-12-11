@@ -416,7 +416,7 @@ describe("ComposerLiveWiring tempo persistence, error surfacing, attachments, qu
 
     h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
     expect(h.wiring.getState().tempoTier).toBe("high");
-    expect(storage.getItem(TEMPO_DEFAULT_STORAGE_KEY)).toBe("high");
+    expect(storage.getItem(TEMPO_DEFAULT_STORAGE_KEY)).toBeNull();
     expect(storage.getItem(TEMPO_SESSION_STORAGE_KEY)).toContain('"s1":"high"');
 
     await h.wiring.submit({ sessionKey: "s1", text: "深度分析一下" });
@@ -433,6 +433,64 @@ describe("ComposerLiveWiring tempo persistence, error surfacing, attachments, qu
     const reloaded = createWiringHarness({ storage });
     reloaded.wiring.syncSessionState({ sessionKey: "s1", streaming: false, locked: false, connected: true });
     expect(reloaded.wiring.getState().tempoTier).toBe("high");
+  });
+
+  it("does not leak A's choice into B, including old mirrored defaults after restart", async () => {
+    const storage = createMemoryStorage();
+    storage.setItem(TEMPO_SESSION_STORAGE_KEY, JSON.stringify({ A: "high" }));
+    storage.setItem(TEMPO_DEFAULT_STORAGE_KEY, "high"); // old A-only user
+    const h = createWiringHarness({ storage });
+    const select = (sessionKey: string) =>
+      h.wiring.syncSessionState({ sessionKey, streaming: false, locked: false, connected: true });
+    select("B");
+    expect(h.wiring.getState().tempoTier).toBe("inherit");
+    await h.wiring.submit({ sessionKey: "B", text: "use server default" });
+    expect(h.request.mock.calls.at(-1)?.[1]).not.toHaveProperty("thinking");
+    h.target.dispatchEvent(new MetreTempoChangeEvent("off"));
+    expect(h.wiring.getState().tempoTier).toBe("off");
+    await h.wiring.submit({ sessionKey: "B", text: "explicit off" });
+    expect(h.request.mock.calls.at(-1)?.[1]).toHaveProperty("thinking", "off");
+    h.target.dispatchEvent(new MetreTempoChangeEvent("inherit"));
+    select("A");
+    expect(h.wiring.getState().tempoTier).toBe("high");
+    h.target.dispatchEvent(new MetreTempoChangeEvent("inherit"));
+    // Removing all local overrides must not resurrect the stale old mirror.
+    const reload = createWiringHarness({ storage });
+    await reload.wiring.submit({ sessionKey: "B", text: "reset" });
+    expect(reload.request.mock.calls.at(-1)?.[1]).not.toHaveProperty("thinking");
+  });
+
+  it("preserves a legacy default set with no session, separately from later scoped overrides", async () => {
+    const storage = createMemoryStorage();
+    storage.setItem(TEMPO_DEFAULT_STORAGE_KEY, "low");
+    const h = createWiringHarness({ storage });
+    h.wiring.setTempoTier("high", "A");
+    const reload = createWiringHarness({ storage });
+    await reload.wiring.submit({ sessionKey: "B", text: "global" });
+    expect(reload.request.mock.calls.at(-1)?.[1]).toHaveProperty("thinking", "low");
+    await reload.wiring.submit({ sessionKey: "A", text: "override" });
+    expect(reload.request.mock.calls.at(-1)?.[1]).toHaveProperty("thinking", "high");
+    reload.wiring.setTempoTier("inherit", null);
+    await reload.wiring.submit({ sessionKey: "B", text: "gateway default" });
+    expect(reload.request.mock.calls.at(-1)?.[1]).not.toHaveProperty("thinking");
+  });
+
+  it("preserves the original session-local tier in the queue, and omits thinking when inherited", async () => {
+    const h = createWiringHarness();
+    const select = (sessionKey: string, streaming: boolean) =>
+      h.wiring.syncSessionState({ sessionKey, streaming, locked: false, connected: true });
+    select("A", true);
+    h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
+    await h.wiring.submit({ sessionKey: "A", text: "queued", idempotencyKey: "A1" });
+    h.target.dispatchEvent(new MetreTempoChangeEvent("off"));
+    select("B", false);
+    expect(h.wiring.getState().tempoTier).toBe("inherit");
+    await h.wiring.submit({ sessionKey: "B", text: "immediate", idempotencyKey: "B1" });
+    expect(h.request.mock.calls.at(-1)?.[1]).not.toHaveProperty("thinking");
+    select("A", false);
+    await vi.waitFor(() => expect(h.request).toHaveBeenCalledWith("chat.send",
+      expect.objectContaining({ idempotencyKey: "A1", thinking: "high" })));
+    expect(h.request.mock.calls.map(([method]) => method)).toEqual(["chat.send", "chat.send"]);
   });
 
   it("surfaces Chinese runtimeError + toast on chat.send failure and clears error on dismiss or next success", async () => {
@@ -570,8 +628,10 @@ describe("existing live queue: parking and ownership", () => {
   it("replays an uncertain delivery only after reconnect, reusing the key without a second local echo", async () => {
     const h = createWiringHarness();
     h.wiring.syncSessionState(state("a", true));
+    h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
     h.request.mockRejectedValueOnce(new GatewayConnectionError("disconnected"));
     await h.wiring.submit({ sessionKey: "a", text: "packet", idempotencyKey: "packet-key" });
+    h.target.dispatchEvent(new MetreTempoChangeEvent("off"));
     expect(h.wiring.getState().queuedItems).toHaveLength(1);
     expect(h.wiring.getRuntimeError()).toBeNull();
     h.wiring.syncSessionState(state("a", false));
@@ -581,6 +641,7 @@ describe("existing live queue: parking and ownership", () => {
       "packet-key",
       "packet-key",
     ]);
+    expect(h.request.mock.calls.map(([, params]) => params?.thinking)).toEqual(["high", "high"]);
     expect(h.onOptimisticUserMessage).toHaveBeenCalledTimes(1);
   });
 
