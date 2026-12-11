@@ -1,7 +1,7 @@
 // Thin Lit view for the project-memory list's inline-edit affordance (K8-3-FRONTEND-DESIGN.md
 // §3.4 table B row 5). All decision logic lives in `./memory-editor-state.js`; this component
 // only renders that model, forwards keydown events through `handleMemoryEditKeydown`, and
-// restores focus to the editing trigger button on cancel -- it does not call the gateway
+// restores focus to the editing trigger on cancel or submit -- it does not call the gateway
 // itself. A successful commit is surfaced as a `memory-edit-committed` CustomEvent; the host
 // is responsible for persisting it (e.g. via `pinkie.metre.memory` action: 'edit') and for
 // re-supplying `items` once that round-trips, matching the strict directory-isolation rule
@@ -108,11 +108,13 @@ export class MetreMemoryEditor extends LitElement {
     this.editState = startMemoryEdit(item);
   }
 
+  private focusEditTrigger(id: string): void {
+    const trigger = this.renderRoot.querySelector<HTMLElement>(memoryEditTriggerSelector(id));
+    trigger?.focus();
+  }
+
   private returnFocusToTrigger(id: string): void {
-    void this.updateComplete.then(() => {
-      const trigger = this.renderRoot.querySelector<HTMLElement>(memoryEditTriggerSelector(id));
-      trigger?.focus();
-    });
+    void this.updateComplete.then(() => this.focusEditTrigger(id));
   }
 
   private handleInput(value: string): void {
@@ -147,6 +149,11 @@ export class MetreMemoryEditor extends LitElement {
       return;
     }
     this.editState = outcome.result.nextState;
+    // The Edit button is already present. Move focus before Lit removes the
+    // focused input and before the host can deliberately choose another target.
+    if (this.shadowRoot?.activeElement === event.target) {
+      this.focusEditTrigger(outcome.result.id);
+    }
     this.dispatchEvent(
       new CustomEvent<MemoryEditCommittedEventDetail>("memory-edit-committed", {
         detail: { id: outcome.result.id, text: outcome.result.text },
