@@ -174,7 +174,7 @@ export class MetreToolCard extends LitElement {
           class="header"
           type="button"
           aria-expanded=${this.expanded ? "true" : "false"}
-          aria-controls=${bodyId}
+          aria-controls=${this.expanded ? bodyId : nothing}
           @click=${this.toggle}
         >
           <span class="dot" style=${`background:${STATUS_DOT_COLOR[view.status]}`} aria-hidden="true"></span>
