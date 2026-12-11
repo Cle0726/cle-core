@@ -1381,6 +1381,17 @@ export function projectMetreBoardFromEvents(
     }
   }
 
+  // 只有定型待答记录、没有线程事件时（例如打开会话前就已挂起的审批），事件循环
+  // 不会建出声部；按待答项补一个「等你」声部，否则总谱把它当成已完成/不显示。
+  const pendingViews = projectPending(events, input?.pendingRecords);
+  for (const pending of pendingViews) {
+    const voice = voiceFor(pending.threadId);
+    voice.mark = higherMark(voice.mark, "wait");
+    if (voice.requestAt === null && pending.createdAt !== null) {
+      voice.requestAt = pending.createdAt;
+    }
+  }
+
   const voiceViews: BoardVoiceView[] = [...voices.values()].map((entry) => ({
     threadId: entry.threadId,
     parentThreadId: entry.parentThreadId,
@@ -1404,7 +1415,6 @@ export function projectMetreBoardFromEvents(
       now - entry.lastActiveAt > STALE_VOICE_THRESHOLD_MS,
   }));
   const staleVoiceCount = voiceViews.filter((voice) => voice.stale).length;
-  const pendingViews = projectPending(events, input?.pendingRecords);
   // 标记取最高优先级，所以已结束（endedAt 非空）的声部即使记号仍是 run 也不算在奏。
   const settled = (v: BoardVoiceView) => v.endedAt !== null && v.mark === "run";
   const counts: BoardCounts = {

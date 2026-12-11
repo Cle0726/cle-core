@@ -2,9 +2,6 @@
 // the pending-request store reaches the board snapshot as a pending item and a
 // waiting voice. The live metre-web side of the same flow is
 // apps/metre-web/src/testing/k8-acceptance-evidence.test.ts.
-//
-// The `it.fails` case is a known defect written with the correct expectation:
-// drop `.fails` in the PR that fixes it.
 import { describe, expect, it } from "vitest";
 import { projectMetreBoardFromEvents } from "./metre-board-projection.js";
 import { createPendingRequestStore } from "./pending-requests.js";
@@ -31,9 +28,7 @@ describe("metre board pending approvals", () => {
     expect(snapshot.voices[0]?.mark).toBe("wait");
   });
 
-  // Known defect: a pending record retained without its thread event projects
-  // the voice as done instead of waiting on the user.
-  it.fails("marks a voice with a retained pending record as waiting", () => {
+  it("marks a voice with a retained pending record as waiting", () => {
     const snapshot = projectMetreBoardFromEvents({
       events: [],
       threads: [{ threadId: "t1", title: "待审任务" }],
