@@ -2114,12 +2114,18 @@ export class MetreApp extends LitElement {
       this.model.locked || this.model.lockStatus?.locked || this.model.compareActive ||
       this.model.compareSendLocked || !composerLive || this.hasSessionThinkExtras() ||
       !composerLive.slashCommands.some(cmd => cmd.id === "think")
-    ) return null;
+    ) {
+      return null;
+    }
     const row = this.model.sessions.find(session => session.key === selectedKey);
-    if (!row || !Array.isArray(row.thinkingLevels)) return null;
+    if (!row || !Array.isArray(row.thinkingLevels)) {
+      return null;
+    }
     const supported = new Set(row.thinkingLevels.map(option => option?.id));
     const tiers = TEMPO_TIER_ORDER.filter(tier => supported.has(tier));
-    if (!tiers.length) return null;
+    if (!tiers.length) {
+      return null;
+    }
     const label = (value: string | undefined) =>
       TEMPO_TIER_ORDER.includes(value as TempoTier) ? TEMPO_TIER_LABEL[value as TempoTier] : undefined;
     const confirmed = row.thinkingLevel === undefined
@@ -2136,7 +2142,9 @@ export class MetreApp extends LitElement {
       return html`<span slot="command-args" role="status">移除附件和引用后再发送会话档位命令。</span>`;
     }
     const options = this.sessionThinkDraftOptions();
-    if (!options) return nothing;
+    if (!options) {
+      return nothing;
+    }
     const revision = this.queueSessionRevision;
     return html`<select slot="command-args" class="session-think-draft" aria-label="会话思考档位"
       @change=${(event: Event) => {
@@ -2145,7 +2153,9 @@ export class MetreApp extends LitElement {
         control.value = "";
         const live = this.sessionThinkDraftOptions();
         if (!live || revision !== this.queueSessionRevision ||
-          (value !== "default" && !live.tiers.includes(value as TempoTier))) return;
+          (value !== "default" && !live.tiers.includes(value as TempoTier))) {
+          return;
+        }
         const text = `/think ${value}`;
         this.composerDraft = text;
         if (control.matches(":focus")) {
@@ -2163,7 +2173,9 @@ export class MetreApp extends LitElement {
     const text = event.detail.value;
     if (this.sessionThinkDraft?.text === text && (
       this.sessionThinkDraft.revision !== this.queueSessionRevision || this.hasSessionThinkExtras()
-    )) return;
+    )) {
+      return;
+    }
     this.sessionThinkDraft = null;
     this.composerDraft = "";
     this.dispatchEvent(
