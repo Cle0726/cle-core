@@ -176,6 +176,7 @@ export class MetreMemoryEditor extends LitElement {
                 maxlength="400"
                 .value=${this.editState.draft}
                 aria-label="编辑项目记忆"
+                data-metre-local-escape
                 @input=${(event: InputEvent) => this.handleInput((event.target as HTMLInputElement).value)}
                 @keydown=${(event: KeyboardEvent) => this.handleKeydown(event)}
               />
