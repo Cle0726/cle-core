@@ -20,9 +20,14 @@ const repoRoot = path.resolve(scriptDir, "..", "..");
 const ciDock = process.env.GITHUB_ACTIONS === "true";
 assert.ok(ciDock, "combined dock and composer evidence is CI only");
 const UNION_BASE = "df27c851277851f390a0da65edce726aceb0236a";
-// Exact review inputs: #783 d2670ff9 and #784 a5ea7d5c. The app dispatch SHA
-// must contain their full union and nothing else relative to that shared tree.
+// Exact inputs: #783 and #784, plus the two reviewed live dock viewport files.
+// The dispatch SHA must contain only these final blobs relative to the shared tree.
 const UNION_BLOBS = new Map([
+  ["apps/metre-web/src/components/metre-app.ts", "97c2ba78095cbb40abcde94ccf7b5abccfa3c41e"],
+  [
+    "apps/metre-web/src/components/metre-app-live-dock-viewport.test.ts",
+    "2df06653a11c6769ecc1f94afb380cffb1caed87",
+  ],
   [
     "apps/metre-web/src/components/shell/metre-live-layout.test.ts",
     "49bb98c91553a302390665d72e4e806bb3aa6627",
