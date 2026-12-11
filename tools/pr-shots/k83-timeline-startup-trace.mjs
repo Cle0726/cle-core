@@ -5,8 +5,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { installPassiveReplaySocket } from "./k83-passive-replay-badge-shot.mjs";
 
-const STOCK = "023e405bb4d6922042784785f4a80ff59fda19aa";
+const STOCK = "05eda62974a1c08b5de0fec0365a1993d1d6f472";
 const RETENTION = "4978cadbe38738536b3b8bbb8a5af9553eeed5ec";
+const HISTORY = "989ba13f779299bde8075095ac116b1721914458";
 const ORIGIN = "https://metre-startup-trace.invalid";
 const THREAD = "agent:metre:fixture-passive-same-window";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -248,6 +249,7 @@ async function main() {
   assert.equal(head, STOCK, "Exact stock product only, deliberately not a #795 rerun");
   const backendPath = "src/gateway/thread-events.ts";
   assert.equal(git("rev-parse", "HEAD:" + backendPath), RETENTION);
+  assert.equal(git("rev-parse", "HEAD:apps/metre-web/src/state/thread-history.ts"), HISTORY);
   const { createThreadEventStore, DEFAULT_MAX_ITEMS } = await import(
     pathToFileURL(path.join(repoRoot, backendPath)).href
   );
@@ -367,7 +369,15 @@ async function main() {
           : final.gap <= 24
             ? "AT_BOTTOM"
             : "SETTLED_UNDERSCROLL";
-        const record = { head, rows, comparison, viewport: [1440, 900], trace, fixture };
+        const record = {
+          head,
+          historyBlob: HISTORY,
+          rows,
+          comparison,
+          viewport: [1440, 900],
+          trace,
+          fixture,
+        };
         // Receipt is printed since the stock screenshot workflow uploads PNG only.
         console.log("TIMELINE_STARTUP_TRACE " + JSON.stringify(record));
         await page.screenshot({
