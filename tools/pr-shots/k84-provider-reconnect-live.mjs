@@ -19,6 +19,7 @@ export function installProviderReconnectSocket({ origin, selectedKey, theme }) {
     socket: null,
     handshakes: 0,
     catalogReads: 0,
+    approvalReads: 0,
     lastReleased: null,
     held: null,
     remote: "ready",
@@ -67,7 +68,18 @@ export function installProviderReconnectSocket({ origin, selectedKey, theme }) {
       lockedUntil: 0,
     }),
     "agents.bridge.getSession": () => ({ session: null }),
-    "exec.approvals.get": () => ({ hash: "qa-only", file: { version: 1, agents: {} } }),
+    "exec.approvals.get": () => {
+      state.approvalReads += 1;
+      return {
+        exists: true,
+        hash: "qa-only",
+        file: {
+          version: 1,
+          defaults: { security: "allowlist", ask: "on-miss" },
+          agents: { metre: { allowlist: [] } },
+        },
+      };
+    },
   };
 
   class MockSocket extends EventTarget {
@@ -169,6 +181,7 @@ export function installProviderReconnectSocket({ origin, selectedKey, theme }) {
       return {
         handshakes: state.handshakes,
         catalogReads: state.catalogReads,
+        approvalReads: state.approvalReads,
         lastReleased: state.lastReleased,
         waiting: Boolean(state.held),
         blocked: [...state.blocked],
@@ -317,6 +330,14 @@ async function main() {
           await row.waitFor({ state: "visible" });
           assert.equal(await row.isDisabled(), disabled);
           assert.equal(await row.getAttribute("aria-disabled"), String(disabled));
+          await page.waitForFunction(
+            () => window.providerReconnectFixture.status().approvalReads > 0,
+          );
+          assert.equal(
+            await page.locator("metre-app .live-error-banner").count(),
+            0,
+            "A runtime error banner covers the provider screenshot",
+          );
           await page.screenshot({
             path: path.join(out, `provider-reconnect-${phase}-820-${theme}-${label}.png`),
           });
@@ -374,6 +395,11 @@ async function main() {
         assert.deepEqual((await status()).blocked, []);
         assert.deepEqual(outside, []);
         assert.deepEqual(unexpected, []);
+        assert.equal(
+          await page.locator("metre-app .live-error-banner").count(),
+          0,
+          "No runtime banner after the recovery check",
+        );
         console.log(
           JSON.stringify({
             head,
