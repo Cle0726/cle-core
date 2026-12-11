@@ -281,7 +281,9 @@ async function main() {
     const pages = [];
     for (const role of ["active", "passive"]) {
       const context = await browser.newContext({
-        viewport: { width: 820, height: 1000 },
+        // The shipped live dock bounds the inner thread viewport. Overlay is a
+        // different scroll lane and does not activate that size contract.
+        viewport: { width: 1440, height: 900 },
         locale: "zh-CN",
         serviceWorkers: "block",
         colorScheme: "light",
@@ -400,12 +402,72 @@ async function main() {
       }));
     await displayRows(active, 1, 128, 128);
     await displayRows(passive, 1, 128, 128);
-    // Place the already-long timeline in the middle using actual browser scroll behavior.
-    await scroll.evaluate((el) => el.scrollTo({ top: 300, behavior: "instant" }));
-    await bottomButton.waitFor({ state: "visible" });
+    // Do not inject a size or synthesize a scroll event: fail closed if the
+    // real desktop shell doesn't give the timeline its own scroll viewport.
+    const dock = await passive.page.evaluate(() => {
+      const app = document.querySelector("metre-app");
+      const layout = app?.shadowRoot?.querySelector("metre-live-layout");
+      return {
+        mode: layout?.splitMode ?? null,
+        bounded: app?.hasAttribute("data-live-dock-viewport") ?? false,
+        viewport: [innerWidth, innerHeight],
+      };
+    });
+    const geometry = await scroll.evaluate((el) => ({
+      client: el.clientHeight,
+      height: el.scrollHeight,
+      initialTop: el.scrollTop,
+      overflow: getComputedStyle(el).overflowY,
+    }));
+    console.log("PASSIVE_REPLAY_SCROLL_SETUP " + JSON.stringify({ head, phase, dock, geometry }));
+    assert.deepEqual(dock, { mode: "dock", bounded: true, viewport: [1440, 900] });
+    assert.ok(geometry.client > 0 && geometry.height - geometry.client > 348);
+    assert.ok(geometry.overflow === "auto" || geometry.overflow === "scroll");
+    const rect = await scroll.boundingBox();
+    assert.ok(
+      rect && rect.width > 100 && rect.height > 100,
+      "timeline has no visible scroll region",
+    );
+    assert.ok(
+      rect.x >= 0 &&
+        rect.y >= 0 &&
+        rect.x + rect.width <= dock.viewport[0] + 1 &&
+        rect.y + rect.height <= dock.viewport[1] + 1 &&
+        geometry.client <= rect.height + 1,
+      "timeline viewport should be contained in the real dock",
+    );
+    assert.ok(await scroll.isVisible());
+    const wheelBefore = await readScroll();
+    assert.ok(
+      wheelBefore.top > 300 && wheelBefore.distance <= 1,
+      "expected the real starting bottom",
+    );
+    await passive.page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await passive.page.mouse.wheel(0, -300);
+    try {
+      await passive.page.waitForFunction(
+        (startingTop) => {
+          const host = document
+            .querySelector("metre-app")
+            ?.shadowRoot?.querySelector("metre-timeline");
+          const el = host?.shadowRoot?.querySelector(".scroll");
+          return (
+            Boolean(el) &&
+            el.scrollTop > 0 &&
+            startingTop - el.scrollTop > 48 &&
+            el.scrollHeight - el.clientHeight - el.scrollTop > 48
+          );
+        },
+        wheelBefore.top,
+        { timeout: 8000 },
+      );
+      await bottomButton.waitFor({ state: "visible", timeout: 8000 });
+    } catch (error) {
+      console.log("PASSIVE_REPLAY_SCROLL_NOT_READY " + JSON.stringify(await readScroll()));
+      throw error;
+    }
     const baseScroll = await readScroll();
-    assert.equal(baseScroll.top, 300);
-    assert.ok(baseScroll.distance > 48);
+    assert.ok(wheelBefore.top - baseScroll.top > 48 && baseScroll.distance > 48);
     assert.equal(await badge.count(), 0);
     await shot("01-scrolled-before");
 
@@ -474,6 +536,9 @@ async function main() {
             unread: phase === "candidate" ? 128 : 0,
           },
           pixelScroll: {
+            wheelStart: wheelBefore.top,
+            maxScroll: geometry.height - geometry.client,
+            viewportClipped: true,
             base: baseScroll.top,
             after: anchored.top,
             bottomDistance: cleared.distance,
