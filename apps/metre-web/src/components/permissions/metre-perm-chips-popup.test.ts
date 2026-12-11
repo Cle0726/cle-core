@@ -77,3 +77,86 @@ describe("native composer permission popup viewport bounds", () => {
     expect(set).not.toHaveBeenCalled();
   });
 });
+
+function escape(options: KeyboardEventInit = {}): KeyboardEvent {
+  return new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    composed: true,
+    cancelable: true,
+    ...options,
+  });
+}
+
+describe("native composer permission level keyboard", () => {
+  it("focuses the checked level and returns to its own chip only on plain, unclaimed Escape", async () => {
+    const { el, get, set } = await mount(390, 390, new DOMRect(310, 430, 45, 24));
+    const opener = chip(el, "level");
+    const reads = get.mock.calls.length;
+    opener.focus();
+    opener.click();
+    await el.updateComplete;
+
+    const selected = panel(el)?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+    expect(selected).toBeTruthy();
+    expect(el.shadowRoot?.activeElement).toBe(selected);
+
+    for (const event of [escape({ isComposing: true }), escape({ keyCode: 229 })]) {
+      selected!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(panel(el)).not.toBeNull();
+    }
+    const claimed = escape();
+    claimed.preventDefault();
+    selected!.dispatchEvent(claimed);
+    expect(panel(el)).not.toBeNull();
+
+    const plain = escape();
+    selected!.dispatchEvent(plain);
+    await el.updateComplete;
+    expect(plain.defaultPrevented).toBe(true);
+    expect(panel(el)).toBeNull();
+    expect(el.shadowRoot?.activeElement).toBe(opener);
+    expect(get).toHaveBeenCalledTimes(reads);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("returns to the still-mounted overflow trigger after a folded level menu", async () => {
+    const { el, set } = await mount(390, 390, new DOMRect(310, 430, 45, 24));
+    el.layoutInputs = { ...el.layoutInputs, containerWidth: 120 };
+    await el.updateComplete;
+    const overflow = el.shadowRoot?.querySelector<HTMLButtonElement>(".pk-perm-overflow");
+    expect(overflow).toBeTruthy();
+    overflow!.focus();
+    overflow!.click();
+    await el.updateComplete;
+    const choice = panel(el)?.querySelector<HTMLButtonElement>('[data-chip-id="level"]');
+    expect(choice).toBeTruthy();
+    choice!.focus();
+    choice!.click();
+    await el.updateComplete;
+
+    const selected = panel(el)?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+    expect(el.shadowRoot?.activeElement).toBe(selected);
+    selected!.dispatchEvent(escape());
+    await el.updateComplete;
+    expect(panel(el)).toBeNull();
+    expect(el.shadowRoot?.activeElement).toBe(overflow);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("does not steal an intentionally moved focus before the menu is painted", async () => {
+    const { el, set } = await mount(390, 390, new DOMRect(310, 430, 45, 24));
+    const other = document.createElement("button");
+    document.body.append(other);
+    const opener = chip(el, "level");
+    opener.focus();
+    opener.click();
+    other.focus();
+    await el.updateComplete;
+
+    expect(panel(el)).not.toBeNull();
+    expect(document.activeElement).toBe(other);
+    expect(set).not.toHaveBeenCalled();
+  });
+});
