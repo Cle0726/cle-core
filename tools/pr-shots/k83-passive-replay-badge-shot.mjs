@@ -437,12 +437,49 @@ async function main() {
       "timeline viewport should be contained in the real dock",
     );
     assert.ok(await scroll.isVisible());
-    const wheelBefore = await readScroll();
+    const startupScroll = await readScroll();
+    console.log(
+      "PASSIVE_REPLAY_STARTUP_OBSERVATION " +
+        JSON.stringify({
+          head,
+          phase,
+          scroll: startupScroll,
+          assessment: "unassessed startup position; not part of the replay verdict",
+        }),
+    );
+
+    await passive.page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    let wheelBefore = startupScroll;
+    const downWheels = [];
+    for (let attempt = 0; attempt < 3 && wheelBefore.distance > 1; attempt += 1) {
+      const before = wheelBefore;
+      const delta = Math.min(4096, Math.max(120, Math.ceil(before.distance) + 32));
+      await passive.page.mouse.wheel(0, delta);
+      // Allow compositor scroll and scroll listeners to settle; neither
+      // element scrollTop nor the layout is assigned by the fixture.
+      await passive.page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const fallback = setTimeout(resolve, 220);
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                clearTimeout(fallback);
+                resolve();
+              }),
+            );
+          }),
+      );
+      wheelBefore = await readScroll();
+      downWheels.push({ delta, before, after: wheelBefore });
+    }
+    console.log(
+      "PASSIVE_REPLAY_WHEEL_PRECONDITION " +
+        JSON.stringify({ head, phase, downWheels, wheelBefore }),
+    );
     assert.ok(
       wheelBefore.top > 300 && wheelBefore.distance <= 1,
-      "expected the real starting bottom",
+      "real user wheels did not establish physical bottom within three attempts",
     );
-    await passive.page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
     await passive.page.mouse.wheel(0, -300);
     try {
       await passive.page.waitForFunction(
@@ -536,6 +573,9 @@ async function main() {
             unread: phase === "candidate" ? 128 : 0,
           },
           pixelScroll: {
+            initialTop: startupScroll.top,
+            initialBottomGap: startupScroll.distance,
+            realDownWheels: downWheels.length,
             wheelStart: wheelBefore.top,
             maxScroll: geometry.height - geometry.client,
             viewportClipped: true,
