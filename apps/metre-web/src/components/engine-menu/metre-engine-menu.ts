@@ -124,6 +124,20 @@ export class MetreEngineMenu extends LitElement {
       padding: 6px;
       z-index: 20;
     }
+    /* The leading composer slot sits near the viewport bottom. Keep standalone
+       menus on their original below-trigger anchor. */
+    :host([slot="leading"]) .menu {
+      top: auto;
+      bottom: calc(100% + 4px);
+      box-sizing: border-box;
+      max-block-size: min(320px, 45vh);
+      overflow-y: auto;
+    }
+    @supports (height: 1dvh) {
+      :host([slot="leading"]) .menu {
+        max-block-size: min(320px, 45dvh);
+      }
+    }
     .row {
       display: flex;
       align-items: center;
