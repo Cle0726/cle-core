@@ -21,6 +21,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { captureQueueClearGuard } from "./k83-queue-clear-fixture.ts";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..", "..");
@@ -409,6 +410,16 @@ async function capture(viewport, theme) {
       }
     }
     await page.screenshot({ path: path.join(out, `${name}-queued.png`), timeout: 30_000 });
+
+    if (viewport.file === "820") {
+      const mockWrites = () =>
+        page.evaluate(() => [window.prShotsK83.state.sends.length, window.prShotsK83.state.aborts.length]);
+      const before = await mockWrites();
+      await captureQueueClearGuard(page, out, name);
+      if (JSON.stringify(await mockWrites()) !== JSON.stringify(before)) {
+        fail("isolated Clear fixture touched the app's mock writes");
+      }
+    }
 
     // Stopping pauses this existing strip. Finishing the mocked turn must not
     // send the head until the user resumes it through the same component.
