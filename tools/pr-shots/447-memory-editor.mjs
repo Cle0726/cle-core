@@ -28,6 +28,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { WebSocketServer } from "ws";
+import {
+  assertDeniedFocusFixtureReceipts,
+  assertDeniedMemoryKeyboardFocus,
+  createDeniedFocusMemoryFixture,
+  DENIED_FOCUS_ITEM_ID,
+  isolateDeniedFocusContext,
+} from "./447-memory-editor-denied-focus.ts";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..", "..");
@@ -234,10 +241,18 @@ function createResponder() {
 
 const rpcLog = [];
 let memoryAvailable = true;
+let deniedFocusMode = false;
+const deniedFocusConnections = [];
 const wss = new WebSocketServer({ server });
 wss.on("connection", (socket) => {
   const respond = createResponder();
   const supportsMemory = memoryAvailable;
+  const deniedFocusFixture = deniedFocusMode
+    ? createDeniedFocusMemoryFixture(SESSION_KEY, seedMemoryItems(Date.now()))
+    : null;
+  if (deniedFocusFixture) {
+    deniedFocusConnections.push(deniedFocusFixture);
+  }
   const send = (frame) => socket.send(JSON.stringify(frame));
   send({ type: "event", event: "connect.challenge", payload: { nonce: "pr-shots-447" } });
   socket.on("message", (raw) => {
@@ -259,6 +274,10 @@ wss.on("connection", (socket) => {
         payload: { type: "hello-ok", protocol: 4, policy: { tickIntervalMs: 600_000 } },
       });
       return;
+    }
+    if (deniedFocusFixture && frame.method === "pinkie.metre.memory") {
+      send({ type: "res", id: frame.id, ...deniedFocusFixture.reply(frame.params) });
+      return; // No call to the normal mock's mutation-capable responder.
     }
     if (!supportsMemory && frame.method === "pinkie.metre.memory") {
       send({
@@ -293,6 +312,7 @@ const SHOTS = [1440, 820].flatMap((width) =>
   ["day", "night"].map((theme) => ({ width, theme, name: `447-memory-${width}-${theme}.png` })),
 );
 SHOTS.push({ width: 820, theme: "day", name: "447-memory-820-unavailable.png", unavailable: true });
+SHOTS.push({ width: 820, theme: "day", name: "447-memory-820-denied-edit.png", deniedEdit: true });
 const FORBIDDEN_TEXT = ["无法解析的配置快照", "暂无内容", "openclaw"];
 
 const browser = await chromium.launch({ headless: true });
@@ -315,7 +335,10 @@ async function openPalette(page) {
 
 async function capture(shot) {
   memoryAvailable = !shot.unavailable;
+  deniedFocusMode = shot.deniedEdit === true;
+  const deniedFocusStart = deniedFocusConnections.length;
   const context = await browser.newContext({
+    ...(deniedFocusMode ? { serviceWorkers: "block" } : {}),
     viewport: { width: shot.width, height: 900 },
     deviceScaleFactor: 1,
     colorScheme: shot.theme === "night" ? "dark" : "light",
@@ -325,6 +348,9 @@ async function capture(shot) {
   const pageErrors = [];
   let page;
   try {
+    if (deniedFocusMode) {
+      await isolateDeniedFocusContext(context, origin);
+    }
     page = await context.newPage();
     page.on("pageerror", (error) => pageErrors.push(String(error)));
     page.on("console", (message) => {
@@ -387,6 +413,18 @@ async function capture(shot) {
         .getByText(MEMORY_PROBE_TEXT)
         .first()
         .waitFor({ state: "visible", timeout: 15_000 });
+    }
+
+    if (deniedFocusMode) {
+      const original = seedMemoryItems(0).find((item) => item.id === DENIED_FOCUS_ITEM_ID);
+      if (!original) {
+        throw new Error("missing synthetic memory focus input");
+      }
+      await assertDeniedMemoryKeyboardFocus(page, overlay, original.text);
+      assertDeniedFocusFixtureReceipts(
+        deniedFocusConnections.slice(deniedFocusStart).map((fixture) => fixture.summary()),
+      );
+      console.log("447-memory denied edit: original retained, focus returned, no fixture writes");
     }
 
     const probe = await page.evaluate(() => {
