@@ -195,7 +195,10 @@ async function observePermissionPopup(page, width, theme) {
   }
   await layout.locator(".stack-sidebar[hidden]").waitFor({ state: "attached" });
   await layout.locator(".stack-workbench[hidden]").waitFor({ state: "attached" });
-  assert.equal(await layout.locator(".shell").getAttribute("data-split-mode"), "overlay");
+  assert.equal(
+    await layout.locator(".shell[data-split-mode]").getAttribute("data-split-mode"),
+    "overlay",
+  );
 
   const permissions = app.locator("metre-composer-bar metre-perm-chips");
   const trigger = permissions.getByRole("button", { name: "允许清单", exact: true });
