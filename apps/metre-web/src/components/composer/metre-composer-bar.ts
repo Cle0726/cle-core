@@ -644,6 +644,7 @@ export class MetreComposerBar extends LitElement {
               ${this.streaming ? "停止" : "发送"}
             </button>
           </div>
+          <slot name="command-args"></slot>
           ${this.slashMenu.isOpen
             ? html`<metre-slash-menu-view
                 .state=${this.slashMenu}

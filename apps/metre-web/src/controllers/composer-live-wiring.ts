@@ -758,7 +758,12 @@ export class ComposerLiveWiring {
 
     const idempotencyKey = input.idempotencyKey ?? this.createId();
     const tempoSelection = this.resolveTempoSelection(input.sessionKey);
-    const thinking = tempoSelection.explicit ? tempoSelection.tier : undefined;
+    // A standalone /think is a user-authored session directive. Do not attach a different
+    // browser-local per-turn override to that one request, or change the local preference.
+    const level = /^\/think[ \t]+([a-z]+)$/i.exec(trimmed)?.[1]?.toLowerCase();
+    const standaloneThink = !quoted && !consumedEntries.length &&
+      (level === "default" || isTempoTier(level));
+    const thinking = tempoSelection.explicit && !standaloneThink ? tempoSelection.tier : undefined;
     const isStreaming =
       input.streaming ??
       (this.streamingBySession.get(input.sessionKey) ??
