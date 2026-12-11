@@ -1,8 +1,8 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import "./metre-composer-bar.ts";
-import type { MetreComposerBar } from "./metre-composer-bar.ts";
+import { MetreComposerBar } from "./metre-composer-bar.ts";
+import { MetrePermChips } from "../permissions/metre-perm-chips.ts";
 import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
 import type { ComposerQueueItem } from "../../state/composer-queue-store.ts";
 import type { SendKeyPreference } from "../settings/settings-store.ts";
@@ -606,6 +606,43 @@ describe("metre-composer-bar slash command menu", () => {
 });
 
 describe("metre-composer-bar slots", () => {
+  it("wraps whole toolbar controls without clipping or changing slot order", async () => {
+    const styles = MetreComposerBar.styles.cssText;
+    const controls = styles.match(/\.control-bar\s*\{([^}]*)\}/)?.[1] ?? "";
+    const leading = styles.match(/\.leading\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(controls).toContain("flex-wrap: wrap");
+    expect(controls).toContain("gap: 4px 14px");
+    expect(controls).toContain("min-height: 32px");
+    expect(controls).not.toMatch(/(?:^|\n)\s*height:/);
+    expect(leading).toContain("flex-wrap: wrap");
+    expect(leading).not.toMatch(/\b(?:overflow(?:-x)?):\s*(?:hidden|clip)/);
+    expect(leading).toContain("--metre-perm-chip-wrap: wrap");
+    expect(leading).toContain("--metre-perm-label-space: nowrap");
+    expect(styles).toMatch(/\.leading slot::slotted\(\.compare-trigger-btn\)\s*\{[^}]*white-space:\s*nowrap;/);
+    expect(MetrePermChips.styles.cssText).toContain("flex-wrap: var(--metre-perm-chip-wrap, nowrap)");
+    expect(MetrePermChips.styles.cssText).toContain("white-space: var(--metre-perm-label-space, normal)");
+
+    const { el } = await mountComposerBar();
+    const compare = document.createElement("button");
+    compare.slot = "leading";
+    compare.className = "compare-trigger-btn";
+    compare.textContent = "并排答";
+    const permissions = document.createElement("metre-perm-chips");
+    permissions.slot = "leading";
+    el.append(compare, permissions);
+    const toolbar = el.shadowRoot!.querySelector(".control-bar")!;
+    expect(Array.from(toolbar.children, (item) => item.className)).toEqual([
+      "mode-switch",
+      "leading",
+      "tempo",
+      "control-bar-trailing",
+    ]);
+    expect(toolbar.querySelector<HTMLSlotElement>('slot[name="leading"]')!.assignedElements()).toEqual([
+      compare,
+      permissions,
+    ]);
+  });
+
   it("renders named slots for attachments, leading tools, and the tempo chip", async () => {
     const { el } = await mountComposerBar();
 

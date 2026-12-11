@@ -169,6 +169,7 @@ export class MetrePermChips extends LitElement {
   static override styles = css`
     :host {
       display: flex;
+      flex-wrap: var(--metre-perm-chip-wrap, nowrap);
       align-items: center;
       gap: 8px;
       position: relative;
@@ -176,6 +177,7 @@ export class MetrePermChips extends LitElement {
       font-family: var(--metre-sans);
     }
     .pk-perm-chip {
+      white-space: var(--metre-perm-label-space, normal);
       border: 1px solid var(--metre-line);
       background: var(--metre-card);
       color: var(--metre-text);
