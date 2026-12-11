@@ -9,6 +9,7 @@
 
 import { html, css, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import {
   APPROVAL_LEVELS,
   loadApprovalLevel,
@@ -166,6 +167,9 @@ export class MetrePermChips extends LitElement {
   @state() private openMenu: OpenMenu = null;
   @state() private busy = false;
   @state() private errorText = "";
+
+  private levelOpener: HTMLButtonElement | null = null;
+  private levelFocusGeneration = 0;
 
   static override styles = css`
     :host {
@@ -450,9 +454,51 @@ export class MetrePermChips extends LitElement {
     }
   }
 
-  private toggleMenu(menu: OpenMenu): void {
+  private toggleMenu(menu: OpenMenu, opener: HTMLButtonElement | null = null): void {
     this.openMenu = this.openMenu === menu ? null : menu;
+    const generation = ++this.levelFocusGeneration;
+    this.levelOpener = this.openMenu === "level" ? opener : null;
+    if (!this.levelOpener) {
+      return;
+    }
+    const document = this.ownerDocument;
+    const previous = deepActiveElement(document);
+    void this.updateComplete.then(() => {
+      if (generation !== this.levelFocusGeneration || !this.isConnected || this.openMenu !== "level") {
+        return;
+      }
+      const current = deepActiveElement(document);
+      if (current && current !== previous && current !== opener && current !== document.body) {
+        return;
+      }
+      const checked = this.renderRoot.querySelector<HTMLButtonElement>(
+        '[role="menuitemradio"][aria-checked="true"]:not(:disabled)',
+      );
+      const first = this.renderRoot.querySelector<HTMLButtonElement>(
+        '[role="menuitemradio"]:not(:disabled)',
+      );
+      (checked ?? first)?.focus({ preventScroll: true });
+    });
   }
+
+  private readonly handleLevelEscape = (event: KeyboardEvent): void => {
+    if (
+      this.openMenu !== "level" ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const opener = this.levelOpener;
+    this.toggleMenu("level");
+    if (opener?.isConnected && !opener.disabled) {
+      opener.focus({ preventScroll: true });
+    }
+  };
 
   private placementFor(contentWidth: number, contentHeight: number): FloatingAnchorPlacement {
     const rect = this.getBoundingClientRect();
@@ -488,6 +534,7 @@ export class MetrePermChips extends LitElement {
         class="pk-perm-pop"
         role="menu"
         aria-label="放手程度"
+        @keydown=${this.handleLevelEscape}
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
         ${APPROVAL_LEVELS.map(
@@ -564,7 +611,10 @@ export class MetrePermChips extends LitElement {
               @click=${() => {
                 this.openMenu = null;
                 if (chip.id === "level") {
-                  this.toggleMenu("level");
+                  this.toggleMenu(
+                    "level",
+                    this.renderRoot.querySelector<HTMLButtonElement>(".pk-perm-overflow"),
+                  );
                 }
                 if (chip.id === "allowlist") {
                   this.toggleMenu("allowlist");
@@ -631,7 +681,9 @@ export class MetrePermChips extends LitElement {
             data-chip-id=${chip.id}
             aria-expanded=${String(this.openMenu !== null && this.openMenu === menuForChip(chip.id))}
             ?disabled=${this.disabled || this.busy}
-            @click=${() => this.toggleMenu(menuForChip(chip.id))}
+            @click=${(event: MouseEvent) =>
+              this.toggleMenu(menuForChip(chip.id), event.currentTarget as HTMLButtonElement)}
+            @keydown=${chip.id === "level" ? this.handleLevelEscape : nothing}
           >
             ${chip.label}
           </button>
@@ -639,7 +691,7 @@ export class MetrePermChips extends LitElement {
       )}
       ${layout.folded
         ? html`
-            <button type="button" class="pk-perm-overflow" aria-label="更多" ?disabled=${this.disabled || this.busy} aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")}>
+            <button type="button" class="pk-perm-overflow" aria-label="更多" ?disabled=${this.disabled || this.busy} aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")} @keydown=${this.handleLevelEscape}>
               ⋯
             </button>
           `
