@@ -165,6 +165,7 @@ import type {
   MetreComposerBar,
 } from "./composer/metre-composer-bar.js";
 import "./composer/metre-tempo-chip.js";
+import { TEMPO_TIER_LABEL, TEMPO_TIER_ORDER, type TempoTier } from "./composer/composer-tempo.js";
 import "./composer/metre-draft-stash.js";
 import type { DraftStashChangeDetail } from "./composer/metre-draft-stash.js";
 import "./telemetry/metre-telemetry-bar.js";
@@ -618,6 +619,8 @@ export class MetreApp extends LitElement {
     selectedKey: null,
   };
   private queueSessionRevision = 0;
+  // Only a command staged by the picker is session-bound; ordinary typed drafts are untouched.
+  private sessionThinkDraft: { text: string; revision: number } | null = null;
   private queueEditFocus: AbortController | null = null;
 
   @property({ attribute: false, noAccessor: true })
@@ -630,6 +633,9 @@ export class MetreApp extends LitElement {
     if (value.selectedKey !== previous.selectedKey) {
       // Count even an A → B → A switch coalesced into a single Lit update.
       this.queueSessionRevision++;
+      if (this.sessionThinkDraft && this.composerDraft === this.sessionThinkDraft.text) {
+        this.composerDraft = "/think ";
+      }
       this.queueEditFocus?.abort();
     }
     this.modelValue = value;
@@ -953,6 +959,11 @@ export class MetreApp extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
     }
+    .session-think-draft {
+      max-inline-size: 100%;
+      align-self: flex-start;
+    }
+    .session-think-draft,
     .compare-trigger-btn,
     .compare-close-btn {
       background: var(--metre-surface);
@@ -1209,6 +1220,7 @@ export class MetreApp extends LitElement {
 
   /** Updates the draft; an edit from a focused row of this composer can also return focus. */
   setComposerDraft(text: string, focusOrigin?: Element): void {
+    this.sessionThinkDraft = null;
     this.composerDraft = text;
     if (!focusOrigin) {
       return;
@@ -1441,6 +1453,7 @@ export class MetreApp extends LitElement {
             usage-ratio=${composerUsageRatio(this.model.telemetrySummary ?? this.liveRecap.fields()?.telemetrySummary)}
             connection-state=${composerConnectionState(this.connectionModel.status)}
             @metre-composer-input=${(event: CustomEvent<ComposerInputEventDetail>) => {
+              this.sessionThinkDraft = null;
               this.composerDraft = event.detail.value;
             }}
             @metre-composer-submit=${(event: CustomEvent<ComposerSubmitEventDetail>) =>
@@ -1485,6 +1498,7 @@ export class MetreApp extends LitElement {
                     )}
                 >停止对比</button>`
               : nothing}
+            ${this.renderSessionThinkDraftPicker()}
             <metre-tempo-chip
               slot="tempo"
               .tier=${this.model.composerLive?.tempoTier ?? "off"}
@@ -2088,8 +2102,81 @@ export class MetreApp extends LitElement {
     );
   }
 
+  private hasSessionThinkExtras(): boolean {
+    const live = this.model.composerLive;
+    return Boolean(live?.quotedReply || live?.attachments.entries.length);
+  }
+
+  private sessionThinkDraftOptions() {
+    const { composerLive, selectedKey } = this.model;
+    if (
+      this.composerDraft !== "/think " || !selectedKey || this.model.connection !== "connected" ||
+      this.model.locked || this.model.lockStatus?.locked || this.model.compareActive ||
+      this.model.compareSendLocked || !composerLive || this.hasSessionThinkExtras() ||
+      !composerLive.slashCommands.some(cmd => cmd.id === "think")
+    ) {
+      return null;
+    }
+    const row = this.model.sessions.find(session => session.key === selectedKey);
+    if (!row || !Array.isArray(row.thinkingLevels)) {
+      return null;
+    }
+    const supported = new Set(row.thinkingLevels.map(option => option?.id));
+    const tiers = TEMPO_TIER_ORDER.filter(tier => supported.has(tier));
+    if (!tiers.length) {
+      return null;
+    }
+    const label = (value: string | undefined) =>
+      TEMPO_TIER_ORDER.includes(value as TempoTier) ? TEMPO_TIER_LABEL[value as TempoTier] : undefined;
+    const confirmed = row.thinkingLevel === undefined
+      ? (label(row.thinkingDefault) ? `默认（${label(row.thinkingDefault)}）` : "默认")
+      : label(row.thinkingLevel) ?? "其他";
+    return { tiers, confirmed };
+  }
+
+  // Available only inside the explicitly typed/selected /think command. Choosing an option
+  // edits the ordinary draft; only a separate Send invokes gateway command authorization.
+  private renderSessionThinkDraftPicker() {
+    if (this.sessionThinkDraft?.text === this.composerDraft &&
+      this.sessionThinkDraft.revision === this.queueSessionRevision && this.hasSessionThinkExtras()) {
+      return html`<span slot="command-args" role="status">移除附件和引用后再发送会话档位命令。</span>`;
+    }
+    const options = this.sessionThinkDraftOptions();
+    if (!options) {
+      return nothing;
+    }
+    const revision = this.queueSessionRevision;
+    return html`<select slot="command-args" class="session-think-draft" aria-label="会话思考档位"
+      @change=${(event: Event) => {
+        const control = event.currentTarget as HTMLSelectElement;
+        const value = control.value;
+        control.value = "";
+        const live = this.sessionThinkDraftOptions();
+        if (!live || revision !== this.queueSessionRevision ||
+          (value !== "default" && !live.tiers.includes(value as TempoTier))) {
+          return;
+        }
+        const text = `/think ${value}`;
+        this.composerDraft = text;
+        if (control.matches(":focus")) {
+          this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar")?.focusInput();
+        }
+        this.sessionThinkDraft = { text, revision };
+      }}>
+      <option value="" disabled selected>会话：${options.confirmed}</option>
+      <option value="default">沿用默认</option>
+      ${options.tiers.map(tier => html`<option value=${tier}>${TEMPO_TIER_LABEL[tier]}</option>`)}
+    </select>`;
+  }
+
   private handleComposerSubmit(event: CustomEvent<ComposerSubmitEventDetail>): void {
     const text = event.detail.value;
+    if (this.sessionThinkDraft?.text === text && (
+      this.sessionThinkDraft.revision !== this.queueSessionRevision || this.hasSessionThinkExtras()
+    )) {
+      return;
+    }
+    this.sessionThinkDraft = null;
     this.composerDraft = "";
     this.dispatchEvent(
       new CustomEvent<{ key: string | null; text: string }>("metre-send-message", {
@@ -2102,6 +2189,7 @@ export class MetreApp extends LitElement {
 
   /** Draft-stash stash/restore: replace the draft, then put the caret back in the composer. */
   private handleDraftStashChange(value: string): void {
+    this.sessionThinkDraft = null;
     this.composerDraft = value;
     void this.updateComplete.then(async () => {
       const bar = this.renderRoot.querySelector<MetreComposerBar>("metre-composer-bar");
