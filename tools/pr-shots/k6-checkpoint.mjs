@@ -11,6 +11,7 @@
 // the route is installed there and the page reloaded.
 import assert from "node:assert/strict";
 import { captureShots } from "./lib.mjs";
+import { withCheckpointService } from "./checkpoint-service.fixture.mjs";
 
 const BLOCKED = /\/laolao-checkpoint\.(?:js|css)(?:\?|$)/;
 const sessionKey = "agent:main:main";
@@ -214,59 +215,68 @@ async function nextRequest(page, gateway, method, previousCount) {
   return (await gateway.getRequests(method))[previousCount];
 }
 
-async function startRestore(page, gateway) {
+async function startRestore(page, gateway, key = sessionKey, selectedConflict = conflictPath) {
   assert.equal((await gateway.getRequests(restoreMethod)).length, 0);
   const modal = page.locator(".pinkie-ckpt-modal");
   await gateway.deferNext(restoreMethod);
-  await modal.getByRole("checkbox", { name: `覆盖 ${conflictPath}` }).check();
+  await modal.getByRole("checkbox", { name: `覆盖 ${selectedConflict}`, exact: true }).check();
   await modal.getByRole("button", { name: "回到这一轮之前", exact: true }).click();
   const req = await gateway.waitForRequest(restoreMethod);
   assert.ok(req.id);
-  assert.deepEqual(req.params, { sessionKey, assistantEntryId: "b1", overwrite: [conflictPath] });
+  assert.deepEqual(req.params, { sessionKey: key, assistantEntryId: "b1", overwrite: [selectedConflict] });
   return req;
 }
 
 const restored = { ok: true, turn: 2, restored: 1 };
-await captureShots({
-  ...previewFixture,
-  name: "k6-checkpoint-restored",
-  widths: [820],
-  themes: ["light"],
-  async setup(context) {
-    const { page, gateway } = context;
-    await previewFixture.setup(context);
-    const oldUserTurn = page.locator(".chat-group.user").filter({ hasText: oldDraft });
-    assert.equal(await oldUserTurn.count(), 1);
-    const req = await startRestore(page, gateway);
-    const before = (await gateway.getRequests("chat.history")).length;
-    const remaining = previewFixture.scenario.historyMessages.slice(0, 2);
-    await gateway.setHistoryMessages(remaining);
-    await gateway.deferNext("chat.history");
-    // resolveDeferred binds to the same socket and request ID. An envelope
-    // with no meaningful checkpoint payload is not the success fixture.
-    await gateway.resolveDeferred(restoreMethod, restored);
-    const reload = await nextRequest(page, gateway, "chat.history", before);
-    assert.equal(reload.params.sessionKey, sessionKey);
-    // Normal rollback truncates messages and keeps the transcript's session ID,
-    // the same one returned by this harness's initial chat.startup.
-    await gateway.resolveDeferred("chat.history", {
-      messages: remaining, sessionId: "control-ui-e2e-session", thinkingLevel: null,
-    });
-    await page.locator(".pinkie-ckpt-modal").waitFor({ state: "detached", timeout });
-    await page.locator('.pinkie-ckpt[data-entry-id="a1"]').waitFor({ state: "attached", timeout });
-    await page.locator('.pinkie-ckpt[data-entry-id="b1"]').waitFor({ state: "detached", timeout });
-    await oldUserTurn.waitFor({ state: "detached", timeout });
-    await page.waitForFunction(
-      ({ selector, value }) => {
-        return [...document.querySelectorAll(selector)].some(
-          (input) => input.value === value && input.matches(":focus") && input.getClientRects().length,
-        );
-      },
-      { selector: composerSelector, value: oldDraft },
-      { timeout },
-    );
-    assert.deepEqual((await gateway.getRequests(restoreMethod)).map((r) => r.id), [req.id]);
-  },
+await withCheckpointService(previewFixture.scenario.historyMessages, async (fixture) => {
+  const scenario = fixture ? {
+    ...previewFixture.scenario, sessionKey: fixture.key,
+    methodResponses: { ...previewFixture.scenario.methodResponses,
+      "pinkie.checkpoint.list": fixture.list, "pinkie.checkpoint.preview": fixture.preview },
+  } : previewFixture.scenario;
+  await captureShots({
+    ...previewFixture, scenario,
+    name: "k6-checkpoint-restored",
+    widths: [820],
+    themes: ["light"],
+    async setup(context) {
+      const { page, gateway } = context;
+      await previewFixture.setup(context);
+      const oldUserTurn = page.locator(".chat-group.user").filter({ hasText: oldDraft });
+      assert.equal(await oldUserTurn.count(), 1);
+      const req = await startRestore(page, gateway, scenario.sessionKey, fixture?.conflictPath);
+      const before = (await gateway.getRequests("chat.history")).length;
+      const { remaining, reply } = fixture ? await fixture.restore(req.params) : {
+        remaining: previewFixture.scenario.historyMessages.slice(0, 2), reply: restored,
+      };
+      await gateway.setHistoryMessages(remaining);
+      await gateway.deferNext("chat.history");
+      // resolveDeferred binds to the same socket and request ID. An envelope
+      // with no meaningful checkpoint payload is not the success fixture.
+      await gateway.resolveDeferred(restoreMethod, reply);
+      const reload = await nextRequest(page, gateway, "chat.history", before);
+      assert.equal(reload.params.sessionKey, scenario.sessionKey);
+      // Normal rollback truncates messages and keeps the transcript's session ID,
+      // the same one returned by this harness's initial chat.startup.
+      await gateway.resolveDeferred("chat.history", {
+        messages: remaining, sessionId: "control-ui-e2e-session", thinkingLevel: null,
+      });
+      await page.locator(".pinkie-ckpt-modal").waitFor({ state: "detached", timeout });
+      await page.locator('.pinkie-ckpt[data-entry-id="a1"]').waitFor({ state: "attached", timeout });
+      await page.locator('.pinkie-ckpt[data-entry-id="b1"]').waitFor({ state: "detached", timeout });
+      await oldUserTurn.waitFor({ state: "detached", timeout });
+      await page.waitForFunction(
+        ({ selector, value }) => {
+          return [...document.querySelectorAll(selector)].some(
+            (input) => input.value === value && input.matches(":focus") && input.getClientRects().length,
+          );
+        },
+        { selector: composerSelector, value: oldDraft },
+        { timeout },
+      );
+      assert.deepEqual((await gateway.getRequests(restoreMethod)).map((r) => r.id), [req.id]);
+    },
+  });
 });
 
 await captureShots({
