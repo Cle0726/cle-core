@@ -193,6 +193,12 @@ export function toShortcutKeyEvent(
   const path = collectEventPathElements(event, doc);
   const isTypingTarget = path.some((el) => isTypingElement(el));
   const isEditorTarget = path.some((el) => isEditorElement(el));
+  // Synthetic keydowns sent to window/document never reach the focused
+  // control, even when the path above falls back to that control.
+  const isLocalEscapeTarget =
+    event.key === "Escape" &&
+    isElementNode(event.target) &&
+    path[0]?.hasAttribute("data-metre-local-escape") === true;
   const needsModalCheck =
     event.key === "?" &&
     !event.ctrlKey &&
@@ -216,6 +222,7 @@ export function toShortcutKeyEvent(
     keyCode: event.keyCode,
     isTypingTarget,
     isEditorTarget,
+    isLocalEscapeTarget,
     isModalOpen,
   };
 }
