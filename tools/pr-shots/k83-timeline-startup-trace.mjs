@@ -5,24 +5,24 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { installPassiveReplaySocket } from "./k83-passive-replay-badge-shot.mjs";
 
-const STOCK = "05eda62974a1c08b5de0fec0365a1993d1d6f472";
-const CANDIDATE = "c7667a6bb6fb75eff8a49aafa360c669c1a42649";
+const STOCK = "a3eee3978e2bd145b3cf5c984cbf3634525e514c";
+const CANDIDATE = "baf6dc575a92fb528d1137dcebab963222b0c4cc";
 const TIMELINE = "apps/metre-web/src/components/thread/metre-timeline.ts";
 const PRODUCT_PINS = new Map([
   [
     STOCK,
     {
       variant: "stock-red-control",
-      tree: "3a371f28b438393a100ac8ef21d93dd94c6e8b0d",
-      timelineBlob: "2952ae13f34bce3bb37c132602e687a238d0fda0",
+      tree: "9a74919c148b6662b868245c86d95e8d4f6bf6fd",
+      timelineBlob: "5fc291b9b9f5fd91d0307d09ebd6e0d0c8e00424",
     },
   ],
   [
     CANDIDATE,
     {
       variant: "candidate-green",
-      tree: "90fccfa19b11cc8b1e9e5e61def13261792cec47",
-      timelineBlob: "f4449907f7b7181a5b93a7fc98a3e85081b32eb2",
+      tree: "77e1254b7373a518818b5f0a10fedbcbdecbf151",
+      timelineBlob: "58152185c9a727538ed126c71d33bed15c886b6a",
     },
   ],
 ]);
