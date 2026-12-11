@@ -454,7 +454,8 @@ try {
       return new URL(route.request().url()).origin === origin ? route.continue() : route.abort();
     });
     await context.routeWebSocket("**/*", (socket) => {
-      if (socket.url() === `ws://127.0.0.1:${port}/ws`) {
+      // The native /metre bootstrap resolves its gateway socket at the origin root.
+      if (socket.url() === `ws://127.0.0.1:${port}/`) {
         socket.connectToServer();
       } else {
         socket.close({ code: 1008, reason: "read-only loopback fixture" });
