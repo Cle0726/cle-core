@@ -330,19 +330,66 @@ async function acceptDockAndDrawer(page, width, theme) {
     closeTo(Number(await grip.getAttribute("aria-valuenow")), original, "ARIA initial width");
 
     const waitWidth = async (wanted) => {
-      await page.waitForFunction(
-        ({ targetWidth }) => {
-          const root = document.querySelector("metre-app")?.shadowRoot;
-          const shell = root?.querySelector("metre-live-layout")?.shadowRoot;
-          const pane = shell?.querySelector(".stack-workbench");
-          const liveGrip = pane?.querySelector(".workbench-grip");
-          return (
-            liveGrip?.getAttribute("aria-valuenow") === String(targetWidth) &&
-            Math.abs(pane.getBoundingClientRect().width - targetWidth) <= 2
-          );
-        },
-        { targetWidth: wanted },
-      );
+      try {
+        await page.waitForFunction(
+          ({ targetWidth }) => {
+            const root = document.querySelector("metre-app")?.shadowRoot;
+            const shell = root?.querySelector("metre-live-layout")?.shadowRoot;
+            const pane = shell?.querySelector(".stack-workbench");
+            const liveGrip = pane?.querySelector(".workbench-grip");
+            return (
+              liveGrip?.getAttribute("aria-valuenow") === String(targetWidth) &&
+              Math.abs(pane.getBoundingClientRect().width - targetWidth) <= 2
+            );
+          },
+          { targetWidth: wanted },
+        );
+      } catch (error) {
+        const failureGeometry = await page
+          .evaluate((storageKey) => {
+            const root = document.querySelector("metre-app")?.shadowRoot;
+            const shell = root?.querySelector("metre-live-layout")?.shadowRoot;
+            const row = shell?.querySelector(".row-body");
+            const pane = row?.querySelector(".stack-workbench");
+            const focusGrip = pane?.querySelector(".workbench-grip");
+            const measure = (el) => {
+              if (!el) {
+                return null;
+              }
+              const { width: rectWidth, left, right } = el.getBoundingClientRect();
+              const { flexBasis, flexShrink, minWidth, maxWidth } = getComputedStyle(el);
+              return { width: rectWidth, left, right, flexBasis, flexShrink, minWidth, maxWidth };
+            };
+            const numeric = (value) => (/^\d+(?:\.\d+)?$/.test(value ?? "") ? Number(value) : null);
+            let saved = null;
+            try {
+              saved = numeric(localStorage.getItem(storageKey));
+            } catch {}
+            return {
+              viewport: innerWidth,
+              actual: pane?.getBoundingClientRect().width ?? null,
+              row: measure(row),
+              center: measure(row?.querySelector(".stack-center")),
+              sidebar: measure(row?.querySelector(".stack-sidebar")),
+              panel: measure(pane),
+              preferred: pane?.style.getPropertyValue("--metre-workbench-preferred") || null,
+              aria: {
+                min: numeric(focusGrip?.getAttribute("aria-valuemin")),
+                max: numeric(focusGrip?.getAttribute("aria-valuemax")),
+                now: numeric(focusGrip?.getAttribute("aria-valuenow")),
+              },
+              saved,
+              focused: focusGrip
+                ? shell?.activeElement === focusGrip || focusGrip.matches(":focus")
+                : false,
+            };
+          }, PANEL_KEY)
+          .catch(() => null);
+        throw new Error(
+          `dock width wait failed (viewport=${width}, theme=${theme}, wanted=${wanted}): ${JSON.stringify(failureGeometry)}`,
+          { cause: error },
+        );
+      }
     };
     await grip.focus();
     assert.ok(await grip.evaluate((el) => el.matches(":focus")), "dock grip did not receive focus");
