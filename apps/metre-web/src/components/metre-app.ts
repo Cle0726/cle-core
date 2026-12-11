@@ -736,6 +736,35 @@ export class MetreApp extends LitElement {
     this.activeOverlay = "export";
   };
 
+  private notificationResizeFrame: number | null = null;
+
+  private readonly handleNotificationViewportResize = (): void => {
+    const view = this.ownerDocument.defaultView;
+    if (!view || this.activeOverlay !== "notifications" || this.notificationResizeFrame !== null) {
+      return;
+    }
+    const frame = view.requestAnimationFrame(() => {
+      if (frame !== this.notificationResizeFrame) {
+        return;
+      }
+      this.notificationResizeFrame = null;
+      if (!this.isConnected || this.activeOverlay !== "notifications") {
+        return;
+      }
+
+      // Read the current bell after responsive layout, not the one that
+      // opened the tray before this frame's viewport change.
+      const bell = this.shadowRoot
+        ?.querySelector("metre-topbar")
+        ?.shadowRoot?.querySelector<HTMLButtonElement>(".notifications-button");
+      const next = notificationDropdownAnchor(bell?.getBoundingClientRect() ?? null, view.innerWidth);
+      if (next.top !== this.notificationAnchor.top || next.right !== this.notificationAnchor.right) {
+        this.notificationAnchor = next;
+      }
+    });
+    this.notificationResizeFrame = frame;
+  };
+
   private readonly handleWindowKeydown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented) {
       return;
@@ -1113,6 +1142,7 @@ export class MetreApp extends LitElement {
     this.addEventListener("metre-open-export", this.handleOpenExportEvent);
     this.findController.connect();
     window.addEventListener("keydown", this.handleWindowKeydown, true);
+    window.addEventListener("resize", this.handleNotificationViewportResize);
     this.maybeLoadScenarioFromUrl();
   }
 
@@ -1123,6 +1153,11 @@ export class MetreApp extends LitElement {
     this.ensembleBoardLive.dispose();
     this.scoreMemorySession = null;
     window.removeEventListener("keydown", this.handleWindowKeydown, true);
+    window.removeEventListener("resize", this.handleNotificationViewportResize);
+    if (this.notificationResizeFrame !== null) {
+      this.ownerDocument.defaultView?.cancelAnimationFrame(this.notificationResizeFrame);
+      this.notificationResizeFrame = null;
+    }
     this.removeEventListener("metre-open-settings", this.handleOpenSettingsEvent);
     this.removeEventListener("metre-open-export", this.handleOpenExportEvent);
     if (this.narrowMediaQuery && typeof this.narrowMediaQuery.removeEventListener === "function") {
