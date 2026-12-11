@@ -667,6 +667,7 @@ export class MetreApp extends LitElement {
   @state() private activeOverlay: ActiveLiveOverlay = null;
   /** Where the notification dropdown hangs; measured from the bell on open. */
   @state() private notificationAnchor: NotificationDropdownAnchor = NOTIFICATION_DROPDOWN_FALLBACK;
+  private notificationOpener: HTMLButtonElement | null = null;
   /** Responsive layout mode driven by `(max-width: 919px)` matchMedia. */
   @state() private splitMode: SplitMode = "dock";
   /** Tracks which `model.runtimeError` reference the user dismissed locally
@@ -1403,10 +1404,7 @@ export class MetreApp extends LitElement {
           @metre-topbar-shortcuts-help=${() => {
             this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
           }}
-          @metre-topbar-notifications=${(event: Event) => {
-            this.notificationAnchor = this.measureNotificationAnchor(event);
-            this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "notifications");
-          }}
+          @metre-topbar-notifications=${(event: Event) => this.toggleNotificationTray(event)}
           .unreadCount=${unreadNotificationCount({ items: this.model.notifications ?? [] })}
         ></metre-topbar>
         <metre-sidebar-panel
@@ -1603,6 +1601,7 @@ export class MetreApp extends LitElement {
             <metre-notification-center
               class="notification-dropdown"
               style=${`top:${this.notificationAnchor.top}px;right:${this.notificationAnchor.right}px`}
+              .returnFocusTo=${this.notificationOpener}
               .items=${this.model.notifications ?? []}
               @notification-mark-read=${(event: CustomEvent<{ id: string }>) =>
                 this.emitNotificationAction("metre-notification-mark-read", event.detail)}
@@ -2016,11 +2015,18 @@ export class MetreApp extends LitElement {
     );
   }
 
-  /** Measures the topbar bell that fired `metre-topbar-notifications`. */
-  private measureNotificationAnchor(event: Event): NotificationDropdownAnchor {
+  private toggleNotificationTray(event: Event): void {
     const topbar = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    const bell = topbar?.shadowRoot?.querySelector<HTMLElement>(".notifications-button") ?? null;
-    return notificationDropdownAnchor(bell ? bell.getBoundingClientRect() : null, window.innerWidth);
+    const bell = topbar?.shadowRoot?.querySelector<HTMLButtonElement>(".notifications-button") ?? null;
+    const next = toggleLiveOverlay(this.activeOverlay, "notifications");
+    // A pointer click can open the tray without focusing the button (e.g. Safari).
+    // Use the actual event's bell, not the previously focused unrelated control.
+    this.notificationOpener = next === "notifications" ? bell : null;
+    this.notificationAnchor = notificationDropdownAnchor(
+      bell ? bell.getBoundingClientRect() : null,
+      window.innerWidth,
+    );
+    this.activeOverlay = next;
   }
 
   /** Forwards one of `<metre-notification-center>`'s four state-transition
