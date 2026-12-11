@@ -394,7 +394,7 @@ async function oneContext(browser, origin, out, identity, theme, dimensions, lon
       // On phones the real sidebar drawer can cover the composer. Close it with
       // the same topbar control a user has; leave the proven 820 path untouched.
       const layout = page.locator("metre-app metre-live-layout");
-      const shell = layout.locator(".shell");
+      const shell = layout.locator(".shell[data-split-mode]");
       assert.equal(await shell.getAttribute("data-split-mode"), "overlay");
       const sidebar = shell.locator(".stack-sidebar");
       assert.equal(await sidebar.count(), 1);
