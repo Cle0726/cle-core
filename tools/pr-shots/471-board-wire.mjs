@@ -3,6 +3,7 @@
 // Let LiveShellFacade fetch the board, then prove the original app projects
 // that response into a single score pane at both widths and in both themes.
 
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -13,6 +14,48 @@ import { WebSocketServer } from "ws";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..", "..");
+
+// Bind product and capture code independently. Dispatch's stock workflow
+// restores tools from its own GitHub SHA after checking out the input SHA.
+const ciDock = process.env.GITHUB_ACTIONS === "true";
+if (ciDock) {
+  const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+  const name = process.env.GITHUB_EVENT_NAME;
+  const candidate =
+    name === "pull_request"
+      ? event.pull_request?.head?.sha
+      : name === "workflow_dispatch"
+        ? event.inputs?.sha
+        : null;
+  const helper = name === "workflow_dispatch" ? process.env.GITHUB_SHA : candidate;
+  for (const [sha, role] of [
+    [candidate, "candidate"],
+    [helper, "helper"],
+  ]) {
+    assert.match(sha ?? "", /^[0-9a-f]{40}$/, `PR shots requires an exact ${role} SHA`);
+  }
+  const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
+  const scenario = "tools/pr-shots/471-board-wire.mjs";
+  assert.equal(git("rev-parse", "HEAD"), candidate, "PR shots checked out the wrong commit");
+  const toolBlob = git("rev-parse", "--verify", `${helper}:${scenario}`);
+  assert.equal(
+    git("hash-object", "--no-filters", scenario),
+    toolBlob,
+    "Capture script differs from the pinned helper Git blob",
+  );
+  assert.equal(
+    git("status", "--porcelain", "--untracked-files=all", "--", "apps/metre-web", "pnpm-lock.yaml"),
+    "",
+    "Standalone inputs changed after checkout",
+  );
+  assert.ok(!process.argv.includes("--skip-build"), "Dock acceptance requires a fresh build");
+  console.log(
+    `471-board-wire: candidate ${candidate}; capture helper ${helper} / blob ${toolBlob}; standalone mock gateway`,
+  );
+}
+
+const STOCK_SHOT_WIDTHS = [1440, 820];
+const SHOT_WIDTHS = ciDock ? [...STOCK_SHOT_WIDTHS, 920, 1024, 390] : STOCK_SHOT_WIDTHS;
 
 const outIndex = process.argv.indexOf("--out");
 if (outIndex >= 0 && !process.argv[outIndex + 1]) {
@@ -213,6 +256,176 @@ function reply(method, params) {
   }
 }
 
+const PANEL_KEY = "pk.metre.board.width";
+
+function dockRange(viewport, remaining, panelMin, chatMin, panelMax) {
+  const responsiveMin = viewport * 0.37;
+  return {
+    min: Math.ceil(Math.min(panelMin, responsiveMin)),
+    max: Math.floor(Math.min(panelMax, remaining - Math.min(chatMin, responsiveMin))),
+  };
+}
+
+async function acceptDockAndDrawer(page, width, theme) {
+  const layout = page.locator("metre-app metre-live-layout.live-shell");
+  const topbar = page.locator("metre-app metre-topbar");
+  const scoreButton = topbar.getByRole("button", { name: "总谱", exact: true });
+  const hamburger = topbar.getByRole("button", { name: "切换侧边栏", exact: true });
+  const panel = layout.locator(".stack-workbench");
+  const sidebar = layout.locator(".stack-sidebar");
+  const stage = layout.locator(".stack-stage");
+  const grip = layout.getByRole("separator", { name: "调整副栏宽度", exact: true });
+  const savedWidth = () => page.evaluate((key) => localStorage.getItem(key), PANEL_KEY);
+  const closeTo = (actual, expected, text) =>
+    assert.ok(Math.abs(actual - expected) <= 2, `${text}: ${actual} vs ${expected}`);
+  const panelWidth = async () => (await panel.boundingBox())?.width ?? 0;
+
+  assert.equal(new URL(page.url()).pathname, "/metre/");
+  await panel.waitFor({ state: "visible" });
+  await stage.waitFor({ state: "visible" });
+  if (width >= 920) {
+    assert.equal(await layout.getAttribute("split-mode"), "dock");
+    await sidebar.waitFor({ state: "visible" });
+    await grip.click({ trial: true }); // Verify browser hit-testing inside the shadow tree.
+    const geometry = await layout.evaluate((el) => {
+      const row = el.shadowRoot.querySelector(".row-body");
+      const sidebarBounds = row.querySelector(".stack-sidebar").getBoundingClientRect();
+      const center = row.querySelector(".stack-center").getBoundingClientRect();
+      const workbench = row.querySelector(".stack-workbench");
+      const style = getComputedStyle(workbench);
+      const px = (name, fallback) => {
+        const value = style.getPropertyValue(name).trim();
+        return /^\d+(?:\.\d+)?px$/.test(value) ? Number.parseFloat(value) : fallback;
+      };
+      return {
+        viewport: innerWidth,
+        remaining: row.getBoundingClientRect().width - sidebarBounds.width,
+        sidebarRight: sidebarBounds.right,
+        centerLeft: center.left,
+        centerRight: center.right,
+        panelLeft: workbench.getBoundingClientRect().left,
+        panelMin: px("--metre-panel-min", 390),
+        chatMin: px("--metre-chat-min", 520),
+        panelMax: px("--metre-panel-max", 900),
+      };
+    });
+    assert.equal(geometry.viewport, width);
+    assert.ok(geometry.sidebarRight <= geometry.centerLeft + 1, "sidebar overlaps the center");
+    assert.ok(geometry.centerRight <= geometry.panelLeft + 1, "dock overlaps the center");
+    const { min, max } = dockRange(
+      width,
+      geometry.remaining,
+      geometry.panelMin,
+      geometry.chatMin,
+      geometry.panelMax,
+    );
+    assert.ok(max > min, "dock has no usable range");
+    assert.equal(await grip.getAttribute("tabindex"), "0");
+    assert.equal(await grip.getAttribute("aria-controls"), "metre-live-workbench");
+    assert.equal(await panel.getAttribute("id"), "metre-live-workbench");
+    assert.equal(await grip.getAttribute("aria-valuemin"), String(min));
+    assert.equal(await grip.getAttribute("aria-valuemax"), String(max));
+    assert.equal(await savedWidth(), null);
+    const original = await panelWidth();
+    closeTo(Number(await grip.getAttribute("aria-valuenow")), original, "ARIA initial width");
+
+    const waitWidth = async (wanted) => {
+      await page.waitForFunction(
+        ({ targetWidth }) => {
+          const root = document.querySelector("metre-app")?.shadowRoot;
+          const shell = root?.querySelector("metre-live-layout")?.shadowRoot;
+          const pane = shell?.querySelector(".stack-workbench");
+          const liveGrip = pane?.querySelector(".workbench-grip");
+          return (
+            liveGrip?.getAttribute("aria-valuenow") === String(targetWidth) &&
+            Math.abs(pane.getBoundingClientRect().width - targetWidth) <= 2
+          );
+        },
+        { targetWidth: wanted },
+      );
+    };
+    await grip.focus();
+    assert.ok(await grip.evaluate((el) => el.matches(":focus")), "dock grip did not receive focus");
+    await page.keyboard.press("Home");
+    await waitWidth(min);
+    await page.keyboard.press("ArrowLeft");
+    const arrow = Math.min(min + 16, max);
+    await waitWidth(arrow);
+    assert.equal(await savedWidth(), String(arrow), "keyboard did not persist the width");
+    await page.keyboard.press("ArrowRight");
+    await waitWidth(min);
+    await page.keyboard.press("End");
+    await waitWidth(max);
+    await page.keyboard.press("Home");
+    await waitWidth(min);
+
+    // Fresh mouse hit at the minimum. Overshoot the allowable width by dragging
+    // nearly to the left of the viewport; even the wide pane must clamp to max.
+    const box = await grip.boundingBox();
+    assert.ok(box, "dock grip missing after keyboard input");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    assert.ok(x - 1 > max - min, "fixture cannot reach the clamp edge");
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(1, y, { steps: 8 });
+    await page.mouse.up();
+    await waitWidth(max);
+    assert.equal(await savedWidth(), String(max), "clamped pointer width was not persisted");
+    if (width === 920 || width === 1024) {
+      await page.screenshot({
+        path: path.join(out, `471-board-wire-${width}-${theme}-dock-at-max.png`),
+      });
+    }
+
+    if (width === 1440) {
+      await page.reload();
+      await page.getByText("正在核对旧项目的兼容行为。", { exact: true }).waitFor();
+      await scoreButton.click();
+      await panel.waitFor({ state: "visible" });
+      await waitWidth(max);
+      assert.equal(await savedWidth(), String(max), "dock width did not survive reload");
+      await grip.dblclick();
+    } else {
+      await grip.press("Enter");
+    }
+    await layout.evaluate((el) => el.updateComplete);
+    assert.equal(await savedWidth(), null, "reset did not clear dock preference");
+    closeTo(await panelWidth(), original, "reset did not restore default width");
+    return;
+  }
+
+  assert.equal(await layout.getAttribute("split-mode"), "overlay");
+  assert.equal(await grip.count(), 0);
+  assert.ok(!(await sidebar.isVisible()), "workbench did not hide the sidebar at narrow width");
+  assert.equal(await hamburger.getAttribute("aria-expanded"), "false");
+  await hamburger.click(); // No force/evaluate: must hit the real topbar above the drawer.
+  await panel.waitFor({ state: "hidden" });
+  await sidebar.waitFor({ state: "visible" });
+  assert.equal(await hamburger.getAttribute("aria-expanded"), "true");
+  const selected = page
+    .locator("metre-sidebar-panel")
+    .locator(`[role=option][data-key="${SESSION_KEY}"][aria-selected=true]`);
+  await selected.click();
+  assert.equal(new URL(page.url()).searchParams.get("session"), SESSION_KEY);
+
+  const composer = page
+    .locator("metre-composer-bar")
+    .getByRole("textbox", { name: "消息输入框", exact: true });
+  await hamburger.click();
+  await sidebar.waitFor({ state: "hidden" });
+  const draft = "未发送的布局测试草稿";
+  await composer.fill(draft);
+  await scoreButton.click();
+  await panel.waitFor({ state: "visible" });
+  assert.equal(await grip.count(), 0, "overlay must not expose desktop resize");
+  await hamburger.click();
+  await panel.waitFor({ state: "hidden" });
+  await sidebar.waitFor({ state: "visible" });
+  assert.equal(await composer.inputValue(), draft, "drawer round trip discarded the draft");
+  assert.equal(await savedWidth(), null, "overlay wrote the desktop width preference");
+}
+
 const calls = [];
 const wss = new WebSocketServer({ server });
 wss.on("connection", (socket) => {
@@ -254,8 +467,9 @@ const origin = `http://127.0.0.1:${port}`;
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
-  for (const width of [1440, 820]) {
-    for (const theme of ["day", "night"]) {
+  for (const width of SHOT_WIDTHS) {
+    const stock = STOCK_SHOT_WIDTHS.includes(width);
+    for (const theme of stock ? ["day", "night"] : ["day"]) {
       const from = calls.length;
       const context = await browser.newContext({
         viewport: { width, height: 900 },
@@ -297,10 +511,20 @@ try {
           throw new Error(`night patch row uses wrong surface: ${bg}`);
         }
         await page.screenshot({ path: path.join(out, `471-board-wire-${width}-${theme}.png`) });
-        await score.locator("metre-tuning-rehearsal-card").scrollIntoViewIfNeeded();
-        await page.screenshot({
-          path: path.join(out, `471-board-wire-${width}-${theme}-detail.png`),
-        });
+        if (stock) {
+          await score.locator("metre-tuning-rehearsal-card").scrollIntoViewIfNeeded();
+          await page.screenshot({
+            path: path.join(out, `471-board-wire-${width}-${theme}-detail.png`),
+          });
+        }
+        if (ciDock) {
+          await acceptDockAndDrawer(page, width, theme);
+          assert.ok(
+            !calls.slice(from).includes("chat.send"),
+            "draft was sent during drawer exercise",
+          );
+          console.log(`471-board-wire: dock/drawer assertions passed (${width}, ${theme})`);
+        }
       } catch (error) {
         await page.screenshot({
           path: path.join(out, `471-board-wire-${width}-${theme}-debug.png`),
