@@ -435,6 +435,19 @@ describe("ComposerLiveWiring tempo persistence, error surfacing, attachments, qu
     expect(reloaded.wiring.getState().tempoTier).toBe("high");
   });
 
+  it("preserves explicit session commands on the wire without clearing the browser's per-turn choice", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState({ sessionKey: "A", streaming: false, locked: false, connected: true });
+    h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
+    const messages = ["/think off", "/think default", "/think low", "hello", "/think off and explain"];
+    for (const text of messages) await h.wiring.submit({ sessionKey: "A", text });
+    expect(h.request.mock.calls.map(([method, params]) => [method, params?.message])).toEqual(
+      messages.map(text => ["chat.send", text]));
+    for (const [, params] of h.request.mock.calls.slice(0, 3)) expect(params).not.toHaveProperty("thinking");
+    for (const [, params] of h.request.mock.calls.slice(3)) expect(params?.thinking).toBe("high");
+    expect(h.wiring.getState().tempoTier).toBe("high");
+  });
+
   it("does not leak A's choice into B, including old mirrored defaults after restart", async () => {
     const storage = createMemoryStorage();
     storage.setItem(TEMPO_SESSION_STORAGE_KEY, JSON.stringify({ A: "high" }));
