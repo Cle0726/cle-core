@@ -266,6 +266,79 @@ function dockRange(viewport, remaining, panelMin, chatMin, panelMax) {
   };
 }
 
+async function assertMaxDockTopbar(page, layout, topbar, grip, scenario) {
+  const paneGroup = topbar.getByRole("group", { name: "切换右栏视图", exact: true });
+  const settings = topbar.getByRole("button", { name: "打开设置", exact: true });
+  const help = topbar.getByRole("button", { name: "快捷键一览", exact: true });
+  const controls = [
+    ["切换侧边栏", topbar.getByRole("button", { name: "切换侧边栏", exact: true })],
+    ...["总谱", "差异", "工作台"].map((name) => [
+      name,
+      paneGroup.getByRole("button", { name, exact: true }),
+    ]),
+    ["打开设置", settings],
+    ["快捷键一览", help],
+  ];
+  const measure = async (locator, name) => {
+    const bounds = await locator.boundingBox({ timeout: 3000 });
+    assert.ok(bounds?.width > 0 && bounds.height > 0, `${scenario}: ${name} has no visible box`);
+    return bounds;
+  };
+  const right = (rect) => rect.x + rect.width;
+  const bottom = (rect) => rect.y + rect.height;
+  const inside = (inner, outer) =>
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    right(inner) <= right(outer) &&
+    bottom(inner) <= bottom(outer);
+  const disjoint = (one, two) =>
+    right(one) <= two.x || right(two) <= one.x || bottom(one) <= two.y || bottom(two) <= one.y;
+  const checkBounds = async () => {
+    const [viewport, header, toolbar, divider, ...buttons] = await Promise.all([
+      page.evaluate(() => ({
+        x: 0,
+        y: 0,
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight,
+      })),
+      measure(layout.locator(".stack-center .row-topbar"), "center header"),
+      measure(topbar, "topbar"),
+      measure(grip, "dock divider"),
+      ...controls.map(([name, locator]) => measure(locator, name)),
+    ]);
+    for (const [index, controlBounds] of buttons.entries()) {
+      const [name] = controls[index];
+      const context = `${scenario}: ${name} ${JSON.stringify(controlBounds)}`;
+      for (const [region, regionBounds] of [
+        ["layout viewport", viewport],
+        ["center header", header],
+        ["topbar", toolbar],
+      ]) {
+        assert.ok(
+          inside(controlBounds, regionBounds),
+          `${context} clipped by ${region} ${JSON.stringify(regionBounds)}`,
+        );
+      }
+      assert.ok(
+        disjoint(controlBounds, divider),
+        `${context} overlaps dock divider ${JSON.stringify(divider)}`,
+      );
+      for (let prior = 0; prior < index; prior++) {
+        assert.ok(
+          disjoint(controlBounds, buttons[prior]),
+          `${context} overlaps ${controls[prior][0]} ${JSON.stringify(buttons[prior])}`,
+        );
+      }
+    }
+  };
+
+  await checkBounds();
+  await settings.click({ trial: true, timeout: 3000 });
+  await help.click({ trial: true, timeout: 3000 });
+  // Playwright may scroll while making a trial hit actionable; check the actual shot geometry.
+  await checkBounds();
+}
+
 async function acceptDockAndDrawer(page, width, theme) {
   const layout = page.locator("metre-app metre-live-layout.live-shell");
   const topbar = page.locator("metre-app metre-topbar");
@@ -420,6 +493,7 @@ async function acceptDockAndDrawer(page, width, theme) {
     await waitWidth(max);
     assert.equal(await savedWidth(), String(max), "clamped pointer width was not persisted");
     if (width === 920 || width === 1024) {
+      await assertMaxDockTopbar(page, layout, topbar, grip, `${width}/${theme} dock at max`);
       await page.screenshot({
         path: path.join(out, `471-board-wire-${width}-${theme}-dock-at-max.png`),
       });
