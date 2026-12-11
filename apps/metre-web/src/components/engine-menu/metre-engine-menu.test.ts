@@ -1,9 +1,9 @@
 /* @vitest-environment jsdom */
 import { afterEach, describe, expect, it } from "vitest";
 import { FocusManager } from "../../a11y/focus-manager.js";
+import "../composer/metre-composer-bar.js";
 import type { EngineDescriptor, EngineMenuState } from "./engine-menu-state.js";
-import "./metre-engine-menu.js";
-import type { MetreEngineMenu } from "./metre-engine-menu.js";
+import { MetreEngineMenu } from "./metre-engine-menu.js";
 
 const ENGINES: readonly EngineDescriptor[] = [
   {
@@ -18,11 +18,14 @@ const ENGINES: readonly EngineDescriptor[] = [
   },
 ];
 
-async function mount(state: EngineMenuState): Promise<MetreEngineMenu> {
+async function mount(state: EngineMenuState, composer?: HTMLElement): Promise<MetreEngineMenu> {
   const el = document.createElement("metre-engine-menu") as MetreEngineMenu;
   el.focusManager = new FocusManager();
   el.menuState = state;
-  document.body.append(el);
+  if (composer) {
+    el.slot = "leading";
+  }
+  (composer ?? document.body).append(el);
   await el.updateComplete;
   return el;
 }
@@ -80,5 +83,34 @@ describe("<metre-engine-menu> composer triggers", () => {
     expect(q(el, '.menu[role="menu"]')).not.toBeNull();
     expect(q(el, '[data-testid="engine-chip"]')!.getAttribute("aria-expanded")).toBe("true");
     expect(q(el, '[data-testid="model-chip"]')!.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("applies an upward, bounded menu only to the mounted composer leading slot", async () => {
+    const state = { engines: ENGINES, selectedEngineId: "metre", selectedModelId: null };
+    const composer = document.createElement("metre-composer-bar");
+    document.body.append(composer);
+    await composer.updateComplete;
+    const inComposer = await mount(state, composer);
+    const standalone = await mount(state);
+
+    expect(inComposer.assignedSlot).toBe(composer.shadowRoot!.querySelector('slot[name="leading"]'));
+    expect(standalone.assignedSlot).toBeNull();
+    expect(standalone.hasAttribute("slot")).toBe(false);
+    for (const menu of [inComposer, standalone]) {
+      q(menu, '[data-testid="engine-chip"]')!.click();
+      await menu.updateComplete;
+      expect(q(menu, '.menu[role="menu"]')).not.toBeNull();
+    }
+
+    // JSDOM mounts both shadow trees; real viewport geometry is checked by CI screenshots.
+    const css = MetreEngineMenu.styles.cssText;
+    const fallback = css.match(/^\s*\.menu\s*\{([^}]*)\}/m)?.[1] ?? "";
+    const scoped = css.match(/:host\(\[slot="leading"\]\)\s*\.menu\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(fallback).toContain("top: calc(100% + 4px);");
+    expect(fallback).not.toContain("overflow-y");
+    expect(scoped).toContain("top: auto;");
+    expect(scoped).toContain("bottom: calc(100% + 4px);");
+    expect(scoped).toContain("max-block-size: min(320px, 45vh);");
+    expect(scoped).toContain("overflow-y: auto;");
   });
 });
