@@ -355,6 +355,9 @@ export class MetreLiveLayout extends LitElement {
        390px / 520px 的最小宽度。断点字面量须与 LIVE_LAYOUT_BREAKPOINT_PX
        （= pane-split-store.ts 的 SPLIT_BREAKPOINT）保持一致。 */
     @media (min-width: 920px) {
+      .shell[data-split-mode="dock"] .row-topbar {
+        container-type: inline-size;
+      }
       :host([sidebar-open]) .shell[data-split-mode="dock"] {
         --metre-sidebar-reserved: clamp(210px, min(var(--metre-sidebar-width, 240px), 24vw), 300px);
       }

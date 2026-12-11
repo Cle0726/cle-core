@@ -173,6 +173,42 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       line-height: 14px;
       text-align: center;
     }
+
+    /* Docking can leave a much narrower topbar than the window. Compact
+       the groups that cannot shrink without hiding or reordering controls. */
+    @container (max-width: 370px) {
+      :host {
+        gap: 3px;
+        padding-inline: 4px;
+      }
+      button {
+        min-inline-size: 26px;
+        min-block-size: 26px;
+        padding-inline: 3px;
+      }
+      .topbar-nav-toggle {
+        padding-inline: 4px;
+      }
+      .pane-group {
+        gap: 2px;
+        padding-inline: 3px;
+      }
+      .pane-button {
+        white-space: nowrap;
+      }
+      .actions {
+        gap: 1px;
+      }
+      .running-pill {
+        flex: 0 1 auto;
+        max-inline-size: 52px;
+        box-sizing: border-box;
+        padding-inline: 3px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
   `;
 
   private onHamburgerClick(): void {
