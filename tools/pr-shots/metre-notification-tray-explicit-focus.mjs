@@ -672,7 +672,7 @@ try {
             bellWasFocused: toolbar.activeElement === button,
           };
         },
-        { once: true },
+        { once: true, capture: true },
       );
     });
     await bell.click();
