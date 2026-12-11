@@ -750,6 +750,12 @@ export class MetreApp extends LitElement {
       flex-direction: column;
       min-height: 100vh;
     }
+    :host([data-live-dock-viewport]) {
+      /* Definite height for the live dock: the panes scroll, not the composer. */
+      height: 100vh;
+      height: 100dvh;
+      min-height: 0;
+    }
     .layout {
       display: flex;
       flex: 1 1 auto;
@@ -1170,6 +1176,10 @@ export class MetreApp extends LitElement {
 
   override willUpdate(changed: PropertyValues): void {
     this.maybeLoadScenarioFromUrl();
+    this.toggleAttribute(
+      "data-live-dock-viewport",
+      this.scenarioSnapshot === null && this.splitMode === "dock",
+    );
     if (this.isConnected) {
       if (changed.has("model")) {
         this.syncMemoryEditor();
