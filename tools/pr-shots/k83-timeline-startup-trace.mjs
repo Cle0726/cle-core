@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { installPassiveReplaySocket } from "./k83-passive-replay-badge-shot.mjs";
 
 const STOCK = "a3eee3978e2bd145b3cf5c984cbf3634525e514c";
-const CANDIDATE = "baf6dc575a92fb528d1137dcebab963222b0c4cc";
+const PRODUCT_PARENT = "baf6dc575a92fb528d1137dcebab963222b0c4cc";
+const CANDIDATE = "3d1ce83991f55e58a08340d27cfa0cf17dd9776e";
 const TIMELINE = "apps/metre-web/src/components/thread/metre-timeline.ts";
 const PRODUCT_PINS = new Map([
   [
@@ -20,9 +21,9 @@ const PRODUCT_PINS = new Map([
   [
     CANDIDATE,
     {
-      variant: "candidate-green",
-      tree: "77e1254b7373a518818b5f0a10fedbcbdecbf151",
-      timelineBlob: "58152185c9a727538ed126c71d33bed15c886b6a",
+      variant: "diagnostic-only",
+      tree: "0411870db1fc665fee580694025b123e086bacbd",
+      timelineBlob: "3190b0145a1abf7974ad2bc53458de88fd81dcc6",
     },
   ],
 ]);
@@ -34,7 +35,7 @@ const THREAD = "agent:metre:fixture-passive-same-window";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Read-only observers. No scroll writes, input dispatch, layout styles, or model mutation. */
-export function installStartupTrace({ thread, targetRows }) {
+export function installStartupTrace({ thread, targetRows, caseId }) {
   let firstSnapshot = null;
   let previous = null;
   let lastChange = null;
@@ -47,6 +48,36 @@ export function installStartupTrace({ thread, targetRows }) {
   const events = [];
   const inputs = [];
   const time = () => Math.round(performance.now() * 10) / 10;
+  const decisions = [];
+  let droppedDecisions = 0;
+  const allowedStages = new Set([
+    "mount",
+    "arrival-gate",
+    "before-row-wait",
+    "early-return",
+    "after-row-wait",
+    "gap",
+    "input-cancel",
+    "scroll-handler",
+    "scroll-request",
+  ]);
+  window.cleTimelineDiagnosticAnchorProbe = (stage, scalars) => {
+    if (
+      decisions.length >= 64 ||
+      !allowedStages.has(stage) ||
+      !Object.values(scalars).every(
+        (value) =>
+          value === null ||
+          typeof value === "boolean" ||
+          (typeof value === "number" && Number.isFinite(value)) ||
+          (typeof value === "string" && /^[a-z-]{1,28}$/.test(value)),
+      )
+    ) {
+      droppedDecisions += 1;
+      return;
+    }
+    decisions.push({ caseId, ordinal: decisions.length + 1, t: time(), stage, scalars });
+  };
   function remember(kind, payload) {
     if (events.length < 120) {
       events.push({ kind, t: time(), ...payload });
@@ -236,7 +267,17 @@ export function installStartupTrace({ thread, targetRows }) {
       return settled;
     },
     read() {
-      return { firstSnapshot, lastChange, settled, overflowed, inputs, events, samples };
+      return {
+        firstSnapshot,
+        lastChange,
+        settled,
+        overflowed,
+        inputs,
+        events,
+        samples,
+        decisions,
+        droppedDecisions,
+      };
     },
   };
   requestAnimationFrame(observeFrame);
@@ -355,16 +396,67 @@ export function startupAnchorVerdict({
   return { expected, observed, ok: observed === expected };
 }
 
+/** A complete causal trace, not product acceptance. */
+export function diagnoseProbe(trace, caseId) {
+  const events = trace.decisions;
+  if (
+    trace.droppedDecisions !== 0 ||
+    !events.some((event) => event.stage === "mount") ||
+    events.some(
+      (event, i) =>
+        event.caseId !== caseId ||
+        event.ordinal !== i + 1 ||
+        !Number.isFinite(event.t) ||
+        (i > 0 && event.t < events[i - 1].t),
+    )
+  ) {
+    return null;
+  }
+  const scheduled = events.filter(
+    (event) => event.stage === "arrival-gate" && event.scalars.outcome === "scheduled",
+  );
+  if (scheduled.length === 0) {
+    return "NEVER_SCHEDULED";
+  }
+  if (scheduled.length !== 1) {
+    return null;
+  }
+  const remaining = events.slice(scheduled[0].ordinal);
+  if (remaining[0]?.stage !== "before-row-wait") {
+    return null;
+  }
+  if (remaining[1]?.stage === "early-return") {
+    return "RETURNED_BEFORE_WAIT";
+  }
+  const after = remaining.find((event) => event.stage === "after-row-wait");
+  if (!after) {
+    return null;
+  }
+  if (after.scalars.outcome !== "passed") {
+    return "GUARD_CANCELLED";
+  }
+  const gap = events[after.ordinal];
+  if (gap?.stage !== "gap") {
+    return null;
+  }
+  if (gap.scalars.outcome === "within-tolerance") {
+    return "INSIDE_TOLERANCE_AT_CHECK";
+  }
+  return gap.scalars.outcome === "correct" && events[gap.ordinal]?.stage === "scroll-request"
+    ? "CORRECTION_WRITE_REQUESTED"
+    : null;
+}
+
 async function main() {
   if (process.env.GITHUB_ACTIONS !== "true") {
-    throw new Error(
-      "Only the reviewed hosted PR-shots workflow may run this no-input startup gate",
-    );
+    throw new Error("Only the reviewed hosted PR-shots workflow may run this diagnostic");
   }
   const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
   const head = git("rev-parse", "HEAD");
   const pin = PRODUCT_PINS.get(head);
-  assert.ok(pin, "Only the two exact reviewed product heads are allowed");
+  assert.equal(head, CANDIDATE, "Only the exact private diagnostic product head is allowed");
+  assert.ok(pin);
+  assert.equal(git("rev-parse", "HEAD^"), PRODUCT_PARENT);
   assert.equal(git("rev-parse", "HEAD^{tree}"), pin.tree);
   assert.equal(git("rev-parse", "HEAD:" + TIMELINE), pin.timelineBlob);
   assert.equal(
@@ -381,7 +473,6 @@ async function main() {
   assert.equal(git("rev-parse", "HEAD:" + backendPath), RETENTION);
   assert.equal(git("rev-parse", "HEAD:apps/metre-web/src/state/thread-history.ts"), HISTORY);
   if (head === CANDIDATE) {
-    assert.equal(git("rev-parse", "HEAD^"), STOCK);
     assert.equal(
       git("rev-parse", "HEAD:" + TIMELINE.replace(/\.ts$/, "-initial-anchor.test.ts")),
       "503869a89905d315b8640edc50311199f60efab4",
@@ -407,13 +498,18 @@ async function main() {
   });
   const gates = [];
   try {
-    for (const rows of [4, DEFAULT_MAX_ITEMS]) {
+    for (const { rows, motion } of [
+      { rows: 4, motion: "reduce" },
+      { rows: DEFAULT_MAX_ITEMS, motion: "reduce" },
+      { rows: DEFAULT_MAX_ITEMS, motion: "no-preference" },
+    ]) {
+      const caseId = motion + "-" + rows;
       const context = await browser.newContext({
         viewport: { width: 1440, height: 900 },
         locale: "zh-CN",
         serviceWorkers: "block",
         colorScheme: "light",
-        reducedMotion: "reduce",
+        reducedMotion: motion,
       });
       try {
         const page = await context.newPage();
@@ -465,7 +561,7 @@ async function main() {
             ");\n(" +
             installStartupTrace.toString() +
             ")(" +
-            JSON.stringify({ thread: THREAD, targetRows: rows }) +
+            JSON.stringify({ thread: THREAD, targetRows: rows, caseId }) +
             ");",
         });
         await page.goto(ORIGIN + "/metre/?session=" + encodeURIComponent(THREAD));
@@ -480,10 +576,21 @@ async function main() {
           }
           timeout = true;
         }
-        const { trace, fixture } = await page.evaluate(() => ({
-          trace: window.startupTrace.read(),
-          fixture: window.passiveReplayFixture.status(),
-        }));
+        const { trace, fixture, motionStyle } = await page.evaluate(() => {
+          const root = document.querySelector("metre-app")?.shadowRoot;
+          const surface = root
+            ?.querySelector("metre-timeline")
+            ?.shadowRoot?.querySelector(".scroll");
+          return {
+            trace: window.startupTrace.read(),
+            fixture: window.passiveReplayFixture.status(),
+            // Read only after settle, so this cannot affect the startup trace.
+            motionStyle: {
+              reduce: matchMedia("(prefers-reduced-motion: reduce)").matches,
+              scrollBehavior: surface ? getComputedStyle(surface).scrollBehavior : null,
+            },
+          };
+        });
         const banners = await page.locator("metre-app .live-error-banner").count();
         const verdict = startupAnchorVerdict({
           head,
@@ -495,7 +602,15 @@ async function main() {
           errors,
           banners,
         });
+        const classification = diagnoseProbe(trace, caseId);
+        const usable =
+          verdict.observed !== "INVALID_TRACE" &&
+          classification !== null &&
+          motionStyle.reduce === (motion === "reduce") &&
+          motionStyle.scrollBehavior === (motion === "reduce" ? "auto" : "smooth");
         const record = {
+          diagnosticOnly: true,
+          parent: PRODUCT_PARENT,
           head,
           ...pin,
           helper,
@@ -503,7 +618,12 @@ async function main() {
           historyBlob: HISTORY,
           rows,
           viewport: [1440, 900],
-          verdict,
+          caseId,
+          motion,
+          motionStyle,
+          observedGeometry: verdict.observed,
+          classification,
+          usable,
           validity: {
             timeout,
             outsideRequests: outside.length,
@@ -513,14 +633,12 @@ async function main() {
           trace,
           fixture,
         };
-        // Print since the stock workflow uploads PNG only. Never label control
-        // red as candidate green, even if both Actions jobs are successful.
-        console.log("TIMELINE_STARTUP_ANCHOR_GATE " + JSON.stringify(record));
+        console.log("TIMELINE_STARTUP_ANCHOR_DIAGNOSTIC_ONLY " + JSON.stringify(record));
         await page.screenshot({
-          path: path.join(output, "timeline-startup-" + rows + "-rows.png"),
+          path: path.join(output, "timeline-anchor-diagnostic-" + caseId + ".png"),
           animations: "disabled",
         });
-        gates.push({ rows, ...verdict });
+        gates.push({ caseId, classification, usable });
       } finally {
         await context.close();
       }
@@ -528,9 +646,9 @@ async function main() {
   } finally {
     await browser.close();
   }
-  assert.equal(gates.length, 2);
+  assert.equal(gates.length, 3);
   assert.ok(
-    gates.every((gate) => gate.ok),
+    gates.every((gate) => gate.usable),
     JSON.stringify(gates),
   );
 }
