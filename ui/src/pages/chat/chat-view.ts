@@ -15,6 +15,7 @@ import type {
 } from "../../lib/chat/chat-types.ts";
 import type { ChatSideResult } from "../../lib/chat/side-result.ts";
 import type { EmbedSandboxMode } from "../../lib/chat/tool-display.ts";
+import type { CheckpointButtonView, CheckpointDialogView } from "./checkpoint-native.ts";
 import {
   handleChatAttachmentDrop,
   renderChatComposer,
@@ -44,6 +45,7 @@ import type {
   SideBySidePanelHandlers,
   SideBySidePanelView,
 } from "./components/side-by-side-panel.ts";
+import { renderCheckpointDialog } from "./components/checkpoint-view.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
 import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
 import type { QueueSteerView } from "./queue-steer-native.ts";
@@ -169,6 +171,10 @@ export type ChatProps = {
   messageActions?: MessageActionsRuntime;
   messageActionsVersion?: number;
   messageActionModels?: ModelCatalogEntry[];
+  /** K6 checkpoint (「回到这一轮之前」): null while the native layer stands down. */
+  checkpoint?: CheckpointButtonView | null;
+  checkpointVersion?: number;
+  checkpointDialog?: CheckpointDialogView | null;
   sessionWorkspace?: SessionWorkspaceProps;
   /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
   getProcessSnapshot?: ProcessSnapshotGetter;
@@ -235,6 +241,8 @@ export function renderChat(props: ChatProps) {
     sideBySidePanelHandlers: props.sideBySidePanelHandlers,
     messageActions: props.messageActions,
     messageActionsVersion: props.messageActionsVersion,
+    checkpoint: props.checkpoint,
+    checkpointVersion: props.checkpointVersion,
     messageActionModels: props.messageActionModels,
     onFocusComposer: () =>
       chatSection
@@ -390,7 +398,7 @@ export function renderChat(props: ChatProps) {
               class="chat-main"
               style="flex: ${sidebarOpen ? `0 1 ${splitRatio * 100}%` : "1 1 100%"}"
             >
-              ${thread} ${chatColumnFooter}
+              ${thread} ${chatColumnFooter} ${renderCheckpointDialog(props.checkpointDialog)}
             </div>
 
             ${sidebarOpen
