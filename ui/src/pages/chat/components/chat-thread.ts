@@ -30,6 +30,7 @@ import {
 } from "../chat-thread.ts";
 import { pinkieEarlierHistory, pinkieLegacyHistoryView } from "../chat-timeline-view.ts";
 import type { TimelineItem } from "../chat-timeline.ts";
+import type { CheckpointButtonView } from "../checkpoint-native.ts";
 import { sessionDeepThinkTier } from "../deep-think-helpers.ts";
 import { DeletedMessages } from "../deleted-messages.ts";
 import { entryIdOf } from "../message-actions-helpers.ts";
@@ -129,6 +130,9 @@ type ChatThreadProps = {
   messageActions?: MessageActionsRuntime;
   messageActionsVersion?: number;
   messageActionModels?: ModelCatalogEntry[];
+  /** K6 checkpoint per-turn button targets; version bumps on list / dialog changes. */
+  checkpoint?: CheckpointButtonView | null;
+  checkpointVersion?: number;
   onEditMessage?: (detail: {
     messageKey: string;
     entryId: string;
@@ -763,6 +767,7 @@ export function renderChatThread(input: ChatThreadProps) {
             props.isPaneBusy,
             props.messageActionsVersion,
             props.processCardRenderVersion,
+            props.checkpointVersion,
             props.messageActionModels,
             editingMessageSignature(props.sessionKey),
             props.fullMessageAgentId,
@@ -878,6 +883,7 @@ export function renderChatThread(input: ChatThreadProps) {
                         onEditMessage: props.onEditMessage,
                         messageActions: props.messageActions,
                         messageActionModels: props.messageActionModels,
+                        checkpoint: props.checkpoint,
                         precedingUserEntryId:
                           precedingUsers.get(
                             (group as unknown as MessageGroup).messages[0]?.message,
