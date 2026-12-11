@@ -35,6 +35,7 @@ async function mountPane(
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.unstubAllGlobals();
 });
 
 describe("metre-workbench-pane", () => {
@@ -115,6 +116,48 @@ describe("metre-workbench-pane", () => {
     const backButton = el.shadowRoot!.querySelector(".back-to-chat") as HTMLElement;
     backButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the real narrow Workbench drawer from its empty state", async () => {
+    await import("../metre-app.js");
+    vi.stubGlobal("innerWidth", 390);
+    const matchMedia = vi.fn((query: string) =>
+      Object.assign(new EventTarget(), { matches: query === "(max-width: 919px)" }),
+    );
+    vi.stubGlobal("matchMedia", matchMedia);
+    const app = document.createElement("metre-app");
+    app.model = { connection: "connected", selectedKey: null, sessions: [] };
+    document.body.append(app);
+    await app.updateComplete;
+
+    const layout = app.shadowRoot!.querySelector("metre-live-layout")!;
+    const topbar = app.shadowRoot!.querySelector("metre-topbar")!;
+    await Promise.all([layout.updateComplete, topbar.updateComplete]);
+    const openButton = [...topbar.shadowRoot!.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "工作台",
+    )!;
+    openButton.click();
+    await app.updateComplete;
+    await layout.updateComplete;
+
+    const pane = app.shadowRoot!.querySelector("metre-workbench-pane")!;
+    await pane.updateComplete;
+    expect(matchMedia).toHaveBeenCalledWith("(max-width: 919px)");
+    expect(layout.splitMode).toBe("overlay");
+    expect(layout.workbenchOpen).toBe(true);
+    expect(layout.shadowRoot!.querySelector(".workbench-grip")).toBeNull();
+    expect(pane.shadowRoot!.querySelector(".empty-state")).not.toBeNull();
+    const back = pane.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="返回对话"]');
+    expect(back).not.toBeNull();
+    back!.focus();
+    expect(pane.shadowRoot!.activeElement).toBe(back);
+    back!.click();
+    await app.updateComplete;
+    await layout.updateComplete;
+
+    expect(layout.workbenchOpen).toBe(false);
+    expect(app.shadowRoot!.querySelector("metre-workbench-pane")).toBeNull();
+    expect(openButton.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("never writes host state itself -- changing tabs/activeTabId only happens via property updates", async () => {
