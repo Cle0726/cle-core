@@ -368,6 +368,9 @@ export class MetreLiveLayout extends LitElement {
         background: var(--metre-sidebar);
       }
       .shell[data-split-mode="dock"] .stack-center {
+        /* Fill the space left by the workbench instead of shrinking it
+           against the center's intrinsic content width. */
+        flex-basis: 0px;
         min-width: min(var(--metre-chat-min, 520px), 37vw);
       }
       .shell[data-split-mode="dock"] .stack-workbench {
