@@ -48,10 +48,12 @@ export class TopbarLockEvent extends Event {
 }
 
 /** Fired when the user activates the "?" shortcuts-help entry. */
-export class TopbarShortcutsHelpEvent extends Event {
+export class TopbarShortcutsHelpEvent extends CustomEvent<{
+  readonly pointerOpener: HTMLButtonElement | null;
+}> {
   static readonly type = "metre-topbar-shortcuts-help";
-  constructor() {
-    super(TopbarShortcutsHelpEvent.type, { bubbles: true, composed: true });
+  constructor(pointerOpener: HTMLButtonElement | null = null) {
+    super(TopbarShortcutsHelpEvent.type, { detail: { pointerOpener }, bubbles: true, composed: true });
   }
 }
 
@@ -242,8 +244,13 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
     this.dispatchEvent(new TopbarLockEvent());
   }
 
-  private onShortcutsHelpClick(): void {
-    this.dispatchEvent(new TopbarShortcutsHelpEvent());
+  private onShortcutsHelpClick(event: MouseEvent): void {
+    // Keyboard-generated click has detail 0 and keeps the existing focus path.
+    const pointerOpener =
+      event.detail > 0 && event.currentTarget instanceof HTMLButtonElement
+        ? event.currentTarget
+        : null;
+    this.dispatchEvent(new TopbarShortcutsHelpEvent(pointerOpener));
   }
 
   private onNotificationsClick(): void {

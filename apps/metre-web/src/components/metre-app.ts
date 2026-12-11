@@ -135,7 +135,7 @@ import type { ApprovalQueue } from "./approval/approval-queue-store.js";
 import { resolveLivePermChipsProps } from "./permissions/external-perm-wiring.js";
 import type { RuntimeModeId } from "./permissions/perm-policy.js";
 import "./topbar/metre-topbar.js";
-import type { TopbarPaneSelectEvent } from "./topbar/metre-topbar.js";
+import type { TopbarPaneSelectEvent, TopbarShortcutsHelpEvent } from "./topbar/metre-topbar.js";
 import type { PaneMode } from "../controllers/pane-controller.js";
 import "./workbench/metre-workbench-pane.js";
 import type { WorkbenchTab } from "./workbench/workbench-tabs-store.js";
@@ -662,6 +662,7 @@ export class MetreApp extends LitElement {
    * item ②). Kept here rather than in `MetreAppModel` since it is pure
    * client-side UI state with no gateway round-trip, same as `composerDraft`. */
   @state() private allSessionsFilter: SessionFilter = "all";
+  private shortcutsHelpPointerActivation: { readonly opener: HTMLButtonElement } | null = null;
   /** Active mutually-exclusive live-mode overlay (`palette` / `shortcuts-help` /
    * `settings` / `export`), or null when all overlays are closed. */
   @state() private activeOverlay: ActiveLiveOverlay = null;
@@ -1400,8 +1401,8 @@ export class MetreApp extends LitElement {
           !sidebarYieldsToWorkbench(this.splitMode, this.activePaneMode !== null)}
           @metre-topbar-sidebar-toggle=${() => this.toggleSidebar()}
           @metre-topbar-pane-select=${(event: TopbarPaneSelectEvent) => this.handleTopbarPaneSelect(event)}
-          @metre-topbar-shortcuts-help=${() => {
-            this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
+          @metre-topbar-shortcuts-help=${(event: TopbarShortcutsHelpEvent) => {
+            this.toggleShortcutsHelp(event.detail?.pointerOpener);
           }}
           @metre-topbar-notifications=${(event: Event) => {
             this.notificationAnchor = this.measureNotificationAnchor(event);
@@ -1585,6 +1586,7 @@ export class MetreApp extends LitElement {
         ? html`<metre-shortcuts-help
             slot="overlay"
             open
+            .pointerOpener=${this.shortcutsHelpPointerActivation?.opener ?? null}
             @close-requested=${() => {
               this.activeOverlay = closeLiveOverlay(this.activeOverlay, "shortcuts-help");
             }}
@@ -2047,6 +2049,21 @@ export class MetreApp extends LitElement {
 
   private setSidebarCollapsed(collapsed: boolean): void {
     this.sidebarCollapsed = collapsed;
+  }
+
+  private toggleShortcutsHelp(pointerOpener: HTMLButtonElement | null = null): void {
+    const next = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
+    const activation = next === "shortcuts-help" && pointerOpener ? { opener: pointerOpener } : null;
+    this.shortcutsHelpPointerActivation = activation;
+    this.activeOverlay = next;
+    if (activation) {
+      // Once passed to this Help instance, never reuse it for another opener.
+      void this.updateComplete.then(() => {
+        if (this.shortcutsHelpPointerActivation === activation) {
+          this.shortcutsHelpPointerActivation = null;
+        }
+      });
+    }
   }
 
   private handleTopbarPaneSelect(event: TopbarPaneSelectEvent): void {
