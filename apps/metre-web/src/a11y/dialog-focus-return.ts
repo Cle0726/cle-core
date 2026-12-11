@@ -11,7 +11,7 @@ export class DialogFocusReturn {
 
   constructor(private readonly host: DialogHost) {}
 
-  opened(initialFocus: HTMLElement | null): void {
+  opened(initialFocus: HTMLElement | null, pointerFallback: HTMLElement | null = null): void {
     const doc = this.host.ownerDocument;
     const focused = deepActiveElement(doc);
     this.anchor =
@@ -21,6 +21,19 @@ export class DialogFocusReturn {
       !this.host.shadowRoot?.contains(focused)
         ? focused
         : null;
+
+    // Some browsers do not move DOM focus on pointer activation of a button.
+    // Only use that explicit opener when there is no meaningful focused control.
+    if (
+      !this.anchor &&
+      pointerFallback?.isConnected &&
+      pointerFallback.ownerDocument === doc &&
+      pointerFallback !== doc.body &&
+      pointerFallback !== doc.documentElement &&
+      !this.host.shadowRoot?.contains(pointerFallback)
+    ) {
+      this.anchor = pointerFallback;
+    }
 
     const generation = ++this.generation;
     queueMicrotask(() => {
