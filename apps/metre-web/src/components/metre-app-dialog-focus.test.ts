@@ -8,16 +8,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function press(target: EventTarget, key: string, ctrlKey = false): KeyboardEvent {
+function press(
+  target: EventTarget,
+  key: string,
+  ctrlKey = false,
+  composition?: "standard" | "legacy",
+): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
     key,
     ctrlKey,
     bubbles: true,
     composed: true,
     cancelable: true,
+    isComposing: composition === "standard",
   });
+  if (composition === "legacy") {
+    Object.defineProperty(event, "keyCode", { value: 229 });
+  }
   target.dispatchEvent(event);
   return event;
+}
+
+function dispatchPointerClick(target: HTMLElement): void {
+  for (const type of ["mousedown", "mouseup", "click"]) {
+    target.dispatchEvent(
+      new MouseEvent(type, { button: 0, bubbles: true, composed: true, cancelable: true, detail: 1 }),
+    );
+  }
 }
 
 async function mount() {
@@ -105,6 +122,52 @@ describe("live dialog focus ownership in dock/overlay layouts", () => {
       expect(deepActiveElement()).toBe(opener);
     },
   );
+
+  it("returns to an unfocused pointer opener after an IME-safe Escape across layouts", async () => {
+    const { app, button, setNarrow } = await mount();
+    const opener = button("快捷键一览");
+    // Model macOS pointer activation: dispatch actual mouse events through the
+    // rendered control, with no pre-focus and no keyboard-generated .click().
+    expect(deepActiveElement()).toBe(document.body);
+    dispatchPointerClick(opener);
+    expect(deepActiveElement()).toBe(document.body);
+    await app.updateComplete;
+    const help = app.shadowRoot!.querySelector("metre-shortcuts-help")!;
+    await help.updateComplete;
+    const closer = help.shadowRoot!.querySelector<HTMLButtonElement>(".close-button")!;
+    expect(deepActiveElement()).toBe(closer);
+
+    await setNarrow(true);
+    expect(app.shadowRoot!.querySelector("metre-shortcuts-help")).toBe(help);
+    for (const composition of ["standard", "legacy"] as const) {
+      expect(press(closer, "Escape", false, composition).defaultPrevented).toBe(false);
+      await app.updateComplete;
+      expect(app.shadowRoot!.querySelector("metre-shortcuts-help")).toBe(help);
+      expect(deepActiveElement()).toBe(closer);
+    }
+
+    expect(press(closer, "Escape").defaultPrevented).toBe(true);
+    await app.updateComplete;
+    await Promise.resolve();
+    expect(app.shadowRoot!.querySelector("metre-shortcuts-help")).toBeNull();
+    expect(deepActiveElement()).toBe(opener);
+  });
+
+  it("does not steal focus intentionally moved by a pointer close handler", async () => {
+    const { app, button } = await mount();
+    dispatchPointerClick(button("快捷键一览"));
+    await app.updateComplete;
+    const help = app.shadowRoot!.querySelector("metre-shortcuts-help")!;
+    await help.updateComplete;
+    const closer = help.shadowRoot!.querySelector<HTMLButtonElement>(".close-button")!;
+    const destination = button("切换日/夜主题");
+    help.addEventListener("close-requested", () => destination.focus(), { once: true });
+    dispatchPointerClick(closer);
+    await app.updateComplete;
+    await Promise.resolve();
+    expect(app.shadowRoot!.querySelector("metre-shortcuts-help")).toBeNull();
+    expect(deepActiveElement()).toBe(destination);
+  });
 
   it("returns Palette's focus to the original topbar control after a keyboard open and layout change", async () => {
     const { app, button, setNarrow } = await mount();
