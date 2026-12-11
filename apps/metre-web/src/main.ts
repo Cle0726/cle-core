@@ -23,8 +23,8 @@ import "./styles/theme-accessibility.css";
 import "./components/metre-app.js";
 import { MetreApp } from "./components/metre-app.js";
 import { GatewayClient } from "./transport/gateway-client.js";
-import type { SessionRow, SessionsListResult, ThreadEventEnvelope } from "./transport/rpc-types.js";
-import { isSessionRow } from "./transport/rpc-types.js";
+import type { SessionRow, ThreadEventEnvelope } from "./transport/rpc-types.js";
+import { bindSessionListSync } from "./controllers/session-list-sync.js";
 import {
   applyThemeAttributes,
   createThemeController,
@@ -1266,35 +1266,17 @@ export async function bootstrap(): Promise<void> {
   requestRepaint = paint;
   diffWorkbenchWire.setActiveThread(selectedKey);
 
-  refreshSessions = async () => {
-    try {
-      // sessions.list returns active rows only; archived rows need archived: true.
-      // Without the second read an archived row vanishes and can never be deleted.
-      const [payload, archivedPayload] = await Promise.all([
-        gateway.request("sessions.list", {}) as Promise<SessionsListResult>,
-        (gateway.request("sessions.list", { archived: true }) as Promise<SessionsListResult>).catch(
-          () => null,
-        ),
-      ]);
-      if (disposed) {
-        return;
-      }
-      const activeRows = (payload.sessions ?? []).filter(isSessionRow);
-      const activeKeys = new Set(activeRows.map((row) => row.key));
-      const archivedRows: SessionRow[] = [];
-      for (const row of (archivedPayload?.sessions ?? []).filter(isSessionRow)) {
-        if (!activeKeys.has(row.key)) {
-          // the bridge reads the archived flag off the row
-          archivedRows.push(Object.assign({}, row, { archived: true }));
-        }
-      }
-      sessions = [...activeRows, ...archivedRows];
+  const sessionListSync = bindSessionListSync(gateway, {
+    onSnapshot(rows) {
+      sessions = rows;
       sidebarBridge.syncSessions(sessions as readonly SidebarSessionRow[]);
       paint();
-    } catch {
-      // PR-1 keeps last known tree on transient read failure.
-    }
-  };
+    },
+    onConnectedSnapshot() {
+      void runReconnectCatchup();
+    },
+  });
+  refreshSessions = sessionListSync.refresh;
 
   refreshLockStatus = async () => {
     const result = await lockController.fetchStatus();
@@ -1360,7 +1342,6 @@ export async function bootstrap(): Promise<void> {
       void refreshLockStatus();
       void refreshApprovals();
       void composerWiring.refreshSlashCommands();
-      void refreshSessions().then(() => runReconnectCatchup());
       void diffWorkbenchWire.refreshActiveDiff();
     } else if (isDisconnectAnomalyTransition(lastConnectionState, state)) {
       pushNotification(
@@ -1374,9 +1355,6 @@ export async function bootstrap(): Promise<void> {
   });
   gateway.onEvent((event) => {
     compareWire.ingestGatewayEvent(event);
-    if (event.event === "sessions.changed") {
-      void refreshSessions();
-    }
     diffWorkbenchWire.ingestGatewayEvent(event);
   });
 
@@ -1540,6 +1518,7 @@ export async function bootstrap(): Promise<void> {
 
   const disposeLiveShell = () => {
     disposed = true;
+    sessionListSync.dispose();
     approvalRefreshSeq += 1;
     unsubBoard();
     unsubProviders();
