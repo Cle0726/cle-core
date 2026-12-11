@@ -210,6 +210,29 @@ describe("metre-timeline: unread count", () => {
     expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("2");
   });
 
+  it("counts fresh rows in a same-sized snapshot while the passive view reads above the bottom", async () => {
+    const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2), makeEventItem(3)]);
+    el.sessionKey = "t1";
+    el.pinStorage = null;
+    await el.updateComplete;
+    const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
+    stubScrollMetrics(scrollEl, 1000, 200);
+    scrollEl.scrollTop = 100;
+    scrollEl.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+
+    const fresh = [makeEventItem(3), makeEventItem(4), makeEventItem(5)];
+    el.items = fresh;
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("2");
+    expect(scrollEl.scrollTop).toBe(100);
+
+    // Same latest retained rows again (e.g. an empty follow-up replay) never double-count.
+    el.items = [...fresh];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".unread-badge")?.textContent?.trim()).toBe("2");
+  });
+
   it("clears the unread count when back-to-bottom is clicked", async () => {
     const { el } = await mountTimeline([makeEventItem(1), makeEventItem(2)]);
     const scrollEl = el.shadowRoot!.querySelector(".scroll") as HTMLDivElement;
