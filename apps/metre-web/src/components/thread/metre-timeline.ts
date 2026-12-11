@@ -64,6 +64,11 @@ function defaultPinStorage(): MessagePinStorage | null {
 /** Pixel tolerance for treating the viewport as "at the bottom". */
 const BOTTOM_TOLERANCE_PX = 24;
 
+interface InitialHistoryPlacement {
+  readonly session: string;
+  readonly scroll: HTMLDivElement;
+}
+
 /** Geometry snapshot of the scroll container, read directly off the DOM element. */
 export interface ScrollMetrics {
   readonly scrollTop: number;
@@ -109,6 +114,7 @@ export class MetreTimeline extends LitElement {
   private isUserScrolledUp = false;
   private previousItemCount = 0;
   private awaitingInitialSession: string | null = null;
+  private initialHistoryPlacement: InitialHistoryPlacement | null = null;
   private initialAnchorInteracted = false;
 
   static override styles = css`
@@ -355,20 +361,29 @@ export class MetreTimeline extends LitElement {
       session !== null && session === this.sessionKey && this.items.length > 0;
     const scroll = initialRowsArrived ? this.scrollEl : undefined;
     const prePlacement = scroll?.scrollTop;
-    if (this.pinnedToBottom) {
+    const placement =
+      scroll && prePlacement === 0 && this.pinnedToBottom && !this.initialAnchorInteracted
+        ? { session: this.sessionKey, scroll }
+        : null;
+    if (this.initialHistoryPlacement && this.initialHistoryPlacement.session !== this.sessionKey) {
+      this.initialHistoryPlacement = null;
+    }
+    // A provisional first scroll can cause the browser to shift its anchor
+    // as child rows grow, looking like a reader's takeover. Defer only the
+    // untouched first placement, including incidental renders while it waits.
+    if (this.pinnedToBottom && !placement && !this.initialHistoryPlacement) {
       this.scrollToBottom();
     }
     if (session !== null && (session !== this.sessionKey || initialRowsArrived)) {
       this.awaitingInitialSession = null;
     }
-    if (
-      initialRowsArrived &&
-      scroll &&
-      prePlacement === 0 &&
-      this.pinnedToBottom &&
-      !this.initialAnchorInteracted
-    ) {
-      void this.settleFirstHistoryAnchor(session, scroll, this.items);
+    if (placement) {
+      this.initialHistoryPlacement = placement;
+      void this.settleFirstHistoryAnchor(placement, this.items).finally(() => {
+        if (this.initialHistoryPlacement === placement) {
+          this.initialHistoryPlacement = null;
+        }
+      });
     }
   }
 
@@ -377,19 +392,18 @@ export class MetreTimeline extends LitElement {
   }
 
   private async settleFirstHistoryAnchor(
-    session: string,
-    scroll: HTMLDivElement,
+    placement: InitialHistoryPlacement,
     items: readonly ThreadTurnItem[],
   ): Promise<void> {
+    const { session, scroll } = placement;
     const placedTop = scroll.scrollTop;
     const rows = [...this.renderRoot.querySelectorAll<MetreTurnItem>("metre-turn-item")];
     if (rows.length !== items.length) {
       return;
     }
-    // The parent's initial update can clamp against a provisional height
-    // before its new rows render. Correct only this one untouched placement.
     const committed = await Promise.allSettled(rows.map((row) => row.updateComplete));
     if (
+      this.initialHistoryPlacement !== placement ||
       committed.some((row) => row.status === "rejected") ||
       this.initialAnchorInteracted ||
       !this.isConnected ||
@@ -407,9 +421,12 @@ export class MetreTimeline extends LitElement {
     ) {
       return;
     }
-    const distance = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+    const height = scroll.scrollHeight;
+    const distance = height - scroll.clientHeight - scroll.scrollTop;
     if (distance > BOTTOM_TOLERANCE_PX) {
-      this.handleBackToBottom();
+      // Startup has no prior reading position to animate from. An instant
+      // placement cannot continue moving after new user input takes over.
+      this.handleBackToBottom({ scroll, top: height });
     }
   }
 
@@ -430,12 +447,16 @@ export class MetreTimeline extends LitElement {
     }
   }
 
-  private handleBackToBottom(): void {
+  private handleBackToBottom(initial?: { scroll: HTMLDivElement; top: number }): void {
     this.wasAtBottom = true;
     this.isUserScrolledUp = false;
     this.pinnedToBottom = true;
     this.unreadCount = 0;
-    this.scrollToBottom();
+    if (initial) {
+      initial.scroll.scrollTo({ top: initial.top, behavior: "instant" });
+    } else {
+      this.scrollToBottom();
+    }
   }
 
   private scrollToBottom(): void {
