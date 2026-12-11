@@ -84,6 +84,22 @@ export function formatApprovalPayload(payload: unknown): string {
   }
 }
 
+// The gateway's native exec bridge marks the queued request and carries its
+// redacted command text. Match the request identity and use only that same
+// display field as the primary card, never the raw-payload fallbacks.
+function queuedNativeCommandPreview(item: ApprovalQueueItem): string {
+  const payload = item.payload;
+  if (item.source !== "exec_approval" || !payload || typeof payload !== "object") {
+    return "";
+  }
+  const record = payload as Record<string, unknown>;
+  return record.approvalKind === "exec" &&
+    record.approvalId === item.id &&
+    typeof record.command === "string"
+    ? record.command.trim()
+    : "";
+}
+
 /**
  * The backend's only enforced ask_user contract is `{ question: string,
  * options: unknown[] }` (see cle-core src/gateway/thread-runtime.ts
@@ -247,10 +263,20 @@ export class MetreApprovalModal extends LitElement {
       padding: 6px 10px;
     }
     .approval-queue-row__label {
+      min-width: 0;
+      color: var(--metre-muted);
+    }
+    .approval-queue-row__source {
+      display: block;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      color: var(--metre-muted);
+    }
+    .approval-queue-row__command {
+      display: block;
+      color: var(--metre-text);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
     .approval-queue-row__actions {
       display: flex;
@@ -450,17 +476,25 @@ export class MetreApprovalModal extends LitElement {
   private renderQueuedList(items: readonly ApprovalQueueItem[]): TemplateResult {
     return html`
       <div class="approval-queue-rest" role="list" aria-label="排队中的审批">
-        ${items.map((item) => {
+        ${items.map((item, index) => {
           const busy = this.busyRequestId === item.id;
+          const command = queuedNativeCommandPreview(item);
+          const descriptionId = command ? `queued-approval-command-${index}` : nothing;
           return html`
             <div class="approval-queue-row" role="listitem">
               <span class="approval-queue-row__label">
-                ${sourceLabel(item.source)}${item.isDescendant ? `（子会话）` : ""}
+                <span class="approval-queue-row__source">
+                  ${sourceLabel(item.source)}${item.isDescendant ? `（子会话）` : ""}
+                </span>
+                ${command
+                  ? html`<code class="approval-queue-row__command" id=${descriptionId}>${command}</code>`
+                  : nothing}
               </span>
               <span class="approval-queue-row__actions">
                 <button
                   type="button"
                   class="approval-btn approval-btn--compact"
+                  aria-describedby=${descriptionId}
                   ?disabled=${busy}
                   @click=${() => this.runAction(item, "cancel")}
                 >
@@ -469,6 +503,7 @@ export class MetreApprovalModal extends LitElement {
                 <button
                   type="button"
                   class="approval-btn approval-btn--primary approval-btn--compact"
+                  aria-describedby=${descriptionId}
                   ?disabled=${busy}
                   @click=${() => this.runAction(item, "resolve")}
                 >
