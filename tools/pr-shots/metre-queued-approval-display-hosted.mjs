@@ -191,6 +191,163 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
+async function readObservation({ ctx, page, modal }) {
+  const observed = await modal.evaluate((host) => {
+    const root = host.shadowRoot;
+    const dialog = root.querySelector("dialog");
+    const rows = [...root.querySelectorAll(".approval-queue-row")];
+    const within = (outer, inner) => {
+      const a = outer.getBoundingClientRect(), b = inner.getBoundingClientRect();
+      return a.left <= b.left + 0.5 && b.right <= a.right + 0.5 && b.width > 0;
+    };
+    return {
+      primary: dialog.querySelector(".approval-card__body")?.textContent?.trim() ?? "",
+      visible: dialog.innerText,
+      decisionAttempts: window.qaApprovalFixture.decisionAttempts,
+      requestedFixture: window.qaApprovalFixture.requestedFixture,
+      rows: rows.map((row) => {
+        const cmd = row.querySelector(".approval-queue-row__command");
+        return {
+          command: cmd?.textContent?.trim() ?? "", id: cmd?.id ?? "",
+          inDialog: within(dialog, row), previewInRow: !!cmd && within(row, cmd),
+          noHorizontalOverflow: !!cmd && cmd.scrollWidth <= cmd.clientWidth + 1,
+          buttons: [...row.querySelectorAll("button")].map((button) => {
+            const id = button.getAttribute("aria-describedby") ?? "";
+            return { id, sameRow: !!cmd && root.getElementById(id) === cmd };
+          }),
+        };
+      }),
+    };
+  });
+  const cdp = await ctx.newCDPSession(page);
+  for (let i = 0; i < observed.rows.length; ++i) {
+    for (let k = 0; k < observed.rows[i].buttons.length; ++k) {
+      const expression = "document.querySelector('metre-app').shadowRoot"
+        + ".querySelector('metre-approval-modal').shadowRoot.querySelectorAll('.approval-queue-row')["
+        + i + "].querySelectorAll('button')[" + k + "]";
+      const remote = await cdp.send("Runtime.evaluate", { expression });
+      assert(remote.result.objectId, "approval button not addressable");
+      const ax = await cdp.send("Accessibility.getPartialAXTree", {
+        objectId: remote.result.objectId, fetchRelatives: false,
+      });
+      const button = ax.nodes.find((node) => node.role?.value === "button" && !node.ignored);
+      assert(button, "button missing from Chromium accessibility tree");
+      observed.rows[i].buttons[k].name = button.name?.value ?? "";
+      observed.rows[i].buttons[k].description = button.description?.value ?? "";
+      await cdp.send("Runtime.releaseObject", { objectId: remote.result.objectId });
+    }
+  }
+  await cdp.detach();
+  return observed;
+}
+
+function verifyWheel(before, after, candidate) {
+  assert.equal(before.scroll, 0, "queue start is not at its top");
+  assert.equal(before.wheels, 0, "fixture saw a wheel before capture");
+  assert(after.wheels > before.wheels, "no trusted wheel crossed the real queue");
+  assert.deepEqual(after.outer, before.outer, "an outer scroll position changed");
+  assert.equal(after.range, before.range, "scroll changed fixture geometry");
+  assert(after.lastFullyVisible, "final queue row is still clipped");
+  assert.deepEqual(after.lastButtonsHit, [true, true], "final buttons are not actual pointer targets");
+  if (candidate) {
+    assert(before.range > 0 && !before.lastFullyVisible, "390 candidate did not start with an overflowing queue");
+    assert(after.scroll > 0 && after.range - after.scroll <= 1, "trusted wheel did not reach the queue bottom");
+  } else {
+    assert.equal(before.range, 0, "390 stock queue unexpectedly overflowed");
+    assert(before.lastFullyVisible, "stock final row should be visible without scrolling");
+    assert.equal(after.scroll, 0, "stock queue unexpectedly scrolled");
+  }
+}
+
+function selfTestWheel() {
+  const top = { scroll:0, range:34, wheels:0, outer:[[0,0]], lastFullyVisible:false,
+    lastButtonsHit:[false,false] };
+  const bottom = { ...top, scroll:34, wheels:1, lastFullyVisible:true, lastButtonsHit:[true,true] };
+  verifyWheel(top, bottom, true);
+  const stock = { ...top, range:0, lastFullyVisible:true, lastButtonsHit:[true,true] };
+  verifyWheel(stock, { ...stock, wheels:1 }, false);
+  assert.throws(() => verifyWheel(top, { ...bottom, wheels:0 }, true));
+  assert.throws(() => verifyWheel(top, { ...bottom, outer:[[0,1]] }, true));
+  assert.throws(() => verifyWheel(top, { ...bottom, lastButtonsHit:[true,false] }, true));
+  assert.throws(() => verifyWheel(top, { ...bottom, lastFullyVisible:false }, true));
+  assert.throws(() => verifyWheel(top, { ...bottom, scroll:9 }, true));
+  assert.throws(() => verifyWheel({ ...top, lastFullyVisible:true }, bottom, true));
+  console.log("approval-wheel self-test: 8/8 offline geometry and gesture checks");
+}
+
+function readQueueWheelState(pane) {
+  const root = pane.getRootNode();
+  const modal = root.host;
+  const appRoot = modal.getRootNode();
+  const app = appRoot.host;
+  const row = pane.querySelector(".approval-queue-row:last-child");
+  const box = pane.getBoundingClientRect(), rowBox = row.getBoundingClientRect();
+  const visible = {
+    left: box.left + pane.clientLeft, top: box.top + pane.clientTop,
+    right: box.left + pane.clientLeft + pane.clientWidth,
+    bottom: box.top + pane.clientTop + pane.clientHeight,
+  };
+  const outer = [[window.scrollX, window.scrollY], [
+    document.scrollingElement.scrollLeft, document.scrollingElement.scrollTop,
+  ]];
+  for (let node = pane.parentElement; node;) {
+    outer.push([node.scrollLeft, node.scrollTop]);
+    node = node.parentElement ?? node.getRootNode().host;
+  }
+  const lastButtonsHit = [...row.querySelectorAll("button")].map((button) => {
+    const b = button.getBoundingClientRect();
+    const x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2;
+    return x >= visible.left && x <= visible.right && y >= visible.top && y <= visible.bottom
+      && document.elementFromPoint(x, y) === app
+      && appRoot.elementFromPoint(x, y) === modal
+      && button.contains(root.elementFromPoint(x, y));
+  });
+  return {
+    scroll: pane.scrollTop, range: Math.max(0, pane.scrollHeight - pane.clientHeight),
+    wheels: window.qaApprovalFixture.trustedWheels ?? 0, outer,
+    lastFullyVisible: rowBox.width > 0 && rowBox.height > 0
+      && rowBox.left >= visible.left - 0.5 && rowBox.right <= visible.right + 0.5
+      && rowBox.top >= visible.top - 0.5 && rowBox.bottom <= visible.bottom + 0.5,
+    lastButtonsHit,
+  };
+}
+
+async function exerciseNarrowWheel({ ctx, page, modal, candidate, reverse, out }) {
+  const pane = modal.locator(".approval-queue-rest");
+  await pane.evaluate((node) => {
+    window.qaApprovalFixture.trustedWheels = 0;
+    node.addEventListener("wheel", (event) => {
+      if (event.isTrusted) window.qaApprovalFixture.trustedWheels += 1;
+    }, { passive: true });
+  });
+  const before = await pane.evaluate(readQueueWheelState);
+  const anchor = await pane.evaluate((node) => {
+    const b = node.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + Math.min(36, b.height / 2) };
+  });
+  await page.mouse.move(anchor.x, anchor.y);
+  // A real Playwright mouse wheel only. No scrolling DOM assignments,
+  // focus changes, clicks, approval decision or expected policy changes.
+  await page.mouse.wheel(0, Math.max(120, before.range + 12));
+  await page.waitForFunction((mustMove) => {
+    const pane = document.querySelector("metre-app").shadowRoot
+      .querySelector("metre-approval-modal").shadowRoot.querySelector(".approval-queue-rest");
+    return window.qaApprovalFixture.trustedWheels > 0 &&
+      (!mustMove || (pane.scrollTop > 0 && pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 1));
+  }, candidate, { timeout: 5000 });
+  const after = await pane.evaluate(readQueueWheelState);
+  verifyWheel(before, after, candidate);
+  const observed = await readObservation({ ctx, page, modal });
+  verifyObservation(observed, candidate, reverse);
+  await modal.locator("dialog").screenshot({
+    path: path.join(out, "approval-queue-390-day-bottom.png"), animations: "disabled",
+  });
+  assert.deepEqual(await pane.evaluate(readQueueWheelState), after, "bottom capture moved the queue or altered its targets");
+  console.log(JSON.stringify({ wheel: { trusted: after.wheels, from: before.scroll, to: after.scroll,
+    range: after.range, finalRowFullyVisible: after.lastFullyVisible, buttonsHit: after.lastButtonsHit,
+    outerUnchanged: true, candidatesOwnCommands: candidate }, decisionAttempts: observed.decisionAttempts }));
+}
+
 async function run() {
   assert.equal(process.env.GITHUB_ACTIONS, "true", "this helper is hosted only; use --self-test offline");
   assert.equal(process.env.SHOTS_MODE, "bare", "only bare /metre/ is a valid target for this helper");
@@ -272,58 +429,17 @@ async function run() {
         await modal.locator('dialog[open] .approval-queue-row').nth(2)
           .waitFor({ state: "visible", timeout: 23000 });
 
-        const observed = await modal.evaluate((host) => {
-          const root = host.shadowRoot;
-          const dialog = root.querySelector("dialog");
-          const rows = [...root.querySelectorAll(".approval-queue-row")];
-          const within = (outer, inner) => {
-            const a = outer.getBoundingClientRect(), b = inner.getBoundingClientRect();
-            return a.left <= b.left + 0.5 && b.right <= a.right + 0.5 && b.width > 0;
-          };
-          return {
-            primary: dialog.querySelector(".approval-card__body")?.textContent?.trim() ?? "",
-            visible: dialog.innerText,
-            decisionAttempts: window.qaApprovalFixture.decisionAttempts,
-            requestedFixture: window.qaApprovalFixture.requestedFixture,
-            rows: rows.map((row) => {
-              const cmd = row.querySelector(".approval-queue-row__command");
-              return {
-                command: cmd?.textContent?.trim() ?? "", id: cmd?.id ?? "",
-                inDialog: within(dialog, row), previewInRow: !!cmd && within(row, cmd),
-                noHorizontalOverflow: !!cmd && cmd.scrollWidth <= cmd.clientWidth + 1,
-                buttons: [...row.querySelectorAll("button")].map((button) => {
-                  const id = button.getAttribute("aria-describedby") ?? "";
-                  return { id, sameRow: !!cmd && root.getElementById(id) === cmd };
-                }),
-              };
-            }),
-          };
-        });
-        const cdp = await ctx.newCDPSession(page);
-        for (let i = 0; i < observed.rows.length; ++i) {
-          for (let k = 0; k < observed.rows[i].buttons.length; ++k) {
-            const expression = "document.querySelector('metre-app').shadowRoot"
-              + ".querySelector('metre-approval-modal').shadowRoot.querySelectorAll('.approval-queue-row')["
-              + i + "].querySelectorAll('button')[" + k + "]";
-            const remote = await cdp.send("Runtime.evaluate", { expression });
-            assert(remote.result.objectId, "approval button not addressable");
-            const ax = await cdp.send("Accessibility.getPartialAXTree", {
-              objectId: remote.result.objectId, fetchRelatives: false,
-            });
-            const button = ax.nodes.find((node) => node.role?.value === "button" && !node.ignored);
-            assert(button, "button missing from Chromium accessibility tree");
-            observed.rows[i].buttons[k].name = button.name?.value ?? "";
-            observed.rows[i].buttons[k].description = button.description?.value ?? "";
-            await cdp.send("Runtime.releaseObject", { objectId: remote.result.objectId });
-          }
-        }
-        await cdp.detach();
+        const observed = await readObservation({ ctx, page, modal });
         assert.deepEqual(errors, []);
         verifyObservation(observed, pin.candidate, scenario.reverse);
         await modal.locator("dialog").screenshot({
           path: path.join(out, "approval-queue-" + scenario.width + "-" + scenario.theme + ".png"),
           animations: "disabled",
         });
+        if (scenario.width === 390) {
+          await exerciseNarrowWheel({ ctx, page, modal, candidate: pin.candidate, reverse: scenario.reverse, out });
+          assert.deepEqual(errors, []);
+        }
         console.log(JSON.stringify({ fixture: scenario, rows: observed.rows.length, decisionAttempts: 0 }));
       } finally {
         await ctx.close();
@@ -337,6 +453,7 @@ async function run() {
 
 if (process.argv.includes("--self-test")) {
   selfTest();
+  selfTestWheel();
 } else {
   await run();
 }
