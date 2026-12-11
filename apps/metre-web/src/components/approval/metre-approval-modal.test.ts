@@ -384,3 +384,102 @@ describe("metre-approval-modal / 始终允许", () => {
     expect(dialog.open).toBe(true);
   });
 });
+
+describe("queued native exec approval descriptions", () => {
+  it("distinguishes two queued approvals by the same sanitized command displayed by the primary card", async () => {
+    const queue = buildApprovalQueue([
+      record({ id: "fixture-primary", payload: { command: "echo fixture-primary" } }),
+      record({
+        id: "fixture-A",
+        createdAt: 200,
+        payload: { approvalKind: "exec", approvalId: "fixture-A", command: "echo fixture-A" },
+      }),
+      record({
+        id: "fixture-B",
+        createdAt: 300,
+        payload: { approvalKind: "exec", approvalId: "fixture-B", command: "echo fixture-B" },
+      }),
+    ]);
+    const { el } = await mountModal(queue, null);
+    const rows = Array.from(el.shadowRoot!.querySelectorAll(".approval-queue-row"));
+    expect(rows).toHaveLength(2);
+    expect(el.controller).toBeNull();
+    expect(el.shadowRoot!.querySelector(".approval-card__body")?.textContent).toBe("echo fixture-primary");
+
+    const described = rows.map((row) => {
+      const description = row.querySelector(".approval-queue-row__command")!;
+      expect(description.tagName).toBe("CODE");
+      const controls = Array.from(row.querySelectorAll("button"));
+      expect(controls.map((button) => button.textContent?.trim())).toEqual(["拒绝", "允许"]);
+      expect(controls.map((button) => button.getAttribute("aria-describedby"))).toEqual([
+        description.id,
+        description.id,
+      ]);
+      expect(el.shadowRoot!.getElementById(description.id)).toBe(description);
+      return { id: description.id, text: description.textContent };
+    });
+    expect(described.map(({ text }) => text)).toEqual(["echo fixture-A", "echo fixture-B"]);
+    expect(new Set(described.map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("only projects a matching native request's display field, never an arbitrary or nested payload", async () => {
+    const queue = buildApprovalQueue([
+      record({ id: "fixture-primary", payload: { command: "echo fixture-primary" } }),
+      record({
+        id: "fixture-safe",
+        createdAt: 200,
+        payload: {
+          approvalKind: "exec",
+          approvalId: "fixture-safe",
+          command: "echo fixture-safe",
+          commandArgv: ["sentinel-raw-args"],
+          env: { TEST_ONLY: "sentinel-environment" },
+        },
+      }),
+      record({
+        id: "fixture-unmarked",
+        createdAt: 300,
+        payload: { command: "echo sentinel-unmarked" },
+      }),
+      record({
+        id: "fixture-other-id",
+        createdAt: 400,
+        payload: {
+          approvalKind: "exec",
+          approvalId: "not-the-queued-request",
+          command: "echo sentinel-mismatched",
+        },
+      }),
+      record({
+        id: "fixture-no-display",
+        createdAt: 500,
+        payload: {
+          approvalKind: "exec",
+          approvalId: "fixture-no-display",
+          systemRunPlan: { commandText: "echo sentinel-nested" },
+        },
+      }),
+      record({
+        id: "fixture-question",
+        source: "user_question",
+        createdAt: 600,
+        payload: {
+          question: "sentinel-other-kind",
+          options: ["fixture"],
+          command: "echo sentinel-other-kind",
+          approvalKind: "exec",
+          approvalId: "fixture-question",
+        },
+      }),
+    ]);
+    const { el } = await mountModal(queue, null);
+    const list = el.shadowRoot!.querySelector(".approval-queue-rest")!;
+    expect(list.querySelectorAll(".approval-queue-row")).toHaveLength(5);
+    expect(Array.from(list.querySelectorAll("code")).map((node) => node.textContent)).toEqual([
+      "echo fixture-safe",
+    ]);
+    expect(list.querySelectorAll("button[aria-describedby]")).toHaveLength(2);
+    expect(list.textContent).not.toContain("sentinel-");
+    expect(el.controller).toBeNull();
+  });
+});
