@@ -176,7 +176,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
 
     /* Docking can leave a much narrower topbar than the window. Compact
        the groups that cannot shrink without hiding or reordering controls. */
-    @container (max-width: 370px) {
+    @container (max-width: 400px) {
       :host {
         gap: 3px;
         padding-inline: 4px;
