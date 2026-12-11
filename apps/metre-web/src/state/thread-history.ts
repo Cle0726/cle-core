@@ -49,6 +49,7 @@ interface LiveMessageDescriptor {
   readonly text: string;
   readonly messageId: string | null;
   readonly idempotencyKey: string | null;
+  readonly authoritativeUserSendKey: string | null;
   readonly runId: string | null;
   readonly at: number | null;
   readonly sequence: number;
@@ -144,6 +145,7 @@ function describeLiveMessage(item: ThreadTurnItem): LiveMessageDescriptor | null
     text: normalizeMessageText(text),
     messageId: messageId ?? envelopeId,
     idempotencyKey: idempotencyKey ?? commandId,
+    authoritativeUserSendKey: idempotencyKey ?? (isUserKind ? commandId : null),
     runId: runId ?? commandId,
     at: typeof envelope.at === "number" && Number.isFinite(envelope.at) ? envelope.at : null,
     sequence: item.sequence,
@@ -405,7 +407,16 @@ export function filterUnconfirmedOptimistic(
         continue;
       }
       const desc = liveDescriptors[li];
-      if (desc && desc.role === "user" && desc.sequence > opt.afterSequence && desc.text === optText) {
+      // A known distinct send belongs to a different echo, even if its text matches.
+      if (
+        desc &&
+        desc.role === "user" &&
+        desc.sequence > opt.afterSequence &&
+        desc.text === optText &&
+        (!opt.idempotencyKey ||
+          !desc.authoritativeUserSendKey ||
+          desc.authoritativeUserSendKey === opt.idempotencyKey)
+      ) {
         claimedLive.add(li);
         confirmed.add(oi);
         matched = true;

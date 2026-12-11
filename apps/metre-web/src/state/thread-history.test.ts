@@ -269,4 +269,68 @@ describe("mergeThreadTimeline: optimistic user echo (with and without K1 user_me
       "user_message:继续:opt",
     ]);
   });
+
+  it("keeps an own pending echo when another view's keyed same-text send is confirmed", () => {
+    const active = new ThreadHistoryState({ now: () => 100_000 });
+    const passive = new ThreadHistoryState();
+    const text = "继续";
+    active.addOptimisticUserMessage(THREAD_ID, text, {
+      idempotencyKey: "active-run",
+      afterSequence: 0,
+    });
+    const acceptedElsewhere = {
+      sequence: 1,
+      kind: "user_message",
+      commandId: "other-run",
+      payload: { role: "user", text, messageId: "other-run:user" },
+    };
+    const otherRows = liveItemsFrom([acceptedElsewhere]);
+    active.pruneConfirmed(THREAD_ID, otherRows);
+    expect(active.project(THREAD_ID, otherRows).map(itemSummary)).toEqual([
+      "user_message:继续:opt",
+      "user_message:继续",
+    ]);
+    expect(passive.project(THREAD_ID, otherRows).map(itemSummary)).toEqual(["user_message:继续"]);
+
+    const acceptedLocally = {
+      ...acceptedElsewhere,
+      sequence: 2,
+      commandId: "active-run",
+      payload: { role: "user", text, messageId: "active-run:user" },
+    };
+    const fullHistory = [
+      historyMsg({ role: "user", text, messageId: "other-run:user" }),
+      historyMsg({ role: "user", text, messageId: "active-run:user" }),
+    ];
+    const settled = liveItemsFrom([acceptedElsewhere, acceptedLocally]);
+    active.pruneConfirmed(THREAD_ID, settled);
+    // The own live row confirms before either transcript refreshes.
+    expect(active.project(THREAD_ID, settled)).toEqual(settled);
+    active.setHistory(THREAD_ID, fullHistory);
+    passive.setHistory(THREAD_ID, fullHistory);
+    const activeRows = active.project(THREAD_ID, settled);
+    expect(activeRows).toEqual(
+      passive.project(THREAD_ID, liveItemsFrom([acceptedLocally, acceptedElsewhere, acceptedLocally])),
+    );
+    expect(activeRows.map((row) => [row.id, itemSummary(row)])).toEqual([
+      ["ev-1", "user_message:继续"],
+      ["ev-2", "user_message:继续"],
+    ]);
+
+    // A server message ID or a generic event's command ID alone is not
+    // evidence that legacy input came from an explicitly different sender.
+    for (const legacyRow of [
+      { ...acceptedElsewhere, commandId: undefined },
+      { ...acceptedElsewhere, kind: "message.created" },
+    ]) {
+      const legacy = new ThreadHistoryState();
+      legacy.addOptimisticUserMessage(THREAD_ID, text, {
+        idempotencyKey: "legacy-local",
+        afterSequence: 0,
+      });
+      const rows = liveItemsFrom([legacyRow]);
+      legacy.pruneConfirmed(THREAD_ID, rows);
+      expect(legacy.project(THREAD_ID, rows)).toEqual(rows);
+    }
+  });
 });
