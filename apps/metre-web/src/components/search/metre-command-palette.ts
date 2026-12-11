@@ -15,6 +15,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { DialogFocusReturn } from "../../a11y/dialog-focus-return.js";
 import {
   rankCommandPaletteCandidates,
   stepPaletteSelection,
@@ -48,6 +49,8 @@ const KIND_CATEGORY_LABEL: Readonly<Record<CommandPaletteKind, string>> = {
 export class MetreCommandPalette extends LitElement {
   /** Controls dialog visibility; renders nothing when false. */
   @property({ type: Boolean }) open = false;
+
+  private readonly dialogFocus = new DialogFocusReturn(this);
 
   /** Full candidate list to search over; re-ranked locally against the query. */
   @property({ attribute: false }) candidates: readonly MetreCommandPaletteCandidate[] = [];
@@ -186,9 +189,7 @@ export class MetreCommandPalette extends LitElement {
     if (!changed.has("open") || !this.open) {
       return;
     }
-    queueMicrotask(() => {
-      this.renderRoot.querySelector<HTMLInputElement>(".palette-input")?.focus();
-    });
+    this.dialogFocus.opened(this.renderRoot.querySelector<HTMLInputElement>(".palette-input"));
   }
 
   private results(): readonly CommandPaletteResult[] {
@@ -207,6 +208,7 @@ export class MetreCommandPalette extends LitElement {
 
   private dispatchClose(): void {
     this.dispatchEvent(new CustomEvent<void>("metre-command-close", { bubbles: true, composed: true }));
+    this.dialogFocus.restoreAfterDismiss();
   }
 
   private handleInput(event: InputEvent): void {
@@ -217,6 +219,10 @@ export class MetreCommandPalette extends LitElement {
 
   private handleKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {
+      if (event.defaultPrevented) {
+        this.dialogFocus.restoreAfterDismiss();
+        return;
+      }
       event.preventDefault();
       this.dispatchClose();
       return;
