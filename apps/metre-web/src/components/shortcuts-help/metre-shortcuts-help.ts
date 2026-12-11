@@ -25,6 +25,7 @@ function defaultPlatformOrUserAgent(): string {
 @customElement("metre-shortcuts-help")
 export class MetreShortcutsHelp extends LitElement {
   @property({ type: Boolean }) open = false;
+  @property({ attribute: false }) pointerOpener: HTMLButtonElement | null = null;
 
   private readonly dialogFocus = new DialogFocusReturn(this);
 
@@ -140,7 +141,10 @@ export class MetreShortcutsHelp extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     if (changed.has("open") && this.open) {
-      this.dialogFocus.opened(this.renderRoot.querySelector<HTMLButtonElement>(".close-button"));
+      this.dialogFocus.opened(
+        this.renderRoot.querySelector<HTMLButtonElement>(".close-button"),
+        this.pointerOpener,
+      );
     }
   }
 
