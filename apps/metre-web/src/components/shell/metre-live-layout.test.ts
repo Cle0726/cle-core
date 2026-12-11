@@ -186,6 +186,7 @@ describe("metre-live-layout sidebar/workbench visibility", () => {
   it("uses the shared dock preference, persists a drag and clears it on reset", async () => {
     vi.stubGlobal("innerWidth", 1440);
     localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "600");
+    const writes = vi.spyOn(Storage.prototype, "setItem");
     try {
       const { el } = await mountLayout({ sidebarOpen: true, workbenchOpen: true });
       const root = shadowRoot(el);
@@ -198,7 +199,9 @@ describe("metre-live-layout sidebar/workbench visibility", () => {
       panel.getBoundingClientRect = () => ({ width: 600 }) as DOMRect;
       grip.setPointerCapture = () => {};
       grip.hasPointerCapture = () => true;
-      grip.releasePointerCapture = () => {};
+      grip.releasePointerCapture = (id) => {
+        grip.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: id }));
+      };
       expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("600px");
       grip.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 700, pointerId: 1 }));
       grip.dispatchEvent(new PointerEvent("pointermove", { clientX: 600, pointerId: 1 }));
@@ -206,6 +209,7 @@ describe("metre-live-layout sidebar/workbench visibility", () => {
       await el.updateComplete;
       expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("680px");
       expect(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)).toBe("680");
+      expect(writes).toHaveBeenCalledExactlyOnceWith(PANEL_WIDTH_STORAGE_KEY, "680");
 
       grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       await el.updateComplete;
@@ -216,8 +220,98 @@ describe("metre-live-layout sidebar/workbench visibility", () => {
       expect(root.querySelector(".workbench-grip")).toBeNull();
       expect(panel.querySelector('slot[name="workbench"]')).not.toBeNull();
     } finally {
+      writes.mockRestore();
       localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
     }
+  });
+
+  it.each(["pointercancel", "lostpointercapture", "overlay", "closed"] as const)(
+    "abandons a partial resize on %s without persisting or retaining its preview",
+    async (end) => {
+      vi.stubGlobal("innerWidth", 1440);
+      localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "540");
+      const writes = vi.spyOn(Storage.prototype, "setItem");
+      try {
+        const { el } = await mountLayout({ workbenchOpen: true });
+        const root = shadowRoot(el);
+        const panel = root.querySelector<HTMLElement>(".stack-workbench")!;
+        const grip = root.querySelector<HTMLElement>(".workbench-grip")!;
+        root.querySelector<HTMLElement>(".row-body")!.getBoundingClientRect = () =>
+          ({ width: 1440 }) as DOMRect;
+        panel.getBoundingClientRect = () =>
+          ({ width: Number.parseFloat(panel.style.getPropertyValue("--metre-workbench-preferred")) }) as DOMRect;
+        let heldPointer: number | null = null;
+        grip.setPointerCapture = (id) => { heldPointer = id; };
+        grip.hasPointerCapture = (id) => id === heldPointer;
+        grip.releasePointerCapture = (id) => {
+          heldPointer = null;
+          grip.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: id }));
+        };
+        grip.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 1, clientX: 700 }));
+        grip.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 2, clientX: 600 }));
+        grip.dispatchEvent(new PointerEvent("pointermove", { pointerId: 2, clientX: 500 }));
+        grip.dispatchEvent(new PointerEvent("pointerup", { pointerId: 2, clientX: 500 }));
+        grip.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 2 }));
+        await el.updateComplete;
+        expect(heldPointer).toBe(1);
+        expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("540px");
+        expect(writes).not.toHaveBeenCalled();
+
+        grip.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, clientX: 600 }));
+        await el.updateComplete;
+        expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("640px");
+        if (end === "overlay" || end === "closed") {
+          if (end === "overlay") {
+            el.splitMode = "overlay";
+          } else {
+            el.workbenchOpen = false;
+          }
+          await el.updateComplete;
+          expect(root.querySelector(".workbench-grip")).toBeNull();
+          el.splitMode = "dock";
+          el.workbenchOpen = true;
+        } else {
+          grip.dispatchEvent(new PointerEvent(end, { pointerId: 1 }));
+        }
+        await el.updateComplete;
+        expect(heldPointer).toBeNull();
+        expect(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)).toBe("540");
+        expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("540px");
+        expect(writes).not.toHaveBeenCalled();
+      } finally {
+        writes.mockRestore();
+        localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
+      }
+    },
+  );
+
+  it("disconnects every observed pane even when removed before the first render", async () => {
+    const observers: MockResizeObserver[] = [];
+    class MockResizeObserver {
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+
+      constructor() {
+        observers.push(this);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    const detached = document.createElement("metre-live-layout") as MetreLiveLayout;
+    document.body.append(detached);
+    detached.remove();
+    await detached.updateComplete;
+    expect(observers).toHaveLength(0);
+
+    document.body.append(detached);
+    await detached.updateComplete;
+    expect(observers).toHaveLength(1);
+    expect(observers[0].observe).toHaveBeenCalledTimes(3);
+    detached.remove();
+    expect(observers[0].disconnect).toHaveBeenCalledTimes(1);
+    document.body.append(detached);
+    await detached.updateComplete;
+    expect(observers).toHaveLength(2);
+    expect(observers[1].observe).toHaveBeenCalledTimes(3);
   });
 
   it.each([[920, 221, 342, 341, 358], [1024, 240, 390, 379, 405]])(
