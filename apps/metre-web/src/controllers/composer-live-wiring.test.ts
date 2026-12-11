@@ -440,11 +440,17 @@ describe("ComposerLiveWiring tempo persistence, error surfacing, attachments, qu
     h.wiring.syncSessionState({ sessionKey: "A", streaming: false, locked: false, connected: true });
     h.target.dispatchEvent(new MetreTempoChangeEvent("high"));
     const messages = ["/think off", "/think default", "/think low", "hello", "/think off and explain"];
-    for (const text of messages) await h.wiring.submit({ sessionKey: "A", text });
+    for (const text of messages) {
+      await h.wiring.submit({ sessionKey: "A", text });
+    }
     expect(h.request.mock.calls.map(([method, params]) => [method, params?.message])).toEqual(
       messages.map(text => ["chat.send", text]));
-    for (const [, params] of h.request.mock.calls.slice(0, 3)) expect(params).not.toHaveProperty("thinking");
-    for (const [, params] of h.request.mock.calls.slice(3)) expect(params?.thinking).toBe("high");
+    for (const [, params] of h.request.mock.calls.slice(0, 3)) {
+      expect(params).not.toHaveProperty("thinking");
+    }
+    for (const [, params] of h.request.mock.calls.slice(3)) {
+      expect(params?.thinking).toBe("high");
+    }
     expect(h.wiring.getState().tempoTier).toBe("high");
   });
 
