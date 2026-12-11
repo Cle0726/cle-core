@@ -18,16 +18,60 @@ const repoRoot = path.resolve(scriptDir, "..", "..");
 // Bind product and capture code independently. Dispatch's stock workflow
 // restores tools from its own GitHub SHA after checking out the input SHA.
 const ciDock = process.env.GITHUB_ACTIONS === "true";
+assert.ok(ciDock, "combined dock and composer evidence is CI only");
+const UNION_BASE = "df27c851277851f390a0da65edce726aceb0236a";
+// Exact review inputs: #783 d2670ff9 and #784 a5ea7d5c. The app dispatch SHA
+// must contain their full union and nothing else relative to that shared tree.
+const UNION_BLOBS = new Map([
+  [
+    "apps/metre-web/src/components/shell/metre-live-layout.test.ts",
+    "49bb98c91553a302390665d72e4e806bb3aa6627",
+  ],
+  [
+    "apps/metre-web/src/components/shell/metre-live-layout.ts",
+    "18aa0185d3778e6559361d29c12a445135a195c4",
+  ],
+  [
+    "apps/metre-web/src/components/topbar/metre-topbar.ts",
+    "f4111275a77b3cadfd905dc97fbd396002b06446",
+  ],
+  [
+    "apps/metre-web/src/components/composer/metre-composer-bar.test.ts",
+    "bdf2423d0e9e7d6b90a7335f90a057df3da522a5",
+  ],
+  [
+    "apps/metre-web/src/components/composer/metre-composer-bar.ts",
+    "3eadb7e39321257bdc905c61c4ad8c95c27c08cf",
+  ],
+  [
+    "apps/metre-web/src/components/permissions/metre-perm-chips.ts",
+    "2d9b09ffdd79a7d9f78fd12babf085ed172b7d27",
+  ],
+]);
+
+function assertReviewedUnion(git, candidate) {
+  git("merge-base", "--is-ancestor", UNION_BASE, candidate);
+  const changed = git("diff", "--name-only", "--no-renames", UNION_BASE, candidate)
+    .split("\n")
+    .filter(Boolean)
+    .toSorted();
+  assert.deepEqual(changed, [...UNION_BLOBS.keys()].toSorted(), "not the reviewed two-PR union");
+  for (const [sourcePath, blob] of UNION_BLOBS) {
+    assert.equal(
+      git("ls-tree", candidate, "--", sourcePath),
+      `100644 blob ${blob}\t${sourcePath}`,
+      `combined source differs: ${sourcePath}`,
+    );
+  }
+}
+
 if (ciDock) {
   const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-  const name = process.env.GITHUB_EVENT_NAME;
-  const candidate =
-    name === "pull_request"
-      ? event.pull_request?.head?.sha
-      : name === "workflow_dispatch"
-        ? event.inputs?.sha
-        : null;
-  const helper = name === "workflow_dispatch" ? process.env.GITHUB_SHA : candidate;
+  assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch", "use the reviewed app SHA");
+  assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted", "combined evidence is hosted only");
+  assert.equal(process.env.SHOTS_MODE, "bare", "use the existing standalone mock");
+  const candidate = event.inputs?.sha;
+  const helper = process.env.GITHUB_SHA;
   for (const [sha, role] of [
     [candidate, "candidate"],
     [helper, "helper"],
@@ -37,6 +81,7 @@ if (ciDock) {
   const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
   const scenario = "tools/pr-shots/471-board-wire.mjs";
   assert.equal(git("rev-parse", "HEAD"), candidate, "PR shots checked out the wrong commit");
+  assertReviewedUnion(git, candidate);
   const toolBlob = git("rev-parse", "--verify", `${helper}:${scenario}`);
   assert.equal(
     git("hash-object", "--no-filters", scenario),
@@ -339,6 +384,107 @@ async function assertMaxDockTopbar(page, layout, topbar, grip, scenario) {
   await checkBounds();
 }
 
+const COMBINED_LABELS = ["并排答", "问我", "允许清单"];
+
+function requireCombinedLabelGeometry(geometry, dockRegions, scenario) {
+  const inside = (inner, outer) =>
+    inner.width > 0 &&
+    inner.height > 0 &&
+    inner.x >= outer.x - 1 &&
+    inner.y >= outer.y - 1 &&
+    inner.x + inner.width <= outer.x + outer.width + 1 &&
+    inner.y + inner.height <= outer.y + outer.height + 1;
+  assert.deepEqual(
+    geometry.labels.map(({ text }) => text),
+    COMBINED_LABELS,
+  );
+  for (const [region, bounds] of dockRegions) {
+    assert.ok(bounds && inside(geometry.bar, bounds), scenario + ": toolbar clips at " + region);
+  }
+  for (const { text, whiteSpace, button, glyphs } of geometry.labels) {
+    const context = scenario + ": " + text;
+    assert.equal(whiteSpace, "nowrap", context + " may line-break");
+    assert.ok(inside(button, geometry.bar), context + " is outside the toolbar");
+    assert.ok(glyphs.length > 0, context + " has no glyphs");
+    assert.ok(
+      glyphs.every((glyph) => inside(glyph, button)),
+      context + " glyphs are clipped",
+    );
+    assert.ok(
+      Math.max(...glyphs.map((glyph) => glyph.y)) - Math.min(...glyphs.map((glyph) => glyph.y)) <=
+        1,
+      context + " renders on multiple lines",
+    );
+  }
+}
+
+async function assertMaxDockComposer(page, layout, scenario) {
+  const composer = page.locator("metre-app metre-composer-bar");
+  const [compare, ask, allow] = COMBINED_LABELS.map((name) =>
+    composer.getByRole("button", { name, exact: true }),
+  );
+  for (const control of [compare, ask, allow]) {
+    // A box-only check does not produce permission events, even on enabled chips.
+    await control.waitFor({ state: "visible", timeout: 3000 });
+  }
+  assert.ok(await compare.isDisabled(), "the stock fixture must not enable a compare send");
+
+  const geometry = await composer.locator(".control-bar").evaluate((bar) => {
+    const leading = bar.querySelector('slot[name="leading"]').assignedElements();
+    const compareButton = leading.find((el) => el.matches(".compare-trigger-btn"));
+    const permissions = leading.find((el) => el.matches("metre-perm-chips")).shadowRoot;
+    const box = ({ x, y, width, height }) => ({ x, y, width, height });
+    return {
+      bar: box(bar.getBoundingClientRect()),
+      viewport: { x: 0, y: 0, width: innerWidth, height: innerHeight },
+      labels: [
+        compareButton,
+        permissions.querySelector('[data-chip-id="level"]'),
+        permissions.querySelector('[data-chip-id="allowlist"]'),
+      ].map((button) => {
+        const glyphs = [];
+        const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const raw = node.nodeValue;
+          if (raw.trim()) {
+            const range = document.createRange();
+            range.setStart(node, raw.length - raw.trimStart().length);
+            range.setEnd(node, raw.trimEnd().length);
+            glyphs.push(
+              ...Array.from(range.getClientRects(), box).filter((r) => r.width > 0 && r.height > 0),
+            );
+          }
+        }
+        return {
+          text: button.textContent.trim(),
+          whiteSpace: getComputedStyle(button).whiteSpace,
+          button: box(button.getBoundingClientRect()),
+          glyphs,
+        };
+      }),
+    };
+  });
+  const [center, composerRow, shellRow] = await Promise.all(
+    [".stack-center", ".row-composer", ".row-body"].map((sel) =>
+      layout.locator(sel).boundingBox({ timeout: 3000 }),
+    ),
+  );
+  requireCombinedLabelGeometry(
+    geometry,
+    [
+      ["viewport", geometry.viewport],
+      ["dock center", center],
+      ["composer row", composerRow],
+      ["clipping shell row", shellRow],
+    ],
+    scenario,
+  );
+  console.log(
+    scenario +
+      ": 3 whole labels; viewport, dock center, composer row, and clipping shell bounds OK",
+  );
+}
+
 async function acceptDockAndDrawer(page, width, theme) {
   const layout = page.locator("metre-app metre-live-layout.live-shell");
   const topbar = page.locator("metre-app metre-topbar");
@@ -494,6 +640,7 @@ async function acceptDockAndDrawer(page, width, theme) {
     assert.equal(await savedWidth(), String(max), "clamped pointer width was not persisted");
     if (width === 920 || width === 1024) {
       await assertMaxDockTopbar(page, layout, topbar, grip, `${width}/${theme} dock at max`);
+      await assertMaxDockComposer(page, layout, `${width}/${theme} combined dock at max`);
       await page.screenshot({
         path: path.join(out, `471-board-wire-${width}-${theme}-dock-at-max.png`),
       });
@@ -640,9 +787,16 @@ try {
         }
         if (ciDock) {
           await acceptDockAndDrawer(page, width, theme);
-          assert.ok(
-            !calls.slice(from).includes("chat.send"),
-            "draft was sent during drawer exercise",
+          const observed = calls.slice(from);
+          assert.ok(observed.includes("exec.approvals.get"), "stock permission snapshot missing");
+          assert.deepEqual(
+            observed.filter((method) =>
+              /^(?:chat\.send|exec\.approvals\.(?!get$).+|config\.(?:set|apply|patch)|models\.select)$/.test(
+                method,
+              ),
+            ),
+            [],
+            "fixture attempted a chat send, permission write, or model selection",
           );
           console.log(`471-board-wire: dock/drawer assertions passed (${width}, ${theme})`);
         }
