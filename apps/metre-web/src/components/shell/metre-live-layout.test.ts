@@ -1,9 +1,9 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-live-layout.ts";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type MetreLiveLayout } from "./metre-live-layout.ts";
-import { SPLIT_BREAKPOINT } from "../panes/pane-split-store.ts";
+import { PANEL_WIDTH_STORAGE_KEY, SPLIT_BREAKPOINT } from "../panes/pane-split-store.ts";
 
 interface MountOptions {
   readonly sidebarOpen?: boolean;
@@ -57,6 +57,7 @@ function cssRuleBody(cssText: string, selector: string): string {
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.unstubAllGlobals();
 });
 
 describe("metre-live-layout breakpoint contract", () => {
@@ -182,6 +183,89 @@ describe("metre-live-layout sidebar/workbench visibility", () => {
     expect(shadowRoot(el).querySelector(".stack-workbench")?.hasAttribute("hidden")).toBe(false);
   });
 
+  it("uses the shared dock preference, persists a drag and clears it on reset", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "600");
+    try {
+      const { el } = await mountLayout({ sidebarOpen: true, workbenchOpen: true });
+      const root = shadowRoot(el);
+      const row = root.querySelector<HTMLElement>(".row-body")!;
+      const sidebar = root.querySelector<HTMLElement>(".stack-sidebar")!;
+      const panel = root.querySelector<HTMLElement>(".stack-workbench")!;
+      const grip = root.querySelector<HTMLElement>(".workbench-grip")!;
+      row.getBoundingClientRect = () => ({ width: 1440 }) as DOMRect;
+      sidebar.getBoundingClientRect = () => ({ width: 240 }) as DOMRect;
+      panel.getBoundingClientRect = () => ({ width: 600 }) as DOMRect;
+      grip.setPointerCapture = () => {};
+      grip.hasPointerCapture = () => true;
+      grip.releasePointerCapture = () => {};
+      expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("600px");
+      grip.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 700, pointerId: 1 }));
+      grip.dispatchEvent(new PointerEvent("pointermove", { clientX: 600, pointerId: 1 }));
+      grip.dispatchEvent(new PointerEvent("pointerup", { clientX: 600, pointerId: 1 }));
+      await el.updateComplete;
+      expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("680px");
+      expect(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)).toBe("680");
+
+      grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await el.updateComplete;
+      expect(panel.style.getPropertyValue("--metre-workbench-preferred")).toBe("");
+      expect(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)).toBeNull();
+      el.splitMode = "overlay";
+      await el.updateComplete;
+      expect(root.querySelector(".workbench-grip")).toBeNull();
+      expect(panel.querySelector('slot[name="workbench"]')).not.toBeNull();
+    } finally {
+      localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
+    }
+  });
+
+  it.each([[920, 221, 342, 341, 358], [1024, 240, 390, 379, 405]])(
+    "supports pointer and keyboard resizing at %ipx with the sidebar open",
+    async (viewport, sidebarPx, current, min, max) => {
+      vi.stubGlobal("innerWidth", viewport);
+      try {
+        const { el } = await mountLayout({ sidebarOpen: true, workbenchOpen: true });
+        const root = shadowRoot(el);
+        const pane = root.querySelector<HTMLElement>(".stack-workbench")!;
+        const grip = root.querySelector<HTMLElement>(".workbench-grip")!;
+        root.querySelector<HTMLElement>(".row-body")!.getBoundingClientRect = () => ({ width: viewport }) as DOMRect;
+        root.querySelector<HTMLElement>(".stack-sidebar")!.getBoundingClientRect = () => ({ width: sidebarPx }) as DOMRect;
+        pane.getBoundingClientRect = () => ({
+          width: Number.parseFloat(pane.style.getPropertyValue("--metre-workbench-preferred")) || current,
+        }) as DOMRect;
+        grip.setPointerCapture = () => {};
+        grip.hasPointerCapture = () => false;
+        el.requestUpdate();
+        await el.updateComplete;
+        await el.updateComplete;
+        expect(grip.tabIndex).toBe(0);
+        expect(root.getElementById(grip.getAttribute("aria-controls") ?? "")).toBe(pane);
+        expect(grip.getAttribute("aria-valuemin")).toBe(String(min));
+        expect(grip.getAttribute("aria-valuemax")).toBe(String(max));
+        expect(grip.getAttribute("aria-valuenow")).toBe(String(current));
+
+        grip.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 700, pointerId: 1 }));
+        grip.dispatchEvent(new PointerEvent("pointermove", { clientX: 600, pointerId: 1 }));
+        grip.dispatchEvent(new PointerEvent("pointerup", { clientX: 600, pointerId: 1 }));
+        await el.updateComplete;
+        expect(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)).toBe(String(max));
+        for (const [key, width] of [["Home", min], ["ArrowLeft", min + 16], ["End", max], ["ArrowRight", max - 16]] as const) {
+          grip.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+          await el.updateComplete;
+          await el.updateComplete;
+          expect(grip.getAttribute("aria-valuenow")).toBe(String(width));
+          expect(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)).toBe(String(width));
+        }
+        grip.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+        await el.updateComplete;
+        expect(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)).toBeNull();
+      } finally {
+        localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
+      }
+    },
+  );
+
   it("always renders the stage stack regardless of sidebar/workbench visibility", async () => {
     const { el } = await mountLayout({ sidebarOpen: false, workbenchOpen: false });
     expect(shadowRoot(el).querySelector(".stack-stage")?.hasAttribute("hidden")).toBe(false);
@@ -245,7 +329,7 @@ describe("metre-live-layout docked three-stack width fit", () => {
 
     // CSS min() resolves to the smaller operand; verify the three-stack budget at
     // each dock width assuming the sidebar's max (240px default) and workbench's
-    // flex basis (390px default) shrinks to its clamped minimum.
+    // The preferred dock basis shrinks to its clamped minimum.
     for (const viewport of [920, 1024]) {
       const sidebarPx = Math.min(240, 0.24 * viewport);
       const workbenchPx = Math.min(390, 0.37 * viewport);
@@ -266,7 +350,10 @@ describe("metre-live-layout docked three-stack width fit", () => {
     // three columns tile the viewport exactly: 240 + 810 + 390 = 1440.
     expect(wideSidebar + (viewport - wideSidebar - wideWorkbench) + wideWorkbench).toBe(viewport);
     expect(dockRule(".stack-center")).toMatch(/min-width\s*:\s*min\(var\(--metre-chat-min,\s*520px\),\s*37vw\)\s*;/);
-    expect(dockRule(".stack-workbench")).toMatch(/flex\s*:\s*0 1 var\(--metre-panel-min,\s*390px\)\s*;/);
+    const workbench = dockRule(".stack-workbench");
+    expect(workbench).toMatch(/min-width\s*:\s*min\(var\(--metre-panel-min,\s*390px\),\s*37vw\)/);
+    expect(workbench).toMatch(/--metre-workbench-preferred/);
+    expect(workbench).toMatch(/calc\(\(100% - var\(--metre-sidebar-reserved, 0px\)\) \* 0\.42\)/);
     expect(dockRule(".stack-workbench")).toMatch(/max-width\s*:\s*var\(--metre-panel-max,\s*900px\)\s*;/);
   });
 });

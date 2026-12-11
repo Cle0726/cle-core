@@ -11,7 +11,7 @@
 // 六个插槽保持不变：topbar/sidebar/stage/workbench/composer/overlay；响应式属性
 // sidebarOpen/workbenchOpen/splitMode 与导出 LIVE_LAYOUT_BREAKPOINT_PX 不变。
 // 纯展示组件：是否显示侧栏/工作台、走停靠还是浮层完全由调用者通过属性控制，
-// 这里不读窗口宽度、不碰网关、不持有会话状态——和 metre-recap-bar.ts /
+// 这里不根据窗口宽度决定停靠模式；测量内容区并读取本机宽度偏好，不碰网关或会话状态——和 metre-recap-bar.ts /
 // metre-home-stage.ts 同样的 model-vs-view 分层。
 //
 // 严格文件边界：本文件与其单测是这次改动的全部范围，不碰
@@ -22,9 +22,18 @@
 // ui/src/ 依赖。CSS 媒体查询断点无法直接用 CSS 变量表达，这里把字面量写成
 // SPLIT_BREAKPOINT 的值并在单测里断言两者相等，防止未来其中一处改了另一处没同步。
 
-import { LitElement, css, html, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
-import { SPLIT_BREAKPOINT, type SplitMode } from "../panes/pane-split-store.ts";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { styleMap } from "lit/directives/style-map.js";
+import {
+  CHAT_MIN,
+  PANEL_MAX_ABSOLUTE,
+  PANEL_WIDTH_STORAGE_KEY,
+  readSavedPanelWidth,
+  SPLIT_BREAKPOINT,
+  writeSavedPanelWidth,
+  type SplitMode,
+} from "../panes/pane-split-store.ts";
 
 export type { SplitMode } from "../panes/pane-split-store.ts";
 
@@ -52,9 +61,161 @@ export class MetreLiveLayout extends LitElement {
    * that start below the topbar, never covering it (guards #834's hamburger
    * button). The caller computes which mode applies (e.g. via
    * `computeSplitLayout` from `pane-split-store.ts`) and passes it down --
-   * this component does not read window size itself.
+   * this component must not decide dock vs. overlay itself.
    */
   @property({ attribute: "split-mode", reflect: true }) splitMode: SplitMode = "dock";
+
+  @state() private preferredWidth: number | null = null;
+  @state() private resizeRange: { min: number; max: number; value: number } | null = null;
+  private resizeDrag: { pointerId: number; startX: number; startWidth: number; width?: number } | null =
+    null;
+  private resizeObserver: ResizeObserver | null = null;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.preferredWidth = readSavedPanelWidth(this.resizeStorage());
+    if (this.hasUpdated) { this.observeResizeRange(); }
+  }
+
+  override disconnectedCallback(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.resizeDrag = null;
+    super.disconnectedCallback();
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if ((changed.has("splitMode") || changed.has("workbenchOpen")) &&
+        (this.splitMode !== "dock" || !this.workbenchOpen)) {
+      this.resizeDrag = null;
+    }
+  }
+
+  private resizeStorage(): Storage | null {
+    try {
+      return globalThis.localStorage ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private resizeLimits(): { min: number; max: number; value: number } | null {
+    if (this.splitMode !== "dock" || !this.workbenchOpen) { return null; }
+    const row = this.renderRoot.querySelector<HTMLElement>(".row-body");
+    const panel = row?.querySelector<HTMLElement>(".stack-workbench");
+    const view = this.ownerDocument.defaultView;
+    if (!row || !panel || !view) { return null; }
+    const rowWidth = row.getBoundingClientRect().width;
+    const sidebarWidth = row.querySelector<HTMLElement>(".stack-sidebar:not([hidden])")
+      ?.getBoundingClientRect().width ?? 0;
+    // Dock selection is the host's viewport decision, not a second 920px check
+    // after subtracting the sidebar. Both live panes can shrink to 37vw.
+    const liveFloor = view.innerWidth * 0.37;
+    const style = view.getComputedStyle(panel);
+    const px = (name: string, fallback: number) => {
+      const token = style.getPropertyValue(name).trim();
+      return /^\d+(?:\.\d+)?px$/.test(token) ? Number.parseFloat(token) : fallback;
+    };
+    const min = Math.ceil(Math.min(liveFloor, px("--metre-panel-min", 390)));
+    const chatMin = Math.min(liveFloor, px("--metre-chat-min", CHAT_MIN));
+    const max = Math.floor(Math.min(px("--metre-panel-max", PANEL_MAX_ABSOLUTE), rowWidth - sidebarWidth - chatMin));
+    if (max <= min) { return null; }
+    const value = this.clampWidth({ min, max }, panel.getBoundingClientRect().width);
+    return { min, max, value };
+  }
+
+  private clampWidth(limits: { min: number; max: number }, width: number): number {
+    return Math.round(Math.min(limits.max, Math.max(limits.min, width)));
+  }
+
+  private syncResizeRange(): void {
+    const next = this.resizeLimits();
+    if (next?.min !== this.resizeRange?.min || next?.max !== this.resizeRange?.max ||
+        next?.value !== this.resizeRange?.value) { this.resizeRange = next; }
+  }
+
+  private observeResizeRange(): void {
+    const row = this.renderRoot.querySelector<HTMLElement>(".row-body");
+    if (!row || typeof ResizeObserver !== "function") { return; }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = new ResizeObserver(() => this.syncResizeRange());
+    this.resizeObserver.observe(row);
+    for (const pane of row.querySelectorAll(".stack-sidebar, .stack-workbench")) { this.resizeObserver.observe(pane); }
+  }
+
+  protected override firstUpdated(): void {
+    this.observeResizeRange();
+  }
+
+  protected override updated(): void {
+    this.syncResizeRange();
+  }
+
+  private startResize(event: PointerEvent): void {
+    if (event.button !== 0 || this.resizeDrag) { return; }
+    const bounds = this.resizeLimits();
+    if (!bounds) { return; }
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    this.resizeDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth: bounds.value };
+  }
+
+  private moveResize(event: PointerEvent): void {
+    const drag = this.resizeDrag;
+    if (drag?.pointerId !== event.pointerId) { return; }
+    const bounds = this.resizeLimits();
+    if (!bounds) { return; }
+    const value = this.clampWidth(bounds, drag.startWidth - (event.clientX - drag.startX));
+    if (value === bounds.value && drag.width === undefined) { return; }
+    this.preferredWidth = drag.width = value;
+  }
+
+  private resizeFromKey(event: KeyboardEvent): void {
+    if (this.resizeDrag || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+    const bounds = this.resizeLimits();
+    if (!bounds) { return; }
+    const step = 16;
+    const width =
+      event.key === "ArrowLeft" ? bounds.value + step :
+      event.key === "ArrowRight" ? bounds.value - step :
+      event.key === "Home" ? bounds.min :
+      event.key === "End" ? bounds.max : null;
+    if (width === null) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        this.resetWidth();
+      }
+      return;
+    }
+    event.preventDefault();
+    const value = this.clampWidth(bounds, width);
+    if (value !== bounds.value) {
+      this.preferredWidth = value;
+      writeSavedPanelWidth(this.resizeStorage(), value);
+    }
+  }
+
+  private finishResize(event: PointerEvent): void {
+    const drag = this.resizeDrag;
+    if (drag?.pointerId !== event.pointerId) { return; }
+    this.resizeDrag = null;
+    const handle = event.currentTarget as HTMLElement;
+    if (handle.hasPointerCapture(event.pointerId)) {
+      handle.releasePointerCapture(event.pointerId);
+    }
+    if (drag.width !== undefined && this.resizeLimits()) {
+      writeSavedPanelWidth(this.resizeStorage(), drag.width);
+    }
+  }
+
+  private resetWidth(): void {
+    this.preferredWidth = null;
+    try {
+      this.resizeStorage()?.removeItem(PANEL_WIDTH_STORAGE_KEY);
+    } catch {
+      // No storage permission must not break the responsive reset.
+    }
+  }
 
   static override styles = css`
     :host {
@@ -149,6 +310,9 @@ export class MetreLiveLayout extends LitElement {
        390px / 520px 的最小宽度。断点字面量须与 LIVE_LAYOUT_BREAKPOINT_PX
        （= pane-split-store.ts 的 SPLIT_BREAKPOINT）保持一致。 */
     @media (min-width: 920px) {
+      :host([sidebar-open]) .shell[data-split-mode="dock"] {
+        --metre-sidebar-reserved: clamp(210px, min(var(--metre-sidebar-width, 240px), 24vw), 300px);
+      }
       .shell[data-split-mode="dock"] .stack-sidebar {
         position: relative;
         flex: 0 0 auto;
@@ -162,13 +326,33 @@ export class MetreLiveLayout extends LitElement {
         min-width: min(var(--metre-chat-min, 520px), 37vw);
       }
       .shell[data-split-mode="dock"] .stack-workbench {
+        box-sizing: border-box;
         position: relative;
-        flex: 0 1 var(--metre-panel-min, 390px);
+        flex: 0 1
+          var(
+            --metre-workbench-preferred,
+            calc((100% - var(--metre-sidebar-reserved, 0px)) * 0.42)
+          );
         min-width: min(var(--metre-panel-min, 390px), 37vw);
         max-width: var(--metre-panel-max, 900px);
         border-left: 1px solid var(--metre-line);
         background: var(--metre-bg);
       }
+    }
+
+    .workbench-grip {
+      position: absolute;
+      inset: 0 auto 0 0;
+      z-index: 1;
+      width: 6px;
+      cursor: col-resize;
+      touch-action: none;
+    }
+    .workbench-grip[aria-disabled="true"] {
+      visibility: hidden;
+    }
+    .workbench-grip:is(:hover, :focus-visible) {
+      background: var(--metre-accent-soft, rgba(0, 0, 0, 0.08));
     }
 
     /* 820×1180 一类端屏：侧栏/工作台退化为浮层，顶部永远让出 --topbar-h，
@@ -241,7 +425,37 @@ export class MetreLiveLayout extends LitElement {
             <div class="stack-stage"><slot name="stage"></slot></div>
             <div class="row-composer"><slot name="composer"></slot></div>
           </div>
-          <div class="stack-workbench" ?hidden=${!this.workbenchOpen}>
+          <div
+            class="stack-workbench"
+            id="metre-live-workbench"
+            style=${styleMap({
+              "--metre-workbench-preferred":
+                this.preferredWidth === null ? undefined : `${this.preferredWidth}px`,
+            })}
+            ?hidden=${!this.workbenchOpen}
+          >
+            ${this.workbenchOpen && this.splitMode === "dock"
+              ? html`<div
+                  class="workbench-grip"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="调整副栏宽度"
+                  aria-controls="metre-live-workbench"
+                  aria-disabled=${!this.resizeRange}
+                  aria-valuemin=${this.resizeRange?.min ?? nothing}
+                  aria-valuemax=${this.resizeRange?.max ?? nothing}
+                  aria-valuenow=${this.resizeRange?.value ?? nothing}
+                  aria-valuetext=${this.resizeRange ? `${this.resizeRange.value} 像素` : nothing}
+                  tabindex=${this.resizeRange ? 0 : -1}
+                  @keydown=${this.resizeFromKey}
+                  @pointerdown=${this.startResize}
+                  @pointermove=${this.moveResize}
+                  @pointerup=${this.finishResize}
+                  @pointercancel=${this.finishResize}
+                  @lostpointercapture=${this.finishResize}
+                  @dblclick=${this.resetWidth}
+                ></div>`
+              : nothing}
             <slot name="workbench"></slot>
           </div>
         </div>
