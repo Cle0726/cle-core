@@ -64,6 +64,19 @@ function defaultPinStorage(): MessagePinStorage | null {
 /** Pixel tolerance for treating the viewport as "at the bottom". */
 const BOTTOM_TOLERANCE_PX = 24;
 
+// PRIVATE DIAGNOSTIC BUILD ONLY. No session IDs or message payloads can enter this probe.
+type AnchorProbeScalars = Readonly<Record<string, boolean | number | string | null>>;
+function emitInitialAnchorProbe(stage: string, facts: AnchorProbeScalars): void {
+  const listener = (globalThis as typeof globalThis & {
+    cleTimelineDiagnosticAnchorProbe?: (stage: string, facts: AnchorProbeScalars) => void;
+  }).cleTimelineDiagnosticAnchorProbe;
+  try {
+    listener?.(stage, facts);
+  } catch {
+    // Diagnostic observation must not change product control flow.
+  }
+}
+
 /** Geometry snapshot of the scroll container, read directly off the DOM element. */
 export interface ScrollMetrics {
   readonly scrollTop: number;
@@ -304,9 +317,18 @@ export class MetreTimeline extends LitElement {
   }
 
   override firstUpdated(): void {
-    if (this.sessionKey && this.items.length === 0 && this.scrollEl?.scrollTop === 0) {
+    const selectedAndEmpty = Boolean(this.sessionKey) && this.items.length === 0;
+    const firstTop = selectedAndEmpty ? this.scrollEl?.scrollTop : undefined;
+    if (selectedAndEmpty && firstTop === 0) {
       this.awaitingInitialSession = this.sessionKey;
     }
+    emitInitialAnchorProbe("mount", {
+      selected: Boolean(this.sessionKey),
+      items: this.items.length,
+      firstTop: firstTop ?? null,
+      awaiting: this.awaitingInitialSession !== null,
+      interacted: this.initialAnchorInteracted,
+    });
     this.scrollToBottom();
   }
 
@@ -368,12 +390,34 @@ export class MetreTimeline extends LitElement {
       this.pinnedToBottom &&
       !this.initialAnchorInteracted
     ) {
+      emitInitialAnchorProbe("arrival-gate", {
+        outcome: "scheduled",
+        initialRowsArrived,
+        sameSession: this.sessionKey === session,
+        rows: this.items.length,
+        hasSurface: Boolean(scroll),
+        prePlacement,
+        pinned: this.pinnedToBottom,
+        interacted: this.initialAnchorInteracted,
+      });
       void this.settleFirstHistoryAnchor(session, scroll, this.items);
+    } else if (session !== null) {
+      emitInitialAnchorProbe("arrival-gate", {
+        outcome: "did-not-schedule",
+        initialRowsArrived,
+        sameSession: this.sessionKey === session,
+        rows: this.items.length,
+        hasSurface: Boolean(scroll),
+        prePlacement: prePlacement ?? null,
+        pinned: this.pinnedToBottom,
+        interacted: this.initialAnchorInteracted,
+      });
     }
   }
 
   private cancelInitialAnchor(): void {
     this.initialAnchorInteracted = true;
+    emitInitialAnchorProbe("input-cancel", { interacted: this.initialAnchorInteracted });
   }
 
   private async settleFirstHistoryAnchor(
@@ -383,31 +427,67 @@ export class MetreTimeline extends LitElement {
   ): Promise<void> {
     const placedTop = scroll.scrollTop;
     const rows = [...this.renderRoot.querySelectorAll<MetreTurnItem>("metre-turn-item")];
+    emitInitialAnchorProbe("before-row-wait", {
+      placedTop,
+      expected: items.length,
+      rows: rows.length,
+    });
     if (rows.length !== items.length) {
+      emitInitialAnchorProbe("early-return", { reason: "row-count" });
       return;
     }
     // The parent's initial update can clamp against a provisional height
     // before its new rows render. Correct only this one untouched placement.
     const committed = await Promise.allSettled(rows.map((row) => row.updateComplete));
+    let afterTop: number | null = null;
+    const stop = (reason: string): true => {
+      emitInitialAnchorProbe("after-row-wait", {
+        outcome: reason,
+        placedTop,
+        afterTop,
+        awaitedRows: committed.length,
+        expected: items.length,
+        current: this.items.length,
+      });
+      return true;
+    };
     if (
-      committed.some((row) => row.status === "rejected") ||
-      this.initialAnchorInteracted ||
-      !this.isConnected ||
-      this.sessionKey !== session ||
-      this.scrollEl !== scroll ||
-      scroll.scrollTop !== placedTop ||
-      this.items.length !== items.length ||
-      this.items.some((item, index) => {
+      (committed.some((row) => row.status === "rejected") && stop("row-update-rejected")) ||
+      (this.initialAnchorInteracted && stop("user-input")) ||
+      (!this.isConnected && stop("detached")) ||
+      (this.sessionKey !== session && stop("session-changed")) ||
+      (this.scrollEl !== scroll && stop("surface-changed")) ||
+      ((afterTop = scroll.scrollTop) !== placedTop && stop("top-changed")) ||
+      (this.items.length !== items.length && stop("item-count-changed")) ||
+      (this.items.some((item, index) => {
         const original = items[index];
         return (
           item !== original &&
           !(item.type === "event" && original?.type === "event" && item.envelope === original.envelope)
         );
-      })
+      }) && stop("items-changed"))
     ) {
       return;
     }
-    const distance = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+    emitInitialAnchorProbe("after-row-wait", {
+      outcome: "passed",
+      placedTop,
+      afterTop,
+      awaitedRows: committed.length,
+      expected: items.length,
+      current: this.items.length,
+    });
+    const height = scroll.scrollHeight;
+    const client = scroll.clientHeight;
+    const top = scroll.scrollTop;
+    const distance = height - client - top;
+    emitInitialAnchorProbe("gap", {
+      height,
+      client,
+      top,
+      distance,
+      outcome: distance > BOTTOM_TOLERANCE_PX ? "correct" : "within-tolerance",
+    });
     if (distance > BOTTOM_TOLERANCE_PX) {
       this.handleBackToBottom();
     }
@@ -418,10 +498,9 @@ export class MetreTimeline extends LitElement {
     if (!el) {
       return;
     }
-    const atBottom = !isScrolledAwayFromBottom(
-      { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight },
-      BOTTOM_TOLERANCE_PX,
-    );
+    const metrics = { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+    const atBottom = !isScrolledAwayFromBottom(metrics, BOTTOM_TOLERANCE_PX);
+    emitInitialAnchorProbe("scroll-handler", { ...metrics, atBottom });
     this.wasAtBottom = atBottom;
     this.isUserScrolledUp = !atBottom;
     this.pinnedToBottom = atBottom;
@@ -443,6 +522,8 @@ export class MetreTimeline extends LitElement {
     if (!el) {
       return;
     }
-    el.scrollTop = el.scrollHeight;
+    const wantedTop = el.scrollHeight;
+    el.scrollTop = wantedTop;
+    emitInitialAnchorProbe("scroll-request", { wantedTop });
   }
 }
