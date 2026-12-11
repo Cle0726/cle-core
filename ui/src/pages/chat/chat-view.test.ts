@@ -47,6 +47,15 @@ import {
 import { renderWelcomeState } from "./components/chat-welcome.ts";
 import { describeRunStatus } from "./run-status-describe.ts";
 
+// unit tests run with isolate: false, so an earlier file in this worker (for
+// example chat-timeline-render.test.ts) may have already evaluated
+// ./components/chat-message.ts for real, which defeats the vi.mock calls in
+// this file. Drop the module cache before this file's imports are evaluated so
+// the graph below is re-imported with this file's mocks applied.
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
 const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
   vi.fn(async (state: ChatHeaderTestState) => {
     const agentId = state.agentsSelectedId ?? "main";
@@ -214,7 +223,12 @@ vi.mock("./chat-thread.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("./components/chat-message.ts", () => ({
+vi.mock("./components/chat-message.ts", async (importOriginal) => ({
+  // Keep the real exports this file does not override: with isolate: false an
+  // earlier or later file in the same worker can evaluate chat-message.ts
+  // through this mock, and a closed factory hides renderGroupedMessage from
+  // chat-timeline-render.ts.
+  ...(await importOriginal<typeof import("./components/chat-message.ts")>()),
   editingMessageSignature: () => "[]",
   getAssistantAttachmentAvailabilityRenderVersion: () => assistantAttachmentRenderVersionMock.value,
   renderMessageGroup: renderMessageGroupMock,
