@@ -432,6 +432,10 @@ describe("metre-live-layout docked three-stack width fit", () => {
     }
   });
 
+  it("keeps the center intrinsic width from shrinking the requested dock width", () => {
+    expect(dockRule(".stack-center")).toMatch(/flex-basis\s*:\s*0px\s*;/);
+  });
+
   it("preserves the 390px/520px panel minimums on 1440px+ wide screens", () => {
     const viewport = 1440;
     const wideSidebar = Math.min(240, 0.24 * viewport);
@@ -440,8 +444,8 @@ describe("metre-live-layout docked three-stack width fit", () => {
     expect(wideSidebar).toBe(240);
     expect(wideWorkbench).toBe(390);
     expect(wideCenterMin).toBe(520);
-    // .stack-center is flex: 1 1 auto, so it absorbs the leftover width and the
-    // three columns tile the viewport exactly: 240 + 810 + 390 = 1440.
+    // The dock center grows into the leftover width, so the three columns
+    // tile the viewport exactly: 240 + 810 + 390 = 1440.
     expect(wideSidebar + (viewport - wideSidebar - wideWorkbench) + wideWorkbench).toBe(viewport);
     expect(dockRule(".stack-center")).toMatch(/min-width\s*:\s*min\(var\(--metre-chat-min,\s*520px\),\s*37vw\)\s*;/);
     const workbench = dockRule(".stack-workbench");
