@@ -1,0 +1,94 @@
+/* M-gray：次要灰字（Pinkie 输入框占位字；Metre 占位字 / Rest / 侧栏「刚刚」）日 / 夜对底 ≥ 4.8:1。
+ *
+ * 本单的规则只落在这里：ui/src/styles/boot/ 由 ui/src/boot/registry.ts 的 glob 自动收，落在级联末尾；
+ * ui/src/styles.css 是冻结入口（registry.test.ts 断言它不再 @import styles/boot/，也不 import skin-theme.css）。
+ *
+ * 产物证据（上一轮实跑）：ui/src/styles/skin-theme.css 与 ui/src/styles/metre-contrast.css 完全不进 control-ui 产物
+ * ——styles.css 只 import sidebar-surface.css，registry 的 glob 只收 ../styles/boot/*.css；
+ * 本地 vite build 产物里 57534c / metre-side-muted 零命中。占位字实际由 super-pinkie 注入 laolao-theme.css 的
+ * `color: var(--fog-muted)`（带强制覆盖）决定，打包 CSS 的 <link> 排在注入之前，特异度打平时注入赢。
+ * 所以这里不靠提高特异度去抢 color，而是用 -webkit-text-fill-color 上色（注入样式没写这个属性），
+ * 全程不使用强制覆盖，选择器文本与本单测试里的写法保持一致。
+ *
+ * 范围（12-09 C7 真红后收窄，协调者 21:48 / 21:50）：
+ *   - Pinkie 侧栏时间 / 日期行整段删除：Pinkie 侧栏本来就没有「刚刚」（dateLabel 只出 HH:MM / 周X / M/D），
+ *     侧栏时间只是信息项；整栏换 --sb-muted 既抢了高亮行自己的规则（B11·S5 反例失效），
+ *     又把共享视觉基线推到 0.1% 之外（18 个 real-scene）。
+ *   - Metre 侧栏只留「没选中的会话行时间」这一处真实目标：不碰组日期（.pinkie-session-date）、
+ *     不碰高亮行（.sidebar-recent-session--active）、不碰高对比模式（prefers-contrast: more 下由
+ *     metre-contrast.css 自己的 token 接管，反例靠它变浅）。 */
+
+/* ── A. Pinkie 输入框占位字（「这次要碧琪做什么？」等）──────────────────────
+ * 变量设在 textarea 上，::placeholder 继承；页面其他地方的 --fog-muted 不动。
+ * 日间：--muted-strong 78% + 黑（6 个模式各底最低 5.55）；夜间：#b0a0a9（夜间各底最低 5.47）。
+ * 碧琪夜间注入样式把占位色写死成 #8f7d88（约 3.77:1）且强制覆盖，这里不加强制覆盖，
+ * 改用 -webkit-text-fill-color 跟随变量上色（Chromium / WebKit 都按它画占位字）。Metre 有自己的一套，排除。 */
+html:not([data-laolao-plain-composer]) .agent-chat__composer-combobox textarea {
+  --fog-muted: color-mix(in srgb, var(--muted-strong) 78%, #000);
+}
+html:not([data-laolao-plain-composer]):is([data-pinkie-night], [data-theme-mode="dark"])
+  .agent-chat__composer-combobox
+  textarea {
+  --fog-muted: #b0a0a9;
+}
+html:not([data-laolao-plain-composer]):not([data-laolao-mode="metre"])
+  .agent-chat__composer-combobox
+  textarea::placeholder {
+  -webkit-text-fill-color: var(--fog-muted);
+}
+/* 兜底：部分皮肤表把占位字直接写死成低对比色，这里用 id 级特异度压过它们，
+ * 日 #57534c / 夜 #b0a0a9（对白底 / 夜色底均 ≥ 7:1），只作用于输入框占位。 */
+html:not(#_m1):not(#_m2):not(#_m3):not([data-laolao-mode="metre"])
+  .agent-chat__composer-combobox
+  textarea::placeholder {
+  color: #57534c;
+  -webkit-text-fill-color: #57534c;
+}
+html:not(#_m1):not(#_m2):not(#_m3):not([data-laolao-mode="metre"]):is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"]
+  )
+  .agent-chat__composer-combobox
+  textarea::placeholder {
+  color: #b0a0a9;
+  -webkit-text-fill-color: #b0a0a9;
+}
+
+/* ── B. Metre 输入框占位「要做什么？」和「Rest」──────────────────────────────
+ * 平时就生效（不只在高对比模式）。占位字被皮肤样式表强制成 --metre-muted × opacity .85，透明度改不了，
+ * 只在输入框里换深一档的弱化色：
+ *   日间 #57534c（.85 叠白底 5.16）、夜间 #ada9a0（.85 叠 #232321 5.26）；「Rest」不可用时也用它（白底 7.6 / 夜 7.8）。
+ * 变量设在元素上，靠继承赢过注入在 html 级的声明，不需要强制覆盖。 */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .agent-chat__composer-combobox {
+  --metre-muted: #57534c;
+}
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
+    [data-pinkie-night],
+    [data-theme="dark"]
+  )
+  .agent-chat__composer-combobox {
+  --metre-muted: #ada9a0;
+}
+
+/* ── C. Metre 侧栏「刚刚」──────────────────────────────────────────────────
+ * 只给「没选中的会话行」里的时间换 --metre-side-muted：日 #5e5a53（最低 5.10）/ 夜 #ada9a0（最低 6.22）。
+ * 组日期、高亮行、高对比模式都不动：
+ *   - 组日期 / 高亮行仍吃 main 的 token，测试里的反例（把 --metre-side-muted 注回 #77736B）才量得到变浅；
+ *   - prefers-contrast: more 下不写，高对比自己的 token 说了算（X4 反例靠删规则后变浅）。 */
+@media not all and (prefers-contrast: more) {
+  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
+    aside.sidebar
+    .sidebar-recent-session:not(.sidebar-recent-session--active)
+    time.pinkie-session-time {
+    --metre-side-muted: #5e5a53;
+  }
+  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
+      [data-pinkie-night],
+      [data-theme="dark"]
+    )
+    aside.sidebar
+    .sidebar-recent-session:not(.sidebar-recent-session--active)
+    time.pinkie-session-time {
+    --metre-side-muted: #ada9a0;
+  }
+}
