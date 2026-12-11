@@ -214,26 +214,36 @@ vi.mock("./chat-thread.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("./components/chat-message.ts", () => ({
-  editingMessageSignature: () => "[]",
-  getAssistantAttachmentAvailabilityRenderVersion: () => assistantAttachmentRenderVersionMock.value,
-  renderMessageGroup: renderMessageGroupMock,
-  renderStreamGroup: (parts: Array<{ kind: string; text?: string }>) => {
-    const group = document.createElement("div");
-    group.className = "chat-stream-run";
-    for (const part of parts) {
-      const bubble = document.createElement("div");
-      if (part.kind === "reading-indicator") {
-        bubble.className = "chat-reading-indicator";
-      } else {
-        bubble.className = "chat-stream";
-        bubble.textContent = part.text ?? "";
+// Keep the real module's exports for everything this file does not override:
+// with `isolate: false` this mock is shared with sibling test files in the same
+// worker (e.g. chat-timeline-render.test.ts, which needs `renderGroupedMessage`
+// and `buildGroupedMessageRenderOptions`). A closed factory that drops those
+// exports makes whichever file runs second fail.
+vi.mock("./components/chat-message.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./components/chat-message.ts")>();
+  return {
+    ...actual,
+    editingMessageSignature: () => "[]",
+    getAssistantAttachmentAvailabilityRenderVersion: () =>
+      assistantAttachmentRenderVersionMock.value,
+    renderMessageGroup: renderMessageGroupMock,
+    renderStreamGroup: (parts: Array<{ kind: string; text?: string }>) => {
+      const group = document.createElement("div");
+      group.className = "chat-stream-run";
+      for (const part of parts) {
+        const bubble = document.createElement("div");
+        if (part.kind === "reading-indicator") {
+          bubble.className = "chat-reading-indicator";
+        } else {
+          bubble.className = "chat-stream";
+          bubble.textContent = part.text ?? "";
+        }
+        group.appendChild(bubble);
       }
-      group.appendChild(bubble);
-    }
-    return group;
-  },
-}));
+      return group;
+    },
+  };
+});
 
 vi.mock("../../lib/agents/tools-effective.ts", () => ({
   refreshVisibleToolsEffectiveForCurrentSession: refreshVisibleToolsEffectiveForCurrentSessionMock,
