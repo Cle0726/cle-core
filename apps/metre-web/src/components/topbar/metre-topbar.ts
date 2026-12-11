@@ -120,11 +120,22 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
     .title {
       flex: 1 1 auto;
       min-width: 0;
+      container: metre-session-title / inline-size;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .title-text {
+      display: block;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-size: 14px;
-      font-weight: 500;
+    }
+    /* Less than two em is not useful title space. Keep the accessible
+       heading and tooltip, without painting a cropped glyph near the controls. */
+    @container metre-session-title (max-width: 2em) {
+      .title-text {
+        opacity: 0;
+      }
     }
     .running-pill {
       flex: 0 0 auto;
@@ -282,7 +293,9 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       >
         ☰
       </button>
-      <span class="title" title=${model.title}>${model.title}</span>
+      <span class="title" role="heading" aria-level="1" aria-label=${model.title} title=${model.title}>
+        <span class="title-text">${model.title}</span>
+      </span>
       ${model.runningLabel
         ? html`
             <button
