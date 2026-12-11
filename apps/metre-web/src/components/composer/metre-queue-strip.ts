@@ -273,7 +273,7 @@ export class MetreQueueStrip extends LitElement {
                     type="button"
                     class="clear"
                     aria-label="全部清空"
-                    ?disabled=${this.disabled}
+                    ?disabled=${!this.canClear}
                     @click=${this.emitClear}
                   >
                     清空
@@ -402,7 +402,15 @@ export class MetreQueueStrip extends LitElement {
     );
   }
 
+  private get canClear(): boolean {
+    return !this.disabled && this.items.some((item) => !queueItemInFlight(item));
+  }
+
   private readonly emitClear = (): void => {
+    // The DOM can still contain the old enabled button until Lit repaints.
+    if (!this.canClear) {
+      return;
+    }
     this.dispatchEvent(new CustomEvent<void>(QUEUE_CLEAR_EVENT, { bubbles: true, composed: true }));
   };
 }
