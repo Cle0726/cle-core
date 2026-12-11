@@ -67,8 +67,14 @@ export class MetreLiveLayout extends LitElement {
 
   @state() private preferredWidth: number | null = null;
   @state() private resizeRange: { min: number; max: number; value: number } | null = null;
-  private resizeDrag: { pointerId: number; startX: number; startWidth: number; width?: number } | null =
-    null;
+  private resizeDrag: {
+    pointerId: number;
+    handle: HTMLElement;
+    startX: number;
+    startWidth: number;
+    previousPreferredWidth: number | null;
+    width?: number;
+  } | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
   override connectedCallback(): void {
@@ -80,14 +86,14 @@ export class MetreLiveLayout extends LitElement {
   override disconnectedCallback(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
-    this.resizeDrag = null;
+    this.cancelResize();
     super.disconnectedCallback();
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if ((changed.has("splitMode") || changed.has("workbenchOpen")) &&
         (this.splitMode !== "dock" || !this.workbenchOpen)) {
-      this.resizeDrag = null;
+      this.cancelResize();
     }
   }
 
@@ -136,11 +142,20 @@ export class MetreLiveLayout extends LitElement {
 
   private observeResizeRange(): void {
     const row = this.renderRoot.querySelector<HTMLElement>(".row-body");
-    if (!row || typeof ResizeObserver !== "function") { return; }
+    if (!this.isConnected || !row || typeof ResizeObserver !== "function") {
+      return;
+    }
     this.resizeObserver?.disconnect();
-    this.resizeObserver = new ResizeObserver(() => this.syncResizeRange());
-    this.resizeObserver.observe(row);
-    for (const pane of row.querySelectorAll(".stack-sidebar, .stack-workbench")) { this.resizeObserver.observe(pane); }
+    const observer = new ResizeObserver(() => {
+      if (this.isConnected && this.resizeObserver === observer) {
+        this.syncResizeRange();
+      }
+    });
+    this.resizeObserver = observer;
+    observer.observe(row);
+    for (const pane of row.querySelectorAll(".stack-sidebar, .stack-workbench")) {
+      observer.observe(pane);
+    }
   }
 
   protected override firstUpdated(): void {
@@ -156,8 +171,15 @@ export class MetreLiveLayout extends LitElement {
     const bounds = this.resizeLimits();
     if (!bounds) { return; }
     event.preventDefault();
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    this.resizeDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth: bounds.value };
+    const handle = event.currentTarget as HTMLElement;
+    handle.setPointerCapture(event.pointerId);
+    this.resizeDrag = {
+      pointerId: event.pointerId,
+      handle,
+      startX: event.clientX,
+      startWidth: bounds.value,
+      previousPreferredWidth: this.preferredWidth,
+    };
   }
 
   private moveResize(event: PointerEvent): void {
@@ -197,18 +219,41 @@ export class MetreLiveLayout extends LitElement {
 
   private finishResize(event: PointerEvent): void {
     const drag = this.resizeDrag;
-    if (drag?.pointerId !== event.pointerId) { return; }
-    this.resizeDrag = null;
-    const handle = event.currentTarget as HTMLElement;
-    if (handle.hasPointerCapture(event.pointerId)) {
-      handle.releasePointerCapture(event.pointerId);
+    if (drag?.pointerId !== event.pointerId) {
+      return;
     }
-    if (drag.width !== undefined && this.resizeLimits()) {
-      writeSavedPanelWidth(this.resizeStorage(), drag.width);
+    const bounds = this.resizeLimits();
+    if (!bounds) {
+      this.cancelResize();
+      return;
+    }
+    this.resizeDrag = null;
+    this.releaseResizeCapture(drag.handle, drag.pointerId);
+    if (drag.width !== undefined) {
+      const width = this.clampWidth(bounds, drag.width);
+      this.preferredWidth = width;
+      writeSavedPanelWidth(this.resizeStorage(), width);
+    }
+  }
+
+  private cancelResize(event?: PointerEvent): void {
+    const drag = this.resizeDrag;
+    if (!drag || (event && event.pointerId !== drag.pointerId)) {
+      return;
+    }
+    this.resizeDrag = null;
+    this.preferredWidth = drag.previousPreferredWidth;
+    this.releaseResizeCapture(drag.handle, drag.pointerId);
+  }
+
+  private releaseResizeCapture(handle: HTMLElement, pointerId: number): void {
+    if (handle.hasPointerCapture(pointerId)) {
+      handle.releasePointerCapture(pointerId);
     }
   }
 
   private resetWidth(): void {
+    this.cancelResize();
     this.preferredWidth = null;
     try {
       this.resizeStorage()?.removeItem(PANEL_WIDTH_STORAGE_KEY);
@@ -451,8 +496,8 @@ export class MetreLiveLayout extends LitElement {
                   @pointerdown=${this.startResize}
                   @pointermove=${this.moveResize}
                   @pointerup=${this.finishResize}
-                  @pointercancel=${this.finishResize}
-                  @lostpointercapture=${this.finishResize}
+                  @pointercancel=${this.cancelResize}
+                  @lostpointercapture=${this.cancelResize}
                   @dblclick=${this.resetWidth}
                 ></div>`
               : nothing}
