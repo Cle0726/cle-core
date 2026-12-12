@@ -11,8 +11,9 @@
 // is intentionally not wired into `metre-app.ts`, the composer, or any other K8-3
 // surface -- that integration lands with later K8-3 composer work.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import {
   ATTACHMENT_KIND_LABEL,
   INITIAL_ATTACHMENT_MODEL,
@@ -94,13 +95,37 @@ export class MetreAttachmentTray extends LitElement {
     );
   }
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    const previous = changed.get("model");
+    const focused = this.shadowRoot?.activeElement;
+    if (!previous || !focused || this.model.entries.length === 0) {
+      return;
+    }
+    const buttons = [...this.renderRoot.querySelectorAll<HTMLButtonElement>(".remove")];
+    const index = buttons.findIndex((button) => button === focused);
+    if (index < 0) {
+      return;
+    }
+    const remaining = new Set(this.model.entries.map((entry) => entry.file.id));
+    if (remaining.has(previous.entries[index]!.file.id)) {
+      return;
+    }
+    // The focused chip itself disappeared. Hand focus to its next surviving
+    // neighbor (or the previous one at the end) before Lit removes the node.
+    const next = previous.entries.findIndex((entry, i) => i > index && remaining.has(entry.file.id));
+    const neighbor = next >= 0 ? next : previous.entries.findLastIndex((entry) => remaining.has(entry.file.id));
+    buttons[neighbor]?.focus();
+  }
+
   override render(): TemplateResult | typeof nothing {
     if (this.model.entries.length === 0) {
       return nothing;
     }
     return html`
       <div class="tray" role="list" aria-label="附件">
-        ${this.model.entries.map(
+        ${repeat(
+          this.model.entries,
+          (entry) => entry.file.id,
           (entry) => html`
             <span class="chip" role="listitem">
               <span class="kind">${ATTACHMENT_KIND_LABEL[entry.kind]}</span>

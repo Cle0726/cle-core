@@ -84,6 +84,46 @@ describe("metre-attachment-tray", () => {
     expect(removeButton.getAttribute("aria-label")).toBe("移除附件 我的文件.docx");
   });
 
+  it("keeps an already focused remove action bound to its file when an earlier chip disappears", async () => {
+    const entries = ["a", "b", "c"].map((id) => entry({ file: file({ id, name: id + ".png" }) }));
+    const { el } = await mountTray({ entries });
+    const root = el.shadowRoot!;
+    const focused = root.querySelectorAll<HTMLButtonElement>(".remove")[1]!;
+    focused.focus();
+    expect(root.activeElement).toBe(focused);
+    const removed = vi.fn();
+    el.addEventListener("attachment-removed", (event) => {
+      removed((event as CustomEvent<AttachmentRemovedEventDetail>).detail.id);
+    });
+    // The owner publishes a new snapshot; the keyboard user hasn't moved from b.
+    el.model = { entries: ["b", "c"].map((id) => entry({ file: file({ id, name: id + ".png" }) })) };
+    await el.updateComplete;
+    expect(removed).not.toHaveBeenCalled();
+    expect(root.activeElement).toBe(focused);
+    (root.activeElement as HTMLButtonElement).click();
+    expect(removed.mock.calls).toEqual([["b"]]);
+    expect(focused.getAttribute("aria-label")).toBe("移除附件 b.png");
+  });
+
+  it("moves to a surviving neighbor only when the removed chip owned focus", async () => {
+    const entries = ["a", "b", "c"].map((id) => entry({ file: file({ id, name: id + ".png" }) }));
+    const { container, el } = await mountTray({ entries });
+    const root = el.shadowRoot!;
+    root.querySelectorAll<HTMLButtonElement>(".remove")[1]!.focus();
+    el.model = { entries: [entries[0]!, entries[2]!] };
+    await el.updateComplete;
+    expect(root.activeElement?.getAttribute("aria-label")).toBe("移除附件 c.png");
+    el.model = { entries: [entries[0]!] };
+    await el.updateComplete;
+    expect(root.activeElement?.getAttribute("aria-label")).toBe("移除附件 a.png");
+    const outside = document.createElement("button");
+    container.append(outside);
+    outside.focus();
+    el.model = { entries: [entries[2]!] };
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
+  });
+
   it("dispatches attachment-removed with exactly the clicked entry's file id, not any other entry's", async () => {
     const model: AttachmentModel = {
       entries: [
