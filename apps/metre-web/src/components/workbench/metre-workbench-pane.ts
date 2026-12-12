@@ -174,6 +174,10 @@ export class MetreWorkbenchPane extends LitElement {
   }
 
   private handleTabKeydown(event: KeyboardEvent, index: number): void {
+    // The nested close button owns its native keyboard activation.
+    if (event.target !== event.currentTarget) {
+      return;
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       const tab = this.tabs[index];
