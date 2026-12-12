@@ -649,7 +649,9 @@ export function parseBackgroundPayload(kind: string, payload: unknown): ParsedBa
         ? "后台任务已完成"
         : rawStatus === "failed"
           ? "后台任务失败"
-          : "后台任务运行中";
+          : rawStatus === "pending"
+            ? "后台任务等待执行"
+            : "后台任务运行中";
   const detail =
     readFieldStr(payload, "summary") ??
     readFieldStr(payload, "command") ??
