@@ -108,7 +108,24 @@ function selfTest() {
   assert.equal(reply("pinkie.engines.diff", {}, 0), undefined);
   assert.equal(reply("sessions.patch", {}, 0), undefined);
   assert(possibleWrite.test("sessions.patch"));
-  console.log("diff-transition helper: offline identity, fixture, and red/green assertion checks passed");
+  const opened = [];
+  globalThis.location = new URL("http://127.0.0.1:43117/metre/");
+  globalThis.window = { WebSocket: class WitnessCtor {
+    constructor(input) { opened.push(input); }
+  } };
+  try {
+    restrictWebSockets();
+    new window.WebSocket("ws://127.0.0.1:43117/");
+    for (const wrong of ["ws://127.0.0.1:43117/ws", "ws://127.0.0.1:43117/?s=1",
+      "ws://127.0.0.1:43118/", "wss://127.0.0.1:43117/", "ws://example.invalid:43117/"]) {
+      assert.throws(() => new window.WebSocket(wrong));
+    }
+    assert.deepEqual(opened, ["ws://127.0.0.1:43117/"]);
+  } finally {
+    delete globalThis.location;
+    delete globalThis.window;
+  }
+  console.log("diff-transition helper: offline identity, fixture, root-only socket, and red/green assertions passed");
 }
 
 // Capture-only guard: routes stay on the synthetic host; never use a real gateway.
@@ -119,7 +136,7 @@ function restrictWebSockets() {
     constructor(input, protocols) {
       const u = new URL(input, location.href);
       if (u.protocol !== "ws:" || u.hostname !== location.hostname ||
-          u.port !== location.port || u.pathname !== "/ws") {
+          u.port !== location.port || u.pathname !== "/" || u.search || u.hash || u.username || u.password) {
         throw new Error("non-fixture gateway connection rejected");
       }
       if (protocols === undefined) super(input);
@@ -289,7 +306,7 @@ async function run() {
     }
     if (pathname === "/metre/control-ui-config.json") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-        metreWebEnabled: true, basePath: "/metre", wsUrl: "ws://127.0.0.1:" + port + "/ws",
+        metreWebEnabled: true, basePath: "/metre",
       }));
       return;
     }
@@ -302,7 +319,9 @@ async function run() {
   });
 
   const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ server, path: "/ws" });
+  // The production resolver strips "/metre" from the bootstrap basePath.
+  // main.test.ts pins the resulting standalone gateway endpoint to "/".
+  const wss = new WebSocketServer({ server, path: "/" });
   const state = { connections: [], writes: [], outOfScopeReads: [] };
   wss.on("connection", (socket) => {
     const send = (msg) => socket.send(JSON.stringify(msg));
