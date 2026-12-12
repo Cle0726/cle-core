@@ -204,6 +204,7 @@ export class MetreSessionMeta extends LitElement {
     if (event.key === "Enter") {
       event.preventDefault();
       this.commitEdit();
+      this.returnFocusToTitle();
       return;
     }
     if (event.key === "Escape") {
@@ -230,7 +231,6 @@ export class MetreSessionMeta extends LitElement {
     const { state: nextTitleEdit, committed } = commitTitleEdit(this.titleEdit);
     this.titleEdit = nextTitleEdit;
     this.lastModelTitle = nextTitleEdit.original;
-    this.returnFocusToTitle();
     if (committed !== null) {
       this.dispatchEvent(
         new CustomEvent<SessionMetaRenameDetail>(SESSION_META_RENAME_EVENT, {
