@@ -81,6 +81,10 @@ try {
             // No rpc, transport, credentials, native bridge or action handlers.
             for(const k of ["engine-select","engine-model-select","metre-composer-submit","metre-composer-abort"])
               app.addEventListener(k,()=>intents.push(k));
+            // The shell closes the overlay from window capture. Snapshot the target's actual
+            // ownership *before* that handler can detach its row; sample consumption afterwards.
+            const ownersAtDispatch=new WeakMap();let classifyAtDispatch=()=>"not-ready";
+            window.addEventListener("keydown",e=>ownersAtDispatch.set(e,classifyAtDispatch(e.composedPath()[0])),true);
             document.body.append(app);await app.updateComplete;
             const composer=app.shadowRoot.querySelector("metre-composer-bar");await composer.updateComplete;
             const el=composer.querySelector('metre-engine-menu[slot="leading"]');await el.updateComplete;
@@ -89,8 +93,9 @@ try {
             if(!assigned())throw Error("not the real composer leading slot");
             const kind=n=>n?.getAttribute?.("data-testid")==="model-chip"?"model":n?.getAttribute?.("data-testid")==="engine-chip"?"engine":
               n?.matches?.("button.row")&&root.contains(n)?"row":n?.matches?.("button.model-row")&&root.contains(n)?"model-row":"other";
+            classifyAtDispatch=kind;
             const active=()=>{let a=document.activeElement;while(a?.shadowRoot?.activeElement)a=a.shadowRoot.activeElement;return a;};
-            document.addEventListener("keydown",e=>{if(["Tab","Escape","Enter"].includes(e.key))keys.push([e.key,kind(e.composedPath()[0]),e.isTrusted,e.defaultPrevented]);},true);
+            document.addEventListener("keydown",e=>{if(["Tab","Escape","Enter"].includes(e.key))keys.push([e.key,ownersAtDispatch.get(e),e.isTrusted,e.defaultPrevented]);},true);
             document.addEventListener("click",e=>clicks.push([kind(e.composedPath()[0]),e.isTrusted]),true);
             const orig=query(".model-chip");
             async function settle(){await app.updateComplete;await composer.updateComplete;await el.updateComplete;
