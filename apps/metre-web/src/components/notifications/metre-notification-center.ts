@@ -10,6 +10,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import type { MetreNotification, NotificationKind } from "./notification-store.js";
 
@@ -188,7 +189,7 @@ export class MetreNotificationCenter extends LitElement {
         <button type="button" @click=${this.handleClearAll}>清空</button>
       </div>
       <ul aria-label="通知列表">
-        ${this.items.map((item) => this.renderItem(item))}
+        ${repeat(this.items, (item) => item.id, (item) => this.renderItem(item))}
       </ul>
     `;
   }
