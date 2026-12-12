@@ -242,3 +242,112 @@ describe("metre-command-palette", () => {
     expect(el.shadowRoot?.innerHTML).not.toMatch(banned);
   });
 });
+
+describe("let the IME keep the mounted palette input", () => {
+  let host: HTMLDivElement;
+  let opener: HTMLButtonElement;
+  let el: MetreCommandPalette;
+  let input: HTMLInputElement;
+  let closeCount: number;
+  let intents: string[];
+  let outerKeys: KeyboardEvent[];
+
+  beforeEach(async () => {
+    host = document.createElement("div");
+    opener = document.createElement("button");
+    opener.textContent = "启动假的命令面板";
+    el = document.createElement("metre-command-palette") as MetreCommandPalette;
+    el.candidates = [
+      { id: "fixture-one", kind: "action", label: "测试选项甲" },
+      { id: "fixture-two", kind: "action", label: "测试选项乙" },
+    ];
+    closeCount = 0;
+    intents = [];
+    outerKeys = [];
+    el.addEventListener("metre-command-close", () => {
+      closeCount += 1;
+      el.open = false;
+    });
+    el.addEventListener("metre-command-run", (event) => {
+      // The harness never mounts a command executor or an app.
+      intents.push((event as CustomEvent<{ commandId: string }>).detail.commandId);
+    });
+    host.addEventListener("keydown", (event) => outerKeys.push(event));
+    host.append(opener, el);
+    document.body.append(host);
+    opener.focus();
+    el.open = true;
+    await el.updateComplete;
+    const field = queryInput(el);
+    if (!field) {
+      throw new Error("palette combobox missing");
+    }
+    input = field;
+    expect(el.shadowRoot?.activeElement).toBe(input);
+    input.value = "测试";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
+    await el.updateComplete;
+  });
+
+  afterEach(() => host.remove());
+
+  function sendKey(key: string, mode: KeyboardEventInit = {}): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      ...mode,
+    });
+    input.dispatchEvent(event);
+    return event;
+  }
+
+  it.each([
+    ["Escape", { isComposing: true }],
+    ["Enter", { isComposing: true }],
+    ["ArrowDown", { isComposing: true }],
+    ["ArrowUp", { isComposing: true }],
+    ["Escape", { keyCode: 229 }],
+    ["Enter", { keyCode: 229 }],
+    ["ArrowDown", { keyCode: 229 }],
+    ["ArrowUp", { keyCode: 229 }],
+  ] as const)("leaves IME %s %o to the input method", async (key, mode) => {
+    const previous = input.getAttribute("aria-activedescendant");
+    expect(previous).toBe("metre-command-option-0");
+    const event = sendKey(key, mode);
+    await el.updateComplete;
+    expect({
+      composingSignal: event.isComposing || event.keyCode === 229,
+      forwardedUncancelled: outerKeys.length === 1 && outerKeys[0] === event && !event.defaultPrevented,
+      open: el.open,
+      focusRetained: el.shadowRoot?.activeElement === input && input.isConnected,
+      closeCount,
+      intents,
+      selection: input.getAttribute("aria-activedescendant"),
+      query: input.value,
+    }).toEqual({
+      composingSignal: true,
+      forwardedUncancelled: true,
+      open: true,
+      focusRetained: true,
+      closeCount: 0,
+      intents: [],
+      selection: previous,
+      query: "测试",
+    });
+  });
+
+  it("keeps ordinary arrow selection, Enter intent, Escape and focus return", async () => {
+    expect(sendKey("ArrowDown").defaultPrevented).toBe(true);
+    await el.updateComplete;
+    expect(input.getAttribute("aria-activedescendant")).toBe("metre-command-option-1");
+    expect(sendKey("Enter").defaultPrevented).toBe(true);
+    expect(intents).toEqual(["fixture-two"]);
+    expect(sendKey("Escape").defaultPrevented).toBe(true);
+    await el.updateComplete;
+    expect(closeCount).toBe(1);
+    expect(el.open).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+});
