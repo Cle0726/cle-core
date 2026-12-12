@@ -3,6 +3,7 @@
 
 import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { DiffTreeNode } from "./diff-tree-store.ts";
 import type { DiffFileStatus } from "./diff-parser.ts";
 
@@ -163,8 +164,14 @@ export class MetreDiffTree extends LitElement {
 
   override render(): TemplateResult {
     return html`<ul role="tree" aria-label="改动文件">
-      ${this.nodes.map((node) => this.renderNode(node, 0))}
+      ${this.renderNodes(this.nodes, 0)}
     </ul>`;
+  }
+
+  private renderNodes(nodes: readonly DiffTreeNode[], depth: number) {
+    // A refreshed patch may insert a sibling before the focused row. Preserve the
+    // actual button by path and kind (a file and directory may share one path).
+    return repeat(nodes, (node) => `${node.kind}:${node.key}`, (node) => this.renderNode(node, depth));
   }
 
   private renderNode(node: DiffTreeNode, depth: number): TemplateResult {
@@ -189,7 +196,7 @@ export class MetreDiffTree extends LitElement {
         </button>
         ${open
           ? html`<ul role="group">
-              ${node.children.map((child) => this.renderNode(child, depth + 1))}
+              ${this.renderNodes(node.children, depth + 1)}
             </ul>`
           : nothing}
       </li>`;
