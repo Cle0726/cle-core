@@ -245,17 +245,61 @@ describe("metre-sidebar-panel keyword filter", () => {
     expect(el.shadowRoot!.querySelector(".filter-clear")).toBeNull();
   });
 
-  it("Escape in the filter input blurs it without throwing or clearing the keyword", async () => {
-    const { el } = await mountSidebarPanel();
-    filterInput(el).value = "会话";
-    filterInput(el).dispatchEvent(new Event("input", { bubbles: true }));
+  it("ordinary Escape blurs the filter without clearing the keyword or leaking to its host", async () => {
+    const { container, el } = await mountSidebarPanel();
+    const input = filterInput(el);
+    input.value = "会话";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     await el.updateComplete;
-    filterInput(el).focus();
+    input.focus();
+    expect(el.shadowRoot!.activeElement).toBe(input);
+    const onHostKey = vi.fn();
+    container.addEventListener("keydown", onHostKey);
 
-    expect(() => dispatchKeydown(filterInput(el), "Escape")).not.toThrow();
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(escape);
     await el.updateComplete;
 
-    expect(filterInput(el).value).toBe("会话");
+    expect(el.shadowRoot!.activeElement).not.toBe(input);
+    expect(input.value).toBe("会话");
+    expect(onHostKey).not.toHaveBeenCalled();
+    expect(escape.defaultPrevented).toBe(false);
+  });
+
+  it.each([
+    { label: "active composition", isComposing: true, keyCode: 27 },
+    { label: "IME fallback 229", isComposing: false, keyCode: 229 },
+  ])("lets $label Escape reach IME without moving filter focus", async ({ isComposing, keyCode }) => {
+    const { container, el } = await mountSidebarPanel();
+    const input = filterInput(el);
+    input.value = "会话";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await el.updateComplete;
+    input.focus();
+    expect(el.shadowRoot!.activeElement).toBe(input);
+    const onHostKey = vi.fn();
+    container.addEventListener("keydown", onHostKey);
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      isComposing,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    Object.defineProperty(escape, "keyCode", { value: keyCode });
+
+    input.dispatchEvent(escape);
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.activeElement).toBe(input);
+    expect(input.value).toBe("会话");
+    expect(escape.defaultPrevented).toBe(false);
+    expect(onHostKey).toHaveBeenCalledExactlyOnceWith(escape);
   });
 });
 
