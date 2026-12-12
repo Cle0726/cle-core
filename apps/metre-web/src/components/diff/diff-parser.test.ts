@@ -76,6 +76,30 @@ index 9999999..aaaaaaa 100644
 const MULTI_FILE_SAMPLE = `${MODIFIED_SAMPLE}${ADDED_SAMPLE}${DELETED_SAMPLE}`;
 
 describe("parseUnifiedDiff", () => {
+  it("decodes stock Git octets and escapes for mixed quoted/unquoted rename-only headers", () => {
+    // A literal backslash before the characters '350' is not an octal escape.
+    const diff = String.raw`diff --git a/plain.txt "b/docs/\350\257\264\\350.txt"
+similarity index 100%
+rename from plain.txt
+rename to "docs/\350\257\264\\350.txt"
+diff --git "a/docs/tab\tquote\".txt" b/renamed.txt
+similarity index 100%
+rename from "docs/tab\tquote\".txt"
+rename to renamed.txt
+`;
+    const files = parseUnifiedDiff(diff).files;
+    expect(files.map(({oldPath,newPath,status}) => [oldPath,newPath,status])).toEqual([
+      ["plain.txt", "docs/说\\350.txt", "renamed"], ['docs/tab\tquote".txt', "renamed.txt", "renamed"],
+    ]);
+  });
+
+  it("keeps header-like removed and added lines inside their original file's hunk", () => {
+    const text = "diff --git a/header.txt b/header.txt\n--- a/header.txt\n+++ b/header.txt\n@@ -1 +1 @@\n--- a/old\n+++ b/new\n";
+    const file = parseUnifiedDiff(text).files[0]!;
+    expect([file.oldPath, file.newPath, file.additions, file.deletions]).toEqual(["header.txt", "header.txt", 1, 1]);
+    expect(file.hunks[0]?.lines.map(({ content }) => content)).toEqual(["-- a/old", "++ b/new"]);
+  });
+
   it("parses a single modified file with additions and deletions", () => {
     const result = parseUnifiedDiff(MODIFIED_SAMPLE);
     expect(result.truncated).toBe(false);
