@@ -15,6 +15,7 @@ function keydownEvent(init: {
   ctrlKey?: boolean;
   metaKey?: boolean;
   isComposing?: boolean;
+  repeat?: boolean;
   keyCode?: number;
 }): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
@@ -22,6 +23,7 @@ function keydownEvent(init: {
     shiftKey: init.shiftKey ?? false,
     ctrlKey: init.ctrlKey ?? false,
     metaKey: init.metaKey ?? false,
+    repeat: init.repeat ?? false,
     bubbles: true,
     cancelable: true,
   });
@@ -170,6 +172,64 @@ describe("metre-composer-bar submit via Enter", () => {
     textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
 
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("emits one submit for a plain Enter press followed by its automatic repeats", async () => {
+    const { el } = await mountComposerBar({ value: "本地合成草稿" });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    const first = keydownEvent({ key: "Enter" });
+    const repeatEnter = keydownEvent({ key: "Enter", repeat: true });
+    textarea(el).dispatchEvent(first);
+    textarea(el).dispatchEvent(repeatEnter);
+
+    expect(first.defaultPrevented).toBe(true);
+    expect(repeatEnter.defaultPrevented).toBe(true);
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves plain repeating Enter to insert newlines in modifier-enter mode", async () => {
+    const { el } = await mountComposerBar({ value: "多行草稿", sendKey: "modifier-enter" });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    const repeatEnter = keydownEvent({ key: "Enter", repeat: true });
+    textarea(el).dispatchEvent(repeatEnter);
+
+    expect(repeatEnter.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
+  });
+
+  it.each(["ctrlKey", "metaKey"] as const)(
+    "does not replay an accepted %s+Enter send key",
+    async (modifier) => {
+      const { el } = await mountComposerBar({ value: "本地合成草稿", sendKey: "modifier-enter" });
+      const submitHandler = vi.fn();
+      el.addEventListener("metre-composer-submit", submitHandler);
+
+      textarea(el).dispatchEvent(keydownEvent({ key: "Enter", [modifier]: true }));
+      const repeatEnter = keydownEvent({ key: "Enter", [modifier]: true, repeat: true });
+      textarea(el).dispatchEvent(repeatEnter);
+
+      expect(repeatEnter.defaultPrevented).toBe(true);
+      expect(submitHandler).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("leaves repeating Shift+Enter and IME commit to the active input", async () => {
+    const { el } = await mountComposerBar({ value: "本地合成草稿" });
+    const submitHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+
+    const newline = keydownEvent({ key: "Enter", shiftKey: true, repeat: true });
+    const ime = keydownEvent({ key: "Enter", keyCode: 229, repeat: true });
+    textarea(el).dispatchEvent(newline);
+    textarea(el).dispatchEvent(ime);
+
+    expect(newline.defaultPrevented).toBe(false);
+    expect(ime.defaultPrevented).toBe(false);
+    expect(submitHandler).not.toHaveBeenCalled();
   });
 
   it("honors sendKey='modifier-enter': plain Enter does not submit, Ctrl+Enter and Cmd+Enter submit", async () => {
@@ -506,6 +566,32 @@ describe("metre-composer-bar slash command menu", () => {
 
     expect(el.value).toBe("/compact ");
     expect(el.shadowRoot!.querySelector("metre-slash-menu-view")).toBeNull();
+  });
+
+  it("does not send a completed slash draft on a repeat from the same physical Enter", async () => {
+    const { el } = await mountComposerBar({
+      value: "/",
+      slashCommands: [{ id: "help", label: "查看帮助" }],
+    });
+    const submitHandler = vi.fn();
+    const inputHandler = vi.fn();
+    el.addEventListener("metre-composer-submit", submitHandler);
+    el.addEventListener("metre-composer-input", inputHandler);
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    await el.updateComplete;
+    expect(el.value).toBe("/help ");
+    expect(inputHandler).toHaveBeenCalledTimes(1);
+    expect(submitHandler).not.toHaveBeenCalled();
+
+    const repeatEnter = keydownEvent({ key: "Enter", repeat: true });
+    textarea(el).dispatchEvent(repeatEnter);
+    expect(repeatEnter.defaultPrevented).toBe(true);
+    expect(submitHandler).not.toHaveBeenCalled();
+
+    textarea(el).dispatchEvent(keydownEvent({ key: "Enter" }));
+    expect(submitHandler).toHaveBeenCalledTimes(1);
+    expect(submitHandler.mock.calls[0]![0].detail.value).toBe("/help ");
   });
 
   it("Shift+Enter in the open slash menu does not fill or submit", async () => {

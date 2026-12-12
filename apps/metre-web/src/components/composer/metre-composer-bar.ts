@@ -733,7 +733,10 @@ export class MetreComposerBar extends LitElement {
       return;
     }
     event.preventDefault();
-    this.trySubmit();
+    // A held Enter must not send again or submit the completion accepted by its first keydown.
+    if (!event.repeat) {
+      this.trySubmit();
+    }
   };
 
   private handleEscapeKey(event: KeyboardEvent): void {
