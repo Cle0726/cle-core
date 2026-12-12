@@ -10,6 +10,7 @@ import {
 } from "./metre-approval-modal.ts";
 import { ApprovalController, type ApprovalRequestPort } from "./approval-controller.ts";
 import { buildApprovalQueue } from "./approval-queue-store.ts";
+import type { MetreAskCard } from "./metre-ask-card.ts";
 import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
 import type { ExecApprovalsFile, ExecApprovalsGateway, ExecApprovalsSnapshot } from "../permissions/perm-policy.ts";
 
@@ -200,6 +201,43 @@ describe("metre-approval-modal", () => {
 });
 
 describe("metre-approval-modal / ask_user routing", () => {
+  it.each([
+    { id: "question-b", threadId: "agent:main:main" },
+    { id: "question-a", threadId: "agent:main:other" },
+  ])("does not project another request's unsent answer into $threadId/$id", async (next) => {
+    const first = record({
+      id: "question-a",
+      source: "user_question",
+      payload: { question: "Which color?", options: ["Blue"] },
+    });
+    const { el } = await mountModal(buildApprovalQueue([first]));
+    async function fields() {
+      await el.updateComplete;
+      const card = el.shadowRoot!.querySelector<MetreAskCard>("metre-ask-card")!;
+      await card.updateComplete;
+      return {
+        input: card.shadowRoot!.querySelector<HTMLInputElement>(".ask-card__freetext-input")!,
+        submit: card.shadowRoot!.querySelector<HTMLButtonElement>(".ask-card__btn--primary")!,
+      };
+    }
+
+    const original = await fields();
+    original.input.value = "my unsubmitted draft";
+    original.input.dispatchEvent(new Event("input"));
+    // A replay rebuild for the same request must not erase ongoing typing.
+    el.queue = buildApprovalQueue([{ ...first }]);
+    const replay = await fields();
+    expect(replay.input).toBe(original.input);
+    expect(replay.input.value).toBe("my unsubmitted draft");
+    expect(replay.submit.disabled).toBe(false);
+
+    // Equal question text is not evidence that this is the same request.
+    el.queue = buildApprovalQueue([{ ...first, ...next }]);
+    const replacement = await fields();
+    expect(replacement.input.value).toBe("");
+    expect(replacement.submit.disabled).toBe(true);
+  });
+
   it("renders metre-ask-card instead of the approve/reject card for a user_question item with a valid payload", async () => {
     const queue = buildApprovalQueue([
       record({ source: "user_question", payload: { question: "继续吗？", options: ["是", "否"] } }),
