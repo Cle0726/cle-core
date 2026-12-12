@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Paired, exact native keyboard/pointer focus after closing the empty Metre Workbench.
+// Paired, exact keyboard/pointer focus and shadow-boundary witness for empty Workbench close.
 // The stock 471 loopback mock furnishes the same read-only main chat in both arms.
 
 import assert from "node:assert/strict";
@@ -16,14 +16,14 @@ const repoRoot = path.resolve(scriptDir, "..", "..");
 
 const helperScript = "tools/pr-shots/metre-empty-workbench-drawer.mjs";
 const pins = Object.freeze({
-  baseline: "54106f41ef55b1655878fecc1f1f6b41d43cc070",
-  candidate: "a861d0f44f13b47fe91818ac6f2654000225e58d",
+  parentHelper: "ae166828cba1a41c4bfd3f5db444c59310640f58",
+  original: "54106f41ef55b1655878fecc1f1f6b41d43cc070",
+  baseline: "a861d0f44f13b47fe91818ac6f2654000225e58d",
+  candidate: "28e9f73a244566059354990015d89546b15b1570",
   product: Object.freeze({
-    "apps/metre-web/src/components/metre-app.ts": "537145475e75be88b1185dadc4652c2c59fa1421",
-    "apps/metre-web/src/components/topbar/metre-topbar.ts":
-      "4c9bdc9744837ef8610aec509a9d43c2aa708efa",
+    "apps/metre-web/src/components/metre-app.ts": "2179672d6cabd969c0b88763a8e30e960404c12a",
     "apps/metre-web/src/components/workbench/metre-workbench-pane.test.ts":
-      "d0ea5fb684ddc435005a9afc5a762211560737b5",
+      "6cb584cfb92c26e04a919e741cc856b62d73a694",
   }),
 });
 assert.equal(process.env.GITHUB_ACTIONS, "true", "hosted acceptance only");
@@ -40,6 +40,18 @@ assert.ok(appPin === pins.baseline || appPin === pins.candidate, "exact old/new 
 const proofPhase = appPin === pins.baseline ? "baseline" : "candidate";
 const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
 assert.equal(git("rev-parse", "HEAD"), appPin, "wrong app checkout");
+assert.equal(
+  git("rev-list", "--parents", "-n", "1", helperSha),
+  helperSha + " " + pins.parentHelper,
+);
+assert.equal(
+  git("diff", "--name-only", "--no-renames", pins.parentHelper, helperSha),
+  helperScript,
+);
+assert.equal(
+  git("rev-list", "--parents", "-n", "1", pins.baseline),
+  pins.baseline + " " + pins.original,
+);
 const helperBlob = git("rev-parse", helperSha + ":" + helperScript);
 assert.equal(git("hash-object", "--no-filters", helperScript), helperBlob, "wrong helper bytes");
 assert.equal(
@@ -433,6 +445,79 @@ async function activate(page, target, interaction) {
   }
 }
 
+async function watchSiblingFocusMove(page, inputHandle, back) {
+  const backHandle = await back.elementHandle();
+  try {
+    await page.evaluate(
+      ({ inputNode, backNode }) => {
+        const app = document.querySelector("metre-app");
+        const root = app.shadowRoot;
+        const pane = root.querySelector("metre-workbench-pane");
+        const slot = root.querySelector(".workbench-slot");
+        const stop = new AbortController();
+        const capture = { capture: true, signal: stop.signal };
+        const witness = { focusPulses: [], closure: null };
+        window.workbenchSiblingFocus = witness;
+        function deepFocus() {
+          let focused = document.activeElement;
+          while (focused?.shadowRoot?.activeElement) {
+            focused = focused.shadowRoot.activeElement;
+          }
+          return focused;
+        }
+        for (const [boundary, label] of [
+          [root, "app-root"],
+          [document, "document"],
+        ]) {
+          boundary.addEventListener(
+            "focusin",
+            (event) => {
+              if (event.composedPath()[0] === inputNode) {
+                witness.focusPulses.push(label);
+              }
+            },
+            capture,
+          );
+        }
+        app.addEventListener(
+          "workbench-close",
+          (event) => {
+            // The real slot closes first while bubbling. Inject only the synchronous
+            // focus move in that interval, without changing any Lit state or clicking.
+            const eventPath = event.composedPath();
+            const nativeClose = eventPath[0] === pane && eventPath.includes(slot);
+            const returnFocused = deepFocus() === backNode;
+            const sameAppInput = inputNode.getRootNode().host?.getRootNode() === root;
+            if (!nativeClose || !returnFocused || !sameAppInput) {
+              witness.closure = { nativeClose, returnFocused, sameAppInput };
+              stop.abort();
+              return;
+            }
+            try {
+              inputNode.focus({ preventScroll: true });
+              const inputFocused = deepFocus() === inputNode;
+              inputNode.blur();
+              witness.closure = {
+                nativeClose,
+                returnFocused,
+                sameAppInput,
+                inputFocused,
+                blurredToBody: deepFocus() === document.body,
+              };
+            } finally {
+              stop.abort();
+            }
+          },
+          { once: true, signal: stop.signal },
+        );
+      },
+      { inputNode: inputHandle, backNode: backHandle },
+    );
+  } finally {
+    await backHandle?.dispose();
+  }
+}
+
 async function exercise(browser, interaction) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 900 },
@@ -547,11 +632,17 @@ async function exercise(browser, interaction) {
       assert.equal(await back.count(), 1);
       await shot("open");
 
+      if (interaction === "sibling-keyboard") {
+        await watchSiblingFocusMove(page, handles.inputHandle, back);
+      }
       await activate(page, back, interaction);
       await pane.waitFor({ state: "detached" });
       await paint(page);
       const after = await readInteraction(page, { ...handles, captionHandle: null });
-      const trail = await page.evaluate(() => window.workbenchFocusTrail);
+      const { trail, sibling } = await page.evaluate(() => ({
+        trail: window.workbenchFocusTrail,
+        sibling: window.workbenchSiblingFocus ?? null,
+      }));
       console.log(
         JSON.stringify({
           app: appPin,
@@ -562,6 +653,7 @@ async function exercise(browser, interaction) {
           opened,
           after,
           trail,
+          sibling,
           operations,
         }),
       );
@@ -577,7 +669,7 @@ async function exercise(browser, interaction) {
         labels,
       );
       assert.ok(clicks.every((event) => event.trusted && event.focused));
-      if (interaction === "keyboard") {
+      if (interaction !== "pointer") {
         const enters = trail.filter((event) => event.type === "keydown");
         assert.deepEqual(
           enters.map((event) => event.label),
@@ -595,20 +687,35 @@ async function exercise(browser, interaction) {
           "direct pointer activation",
         );
       }
-      if (proofPhase === "candidate") {
+      if (interaction === "sibling-keyboard") {
+        assert.deepEqual(
+          sibling,
+          {
+            focusPulses: ["app-root"],
+            closure: {
+              nativeClose: true,
+              returnFocused: true,
+              sameAppInput: true,
+              inputFocused: true,
+              blurredToBody: true,
+            },
+          },
+          "browser focus only crosses the actual App boundary before Lit removes Return",
+        );
+        assert.equal(
+          after.focusAtOpener,
+          proofPhase === "baseline",
+          "document-only baseline steals focus back, candidate honors the intervening move",
+        );
+        assert.equal(after.focusVacant, proofPhase === "candidate");
+      } else {
+        assert.equal(sibling, null);
         assert.equal(
           after.focusAtOpener,
           true,
-          "focus the same surviving owner after local return",
+          "focus the same surviving owner after an ordinary local return",
         );
         assert.equal(after.focusVacant, false);
-      } else {
-        assert.equal(after.focusAtOpener, false);
-        assert.equal(
-          after.focusVacant,
-          true,
-          "the old focused Return removal must reproduce focus loss",
-        );
       }
       assert.deepEqual(operations, [], "UI check must not send or mutate backend state");
       assert.deepEqual(errors, [], "no page error");
@@ -626,7 +733,7 @@ async function exercise(browser, interaction) {
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
-  for (const interaction of ["pointer", "keyboard"]) {
+  for (const interaction of ["pointer", "keyboard", "sibling-keyboard"]) {
     await exercise(browser, interaction);
   }
 } finally {
