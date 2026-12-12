@@ -62,7 +62,8 @@ export function contextUsedPercent(capacity: ContextCapacity): number {
  */
 export function contextWatermark(capacity: ContextCapacity): ContextWatermark {
   const budget = capacity.compactionBudget;
-  if (budget && capacity.used >= budget.threshold * 0.9) {
+  // A budget belongs to the model window it was calculated for.
+  if (budget?.window === capacity.limit && capacity.used >= budget.threshold * 0.9) {
     return "high";
   }
   return contextUsedPercent(capacity) >= 50 ? "mid" : "low";
