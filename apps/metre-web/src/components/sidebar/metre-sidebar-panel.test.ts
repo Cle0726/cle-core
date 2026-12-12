@@ -901,3 +901,76 @@ describe("metre-sidebar-panel brand hygiene", () => {
     }
   });
 });
+
+describe("sidebar row menu and focused IME filter", () => {
+  const contextMenu = (el: MetreSidebarPanel) => el.shadowRoot!.querySelector(".context-menu");
+
+  async function openRowMenuAndSearch(el: MetreSidebarPanel) {
+    const more = moreButton(el, ROW_B.key)!;
+    more.focus();
+    more.click();
+    await el.updateComplete;
+    expect(contextMenu(el)).not.toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+
+    const search = el.shadowRoot!.querySelector<HTMLButtonElement>(
+      '.top-icons-group button[aria-label="搜索"]',
+    )!;
+    search.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+    search.click();
+    await el.updateComplete;
+
+    const input = filterInput(el);
+    expect(el.shadowRoot!.activeElement).toBe(input);
+    input.value = "会话 B";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect(contextMenu(el)).not.toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(el.shadowRoot!.activeElement).toBe(input);
+    return { input, more };
+  }
+
+  it.each([
+    { label: "active composition", isComposing: true, keyCode: 27 },
+    { label: "IME fallback 229", isComposing: false, keyCode: 229 },
+  ])("keeps the open row menu from stealing filter focus during $label Escape", async (mode) => {
+    const { container, el } = await mountSidebarPanel();
+    const { input, more } = await openRowMenuAndSearch(el);
+    const seen = vi.fn();
+    container.addEventListener("keydown", seen);
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      isComposing: mode.isComposing,
+      keyCode: mode.keyCode,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    expect(escape.isComposing || escape.keyCode === 229).toBe(true);
+    input.dispatchEvent(escape);
+    await el.updateComplete;
+    expect(seen).toHaveBeenCalledExactlyOnceWith(escape);
+    expect(escape.defaultPrevented).toBe(false);
+    expect(input.value).toBe("会话 B");
+    expect({
+      inputFocused: el.shadowRoot!.activeElement === input,
+      returnedToRow: el.shadowRoot!.activeElement === more,
+      menuVisible: Boolean(contextMenu(el)),
+      expanded: more.getAttribute("aria-expanded"),
+    }).toStrictEqual({ inputFocused: true, returnedToRow: false, menuVisible: true, expanded: "true" });
+  });
+
+  it("ordinary Escape from the row menu closes only that menu and returns focus", async () => {
+    const { el } = await mountSidebarPanel();
+    const { input, more } = await openRowMenuAndSearch(el);
+    const item = contextMenu(el)!.querySelector<HTMLButtonElement>(".context-menu-item:not(:disabled)")!;
+    item.focus();
+    expect(el.shadowRoot!.activeElement).toBe(item);
+    dispatchKeydown(item, "Escape");
+    await el.updateComplete;
+    expect(contextMenu(el)).toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(more);
+    expect(input.value).toBe("会话 B");
+  });
+});
