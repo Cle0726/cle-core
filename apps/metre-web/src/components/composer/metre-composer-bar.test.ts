@@ -767,6 +767,32 @@ function metreComposerBarCtor(): { styles: unknown } {
   return customElements.get("metre-composer-bar") as unknown as { styles: unknown };
 }
 
+describe("metre-composer-bar connection indicator", () => {
+  it("exposes its current meaning without relying on the dot color or adding another live region", async () => {
+    const { el } = await mountComposerBar({ value: "未发送", queuedCount: 2 });
+    const input = textarea(el);
+    input.focus();
+    const dot = el.shadowRoot!.querySelector<HTMLElement>(".status-dot")!;
+
+    for (const [state, label] of [
+      ["online", "连接状态：在线"],
+      ["offline", "连接状态：离线"],
+      ["online", "连接状态：在线"],
+    ] as const) {
+      el.connectionState = state;
+      await el.updateComplete;
+      expect(dot.dataset.state).toBe(state);
+      expect(dot.getAttribute("aria-label")).toBe(label);
+      expect(dot.title).toBe(label);
+      expect(dot.getAttribute("role")).toBe("img");
+      expect(dot.tabIndex).toBe(-1);
+      expect(el.shadowRoot!.activeElement).toBe(input);
+      expect(input.value).toBe("未发送");
+      expect(el.shadowRoot!.querySelector(".queued-badge")?.textContent).toContain("排队 2 条");
+    }
+  });
+});
+
 describe("metre-composer-bar usage ring label", () => {
   it("shows no percentage label while there is no usage reading", async () => {
     const { el } = await mountComposerBar();
