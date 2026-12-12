@@ -8,13 +8,13 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 
 const PINS = {
-  "652e7f444626f51ff49947e3edbdaa292a10c84a": {
-    role: "stock",
-    component: "b857920b335b4da559fe860a41a0c51c0a02f2a7082ed773cf91e029231a03d2",
-  },
   "4a982d3060153c60647bedff59c18c4ac2b6eef3": {
-    role: "candidate",
+    role: "baseline",
     component: "c5f0eb9676caec04c3b36b3714e7d44b7c8d3bece1bbcd3b282d8be52477e490",
+  },
+  "e10de3ac51f6ec8f7edd00e97c474aee6ff80673": {
+    role: "candidate",
+    component: "40a168a36f8d39c1a3d24e7d9ec794e1d09d90095e844597301427b41aa2fe17",
   },
 };
 
@@ -56,7 +56,7 @@ try {
   const fixtureUrl = origin + "/metre/__sidebar_filter_ime_fixture.html";
   browser = await chromium.launch();
 
-  async function newFixture() {
+  async function newFixture({ rowMenu = false, search = true } = {}) {
     const context = await browser.newContext({
       viewport: { width: 960, height: 680 },
       locale: "zh-CN",
@@ -108,7 +108,7 @@ try {
     page.on("pageerror", () => pageErrors.push("fixture-pageerror"));
     await page.goto(fixtureUrl, { waitUntil: "domcontentloaded" });
 
-    await page.evaluate(async () => {
+    await page.evaluate(async (preserveRowDuringComposition) => {
       const sidebarModule = "/metre/src/components/sidebar/metre-sidebar-panel.ts";
       const stateModule = "/metre/src/state/session-tree-store.ts";
       await import(sidebarModule);
@@ -118,7 +118,11 @@ try {
       // Only ordinary passive host-supplied rows. The fixture never sets
       // searchExpanded, keyword, focus, filter, active row or IME flags.
       el.roots = buildSessionTree([
-        { key: "agent:fixture:alpha", label: "Alpha synthetic", updatedAt: 300 },
+        {
+          key: "agent:fixture:alpha",
+          label: preserveRowDuringComposition ? "Alpha拼 synthetic" : "Alpha synthetic",
+          updatedAt: 300,
+        },
         { key: "agent:fixture:beta", label: "Beta synthetic", updatedAt: 200 },
       ]);
       fixture.replaceChildren(el);
@@ -133,6 +137,17 @@ try {
       let sequence = 0;
       const composition = [];
       const escapes = [];
+      const menuEscapes = [];
+      const actionIntents = [];
+      for (const type of [
+        "metre-sidebar-select", "metre-sidebar-toggle-pin", "metre-sidebar-toggle-archive",
+        "metre-sidebar-rename", "metre-sidebar-delete",
+      ]) {
+        fixture.addEventListener(type, () => actionIntents.push(type));
+      }
+      const alphaMore = () => el.shadowRoot.querySelector('.more-btn[data-key="agent:fixture:alpha"]');
+      const menuElement = () => el.shadowRoot.querySelector(".context-menu");
+      const active = () => el.shadowRoot.activeElement;
       const captured = new WeakMap();
       const about = () => ({
         connected: input.isConnected && el.isConnected,
@@ -140,6 +155,10 @@ try {
         value: input.value,
         expanded: !!input.closest(".filter-row--expanded"),
         visibleRows: el.shadowRoot.querySelectorAll(".row-main").length,
+        menuVisible: Boolean(menuElement()),
+        menuFocused: Boolean(active()?.closest(".context-menu")),
+        moreExpanded: alphaMore()?.getAttribute("aria-expanded") === "true",
+        moreFocused: Boolean(alphaMore() && active() === alphaMore()),
       });
 
       for (const type of ["compositionstart", "compositionupdate", "compositionend"]) {
@@ -158,7 +177,8 @@ try {
           trusted: event.isTrusted, key: event.key, keyCode: event.keyCode,
           composing: event.isComposing, observedCompositionActive: activeComposition,
           focusAtCapture: about().focused, connectedAtCapture: about().connected,
-          reachedAfterLeaf: false, reachedParent: false,
+          menuAtCapture: about().menuVisible, moreExpandedAtCapture: about().moreExpanded,
+          reachedAfterLeaf: false, reachedParent: false, reachedDocument: false,
         };
         captured.set(event, record);
         escapes.push(record);
@@ -175,17 +195,55 @@ try {
         const record = captured.get(event);
         if (record) record.reachedParent = true;
       });
+      document.addEventListener("keydown", (event) => {
+        const record = captured.get(event);
+        if (record) record.reachedDocument = true;
+      }, { passive: true });
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        const item = event.composedPath().find((target) =>
+          target instanceof HTMLButtonElement && target.matches(".context-menu-item"));
+        if (!item) return;
+        menuEscapes.push({
+          trusted: event.isTrusted, keyCode: event.keyCode, composing: event.isComposing,
+          focusedItem: active() === item, itemConnected: item.isConnected,
+          hadMenu: Boolean(menuElement()?.contains(item)),
+        });
+      }, { capture: true, passive: true });
       window.__sidebarSnapshot = () => ({
         ...about(), escapes: escapes.map((item) => ({ ...item })),
         composition: composition.map((item) => ({ ...item })),
+        menuEscapes: menuEscapes.map((item) => ({ ...item })), actionIntents: [...actionIntents],
         notLiveShell: !document.querySelector("metre-app"),
         forbiddenApis: window.__sidebarForbiddenApi,
       });
-    });
-    const snap = () => page.evaluate(() => window.__sidebarSnapshot());
+      window.__sidebarSettledSnapshot = async () => {
+        await el.updateComplete;
+        await Promise.resolve();
+        return window.__sidebarSnapshot();
+      };
+    }, rowMenu);
+    const snap = () => page.evaluate(() => window.__sidebarSettledSnapshot());
     const unopened = await snap();
     assert.equal(unopened.expanded, false);
     assert.equal(unopened.visibleRows, 2);
+    const panel = page.locator("metre-sidebar-panel");
+    if (rowMenu) {
+      const row = panel.locator('.row-main[data-key="agent:fixture:alpha"]');
+      assert.equal(await row.count(), 1);
+      await row.hover();
+      const menuButton = panel.locator('.more-btn[data-key="agent:fixture:alpha"]');
+      assert.equal(await menuButton.count(), 1);
+      assert.equal(await menuButton.getAttribute("aria-label"), "会话操作");
+      assert.equal(await menuButton.getAttribute("aria-haspopup"), "menu");
+      assert.ok(await menuButton.evaluate((button) => button instanceof HTMLButtonElement && button.type === "button"));
+      await menuButton.click();
+      await page.waitForFunction(() => {
+        const s = window.__sidebarSnapshot();
+        return s.menuVisible && s.moreExpanded && s.menuFocused;
+      });
+    }
+    if (!search) return { page, snap, context };
     // User-visible path only: a real Chromium click opens and focuses search,
     // then actual trusted typing locally reduces the passive fixture rows.
     const opener = page.locator("metre-sidebar-panel").locator(".top-icons-group")
@@ -203,6 +261,11 @@ try {
       const s = window.__sidebarSnapshot();
       return s.connected && s.focused && s.value === "alpha" && s.visibleRows === 1;
     });
+    if (rowMenu) {
+      const inside = await snap();
+      assert.ok(inside.menuVisible && inside.moreExpanded && !inside.menuFocused && inside.focused,
+        "real inside search interaction must leave the row menu up and keyboard at the filter");
+    }
     return { page, snap, context };
   }
 
@@ -218,6 +281,7 @@ try {
   assert.equal(plain.defaultPrevented, false);
   assert.equal(plain.propagationStopped, true);
   assert.equal(plain.reachedParent, false);
+  assert.equal(plain.reachedDocument, false);
   assert.equal(plain.focusAfterLeaf, false);
   assert.ok(ordinaryReceipt.connected && !ordinaryReceipt.focused && ordinaryReceipt.expanded &&
     ordinaryReceipt.value === "alpha" && ordinaryReceipt.visibleRows === 1);
@@ -270,12 +334,13 @@ try {
           assert.ok(key.reachedAfterLeaf);
           assert.equal(key.defaultPrevented, false);
           assert.ok(imeReceipt.connected && imeReceipt.value.startsWith("alpha"));
-          const keepFocus = pinned.role === "candidate";
-          assert.equal(key.focusAfterLeaf, keepFocus);
-          assert.equal(imeReceipt.focused, keepFocus);
-          assert.equal(key.reachedParent, keepFocus);
-          assert.equal(key.propagationStopped, !keepFocus);
-          compositionStatus = keepFocus ? "observed-candidate-preserved-focus" : "observed-stock-blurred-focus";
+          // Both follow-up heads already contain the original #808 filter fix.
+          assert.equal(key.focusAfterLeaf, true);
+          assert.equal(imeReceipt.focused, true);
+          assert.equal(key.reachedParent, true);
+          assert.equal(key.reachedDocument, true);
+          assert.equal(key.propagationStopped, false);
+          compositionStatus = "observed-basic-filter-preserved-focus";
         }
       }
     }
@@ -295,7 +360,116 @@ try {
     await cdp.detach();
   }
 
+  function safeSynthetic(receipt) {
+    assert.equal(receipt.notLiveShell, true);
+    assert.equal(receipt.forbiddenApis, 0);
+    assert.deepEqual(receipt.actionIntents, []);
+  }
+
+  const menuOrdinary = await newFixture({ rowMenu: true, search: false });
+  let menuOrdinaryReceipt;
+  try {
+    await menuOrdinary.page.keyboard.press("Escape");
+    menuOrdinaryReceipt = await menuOrdinary.snap();
+    assert.equal(menuOrdinaryReceipt.menuEscapes.length, 1);
+    const [menuKey] = menuOrdinaryReceipt.menuEscapes;
+    assert.ok(menuKey.trusted && menuKey.keyCode === 27 && !menuKey.composing &&
+      menuKey.focusedItem && menuKey.hadMenu && menuKey.itemConnected);
+    assert.ok(!menuOrdinaryReceipt.menuVisible && !menuOrdinaryReceipt.moreExpanded &&
+      menuOrdinaryReceipt.moreFocused);
+    safeSynthetic(menuOrdinaryReceipt);
+  } finally {
+    await menuOrdinary.context.close();
+  }
+
+  const withMenu = await newFixture({ rowMenu: true });
+  const menuCdp = await withMenu.context.newCDPSession(withMenu.page);
+  let comboSetup = true;
+  let menuCompositionStatus = "row-menu-composition-setup-unavailable";
+  let menuBefore;
+  let menuAfter;
+  try {
+    try {
+      await menuCdp.send("Input.imeSetComposition", { text: "拼", selectionStart: 1, selectionEnd: 1 });
+    } catch {
+      comboSetup = false;
+    }
+    if (comboSetup) {
+      try {
+        await withMenu.page.waitForFunction(() => {
+          const s = window.__sidebarSnapshot();
+          return s.connected && s.focused && s.menuVisible && s.moreExpanded &&
+            s.composition.some((event) => event.type === "compositionupdate" &&
+              event.trusted && event.focus && event.connected);
+        }, undefined, { timeout: 1500 });
+      } catch (error) {
+        if (error?.name !== "TimeoutError") throw error;
+      }
+      menuBefore = await withMenu.snap();
+      assert.ok(menuBefore.connected && menuBefore.focused && menuBefore.expanded &&
+        menuBefore.menuVisible && menuBefore.moreExpanded && !menuBefore.moreFocused);
+      assert.equal(menuBefore.visibleRows, 1, "composed query must retain the alpha row trigger");
+      safeSynthetic(menuBefore);
+      const start = menuBefore.composition.find((event) =>
+        event.type === "compositionstart" && event.trusted && event.focus && event.connected);
+      const update = menuBefore.composition.find((event) =>
+        event.type === "compositionupdate" && event.trusted && event.focus && event.connected &&
+        start && event.seq > start.seq);
+      const active = update && !menuBefore.composition.some((event) =>
+        event.type === "compositionend" && event.seq > update.seq);
+      if (!active) {
+        menuCompositionStatus = "row-menu-trusted-composition-start-update-unobserved";
+      } else {
+        await withMenu.page.keyboard.press("Escape");
+        menuAfter = await withMenu.snap();
+        const candidates = menuAfter.escapes.filter((event) =>
+          event.key === "Escape" && event.trusted && event.focusAtCapture &&
+          event.connectedAtCapture && event.seq > update.seq &&
+          event.menuAtCapture && event.moreExpandedAtCapture && event.observedCompositionActive &&
+          (event.composing || event.keyCode === 229) && !menuAfter.composition.some((entry) =>
+            entry.type === "compositionend" && entry.seq > update.seq && entry.seq < event.seq));
+        if (!candidates.length) {
+          menuCompositionStatus = "row-menu-trusted-active-composition-escape-unobserved";
+        } else {
+          assert.equal(candidates.length, 1, "ambiguous row-menu Escape");
+          assert.equal(menuAfter.escapes.length, 1, "extra key in isolated Escape gesture");
+          const [key] = candidates;
+          assert.ok(key.reachedAfterLeaf && key.focusAfterLeaf && key.reachedParent && key.reachedDocument,
+            "the original filter guard and true document delivery must both be observed");
+          assert.equal(key.defaultPrevented, false);
+          assert.equal(key.propagationStopped, false);
+          const fixed = pinned.role === "candidate";
+          assert.equal(menuAfter.focused, fixed);
+          assert.equal(menuAfter.menuVisible, fixed);
+          assert.equal(menuAfter.moreExpanded, fixed);
+          assert.equal(menuAfter.moreFocused, !fixed);
+          assert.ok(menuAfter.connected && menuAfter.expanded && menuAfter.value.startsWith("alpha"));
+          assert.equal(menuAfter.visibleRows, 1);
+          menuCompositionStatus = fixed ? "observed-candidate-menu-and-filter-focus-preserved" :
+            "observed-baseline-document-closed-menu-and-refocused-row";
+        }
+      }
+    }
+    menuAfter ??= await withMenu.snap();
+    safeSynthetic(menuAfter);
+    await withMenu.page.evaluate(({ role, status }) => {
+      const label = document.createElement("pre");
+      label.textContent = role + "\n" + status + "\nsynthetic sidebar and row menu only";
+      label.style.cssText = "position:fixed;left:8px;bottom:6px;z-index:100000;color:#151515;background:white;";
+      document.body.append(label);
+    }, { role: pinned.role, status: menuCompositionStatus });
+    await withMenu.page.screenshot({
+      path: path.join(out, "sidebar-row-menu-ime-" + pinned.role + ".png"),
+      animations: "disabled",
+    });
+  } finally {
+    await menuCdp.detach();
+    await withMenu.context.close();
+  }
+
   assert.ok(ordinaryReceipt.notLiveShell && imeReceipt.notLiveShell);
+  safeSynthetic(ordinaryReceipt);
+  safeSynthetic(imeReceipt);
   assert.equal(ordinaryReceipt.forbiddenApis, 0);
   assert.equal(imeReceipt.forbiddenApis, 0);
   assert.deepEqual(noBackend, []);
@@ -304,6 +478,10 @@ try {
     appSHA, componentSHA, helperSHA, role: pinned.role, chromium: browser.version(),
     passiveSyntheticRowsOnly: true, noRealTransport: true,
     ordinary: ordinaryReceipt, compositionStatus, composition: imeReceipt,
+    rowMenuOrdinary: menuOrdinaryReceipt, rowMenuCompositionStatus: menuCompositionStatus,
+    rowMenuCompositionBefore: menuBefore ?? null, rowMenuComposition: menuAfter,
+    browserRowMenuCompositionEscapeWitnessed: menuCompositionStatus.startsWith("observed-"),
+    pairGate: "native-browser row-menu claim requires trusted witness on both exact app heads",
     browserCompositionEscapeWitnessed: compositionStatus.startsWith("observed-"),
     nativeOperatingSystemImeCertified: false,
   };
