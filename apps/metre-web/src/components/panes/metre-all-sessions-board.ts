@@ -381,6 +381,7 @@ export class MetreAllSessionsBoard extends LitElement {
               <button
                 type="button"
                 class="filter-pill ${this.filter === pill.value ? "active" : ""}"
+                aria-pressed=${this.filter === pill.value}
                 @click=${() => this.emitFilter(pill.value)}
               >
                 ${pill.label}
