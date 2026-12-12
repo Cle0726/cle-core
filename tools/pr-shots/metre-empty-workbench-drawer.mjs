@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Paired, exact hosted proof for the empty standalone Metre Workbench drawer.
+// Paired, exact native keyboard/pointer focus after closing the empty Metre Workbench.
 // The stock 471 loopback mock furnishes the same read-only main chat in both arms.
 
 import assert from "node:assert/strict";
@@ -16,13 +16,14 @@ const repoRoot = path.resolve(scriptDir, "..", "..");
 
 const helperScript = "tools/pr-shots/metre-empty-workbench-drawer.mjs";
 const pins = Object.freeze({
-  baseline: "08271063c33b4cf5c7ca775928206d16a292103e",
-  candidate: "54106f41ef55b1655878fecc1f1f6b41d43cc070",
+  baseline: "54106f41ef55b1655878fecc1f1f6b41d43cc070",
+  candidate: "a861d0f44f13b47fe91818ac6f2654000225e58d",
   product: Object.freeze({
-    "apps/metre-web/src/components/workbench/metre-workbench-pane.ts":
-      "21da9d99708c93893f6d67cfabc0a68731428f5f",
+    "apps/metre-web/src/components/metre-app.ts": "537145475e75be88b1185dadc4652c2c59fa1421",
+    "apps/metre-web/src/components/topbar/metre-topbar.ts":
+      "4c9bdc9744837ef8610aec509a9d43c2aa708efa",
     "apps/metre-web/src/components/workbench/metre-workbench-pane.test.ts":
-      "4c99279da30ab9389df1599ae5a7bf31bcb81bc9",
+      "d0ea5fb684ddc435005a9afc5a762211560737b5",
   }),
 });
 assert.equal(process.env.GITHUB_ACTIONS, "true", "hosted acceptance only");
@@ -30,15 +31,15 @@ assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted", "use hosted Chromi
 assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
 assert.equal(process.env.SHOTS_MODE, "bare");
 assert.ok(!process.argv.includes("--skip-build"), "fresh reviewed app source required");
-const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+const dispatchEventJson = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
 const helperSha = process.env.GITHUB_SHA;
 assert.match(helperSha ?? "", /^[a-f0-9]{40}$/);
-assert.equal(event.inputs?.script, helperScript);
-const target = event.inputs?.sha;
-assert.ok(target === pins.baseline || target === pins.candidate, "exact old/new app pins only");
-const proofPhase = target === pins.baseline ? "baseline" : "candidate";
+assert.equal(dispatchEventJson.inputs?.script, helperScript);
+const appPin = dispatchEventJson.inputs?.sha;
+assert.ok(appPin === pins.baseline || appPin === pins.candidate, "exact old/new app pins only");
+const proofPhase = appPin === pins.baseline ? "baseline" : "candidate";
 const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
-assert.equal(git("rev-parse", "HEAD"), target, "wrong app checkout");
+assert.equal(git("rev-parse", "HEAD"), appPin, "wrong app checkout");
 const helperBlob = git("rev-parse", helperSha + ":" + helperScript);
 assert.equal(git("hash-object", "--no-filters", helperScript), helperBlob, "wrong helper bytes");
 assert.equal(
@@ -47,19 +48,19 @@ assert.equal(
   "dirty app source",
 );
 if (proofPhase === "candidate") {
-  assert.equal(git("rev-list", "--parents", "-n", "1", target), target + " " + pins.baseline);
+  assert.equal(git("rev-list", "--parents", "-n", "1", appPin), appPin + " " + pins.baseline);
   assert.deepEqual(
-    git("diff", "--name-only", "--no-renames", pins.baseline, target).split("\n").toSorted(),
+    git("diff", "--name-only", "--no-renames", pins.baseline, appPin).split("\n").toSorted(),
     Object.keys(pins.product).toSorted(),
   );
   for (const [productPath, productBlob] of Object.entries(pins.product)) {
     assert.equal(
-      git("ls-tree", target, "--", productPath),
+      git("ls-tree", appPin, "--", productPath),
       "100644 blob " + productBlob + "\t" + productPath,
     );
   }
 }
-console.log(JSON.stringify({ app: target, phase: proofPhase, helper: helperSha, helperBlob }));
+console.log(JSON.stringify({ app: appPin, phase: proofPhase, helper: helperSha, helperBlob }));
 
 const outIndex = process.argv.indexOf("--out");
 if (outIndex >= 0 && !process.argv[outIndex + 1]) {
@@ -312,7 +313,7 @@ const origin = `http://127.0.0.1:${port}`;
 const DRAFT = "未发送：这段草稿留在主对话。";
 const CAPTION = "尚未打开任何文件或终端";
 function readInteraction(page, handles) {
-  return page.evaluate(({ timelineHandle, inputHandle, captionHandle }) => {
+  return page.evaluate(({ timelineHandle, inputHandle, captionHandle, openerHandle }) => {
     const app = document.querySelector("metre-app");
     const appRoot = app.shadowRoot;
     const shell = appRoot.querySelector("metre-live-layout");
@@ -346,8 +347,15 @@ function readInteraction(page, handles) {
       }
       return element === hit || element.contains(hit);
     }
+    let focused = document.activeElement;
+    while (focused?.shadowRoot?.activeElement) {
+      focused = focused.shadowRoot.activeElement;
+    }
     return {
       viewport: [innerWidth, innerHeight],
+      focusAtOpener: focused === openerHandle,
+      focusVacant:
+        focused === null || focused === document.body || focused === document.documentElement,
       scroll: [scrollX, scrollY],
       route: location.pathname + location.search,
       selected: app.model.selectedKey,
@@ -406,9 +414,26 @@ async function paint(page) {
   );
 }
 
-let browser;
-try {
-  browser = await chromium.launch({ headless: true });
+async function tabTo(page, target) {
+  for (let tries = 0; tries < 72; tries++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((node) => node.matches(":focus"))) {
+      return;
+    }
+  }
+  throw new Error("native tab order never reached " + (await target.textContent()));
+}
+
+async function activate(page, target, interaction) {
+  if (interaction === "pointer") {
+    await target.click();
+  } else {
+    await tabTo(page, target);
+    await page.keyboard.press("Enter");
+  }
+}
+
+async function exercise(browser, interaction) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 900 },
     deviceScaleFactor: 1,
@@ -449,14 +474,48 @@ try {
     await input.fill(DRAFT);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await paint(page);
+
+    await page.evaluate(() => {
+      window.workbenchFocusTrail = [];
+      for (const type of ["keydown", "click"]) {
+        document.addEventListener(
+          type,
+          (event) => {
+            const node = event.composedPath()[0];
+            if (!(node instanceof HTMLButtonElement)) {
+              return;
+            }
+            const label = node.getAttribute("aria-label") ?? node.textContent.trim();
+            if (
+              (label === "工作台" || label === "返回对话") &&
+              (type === "click" || event.key === "Enter")
+            ) {
+              window.workbenchFocusTrail.push({
+                type,
+                label,
+                key: event.key ?? null,
+                detail: event.detail ?? null,
+                trusted: event.isTrusted,
+                focused: node.matches(":focus"),
+              });
+            }
+          },
+          true,
+        );
+      }
+    });
     const handles = {
       timelineHandle: await page.locator("metre-timeline").elementHandle(),
       inputHandle: await input.elementHandle(),
+      openerHandle: await opener.elementHandle(),
       captionHandle: null,
     };
     const shot = (milestone) =>
       page.screenshot({
-        path: path.join(out, "workbench-" + proofPhase + "-" + milestone + "-390-day.png"),
+        path: path.join(
+          out,
+          ["workbench-focus", proofPhase, interaction, milestone, "390-day.png"].join("-"),
+        ),
       });
     try {
       const before = await readInteraction(page, handles);
@@ -464,7 +523,7 @@ try {
       checkClosed(before);
       assert.equal(await opener.getAttribute("aria-pressed"), "false");
       await shot("before");
-      await opener.click();
+      await activate(page, opener, interaction);
       const pane = page.locator("metre-workbench-pane");
       await pane.waitFor();
       handles.captionHandle = await pane.getByText(CAPTION, { exact: true }).elementHandle();
@@ -475,57 +534,100 @@ try {
       assert.ok(opened.opened && opened.workbenchMounted);
       assert.equal(opened.emptyTabCount, 0);
       assert.equal(await opener.getAttribute("aria-pressed"), "true");
+      assert.equal(
+        opened.focusAtOpener,
+        true,
+        "opening must keep its actual topbar focus in Chromium",
+      );
       const slot = { left: 0, right: 390, top: opened.topbar.bottom, bottom: 900 };
       within(opened.drawer, slot);
       within(opened.caption, opened.drawer);
-      assert.ok(opened.drawer.left > 0, "retain the narrow overlay gap");
-      if (proofPhase === "candidate") {
-        assert.equal(await back.count(), 1, "exactly one local way back");
-        within(opened.action, opened.drawer);
-        assert.equal(opened.actionHittable, true, "return button must receive a real hit");
-      } else {
-        assert.equal(
-          await back.count(),
-          0,
-          "old empty drawer must reproduce the missing local exit",
-        );
-        assert.equal(opened.action, null);
-      }
+      within(opened.action, opened.drawer);
+      assert.ok(opened.drawer.left > 0 && opened.actionHittable);
+      assert.equal(await back.count(), 1);
       await shot("open");
-      if (proofPhase === "candidate") {
-        await back.click();
-      } else {
-        // The old topbar toggle is still a valid fallback; do not label the old drawer trapped.
-        await opener.click();
-      }
+
+      await activate(page, back, interaction);
       await pane.waitFor({ state: "detached" });
       await paint(page);
       const after = await readInteraction(page, { ...handles, captionHandle: null });
+      const trail = await page.evaluate(() => window.workbenchFocusTrail);
+      console.log(
+        JSON.stringify({
+          app: appPin,
+          helper: helperSha,
+          phase: proofPhase,
+          interaction,
+          before,
+          opened,
+          after,
+          trail,
+          operations,
+        }),
+      );
       checkMain(after, before);
       checkClosed(after);
       assert.equal(await opener.getAttribute("aria-pressed"), "false");
       assert.equal(await history.count(), 1, "main history survives");
       await shot("after");
+      const labels = ["工作台", "返回对话"];
+      const clicks = trail.filter((event) => event.type === "click");
+      assert.deepEqual(
+        clicks.map((event) => event.label),
+        labels,
+      );
+      assert.ok(clicks.every((event) => event.trusted && event.focused));
+      if (interaction === "keyboard") {
+        const enters = trail.filter((event) => event.type === "keydown");
+        assert.deepEqual(
+          enters.map((event) => event.label),
+          labels,
+        );
+        assert.ok(enters.every((event) => event.trusted && event.focused && event.key === "Enter"));
+        assert.ok(
+          clicks.every((event) => event.detail === 0),
+          "direct keyboard activation",
+        );
+      } else {
+        assert.equal(trail.length, 2);
+        assert.ok(
+          clicks.every((event) => event.detail > 0),
+          "direct pointer activation",
+        );
+      }
+      if (proofPhase === "candidate") {
+        assert.equal(
+          after.focusAtOpener,
+          true,
+          "focus the same surviving owner after local return",
+        );
+        assert.equal(after.focusVacant, false);
+      } else {
+        assert.equal(after.focusAtOpener, false);
+        assert.equal(
+          after.focusVacant,
+          true,
+          "the old focused Return removal must reproduce focus loss",
+        );
+      }
       assert.deepEqual(operations, [], "UI check must not send or mutate backend state");
       assert.deepEqual(errors, [], "no page error");
-      console.log(
-        JSON.stringify({
-          app: target,
-          helper: helperSha,
-          phase: proofPhase,
-          before,
-          opened,
-          after,
-          operations,
-        }),
-      );
     } finally {
       await handles.captionHandle?.dispose();
       await handles.timelineHandle?.dispose();
       await handles.inputHandle?.dispose();
+      await handles.openerHandle?.dispose();
     }
   } finally {
     await context.close();
+  }
+}
+
+let browser;
+try {
+  browser = await chromium.launch({ headless: true });
+  for (const interaction of ["pointer", "keyboard"]) {
+    await exercise(browser, interaction);
   }
 } finally {
   await browser?.close();
