@@ -162,7 +162,7 @@ export class MetreComposerBar extends LitElement {
   /** Decorative usage-ring fill ratio in [0, 1]; purely visual, no live data wired here. */
   @property({ type: Number, attribute: "usage-ratio" }) usageRatio = 0;
 
-  /** Decorative connection-state dot color; purely visual, no live data wired here. */
+  /** Read-only connection state supplied by the host; the offline banner handles announcements. */
   @property({ type: String, attribute: "connection-state" }) connectionState:
     | "online"
     | "offline" = "online";
@@ -570,6 +570,7 @@ export class MetreComposerBar extends LitElement {
     const hasQueueStrip = this.queuedItems.length > 0;
     const usageRatio = Number.isFinite(this.usageRatio) ? Math.min(1, Math.max(0, this.usageRatio)) : 0;
     const usagePercent = Math.round(usageRatio * 100);
+    const connectionText = this.connectionState === "offline" ? "连接状态：离线" : "连接状态：在线";
     return html`
       <div class="shell" part="bar">
         <div class="stagefx" aria-hidden="true">
@@ -696,7 +697,13 @@ export class MetreComposerBar extends LitElement {
             ${usageRatio > 0
               ? html`<span class="usage-label" aria-hidden="true">${usagePercent}%</span>`
               : nothing}
-            <span class="status-dot" data-state=${this.connectionState} role="status"></span>
+            <span
+              class="status-dot"
+              data-state=${this.connectionState}
+              role="img"
+              aria-label=${connectionText}
+              title=${connectionText}
+            ></span>
             <button type="button" class="more" aria-label="更多" @click=${this.handleMoreClick}>
               ···
             </button>
