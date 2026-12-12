@@ -391,6 +391,9 @@ export class CompareLiveController {
     void this.rpc
       .request("chat.abort", { sessionKey: session.sessionKey, runId })
       .then(() => {
+        if (this.disposed || this.session !== session) {
+          return;
+        }
         this.updateSide(sideId, (s) => (isSideTerminal(s) ? s : { ...s, status: "error", errorMessage: "已停止" }));
       })
       .catch(() => {
