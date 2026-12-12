@@ -10,7 +10,8 @@ import {
   normalizeToolCardPayload,
 } from "./metre-turn-item.ts";
 import type { MetreTurnItem } from "./metre-turn-item.ts";
-import type { ThreadTurnItem } from "../../state/thread-store.ts";
+import type { MetreTimeline } from "./metre-timeline.ts";
+import { projectTurnItems, type ThreadTurnItem } from "../../state/thread-store.ts";
 
 async function mountItem(
   item: ThreadTurnItem,
@@ -370,6 +371,46 @@ describe("metre-turn-item: tool_call renders <metre-tool-card>", () => {
     expect(card.shadowRoot!.querySelector(".title")?.textContent).toBe("bash");
     expect(card.shadowRoot!.querySelector(".status")?.textContent).toBe("运行中");
   });
+});
+
+it("keeps a manual thinking toggle through replay, but never transfers it to a different thread", async () => {
+  await import("./metre-timeline.ts");
+  const timeline = document.createElement("metre-timeline") as MetreTimeline;
+  document.body.append(timeline);
+
+  async function showThinking(threadId: string, text: string) {
+    timeline.sessionKey = threadId;
+    timeline.items = projectTurnItems([
+      {
+        sequence: 7,
+        threadId,
+        kind: "agent_thinking",
+        payload: { runId: threadId, stream: "thinking", data: { text, delta: text } },
+      },
+    ]);
+    expect(timeline.items[0]?.id).toBe("ev-7");
+    await timeline.updateComplete;
+    const row = timeline.shadowRoot!.querySelector<MetreTurnItem>("metre-turn-item")!;
+    await row.updateComplete;
+    const block = row.shadowRoot!.querySelector("metre-thinking-block")!;
+    await block.updateComplete;
+    const header = block.shadowRoot!.querySelector<HTMLButtonElement>(".header")!;
+    return { block, header };
+  }
+
+  const before = await showThinking("agent:main:alpha", "first stream");
+  expect(before.header.getAttribute("aria-expanded")).toBe("true");
+  before.header.click();
+  await before.block.updateComplete;
+  expect(before.header.getAttribute("aria-expanded")).toBe("false");
+
+  const replay = await showThinking("agent:main:alpha", "first stream continued");
+  expect(replay.block === before.block).toBe(true);
+  expect(replay.header.getAttribute("aria-expanded")).toBe("false");
+
+  const next = await showThinking("agent:main:beta", "second stream");
+  expect(next.header.getAttribute("aria-expanded")).toBe("true");
+  expect(next.block.shadowRoot!.querySelector(".body p")?.textContent).toBe("second stream");
 });
 
 describe("metre-turn-item: command_output.delta renders <metre-code-block>", () => {
