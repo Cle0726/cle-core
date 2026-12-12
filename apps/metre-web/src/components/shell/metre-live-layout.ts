@@ -76,14 +76,19 @@ export class MetreLiveLayout extends LitElement {
     width?: number;
   } | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private resizePrefsWindow: Window | null = null;
 
   override connectedCallback(): void {
     super.connectedCallback();
     this.preferredWidth = readSavedPanelWidth(this.resizeStorage());
+    this.resizePrefsWindow = this.ownerDocument.defaultView;
+    this.resizePrefsWindow?.addEventListener("storage", this.reconcileSavedWidth);
     if (this.hasUpdated) { this.observeResizeRange(); }
   }
 
   override disconnectedCallback(): void {
+    this.resizePrefsWindow?.removeEventListener("storage", this.reconcileSavedWidth);
+    this.resizePrefsWindow = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.cancelResize();
@@ -104,6 +109,21 @@ export class MetreLiveLayout extends LitElement {
       return null;
     }
   }
+
+  private readonly reconcileSavedWidth = (event: StorageEvent): void => {
+    const storage = this.resizeStorage();
+    if (!storage || event.storageArea !== storage ||
+        (event.key !== PANEL_WIDTH_STORAGE_KEY && event.key !== null)) {
+      return;
+    }
+    const width = readSavedPanelWidth(storage);
+    if (this.resizeDrag) {
+      // Keep the local preview steady. An aborted or unmoved drag restores the latest saved width.
+      this.resizeDrag.previousPreferredWidth = width;
+    } else {
+      this.preferredWidth = width;
+    }
+  };
 
   private resizeLimits(): { min: number; max: number; value: number } | null {
     if (this.splitMode !== "dock" || !this.workbenchOpen) { return null; }
@@ -233,6 +253,8 @@ export class MetreLiveLayout extends LitElement {
       const width = this.clampWidth(bounds, drag.width);
       this.preferredWidth = width;
       writeSavedPanelWidth(this.resizeStorage(), width);
+    } else {
+      this.preferredWidth = drag.previousPreferredWidth;
     }
   }
 
