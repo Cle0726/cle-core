@@ -70,6 +70,23 @@ describe("thread-find-engine", () => {
     expect(findMatchPositions("anything", "   ")).toStrictEqual([]);
   });
 
+  it("keeps case-insensitive hits and original UTF-16 offsets beside an expanding lowercase character", () => {
+    const text = "\u0130\u{1F680}A\u0130B CODE \u039F\u03A3";
+    expect(findMatchPositions(text, "code")).toStrictEqual([[7, 11]]);
+    expect(findMatchPositions(text, "a\u0130b")).toStrictEqual([[3, 6]]);
+    expect(findMatchPositions(text, "\u03BF\u03C2")).toStrictEqual([[12, 14]]);
+    // Keep a literal expanding code point distinct from a plain i and its explicit combining mark.
+    expect(findMatchPositions("\u0130i\u0307", "i\u0307")).toStrictEqual([[1, 3]]);
+  });
+
+  it("highlights the original mixed-case letters on a mounted timeline, without shifting past the emoji", async () => {
+    const timeline = await mountTimeline([makeMessage(1, "\u0130\u{1F680} MATCH next Match")]);
+    const { ranges } = collectThreadRanges(timeline, "match");
+    expect(ranges.map((range) => [range.startOffset, range.endOffset, range.toString()])).toStrictEqual([
+      [4, 9, "MATCH"], [15, 20, "Match"],
+    ]);
+  });
+
   it("formats count labels identically to legacy Metre find bar", () => {
     expect(formatFindCountLabel(0, -1, "")).toStrictEqual({ label: "", state: "" });
     expect(formatFindCountLabel(0, -1, "   ")).toStrictEqual({ label: "", state: "" });
