@@ -125,6 +125,43 @@ describe("<metre-engine-menu> composer triggers", () => {
     expect(q(el, ".menu")).toBeNull();
   });
 
+  it("keeps keyboard focus on the same model when an earlier catalog row disappears", async () => {
+    const models = ["a", "b", "c"].map((id) => ({ id, label: "Model " + id }));
+    const engine: EngineDescriptor = {
+      id: "sample", label: "合成引擎", kind: "external-adapter", available: true, models,
+    };
+    const menuState = { engines: [engine], selectedEngineId: engine.id, selectedModelId: "c" };
+    const el = await mount(menuState);
+    let selections = 0;
+    el.addEventListener("engine-model-select", () => { selections += 1; });
+    const opener = q(el, '[data-testid="model-chip"]')!;
+    opener.click();
+    await el.updateComplete;
+    const modelRows = () => Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".model-row"));
+    const focused = modelRows()[1]!;
+    focused.focus();
+    el.menuState = { ...menuState, engines: [{ ...engine, models: models.slice(1) }] };
+    await el.updateComplete;
+    expect(modelRows().map((row) => row.textContent?.trim())).toEqual(["Model b", "Model c"]);
+    expect(el.shadowRoot!.activeElement?.textContent?.trim()).toBe("Model b");
+    expect(el.shadowRoot!.activeElement).toBe(focused);
+    expect(modelRows()[1]!.getAttribute("aria-checked")).toBe("true");
+
+    // If the focused model itself vanishes, focus must not transfer to another model.
+    el.menuState = { ...menuState, engines: [{ ...engine, models: models.slice(2) }] };
+    await el.updateComplete;
+    expect(focused.isConnected).toBe(false);
+    expect(modelRows().map((row) => row.textContent?.trim())).toEqual(["Model c"]);
+    expect(el.shadowRoot!.activeElement).not.toBe(modelRows()[0]);
+
+    // Dismiss without picking a model: this is the layer popped by the shell's Escape shortcut.
+    expect(el.focusManager.popTopLayer()).toBe(true);
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(opener);
+    expect(q(el, '[role="menu"]')).toBeNull();
+    expect(selections).toBe(0);
+  });
+
   it("applies an upward, bounded menu only to the mounted composer leading slot", async () => {
     const state = { engines: ENGINES, selectedEngineId: "metre", selectedModelId: null };
     const composer = document.createElement("metre-composer-bar");

@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { FocusManager } from "../../a11y/focus-manager.js";
 import { EngineMenuController } from "./engine-menu-controller.js";
 import { describeEngineRow, type EngineMenuRow } from "./engine-menu-row.js";
@@ -277,7 +278,9 @@ export class MetreEngineMenu extends LitElement {
   private renderModels(models: EngineMenuState["engines"][number]["models"]): TemplateResult {
     return html`
       <div class="models" role="group">
-        ${models.map(
+        ${repeat(
+          models,
+          (model) => model.id,
           (model) => html`
             <button
               type="button"
