@@ -85,6 +85,46 @@ describe("<metre-engine-menu> composer triggers", () => {
     expect(q(el, '[data-testid="model-chip"]')!.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it.each(["engine-chip", "model-chip"] as const)("returns focus to the %s that opened the shared menu", async (id) => {
+    const el = await mount({ engines: ENGINES, selectedEngineId: "metre", selectedModelId: "gpt-5.5" });
+    const opener = q(el, "[data-testid=" + id + "]")!;
+    const selections: string[] = [];
+    for (const name of ["engine-select", "engine-model-select"]) {
+      el.addEventListener(name, () => selections.push(name));
+    }
+    opener.focus();
+    opener.click();
+    await el.updateComplete;
+    q(el, ".model-row")!.focus();
+    // This is the operation the shell's overlay Escape handler performs.
+    expect(el.focusManager.popTopLayer()).toBe(true);
+    await el.updateComplete;
+    expect(q(el, ".menu")).toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(opener);
+    expect(selections).toEqual([]);
+  });
+
+  it.each([false, true])("resolves the model opener at dismissal after it disappears (reappeared=%s)", async (reappeared) => {
+    const state = { engines: ENGINES, selectedEngineId: "metre", selectedModelId: "gpt-5.5" };
+    const el = await mount(state);
+    const original = q(el, ".model-chip")!;
+    original.click();
+    await el.updateComplete;
+    el.menuState = { ...state, selectedModelId: null };
+    await el.updateComplete;
+    expect(original.isConnected).toBe(false);
+    if (reappeared) {
+      el.menuState = state;
+      await el.updateComplete;
+    }
+    const liveChip = q(el, reappeared ? ".model-chip" : '[data-testid="engine-chip"]')!;
+    expect(liveChip).not.toBe(original);
+    expect(el.focusManager.popTopLayer()).toBe(true);
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(liveChip);
+    expect(q(el, ".menu")).toBeNull();
+  });
+
   it("applies an upward, bounded menu only to the mounted composer leading slot", async () => {
     const state = { engines: ENGINES, selectedEngineId: "metre", selectedModelId: null };
     const composer = document.createElement("metre-composer-bar");
