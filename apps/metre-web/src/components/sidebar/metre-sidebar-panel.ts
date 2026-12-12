@@ -1061,6 +1061,11 @@ export class MetreSidebarPanel extends LitElement {
   }
 
   private readonly handleListKeydown = (event: KeyboardEvent): void => {
+    // Disclosure, row-action buttons and editors own their native key behavior.
+    if (event.target !== event.currentTarget &&
+        !(event.target instanceof Element && event.target.closest('[role="option"]'))) {
+      return;
+    }
     const keys = this.visibleKeys;
     if (keys.length === 0) {
       return;
