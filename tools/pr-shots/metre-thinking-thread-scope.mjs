@@ -15,12 +15,13 @@ const repoRoot = path.resolve(scriptDir, "..", "..");
 
 const captureScript = "tools/pr-shots/metre-thinking-thread-scope.mjs";
 const baseline = "6b4a283c2ee2ca5bbc05387dcb89dfc65f4f5e3a";
-const candidate = "4084abec1c5e2ef77d4462cf93507519228ecd12";
+const verifiedBehavior = "4084abec1c5e2ef77d4462cf93507519228ecd12";
+const candidate = "b55798586db3a3913541fe22a35cc0ccf3eb6219";
 const productBlobs = {
   "apps/metre-web/src/components/thread/metre-turn-item.ts":
     "fe1f36ce8ae6145db58a3d14e66cf9fc18726980",
   "apps/metre-web/src/components/thread/metre-turn-item.test.ts":
-    "afaddc372887aad0a401a04d98ef21c56672057f",
+    "37851402aa61d812880752e188e1cd65e5364b99",
 };
 assert.equal(process.env.GITHUB_ACTIONS, "true", "use hosted Chromium only");
 assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
@@ -43,7 +44,19 @@ assert.equal(
   "",
 );
 if (phase === "candidate") {
-  assert.equal(git("rev-list", "--parents", "-n", "1", appPin), appPin + " " + baseline);
+  assert.equal(git("rev-list", "--parents", "-n", "1", appPin), appPin + " " + verifiedBehavior);
+  assert.equal(
+    git("rev-list", "--parents", "-n", "1", verifiedBehavior),
+    verifiedBehavior + " " + baseline,
+  );
+  const typeOnly = "apps/metre-web/src/components/thread/metre-turn-item.test.ts";
+  const runtimePath = "apps/metre-web/src/components/thread/metre-turn-item.ts";
+  assert.equal(git("diff", "--name-only", "--no-renames", verifiedBehavior, appPin), typeOnly);
+  assert.equal(
+    git("rev-parse", verifiedBehavior + ":" + typeOnly),
+    "afaddc372887aad0a401a04d98ef21c56672057f",
+  );
+  assert.equal(git("rev-parse", verifiedBehavior + ":" + runtimePath), productBlobs[runtimePath]);
   assert.deepEqual(
     git("diff", "--name-only", "--no-renames", baseline, appPin).split("\n").toSorted(),
     Object.keys(productBlobs).toSorted(),
