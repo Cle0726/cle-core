@@ -119,7 +119,7 @@ describe("metre-workbench-pane", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["restore", "move-then-blur", "pointer-keeps-focus"] as const)(
+  it.each(["restore", "move-then-blur", "sibling-move-then-blur", "pointer-keeps-focus"] as const)(
     "closes the real narrow Workbench drawer from its empty state: %s",
     async (focusCase) => {
       await import("../metre-app.js");
@@ -167,6 +167,32 @@ describe("metre-workbench-pane", () => {
         back.focus();
         expect(deepActiveElement(document) === back).toBe(true);
       }
+      const siblingPulses: string[] = [];
+      const captureSibling = new AbortController();
+      if (focusCase === "sibling-move-then-blur") {
+        const captureOptions = { capture: true, signal: captureSibling.signal };
+        for (const [boundary, label] of [[app.shadowRoot!, "app-root"], [document, "document"]] as const) {
+          boundary.addEventListener(
+            "focusin",
+            (event) => {
+              if (event.composedPath()[0] === input) {
+                siblingPulses.push(label);
+              }
+            },
+            captureOptions,
+          );
+        }
+        app.addEventListener(
+          "workbench-close",
+          () => {
+            input.focus();
+            expect(deepActiveElement(document) === input).toBe(true);
+            input.blur();
+            expect(deepActiveElement(document) === document.body).toBe(true);
+          },
+          { once: true },
+        );
+      }
       if (focusCase === "move-then-blur") {
         app.addEventListener(
           "workbench-close",
@@ -177,7 +203,14 @@ describe("metre-workbench-pane", () => {
           { once: true },
         );
       }
-      back.click();
+      try {
+        back.click();
+      } finally {
+        captureSibling.abort();
+      }
+      if (focusCase === "sibling-move-then-blur") {
+        expect(siblingPulses).toEqual(["app-root"]);
+      }
       await app.updateComplete;
       await layout.updateComplete;
 
@@ -198,7 +231,7 @@ describe("metre-workbench-pane", () => {
         await layout.updateComplete;
         expect(layout.workbenchOpen).toBe(false);
         expect(deepActiveElement(document) === openButton).toBe(true);
-      } else if (focusCase === "move-then-blur") {
+      } else if (focusCase === "move-then-blur" || focusCase === "sibling-move-then-blur") {
         expect([null, document.body, document.documentElement].includes(focused)).toBe(true);
       } else {
         expect(focused === other).toBe(true);

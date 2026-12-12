@@ -2082,16 +2082,16 @@ export class MetreApp extends LitElement {
 
     const intent = new AbortController();
     const session = this.model.selectedKey;
-    doc.addEventListener(
-      "focusin",
-      () => {
-        const focused = deepActiveElement(doc);
-        if (focused !== origin && !isUnfocused(focused)) {
-          intent.abort();
-        }
-      },
-      { capture: true, signal: intent.signal },
-    );
+    const stopOnFocusMove = () => {
+      const focused = deepActiveElement(doc);
+      if (focused !== origin && !isUnfocused(focused)) {
+        intent.abort();
+      }
+    };
+    const focusOptions = { capture: true, signal: intent.signal };
+    // Moves between descendants of this shadow root can be retargeted away at the document.
+    this.renderRoot.addEventListener("focusin", stopOnFocusMove, focusOptions);
+    doc.addEventListener("focusin", stopOnFocusMove, focusOptions);
     void this.updateComplete
       .then(() => {
         if (
