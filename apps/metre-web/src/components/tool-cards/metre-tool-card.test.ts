@@ -74,14 +74,31 @@ describe("metre-tool-card", () => {
     expect(note).toBeDefined();
   });
 
-  it("ties aria-controls on the header to the body's id", async () => {
-    const { el } = await mountCard({ toolName: "bash", status: "completed", stdout: "x" });
-    const header = el.shadowRoot!.querySelector(".header") as HTMLButtonElement;
+  it("only links the summary to mounted details below it", async () => {
+    const { el } = await mountCard({
+      toolName: "read",
+      status: "completed",
+      stdout: "synthetic tool result",
+    });
+    const root = el.shadowRoot!;
+    const header = root.querySelector<HTMLButtonElement>(".header")!;
+    expect(header.getAttribute("aria-controls")).toBeNull();
+    expect(root.querySelector(".body")).toBeNull();
+
     header.click();
     await el.updateComplete;
+    const body = header.nextElementSibling;
+    expect(body?.classList.contains("body")).toBe(true);
+    expect(body?.getAttribute("aria-labelledby")).toBe(header.id);
+    expect(body?.querySelector("pre")?.textContent).toBe("synthetic tool result");
     const controls = header.getAttribute("aria-controls");
-    const body = el.shadowRoot!.querySelector(".body") as HTMLElement;
-    expect(controls).toBe(body.id);
+    expect(controls).toBe(body?.id);
+    expect(root.getElementById(controls!)).toBe(body);
+
+    header.click();
+    await el.updateComplete;
+    expect(header.getAttribute("aria-controls")).toBeNull();
+    expect(root.getElementById(controls!)).toBeNull();
   });
 
   it("dispatches a copy event with redacted text when copy is used", async () => {
