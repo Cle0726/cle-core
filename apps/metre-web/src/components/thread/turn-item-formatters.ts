@@ -329,8 +329,9 @@ function formatDurationMsZh(durationMs: number): string | null {
   if (seconds < 60) {
     return `${seconds.toFixed(1).replace(/\.0$/, "")} 秒`;
   }
-  const mins = Math.floor(seconds / 60);
-  const remSec = Math.round(seconds % 60);
+  const roundedSeconds = Math.round(seconds);
+  const mins = Math.floor(roundedSeconds / 60);
+  const remSec = roundedSeconds % 60;
   return remSec > 0 ? `${mins} 分 ${remSec} 秒` : `${mins} 分钟`;
 }
 
