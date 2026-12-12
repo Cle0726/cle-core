@@ -130,6 +130,34 @@ afterEach(() => {
 });
 
 describe("metre-sidebar-panel grouping and badges", () => {
+  it("keeps row focus in the rendered day-group order when a parent and child were updated on different days", async () => {
+    const noon = new Date().setHours(12, 0, 0, 0);
+    const earlier = { key: "sample:parent", updatedAt: noon - 3 * 86_400_000 };
+    const today = { key: "sample:child", parentSessionKey: earlier.key, updatedAt: noon };
+    const pinned = { key: "sample:pinned", updatedAt: noon };
+    const archived = { key: "sample:archived", updatedAt: noon };
+    const { el } = await mountSidebarPanel({
+      roots: buildSessionTree([today, earlier, pinned, archived]),
+      metaByKey: new Map([[pinned.key, { pinned: true }], [archived.key, { archived: true }]]),
+    });
+    expect(rowKeys(el)).toEqual([pinned.key, today.key, earlier.key]);
+    const selected = vi.fn();
+    el.addEventListener(SIDEBAR_SELECT_EVENT, selected);
+    const first = rowButton(el, pinned.key)!;
+    first.focus();
+    await el.updateComplete;
+    for (const [key, expected] of [
+      ["ArrowDown", today.key], ["ArrowDown", earlier.key], ["ArrowDown", pinned.key],
+      ["End", earlier.key], ["ArrowUp", today.key], ["Home", pinned.key],
+    ] as const) {
+      dispatchKeydown(el.shadowRoot!.activeElement as HTMLElement, key);
+      await el.updateComplete;
+      expect((el.shadowRoot!.activeElement as HTMLElement).dataset.key).toBe(expected);
+      expect(el.shadowRoot!.querySelector('[role="option"][tabindex="0"]')).toBe(el.shadowRoot!.activeElement);
+    }
+    expect(selected).not.toHaveBeenCalled();
+  });
+
   it("orders rows as pinned, then active, with archived collapsed by default", async () => {
     const { el } = await mountSidebarPanel();
 
