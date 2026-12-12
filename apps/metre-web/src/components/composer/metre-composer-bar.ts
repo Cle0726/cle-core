@@ -655,7 +655,7 @@ export class MetreComposerBar extends LitElement {
             </button>
           </div>
           <slot name="command-args"></slot>
-          ${this.slashMenu.isOpen
+          ${this.slashMenu.isOpen && !this.disabled
             ? html`<metre-slash-menu-view
                 .state=${this.slashMenu}
                 .commands=${this.slashCommands}
@@ -820,6 +820,9 @@ export class MetreComposerBar extends LitElement {
 
   /** Fills the draft with the picked command and closes the menu; never submits. */
   private applySlashCommandSelection(command: SlashCommand): void {
+    if (this.disabled) {
+      return;
+    }
     this.suppressSlashMenuSync = true;
     this.value = `/${command.id} `;
     this.slashMenu = closeSlashMenuPure();
