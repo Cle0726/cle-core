@@ -448,6 +448,48 @@ describe("metre-diff-view", () => {
 });
 
 describe("metre-diff-panel", () => {
+  it("keeps Git's quoted Unicode path and hunk separate from the preceding ASCII file", async () => {
+    // Unmodified Git diff output from two synthetic files, using default core.quotePath.
+    const diff = [
+      "diff --git a/alpha.txt b/alpha.txt",
+      "index 1c476c6..54a5182 100644",
+      "--- a/alpha.txt",
+      "+++ b/alpha.txt",
+      "@@ -1 +1 @@",
+      "-ascii before",
+      "+ascii after",
+      "diff --git \"a/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\" \"b/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\"",
+      "index 0357ade..b382059 100644",
+      "--- \"a/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\"\t",
+      "+++ \"b/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\"\t",
+      "@@ -1 +1 @@",
+      "-old demo",
+      "+new demo",
+      "",
+    ].join("\n");
+    const { el } = await mountPanel(diff);
+    const summary = el.shadowRoot!.querySelector(".summary")!;
+    expect(summary.textContent).toContain("共 2 个文件");
+    expect(summary.querySelector(".add")?.textContent).toBe("+2");
+    expect(summary.querySelector(".del")?.textContent).toBe("-2");
+    const tree = el.shadowRoot!.querySelector<MetreDiffTree>("metre-diff-tree")!;
+    const view = el.shadowRoot!.querySelector<MetreDiffView>("metre-diff-view")!;
+    await Promise.all([tree.updateComplete, view.updateComplete]);
+    const rows = [...tree.shadowRoot!.querySelectorAll<HTMLButtonElement>("button[aria-current]")];
+    expect(rows.map((r) => r.title)).toEqual(expect.arrayContaining(["alpha.txt", "docs/说明 文档.md"]));
+    for (const [name, own, other] of [
+      ["docs/说明 文档.md", "new demo", "ascii after"],
+      ["alpha.txt", "ascii after", "new demo"],
+    ]) {
+      rows.find((r) => r.title === name)!.click();
+      await el.updateComplete;
+      await view.updateComplete;
+      expect(view.shadowRoot!.querySelector(".path-header span")?.textContent).toBe(name);
+      expect(view.shadowRoot!.textContent).toContain(own);
+      expect(view.shadowRoot!.textContent).not.toContain(other);
+    }
+  });
+
   it("auto-selects the first file and renders its diff when nothing has been clicked yet", async () => {
     // Tree ordering puts directories before files at each level, so under
     // "src" the "dir" subdirectory (holding new-file.ts) sorts ahead of the
