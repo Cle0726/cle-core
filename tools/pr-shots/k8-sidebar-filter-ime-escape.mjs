@@ -148,6 +148,12 @@ try {
       const alphaMore = () => el.shadowRoot.querySelector('.more-btn[data-key="agent:fixture:alpha"]');
       const menuElement = () => el.shadowRoot.querySelector(".context-menu");
       const active = () => el.shadowRoot.activeElement;
+      const moreIsVisible = () => {
+        const element = alphaMore();
+        return Boolean(element && element.getClientRects().length > 0 &&
+          getComputedStyle(element).visibility === "visible");
+      };
+      const alphaRowIsHovered = () => Boolean(alphaMore()?.closest(".row")?.matches(":hover"));
       const captured = new WeakMap();
       const about = () => ({
         connected: input.isConnected && el.isConnected,
@@ -159,6 +165,8 @@ try {
         menuFocused: Boolean(active()?.closest(".context-menu")),
         moreExpanded: alphaMore()?.getAttribute("aria-expanded") === "true",
         moreFocused: Boolean(alphaMore() && active() === alphaMore()),
+        moreVisible: moreIsVisible(),
+        rowHovered: alphaRowIsHovered(),
       });
 
       for (const type of ["compositionstart", "compositionupdate", "compositionend"]) {
@@ -382,90 +390,129 @@ try {
     await menuOrdinary.context.close();
   }
 
-  const withMenu = await newFixture({ rowMenu: true });
-  const menuCdp = await withMenu.context.newCDPSession(withMenu.page);
-  let comboSetup = true;
-  let menuCompositionStatus = "row-menu-composition-setup-unavailable";
-  let menuBefore;
-  let menuAfter;
-  try {
-    try {
-      await menuCdp.send("Input.imeSetComposition", { text: "拼", selectionStart: 1, selectionEnd: 1 });
-    } catch {
-      comboSetup = false;
+  async function runReachableMenuCase(hover) {
+    const withMenu = await newFixture({ rowMenu: true });
+    const menuCdp = await withMenu.context.newCDPSession(withMenu.page);
+    if (hover) {
+      // A real pointer move outside the popup keeps the row actions visible on
+      // close, without clicking, selecting a row or moving the filter focus.
+      const row = withMenu.page.locator("metre-sidebar-panel")
+        .locator('.row-main[data-key="agent:fixture:alpha"]');
+      assert.equal(await row.count(), 1);
+      await row.hover({ position: { x: 28, y: 9 } });
     }
-    if (comboSetup) {
+    const fixtureReady = await withMenu.snap();
+    assert.ok(fixtureReady.focused && fixtureReady.menuVisible && fixtureReady.moreExpanded);
+    assert.equal(fixtureReady.rowHovered, hover, "observe actual row hover, never force CSS or focus");
+    assert.equal(fixtureReady.moreVisible, true);
+    let comboSetup = true;
+    let menuCompositionStatus = "row-menu-composition-setup-unavailable";
+    let menuBefore;
+    let menuAfter;
+    try {
       try {
-        await withMenu.page.waitForFunction(() => {
-          const s = window.__sidebarSnapshot();
-          return s.connected && s.focused && s.menuVisible && s.moreExpanded &&
-            s.composition.some((event) => event.type === "compositionupdate" &&
-              event.trusted && event.focus && event.connected);
-        }, undefined, { timeout: 1500 });
-      } catch (error) {
-        if (error?.name !== "TimeoutError") throw error;
+        await menuCdp.send("Input.imeSetComposition", { text: "拼", selectionStart: 1, selectionEnd: 1 });
+      } catch {
+        comboSetup = false;
       }
-      menuBefore = await withMenu.snap();
-      assert.ok(menuBefore.connected && menuBefore.focused && menuBefore.expanded &&
-        menuBefore.menuVisible && menuBefore.moreExpanded && !menuBefore.moreFocused);
-      assert.equal(menuBefore.visibleRows, 1, "composed query must retain the alpha row trigger");
-      safeSynthetic(menuBefore);
-      const start = menuBefore.composition.find((event) =>
-        event.type === "compositionstart" && event.trusted && event.focus && event.connected);
-      const update = menuBefore.composition.find((event) =>
-        event.type === "compositionupdate" && event.trusted && event.focus && event.connected &&
-        start && event.seq > start.seq);
-      const active = update && !menuBefore.composition.some((event) =>
-        event.type === "compositionend" && event.seq > update.seq);
-      if (!active) {
-        menuCompositionStatus = "row-menu-trusted-composition-start-update-unobserved";
-      } else {
-        await withMenu.page.keyboard.press("Escape");
-        menuAfter = await withMenu.snap();
-        const candidates = menuAfter.escapes.filter((event) =>
-          event.key === "Escape" && event.trusted && event.focusAtCapture &&
-          event.connectedAtCapture && event.seq > update.seq &&
-          event.menuAtCapture && event.moreExpandedAtCapture && event.observedCompositionActive &&
-          (event.composing || event.keyCode === 229) && !menuAfter.composition.some((entry) =>
-            entry.type === "compositionend" && entry.seq > update.seq && entry.seq < event.seq));
-        if (!candidates.length) {
-          menuCompositionStatus = "row-menu-trusted-active-composition-escape-unobserved";
+      if (comboSetup) {
+        try {
+          await withMenu.page.waitForFunction(() => {
+            const s = window.__sidebarSnapshot();
+            return s.connected && s.focused && s.menuVisible && s.moreExpanded &&
+              s.composition.some((event) => event.type === "compositionupdate" &&
+                event.trusted && event.focus && event.connected);
+          }, undefined, { timeout: 1500 });
+        } catch (error) {
+          if (error?.name !== "TimeoutError") throw error;
+        }
+        menuBefore = await withMenu.snap();
+        assert.ok(menuBefore.connected && menuBefore.focused && menuBefore.expanded &&
+          menuBefore.menuVisible && menuBefore.moreExpanded && !menuBefore.moreFocused);
+        assert.equal(menuBefore.visibleRows, 1, "composed query must retain the alpha row trigger");
+      assert.equal(menuBefore.rowHovered, hover);
+      assert.equal(menuBefore.moreVisible, true);
+        safeSynthetic(menuBefore);
+        const start = menuBefore.composition.find((event) =>
+          event.type === "compositionstart" && event.trusted && event.focus && event.connected);
+        const update = menuBefore.composition.find((event) =>
+          event.type === "compositionupdate" && event.trusted && event.focus && event.connected &&
+          start && event.seq > start.seq);
+        const active = update && !menuBefore.composition.some((event) =>
+          event.type === "compositionend" && event.seq > update.seq);
+        if (!active) {
+          menuCompositionStatus = "row-menu-trusted-composition-start-update-unobserved";
         } else {
-          assert.equal(candidates.length, 1, "ambiguous row-menu Escape");
-          assert.equal(menuAfter.escapes.length, 1, "extra key in isolated Escape gesture");
-          const [key] = candidates;
-          assert.ok(key.reachedAfterLeaf && key.focusAfterLeaf && key.reachedParent && key.reachedDocument,
-            "the original filter guard and true document delivery must both be observed");
-          assert.equal(key.defaultPrevented, false);
-          assert.equal(key.propagationStopped, false);
-          const fixed = pinned.role === "candidate";
-          assert.equal(menuAfter.focused, fixed);
-          assert.equal(menuAfter.menuVisible, fixed);
-          assert.equal(menuAfter.moreExpanded, fixed);
-          assert.equal(menuAfter.moreFocused, !fixed);
-          assert.ok(menuAfter.connected && menuAfter.expanded && menuAfter.value.startsWith("alpha"));
-          assert.equal(menuAfter.visibleRows, 1);
-          menuCompositionStatus = fixed ? "observed-candidate-menu-and-filter-focus-preserved" :
-            "observed-baseline-document-closed-menu-and-refocused-row";
+          await withMenu.page.keyboard.press("Escape");
+          menuAfter = await withMenu.snap();
+          const candidates = menuAfter.escapes.filter((event) =>
+            event.key === "Escape" && event.trusted && event.focusAtCapture &&
+            event.connectedAtCapture && event.seq > update.seq &&
+            event.menuAtCapture && event.moreExpandedAtCapture && event.observedCompositionActive &&
+            (event.composing || event.keyCode === 229) && !menuAfter.composition.some((entry) =>
+              entry.type === "compositionend" && entry.seq > update.seq && entry.seq < event.seq));
+          if (!candidates.length) {
+            menuCompositionStatus = "row-menu-trusted-active-composition-escape-unobserved";
+          } else {
+            assert.equal(candidates.length, 1, "ambiguous row-menu Escape");
+            assert.equal(menuAfter.escapes.length, 1, "extra key in isolated Escape gesture");
+            const [key] = candidates;
+            assert.ok(key.reachedAfterLeaf && key.focusAfterLeaf && key.reachedParent && key.reachedDocument,
+              "the original filter guard and true document delivery must both be observed");
+            assert.equal(key.defaultPrevented, false);
+            assert.equal(key.propagationStopped, false);
+            const fixed = pinned.role === "candidate";
+            console.log("K8_SIDEBAR_ROW_MENU_FOCUS_OBSERVATION=" + JSON.stringify({
+              role: pinned.role, hovered: hover, keyCode: key.keyCode, isComposing: key.composing,
+              reachedDocument: key.reachedDocument, focused: menuAfter.focused,
+              menuVisible: menuAfter.menuVisible, moreExpanded: menuAfter.moreExpanded,
+              moreFocused: menuAfter.moreFocused, moreVisible: menuAfter.moreVisible,
+              rowHovered: menuAfter.rowHovered,
+            }));
+            assert.equal(menuAfter.menuVisible, fixed, "document menu close vs suppression");
+            assert.equal(menuAfter.moreExpanded, fixed);
+            assert.equal(menuAfter.rowHovered, hover);
+            if (fixed) {
+              assert.equal(menuAfter.focused, true);
+              assert.equal(menuAfter.moreFocused, false);
+            }
+            if (hover) {
+              assert.equal(menuAfter.moreVisible, true, "real hover keeps ⋯ eligible after menu close");
+              assert.equal(menuAfter.focused, fixed);
+              assert.equal(menuAfter.moreFocused, !fixed);
+            } else if (!fixed && !menuAfter.moreVisible) {
+              // Chromium cannot move focus to an element hidden by stock CSS.
+              assert.equal(menuAfter.moreFocused, false);
+            }
+            assert.ok(menuAfter.connected && menuAfter.expanded && menuAfter.value.startsWith("alpha"));
+            assert.equal(menuAfter.visibleRows, 1);
+            menuCompositionStatus = fixed ? "observed-candidate-menu-and-filter-focus-preserved" :
+              hover ? "observed-baseline-document-closed-menu-and-refocused-visible-row" :
+                "observed-baseline-document-closed-menu-focus-recorded";
+          }
         }
       }
+      menuAfter ??= await withMenu.snap();
+      safeSynthetic(menuAfter);
+      await withMenu.page.evaluate(({ role, status }) => {
+        const label = document.createElement("pre");
+        label.textContent = role + "\n" + status + "\nsynthetic sidebar and row menu only";
+        label.style.cssText = "position:fixed;left:8px;bottom:6px;z-index:100000;color:#151515;background:white;";
+        document.body.append(label);
+      }, { role: pinned.role, status: menuCompositionStatus });
+      await withMenu.page.screenshot({
+        path: path.join(out, "sidebar-row-menu-" + (hover ? "hover-" : "") + "ime-" + pinned.role + ".png"),
+        animations: "disabled",
+      });
+    } finally {
+      await menuCdp.detach();
+      await withMenu.context.close();
     }
-    menuAfter ??= await withMenu.snap();
-    safeSynthetic(menuAfter);
-    await withMenu.page.evaluate(({ role, status }) => {
-      const label = document.createElement("pre");
-      label.textContent = role + "\n" + status + "\nsynthetic sidebar and row menu only";
-      label.style.cssText = "position:fixed;left:8px;bottom:6px;z-index:100000;color:#151515;background:white;";
-      document.body.append(label);
-    }, { role: pinned.role, status: menuCompositionStatus });
-    await withMenu.page.screenshot({
-      path: path.join(out, "sidebar-row-menu-ime-" + pinned.role + ".png"),
-      animations: "disabled",
-    });
-  } finally {
-    await menuCdp.detach();
-    await withMenu.context.close();
+    return { status: menuCompositionStatus, before: menuBefore, after: menuAfter };
   }
+
+  const noHover = await runReachableMenuCase(false);
+  const hovered = await runReachableMenuCase(true);
 
   assert.ok(ordinaryReceipt.notLiveShell && imeReceipt.notLiveShell);
   safeSynthetic(ordinaryReceipt);
@@ -478,9 +525,12 @@ try {
     appSHA, componentSHA, helperSHA, role: pinned.role, chromium: browser.version(),
     passiveSyntheticRowsOnly: true, noRealTransport: true,
     ordinary: ordinaryReceipt, compositionStatus, composition: imeReceipt,
-    rowMenuOrdinary: menuOrdinaryReceipt, rowMenuCompositionStatus: menuCompositionStatus,
-    rowMenuCompositionBefore: menuBefore ?? null, rowMenuComposition: menuAfter,
-    browserRowMenuCompositionEscapeWitnessed: menuCompositionStatus.startsWith("observed-"),
+    rowMenuOrdinary: menuOrdinaryReceipt, rowMenuCompositionStatus: noHover.status,
+    rowMenuCompositionBefore: noHover.before ?? null, rowMenuComposition: noHover.after,
+    browserRowMenuCompositionEscapeWitnessed: noHover.status.startsWith("observed-"),
+    rowMenuHoverCompositionStatus: hovered.status, rowMenuHoverCompositionBefore: hovered.before ?? null,
+    rowMenuHoverComposition: hovered.after,
+    browserRowMenuHoverCompositionEscapeWitnessed: hovered.status.startsWith("observed-"),
     pairGate: "native-browser row-menu claim requires trusted witness on both exact app heads",
     browserCompositionEscapeWitnessed: compositionStatus.startsWith("observed-"),
     nativeOperatingSystemImeCertified: false,
