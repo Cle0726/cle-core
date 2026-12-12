@@ -6,6 +6,13 @@ import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import type { DiffFile, DiffLine } from "./diff-parser.ts";
 
+const noHunkText: Record<DiffFile["status"], string> = {
+  added: "已新增文件，未显示文本差异。",
+  deleted: "已删除文件，未显示文本差异。",
+  modified: "未显示文本差异。",
+  renamed: "纯改名，无内容改动。",
+};
+
 @customElement("metre-diff-view")
 export class MetreDiffView extends LitElement {
   @property({ attribute: false }) file: DiffFile | null = null;
@@ -44,7 +51,7 @@ export class MetreDiffView extends LitElement {
       text-decoration: line-through;
     }
     .binary-note,
-    .rename-note {
+    .no-hunks-note {
       padding: 16px;
       color: var(--metre-muted);
       font-family: var(--metre-sans);
@@ -115,7 +122,7 @@ export class MetreDiffView extends LitElement {
       ${file.isBinary
         ? html`<p class="binary-note">二进制文件，不显示内容差异。</p>`
         : file.hunks.length === 0
-          ? html`<p class="rename-note">纯改名，无内容改动。</p>`
+          ? html`<p class=${file.status === "renamed" ? "no-hunks-note rename-note" : "no-hunks-note"}>${noHunkText[file.status]}</p>`
           : html`<table role="table" aria-label="代码差异">
               ${file.hunks.map((hunk) => this.renderHunk(hunk))}
             </table>`}
