@@ -720,6 +720,59 @@ describe("metre-sidebar-panel keyboard navigation", () => {
     expect(rowButton(el, ROW_B.key)!.tabIndex).toBe(-1);
   });
 
+  it.each([
+    ["archive-disclosure", "Enter"],
+    ["archive-disclosure", " "],
+    ["row-actions", "Enter"],
+    ["row-actions", " "],
+  ] as const)("leaves %j %j to the focused native button", async (control, key) => {
+    const { el } = await mountSidebarPanel({ selectedKey: ROW_A.key });
+    const selected = vi.fn();
+    el.addEventListener(SIDEBAR_SELECT_EVENT, selected);
+    // A row's actions are exposed when that row has focus, even without hover.
+    rowButton(el, control === "row-actions" ? ROW_B.key : ROW_A.key)!.focus();
+    await el.updateComplete;
+    const button = control === "archive-disclosure"
+      ? el.shadowRoot!.querySelector<HTMLButtonElement>("button.group-header")!
+      : moreButton(el, ROW_B.key)!;
+    button.focus();
+    expect(el.shadowRoot!.activeElement).toBe(button);
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true });
+    button.dispatchEvent(event);
+    expect({
+      prevented: event.defaultPrevented,
+      selectedKeys: selected.mock.calls.map(([e]) => (e as CustomEvent<SidebarSessionEventDetail>).detail.key),
+    }).toEqual({ prevented: false, selectedKeys: [] });
+    // jsdom does not synthesize keyboard activation of a native button. Check
+    // its click separately; the test never invokes an action inside the menu.
+    button.click();
+    await el.updateComplete;
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    if (control === "archive-disclosure") {
+      expect(rowButton(el, ROW_C.key)).not.toBeNull();
+    } else {
+      expect(el.shadowRoot!.querySelector('[role="menu"]')).not.toBeNull();
+    }
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("keeps actual row ArrowDown navigation and Enter activation", async () => {
+    const { el } = await mountSidebarPanel({ selectedKey: ROW_A.key });
+    const selected = vi.fn();
+    el.addEventListener(SIDEBAR_SELECT_EVENT, selected);
+    const first = rowButton(el, ROW_A.key)!;
+    first.focus();
+    await el.updateComplete;
+    dispatchKeydown(first, "ArrowDown");
+    await el.updateComplete;
+    const second = rowButton(el, ROW_B.key)!;
+    expect(el.shadowRoot!.activeElement).toBe(second);
+    expect(selected).not.toHaveBeenCalled();
+    dispatchKeydown(second, "Enter");
+    expect(selected).toHaveBeenCalledTimes(1);
+    expect((selected.mock.calls[0]![0] as CustomEvent<SidebarSessionEventDetail>).detail.key).toBe(ROW_B.key);
+  });
+
   it("ArrowDown moves the roving tabindex to the next visible row", async () => {
     const { el } = await mountSidebarPanel();
 
