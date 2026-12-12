@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkbenchTab } from "./workbench-tabs-store.ts";
 import { MetreWorkbenchPane } from "./metre-workbench-pane.ts";
@@ -35,6 +36,7 @@ async function mountPane(
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.unstubAllGlobals();
 });
 
 describe("metre-workbench-pane", () => {
@@ -116,6 +118,126 @@ describe("metre-workbench-pane", () => {
     backButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(handler).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["restore", "move-then-blur", "sibling-move-then-blur", "pointer-keeps-focus"] as const)(
+    "closes the real narrow Workbench drawer from its empty state: %s",
+    async (focusCase) => {
+      await import("../metre-app.js");
+      vi.stubGlobal("innerWidth", 390);
+      const matchMedia = vi.fn((query: string) =>
+        Object.assign(new EventTarget(), { matches: query === "(max-width: 919px)" }),
+      );
+      vi.stubGlobal("matchMedia", matchMedia);
+      const app = document.createElement("metre-app");
+      app.model = { connection: "connected", selectedKey: null, sessions: [] };
+      document.body.append(app);
+      const draft = "keep draft";
+      app.setComposerDraft(draft);
+      await app.updateComplete;
+
+      const layout = app.shadowRoot!.querySelector("metre-live-layout")!;
+      const topbar = app.shadowRoot!.querySelector("metre-topbar")!;
+      const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+      await Promise.all([layout.updateComplete, topbar.updateComplete, composer.updateComplete]);
+      const input = composer.shadowRoot!.querySelector("textarea")!;
+      const openButton = [...topbar.shadowRoot!.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "工作台",
+      )!;
+      openButton.focus();
+      openButton.click();
+      await app.updateComplete;
+      await layout.updateComplete;
+
+      const pane = app.shadowRoot!.querySelector("metre-workbench-pane")!;
+      await pane.updateComplete;
+      expect(matchMedia).toHaveBeenCalledWith("(max-width: 919px)");
+      expect(layout.splitMode).toBe("overlay");
+      expect(layout.workbenchOpen).toBe(true);
+      expect(deepActiveElement(document) === openButton).toBe(true);
+      expect(layout.shadowRoot!.querySelector(".workbench-grip")).toBeNull();
+      expect(pane.shadowRoot!.querySelector(".empty-state")).not.toBeNull();
+      const back = pane.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="返回对话"]')!;
+      expect(back).not.toBeNull();
+      const other = document.createElement("button");
+      document.body.append(other);
+      if (focusCase === "pointer-keeps-focus") {
+        // Model a pointer activation that does not move button focus.
+        other.focus();
+      } else {
+        back.focus();
+        expect(deepActiveElement(document) === back).toBe(true);
+      }
+      const siblingPulses: string[] = [];
+      const captureSibling = new AbortController();
+      if (focusCase === "sibling-move-then-blur") {
+        const captureOptions = { capture: true, signal: captureSibling.signal };
+        for (const [boundary, label] of [[app.shadowRoot!, "app-root"], [document, "document"]] as const) {
+          boundary.addEventListener(
+            "focusin",
+            (event) => {
+              if (event.composedPath()[0] === input) {
+                siblingPulses.push(label);
+              }
+            },
+            captureOptions,
+          );
+        }
+        app.addEventListener(
+          "workbench-close",
+          () => {
+            input.focus();
+            expect(deepActiveElement(document) === input).toBe(true);
+            input.blur();
+            expect(deepActiveElement(document) === document.body).toBe(true);
+          },
+          { once: true },
+        );
+      }
+      if (focusCase === "move-then-blur") {
+        app.addEventListener(
+          "workbench-close",
+          () => {
+            other.focus();
+            other.blur();
+          },
+          { once: true },
+        );
+      }
+      try {
+        back.click();
+      } finally {
+        captureSibling.abort();
+      }
+      if (focusCase === "sibling-move-then-blur") {
+        expect(siblingPulses).toEqual(["app-root"]);
+      }
+      await app.updateComplete;
+      await layout.updateComplete;
+
+      expect(layout.workbenchOpen).toBe(false);
+      expect(app.shadowRoot!.querySelector("metre-workbench-pane")).toBeNull();
+      expect(openButton.getAttribute("aria-pressed")).toBe("false");
+      expect(composer.shadowRoot!.querySelector("textarea") === input).toBe(true);
+      expect(input.value).toBe(draft);
+      const focused = deepActiveElement(document);
+      if (focusCase === "restore") {
+        expect(focused === openButton).toBe(true);
+        openButton.click();
+        await app.updateComplete;
+        await layout.updateComplete;
+        expect(layout.workbenchOpen).toBe(true);
+        openButton.click();
+        await app.updateComplete;
+        await layout.updateComplete;
+        expect(layout.workbenchOpen).toBe(false);
+        expect(deepActiveElement(document) === openButton).toBe(true);
+      } else if (focusCase === "move-then-blur" || focusCase === "sibling-move-then-blur") {
+        expect([null, document.body, document.documentElement].includes(focused)).toBe(true);
+      } else {
+        expect(focused === other).toBe(true);
+      }
+    },
+  );
 
   it("never writes host state itself -- changing tabs/activeTabId only happens via property updates", async () => {
     const tabs = [makeTab({ id: "t1" })];
