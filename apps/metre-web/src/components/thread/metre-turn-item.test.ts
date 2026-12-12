@@ -10,6 +10,7 @@ import {
   normalizeToolCardPayload,
 } from "./metre-turn-item.ts";
 import type { MetreTurnItem } from "./metre-turn-item.ts";
+import type { MetreTimeline } from "./metre-timeline.ts";
 import { projectTurnItems, type ThreadTurnItem } from "../../state/thread-store.ts";
 
 async function mountItem(
@@ -374,7 +375,7 @@ describe("metre-turn-item: tool_call renders <metre-tool-card>", () => {
 
 it("keeps a manual thinking toggle through replay, but never transfers it to a different thread", async () => {
   await import("./metre-timeline.ts");
-  const timeline = document.createElement("metre-timeline");
+  const timeline = document.createElement("metre-timeline") as MetreTimeline;
   document.body.append(timeline);
 
   async function showThinking(threadId: string, text: string) {
@@ -389,7 +390,7 @@ it("keeps a manual thinking toggle through replay, but never transfers it to a d
     ]);
     expect(timeline.items[0]?.id).toBe("ev-7");
     await timeline.updateComplete;
-    const row = timeline.shadowRoot!.querySelector("metre-turn-item")!;
+    const row = timeline.shadowRoot!.querySelector<MetreTurnItem>("metre-turn-item")!;
     await row.updateComplete;
     const block = row.shadowRoot!.querySelector("metre-thinking-block")!;
     await block.updateComplete;
