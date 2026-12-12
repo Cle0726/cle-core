@@ -15,6 +15,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import { classifySessionRowBadge, type SessionStatusBadge } from "./badges.js";
 import { stepSessionKey } from "./keyboard-nav.js";
 import { filterSessionTreeByKeyword } from "./keyword-filter.js";
@@ -1025,7 +1026,7 @@ export class MetreSidebarPanel extends LitElement {
   };
 
   private readonly handleFilterKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape") {
+    if (event.key !== "Escape" || isImeEvent(event)) {
       return;
     }
     event.stopPropagation();
@@ -1282,7 +1283,7 @@ export class MetreSidebarPanel extends LitElement {
 
   private readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
     const menu = this.contextMenu;
-    if (!menu || event.key !== "Escape") {
+    if (!menu || event.key !== "Escape" || isImeEvent(event)) {
       return;
     }
     this.closeContextMenu();
