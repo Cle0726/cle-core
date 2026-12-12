@@ -14,7 +14,7 @@ const PINS = {
   },
   "4a982d3060153c60647bedff59c18c4ac2b6eef3": {
     role: "candidate",
-    component: "c5f0eb9676caec04c3b36b3714e7d44b7c8d3bece1bbcdb3b282d8be52477e490",
+    component: "c5f0eb9676caec04c3b36b3714e7d44b7c8d3bece1bbcd3b282d8be52477e490",
   },
 };
 
@@ -188,7 +188,12 @@ try {
     assert.equal(unopened.visibleRows, 2);
     // User-visible path only: a real Chromium click opens and focuses search,
     // then actual trusted typing locally reduces the passive fixture rows.
-    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    const opener = page.locator("metre-sidebar-panel").locator(".top-icons-group")
+      .getByRole("button", { name: "搜索", exact: true });
+    assert.equal(await opener.count(), 1, "one actual sidebar top search opener");
+    assert.equal(await opener.getAttribute("aria-label"), "搜索");
+    assert.ok(await opener.evaluate((button) => button instanceof HTMLButtonElement && button.type === "button"));
+    await opener.click();
     await page.waitForFunction(() => {
       const s = window.__sidebarSnapshot();
       return s.connected && s.focused && s.expanded;
