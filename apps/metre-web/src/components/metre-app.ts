@@ -507,7 +507,10 @@ export class MetreThreadBridge {
   async ingest(envelope: ThreadEventEnvelope): Promise<readonly ThreadTurnItem[]> {
     const result = this.stream.ingestLive(envelope);
     if (result === "gap") {
-      await this.stream.sync(envelope.threadId);
+      // ingestLive already started reconciliation. Preserve its ordinary trailing
+      // pass, then join the actual replays instead of awaiting sync's coalesced null.
+      void this.stream.sync(envelope.threadId);
+      await this.stream.waitForReplayIdle(envelope.threadId);
     }
     return this.projectedItems(envelope.threadId);
   }
@@ -700,6 +703,7 @@ export class MetreApp extends LitElement {
   private bridge: MetreThreadBridge | null = null;
   private bridgeRpc: ThreadRpc | null = null;
   private syncedKey: string | null = null;
+  private threadViewGeneration = 0;
   private wasConnected = false;
   private hasEverConnected = false;
   private readonly shortcutRouter = new ShortcutRouter();
@@ -1148,6 +1152,7 @@ export class MetreApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.threadViewGeneration += 1;
     this.queueEditFocus?.abort();
     this.queueEditFocus = null;
     this.memoryEditorLive.dispose();
@@ -1227,6 +1232,14 @@ export class MetreApp extends LitElement {
       }
     }
     if (changed.has("model")) {
+      const previous = changed.get("model") as MetreAppModel | undefined;
+      if (
+        previous?.selectedKey !== this.model.selectedKey ||
+        previous?.connection !== this.model.connection ||
+        previous?.rpc !== this.model.rpc
+      ) {
+        this.threadViewGeneration += 1;
+      }
       if (this.model.settings !== this.lastModelSettingsRef) {
         this.lastModelSettingsRef = this.model.settings;
         this.localSettingsDraft = null;
@@ -1258,9 +1271,17 @@ export class MetreApp extends LitElement {
     if (!bridge) {
       return;
     }
-    void bridge.ingest(envelope).then((items) => {
-      if (envelope.threadId === this.model.selectedKey) {
-        this.items = items;
+    const generation = this.threadViewGeneration;
+    void bridge.ingest(envelope).then(() => {
+      if (
+        generation === this.threadViewGeneration &&
+        this.isConnected &&
+        this.model.connection === "connected" &&
+        this.bridge === bridge &&
+        this.bridgeRpc === this.model.rpc &&
+        envelope.threadId === this.model.selectedKey
+      ) {
+        this.items = bridge.projectedItems(envelope.threadId);
       }
     });
   }
