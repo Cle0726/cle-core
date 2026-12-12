@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const STOCK = "bd06bb4e76bd1c6132c61903bda76cb2d35b6737";
-export const PATCHED = "629b82d20606731377f6f2d203436086fe49b751";
+export const PATCHED = "ce29440a91255e11652a7d1de672f517e19942d6";
 export const THREAD = "agent:metre:k83-replay-proof";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const T0 = 1_793_923_200_000;
@@ -268,7 +268,7 @@ async function main() {
   assert.equal(process.env.SHOTS_MODE, "bare", "Requires existing bare app-only build mode");
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
   const phase = head === STOCK ? "baseline" : head === PATCHED ? "candidate" : null;
-  assert.ok(phase, "Run only exact stock bd06 or product 629b");
+  assert.ok(phase, "Run only exact stock bd06 or lint-corrected product ce29440a");
   const appPaths = [
     "apps/metre-web/src/components/metre-app.ts",
     "apps/metre-web/src/transport/thread-stream-client.ts",
