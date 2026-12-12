@@ -23,6 +23,7 @@ import {
 } from "./compare-live-controller.js";
 import type { CompareResolvedEventDetail } from "../components/compare/metre-compare.js";
 import type { CompareModel, CompareSideId } from "../state/compare-state.js";
+import { extractChatHistoryMessageText } from "../transport/chat-history-client.js";
 
 /** The handful of fields the host shell actually renders from a `CompareLiveSnapshot` --
  * everything else (runIds, sessionKey, attachmentsAllowed) stays an implementation detail
@@ -74,6 +75,55 @@ export function isCompareChatEventPayload(payload: unknown): payload is CompareC
   }
   const state = (payload as { state?: unknown }).state;
   return state === "delta" || state === "final" || state === "aborted" || state === "error";
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** A gateway chat snapshot carries assistant display blocks, not raw tool/reasoning metadata. */
+function readAssistantReply(value: unknown): string | undefined {
+  const message = asRecord(value);
+  if (message?.role !== "assistant" || !Array.isArray(message.content)) {
+    return undefined;
+  }
+  const content = message.content.filter((block) => asRecord(block)?.type === "text");
+  return extractChatHistoryMessageText({ content }) || undefined;
+}
+
+function projectCompareChatEvent(payload: CompareChatEventPayload): CompareChatEventPayload | null {
+  const event = payload as CompareChatEventPayload & {
+    readonly message?: unknown;
+    readonly deltaText?: unknown;
+    readonly replace?: unknown;
+  };
+  if (
+    [event.sessionKey, event.runId, event.idempotencyKey].some(
+      (id) => id !== undefined && typeof id !== "string",
+    )
+  ) {
+    return null;
+  }
+  const snapshot =
+    event.state === "delta" || event.state === "final" ? readAssistantReply(event.message) : undefined;
+  const deltaText =
+    event.state === "delta" && typeof event.deltaText === "string" ? event.deltaText : undefined;
+  return {
+    sessionKey: event.sessionKey,
+    runId: event.runId,
+    idempotencyKey: event.idempotencyKey,
+    state: event.state,
+    errorMessage: typeof event.errorMessage === "string" ? event.errorMessage : undefined,
+    // The producer's cumulative snapshot wins over its delta, avoiding double append.
+    // Keep the older explicit flat snapshot/fragment contract for existing callers.
+    text:
+      (typeof event.text === "string" ? event.text : undefined) ??
+      snapshot ??
+      (event.replace === true ? deltaText : undefined),
+    delta: deltaText ?? (typeof event.delta === "string" ? event.delta : undefined),
+  };
 }
 
 /** Binds `CompareLiveController` to the DOM events `<metre-compare>` and the composer bubble,
@@ -159,7 +209,10 @@ export function bindCompareLive(options: BindCompareLiveOptions): CompareLiveWir
       if (disposed || event.event !== "chat" || !isCompareChatEventPayload(event.payload)) {
         return;
       }
-      controller.ingestChatEvent(event.payload);
+      const payload = projectCompareChatEvent(event.payload);
+      if (payload) {
+        controller.ingestChatEvent(payload);
+      }
     },
     dispose(): void {
       disposed = true;
