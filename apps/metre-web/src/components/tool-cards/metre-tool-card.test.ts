@@ -31,6 +31,54 @@ describe("metre-tool-card", () => {
     expect(el.shadowRoot!.querySelector(".status")!.textContent).toBe("运行中");
   });
 
+  it.each([
+    ["tool_call_update", "completed", "已完成"],
+    ["tool_call_update", "failed", "失败"],
+    ["tool_call", "completed", "已完成"],
+    ["tool_call_update", "in_progress", "运行中"],
+    ["tool_call", "pending", "运行中"],
+  ])("shows ACP %s/%s without exposing other nested fields", async (sessionUpdate, status, label) => {
+    // The bridge retains the ACP update in item, not in the outer status field.
+    const { el } = await mountCard({
+      provider: "antigravity",
+      turnId: "turn-one",
+      item: {
+        sessionUpdate,
+        toolCallId: "job-one",
+        kind: "execute",
+        status,
+        title: "nested-only title",
+        rawInput: { command: "nested-only command" },
+        rawOutput: "nested-only output",
+      },
+    });
+    const root = el.shadowRoot!;
+    expect(root.querySelector(".status")!.textContent).toBe(label);
+    expect(root.querySelector(".title")!.textContent).toBe("工具调用");
+    root.querySelector<HTMLButtonElement>(".header")!.click();
+    await el.updateComplete;
+    expect(root.querySelector(".body pre")).toBeNull();
+    expect(root.textContent).not.toContain("nested-only");
+  });
+
+  it("keeps outer status precedence and ignores unrelated or malformed nested states", async () => {
+    const item = { sessionUpdate: "tool_call_update", toolCallId: "job-one", status: "completed" };
+    const outer = { provider: "antigravity", item };
+    const controls = [
+      [{ ...outer, status: "running" }, "运行中"],
+      [{ ...outer, state: "rejected" }, "被拒"],
+      [{ ...outer, status: "future-status" }, "运行中"],
+      [{ ...outer, provider: "codex" }, "运行中"],
+      [{ ...outer, item: { ...item, sessionUpdate: "other" } }, "运行中"],
+      [{ ...outer, item: { ...item, toolCallId: "" } }, "运行中"],
+      [{ ...outer, item: { ...item, status: "success" } }, "运行中"],
+    ] as const;
+    for (const [payload, label] of controls) {
+      const { el } = await mountCard(payload);
+      expect(el.shadowRoot!.querySelector(".status")!.textContent).toBe(label);
+    }
+  });
+
   it("expands on header click and sets aria-expanded true", async () => {
     const { el } = await mountCard({ toolName: "bash", status: "completed", stdout: "line1\nline2" });
     const header = el.shadowRoot!.querySelector(".header") as HTMLButtonElement;

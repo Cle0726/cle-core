@@ -250,6 +250,21 @@ export function classifyCardStatus(rawStatus: unknown): ToolCardStatus {
   return STATUS_FROM_RAW[rawStatus.toLowerCase()] ?? "running";
 }
 
+/** Antigravity retains the ACP tool update under item. Only consume its terminal status. */
+function acpTerminalStatus(payload: unknown): "completed" | "failed" | null {
+  if (!isRecord(payload) || payload.provider !== "antigravity" || !isRecord(payload.item)) {
+    return null;
+  }
+  const item = payload.item;
+  if (
+    (item.sessionUpdate !== "tool_call" && item.sessionUpdate !== "tool_call_update") ||
+    !readString(item, "toolCallId")?.trim()
+  ) {
+    return null;
+  }
+  return item.status === "completed" || item.status === "failed" ? item.status : null;
+}
+
 /** Builds the title shown on a card's header: the tool/command name, or a generic fallback. */
 function titleOf(payload: unknown): string {
   const name =
@@ -270,7 +285,7 @@ export function buildToolCardView(id: string, payload: unknown): ToolCardView {
   const rawName =
     readString(payload, "toolName") ?? readString(payload, "name") ?? readString(payload, "command");
   const kind = classifyToolKind(rawName);
-  const rawStatus = readString(payload, "status") ?? readString(payload, "state");
+  const rawStatus = readString(payload, "status") ?? readString(payload, "state") ?? acpTerminalStatus(payload);
   const status = classifyCardStatus(rawStatus);
   const rawOutput =
     readString(payload, "output") ??
