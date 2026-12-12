@@ -1283,7 +1283,7 @@ export class MetreSidebarPanel extends LitElement {
 
   private readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
     const menu = this.contextMenu;
-    if (!menu || event.key !== "Escape") {
+    if (!menu || event.key !== "Escape" || isImeEvent(event)) {
       return;
     }
     this.closeContextMenu();
