@@ -74,28 +74,55 @@ try {
   page.on("pageerror", e => errors.push(String(e)));
   await page.goto(origin + "/metre/?scenario=mw-diff-panel&theme=day&viewport=1440x900", {waitUntil:"domcontentloaded"});
   await page.waitForFunction(() => Boolean(window.Pinkie?.metreWeb?.ready));
-  const panel = page.locator('metre-diff-panel[data-testid="diff-panel"]');
-  await panel.waitFor({state:"visible"});
+  const app = page.locator("metre-app");
+  assert.equal(await app.count(),1);
   // Synthetic patch text only. No local file is selected or read by the application.
   const file = (name, count) => [
     "diff --git a/" + name + " b/" + name, "--- a/" + name, "+++ b/" + name,
     "@@ -0,0 +1," + count + " @@", ...Array.from({length:count}, (_,i)=> "+" + name + " line " + (i+1)), "",
   ].join("\n");
   const initial=file("a.txt",120)+file("b.txt",120), refreshed=file("a.txt",120)+file("b.txt",121);
+  // The scenario bootstrap registered the real components without ever starting the gateway.
+  // Leave it without navigation or new bootstrap; no style or viewport override is injected.
+  await app.evaluate(async (el, patch) => {
+    if (!el.scenarioSnapshot || el.hasAttribute("data-live-dock-viewport")) throw Error("not the isolated scenario bootstrap");
+    history.replaceState(null,"","/metre/");
+    el.model={sessions:[],selectedKey:null,connection:"disconnected",diffText:patch};
+    el.scenarioSnapshot=null;
+    await el.updateComplete;
+    const layout=el.shadowRoot.querySelector("metre-live-layout");
+    const top=el.shadowRoot.querySelector("metre-topbar");
+    if(!layout || !top) throw Error("production shell missing");
+    await Promise.all([layout.updateComplete,top.updateComplete]);
+    if(el.scenarioSnapshot!==null || !el.hasAttribute("data-live-dock-viewport") || layout.splitMode!=="dock" ||
+        layout.workbenchOpen || el.shadowRoot.querySelector("metre-diff-panel") || el.model.rpc) throw Error("not untouched live desktop dock");
+  },initial);
+  const diffButton=app.locator("metre-topbar").getByRole("button",{name:"\u5dee\u5f02",exact:true});
+  assert.equal(await diffButton.count(),1);
+  assert.equal(await diffButton.getAttribute("aria-pressed"),"false");
+  await diffButton.evaluate(el=>el.addEventListener("click",e=>window.__scrollDiffOpen=e.isTrusted,{once:true}));
+  await diffButton.click();
+  const panel=app.locator('metre-live-layout .workbench-slot[slot="workbench"] > metre-diff-panel');
+  await panel.waitFor({state:"visible"});
+  assert.equal(await diffButton.getAttribute("aria-pressed"),"true");
   await panel.evaluate(async (el, patch) => {
     const pane = el.shadowRoot.querySelector(".view-pane"), tree = el.shadowRoot.querySelector("metre-diff-tree"), view = el.shadowRoot.querySelector("metre-diff-view");
-    if (!pane || !tree || !view || !el.diffText) throw Error("missing existing real diff surface");
-    const proof = window.__scrollFileProof = {pane, tree, view, clicks:[], wheels:0};
+    const slot=el.parentElement, app=el.getRootNode().host, layout=slot?.parentElement;
+    const dock=layout?.shadowRoot?.querySelector(".stack-workbench");
+    if (!pane || !tree || !view || el.diffText!==patch || !window.__scrollDiffOpen || !dock ||
+        slot?.assignedSlot?.name!=="workbench" || !app.hasAttribute("data-live-dock-viewport") || !layout.workbenchOpen)
+      throw Error("missing live model-fed dock selected by genuine topbar Diff click");
+    const proof=window.__scrollFileProof={pane,tree,view,dock,layout,slot,app,clicks:[],wheels:0};
     pane.addEventListener("wheel", e=>{ if(e.isTrusted && e.deltaY>0) proof.wheels++; }, {capture:true,passive:true});
     tree.shadowRoot.addEventListener("click", e=>{
       const row=e.composedPath().find(n=>n instanceof HTMLButtonElement && n.matches("button.file-row"));
       if(row) proof.clicks.push([row.title,e.isTrusted]);
     }, true);
-    el.diffText=patch; await el.updateComplete; await Promise.all([tree.updateComplete,view.updateComplete]);
+    await el.updateComplete; await Promise.all([tree.updateComplete,view.updateComplete]);
   }, initial);
   async function state(){
     return panel.evaluate(async el=>{
-      const {pane,tree,view,clicks,wheels}=window.__scrollFileProof;
+      const {pane,tree,view,dock,layout,slot,app,clicks,wheels}=window.__scrollFileProof;
       await el.updateComplete; await Promise.all([view.updateComplete,tree.updateComplete]);
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       if(pane!==el.shadowRoot.querySelector(".view-pane") || tree!==el.shadowRoot.querySelector("metre-diff-tree") || view!==el.shadowRoot.querySelector("metre-diff-view")) throw Error("remounted target");
@@ -104,12 +131,23 @@ try {
       const rows=[...v.querySelectorAll("tr.add")];
       const first=rows.find(r=>{const q=r.getBoundingClientRect();return q.top>=bounds.top-.5 && q.bottom<=bounds.bottom+.5;});
       const h=v.querySelector(".path-header").getBoundingClientRect();
-      return {selected:active,path:v.querySelector(".path-header span")?.textContent,top:pane.scrollTop,
+      const metrics=n=>{const r=n.getBoundingClientRect();return {h:n.clientHeight,sh:n.scrollHeight,
+        top:n.scrollTop,x:r.x,y:r.y,w:r.width,height:r.height,overflow:getComputedStyle(n).overflowY};};
+      const owners={pane:metrics(pane),view:metrics(view),panel:metrics(el),slot:metrics(slot),dock:metrics(dock),
+        app:metrics(app),doc:metrics(document.scrollingElement),liveDock:app.hasAttribute("data-live-dock-viewport"),
+        mode:layout.splitMode,slotName:slot.assignedSlot?.name};
+      return {owners,selected:active,path:v.querySelector(".path-header span")?.textContent,top:pane.scrollTop,
         height:pane.clientHeight,total:pane.scrollHeight,count:rows.length,first:first?.querySelector(".content")?.textContent,
         pathVisible:h.top>=bounds.top-.5 && h.bottom<=bounds.bottom+.5,clicks:[...clicks],wheels};
     });
   }
-  const check=(s,key,count)=>{assert.deepEqual(s.selected,[key]);assert.equal(s.path,key);assert.equal(s.count,count);
+  let outerStart;
+  const nonPaneOffsets=s=>["view","panel","slot","dock","app","doc"].map(n=>s.owners[n].top);
+  const check=(s,key,count)=>{console.log("DIFF_SCROLL_GEOMETRY "+JSON.stringify({key,first:s.first,owners:s.owners}));
+    assert.ok(s.owners.liveDock && s.owners.mode==="dock" && s.owners.slotName==="workbench");
+    assert.equal(s.owners.pane.overflow,"auto");assert.ok(Math.abs(s.owners.app.height-900)<=1);
+    if(!outerStart)outerStart=nonPaneOffsets(s);else assert.deepEqual(nonPaneOffsets(s),outerStart,"scroll moved an outer owner");
+    assert.deepEqual(s.selected,[key]);assert.equal(s.path,key);assert.equal(s.count,count);
     assert.ok(s.total>s.height+800,"fixture must really scroll");assert.ok(s.first,"fully visible file line");};
   const atStart=(s,k)=>{assert.equal(s.top,0);assert.equal(s.pathVisible,true);assert.equal(s.first,k+" line 1");};
   const sameReading=(u,v)=>{assert.ok(Math.abs(u.top-v.top)<=1,`scroll changed: ${u.top} => ${v.top}`);assert.equal(u.first,v.first);};
@@ -144,13 +182,13 @@ try {
     assert.ok(Math.abs(s.top-prior.top)<=1,"stock kept previous file offset");}};
   switchVerdict(b,"b.txt",ar);await snap("b-after-pick",b);
   b=await wheel(510);check(b,"b.txt",120);assert.ok(!b.pathVisible);await snap("b-read",b);
-  await panel.evaluate(async(el,patch)=>{el.diffText=patch;await el.updateComplete;},refreshed);
+  await app.evaluate(async(el,patch)=>{el.model={...el.model,diffText:patch};await el.updateComplete;},refreshed);
   const update=await state();check(update,"b.txt",121);sameReading(update,b);await snap("b-refreshed",update);
   const br=await select("b.txt");check(br,"b.txt",121);sameReading(br,update);
   a=await select("a.txt");check(a,"a.txt",120);switchVerdict(a,"a.txt",br);await snap("a-return",a);
   assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
   console.log(JSON.stringify({product:head,stock,phase:green?"candidate":"stock",browser:browser.version(),
     patchSha:createHash("sha256").update(initial).digest("hex"),refreshSha:createHash("sha256").update(refreshed).digest("hex"),
-    scope:"stock diff scenario, synthetic patches, real Chromium mouse wheel and pointer; no local files or service",blocked,errors,evidence}));
+    scope:"disconnected production desktop dock, actual topbar Diff click, synthetic app.model.diffText, real Chromium wheel and pointer; no file or service",blocked,errors,evidence}));
   await context.close();
-} finally { await browser.close(); }
+} finally { console.log("DIFF_SCROLL_IO "+JSON.stringify({blocked,errors})); await browser.close(); }
