@@ -5,6 +5,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import {
   canSteerQueueItem,
   clipQueueText,
@@ -46,6 +47,7 @@ export class MetreQueueStrip extends LitElement {
 
   @state() private expanded = false;
   private removedRowFocus: Element | null = null;
+  private retainedRowButton: HTMLButtonElement | null = null;
 
   static override styles = css`
     :host {
@@ -173,6 +175,10 @@ export class MetreQueueStrip extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     const sessionChanged = changed.has("sessionRevision");
+    if (!sessionChanged && this.expanded && changed.has("items")) {
+      const button = this.shadowRoot?.activeElement;
+      this.retainedRowButton = button instanceof HTMLButtonElement && button.closest(".row") ? button : null;
+    }
     if (this.expanded && (sessionChanged || (changed.has("items") && this.items.length === 0))) {
       const focused = this.shadowRoot?.activeElement;
       if (sessionChanged && this.items.length > 0 && focused?.closest(".row")) {
@@ -185,14 +191,18 @@ export class MetreQueueStrip extends LitElement {
   protected override updated(): void {
     const removed = this.removedRowFocus;
     this.removedRowFocus = null;
+    const retained = this.retainedRowButton;
+    this.retainedRowButton = null;
     const doc = this.ownerDocument;
     const focused = doc.activeElement;
-    if (
-      removed &&
-      !removed.isConnected &&
-      (!focused || focused === doc.body || focused === doc.documentElement)
-    ) {
-      this.renderRoot.querySelector<HTMLButtonElement>(".toggle")?.focus();
+    if (!focused || focused === doc.body || focused === doc.documentElement) {
+      // Moving a keyed row may blur its button. Restore only that same surviving
+      // control, never a recycled neighbor, disabled action or external focus.
+      if (retained?.isConnected && !retained.disabled) {
+        retained.focus({ preventScroll: true });
+      } else if (removed && !removed.isConnected) {
+        this.renderRoot.querySelector<HTMLButtonElement>(".toggle")?.focus();
+      }
     }
   }
 
@@ -289,7 +299,7 @@ export class MetreQueueStrip extends LitElement {
   private renderList(): TemplateResult {
     return html`
       <ol class="list">
-        ${this.items.map((item, index) => {
+        ${repeat(this.items, (item) => item.id, (item, index) => {
           const tag = queueItemTag(item);
           return html`
             <li class="row" data-id=${item.id} data-state=${item.sendState ?? ""}>
