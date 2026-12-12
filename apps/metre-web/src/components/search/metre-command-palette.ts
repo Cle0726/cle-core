@@ -16,6 +16,7 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { DialogFocusReturn } from "../../a11y/dialog-focus-return.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   rankCommandPaletteCandidates,
   stepPaletteSelection,
@@ -218,6 +219,9 @@ export class MetreCommandPalette extends LitElement {
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    if (isImeEvent(event)) {
+      return;
+    }
     if (event.key === "Escape") {
       if (event.defaultPrevented) {
         this.dialogFocus.restoreAfterDismiss();
