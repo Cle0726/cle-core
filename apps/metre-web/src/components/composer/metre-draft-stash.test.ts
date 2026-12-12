@@ -1,6 +1,8 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
+import "../metre-app.js";
 import "./metre-draft-stash.ts";
 import {
   DRAFT_STASH_CHANGE_EVENT,
@@ -61,6 +63,44 @@ async function click(el: MetreDraftStash, sel: string, index = 0): Promise<void>
   qa(el, sel)[index]!.click();
   await el.updateComplete;
   await el.updateComplete;
+}
+
+async function openStashInComposer() {
+  const storage = memoryStorage({ [KEY]: JSON.stringify([{ id: "kept", text: "sample", at: NOW }]) });
+  const app = document.createElement("metre-app");
+  app.model = {
+    ...app.model,
+    connection: "connected",
+    selectedKey: SESSION,
+    sessions: [{ key: SESSION, label: "Fixture" }],
+  };
+  document.body.append(app);
+  await app.updateComplete;
+  const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+  const stash = composer.querySelector("metre-draft-stash")!;
+  stash.storage = storage;
+  await composer.updateComplete;
+  await stash.updateComplete;
+  const input = composer.shadowRoot!.querySelector("textarea")!;
+  expect(input.disabled).toBe(false);
+  const badge = q<HTMLButtonElement>(stash, ".count")!;
+  expect(badge.hidden).toBe(false);
+  await click(stash, ".count");
+  const menuAction = q<HTMLButtonElement>(stash, ".take")!;
+  expect(deepActiveElement(document)).toBe(menuAction);
+  return { app, composer, stash, input, badge, menuAction, storage };
+}
+
+function escapeKey(isComposing: boolean, keyCode: number): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", {
+    key: "Escape",
+    isComposing,
+    bubbles: true,
+    composed: true,
+    cancelable: true,
+  });
+  Object.defineProperty(event, "keyCode", { value: keyCode });
+  return event;
 }
 
 afterEach(() => {
@@ -167,6 +207,64 @@ describe("<metre-draft-stash>", () => {
     document.body.click();
     await el.updateComplete;
     expect(q(el, ".menu")).toBeNull();
+  });
+
+  it.each([
+    { label: "active composition", composing: true, keyCode: 27 },
+    { label: "legacy 229 after composition", composing: false, keyCode: 229 },
+  ])("leaves $label Escape with the real composer while the stash is open", async ({
+    composing,
+    keyCode,
+  }) => {
+    const { app, composer, stash, input, storage } = await openStashInComposer();
+    // jsdom cannot tab. Returning by focus instead of clicking preserves the
+    // popup just as reverse keyboard navigation does in the non-modal UI.
+    input.focus();
+    input.value = "unsubmitted fixture";
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    await app.updateComplete;
+    await composer.updateComplete;
+    await stash.updateComplete;
+    expect(deepActiveElement(document)).toBe(input);
+    expect(q(stash, ".menu")).not.toBeNull();
+    const beforeStorage = [...storage.data];
+    const target = vi.fn();
+    input.addEventListener("keydown", target, { once: true });
+
+    const event = escapeKey(composing, keyCode);
+    input.dispatchEvent(event);
+    await stash.updateComplete;
+    await app.updateComplete;
+
+    expect({
+      open: q(stash, ".menu") !== null,
+      focusStayed: deepActiveElement(document) === input,
+      focusReturnedToBadge: deepActiveElement(document) === q(stash, ".count"),
+      targetReached: target.mock.calls.length,
+      defaultPrevented: event.defaultPrevented,
+      currentDraft: input.value,
+      storage: [...storage.data],
+    }).toEqual({
+      open: true,
+      focusStayed: true,
+      focusReturnedToBadge: false,
+      targetReached: 1,
+      defaultPrevented: false,
+      currentDraft: "unsubmitted fixture",
+      storage: beforeStorage,
+    });
+  });
+
+  it("keeps ordinary Escape on the stash action dismissing and returning focus to its badge", async () => {
+    const { stash, badge, menuAction, storage } = await openStashInComposer();
+    const beforeStorage = [...storage.data];
+    const event = escapeKey(false, 27);
+    menuAction.dispatchEvent(event);
+    await stash.updateComplete;
+    expect(q(stash, ".menu")).toBeNull();
+    expect(deepActiveElement(document)).toBe(badge);
+    expect(event.defaultPrevented).toBe(true);
+    expect([...storage.data]).toEqual(beforeStorage);
   });
 
   it("keeps the draft when the stash is full", async () => {
