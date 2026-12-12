@@ -131,6 +131,8 @@ export class MetreWorkbenchPane extends LitElement {
     .empty-state {
       flex: 1 1 auto;
       display: flex;
+      flex-direction: column;
+      gap: 8px;
       align-items: center;
       justify-content: center;
       min-height: 0;
@@ -138,6 +140,11 @@ export class MetreWorkbenchPane extends LitElement {
       font-size: 0.9em;
       text-align: center;
       padding: 24px;
+    }
+    .empty-state .back-to-chat {
+      margin-left: 0;
+      border: 1px solid var(--metre-line);
+      border-radius: 4px;
     }
   `;
 
@@ -219,21 +226,32 @@ export class MetreWorkbenchPane extends LitElement {
             </div>
           `;
         })}
-        <button
-          type="button"
-          class="back-to-chat"
-          aria-label="返回对话"
-          @click=${() => this.dispatchWorkbenchClose()}
-        >
-          返回对话
-        </button>
+        ${this.renderBackToChat()}
       </div>
+    `;
+  }
+
+  private renderBackToChat(): TemplateResult {
+    return html`
+      <button
+        type="button"
+        class="back-to-chat"
+        aria-label="返回对话"
+        @click=${this.dispatchWorkbenchClose}
+      >
+        返回对话
+      </button>
     `;
   }
 
   private renderBody(): TemplateResult {
     if (this.tabs.length === 0) {
-      return html`<div class="empty-state">尚未打开任何文件或终端</div>`;
+      return html`
+        <div class="empty-state">
+          <span>尚未打开任何文件或终端</span>
+          ${this.renderBackToChat()}
+        </div>
+      `;
     }
     return html`<div class="content"><slot></slot></div>`;
   }

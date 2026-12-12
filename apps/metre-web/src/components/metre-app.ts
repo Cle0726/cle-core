@@ -658,6 +658,7 @@ export class MetreApp extends LitElement {
    * topbar's mutually-exclusive three-button group (`topbar-state.ts`'s
    * `TopbarPaneMode` deliberately excludes them -- see that file's header). */
   @state() private activePaneMode: PaneMode | null = null;
+  private workbenchOpener: HTMLButtonElement | null = null;
   /** Local filter pill selection for the all-sessions board (W9-W10-WIRE
    * item ②). Kept here rather than in `MetreAppModel` since it is pure
    * client-side UI state with no gateway round-trip, same as `composerDraft`. */
@@ -1582,9 +1583,7 @@ export class MetreApp extends LitElement {
           ? html`<div
               slot="workbench"
               class="workbench-slot"
-              @workbench-close=${() => {
-                this.activePaneMode = null;
-              }}
+              @workbench-close=${(event: Event) => this.closeLiveWorkbench(event)}
             >
               ${this.renderWorkbenchSlot()}
             </div>`
@@ -2115,7 +2114,60 @@ export class MetreApp extends LitElement {
     // `nextTopbarPaneMode` itself stays unchanged (and still exported/tested
     // on its own `TopbarPaneMode` contract) for `topbar-state.ts`'s own callers.
     const { mode } = event.detail;
-    this.activePaneMode = this.activePaneMode === mode ? null : mode;
+    const next = this.activePaneMode === mode ? null : mode;
+    this.workbenchOpener = next === "workbench" ? event.workbenchOpener : null;
+    this.activePaneMode = next;
+  }
+
+  private closeLiveWorkbench(event: Event): void {
+    const workbench = this.activePaneMode === "workbench"
+      ? this.renderRoot.querySelector("metre-workbench-pane")
+      : null;
+    const opener = this.workbenchOpener;
+    this.workbenchOpener = null;
+    this.activePaneMode = null;
+    if (!workbench || event.target !== workbench || !opener) {
+      return;
+    }
+
+    const doc = this.ownerDocument;
+    const origin = deepActiveElement(doc);
+    const isUnfocused = (element: Element | null): boolean =>
+      element === null || element === doc.body || element === doc.documentElement;
+    if (!isUnfocused(origin) && !workbench.shadowRoot?.contains(origin)) {
+      return;
+    }
+
+    const intent = new AbortController();
+    const session = this.model.selectedKey;
+    const stopOnFocusMove = () => {
+      const focused = deepActiveElement(doc);
+      if (focused !== origin && !isUnfocused(focused)) {
+        intent.abort();
+      }
+    };
+    const focusOptions = { capture: true, signal: intent.signal };
+    // Moves between descendants of this shadow root can be retargeted away at the document.
+    this.renderRoot.addEventListener("focusin", stopOnFocusMove, focusOptions);
+    doc.addEventListener("focusin", stopOnFocusMove, focusOptions);
+    void this.updateComplete
+      .then(() => {
+        if (
+          !intent.signal.aborted &&
+          this.isConnected &&
+          !workbench.isConnected &&
+          opener.isConnected &&
+          !opener.disabled &&
+          this.activePaneMode === null &&
+          this.activeOverlay === null &&
+          this.model.selectedKey === session &&
+          isUnfocused(deepActiveElement(doc))
+        ) {
+          intent.abort();
+          opener.focus({ preventScroll: true });
+        }
+      })
+      .finally(() => intent.abort());
   }
 
   /** Opens the all-sessions board (W9-W10-WIRE item ②'s sidebar-footer entry).
