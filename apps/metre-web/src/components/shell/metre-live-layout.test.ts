@@ -225,6 +225,101 @@ describe("metre-live-layout sidebar/workbench visibility", () => {
     }
   });
 
+  it("reconciles the shared width in another window without writing it back", async () => {
+    localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "540");
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+    const removes = vi.spyOn(Storage.prototype, "removeItem");
+    try {
+      const { el } = await mountLayout({ workbenchOpen: true, splitMode: "overlay" });
+      const panel = shadowRoot(el).querySelector<HTMLElement>(".stack-workbench")!;
+      const preferred = () => panel.style.getPropertyValue("--metre-workbench-preferred");
+      expect(preferred()).toBe("540px");
+
+      localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "620");
+      writes.mockClear();
+      const notify = (key: string | null, storageArea = localStorage) =>
+        window.dispatchEvent(new StorageEvent("storage", { key, storageArea, newValue: "600" }));
+      notify("unrelated/dock.widget.width");
+      notify(PANEL_WIDTH_STORAGE_KEY, sessionStorage);
+      await el.updateComplete;
+      expect(preferred()).toBe("540px");
+
+      notify(PANEL_WIDTH_STORAGE_KEY);
+      await el.updateComplete;
+      // Re-read the current value; the queued notification may already be stale.
+      expect(preferred()).toBe("620px");
+      expect(shadowRoot(el).querySelector(".workbench-grip")).toBeNull();
+      el.splitMode = "dock";
+      await el.updateComplete;
+      expect(preferred()).toBe("620px");
+
+      localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
+      removes.mockClear();
+      notify(null);
+      await el.updateComplete;
+      expect(preferred()).toBe("");
+      expect(writes).not.toHaveBeenCalled();
+      expect(removes).not.toHaveBeenCalled();
+    } finally {
+      writes.mockRestore();
+      removes.mockRestore();
+      localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
+    }
+  });
+
+  it.each(["cancel", "unmoved", "commit"] as const)(
+    "keeps an active drag stable during another window's width change and then handles %s",
+    async (finish) => {
+      vi.stubGlobal("innerWidth", 1440);
+      localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "540");
+      const writes = vi.spyOn(Storage.prototype, "setItem");
+      try {
+        const { el } = await mountLayout({ workbenchOpen: true });
+        const root = shadowRoot(el);
+        const panel = root.querySelector<HTMLElement>(".stack-workbench")!;
+        const grip = root.querySelector<HTMLElement>(".workbench-grip")!;
+        const preferred = () => panel.style.getPropertyValue("--metre-workbench-preferred");
+        root.querySelector<HTMLElement>(".row-body")!.getBoundingClientRect = () =>
+          ({ width: 1440 }) as DOMRect;
+        panel.getBoundingClientRect = () => ({ width: Number.parseFloat(preferred()) }) as DOMRect;
+        grip.setPointerCapture = () => {};
+        grip.hasPointerCapture = () => false;
+        const pointer = (type: string, x: number) =>
+          grip.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 1, clientX: x }));
+
+        pointer("pointerdown", 700);
+        if (finish !== "unmoved") {
+          pointer("pointermove", 620);
+        }
+        await el.updateComplete;
+        const preview = finish === "unmoved" ? "540px" : "620px";
+        expect(preferred()).toBe(preview);
+
+        localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "700");
+        writes.mockClear();
+        window.dispatchEvent(new StorageEvent("storage", {
+          key: PANEL_WIDTH_STORAGE_KEY, storageArea: localStorage, newValue: "700",
+        }));
+        await el.updateComplete;
+        expect(preferred()).toBe(preview);
+        expect(writes).not.toHaveBeenCalled();
+
+        pointer(finish === "cancel" ? "pointercancel" : "pointerup", finish === "unmoved" ? 700 : 620);
+        await el.updateComplete;
+        if (finish === "commit") {
+          expect(preferred()).toBe("620px");
+          expect(writes).toHaveBeenCalledExactlyOnceWith(PANEL_WIDTH_STORAGE_KEY, "620");
+        } else {
+          expect(preferred()).toBe("700px");
+          expect(writes).not.toHaveBeenCalled();
+        }
+      } finally {
+        writes.mockRestore();
+        localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
+      }
+    },
+  );
+
   it.each(["pointercancel", "lostpointercapture", "overlay", "closed"] as const)(
     "abandons a partial resize on %s without persisting or retaining its preview",
     async (end) => {
