@@ -177,4 +177,59 @@ describe("<metre-find-bar>", () => {
     bar.shadowRoot!.querySelector<HTMLButtonElement>('[data-find="close"]')!.click();
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it.each(["prev", "next"] as const)("keeps %s focused across keyboard activations", async (direction) => {
+    const { bar } = await mountFindFixture([makeMessage(1, "tap tap tap")]);
+    const root = bar.shadowRoot!;
+    const input = root.querySelector<HTMLInputElement>(".find-input")!;
+    input.value = "tap";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await bar.updateComplete;
+    const button = root.querySelector<HTMLButtonElement>(`[data-find="${direction}"]`)!;
+    expect(button.disabled).toBe(false);
+    button.focus();
+
+    // jsdom does not synthesize a button's native click for Enter/Space. Route
+    // each activation to the actually focused control using its browser events.
+    const enter = () => {
+      const focused = root.activeElement;
+      if (focused instanceof HTMLButtonElement) {
+        focused.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      } else if (focused === input) {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      }
+    };
+    enter();
+    await bar.updateComplete;
+    const first = { label: bar.getState().label, focus: root.activeElement };
+    enter();
+    await bar.updateComplete;
+    expect([first.label, bar.getState().label]).toEqual(
+      direction === "prev" ? ["3/3", "2/3"] : ["2/3", "3/3"],
+    );
+    expect(first.focus).toBe(button);
+    expect(root.activeElement).toBe(button);
+  });
+
+  it("preserves pointer return to the query field without selecting its text", async () => {
+    const { bar } = await mountFindFixture([makeMessage(1, "tap tap tap")]);
+    const root = bar.shadowRoot!;
+    const input = root.querySelector<HTMLInputElement>(".find-input")!;
+    input.value = "tap";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await bar.updateComplete;
+    input.setSelectionRange(1, 1);
+    const prev = root.querySelector<HTMLButtonElement>('[data-find="prev"]')!;
+    for (const expected of ["3/3", "2/3"]) {
+      // With or without native click focus, a pointer should return to typing.
+      if (expected === "3/3") {
+        prev.focus();
+      }
+      prev.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      await bar.updateComplete;
+      expect(root.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([1, 1]);
+      expect(bar.getState().label).toBe(expected);
+    }
+  });
 });
