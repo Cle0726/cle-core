@@ -131,4 +131,91 @@ describe("metre-queue-strip", () => {
     expect(cssText).not.toContain("!important");
     expect(cssText).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
+
+  it.each(["up", "down"] as const)("keeps consecutive %s activations on the same queued message", async (direction) => {
+    const { el } = await mountStrip(["a", "b", "c", "d"].map((id) => ({ id, text: id })));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const id = direction === "up" ? "c" : "b";
+    const button = root.querySelector<HTMLButtonElement>(`[data-id="${id}"] .${direction}`)!;
+    button.focus();
+    const intents: string[] = [];
+    el.addEventListener(QUEUE_REORDER_EVENT, (event) => {
+      const detail = (event as CustomEvent<{ id: string; direction: "up" | "down" }>).detail;
+      intents.push(detail.id);
+      const from = el.items.findIndex(item => item.id === detail.id);
+      const to = from + (detail.direction === "up" ? -1 : 1);
+      const reordered = [...el.items];
+      [reordered[from], reordered[to]] = [reordered[to]!, reordered[from]!];
+      el.items = reordered;
+    });
+
+    const activateFocus = () => (root.activeElement as HTMLButtonElement | null)?.click();
+    activateFocus();
+    await el.updateComplete;
+    const focusAfterFirst = root.activeElement?.closest<HTMLElement>(".row")?.dataset.id;
+    activateFocus();
+    await el.updateComplete;
+    expect([focusAfterFirst, ...intents]).toEqual([id, id, id]);
+    expect(el.items.map(item => item.id)).toEqual(direction === "up" ? ["c", "a", "b", "d"] : ["a", "c", "d", "b"]);
+    expect(button.disabled).toBe(true);
+  });
+
+  it("does not transfer cancellation focus to a neighbor when an item drains", async () => {
+    const { el } = await mountStrip(["a", "b", "c"].map(id => ({id,text:id})));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const button = root.querySelector<HTMLButtonElement>('[data-id="b"] .remove')!;
+    button.focus();
+    const removed = vi.fn();
+    el.addEventListener(QUEUE_REMOVE_EVENT, removed);
+    el.items = el.items.filter(item => item.id !== "b");
+    await el.updateComplete;
+    (root.activeElement as HTMLButtonElement | null)?.click();
+    expect(removed).not.toHaveBeenCalled();
+    expect(button.isConnected).toBe(false);
+  });
+
+  it("does not reclaim focus after the user has moved outside before a queue reorder paints", async () => {
+    const {el,container} = await mountStrip(["a", "b", "c"].map(id => ({id,text:id})));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    root.querySelector<HTMLButtonElement>('[data-id="b"] .edit')!.focus();
+    el.items = [el.items[1]!, el.items[0]!, el.items[2]!];
+    const outside = document.createElement("button");
+    container.append(outside);
+    outside.focus();
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
+  });
+
+
+  it("keeps the same button if moving its row temporarily drops DOM focus", async () => {
+    const { el } = await mountStrip(["a", "b", "c"].map((id) => ({ id, text: id })));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const list = root.querySelector<HTMLOListElement>("ol")!;
+    const button = root.querySelector<HTMLButtonElement>('[data-id="c"] .edit')!;
+    button.focus();
+    const insert = list.insertBefore.bind(list);
+    let moved = false;
+    // Some engines blur a focused descendant when insertBefore relocates its row.
+    // jsdom does not reliably reproduce that native side effect.
+    list.insertBefore = (node, before) => {
+      if (node.contains(button) && node.parentNode === list) {
+        moved = true;
+        button.blur();
+      }
+      return insert(node, before);
+    };
+    el.items = [el.items[2]!, el.items[0]!, el.items[1]!];
+    await el.updateComplete;
+    expect(moved).toBe(true);
+    expect(root.activeElement).toBe(button);
+  });
+
 });
