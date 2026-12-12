@@ -280,7 +280,7 @@ export class MetreFindBar extends LitElement {
           title="上一条（Shift+Enter）"
           aria-label="上一条（Shift+Enter）"
           ?disabled=${!hasMatches}
-          @click=${() => this.handleStepButton("previous")}
+          @click=${(event: MouseEvent) => this.handleStepButton("previous", event)}
         >
           ${ICON_PREV}
         </button>
@@ -291,7 +291,7 @@ export class MetreFindBar extends LitElement {
           title="下一条（Enter）"
           aria-label="下一条（Enter）"
           ?disabled=${!hasMatches}
-          @click=${() => this.handleStepButton("next")}
+          @click=${(event: MouseEvent) => this.handleStepButton("next", event)}
         >
           ${ICON_NEXT}
         </button>
@@ -331,9 +331,13 @@ export class MetreFindBar extends LitElement {
     }
   };
 
-  private handleStepButton(direction: StepDirection): void {
+  private handleStepButton(direction: StepDirection, event: MouseEvent): void {
     this.step(direction);
-    this.focusInput(false);
+    // A focused native button activated by keyboard or AT owns subsequent presses.
+    // Pointer navigation still returns to the field to continue typing.
+    if (event.detail !== 0 || this.shadowRoot?.activeElement !== event.currentTarget) {
+      this.focusInput(false);
+    }
   }
 
   private requestClose(): void {
