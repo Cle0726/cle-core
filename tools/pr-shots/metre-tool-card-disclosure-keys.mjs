@@ -156,6 +156,111 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
+function verifyNarrowDrawer(before, after) {
+  assert.equal(before.shells, 1, "expected one inner split-mode shell");
+  assert.equal(before.mode, "overlay", "390 scenario is not the native overlay layout");
+  assert.equal(before.sidebars, 1, "expected one native sidebar region");
+  assert.equal(after.shells, 1);
+  assert.equal(after.mode, "overlay");
+  assert.equal(after.sidebars, 1);
+  assert.equal(after.sidebarOpen, false, "layout host still has sidebar-open");
+  assert.equal(after.navExpanded, "false", "topbar still reports its drawer expanded");
+  assert(after.hidden && after.displayNone && after.rects === 0, "sidebar still rendered over the actual tool card");
+  assert.equal(after.trustedClicks, before.shown ? 1 : 0, "expected exactly one trusted nav click only for a shown drawer");
+  assert(after.headerHit && after.titleHit, "native card header/title is still obstructed");
+}
+
+function narrowDrawerFixtureState(layout) {
+  const root = layout.shadowRoot;
+  const shells = [...root.querySelectorAll(".shell[data-split-mode]")];
+  const sidebar = [...(shells[0]?.querySelectorAll(".stack-sidebar") ?? [])];
+  const element = sidebar[0];
+  const displayNone = element ? getComputedStyle(element).display === "none" : false;
+  const rects = element?.getClientRects().length ?? -1;
+  return {
+    shells: shells.length, mode: shells[0]?.getAttribute("data-split-mode"),
+    sidebars: sidebar.length, sidebarOpen: layout.hasAttribute("sidebar-open"),
+    shown: !!element && !element.hidden && !displayNone && rects > 0,
+    hidden: !!element?.hidden, displayNone, rects,
+  };
+}
+
+async function readNativeHeaderHits(header) {
+  // Check the target and every retargeting boundary, not just its local shadow tree:
+  // the competing drawer is above a sibling stack in the shell.
+  return header.evaluate((button) => {
+    const title = button.querySelector(".title");
+    const hit = (target) => {
+      if (!target) return false;
+      const b = target.getBoundingClientRect();
+      const x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2;
+      if (b.width <= 0 || b.height <= 0 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) {
+        return false;
+      }
+      let node = target;
+      while (node) {
+        const root = node.getRootNode();
+        const front = root.elementFromPoint(x, y);
+        if (!(front === node || node.contains(front))) return false;
+        node = root.host;
+      }
+      return true;
+    };
+    return { headerHit: hit(button), titleHit: hit(title) };
+  });
+}
+
+async function prepareNarrowDrawer(page, header) {
+  const app = page.locator("metre-app");
+  const layout = app.locator("metre-live-layout.live-shell");
+  const nav = app.locator("metre-topbar").getByRole("button", { name: "切换侧边栏", exact: true });
+  assert.equal(await layout.count(), 1, "expected one actual Metre live layout");
+  assert.equal(await nav.count(), 1, "expected one actual topbar navigation button");
+  const before = await layout.evaluate(narrowDrawerFixtureState);
+  assert.equal(before.shells, 1);
+  assert.equal(before.mode, "overlay");
+  assert.equal(before.sidebars, 1);
+  await nav.evaluate((button) => {
+    window.qaToolDisplayFixture.trustedDrawerClicks = 0;
+    button.addEventListener("click", (event) => {
+      if (event.isTrusted) window.qaToolDisplayFixture.trustedDrawerClicks += 1;
+    }, { capture: true });
+  });
+  if (before.shown) {
+    assert.equal(await nav.getAttribute("aria-expanded"), "true", "shown drawer is not routed through actual topbar");
+    await nav.click();
+  }
+  // Wait for closed CSS using the actual shell. The exact cardinality/hidden
+  // attributes are checked again because Playwright 'hidden' alone allows detachment.
+  const pane = layout.locator(".shell[data-split-mode='overlay'] .stack-sidebar");
+  await pane.waitFor({ state: "hidden", timeout: 6000 });
+  const after = {
+    ...await layout.evaluate(narrowDrawerFixtureState),
+    ...await readNativeHeaderHits(header),
+    navExpanded: await nav.getAttribute("aria-expanded"),
+    trustedClicks: await nav.evaluate(() => window.qaToolDisplayFixture.trustedDrawerClicks),
+  };
+  verifyNarrowDrawer(before, after);
+  console.log(JSON.stringify({ narrowDrawer: { beforeShown:before.shown, trustedClicks:after.trustedClicks,
+    shellMode:after.mode, sidebarHidden:after.hidden, sidebarDisplayNone:after.displayNone,
+    sidebarRects:after.rects, headerHit:after.headerHit, titleHit:after.titleHit } }));
+}
+
+function selfTestNarrowDrawer() {
+  const before = { shells:1, mode:"overlay", sidebars:1, shown:true };
+  const after = { ...before, sidebarOpen:false, navExpanded:"false", hidden:true, displayNone:true,
+    rects:0, trustedClicks:1, headerHit:true, titleHit:true };
+  verifyNarrowDrawer(before, after);
+  verifyNarrowDrawer({ ...before, shown:false }, { ...after, trustedClicks:0 });
+  assert.throws(() => verifyNarrowDrawer(before, { ...after, shells:2 }));
+  assert.throws(() => verifyNarrowDrawer(before, { ...after, mode:"dock" }));
+  assert.throws(() => verifyNarrowDrawer(before, { ...after, sidebarOpen:true }));
+  assert.throws(() => verifyNarrowDrawer(before, { ...after, rects:1 }));
+  assert.throws(() => verifyNarrowDrawer(before, { ...after, trustedClicks:0 }));
+  assert.throws(() => verifyNarrowDrawer(before, { ...after, titleHit:false }));
+  console.log("tool-disclosure narrow drawer: 8/8 offline assertions");
+}
+
 async function run() {
   assert.equal(process.env.GITHUB_ACTIONS, "true", "this helper is hosted only; use --self-test offline");
   assert.equal(process.env.SHOTS_MODE, "bare", "only bare /metre/ is a valid target for this helper");
@@ -238,6 +343,7 @@ async function run() {
         const header = host.locator(".header");
         await header.waitFor({ state: "visible", timeout: 23000 });
         assert.equal(await host.count(), 1, "unexpected duplicate tool owner");
+        if (scenario.width === 390) await prepareNarrowDrawer(page, header);
         await host.evaluate((node) => {
           const root = node.shadowRoot;
           const header = root.querySelector("button.header");
@@ -284,11 +390,17 @@ async function run() {
         await host.locator(".body").waitFor({ state:"visible" });
         const open = await read();
         verifyState(open, pin.candidate, true, scenario.keys.slice(0,1));
+        if (scenario.width === 390) {
+          assert.deepEqual(await readNativeHeaderHits(header), { headerHit:true, titleHit:true }, "open header obscured");
+        }
         const name = "metre-tool-disclosure-" + scenario.width + "-" + scenario.theme;
         await host.screenshot({ path:path.join(out, name+"-open.png"), animations:"disabled" });
         await page.keyboard.press(scenario.key2);
         await host.locator(".body").waitFor({ state:"detached" });
         verifyState(await read(), pin.candidate, false, scenario.keys, open.bodyId);
+        if (scenario.width === 390) {
+          assert.deepEqual(await readNativeHeaderHits(header), { headerHit:true, titleHit:true }, "folded header obscured");
+        }
         assert.deepEqual(errors, []);
         await host.screenshot({ path:path.join(out, name+"-folded.png"), animations:"disabled" });
         console.log(JSON.stringify({width:scenario.width, theme:scenario.theme,
@@ -304,5 +416,7 @@ async function run() {
   }
 }
 
-if (process.argv.includes("--self-test")) selfTest();
-else await run();
+if (process.argv.includes("--self-test")) {
+  selfTest();
+  selfTestNarrowDrawer();
+} else await run();
