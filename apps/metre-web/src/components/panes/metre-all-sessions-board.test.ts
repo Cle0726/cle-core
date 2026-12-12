@@ -142,14 +142,27 @@ describe("metre-all-sessions-board filter pills", () => {
     expect(detail).toEqual({ filter: "waiting" });
   });
 
-  it("marks the active filter pill", async () => {
+  const choices = [
+    ["all", "全部"],
+    ["running", "在跑"],
+    ["waiting", "等你"],
+    ["unread", "未读"],
+    ["error", "出错"],
+  ] as const;
+
+  it.each(choices)("exposes the controlled %s choice as the sole pressed filter", async (filter, label) => {
     el.view = view();
-    el.filter = "error";
+    el.filter = filter;
     await el.updateComplete;
 
-    const pills = shadow(el).querySelectorAll<HTMLButtonElement>(".filter-pill");
-    const errorPill = Array.from(pills).find((pill) => pill.textContent?.includes("出错"));
-    expect(errorPill?.classList.contains("active")).toBe(true);
+    const pills = Array.from(shadow(el).querySelectorAll<HTMLButtonElement>("button.filter-pill"));
+    expect(pills.map((pill) => pill.textContent?.trim())).toEqual(choices.map(([, name]) => name));
+    expect(pills.every((pill) => pill.type === "button" && !pill.disabled)).toBe(true);
+    expect(pills.filter((pill) => pill.classList.contains("active")).map((pill) => pill.textContent?.trim()))
+      .toEqual([label]);
+    expect(pills.map((pill) => pill.getAttribute("aria-pressed"))).toEqual(
+      choices.map(([choice]) => String(choice === filter)),
+    );
   });
 });
 
