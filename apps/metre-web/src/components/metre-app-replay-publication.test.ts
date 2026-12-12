@@ -97,7 +97,9 @@ async function mountReconnected() {
       (row) => row.shadowRoot?.textContent?.match(/FIXTURE_[AB]_\d+/g) ?? [],
     );
   const settle = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     await app.updateComplete;
     await timeline()?.updateComplete;
   };
