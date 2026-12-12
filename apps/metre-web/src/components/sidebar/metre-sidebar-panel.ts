@@ -719,9 +719,12 @@ export class MetreSidebarPanel extends LitElement {
     const activeGroup = groups.find((group) => group.id === "active");
     const archivedGroup = groups.find((group) => group.id === "archived");
 
+    const { today, earlier } = activeGroup ? splitByToday(activeGroup.nodes, nowMs) : { today: [], earlier: [] };
+
     const visible: string[] = [
       ...(pinnedGroup?.nodes.map((node) => node.session.key) ?? []),
-      ...(activeGroup?.nodes.map((node) => node.session.key) ?? []),
+      ...today.map((node) => node.session.key),
+      ...earlier.map((node) => node.session.key),
       ...(this.archivedExpanded ? (archivedGroup?.nodes.map((node) => node.session.key) ?? []) : []),
     ];
     this.visibleKeys = visible;
@@ -734,8 +737,6 @@ export class MetreSidebarPanel extends LitElement {
     const rovingKey =
       rovingCandidate !== null && visible.includes(rovingCandidate) ? rovingCandidate : visible[0] ?? null;
     this.currentRovingKey = rovingKey;
-
-    const { today, earlier } = activeGroup ? splitByToday(activeGroup.nodes, nowMs) : { today: [], earlier: [] };
 
     return html`
       <div class="panel">
