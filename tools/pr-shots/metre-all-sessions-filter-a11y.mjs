@@ -86,6 +86,15 @@ function readReply(method, params, now) {
       return { locked: false };
   }
 }
+// Boot 842 asks once for telemetry on the exact five-key synthetic catalog.
+function isFixtureRecapRead(params) {
+  if (!params || !Array.isArray(params.sessions) ||
+      Object.keys(params).sort().join(",") !== "month,sessions" ||
+      typeof params.month !== "string" || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(params.month)) {
+    return false;
+  }
+  return JSON.stringify(params.sessions) === JSON.stringify(FIXTURE.map(({ key }) => key).sort());
+}
 const writeMethod = /(?:^|\.)(?:send|abort|steer|resolve|cancel|set|patch|apply|update|put|delete|install|start|stop|purge|add|remove|mutate|create|copy|attach|bind|select)(?:\.|$)/;
 
 function selfTest() {
@@ -98,6 +107,14 @@ function selfTest() {
   assert.deepEqual(readReply("sessions.list", { archived: true }, 1), { sessions: [] });
   assert.equal(readReply("sessions.patch", {}, 1), undefined);
   assert(writeMethod.test("sessions.patch"));
+  const sortedKeys = FIXTURE.map(({ key }) => key).sort();
+  assert(isFixtureRecapRead({ sessions: sortedKeys, month: "2026-12" }));
+  assert(!isFixtureRecapRead({ key: SESSION }));
+  assert(!isFixtureRecapRead({ sessions: [SESSION], month: "2026-12" }));
+  assert(!isFixtureRecapRead({ sessions: sortedKeys, month: "2026-14" }));
+  assert(!isFixtureRecapRead({ sessions: [...sortedKeys, "unknown"], month: "2026-12" }));
+  assert(!isFixtureRecapRead({ sessions: sortedKeys, month: "2026-12", key: SESSION }));
+  assert.equal(readReply("sessions.usage", { sessions: sortedKeys, month: "2026-12" }, 0), undefined);
   for (let i = 0; i < STEPS.length; i++) {
     const labels = STEPS.map(({ title }) => title);
     const active = STEPS.map((_, k) => i === k);
@@ -214,6 +231,11 @@ async function testPage(browser, origin, seen, exposes, out) {
       if (i === 2) await target.press("Space"); // Actual native keyboard activation.
       else await target.click();
       await observe(i);
+      if (i === 2) {
+        const focused = await target.evaluate((element) => element.getRootNode().activeElement === element);
+        assert(focused, "native Space did not leave keyboard focus on the expected filter");
+        console.log(JSON.stringify({ waitingNativeFocus: focused }));
+      }
       await panel.screenshot({ path: path.join(out, "all-sessions-filter-" + STEPS[i].filter + ".png") });
     }
     await filters.getByRole("button", { name: "全部", exact: true }).click();
@@ -222,9 +244,10 @@ async function testPage(browser, origin, seen, exposes, out) {
     assert(seen.activeLists > 0, "did not read synthetic session catalog");
     assert.deepEqual(seen.writes, []);
     assert.deepEqual(seen.outOfScope, []);
+    assert.equal(seen.bootRecapDenied, 1, "expected exactly one denied stock recap metadata request");
     assert.equal(pageErrors.length, 0);
     console.log(JSON.stringify({ reopenedAll: true, naturalSpaceActivation: true, syntheticGatewayWrites: 0,
-      usageAndSessionActions: 0 }));
+      fixtureRecapReadsDenied: seen.bootRecapDenied, perSessionUsageAndSessionActions: 0 }));
   } finally {
     await cdp?.detach();
     await context.close();
@@ -273,7 +296,7 @@ async function run() {
   });
   const { WebSocketServer } = await import("ws");
   const wss = new WebSocketServer({ server, path: "/" });
-  const seen = { connects: 0, activeLists: 0, writes: [], outOfScope: [] };
+  const seen = { connects: 0, activeLists: 0, writes: [], outOfScope: [], bootRecapDenied: 0 };
   const now = Date.now();
   wss.on("connection", (socket) => {
     const send = (frame) => socket.send(JSON.stringify(frame));
@@ -282,8 +305,13 @@ async function run() {
       const req = JSON.parse(String(data));
       if (req.type !== "req") return;
       if (writeMethod.test(req.method)) seen.writes.push(req.method);
-      if (req.method === "sessions.usage" || req.method === "sessions.get" ||
-          req.method === "pinkie.fs.read" || req.method === "pinkie.engines.diff") seen.outOfScope.push(req.method);
+      if (req.method === "sessions.usage") {
+        if (isFixtureRecapRead(req.params)) seen.bootRecapDenied++;
+        else seen.outOfScope.push(req.method);
+      } else if (req.method === "sessions.get" ||
+          req.method === "pinkie.fs.read" || req.method === "pinkie.engines.diff") {
+        seen.outOfScope.push(req.method);
+      }
       if (req.method === "connect") seen.connects++;
       if (req.method === "sessions.list" && req.params?.archived !== true) seen.activeLists++;
       const payload = req.method === "connect"
