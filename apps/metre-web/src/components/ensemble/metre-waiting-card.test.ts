@@ -91,7 +91,7 @@ describe("metre-waiting-card", () => {
     answer.focus();
 
     // A fresh snapshot has new objects, but the remaining requests keep their IDs.
-    el.items = items.slice(1).map((item) => ({ ...item }));
+    el.items = structuredClone(items.slice(1));
     await el.updateComplete;
 
     expect(el.shadowRoot!.activeElement).toBe(answer);
