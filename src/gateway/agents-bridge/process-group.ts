@@ -174,7 +174,7 @@ export type ClaudeProcessGroupOptions = {
     command: string,
     args: string[],
     options: SpawnOptions,
-  ) => Pick<ChildProcess, "unref" | "pid"> & Partial<Pick<ChildProcess, "kill">>;
+  ) => Pick<ChildProcess, "unref" | "pid"> & Partial<Pick<ChildProcess, "kill" | "on">>;
   writeFileSyncImpl?: (path: string, data: string) => void;
   unlinkSyncImpl?: (filePath: string) => void;
   reapImpl?: (pid: number, signal?: ProcessSignal) => Promise<void>;
@@ -184,8 +184,9 @@ export class ClaudeProcessGroup {
   readonly platform: Platform;
   readonly options: ClaudeProcessGroupOptions;
   child: ChildProcess | null = null;
-  watchdog: (Pick<ChildProcess, "unref" | "pid"> & Partial<Pick<ChildProcess, "kill">>) | null =
-    null;
+  watchdog:
+    | (Pick<ChildProcess, "unref" | "pid"> & Partial<Pick<ChildProcess, "kill" | "on">>)
+    | null = null;
   scriptPath: string | null = null;
 
   constructor(options: ClaudeProcessGroupOptions) {
@@ -250,8 +251,8 @@ export class ClaudeProcessGroup {
       this.options.spawnWatchdogImpl ??
       ((command: string, args: string[], options: SpawnOptions) =>
         spawn(command, args, options) as Pick<ChildProcess, "unref" | "pid"> &
-          Partial<Pick<ChildProcess, "kill">>);
-    this.watchdog = watchdogImpl(
+          Partial<Pick<ChildProcess, "kill" | "on">>);
+    const watchdog = watchdogImpl(
       this.platform === "win32"
         ? getWindowsSystem32ExePath("cmd.exe", this.options.env)
         : "/bin/sh",
@@ -263,7 +264,15 @@ export class ClaudeProcessGroup {
         shell: false,
       },
     );
-    this.watchdog.unref();
+    this.watchdog = watchdog;
+    watchdog.on?.("error", () => {
+      // Spawn errors arrive asynchronously; without this listener Node can crash.
+      // The child exit notifies the adapter that this turn cannot continue safely.
+      if (this.watchdog === watchdog) {
+        void this.shutdown("SIGKILL").catch(() => undefined);
+      }
+    });
+    watchdog.unref();
   }
 
   async shutdown(signal: ProcessSignal = "SIGTERM"): Promise<void> {
