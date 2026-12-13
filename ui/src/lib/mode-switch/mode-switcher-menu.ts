@@ -32,7 +32,7 @@ export interface ModeSwitcherMenuController {
     onOpenDock: (mode: ModeEntry) => void,
     onCloseDock: () => void,
   ) => void;
-  closeMenu: () => void;
+  closeMenu: (options?: { restoreFocus?: boolean }) => void;
   isMenuOpen: () => boolean;
   containsTarget: (target: EventTarget | null) => boolean;
   dispose: () => void;
@@ -282,11 +282,15 @@ export function createModeSwitcherMenu(options: {
     option.addEventListener("focus", replay);
   };
 
-  const closeMenu = (): void => {
+  const closeMenu: ModeSwitcherMenuController["closeMenu"] = ({ restoreFocus } = {}) => {
+    const anchor = restoreFocus && menu?.contains(doc.activeElement) ? menuAnchor : null;
     menu?.remove();
     menu = null;
     menuAnchor?.setAttribute("aria-expanded", "false");
     menuAnchor = null;
+    if (anchor?.isConnected && doc.activeElement === doc.body) {
+      anchor.focus({ preventScroll: true });
+    }
   };
 
   const createMenu = (extraClasses: readonly string[], label: string): HTMLDivElement => {
