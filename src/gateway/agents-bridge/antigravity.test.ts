@@ -240,7 +240,7 @@ describe("antigravity transport", () => {
   it.skipIf(process.platform !== "win32")(
     "runs a real Windows shim in a path with spaces",
     async () => {
-      const scratch = await mkdtemp(path.join(os.tmpdir(), "pinkie acp shim "));
+      const scratch = await mkdtemp(path.join(os.tmpdir(), "pinkie acp (shim) "));
       const shim = path.join(scratch, "ACP Runner.cmd");
       const script = path.join(scratch, "peer.cjs");
       const argvFile = path.join(scratch, "received.json");
