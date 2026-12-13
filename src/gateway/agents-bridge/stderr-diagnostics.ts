@@ -5,27 +5,33 @@
 //
 // Nothing here parses provider protocol: the diagnostic is free text for humans/logs.
 
+import { StringDecoder } from "node:string_decoder";
+
 /** Maximum retained stderr lines and characters per process. */
 export const STDERR_MAX_LINES = 20;
 export const STDERR_MAX_CHARS = 2000;
 /** The diagnostic attached to a terminal event is further trimmed. */
 export const DIAGNOSTIC_MAX_CHARS = 400;
 
+const CREDENTIAL_KEY =
+  "[\\w.-]*(?:api[_-]?key|private[_-]?key|authorization|token|secret|password|passwd|credential|bearer|cookie)[\\w.-]*";
 const CREDENTIAL_PATTERNS: readonly [RegExp, string][] = [
   // Authorization header values, e.g. "Authorization: Bearer sk-…"
   [/^(authorization|proxy-authorization)\s*[:=].*$/i, "$1: [redacted]"],
+  // Fail closed on nested values rather than exposing their contents.
+  [new RegExp(`"(${CREDENTIAL_KEY})"\\s*:\\s*[\\[{].*$`, "gi"), '"$1":"[redacted]"'],
+  // Quoted JSON keys and values, including a value whose closing quote has not arrived yet.
+  [new RegExp(`"(${CREDENTIAL_KEY})"\\s*:\\s*"(?:\\\\.|[^"\\\\])*"?`, "gi"), '"$1":"[redacted]"'],
+  [new RegExp(`"(${CREDENTIAL_KEY})"\\s*:\\s*[^"\\s,}\\]]+`, "gi"), '"$1":"[redacted]"'],
+  // Quoted values following an unquoted key may contain spaces.
+  [new RegExp(`\\b(${CREDENTIAL_KEY})\\s*[:=]\\s*"(?:\\\\.|[^"\\\\])*"?`, "gi"), '$1="[redacted]"'],
+  [new RegExp(`\\b(${CREDENTIAL_KEY})\\s*[:=]\\s*'(?:\\\\.|[^'\\\\])*'?`, "gi"), "$1='[redacted]'"],
   // key=value / key: value credential fields
-  [
-    /\b([\w.-]*(?:api[_-]?key|token|secret|password|passwd|credential|bearer|cookie)[\w.-]*)\s*[:=]\s*\S+/gi,
-    "$1=[redacted]",
-  ],
+  [new RegExp(`\\b(${CREDENTIAL_KEY})\\s*[:=]\\s*\\S+`, "gi"), "$1=[redacted]"],
   // Well-known key shapes anywhere in the line
-  [
-    /\b(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,})/g,
-    "[redacted]",
-  ],
+  [/\b(sk-[A-Za-z0-9_-]+|ghp_[A-Za-z0-9]+|eyJ[\w-]+(?:\.[\w-]*){0,2})/g, "[redacted]"],
   // Bare bearer tokens, e.g. "Bearer abc123"
-  [/\bbearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [redacted]"],
+  [/\bbearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]"],
 ];
 
 /** Redact credential-shaped substrings from one stderr line. */
@@ -44,37 +50,87 @@ export function redactStderrLine(line: string): string {
  */
 export class StderrBuffer {
   private readonly lines: string[] = [];
+  private readonly decoder = new StringDecoder("utf8");
   private bytes = 0;
+  private partial = "";
+  private droppingLine = false;
 
   constructor(
     private readonly maxLines = STDERR_MAX_LINES,
     private readonly maxChars = STDERR_MAX_CHARS,
-  ) {}
+  ) {
+    if (
+      !Number.isSafeInteger(maxLines) ||
+      maxLines < 0 ||
+      !Number.isSafeInteger(maxChars) ||
+      maxChars < 0
+    ) {
+      throw new RangeError("stderr limits must be non-negative safe integers");
+    }
+  }
 
   push(chunk: string | Buffer): void {
-    for (const raw of String(chunk).split(/\r?\n/)) {
-      const line = redactStderrLine(raw);
-      if (!line) {
-        continue;
+    const decoded = this.decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const pieces = decoded.split("\n");
+    for (let index = 0; index < pieces.length; index += 1) {
+      const piece = pieces[index] ?? "";
+      if (!this.droppingLine) {
+        if (this.partial.length + piece.length > this.maxChars) {
+          // Never reveal a suffix whose credential prefix was discarded.
+          this.partial = "";
+          this.droppingLine = true;
+        } else {
+          this.partial += piece;
+          this.trimRetainedForPartial();
+        }
       }
-      this.lines.push(line);
-      this.bytes += line.length;
-      while (this.lines.length > this.maxLines || this.bytes > this.maxChars) {
-        this.bytes -= this.lines.shift()?.length ?? 0;
+      if (index < pieces.length - 1) {
+        if (!this.droppingLine) {
+          this.retain(redactStderrLine(this.partial.replace(/\r$/, "")));
+        }
+        this.partial = "";
+        this.droppingLine = false;
       }
+    }
+  }
+
+  private retain(line: string): void {
+    if (!line) {
+      return;
+    }
+    this.lines.push(line);
+    this.bytes += line.length;
+    while (this.lines.length > this.maxLines || this.bytes > this.maxChars) {
+      this.bytes -= this.lines.shift()?.length ?? 0;
+    }
+  }
+
+  private trimRetainedForPartial(): void {
+    while (
+      this.lines.length > 0 &&
+      (this.lines.length + Number(Boolean(this.partial)) > this.maxLines ||
+        this.bytes + this.partial.length > this.maxChars)
+    ) {
+      this.bytes -= this.lines.shift()?.length ?? 0;
     }
   }
 
   /** The retained tail, newest last, capped for use as a terminal diagnostic. */
   text(): string {
-    const joined = this.lines.join("\n");
+    const partial = this.droppingLine ? "" : redactStderrLine(this.partial);
+    const lines = partial ? [...this.lines, partial] : [...this.lines];
+    let chars = lines.reduce((total, line) => total + line.length, 0);
+    while (lines.length > this.maxLines || chars > this.maxChars) {
+      chars -= lines.shift()?.length ?? 0;
+    }
+    const joined = lines.join("\n");
     return joined.length > DIAGNOSTIC_MAX_CHARS
       ? joined.slice(joined.length - DIAGNOSTIC_MAX_CHARS)
       : joined;
   }
 
   get size(): number {
-    return this.lines.length;
+    return Math.min(this.maxLines, this.lines.length + Number(Boolean(this.partial)));
   }
 }
 
