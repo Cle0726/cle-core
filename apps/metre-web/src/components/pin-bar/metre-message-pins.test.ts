@@ -255,6 +255,46 @@ describe("message pins in the timeline", () => {
     }
   });
 
+  it("does not carry a failed jump across sessions that share a pin ID", async () => {
+    const other = "agent:metre:s2";
+    const pin = JSON.stringify([{ id: "shared", role: "user", text: "same pin", at: 1 }]);
+    const storage = memoryStorage({ [STORAGE_KEY]: pin, [MESSAGE_PINS_STORAGE_PREFIX + other]: pin });
+    const row = (threadId: string, id: string): ThreadTurnItem => ({
+      type: "event", id, sequence: 1, threadId, kind: "user_message",
+      envelope: { id, sequence: 1, threadId, kind: "user_message", payload: id },
+    });
+    const first = [row(SESSION, "a-only")];
+    const el = await mount(storage, SESSION, first);
+    const original = bar(el)!;
+    const status = () => barPart(el, ".status")[0]?.textContent;
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+
+    el.items = [row(other, "shared")];
+    el.sessionKey = other;
+    await settle(el);
+    expect(bar(el)).toBe(original);
+    expect(original.open).toBe(true);
+    expect(turns(el).map((turn) => turn.pinId)).toEqual(["shared"]);
+    expect(status()).toBe("");
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(turns(el)[0]!.shadowRoot!.querySelector(".event.pin-flash")).not.toBeNull();
+
+    el.items = first;
+    el.sessionKey = SESSION;
+    await settle(el);
+    expect(bar(el)).toBe(original);
+    expect(status()).toBe("");
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+    expect([...storage.data.values()]).toEqual([pin, pin]);
+  });
+
   it("loads each session's own pins when the session changes", async () => {
     const storage = memoryStorage({
       [STORAGE_KEY]: JSON.stringify([{ id: "m-user", role: "user", text: "a", at: 1 }]),
