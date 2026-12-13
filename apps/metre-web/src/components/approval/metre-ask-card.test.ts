@@ -36,6 +36,31 @@ describe("metre-ask-card", () => {
     expect(buttons[1]?.textContent?.trim()).toBe("否");
   });
 
+  it("keeps focusable answer choices as native buttons in a named group", async () => {
+    const { el } = await mountCard("选颜色", ["红色", "蓝色"]);
+    const root = el.shadowRoot!;
+    const options = root.querySelector(".ask-card__options")!;
+    const choices = [...options.querySelectorAll<HTMLButtonElement>("button")];
+    const answered = vi.fn();
+    el.addEventListener("ask-answer", answered);
+
+    expect(choices.map((choice) => choice.textContent?.trim())).toEqual(["红色", "蓝色"]);
+    for (const choice of choices) {
+      choice.focus();
+      expect(root.activeElement).toBe(choice);
+    }
+    expect(answered).not.toHaveBeenCalled();
+    expect({
+      containerRole: options.getAttribute("role"),
+      groupName: options.getAttribute("aria-label"),
+      buttonRoleOverrides: choices.map((choice) => choice.getAttribute("role")),
+    }).toEqual({
+      containerRole: "group",
+      groupName: "可选答案",
+      buttonRoleOverrides: [null, null],
+    });
+  });
+
   it("renders no options list when options is empty, free text stays available", async () => {
     const { el } = await mountCard("请说明原因", []);
 
