@@ -578,3 +578,30 @@ describe("gateway broadcaster and runtime-state thread-events wiring", () => {
     }
   });
 });
+
+it.each(["spawnedBy", "parentSessionKey"])(
+  "links a child when %s arrives on a later delta",
+  (field) => {
+    const subsystem = createThreadEventsSubsystem();
+    subsystem.registerThread({ threadId: "parent" });
+    subsystem.registerThread({ threadId: "child", title: "Worker" });
+    const bridge = createChatThreadEventsBridge(subsystem);
+    const delta = { sessionKey: "child", runId: "one", state: "delta" };
+    bridge.handleChatEvent(delta);
+    bridge.handleChatEvent({ ...delta, [field]: "parent" });
+    bridge.handleChatEvent({ ...delta, [field]: "unrelated" });
+    subsystem.pending.registerPending({
+      id: "req-child",
+      threadId: "child",
+      source: "exec_approval",
+      at: 100,
+    });
+    expect(subsystem.childRequests.list("parent")).toMatchObject([
+      { id: "req-child", childTitle: "Worker" },
+    ]);
+    expect(subsystem.childRequests.list("unrelated")).toEqual([]);
+    expect(
+      invokeReplay(subsystem, "child").events.filter((event) => event.kind === "run.started"),
+    ).toHaveLength(1);
+  },
+);
