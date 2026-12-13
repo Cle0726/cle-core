@@ -114,6 +114,45 @@ describe("command palette native dialog lifecycle", () => {
     expect(shadow ? host.shadowRoot?.activeElement : document.activeElement).toBe(button);
   });
 
+  it.each(["existing", "pending", "reopened"] as const)(
+    "respects a %s dialog containing a slotted control",
+    async (order) => {
+      const { host, dialog, button } = otherDialog(true);
+      const content = document.createElement("section");
+      content.append(button);
+      host.append(content);
+      dialog.append(document.createElement("slot"));
+
+      const show = () => {
+        dialog.showModal();
+        button.focus();
+      };
+      if (order !== "pending") {
+        show();
+      }
+      if (order !== "existing") {
+        whenDialogRenders(() => {
+          if (order === "reopened") {
+            dialog.close();
+          }
+          show();
+        });
+      }
+      toggle();
+      await settled();
+      await settled();
+      if (order === "existing") {
+        const current = palette.querySelector("dialog");
+        expect(current?.open).toBe(true);
+        expect(attempts).toEqual([dialog, current]);
+      } else {
+        expect(palette.querySelector("dialog")).toBeNull();
+        expect(attempts).toEqual(order === "reopened" ? [dialog, dialog] : [dialog]);
+        expect(document.activeElement).toBe(button);
+      }
+    },
+  );
+
   it("yields when the same lower dialog closes and reopens during the request", async () => {
     const { dialog, button } = otherDialog();
     dialog.showModal();
