@@ -71,6 +71,51 @@ describe("agents-bridge recording redaction validator (K8 §3.6 S4)", () => {
     expect(report.findings).toEqual([{ line: 2, path: "$", reason: "credential-like-value" }]);
   });
 
+  it("rejects credential-shaped strings in nested arrays and at the root", () => {
+    const credentials = [
+      `sk-${"a".repeat(20)}`,
+      `ghp_${"b".repeat(20)}`,
+      `xoxb-${"c".repeat(12)}`,
+      "-----BEGIN PRIVATE KEY-----",
+      `eyJ${"d".repeat(10)}.${"e".repeat(10)}.${"f".repeat(10)}`,
+    ];
+
+    for (const credential of credentials) {
+      for (const [value, path] of [
+        [{ events: [[credential]] }, "$.events[0][0]"],
+        [{ message: credential }, "$.message"],
+        [credential, "$"],
+      ] as const) {
+        const jsonl = JSON.stringify(value);
+        expect(validateJsonlRecording(jsonl)).toEqual({
+          lines: 1,
+          findings: [{ line: 1, path, reason: "credential-like-value" }],
+          ok: false,
+        });
+        expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
+      }
+    }
+  });
+
+  it("preserves clean array contents and reports the right line for unsafe ones", () => {
+    const safe = { events: ["ordinary text", ["<HOME>/project", { inputTokens: 3 }]] };
+    expect(validateJsonlRecording(JSON.stringify(safe))).toEqual({
+      lines: 1,
+      findings: [],
+      ok: true,
+    });
+    expect(replayJsonlRecording(JSON.stringify(safe))).toEqual([safe]);
+
+    const unsafe = { events: ["ordinary text", `sk-${"a".repeat(20)}`] };
+    const jsonl = [JSON.stringify(safe), JSON.stringify(unsafe)].join("\n");
+    expect(validateJsonlRecording(jsonl)).toEqual({
+      lines: 2,
+      findings: [{ line: 2, path: "$.events[1]", reason: "credential-like-value" }],
+      ok: false,
+    });
+    expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
+  });
+
   it("walks arrays and nested objects", () => {
     const findings = inspectRecord(
       { events: [{ id: 1, headers: { Authorization: "[REDACTED_TOKEN]" } }] },
