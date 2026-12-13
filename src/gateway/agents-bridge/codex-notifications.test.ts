@@ -175,6 +175,45 @@ describe("codex real notifications", () => {
 });
 
 describe("codex approval routing", () => {
+  it("routes the app-server user-input method as a question and preserves the answer schema", async () => {
+    const f = await fixture();
+    try {
+      await f.request("request", {
+        method: "item/tool/requestUserInput",
+        params: { questions: [{ id: "q1", header: "颜色", question: "选择颜色？" }] },
+      });
+      const pending = (await f.events()).find((event) => event.kind === "runtime_request.updated");
+      expect(pending?.tool).toBe("user_input");
+      expect(pending?.options).toEqual([{ optionId: "q1", name: "选择颜色？", kind: "input" }]);
+      const answers = { q1: { answers: ["蓝色"] } };
+      await f.adapter.respondToRuntimeRequest({ requestId: 77, decision: { answers } });
+      const echoed = (await f.request("echo")) as { response?: unknown };
+      expect(echoed.response).toEqual({ answers });
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("answers a stale user-input request with an empty answer map", async () => {
+    const f = await fixture();
+    try {
+      await f.request("request", {
+        method: "item/tool/requestUserInput",
+        params: {
+          threadId: "unknown-native-thread",
+          questions: [{ id: "q1", question: "选择？" }],
+        },
+      });
+      const echoed = (await f.request("echo")) as { response?: unknown };
+      expect(echoed.response).toEqual({ answers: {} });
+      expect((await f.events()).some((event) => event.kind === "runtime_request.updated")).toBe(
+        false,
+      );
+    } finally {
+      await f.dispose();
+    }
+  });
+
   for (const [method, tool] of [
     ["item/commandExecution/requestApproval", "exec"],
     ["item/fileChange/requestApproval", "apply_patch"],
