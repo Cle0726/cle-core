@@ -10,6 +10,7 @@
 // "尚未获取"/"暂无…" placeholder instead of invented content.
 
 import type {
+  MetreBoardPendingView,
   MetreBoardPendingSourceView,
   MetreBoardSnapshotView,
 } from "../../controllers/board-controller.js";
@@ -80,7 +81,7 @@ export function projectWaitingCardItems(
     return [];
   }
   const titles = buildVoiceTitleMap(snapshot);
-  return snapshot.pending.filter((item) => isAnswerableSource(item.source)).map((item) => ({
+  return snapshot.pending.filter((item): item is MetreBoardPendingView & { readonly source: "approval" | "user_question" } => isAnswerableSource(item.source)).map((item) => ({
     id: item.id,
     threadId: item.threadId,
     source: item.source,
