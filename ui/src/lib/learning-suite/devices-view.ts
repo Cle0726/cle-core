@@ -744,17 +744,23 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
           img.addEventListener(
             "error",
             () => {
+              const zoomFocused = zoom.matches(":focus");
               zoom.hidden = true;
               const errorBox = E("div", "pld-image-error");
-              errorBox.append(
-                hint("图片暂时未载入"),
-                h.button("重试图片", () => {
-                  errorBox.remove();
-                  zoom.hidden = false;
-                  load();
-                }),
-              );
+              const retry = h.button("重试图片", () => {
+                const retryFocused = retry.matches(":focus");
+                errorBox.remove();
+                zoom.hidden = false;
+                load();
+                if (retryFocused) {
+                  zoom.focus();
+                }
+              });
+              errorBox.append(hint("图片暂时未载入"), retry);
               media.append(errorBox);
+              if (zoomFocused) {
+                retry.focus();
+              }
             },
             { once: true },
           );
