@@ -118,6 +118,98 @@ describe("ThreadEventsClient RPC method resolution", () => {
 });
 
 describe("ThreadEventsClient delta and snapshot reconciliation", () => {
+  it("replaces old events when a restarted gateway reuses a sequence", async () => {
+    const request = vi.fn(async (_method: string, _params: Readonly<Record<string, unknown>>) => ({
+      events: [envelope(1, "t1", "after", { streamId: "new" })],
+      synchronized: true,
+      mode: "snapshot",
+      lastSequence: 1,
+      streamId: "new",
+    }));
+    const client = new ThreadEventsClient(createPorts({ rpc: createRpc(request) }));
+    client.ingest(envelope(1, "t1", "before", { streamId: "old" }));
+    const state = await client.sync("t1");
+    expect(request.mock.calls[0]?.[1]).toMatchObject({ afterSequence: 1, streamId: "old" });
+    expect(state?.events.map((event) => event.kind)).toEqual(["after"]);
+    expect(state?.cursor).toBe(1);
+  });
+
+  it("retains newer live events from the restarted store while replay is in flight", async () => {
+    let finish: (value: unknown) => void = () => {};
+    const request = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const client = new ThreadEventsClient(createPorts({ rpc: createRpc(request) }));
+    client.ingest(envelope(9, "t1", "old", { streamId: "old" }));
+    const replay = client.sync("t1");
+    client.ingest(envelope(2, "t1", "live", { streamId: "new" }));
+    finish({
+      events: [envelope(1, "t1", "replayed", { streamId: "new" })],
+      synchronized: true,
+      mode: "snapshot",
+      lastSequence: 1,
+      streamId: "new",
+    });
+    const state = await replay;
+    expect(state?.events.map((event) => event.kind)).toEqual(["replayed", "live"]);
+    expect(state?.cursor).toBe(2);
+  });
+
+  it("ignores an old response arriving after the new stream and retries", async () => {
+    let finish: (value: unknown) => void = () => {};
+    const request = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<unknown>((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        events: [],
+        synchronized: true,
+        mode: "delta",
+        lastSequence: 2,
+        streamId: "new",
+      });
+    const client = new ThreadEventsClient(createPorts({ rpc: createRpc(request) }));
+    client.ingest(envelope(9, "t1", "old", { streamId: "old" }));
+    const replay = client.sync("t1");
+    client.ingest(envelope(2, "t1", "new", { streamId: "new" }));
+    finish({
+      events: [envelope(10, "t1", "stale", { streamId: "old" })],
+      synchronized: true,
+      mode: "delta",
+      lastSequence: 10,
+      streamId: "old",
+    });
+    expect(await replay).toBeNull();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(request.mock.calls[1]?.[1]).toEqual({ threadId: "t1" });
+    expect(client.getState("t1").events.map((event) => event.kind)).toEqual(["new"]);
+  });
+
+  it("requests a snapshot when a new-stream live event arrives before reconnect sync", async () => {
+    const request = vi.fn(async (_method: string, _params: Readonly<Record<string, unknown>>) => ({
+      events: [
+        envelope(1, "t1", "missed", { streamId: "new" }),
+        envelope(2, "t1", "live", { streamId: "new" }),
+      ],
+      synchronized: true,
+      mode: "snapshot",
+      lastSequence: 2,
+      streamId: "new",
+    }));
+    const client = new ThreadEventsClient(createPorts({ rpc: createRpc(request) }));
+    client.ingest(envelope(9, "t1", "old", { streamId: "old" }));
+    client.ingest(envelope(2, "t1", "live", { streamId: "new" }));
+    const state = await client.sync("t1");
+    expect(request.mock.calls[0]?.[1]).toEqual({ threadId: "t1" });
+    expect(state?.events.map((event) => event.kind)).toEqual(["missed", "live"]);
+  });
   it("applies a delta replay by merging into the existing retained window", async () => {
     const request = vi.fn(async () => ({
       events: [envelope(5, "t1", "message")],

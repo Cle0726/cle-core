@@ -97,6 +97,26 @@ type ReplayPayload = {
 };
 
 describe("thread.events.replay — reconnect and replay window", () => {
+  it("returns a fresh snapshot when the client reconnects to a different store", async () => {
+    const before = createThreadEventsSubsystem();
+    before.events.append("restart", "before");
+    const first = okPayload(
+      await invoke(before, "thread.events.replay", { threadId: "restart" }),
+    ) as ReplayPayload & { streamId: string };
+    const after = createThreadEventsSubsystem();
+    after.events.append("restart", "after");
+    const replay = okPayload(
+      await invoke(after, "thread.events.replay", {
+        threadId: "restart",
+        afterSequence: first.lastSequence,
+        streamId: first.streamId,
+      }),
+    ) as ReplayPayload & { streamId: string };
+    expect(first.streamId).toEqual(expect.any(String));
+    expect(replay.streamId).not.toBe(first.streamId);
+    expect(replay.mode).toBe("snapshot");
+    expect(replay.events.map((event) => event.kind)).toEqual(["after"]);
+  });
   it("returns an in-window delta and an out-of-window/no-cursor snapshot, both synchronized", async () => {
     const subsystem = createThreadEventsSubsystem({ maxItems: 4 });
     for (let i = 0; i < 6; i += 1) {
