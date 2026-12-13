@@ -244,11 +244,17 @@ export class MetreDraftStash extends LitElement {
     this.hidden = !this.sessionKey;
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.open) {
+      this.addDocumentListeners();
+    }
+  }
+
   override updated(changed: PropertyValues<this>): void {
     if (changed.has("open")) {
-      if (this.open) {
-        document.addEventListener("click", this.handleDocumentClick, true);
-        document.addEventListener("keydown", this.handleDocumentKeydown, true);
+      if (this.open && this.isConnected) {
+        this.addDocumentListeners();
       } else {
         this.removeDocumentListeners();
       }
@@ -451,9 +457,14 @@ export class MetreDraftStash extends LitElement {
     }
   };
 
+  private addDocumentListeners(): void {
+    this.ownerDocument.addEventListener("click", this.handleDocumentClick, true);
+    this.ownerDocument.addEventListener("keydown", this.handleDocumentKeydown, true);
+  }
+
   private removeDocumentListeners(): void {
-    document.removeEventListener("click", this.handleDocumentClick, true);
-    document.removeEventListener("keydown", this.handleDocumentKeydown, true);
+    this.ownerDocument.removeEventListener("click", this.handleDocumentClick, true);
+    this.ownerDocument.removeEventListener("keydown", this.handleDocumentKeydown, true);
   }
 }
 
