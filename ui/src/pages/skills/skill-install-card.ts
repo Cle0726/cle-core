@@ -68,7 +68,17 @@ export class SkillInstallCard extends LitElement {
             type="button"
             ?hidden=${!snapshot.canCancel}
             ?disabled=${snapshot.busy}
-            @click=${() => void controller?.cancel()}
+            @click=${(event: MouseEvent) => {
+              void controller?.cancel();
+              // Move focus before Lit hides Cancel, not when cleanup finishes.
+              if (
+                controller &&
+                event.detail === 0 &&
+                this.ownerDocument.activeElement === event.currentTarget
+              ) {
+                this.querySelector<HTMLInputElement>(".pk-skill-install__url")?.focus();
+              }
+            }}
           >
             取消
           </button>
