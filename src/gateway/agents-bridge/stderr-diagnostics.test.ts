@@ -10,8 +10,97 @@ import { AntigravityAdapter, type AntigravityChild, type AntigravitySpawn } from
 import { ClaudeAdapter, type ClaudeSpawnImpl } from "./claude.js";
 import { CodexAdapter, type CodexChildProcess, type CodexSpawn } from "./codex.js";
 import type { AdapterEvent } from "./provider-adapter.js";
+import { StderrBuffer } from "./stderr-diagnostics.js";
 
 const MEDUSA = "sk-ant-0123456789abcdefghijklmnop";
+
+describe("stderr streaming redaction", () => {
+  it("redacts a credential field and token split across arbitrary chunks", () => {
+    const buffer = new StderrBuffer();
+    const synthetic = "example-sensitive-value-123456";
+    buffer.push("error api_");
+    buffer.push("key=");
+    buffer.push(synthetic.slice(0, 9));
+    buffer.push(synthetic.slice(9));
+    expect(buffer.text().includes(synthetic)).toBe(false);
+    buffer.push("\n");
+    expect(buffer.text()).toContain("[redacted]");
+    expect(buffer.text().includes(synthetic)).toBe(false);
+  });
+
+  it("decodes UTF-8 characters split across buffers and keeps a final line without newline", () => {
+    const buffer = new StderrBuffer();
+    const bytes = Buffer.from("错误：未登录", "utf8");
+    buffer.push(bytes.subarray(0, 1));
+    buffer.push(bytes.subarray(1, 5));
+    buffer.push(bytes.subarray(5));
+    expect(buffer.text()).toBe("错误：未登录");
+  });
+
+  it("redacts quoted credential values even before the closing quote arrives", () => {
+    const buffer = new StderrBuffer();
+    const synthetic = "secret value with spaces";
+    buffer.push('{"api_');
+    buffer.push('key":"');
+    buffer.push(synthetic);
+    expect(buffer.text().includes(synthetic)).toBe(false);
+    buffer.push('","status":"failed"}\n');
+    expect(buffer.text().includes(synthetic)).toBe(false);
+    expect(buffer.text()).toContain("[redacted]");
+    expect(buffer.text()).toContain("failed");
+  });
+
+  it.each(["authorization", "private_key"])("redacts a partial JSON %s value", (key) => {
+    const buffer = new StderrBuffer();
+    const synthetic = "synthetic value with spaces";
+    buffer.push(`{"${key}":"${synthetic}`);
+    expect(buffer.text()).not.toContain(synthetic);
+    buffer.push('","status":"failed"}\n');
+    expect(buffer.text()).not.toContain(synthetic);
+    expect(buffer.text()).toContain("failed");
+  });
+
+  it("hides nested credential values", () => {
+    const buffer = new StderrBuffer();
+    const synthetic = "nested-synthetic-value";
+    buffer.push(`{"credential":{"value":"${synthetic}"}}\n`);
+    expect(buffer.text()).not.toContain(synthetic);
+  });
+
+  it.each(["sk-example", "ghp_example", "eyJexample"])(
+    "redacts known token prefixes as their contents arrive",
+    (synthetic) => {
+      const buffer = new StderrBuffer();
+      for (const char of synthetic) {
+        buffer.push(char);
+      }
+      expect(buffer.text()).not.toContain(synthetic);
+    },
+  );
+
+  it("handles split CRLF and respects configured retention limits", () => {
+    const buffer = new StderrBuffer(2, 40);
+    buffer.push("first\r");
+    buffer.push("\nsecond\nthird");
+    expect(buffer.text()).toBe("second\nthird");
+    expect(buffer.size).toBe(2);
+    expect(new StderrBuffer(0, 0).text()).toBe("");
+    expect(() => new StderrBuffer(-1, 10)).toThrow(RangeError);
+  });
+
+  it("does not emit fragments of an oversized line, and resumes after newline", () => {
+    const buffer = new StderrBuffer(20, 40);
+    const synthetic = "example-sensitive-value-123456";
+    buffer.push("x".repeat(41));
+    buffer.push("api_");
+    buffer.push("key=");
+    buffer.push(synthetic);
+    expect(buffer.text().includes(synthetic)).toBe(false);
+    buffer.push("\n正常诊断\n");
+    expect(buffer.text()).toContain("正常诊断");
+    expect(buffer.text().includes(synthetic)).toBe(false);
+  });
+});
 
 type StderrChild = EventEmitter & {
   stdin: PassThrough;
@@ -107,6 +196,10 @@ describe("codex stderr diagnostics", () => {
         setImmediate(resolve);
       });
       child.stderr.write(`FATAL: login expired (code 401)\napi_key=${MEDUSA}\n`);
+      const splitValue = "example-sensitive-value-123456";
+      child.stderr.write("api_");
+      child.stderr.write("key=");
+      child.stderr.write(splitValue);
       child.emit("exit", 1);
       await start.catch(() => undefined);
       await new Promise<void>((resolve) => {
@@ -116,6 +209,7 @@ describe("codex stderr diagnostics", () => {
       expect(terminal?.status).toBe("failed");
       expect(String(terminal?.diagnostic ?? "")).toContain("login expired");
       expect(JSON.stringify(captured)).not.toContain(MEDUSA);
+      expect(JSON.stringify(captured).includes(splitValue)).toBe(false);
     } finally {
       adapter.close();
       await done;
