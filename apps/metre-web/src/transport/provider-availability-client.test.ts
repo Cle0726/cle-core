@@ -460,6 +460,49 @@ describe("ProviderAvailabilityClient.getCatalog", () => {
 });
 
 describe("ProviderAvailabilityClient.invalidate", () => {
+  it.each([undefined, "codex"] as const)(
+    "starts a new catalog request after invalidating %s and ignores a late old cache write",
+    async (provider) => {
+      const resolve: Array<(value: unknown) => void> = [];
+      const { client, request } = makeClient({
+        request: () => new Promise((done) => resolve.push(done)),
+      });
+
+      const previous = client.getCatalog();
+      client.invalidate(provider);
+      const current = client.getCatalog();
+      expect(request).toHaveBeenCalledTimes(2);
+
+      resolve[1]?.({ items: [makeCatalogItemPayload({ status: "not_logged_in", available: false })] });
+      expect((await current)[0]?.status).toBe("not_logged_in");
+      resolve[0]?.({ items: [makeCatalogItemPayload()] });
+      expect((await previous)[0]?.status).toBe("ready");
+
+      expect((await client.getCatalog())[0]?.status).toBe("not_logged_in");
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("keeps the new request shared when the old catalog settles first", async () => {
+    const resolve: Array<(value: unknown) => void> = [];
+    const { client, request } = makeClient({
+      request: () => new Promise((done) => resolve.push(done)),
+    });
+    const previous = client.getCatalog();
+    client.invalidate();
+    const current = client.getCatalog();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    resolve[0]?.({ items: [makeCatalogItemPayload()] });
+    await previous;
+    const shared = client.getCatalog();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    resolve[1]?.({ items: [makeCatalogItemPayload({ status: "not_logged_in", available: false })] });
+    expect((await current)[0]?.status).toBe("not_logged_in");
+    expect((await shared)[0]?.status).toBe("not_logged_in");
+  });
+
   it("invalidate() with no argument forces both caches to refetch", async () => {
     const { client, request } = makeClient({
       request: async (method: string) =>
