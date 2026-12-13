@@ -438,7 +438,13 @@ export class MetreDraftStash extends LitElement {
   };
 
   private readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && !isImeEvent(event)) {
+    // The stash is non-modal. A user can Tab back to the composer and open
+    // its slash menu; Escape then belongs to that control, not this dialog.
+    if (event.key !== "Escape" || isImeEvent(event)) {
+      return;
+    }
+    const ownsKey = event.composedPath().includes(this) || this.shadowRoot?.activeElement != null;
+    if (ownsKey) {
       event.preventDefault();
       event.stopPropagation();
       this.closeMenu(true);
