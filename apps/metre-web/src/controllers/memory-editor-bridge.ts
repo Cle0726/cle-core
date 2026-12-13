@@ -85,7 +85,10 @@ export class MemoryEditorBridge {
   private readonly rpc: MemoryEditorRpc;
   private readonly listeners = new Set<Listener>();
 
-  private sessionKey: string;
+  // Capture by identity: even A → B → A invalidates A's earlier operations.
+  private session: { readonly key: string };
+  // Only the newest list can publish; track writes confirmed while it is in flight.
+  private pendingList: Map<string, MemoryItem | null> | null = null;
   private items: readonly MemoryItem[] = [];
   private loading = false;
   private supported = true;
@@ -96,7 +99,7 @@ export class MemoryEditorBridge {
 
   constructor(rpc: MemoryEditorRpc, sessionKey: string) {
     this.rpc = rpc;
-    this.sessionKey = sessionKey;
+    this.session = { key: sessionKey };
     this.snapshot = this.buildSnapshot();
   }
 
@@ -112,10 +115,15 @@ export class MemoryEditorBridge {
   }
 
   setSessionKey(key: string): void {
-    if (this.sessionKey === key) {
+    if (this.session.key === key) {
       return;
     }
-    this.sessionKey = key;
+    this.session = { key };
+    this.pendingList = null;
+    this.items = [];
+    this.busyIds = new Set();
+    this.loading = false;
+    this.error = null;
     this.emit();
   }
 
@@ -141,19 +149,42 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
+    const session = this.session;
+    const confirmed = new Map<string, MemoryItem | null>();
+    this.pendingList = confirmed;
     this.loading = true;
     this.error = null;
     this.emit();
+    // A synchronous subscriber may navigate or start a different load before dispatch.
+    if (this.pendingList !== confirmed) {
+      return;
+    }
     try {
       const response = await this.rpc.request<ListMemoryResponse>(MEMORY_RPC_METHOD, {
-        sessionKey: this.sessionKey,
+        sessionKey: session.key,
         action: "list",
         ...(category ? { category } : {}),
       });
-      this.items = response.items;
+      if (this.pendingList !== confirmed) {
+        return;
+      }
+      const rows = new Map(response.items.map((item) => [item.id, item]));
+      for (const [id, item] of confirmed) {
+        if (item && (!category || item.category === category)) {
+          rows.set(id, item);
+        } else {
+          rows.delete(id);
+        }
+      }
+      this.items = [...rows.values()];
+      this.pendingList = null;
       this.loading = false;
       this.emit();
     } catch (error) {
+      if (this.pendingList !== confirmed) {
+        return;
+      }
+      this.pendingList = null;
       this.loading = false;
       if (isUnknownMethodError(error)) {
         this.supported = false;
@@ -187,20 +218,30 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
+    const session = this.session;
     this.setBusy(id, true);
     this.error = null;
     this.emit();
+    if (session !== this.session) {
+      return;
+    }
     try {
       const response = await this.rpc.request<ItemMemoryResponse>(MEMORY_RPC_METHOD, {
-        sessionKey: this.sessionKey,
+        sessionKey: session.key,
         action: "edit",
         id,
         text: trimmed,
       });
+      if (session !== this.session) {
+        return;
+      }
       this.replaceItem(response.item);
       this.setBusy(id, false);
       this.emit();
     } catch {
+      if (session !== this.session) {
+        return;
+      }
       this.setBusy(id, false);
       this.error = EDIT_FAILED_ERROR;
       this.emit();
@@ -218,20 +259,30 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
+    const session = this.session;
     this.setBusy(id, true);
     this.error = null;
     this.emit();
+    if (session !== this.session) {
+      return;
+    }
     try {
       const response = await this.rpc.request<ItemMemoryResponse>(MEMORY_RPC_METHOD, {
-        sessionKey: this.sessionKey,
+        sessionKey: session.key,
         action: "pin",
         id,
         pinned,
       });
+      if (session !== this.session) {
+        return;
+      }
       this.replaceItem(response.item);
       this.setBusy(id, false);
       this.emit();
     } catch {
+      if (session !== this.session) {
+        return;
+      }
       this.setBusy(id, false);
       this.error = PIN_FAILED_ERROR;
       this.emit();
@@ -249,19 +300,29 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
+    const session = this.session;
     this.setBusy(id, true);
     this.error = null;
     this.emit();
+    if (session !== this.session) {
+      return;
+    }
     try {
       await this.rpc.request<ItemMemoryResponse>(MEMORY_RPC_METHOD, {
-        sessionKey: this.sessionKey,
+        sessionKey: session.key,
         action: "delete",
         id,
       });
+      if (session !== this.session) {
+        return;
+      }
       this.removeItem(id);
       this.setBusy(id, false);
       this.emit();
     } catch {
+      if (session !== this.session) {
+        return;
+      }
       this.setBusy(id, false);
       this.error = DELETE_FAILED_ERROR;
       this.emit();
@@ -269,10 +330,12 @@ export class MemoryEditorBridge {
   }
 
   private replaceItem(item: MemoryItem): void {
+    this.pendingList?.set(item.id, item);
     this.items = this.items.map((existing) => (existing.id === item.id ? item : existing));
   }
 
   private removeItem(id: string): void {
+    this.pendingList?.set(id, null);
     this.items = this.items.filter((existing) => existing.id !== id);
   }
 
@@ -288,7 +351,7 @@ export class MemoryEditorBridge {
 
   private buildSnapshot(): MemoryEditorBridgeSnapshot {
     return {
-      sessionKey: this.sessionKey,
+      sessionKey: this.session.key,
       items: this.items,
       loading: this.loading,
       supported: this.supported,
