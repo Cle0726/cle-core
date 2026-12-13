@@ -162,8 +162,38 @@ export class MetreDiffTree extends LitElement {
     }
   `;
 
+  private onRowArrow(event: KeyboardEvent): void {
+    if (
+      (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    const current = event.target;
+    if (!(current instanceof HTMLButtonElement) || current !== this.shadowRoot?.activeElement) {
+      return;
+    }
+    // Only rendered rows participate: descendants of a collapsed directory are absent.
+    const rows = Array.from(
+      this.renderRoot.querySelectorAll<HTMLButtonElement>('button[role="treeitem"]'),
+    );
+    const at = rows.indexOf(current);
+    if (at < 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    rows[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+  }
+
   override render(): TemplateResult {
-    return html`<ul role="tree" aria-label="改动文件">
+    return html`<ul role="tree" aria-label="改动文件" @keydown=${this.onRowArrow}>
       ${this.renderNodes(this.nodes, 0)}
     </ul>`;
   }
