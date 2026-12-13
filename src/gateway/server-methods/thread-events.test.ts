@@ -116,6 +116,16 @@ describe("thread.events.replay — reconnect and replay window", () => {
     expect(replay.streamId).not.toBe(first.streamId);
     expect(replay.mode).toBe("snapshot");
     expect(replay.events.map((event) => event.kind)).toEqual(["after"]);
+    after.events.append("restart", "later");
+    const delta = okPayload(
+      await invoke(after, "thread.events.replay", {
+        threadId: "restart",
+        afterSequence: replay.lastSequence,
+        streamId: replay.streamId,
+      }),
+    ) as ReplayPayload;
+    expect(delta.mode).toBe("delta");
+    expect(delta.events.map((event) => event.kind)).toEqual(["later"]);
   });
   it("returns an in-window delta and an out-of-window/no-cursor snapshot, both synchronized", async () => {
     const subsystem = createThreadEventsSubsystem({ maxItems: 4 });
