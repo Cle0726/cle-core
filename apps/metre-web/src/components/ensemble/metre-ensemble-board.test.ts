@@ -244,6 +244,46 @@ describe("metre-ensemble-board", () => {
     expect(enter.defaultPrevented).toBe(false);
   });
 
+  it("does not transfer a removed voice's focused pending action to a neighbor", async () => {
+    const voices = ["a", "b", "c"].map((id) => makeVoice({ threadId: id, title: id, mark: "wait" }));
+    const { el } = await mountBoard(makeModel({ voices, pendingCount: 3 }));
+    const root = el.shadowRoot!;
+    const button = root.querySelector<HTMLButtonElement>('[data-thread-id="b"] button')!;
+    button.focus();
+    const onOpen = vi.fn();
+    el.addEventListener("metre-board-open-pending", onOpen);
+
+    el.model = makeModel({ voices: voices.filter((voice) => voice.threadId !== "b"), pendingCount: 2 });
+    await el.updateComplete;
+
+    expect(button.isConnected).toBe(false);
+    expect(root.activeElement).toBeNull();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(root.querySelectorAll('.voice-item[tabindex="0"]')).toHaveLength(1);
+  });
+
+  it("keeps the active voice and its Enter action when an earlier voice disappears", async () => {
+    const voices = ["a", "b", "c"].map((id) => makeVoice({ threadId: id, title: id }));
+    const { el } = await mountBoard(makeModel({ voices }));
+    const root = el.shadowRoot!;
+    const row = root.querySelector<HTMLElement>('[data-thread-id="b"]')!;
+    row.focus();
+    const selected = vi.fn();
+    el.addEventListener("metre-board-select-thread", (event) =>
+      selected((event as CustomEvent<EnsembleBoardSelectThreadDetail>).detail.threadId),
+    );
+
+    el.model = makeModel({ voices: voices.slice(1) });
+    await el.updateComplete;
+
+    expect(root.activeElement).toBe(row);
+    expect(row.dataset.threadId).toBe("b");
+    expect(row.getAttribute("tabindex")).toBe("0");
+    expect(row.getAttribute("aria-selected")).toBe("true");
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(selected).toHaveBeenCalledExactlyOnceWith("b");
+  });
+
   it("only shows the pending-action button for voices marked wait", async () => {
     const voices = [makeVoice({ threadId: "w", mark: "wait" }), makeVoice({ threadId: "r", mark: "run" })];
     const { el } = await mountBoard(makeModel({ voices }));
