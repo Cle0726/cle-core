@@ -330,3 +330,60 @@ describe("live Score voice focus stays with the same thread after a snapshot ref
     expect(intents).toEqual([]);
   });
 });
+
+
+describe("focused Score row physically moved during a list commit", () => {
+  it.each(["vacant", "sibling", "sibling-then-blur", "window-inactive", "only-neighbour-moves"] as const)(
+    "restores only a browser-dropped retained row: %s", async (kind) => {
+      const shell = document.createElement("div");
+      document.body.append(shell);
+      const outerRoot = shell.attachShadow({ mode: "open" });
+      const board = document.createElement("metre-ensemble-board");
+      const sibling = document.createElement("button");
+      outerRoot.append(sibling, board);
+      const model = (title: string) => makeModel({ voices: ["A", "B", "C", "D"].map((id) =>
+        makeVoice({ threadId: id, title: id === "B" ? title : id })) });
+      board.model = model("B");
+      await board.updateComplete;
+      const root = board.shadowRoot!;
+      const list = root.querySelector<HTMLElement>(".voice-list")!;
+      const a = list.querySelector<HTMLElement>('[data-thread-id="A"]')!;
+      const b = list.querySelector<HTMLElement>('[data-thread-id="B"]')!;
+      a.focus();
+      a.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      await board.updateComplete;
+      expect(root.activeElement === b).toBe(true);
+      // jsdom preserves focus on insertBefore; Chromium lost it on this exact existing node
+      // (run 49045841738). Reproduce that one difference while letting Lit do its real move.
+      let foreground = true;
+      const windowFocus = vi.spyOn(document, "hasFocus").mockImplementation(() => foreground);
+      let witnessed = 0;
+      const insert = list.insertBefore.bind(list);
+      const commit = vi.spyOn(list, "insertBefore").mockImplementation(<T extends Node>(node: T, ref: Node | null): T => {
+        if (root.activeElement === b && (kind === "only-neighbour-moves" ? !node.isSameNode(b) : node.isSameNode(b) && node.parentNode === list)) {
+          witnessed++;
+          b.blur();
+          if (kind === "sibling" || kind === "sibling-then-blur") sibling.focus();
+          if (kind === "sibling-then-blur") sibling.blur();
+          if (kind === "window-inactive") foreground = false;
+        }
+        return insert(node, ref);
+      });
+      try {
+        board.model = kind === "only-neighbour-moves"
+          ? makeModel({ voices: [makeVoice({ threadId: "0", title: "0" }), ...model("B").voices] }) : model("Z");
+        await board.updateComplete;
+        expect(witnessed).toBe(1);
+        expect((kind === "only-neighbour-moves" ? list.children[2] : list.lastElementChild) === b).toBe(true);
+        expect(b.getAttribute("aria-selected")).toBe("true");
+        expect(b.tabIndex).toBe(0);
+        expect(root.activeElement === b).toBe(kind === "vacant");
+        if (kind === "sibling") expect(outerRoot.activeElement === sibling).toBe(true);
+        if (kind === "sibling-then-blur" || kind === "window-inactive" || kind === "only-neighbour-moves") expect(document.activeElement === document.body).toBe(true);
+      } finally {
+        commit.mockRestore();
+        windowFocus.mockRestore();
+      }
+    },
+  );
+});

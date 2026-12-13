@@ -543,6 +543,52 @@ export class MetreEnsembleBoard extends LitElement {
     this.focusedIndex = retained >= 0 ? retained : Math.max(0, Math.min(this.focusedIndex, visible.length - 1));
   }
 
+  protected override update(changed: PropertyValues<this>): void {
+    const root = this.shadowRoot;
+    const row = root?.activeElement;
+    const list = row?.parentElement;
+    const doc = this.ownerDocument;
+    if (!changed.has("model") || !root || !(row instanceof HTMLElement) ||
+        !row.matches('.voice-item[role="option"][tabindex="0"]') || !list?.matches(".voice-list") ||
+        !doc.hasFocus()) {
+      super.update(changed);
+      return;
+    }
+    const id = row.dataset.threadId;
+    const next = this.visibleVoices().findIndex((voice) => voice.threadId === id);
+    if (next < 0 || next === [...list.children].indexOf(row)) {
+      super.update(changed);
+      return;
+    }
+
+    // A keyed reorder can detach and reinsert the same focused node. Only hand
+    // focus back for that exact move, inside this one synchronous render.
+    const observer = new MutationObserver(() => {});
+    const listeners = new AbortController();
+    let focusHandedOff = false;
+    const watchFocus = (event: Event) => { if (event.composedPath()[0] !== row) focusHandedOff = true; };
+    for (let scope: Node = root; ; ) {
+      scope.addEventListener("focusin", watchFocus, { capture: true, signal: listeners.signal });
+      if (!(scope instanceof ShadowRoot)) break;
+      scope = scope.host.getRootNode();
+    }
+    observer.observe(list, { childList: true });
+    try {
+      super.update(changed);
+      const records = observer.takeRecords();
+      const vacant = !doc.activeElement || doc.activeElement === doc.body || doc.activeElement === doc.documentElement;
+      if (vacant && doc.hasFocus() && !root.activeElement && !focusHandedOff && row.isConnected &&
+          row.parentElement === list && row.dataset.threadId === id && row.tabIndex === 0 &&
+          records.some((m) => [...m.removedNodes].includes(row)) &&
+          records.some((m) => [...m.addedNodes].includes(row))) {
+        row.focus({ preventScroll: true });
+      }
+    } finally {
+      observer.disconnect();
+      listeners.abort();
+    }
+  }
+
   @property({ type: Boolean, attribute: false })
   useLiveDetails = false;
 
