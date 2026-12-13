@@ -61,3 +61,61 @@ describe("inline session title navigation", () => {
     expect(seen).toEqual(key === "Enter" ? ["新标题"] : []);
   });
 });
+
+describe("held Enter in the inline session title", () => {
+  async function mountKeyboardTitle() {
+    const el = document.createElement("metre-session-meta") as MetreSessionMeta;
+    el.model = { title: "合成标题", locked: false, pinnedSummary: "" };
+    const seen: string[] = [];
+    el.addEventListener(SESSION_META_RENAME_EVENT, (event) => {
+      event.stopImmediatePropagation();
+      seen.push((event as CustomEvent<SessionMetaRenameDetail>).detail.title);
+    }, true);
+    document.body.append(el);
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLElement>(".title-text")!.focus();
+    const press = async (key: string, repeat = false, isComposing = false) => {
+      const event = new KeyboardEvent("keydown", {
+        key, repeat, isComposing, bubbles: true, composed: true, cancelable: true,
+      });
+      root.activeElement!.dispatchEvent(event);
+      await el.updateComplete;
+      return event;
+    };
+    return { root, seen, press };
+  }
+
+  it("keeps the same editor focused while the opening Enter repeats, and still allows Escape", async () => {
+    const { root, seen, press } = await mountKeyboardTitle();
+    await press("Enter");
+    const editor = root.querySelector<HTMLInputElement>(".title-input")!;
+    expect(root.activeElement).toBe(editor);
+    expect((await press("Enter", true, true)).defaultPrevented).toBe(false);
+    expect(root.activeElement).toBe(editor);
+    await press("Enter", true);
+    expect(root.activeElement).toBe(editor);
+    expect(editor.value).toBe("合成标题");
+    await press("Enter", true);
+    expect(root.querySelector(".title-input")).toBe(editor);
+    await press("Escape");
+    expect(root.activeElement).toBe(root.querySelector(".title-text"));
+    expect(seen).toEqual([]);
+  });
+
+  it("does not reopen the title after its finishing Enter repeats on the returned trigger", async () => {
+    const { root, seen, press } = await mountKeyboardTitle();
+    await press(" ");
+    expect(root.activeElement).toBe(root.querySelector(".title-input"));
+    await press("Enter");
+    const trigger = root.querySelector<HTMLElement>(".title-text")!;
+    expect(root.activeElement).toBe(trigger);
+    await press("Enter", true);
+    expect(root.activeElement).toBe(trigger);
+    expect(root.querySelector(".title-input")).toBeNull();
+    await press("Enter");
+    expect(root.activeElement).toBe(root.querySelector(".title-input"));
+    await press("Escape");
+    expect(seen).toEqual([]);
+  });
+});
