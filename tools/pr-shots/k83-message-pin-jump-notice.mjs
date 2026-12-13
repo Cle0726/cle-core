@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 const stock = "51b30e84417e00864838655d7ff15674ab4e65b7";
-const candidate = "37e2f59306400670d6da7f9956ae518c0575cc4f";
+const candidate = "87588e159173ee3bb28cb285a00777aa2bb3c64e";
 const leaf = "apps/metre-web/src/components/pin-bar/metre-message-pins.ts";
 const helper = "tools/pr-shots/k83-message-pin-jump-notice.mjs";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -22,11 +22,15 @@ assert.equal(process.env.SHOTS_MODE, "bare");
 const head = git("rev-parse", "HEAD");
 assert.ok([stock, candidate].includes(head), "wrong product head");
 const green = head === candidate;
+if (green) assert.equal(git("rev-parse", head + "^{tree}"), "0aaf2d382cc44fe531868ed7188eec6b1355800f");
 assert.equal(git("rev-parse", head + ":" + leaf), green
-  ? "a12b22f27a02422c6311a8c681a8bca48e8ba3e6" : "5704fe251db8f79c4176e44afb59706318c4a389");
+  ? "3ab067846cfd6ee2686bcd8749ff03650851b574" : "5704fe251db8f79c4176e44afb59706318c4a389");
 for (const [file, blob] of [
   ["apps/metre-web/src/components/metre-app.ts", "d2bd1cd9cbe1efa9d7544342e56999293881a29d"],
-  ["apps/metre-web/src/components/thread/metre-timeline.ts", "12d5b6856973b2c4c73e0f2e312697706a25a674"],
+  ["apps/metre-web/src/components/thread/metre-timeline.ts", green
+    ? "a468655116dd4bb5f381db5c82d7df8d642a70ea" : "12d5b6856973b2c4c73e0f2e312697706a25a674"],
+  ["apps/metre-web/src/components/pin-bar/metre-message-pins.test.ts", green
+    ? "457dd42204fbd19edb184a1024f7f1155b4d8288" : "21134b592ce0d635f08b43778fca78a807ec3742"],
   ["apps/metre-web/src/main.ts", "107d5ba58a2be6ad4bced3442a50e505a38bafae"],
 ]) assert.equal(git("rev-parse", head + ":" + file), blob);
 const workflowHead = process.env.GITHUB_SHA;
@@ -54,7 +58,7 @@ for (const entry of readdirSync(path.join(dist, "assets"), { withFileTypes: true
     assets.set("/metre/assets/" + entry.name, path.join(dist, "assets", entry.name));
   }
 }
-const blocked = [], errors = [], shots = [], evidence = [];
+const blocked = [], errors = [], shots = [], evidence = [], boundaryFailures = [];
 const A="agent:metre:pin-notice-a", B="agent:metre:pin-notice-b", prefix="pinkie.metre.pins:";
 const miss="Earlier fixture", user="Alpha fixture", reply="Reply fixture", other="Other fixture";
 const warning="这条不在已经加载的记录里，往上翻能找到。";
@@ -89,8 +93,13 @@ try {
       for(const k of ["fetch","XMLHttpRequest","WebSocket","EventSource"])Object.defineProperty(window,k,{value:no(k)});
       Object.defineProperty(navigator,"sendBeacon",{value:no("beacon")});
       for(const k of ["setItem","removeItem","clear"])Object.defineProperty(Storage.prototype,k,{value:no("storage:"+k)});
+      // No source from real Web Storage, including the default pin store during bootstrap.
+      const empty=Object.freeze({length:0,key:()=>null,getItem:()=>null,setItem:no("storage:setItem"),
+        removeItem:no("storage:removeItem"),clear:no("storage:clear")});
+      for(const k of ["localStorage","sessionStorage"])Object.defineProperty(window,k,{get:()=>empty});
     });
-    for(const mode of ["unpin","switch"]) {
+    for(const mode of ["unpin","switch","shared-id"]) {
+      const shared=mode==="shared-id", sharedText="Same ID, loaded in B";
       const page=await context.newPage();page.on("pageerror",e=>errors.push(String(e)));
       await page.goto(entryUrl,{waitUntil:"domcontentloaded"});
       await page.waitForFunction(()=>Boolean(window.Pinkie?.metreWeb?.ready));
@@ -100,22 +109,26 @@ try {
         history.replaceState(null,"","/metre/");el.scenarioSnapshot=null;
         const sessions=[{key:f.A,label:"Fixture A"},{key:f.B,label:"Fixture B"}];
         const model=k=>({sessions,selectedKey:k,connection:"connected"});
-        el.model=model(f.A);await el.updateComplete;
-        const t=el.shadowRoot.querySelector("metre-timeline");await t.updateComplete;
         const rows=(k)=>{const vals=k===f.A?[["a-user","user_message",f.user],["a-reply","assistant_message",f.reply]]:
-          [["b-user","user_message",f.other]];
+          [["b-user","user_message",f.other],...(f.shared?[["a-missing","assistant_message",f.sharedText]]:[])];
           return vals.map(([id,kind,payload],i)=>({type:"event",id:"ev-"+(i+1),sequence:i+1,threadId:k,kind,
             envelope:{id,sequence:i+1,threadId:k,kind,payload}}));};
+        // Deliver model and synthetic rows through the same owner. Lit, not the fixture,
+        // binds metre-app.items to the real timeline; never write to the child timeline.items.
+        const setProjection=k=>{el.items=rows(k);el.model=model(k);};
+        setProjection(f.A);await el.updateComplete;
+        const t=el.shadowRoot.querySelector("metre-timeline");await t.updateComplete;
         const pin=(id,role,text,at)=>({id,role,text,at});
         const data=new Map([[f.prefix+f.A,JSON.stringify([pin("a-missing","assistant",f.miss,1),
           pin("a-user","user",f.user,2),pin("a-reply","assistant",f.reply,3)])],
-          [f.prefix+f.B,JSON.stringify([pin("b-user","user",f.other,4)])]]);
+          [f.prefix+f.B,JSON.stringify([pin("b-user","user",f.other,4),
+            ...(f.shared?[pin("a-missing","assistant",f.sharedText,5)]:[])])]]);
         const writes=[],clicks=[],switches=[],flash=[];
         const valid=(key)=>{if(key!==f.prefix+f.A && key!==f.prefix+f.B)throw Error("unexpected Map key");};
         const mem={getItem:k=>{valid(k);return data.get(k)??null;},setItem:(k,v)=>{
           valid(k);writes.push({key:k,ids:JSON.parse(v).map(p=>p.id)});data.set(k,v);
         },removeItem:()=>{throw Error("unexpected Map key removal");}};
-        t.pinStorage=mem;t.items=rows(f.A);await t.updateComplete;
+        t.pinStorage=mem;await t.updateComplete;
         const b=t.shadowRoot.querySelector("metre-message-pins");await b.updateComplete;
         const selectedTurns=()=>[...t.shadowRoot.querySelectorAll("metre-turn-item")];
         await Promise.all(selectedTurns().map(turn=>turn.updateComplete));
@@ -135,19 +148,30 @@ try {
         // the requested synthetic model/rows in place; there is no gateway client or actual storage.
         el.addEventListener("metre-session-jump",e=>{
           const k=e.detail?.key;if(k!==f.A && k!==f.B)throw Error("invalid fixture session jump");
-          e.stopImmediatePropagation();switches.push(k);el.model=model(k);t.items=rows(k);
+          e.stopImmediatePropagation();switches.push(k);setProjection(k);
         });
         window.__pinProof={el,t,b,mem,data,writes,clicks,switches,flash};
-      },{A,B,prefix,miss,user,reply,other});
-      const read=()=>app.evaluate(async(el,{A,B,prefix})=>{
+      },{A,B,prefix,miss,user,reply,other,shared,sharedText});
+      const read=(stage,requested)=>app.evaluate(async(el,{A,B,prefix,stage,requested})=>{
         const p=window.__pinProof;
         for(let i=0;i<3;i++){
           await el.updateComplete;await p.t.updateComplete;await p.b.updateComplete;
           await Promise.all([...p.t.shadowRoot.querySelectorAll("metre-turn-item")].map(t=>t.updateComplete));
         }
-        if(el!==p.el||el.model.rpc||el.scenarioSnapshot||p.t.pinStorage!==p.mem||
-           el.shadowRoot.querySelector("metre-timeline")!==p.t||p.t.shadowRoot.querySelector("metre-message-pins")!==p.b)
-          throw Error("actual consumer/ownership changed");
+        const mounted=el.shadowRoot.querySelector("metre-timeline"),
+          mountedBar=mounted?.shadowRoot.querySelector("metre-message-pins");
+        const checks={sameApp:el===p.el&&el.isConnected,noRpc:!el.model.rpc,noScenario:!el.scenarioSnapshot,
+          sameTimeline:mounted===p.t&&p.t.isConnected,fixturePinStorage:mounted?.pinStorage===p.mem,
+          sameBar:mountedBar===p.b&&p.b.isConnected,selected:el.model.selectedKey===requested,
+          timelineKey:mounted?.sessionKey===requested,appRowsBound:mounted?.items===el.items,
+          requestedRows:el.items.length>0&&el.items.every(row=>row.threadId===requested)};
+        const failed=Object.keys(checks).filter(k=>!checks[k]);
+        if(failed.length)throw Error("PIN_NOTICE_OWNER "+JSON.stringify({stage,requested,checks,failed,
+          appKey:el.model.selectedKey,timelineKey:mounted?.sessionKey,appRows:el.items.length,
+          timelineRows:mounted?.items?.length,oldBarConnected:p.b.isConnected,liveBarPresent:!!mountedBar,
+          // Nonempty projected rows and pins in both fixtures must keep the bar mounted.
+          // A genuine detach/remount is a different lifecycle, never a passing same-bar proof.
+          lifecycle:!mountedBar?"bar-absent":mountedBar===p.b?"original-bar":"bar-remounted"}));
         const root=p.b.shadowRoot,active=root.activeElement;const key=el.model.selectedKey;
         const sb=el.shadowRoot.querySelector("metre-sidebar-panel").shadowRoot;
         const sidebar=[...sb.querySelectorAll('[role="option"][aria-selected="true"]')].map(x=>x.dataset.key);
@@ -159,12 +183,18 @@ try {
             text:active?.closest("li")?.querySelector(".text")?.textContent??""},
           storedA:ids(A),storedB:ids(B),clicks:[...p.clicks],writes:[...p.writes],switches:[...p.switches],
           flash:[...p.flash],denied:[...window.__denied]};
-      },{A,B,prefix});
+      },{A,B,prefix,stage,requested});
       const inspect=async(stage,session,pins,status)=>{
-        const s=await read();assert.equal(s.session,session);assert.equal(s.timelineKey,session);
+        const s=await read(stage,session);assert.equal(s.session,session);assert.equal(s.timelineKey,session);
         assert.deepEqual(s.sidebar,[session]);assert.equal(s.expanded,"true");assert.deepEqual(s.pins,pins);
-        assert.equal(s.status,status);assert.deepEqual(s.denied,[]);assert.deepEqual(s.storedB,["b-user"]);
-        assert.deepEqual(s.messages,session===A?["a-user","a-reply"]:["b-user"]);
+        // A session-scoped pin can reuse an ID: it is absent in A but visibly loaded in B.
+        // Preserve that product failure separately, so both ordinary widths still run.
+        if(shared && (stage==="other-thread"||stage==="return-thread") && s.status!==status){
+          const failure={size,mode,stage,predicate:"status",expected:status,actual:s.status,session,messages:s.messages};
+          boundaryFailures.push(failure);console.log("PIN_NOTICE_SEMANTIC_MISMATCH="+JSON.stringify(failure));
+        }else assert.equal(s.status,status);
+        assert.deepEqual(s.denied,[]);assert.deepEqual(s.storedB,shared?["b-user","a-missing"]:["b-user"]);
+        assert.deepEqual(s.messages,session===A?["a-user","a-reply"]:shared?["b-user","a-missing"]:["b-user"]);
         assert.ok(s.clicks.every(c=>c.trusted));const row={size,mode,stage,...s};evidence.push(row);
         console.log("PIN_NOTICE_STEP="+JSON.stringify(row));return s;
       };
@@ -194,7 +224,7 @@ try {
       }else{
         for(const [k,stage] of [[B,"other-thread"],[A,"return-thread"]]){
           await app.locator('metre-sidebar-panel [role="option"][data-key="'+k+'"]').click();
-          s=await inspect(stage,k,k===A?[miss,user,reply]:[other],green?"":warning);
+          s=await inspect(stage,k,k===A?[miss,user,reply]:shared?[other,sharedText]:[other],green?"":warning);
           assert.deepEqual(s.writes,[]);assert.deepEqual(s.flash,[]);assert.deepEqual(s.storedA,["a-missing","a-user","a-reply"]);
           assert.deepEqual(s.switches,k===B?[B]:[B,A]);await capture(stage);
         }
@@ -204,7 +234,8 @@ try {
     }
     await context.close();
   }
-  assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);assert.equal(shots.length,14);
+  assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);assert.equal(shots.length,20);
+  assert.deepEqual(boundaryFailures,[],"session-owned status, including a shared ID across threads");
   console.log("PIN_NOTICE_RECEIPT="+JSON.stringify({head,workflowHead,helperBlob,browser:browser.version(),
     blocked,errors,shots,scope:"Real built live-stage timeline and sidebar; fixed synthetic rows and Map-only pin storage, no real session, persistent storage mutation or RPC."}));
 }finally{await browser.close();}
