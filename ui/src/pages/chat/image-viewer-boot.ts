@@ -55,17 +55,23 @@ export function installImageViewer(
   let returnFocus: HTMLElement | null = null;
 
   const anotherModalHasFocus = (viewer: Element): boolean => {
-    for (
-      let active = doc.activeElement;
-      active;
-      active = active.shadowRoot?.activeElement ?? null
-    ) {
-      const modal = active.closest(
-        ':is(dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"])',
-      );
-      if (modal && modal !== viewer) {
-        return true;
+    let active = doc.activeElement;
+    while (active?.shadowRoot?.activeElement) {
+      active = active.shadowRoot.activeElement;
+    }
+    // A slotted control belongs to the dialog around its slot, not necessarily
+    // an ancestor in the light DOM. Walk the rendered tree back to the owner.
+    while (active) {
+      if (
+        active.matches(
+          ':is(dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"])',
+        )
+      ) {
+        return active !== viewer;
       }
+      const parent: Node | null = active.assignedSlot ?? active.parentNode;
+      active =
+        parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null;
     }
     return false;
   };
