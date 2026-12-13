@@ -826,6 +826,10 @@ export class MetreEnsembleBoard extends LitElement {
       return;
     }
     if (event.key === "Enter") {
+      // The pending-action button handles Enter through its native click.
+      if (event.target instanceof HTMLButtonElement) {
+        return;
+      }
       event.preventDefault();
       const voice = visible[this.focusedIndex];
       if (voice) {
