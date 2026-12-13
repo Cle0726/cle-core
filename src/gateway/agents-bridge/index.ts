@@ -192,11 +192,91 @@ function requireNonEmpty(value: unknown, label: string): string {
   return value.trim();
 }
 
+// These provider usage counters are numbers, not credentials, even though their
+// snake_case names end in `_tokens`. Do not exempt string values with these names.
+const NUMERIC_TOKEN_USAGE_KEYS = new Set([
+  "input_tokens",
+  "output_tokens",
+  "total_tokens",
+  "cached_input_tokens",
+  "cache_read_input_tokens",
+  "cache_creation_input_tokens",
+  "reasoning_output_tokens",
+]);
+
+function shouldRedactField(key: string, value: unknown): boolean {
+  if (typeof value === "number" && Number.isFinite(value) && NUMERIC_TOKEN_USAGE_KEYS.has(key)) {
+    return false;
+  }
+  // "secretary" is an ordinary word, not the credential field "secret".
+  // Still inspect the rest of the name, e.g. secretaryPassword or secretary_token.
+  return isSensitiveKey(key.replace(/secretary/gi, ""));
+}
+
+// Adapter events are JSON-shaped; clone before removing sensitive fields so the
+// provider's own event and approval data are never mutated. Use a work list to
+// avoid overflowing the call stack on deeply nested, otherwise valid JSON.
+function sanitizeNested(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  const pending: Array<{
+    source: Record<string, unknown> | unknown[];
+    target: Record<string, unknown> | unknown[];
+  }> = [];
+  const clone = (source: unknown): unknown => {
+    if (source === null || typeof source !== "object") {
+      return source;
+    }
+    if (seen.has(source)) {
+      return seen.get(source);
+    }
+    let target: Record<string, unknown> | unknown[];
+    if (Array.isArray(source)) {
+      target = [];
+    } else {
+      const prototype = Object.getPrototypeOf(source);
+      if (prototype !== Object.prototype && prototype !== null) {
+        return source;
+      }
+      target = Object.create(prototype) as Record<string, unknown>;
+    }
+    seen.set(source, target);
+    pending.push({ source: source as Record<string, unknown> | unknown[], target });
+    return target;
+  };
+
+  const clean = clone(value);
+  while (pending.length > 0) {
+    const { source, target } = pending.pop()!;
+    if (Array.isArray(source)) {
+      for (const entry of source) {
+        (target as unknown[]).push(clone(entry));
+      }
+    } else {
+      for (const [key, child] of Object.entries(source)) {
+        if (!shouldRedactField(key, child)) {
+          Object.defineProperty(target, key, {
+            value: clone(child),
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        }
+      }
+    }
+  }
+  return clean;
+}
+
 function sanitizeFields(event: AdapterEvent): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
+  const seen = new WeakMap<object, unknown>();
   for (const [key, value] of Object.entries(event)) {
     if (key !== "kind" && key !== "threadId" && !isSensitiveKey(key)) {
-      clean[key] = value;
+      Object.defineProperty(clean, key, {
+        value: sanitizeNested(value, seen),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
   }
   return clean;
@@ -340,7 +420,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
       const pendingId = rawIndex.get(rk) ?? rk;
       const status = String(event.status ?? "");
       if (status === "pending") {
-        const opts = Array.isArray(event.options) ? (event.options as ApprovalOption[]) : [];
+        const opts = Array.isArray(fields.options) ? (fields.options as ApprovalOption[]) : [];
         approvals.set(pendingId, {
           pendingId,
           rawRequestId: rawId,
@@ -359,9 +439,9 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
             payload: {
               provider,
               requestId: rawId,
-              ...(event.turnId !== undefined ? { turnId: event.turnId } : {}),
-              ...(event.tool !== undefined ? { tool: event.tool } : {}),
-              ...(event.toolCall !== undefined ? { toolCall: event.toolCall } : {}),
+              ...(fields.turnId !== undefined ? { turnId: fields.turnId } : {}),
+              ...(fields.tool !== undefined ? { tool: fields.tool } : {}),
+              ...(fields.toolCall !== undefined ? { toolCall: fields.toolCall } : {}),
               ...(opts.length > 0 ? { options: opts } : {}),
             },
           });
@@ -381,7 +461,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
       if (pendingRequestStore?.get(pendingId)?.state === "pending") {
         if (status === "completed") {
           pendingRequestStore.resolve(pendingId, {
-            resolution: { decision: event.decision ?? "completed" },
+            resolution: { decision: fields.decision ?? "completed" },
             at: ts,
           });
         } else {
@@ -456,7 +536,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
         );
         advanceLifecycle(threadId, "completed", { provider, turnId: event.turnId });
       } else if (status === "failed") {
-        const failure = event.failure ?? classifyAdapterFailure(event);
+        const failure = fields.failure ?? classifyAdapterFailure(event);
         threadEventStore.append(
           threadId,
           "turn_failed",
@@ -466,7 +546,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
             status,
             threadDisposition: event.threadDisposition,
             failure,
-            ...(event.retry !== undefined ? { retry: event.retry } : {}),
+            ...(fields.retry !== undefined ? { retry: fields.retry } : {}),
           },
           { at: ts },
         );
