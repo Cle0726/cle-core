@@ -344,6 +344,25 @@ describe("GatewayClient reconnect", () => {
     socket.fire("close");
     expect(delays.filter((delay) => delay < 1000)).toEqual([100]);
   });
+
+  it("closes the old socket on error before retrying the connection", async () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    first.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    first.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    const pending = client.request("sessions.list").catch((error: unknown) => error);
+    first.fire("error");
+    expect(first.closed).toBe(true);
+    expect(await pending).toMatchObject({ code: "disconnected" });
+    client.start();
+    expect(connectCount()).toBe(2);
+    first.fire("close");
+    expect(connectCount()).toBe(2);
+    expect(client.getState()).toBe("reconnecting");
+  });
 });
 
 describe("GatewayClient events", () => {

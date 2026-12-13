@@ -304,7 +304,11 @@ export class GatewayClient {
     if (socket && this.socket !== socket) {
       return;
     }
+    const previousSocket = this.socket;
     this.socket = null;
+    if (previousSocket && previousSocket.readyState < 2) {
+      previousSocket.close();
+    }
     this.hello = null;
     this.connectSent = false;
     this.clearConnectTimeout();
