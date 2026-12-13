@@ -116,7 +116,7 @@ export class ThreadStreamClient {
       this.resetStream(state, incomingStream);
       state.liveBuffer.push(envelope);
       void this.sync(envelope.threadId);
-      return "buffered";
+      return "gap";
     }
     if (incomingStream && !state.streamId) {
       state.streamId = incomingStream;
@@ -126,7 +126,10 @@ export class ThreadStreamClient {
       if (state.replaying && envelope.sequence > state.lastSequence + 1) {
         state.pendingReplay = true;
       }
-      return "buffered";
+      if (!state.replaying) {
+        void this.sync(envelope.threadId);
+      }
+      return "gap";
     }
     if (envelope.sequence <= state.lastSequence) {
       return "duplicate";
