@@ -244,14 +244,16 @@ export class MetreBoardControls extends LitElement {
         >
           打开
         </button>
-        <button
-          type="button"
-          data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[5]}
-          ?disabled=${writeDisabled}
-          @click=${() => this.handleStopVoiceClick(voice)}
-        >
-          停止
-        </button>
+        ${voice.running
+          ? html`<button
+              type="button"
+              data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[5]}
+              ?disabled=${writeDisabled}
+              @click=${() => this.handleStopVoiceClick(voice.threadId)}
+            >
+              停止
+            </button>`
+          : null}
         <input
           class="voice-input"
           aria-label=${voiceDraftLabel(voice)}
@@ -298,8 +300,12 @@ export class MetreBoardControls extends LitElement {
     );
   }
 
-  private handleStopVoiceClick(voice: BoardControlVoice): void {
-    void this.controller?.stopVoice({ threadId: voice.threadId, external: voice.external });
+  private handleStopVoiceClick(threadId: string): void {
+    // A snapshot can finish or remove the voice before Lit rerenders this button.
+    const voice = this.voices.find((row) => row.threadId === threadId);
+    if (voice?.running) {
+      void this.controller?.stopVoice({ threadId, external: voice.external });
+    }
   }
 
   private handleSendVoiceClick(voice: BoardControlVoice): void {
