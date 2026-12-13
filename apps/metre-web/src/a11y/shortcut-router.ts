@@ -141,8 +141,12 @@ export class ShortcutRouter {
       throw new Error(`shortcut layer already registered: ${descriptor.id}`);
     }
     this.layers.set(descriptor.id, descriptor);
+    let registered = true;
     return () => {
-      this.layers.delete(descriptor.id);
+      if (registered) {
+        registered = false;
+        this.layers.delete(descriptor.id);
+      }
     };
   }
 
