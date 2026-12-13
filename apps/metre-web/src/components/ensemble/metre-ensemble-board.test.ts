@@ -144,6 +144,74 @@ describe("metre-ensemble-board", () => {
     expect(titles).toEqual(["A声部", "C声部", "D声部", "B声部"]);
   });
 
+  it.each(["row", "pending button"])(
+    "preserves focus on the same %s as its voice moves in both directions",
+    async (target) => {
+      const voices = (title: string) => [
+        makeVoice({ threadId: "a", title: "M", mark: "wait" }),
+        makeVoice({ threadId: "b", title, mark: "wait" }),
+        makeVoice({ threadId: "c", title: "T", mark: "wait" }),
+      ];
+      const { el } = await mountBoard(makeModel({ voices: voices("A") }));
+      const root = el.shadowRoot!;
+      const row = () => root.querySelector<HTMLElement>('[data-thread-id="b"]')!;
+      const control = () =>
+        target === "row" ? row() : row().querySelector<HTMLButtonElement>(".pending-action")!;
+      const focused = control();
+      focused.focus();
+      await el.updateComplete;
+      expect(root.activeElement).toBe(focused);
+
+      // jsdom keeps focus on an existing subtree during a move. Emulate Chromium's
+      // synchronous blur only when the focused row itself is moved by the renderer.
+      const list = row().parentElement!;
+      const insertBefore = list.insertBefore.bind(list);
+      const move = vi.spyOn(list, "insertBefore").mockImplementation((node, anchor) => {
+        const displacedFocus = node === row() && root.activeElement === focused;
+        const inserted = insertBefore(node, anchor);
+        if (displacedFocus) {
+          focused.blur();
+        }
+        return inserted;
+      });
+      try {
+        for (const [name, order] of [
+          ["Z", ["a", "c", "b"]],
+          ["A", ["b", "a", "c"]],
+        ] as const) {
+          el.model = makeModel({ voices: voices(name) });
+          await el.updateComplete;
+          expect(
+            Array.from(
+              root.querySelectorAll<HTMLElement>(".voice-item"),
+              (item) => item.dataset.threadId,
+            ),
+          ).toEqual(order);
+          expect(control()).toBe(focused);
+          expect(root.activeElement).toBe(focused);
+        }
+      } finally {
+        move.mockRestore();
+      }
+    },
+  );
+
+  it("does not move focus back to the board if the user has already left it", async () => {
+    const b = makeVoice({ threadId: "b", title: "A", mark: "wait" });
+    const a = makeVoice({ threadId: "a", title: "M", mark: "wait" });
+    const { el } = await mountBoard(makeModel({ voices: [a, b] }));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLElement>('[data-thread-id="b"]')!.focus();
+    await el.updateComplete;
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.focus();
+
+    el.model = makeModel({ voices: [a, { ...b, title: "Z" }] });
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
+    expect(root.activeElement).toBeNull();
+  });
+
   it("marks a voice with a parentThreadId as nested with the ↳ marker", async () => {
     const voices = [makeVoice({ threadId: "child", parentThreadId: "parent" })];
     const { el } = await mountBoard(makeModel({ voices }));

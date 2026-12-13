@@ -40,7 +40,7 @@
 // already listens for) purely so that future wiring is a drop-in; nothing here assumes or
 // requires that listener to exist.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
@@ -204,6 +204,25 @@ export class MetreEnsembleBoard extends LitElement {
 
   @state() private pendingOnly = false;
   @state() private focusedThreadId: string | null = null;
+
+  protected override update(changedProperties: PropertyValues<this>): void {
+    const root = this.shadowRoot;
+    const active = changedProperties.has("model") ? root?.activeElement : null;
+    const focusedVoiceControl =
+      active instanceof HTMLElement && active.closest(".voice-item") ? active : null;
+
+    super.update(changedProperties);
+
+    // Moving a keyed row can blur its focused control even though Lit keeps the node.
+    // Restore only that same retained control, and never override focus moved elsewhere.
+    if (
+      focusedVoiceControl &&
+      root?.contains(focusedVoiceControl) &&
+      this.ownerDocument.activeElement === this.ownerDocument.body
+    ) {
+      focusedVoiceControl.focus({ preventScroll: true });
+    }
+  }
 
   static override styles = css`
     :host {
