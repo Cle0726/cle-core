@@ -1,0 +1,91 @@
+/* @vitest-environment jsdom */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FocusManager } from "../../a11y/focus-manager.js";
+import type { ActionMenuItem } from "./action-menu-state.js";
+import "./metre-action-menu.js";
+
+const items: readonly ActionMenuItem[] = [
+  { id: "a", label: "A", disabled: true },
+  { id: "b", label: "B", disabled: false },
+  { id: "c", label: "C", disabled: true },
+  { id: "d", label: "D", disabled: false },
+  { id: "e", label: "E", disabled: false },
+];
+
+async function mount(initialItems = items) {
+  const anchor = document.createElement("button");
+  document.body.append(anchor);
+  anchor.focus();
+  const menu = document.createElement("metre-action-menu");
+  menu.anchorEl = anchor;
+  menu.focusManager = new FocusManager();
+  menu.items = initialItems;
+  document.body.append(menu);
+  await menu.updateComplete;
+
+  const root = menu.shadowRoot!;
+  const rows = () => Array.from(root.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+  const stops = () => rows().filter((row) => row.tabIndex === 0);
+  const press = async (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    root.activeElement!.dispatchEvent(event);
+    await menu.updateComplete;
+    return event;
+  };
+  return { anchor, menu, root, rows, stops, press };
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("metre-action-menu keyboard focus", () => {
+  it("exposes only the first enabled row to Tab without taking focus from the anchor", async () => {
+    const { anchor, rows, stops } = await mount();
+    expect(stops()).toEqual([rows()[1]]);
+    expect(document.activeElement).toBe(anchor);
+  });
+
+  it("moves real focus and the sole tab stop together, skipping disabled rows and wrapping", async () => {
+    const { menu, root, rows, stops, press } = await mount();
+    const activated = vi.fn();
+    menu.addEventListener("action-menu-activated", activated);
+    rows()[1]!.focus();
+    for (const [key, index] of [
+      ["ArrowDown", 3],
+      ["ArrowUp", 1],
+      ["ArrowUp", 4],
+      ["ArrowDown", 1],
+      ["End", 4],
+      ["Home", 1],
+    ] as const) {
+      expect((await press(key)).defaultPrevented).toBe(true);
+      expect(root.activeElement).toBe(rows()[index]);
+      expect(stops()).toEqual([rows()[index]]);
+      expect(rows()[index]!.dataset.active).toBe("true");
+    }
+    expect(activated).not.toHaveBeenCalled();
+  });
+
+  it("navigates from a directly focused row, leaves Tab alone and returns focus on Escape", async () => {
+    const { anchor, root, rows, stops, press } = await mount();
+    rows()[3]!.focus();
+    await press("ArrowDown");
+    expect(root.activeElement).toBe(rows()[4]);
+    expect((await press("Tab")).defaultPrevented).toBe(false);
+    expect((await press("Escape")).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(anchor);
+    expect(stops()).toHaveLength(0);
+  });
+
+  it("only creates a tab stop once enabled items are available", async () => {
+    const { menu, rows, stops } = await mount([]);
+    expect(stops()).toHaveLength(0);
+    menu.items = items.filter((item) => item.disabled);
+    await menu.updateComplete;
+    expect(stops()).toHaveLength(0);
+    menu.items = items;
+    await menu.updateComplete;
+    expect(stops()).toEqual([rows()[1]]);
+  });
+});
