@@ -59,3 +59,13 @@ describe("computeSessionTreeBadgeCounts", () => {
     expect(counts.size).toBe(0);
   });
 });
+
+it("counts each running session once even with multiple active run IDs", () => {
+  const roots = buildSessionTree([
+    row("root", { activeRunIds: [] }),
+    row("child", { parentSessionKey: "root", activeRunIds: ["r1", "r2"] }),
+  ]);
+  const counts = computeSessionTreeBadgeCounts(roots, new Set());
+  expect(counts.get("root")?.runningCount).toBe(1);
+  expect(counts.get("child")?.runningCount).toBe(1);
+});
