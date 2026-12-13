@@ -6,6 +6,8 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { guard } from "lit/directives/guard.js";
+import { live } from "lit/directives/live.js";
 import "./metre-diff-tree.ts";
 import "./metre-diff-view.ts";
 import { parseUnifiedDiff } from "./diff-parser.ts";
@@ -127,6 +129,8 @@ export class MetreDiffPanel extends LitElement {
       flat.find((n) => n.kind === "file")?.file ??
       null;
     const visibleKey = selected?.newPath ?? selected?.oldPath ?? null;
+    // A file change resets the live scroll offset; a refresh of the same path leaves it alone.
+    const previewScrollTop = guard([visibleKey], () => live(0));
 
     return html`
       <div class="board-head">
@@ -163,17 +167,11 @@ export class MetreDiffPanel extends LitElement {
           .nodes=${tree}
           .selectedKey=${visibleKey}
           .onSelect=${(key: string) => {
-            if (key !== visibleKey) {
-              const pane = this.renderRoot.querySelector<HTMLElement>(".view-pane");
-              if (pane) {
-                pane.scrollTop = 0;
-              }
-            }
             this.selectedKey = key;
           }}
         ></metre-diff-tree>
       </div>
-      <div class="view-pane">
+      <div class="view-pane" .scrollTop=${previewScrollTop}>
         <metre-diff-view .file=${selected}></metre-diff-view>
       </div>
     `;
