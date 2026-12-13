@@ -227,6 +227,23 @@ describe("metre-ensemble-board", () => {
     expect(selectHandler).not.toHaveBeenCalled();
   });
 
+  it("leaves Enter on a pending-action button to its native activation", async () => {
+    const voices = [
+      makeVoice({ threadId: "failed-first", mark: "fail" }),
+      makeVoice({ threadId: "waiting-second", mark: "wait" }),
+    ];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const selectHandler = vi.fn();
+    el.addEventListener("metre-board-select-thread", selectHandler);
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>(".pending-action")!;
+    button.focus();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    button.dispatchEvent(enter);
+
+    expect(selectHandler).not.toHaveBeenCalled();
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
   it("only shows the pending-action button for voices marked wait", async () => {
     const voices = [makeVoice({ threadId: "w", mark: "wait" }), makeVoice({ threadId: "r", mark: "run" })];
     const { el } = await mountBoard(makeModel({ voices }));
