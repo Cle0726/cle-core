@@ -20,7 +20,10 @@ export const TYPING =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="textbox"]';
 export const EDITOR =
   ".monaco-editor, .monaco-diff-editor, .cm-editor, .pk-wb, .pk-wb-host, .pk-wb-quick, [data-workbench-editor]";
-export const MODAL = 'dialog[open], [aria-modal="true"]';
+// Closed sheets keep their ARIA dialog mounted. A native top-layer modal still owns the keys.
+const MODAL_CANDIDATE = 'dialog[open], [aria-modal="true"]';
+const CLOSED = ":is([hidden], dialog:not([open]))";
+export const MODAL = `dialog:modal, :is(${MODAL_CANDIDATE}):not(${CLOSED}, ${CLOSED} *)`;
 
 export const MAC_PLATFORM_PATTERN = /Mac|iPhone|iPad/i;
 
@@ -90,7 +93,15 @@ export function createMetreKeymap(deps: MetreKeymapDeps): MetreKeymapApi {
     if (event.key !== "?" || event.ctrlKey || event.metaKey || event.altKey) {
       return false;
     }
-    if (inside(event.target, TYPING) || inside(event.target, EDITOR) || doc.querySelector(MODAL)) {
+    if (
+      inside(event.target, TYPING) ||
+      inside(event.target, EDITOR) ||
+      doc.querySelector(MODAL) ||
+      // A shared dialog may live in a shadow root with its focused controls slotted in.
+      event
+        .composedPath?.()
+        .some((node) => node instanceof Element && node.matches(MODAL_CANDIDATE))
+    ) {
       return false;
     }
     const open = deps.openShortcuts;
