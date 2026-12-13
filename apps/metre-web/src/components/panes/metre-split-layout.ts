@@ -11,6 +11,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   applyDragDelta,
   computeSplitLayout,
@@ -137,7 +138,7 @@ export class MetreSplitLayout extends LitElement {
   }
 
   private onKeydown(event: KeyboardEvent): void {
-    if (event.key === "Escape" && this.panelOpen) {
+    if (event.key === "Escape" && this.panelOpen && !event.defaultPrevented && !isImeEvent(event)) {
       event.stopPropagation();
       this.dispatchEvent(new MetrePanelCloseEvent());
     }
