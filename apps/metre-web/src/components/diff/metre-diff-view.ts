@@ -147,6 +147,14 @@ export class MetreDiffView extends LitElement {
   }
 
   private renderHunk(hunk: DiffFile["hunks"][number]): TemplateResult {
+    // Line numbers shift on insertion. Keep identical rows distinct within this hunk.
+    const occurrences = new Map<string, number>();
+    const keyFor = (line: DiffLine) => {
+      const identity = line.type + ":" + line.content;
+      const occurrence = occurrences.get(identity) ?? 0;
+      occurrences.set(identity, occurrence + 1);
+      return occurrence + ":" + identity;
+    };
     return html`
       <tbody>
         <tr class="hunk-header">
@@ -154,7 +162,7 @@ export class MetreDiffView extends LitElement {
             @@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@ ${hunk.header}
           </td>
         </tr>
-        ${hunk.lines.map((line) => this.renderLine(line))}
+        ${repeat(hunk.lines, keyFor, (line) => this.renderLine(line))}
       </tbody>
     `;
   }
