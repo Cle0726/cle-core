@@ -83,3 +83,15 @@ describe("buildAllSessionsView", () => {
     expect(view.rows.map((r) => r.key)).toEqual(["a"]);
   });
 });
+
+it("uses run IDs for the running filter, mark and session count", () => {
+  const rows = [
+    session({ key: "a", activeRunIds: ["r1", "r2"], label: "等待" }),
+    session({ key: "b", activeRunIds: [] }),
+  ];
+  const view = buildAllSessionsView(rows, "running");
+  expect(view.runningCount).toBe(1);
+  expect(view.rows.map((item) => item.mark)).toEqual(["run"]);
+  expect(buildAllSessionsView(rows, "waiting").rows).toEqual([]);
+  expect(rows[0]?.hasActiveRun).toBeUndefined();
+});
