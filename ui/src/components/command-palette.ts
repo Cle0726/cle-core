@@ -99,6 +99,7 @@ type CommandPaletteProps = {
   activeIndex: number;
   sessionItems: readonly PaletteItem[];
   onToggle: () => void;
+  dialogRef: (element: Element | undefined) => void;
   onQueryChange: (query: string) => void;
   onActiveIndexChange: (index: number) => void;
   onNavigate: (routeId: RouteId) => void;
@@ -155,11 +156,11 @@ const paletteDialogLabelId = "cmd-palette-label";
 const paletteInputId = "cmd-palette-input";
 const paletteListboxId = "cmd-palette-listbox";
 
-function saveFocus() {
+function saveFocus(doc: Document) {
   if (previouslyFocused) {
     return;
   }
-  previouslyFocused = document.activeElement;
+  previouslyFocused = dialogFocus(doc).focused;
 }
 
 function restoreFocus() {
@@ -285,7 +286,18 @@ function getOptionId(item: PaletteItem): string {
   return `cmd-palette-option-${item.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 }
 
-function syncDialog(el: Element | undefined) {
+// At shadow boundaries activeElement points to a host, not the actual focused control.
+function dialogFocus(doc: Document) {
+  let focused = doc.activeElement;
+  let dialog = focused?.closest("dialog[open]") ?? null;
+  while (focused?.shadowRoot?.activeElement) {
+    focused = focused.shadowRoot.activeElement;
+    dialog = focused.closest("dialog[open]") ?? dialog;
+  }
+  return { focused, dialog };
+}
+
+function syncDialog(el: Element | undefined, canOpen: () => boolean) {
   if (!(el instanceof HTMLDialogElement)) {
     if (activeDialog) {
       restoreFocus();
@@ -293,10 +305,22 @@ function syncDialog(el: Element | undefined) {
     return;
   }
   if (activeDialog !== el) {
-    saveFocus();
+    saveFocus(el.ownerDocument);
     activeDialog = el;
   }
   if (el.open) {
+    return;
+  }
+  if (!el.isConnected) {
+    // Lit invokes the ref before inserting its template; showModal() needs a connected dialog.
+    queueMicrotask(() => {
+      if (el.isConnected && activeDialog === el) {
+        syncDialog(el, canOpen);
+      }
+    });
+    return;
+  }
+  if (!canOpen()) {
     return;
   }
   if (typeof el.showModal === "function") {
@@ -334,7 +358,7 @@ function renderCommandPalette(props: CommandPaletteProps) {
 
   return html`
     <dialog
-      ${ref(syncDialog)}
+      ${ref(props.dialogRef)}
       class="cmd-palette-overlay"
       aria-labelledby=${paletteDialogLabelId}
       @cancel=${(e: Event) => {
@@ -446,6 +470,7 @@ export class CommandPalette extends LitElement {
 
   override disconnectedCallback() {
     document.removeEventListener("keydown", this.handleGlobalKeydown);
+    this.clearDialogRequest();
     this.clearSessionSearch();
     if (activeDialog) {
       activeDialog.close();
@@ -454,7 +479,53 @@ export class CommandPalette extends LitElement {
     super.disconnectedCallback();
   }
 
+  private dialogAtRequest: Element | null = null;
+  // The same element can close and open again as a newer modal before Lit commits.
+  private readonly forgetReopenedDialog = (changes: MutationRecord[]) => {
+    if (changes.some((change) => change.oldValue === null)) {
+      this.dialogAtRequest = null;
+    }
+  };
+  private requestDialogChanges: MutationObserver | null = null;
+
+  private clearDialogRequest() {
+    this.requestDialogChanges?.disconnect();
+    this.requestDialogChanges = null;
+    this.dialogAtRequest = null;
+  }
+
+  private readonly dialogRef = (element: Element | undefined) => {
+    syncDialog(element, () => {
+      const owner = dialogFocus(this.ownerDocument).dialog;
+      this.forgetReopenedDialog(this.requestDialogChanges?.takeRecords() ?? []);
+      const initialOwner = this.dialogAtRequest;
+      this.clearDialogRequest();
+      if (!owner || owner === initialOwner || owner === element) {
+        return true;
+      }
+      // A different dialog took focus after the request. Abandon the pending palette
+      // without restoring its opener's focus or consuming the newer dialog's Escape.
+      this.open = false;
+      this.clearSessionSearch();
+      activeDialog = null;
+      previouslyFocused = null;
+      return false;
+    });
+  };
+
   openPalette() {
+    if (!this.open) {
+      this.dialogAtRequest = dialogFocus(this.ownerDocument).dialog;
+      const Observer = this.ownerDocument.defaultView?.MutationObserver;
+      if (this.dialogAtRequest && Observer) {
+        this.requestDialogChanges = new Observer(this.forgetReopenedDialog);
+        this.requestDialogChanges.observe(this.dialogAtRequest, {
+          attributes: true,
+          attributeOldValue: true,
+          attributeFilter: ["open"],
+        });
+      }
+    }
     this.open = true;
     this.query = "";
     this.activeIndex = 0;
@@ -463,6 +534,7 @@ export class CommandPalette extends LitElement {
 
   private readonly togglePalette = () => {
     if (this.open) {
+      this.clearDialogRequest();
       this.open = false;
       this.clearSessionSearch();
       restoreFocus();
@@ -566,6 +638,10 @@ export class CommandPalette extends LitElement {
 
   private readonly handleGlobalKeydown = (event: KeyboardEvent) => {
     if (!event.defaultPrevented && event.key === "Escape" && this.open) {
+      const owner = dialogFocus(this.ownerDocument).dialog;
+      if (owner && owner !== activeDialog) {
+        return;
+      }
       event.preventDefault();
       this.togglePalette();
       return;
@@ -583,6 +659,7 @@ export class CommandPalette extends LitElement {
       activeIndex: this.activeIndex,
       sessionItems: this.sessionItems,
       onToggle: this.togglePalette,
+      dialogRef: this.dialogRef,
       onQueryChange: (query) => {
         this.query = query;
         this.activeIndex = 0;
