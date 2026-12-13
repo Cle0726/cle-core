@@ -88,6 +88,7 @@ function createManualPorts(sockets: GatewaySocket[]) {
     ports: { socketFactory: factory, scheduler, url: "ws://localhost/ws" },
     delays,
     connectCount: () => connectCount,
+    activeTimerCount: () => timers.size,
     fireLatestTimer: () => {
       const handle = [...timers.keys()].at(-1);
       const fn = handle === undefined ? undefined : timers.get(handle);
@@ -362,6 +363,40 @@ describe("GatewayClient reconnect", () => {
     first.fire("close");
     expect(connectCount()).toBe(2);
     expect(client.getState()).toBe("reconnecting");
+  });
+
+  it("treats a synchronous socket send failure as a disconnect and clears the request", async () => {
+    const socket = fakeSocket();
+    const { ports, activeTimerCount } = createManualPorts([socket]);
+    const client = new GatewayClient(ports);
+    client.start();
+    socket.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    socket.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    socket.send = () => { throw new Error("socket closed during send"); };
+    const error = await client.request("chat.send", {}).catch((value: unknown) => value);
+    expect(error).toMatchObject({ name: "GatewayConnectionError", code: "disconnected" });
+    expect(socket.closed).toBe(true);
+    expect(client.getState()).toBe("reconnecting");
+    expect(activeTimerCount()).toBe(1);
+  });
+
+  it("does not reconnect when request parameters cannot be serialized", async () => {
+    const socket = fakeSocket();
+    const { ports, activeTimerCount } = createManualPorts([socket]);
+    const client = new GatewayClient(ports);
+    client.start();
+    socket.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    socket.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    await expect(client.request("chat.send", circular)).rejects.toBeInstanceOf(TypeError);
+    expect(socket.closed).toBe(false);
+    expect(client.getState()).toBe("connected");
+    expect(activeTimerCount()).toBe(0);
+    const next = client.request("sessions.list");
+    const requestId = (JSON.parse(socket.sent.at(-1)!) as { id: string }).id;
+    socket.fire("message", { data: JSON.stringify({ type: "res", id: requestId, ok: true, payload: [] }) });
+    await expect(next).resolves.toEqual([]);
   });
 });
 

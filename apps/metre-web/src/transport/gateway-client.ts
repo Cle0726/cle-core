@@ -162,14 +162,29 @@ export class GatewayClient {
     if (!this.socket || this.socket.readyState !== 1 || !this.hello) {
       return Promise.reject(new GatewayConnectionError("not-connected"));
     }
+    const socket = this.socket;
     const id = `m-${++this.requestId}`;
     return new Promise<unknown>((resolve, reject) => {
+      const serialized = JSON.stringify({ type: "req", id, method, params });
       const timer = this.ports.scheduler.setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`request timeout: ${method}`));
       }, this.ports.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
       this.pending.set(id, { resolve, reject, timer });
-      this.sendFrame({ type: "req", id, method, params });
+      try {
+        if (this.socket !== socket || socket.readyState !== 1) {
+          throw new GatewayConnectionError("disconnected");
+        }
+        socket.send(serialized);
+      } catch {
+        if (this.socket === socket) {
+          this.handleClose(socket);
+        } else {
+          this.pending.delete(id);
+          this.ports.scheduler.clearTimeout(timer);
+          reject(new GatewayConnectionError("disconnected"));
+        }
+      }
     });
   }
 
