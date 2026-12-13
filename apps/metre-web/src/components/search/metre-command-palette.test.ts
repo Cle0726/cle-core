@@ -389,7 +389,25 @@ describe("let the IME keep the mounted palette input", () => {
     return event;
   }
 
+  it.each([false, true])("keeps Tab in the modal combobox (shift=%s)", (shiftKey) => {
+    const active = input.getAttribute("aria-activedescendant");
+    expect(sendKey("Tab", { shiftKey }).defaultPrevented).toBe(true);
+    expect(el.shadowRoot?.activeElement).toBe(input);
+    expect(input.getAttribute("aria-activedescendant")).toBe(active);
+    expect(closeCount).toBe(0);
+    expect(intents).toEqual([]);
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }, { altKey: true }])(
+    "leaves modified Tab to the host or browser (%o)",
+    (modifiers) => {
+      expect(sendKey("Tab", modifiers).defaultPrevented).toBe(false);
+    },
+  );
+
   it.each([
+    ["Tab", { isComposing: true }],
+    ["Tab", { keyCode: 229 }],
     ["Escape", { isComposing: true }],
     ["Enter", { isComposing: true }],
     ["ArrowDown", { isComposing: true }],
