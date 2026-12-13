@@ -237,6 +237,68 @@ describe("command header", () => {
     expect(head()?.querySelector(".pk-mcmd__line")).toBe(line);
   });
 
+  it("keeps focused copy actions and reads the latest output as the row updates", async () => {
+    metre();
+    const body = cardStep("exec", '{"command":"example"}', "one");
+    const blocks = body.querySelectorAll(".chat-tool-card__block-content");
+    const { target, writeText } = makeTarget();
+    boot = installMetreCmdout(target as never);
+    const paint = () => {
+      boot?.api.paint();
+      flush();
+    };
+    paint();
+    const [command, output] = buttons();
+
+    output.focus();
+    blocks[1].textContent = "one more";
+    paint();
+    expect(document.activeElement).toBe(output);
+    expect(buttons()[1]).toBe(output);
+    blocks[1].textContent = "new text";
+    paint();
+    output.click();
+    await settle();
+    expect(writeText).toHaveBeenLastCalledWith("new text");
+
+    command.focus();
+    blocks[0].textContent = '{"command":"new example"}';
+    blocks[1].textContent = "done\n(Command exited with code 0)";
+    paint();
+    expect(document.activeElement).toBe(command);
+    expect(buttons()[0]).toBe(command);
+    expect(head()?.querySelector(".pk-mcmd__line")?.textContent).toBe("$ new example");
+    expect(head()?.querySelector(".pk-mcmd__status")?.textContent).toBe("退出码 0");
+    command.click();
+    await settle();
+    expect(writeText).toHaveBeenLastCalledWith("new example");
+
+    blocks[1].textContent = "";
+    paint();
+    expect(buttons()).toEqual([command]);
+    expect(head()?.querySelector(".pk-mcmd__status")).toBeNull();
+    blocks[1].textContent = "again";
+    paint();
+    expect(document.activeElement).toBe(command);
+    expect(buttons()[1]?.textContent).toBe("复制输出");
+  });
+
+  it("does not take focus from another control when a tool body goes away", () => {
+    metre();
+    const body = cardStep("exec", '{"command":"example"}', "test");
+    const next = document.createElement("button");
+    document.body.append(next);
+    boot = installMetreCmdout(makeTarget().target as never);
+    boot?.api.paint();
+    flush();
+    next.focus();
+    body.remove();
+    boot?.api.paint();
+    flush();
+    expect(head()).toBeNull();
+    expect(document.activeElement).toBe(next);
+  });
+
   it("复制命令 / 复制输出 copy the command and the cleaned output, then reset the label", async () => {
     vi.useFakeTimers();
     metre();
@@ -259,6 +321,94 @@ describe("command header", () => {
     copyOutput.click();
     await settle();
     expect(writeText).toHaveBeenLastCalledWith("ok\n(Command exited with code 0)");
+  });
+
+  it.each([
+    [true, false],
+    [true, true],
+    [false, false],
+    [false, true],
+  ])(
+    "only shows the latest per-button copy result (success: %s, older result first: %s)",
+    async (ok, oldFirst) => {
+      vi.useFakeTimers();
+      metre();
+      const body = cardStep("exec", '{"command":"example"}', "first");
+      const { target, writeText } = makeTarget();
+      const finish: Array<(success: boolean) => void> = [];
+      writeText.mockImplementation(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            finish.push((success) => (success ? resolve() : reject(new Error("refused"))));
+          }),
+      );
+      boot = installMetreCmdout(target as never);
+      boot?.api.paint();
+      flush();
+      const [command, output] = buttons();
+      output.click();
+      command.click();
+      body.querySelectorAll(".chat-tool-card__block-content")[1].textContent = "newest text";
+      boot?.api.paint();
+      flush();
+      output.click();
+      expect(writeText.mock.calls.map(([text]) => text)).toEqual([
+        "first",
+        "example",
+        "newest text",
+      ]);
+
+      const label = ok ? "已复制" : "没复制上";
+      if (oldFirst) {
+        finish[0](!ok);
+        await settle();
+        expect(output.textContent).toBe("复制输出");
+      }
+      finish[2](ok);
+      await settle();
+      expect(output.textContent).toBe(label);
+      vi.advanceTimersByTime(600);
+      if (!oldFirst) {
+        finish[0](!ok);
+      }
+      finish[1](false);
+      await settle();
+      expect(output.textContent).toBe(label);
+      expect(command.textContent).toBe("没复制上");
+      vi.advanceTimersByTime(600);
+      expect(output.textContent).toBe("复制输出");
+      expect(command.textContent).toBe("没复制上");
+    },
+  );
+
+  it("clears old feedback while a later copy is pending", async () => {
+    vi.useFakeTimers();
+    metre();
+    cardStep("exec", '{"command":"example"}', "text");
+    const { target, writeText } = makeTarget();
+    boot = installMetreCmdout(target as never);
+    boot?.api.paint();
+    flush();
+    const button = buttons()[1];
+    button.click();
+    await settle();
+    expect(button.textContent).toBe("已复制");
+    let fail!: () => void;
+    writeText.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = () => reject(new Error("refused"));
+        }),
+    );
+    vi.advanceTimersByTime(600);
+    button.click();
+    expect(button.textContent).toBe("复制输出");
+    fail();
+    await settle();
+    vi.advanceTimersByTime(600);
+    expect(button.textContent).toBe("没复制上");
+    vi.advanceTimersByTime(600);
+    expect(button.textContent).toBe("复制输出");
   });
 
   it("a refused clipboard says 没复制上", async () => {
