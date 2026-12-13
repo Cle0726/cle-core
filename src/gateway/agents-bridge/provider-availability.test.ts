@@ -404,6 +404,28 @@ describe("safeChildEnv", () => {
 describe("probeExternalProviderAvailability status matrix", () => {
   const providers = ["claude", "codex", "antigravity"] as const;
 
+  it.each([
+    ["claude", "You are not currently logged in.", 1],
+    ["codex", "You are not currently signed in.", 0],
+    ["claude", "You are not yet logged in.", 0],
+    ["antigravity", "You are not yet signed in.", 1],
+  ] as const)("%s: %s must not enable the engine", async (provider, message, exitCode) => {
+    const report = await probeExternalProviderAvailability(
+      provider,
+      fakeDeps({
+        run: (args) =>
+          args[0] === "--version"
+            ? { exitCode: 0, stdout: "2.1.45", stderr: "" }
+            : { exitCode, stdout: "", stderr: message },
+      }),
+    );
+    expect(report).toMatchObject({ loggedIn: false, status: "not_logged_in" });
+    expect(toExternalProviderCatalogItem(report)).toMatchObject({
+      available: false,
+      guidanceZh: getProviderLoginGuidanceZh(provider),
+    });
+  });
+
   for (const provider of providers) {
     it(`${provider}: ready when binary exists and login check succeeds`, async () => {
       const report = await probeExternalProviderAvailability(provider, fakeDeps({ run: readyRun }));
