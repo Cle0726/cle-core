@@ -72,6 +72,37 @@ describe("metre-workbench-pane", () => {
     expect(tabEls[1]!.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("associates only the selected tab with the visible, named content panel", async () => {
+    const tabs = [makeTab(), makeTab({ id: "t2", label: "other.ts", path: "src/other.ts" })];
+    const { el } = await mountPane(tabs, "t1");
+    const root = el.shadowRoot!;
+    const content = root.querySelector(".content")!;
+    const slot = content.querySelector("slot")!;
+    const visible = el.querySelector(".pane-content")!;
+    for (const tab of tabs) {
+      el.activeTabId = tab.id;
+      visible.textContent = `Contents of ${tab.label}`;
+      await el.updateComplete;
+      const selected = root.querySelector('[role="tab"][aria-selected="true"]')!;
+      const panel = root.querySelector('[role="tabpanel"]');
+      expect(panel).toBe(content);
+      expect(root.getElementById(selected.getAttribute("aria-controls") ?? "")).toBe(content);
+      expect(root.querySelectorAll('[role="tab"][aria-controls]')).toHaveLength(1);
+      const label = root.getElementById(content.getAttribute("aria-labelledby") ?? "");
+      expect(label).toBe(selected.querySelector(".tab-label"));
+      expect(label?.textContent).toBe(tab.label);
+      expect(slot.assignedElements()).toContain(visible);
+    }
+    el.activeTabId = "unknown";
+    await el.updateComplete;
+    expect(root.querySelector('[role="tabpanel"], [aria-controls], [aria-labelledby]')).toBeNull();
+    expect(root.querySelector(".content")).toBe(content);
+    el.tabs = [];
+    await el.updateComplete;
+    expect(root.querySelector('[role="tabpanel"], [aria-controls], .content')).toBeNull();
+    expect(root.querySelector(".empty-state")).not.toBeNull();
+  });
+
   it("shows a dirty dot only for dirty tabs", async () => {
     const tabs = [makeTab({ id: "t1", dirty: true }), makeTab({ id: "t2", label: "clean.ts", path: "src/clean.ts" })];
     const { el } = await mountPane(tabs, "t1");
