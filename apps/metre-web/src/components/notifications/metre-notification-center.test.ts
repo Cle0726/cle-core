@@ -135,6 +135,57 @@ describe("notification action ownership as the queue changes", () => {
     expect(root.activeElement).toBe(button);
   });
 
+  it.each([
+    ["mark read", "标为已读", [a, { ...b, read: true }, c], "乙"],
+    ["clear middle", "清除", [a, c], "丙"],
+    ["clear last", "清除", [a], "甲"],
+  ] as const)("parks focus on a non-action row after %s", async (_, label, remaining, landing) => {
+    const { el } = await mountCenter(landing === "甲" ? [a, b] : [a, b, c]);
+    el.classList.add("notification-dropdown");
+    const root = el.shadowRoot!;
+    const actions: string[] = [];
+    for (const type of ["notification-mark-read", "notification-clear"]) {
+      el.addEventListener(type, (event) => {
+        actions.push(`${event.type}:${(event as CustomEvent<{ id: string }>).detail.id}`);
+        el.items = remaining;
+      });
+    }
+    // jsdom does not synthesize the native button click for an Enter keydown.
+    const pressEnter = () => {
+      const target = root.activeElement;
+      const key = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      if (target?.dispatchEvent(key) && target instanceof HTMLButtonElement) {
+        target.click();
+      }
+    };
+    root.querySelector<HTMLButtonElement>(`li[aria-label="乙"] button[aria-label="${label}"]`)!.focus();
+    pressEnter();
+    await el.updateComplete;
+
+    const anchor = root.querySelector<HTMLElement>(`li[aria-label="${landing}"]`)!;
+    expect(root.activeElement).toBe(anchor);
+    expect(anchor.tabIndex).toBe(-1);
+    pressEnter();
+    expect(actions).toEqual([label === "清除" ? "notification-clear:b" : "notification-mark-read:b"]);
+  });
+
+  it("returns the emptied dropdown to its region without stealing focus from outside", async () => {
+    const { el } = await mountCenter([a]);
+    el.classList.add("notification-dropdown");
+    const root = el.shadowRoot!;
+    root.querySelectorAll<HTMLButtonElement>(".toolbar button")[1]!.focus();
+    el.items = [];
+    await el.updateComplete;
+    expect(root.activeElement).toBe(root.querySelector(".notification-region"));
+
+    const external = document.createElement("button");
+    document.body.append(external);
+    external.focus();
+    el.items = [a];
+    await el.updateComplete;
+    expect(document.activeElement).toBe(external);
+  });
+
   it("does not silently transfer a removed row's focused action to the next notification", async () => {
     const { el } = await mountCenter([a, b, c]);
     const root = el.shadowRoot!;
