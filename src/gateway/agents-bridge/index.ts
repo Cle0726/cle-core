@@ -270,7 +270,7 @@ function sanitizeFields(event: AdapterEvent): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   const seen = new WeakMap<object, unknown>();
   for (const [key, value] of Object.entries(event)) {
-    if (key !== "kind" && key !== "threadId" && !isSensitiveKey(key)) {
+    if (key !== "kind" && key !== "threadId" && !shouldRedactField(key, value)) {
       Object.defineProperty(clean, key, {
         value: sanitizeNested(value, seen),
         enumerable: true,

@@ -96,7 +96,7 @@ describe("nested external adapter credential fields", () => {
     }
   });
 
-  it("keeps the existing top-level sensitive-key policy while preserving nested usage", async () => {
+  it("preserves ordinary top-level and nested usage fields while redacting credential names", async () => {
     const h = createHarness();
     try {
       await h.bridge.startSession({ threadId: "t-root-policy", provider: "codex" });
@@ -104,15 +104,23 @@ describe("nested external adapter credential fields", () => {
         createAdapterEvent("turn_item.updated", {
           threadId: "t-root-policy",
           secretary: "assistant",
+          secretaryPassword: "synthetic-password",
+          secretary_token: "synthetic-token",
           input_tokens: 3,
+          output_tokens: "synthetic-token",
           tokenUsage: 5,
           item: { usage: { input_tokens: 7 } },
         }),
       );
       const projected = await h.waitFor("t-root-policy", "tool_call");
-      expect(projected.payload).not.toHaveProperty("secretary");
-      expect(projected.payload).not.toHaveProperty("input_tokens");
-      expect(projected.payload.tokenUsage).toBe(5);
+      expect({
+        secretary: projected.payload.secretary,
+        input_tokens: projected.payload.input_tokens,
+        tokenUsage: projected.payload.tokenUsage,
+      }).toEqual({ secretary: "assistant", input_tokens: 3, tokenUsage: 5 });
+      expect(projected.payload).not.toHaveProperty("secretaryPassword");
+      expect(projected.payload).not.toHaveProperty("secretary_token");
+      expect(projected.payload).not.toHaveProperty("output_tokens");
       expect(projected.payload.item).toEqual({ usage: { input_tokens: 7 } });
     } finally {
       await h.close();
