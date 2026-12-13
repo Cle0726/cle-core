@@ -182,26 +182,40 @@ function makeButton(doc: Document, label: string, action: string): HTMLButtonEle
 /** Fills a `.pk-mcmd` header, identical markup to the injection. */
 export function renderHeader(head: HTMLElement, m: CommandModel): void {
   const doc = head.ownerDocument;
-  head.textContent = "";
-  const line = doc.createElement("span");
-  line.className = "pk-mcmd__line";
+  let line = head.querySelector<HTMLElement>(".pk-mcmd__line");
+  if (!line) {
+    line = doc.createElement("span");
+    line.className = "pk-mcmd__line";
+    head.prepend(line);
+  }
   line.textContent = "$ " + m.command.split("\n")[0];
   line.title = m.command;
-  head.append(line);
+  let status = head.querySelector<HTMLElement>(".pk-mcmd__status");
   if (m.status.text) {
-    const status = doc.createElement("span");
-    status.className = "pk-mcmd__status";
+    if (!status) {
+      status = doc.createElement("span");
+      status.className = "pk-mcmd__status";
+      line.after(status);
+    }
     status.dataset.kind = m.status.kind;
     status.textContent = m.status.text;
-    head.append(status);
+  } else {
+    status?.remove();
   }
-  const actions = doc.createElement("span");
-  actions.className = "pk-mcmd__actions";
-  actions.append(makeButton(doc, TEXT.copyCommand, "command"));
-  if (m.output) {
+  // Keep existing actions attached: replacing a focused button drops focus to the page.
+  let actions = head.querySelector<HTMLElement>(".pk-mcmd__actions");
+  if (!actions) {
+    actions = doc.createElement("span");
+    actions.className = "pk-mcmd__actions";
+    actions.append(makeButton(doc, TEXT.copyCommand, "command"));
+    head.append(actions);
+  }
+  const output = actions.querySelector('[data-action="output"]');
+  if (m.output && !output) {
     actions.append(makeButton(doc, TEXT.copyOutput, "output"));
+  } else if (!m.output) {
+    output?.remove();
   }
-  head.append(actions);
 }
 
 function claimPinkie(target: MetreCmdoutTarget): Record<string, unknown> | null {
@@ -241,7 +255,8 @@ export function installMetreCmdout(
   const rowCallId = (row: Element): string =>
     (target[TOOL_KIND_KEY] as ToolKind | undefined)?.rowCallId?.(row) || "";
   const models = new WeakMap<Element, CommandModel>();
-  const resets = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+  type Feedback = { reset?: ReturnType<typeof setTimeout> };
+  const feedback = new WeakMap<HTMLElement, Feedback>();
   let disposed = false;
 
   function ensure(body: Element): void {
@@ -254,7 +269,8 @@ export function installMetreCmdout(
       head?.remove();
       return;
     }
-    const key = JSON.stringify([m.command, m.status.text, m.output.length]);
+    // Output text lives in the model; only its presence affects the header.
+    const key = JSON.stringify([m.command, m.status.kind, m.status.text, Boolean(m.output)]);
     if (head && head.dataset.key === key) {
       models.set(head, m);
       return;
@@ -304,6 +320,16 @@ export function installMetreCmdout(
   };
 
   async function copy(button: HTMLElement, text: string): Promise<void> {
+    // A streamed row keeps its buttons. Only its latest gesture may change this button's label.
+    clearTimeout(feedback.get(button)?.reset);
+    const current: Feedback = {};
+    feedback.set(button, current);
+    const label = button.dataset.label || "";
+    if (button.textContent !== label) {
+      button.textContent = label;
+    }
+    const ownsFeedback = () =>
+      feedback.get(button) === current && button.isConnected && !disposed && isMetre();
     const clipboard = target.navigator?.clipboard;
     let ok = false;
     try {
@@ -314,14 +340,15 @@ export function installMetreCmdout(
     } catch {
       // Refused or unavailable: say so instead of claiming it was copied.
     }
+    if (!ownsFeedback()) {
+      return;
+    }
     button.textContent = ok ? TEXT.copied : TEXT.failedCopy;
-    clearTimeout(resets.get(button));
-    resets.set(
-      button,
-      setTimeout(() => {
-        button.textContent = button.dataset.label || "";
-      }, 1200),
-    );
+    current.reset = setTimeout(() => {
+      if (ownsFeedback()) {
+        button.textContent = label;
+      }
+    }, 1200);
   }
 
   const onClick = (event: Event): void => {
