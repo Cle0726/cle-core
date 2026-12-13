@@ -1119,3 +1119,31 @@ describe("sidebar row menu and focused IME filter", () => {
     expect(input.value).toBe("会话 B");
   });
 });
+
+describe("sidebar rename during IME composition", () => {
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])("leaves $key (keyCode $keyCode) to the IME", async (init) => {
+    const { el } = await mountSidebarPanel();
+    const rename = vi.fn();
+    el.addEventListener(SIDEBAR_RENAME_EVENT, rename);
+    (await actionButton(el, ROW_B.key, "重命名"))!.click();
+    await el.updateComplete;
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>(".rename-input")!;
+    input.value = "未选词";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, composed: true, cancelable: true });
+    input.dispatchEvent(event);
+    await el.updateComplete;
+    expect(event.defaultPrevented).toBe(false);
+    expect(rename).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.activeElement).toBe(input);
+    expect(input.value).toBe("未选词");
+    dispatchKeydown(input, "Enter");
+    await el.updateComplete;
+    expect(rename).toHaveBeenCalledTimes(1);
+  });
+});
