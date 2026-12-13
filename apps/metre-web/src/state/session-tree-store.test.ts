@@ -29,7 +29,7 @@ describe("session tree projection", () => {
       { key: "a", parentSessionKey: "b" },
       { key: "b", spawnedBy: "a" },
     ]);
-    expect(flattenSessionTree(tree).map((node) => node.session.key).sort()).toEqual(["a", "b", "leaf"]);
+    expect(flattenSessionTree(tree).map((node) => node.session.key).toSorted()).toEqual(["a", "b", "leaf"]);
     expect(flattenSessionTree(filterSessionTree(tree, "running")).at(-1)?.session.key).toBe("leaf");
   });
 
