@@ -487,6 +487,112 @@ describe("Claude adapter", () => {
     h.adapter.close();
   });
 
+  it("keeps identical provider approval IDs isolated across threads", async () => {
+    const h = makeHarness();
+    try {
+      await h.adapter.startTurn({ threadId: "a", turnId: "turn-a", input: "first" });
+      await h.adapter.startTurn({ threadId: "b", turnId: "turn-b", input: "second" });
+      for (const [index, path] of [
+        [0, "a.txt"],
+        [1, "b.txt"],
+      ] as const) {
+        h.spawns[index]!.send({
+          type: "control_request",
+          request_id: "same-id",
+          request: { subtype: "can_use_tool", tool_name: "Edit", input: { path } },
+        });
+      }
+      await flush();
+      expect((await h.adapter.readThreadSnapshot({ threadId: "a" })).pendingApprovals).toEqual([
+        expect.objectContaining({ id: "same-id" }),
+      ]);
+      expect((await h.adapter.readThreadSnapshot({ threadId: "b" })).pendingApprovals).toEqual([
+        expect.objectContaining({ id: "same-id" }),
+      ]);
+      await expect(
+        h.adapter.respondToRuntimeRequest({ requestId: "same-id", decision: "allow" }),
+      ).rejects.toThrow("approval is ambiguous");
+      await h.adapter.respondToRuntimeRequest({
+        threadId: "a",
+        requestId: "same-id",
+        decision: "allow",
+      });
+      await flush();
+      const aReply = h.spawns[0]!.written.find(
+        (message) => message.response?.request_id === "same-id",
+      );
+      expect(aReply?.response?.response).toEqual({
+        behavior: "allow",
+        updatedInput: { path: "a.txt" },
+      });
+      expect((await h.adapter.readThreadSnapshot({ threadId: "b" })).pendingApprovals).toHaveLength(
+        1,
+      );
+      await h.adapter.respondToRuntimeRequest({ requestId: "same-id", decision: "deny" });
+      await flush();
+      expect((await h.adapter.readThreadSnapshot({ threadId: "b" })).pendingApprovals).toHaveLength(
+        0,
+      );
+      const bReply = h.spawns[1]!.written.find(
+        (message) => message.response?.request_id === "same-id",
+      );
+      expect(bReply?.response?.response?.behavior).toBe("deny");
+    } finally {
+      h.adapter.close();
+    }
+  });
+
+  it("does not let one thread cancel another thread's identical approval ID", async () => {
+    const h = makeHarness();
+    try {
+      await h.adapter.startTurn({ threadId: "a", turnId: "turn-a", input: "first" });
+      await h.adapter.startTurn({ threadId: "b", turnId: "turn-b", input: "second" });
+      for (const spawn of h.spawns) {
+        spawn.send({
+          type: "control_request",
+          request_id: "same-id",
+          request: { subtype: "can_use_tool", tool_name: "Bash", input: {} },
+        });
+      }
+      await flush();
+      h.spawns[0]!.send({ type: "control_cancel_request", request_id: "same-id" });
+      await flush();
+      expect((await h.adapter.readThreadSnapshot({ threadId: "a" })).pendingApprovals).toHaveLength(
+        0,
+      );
+      expect((await h.adapter.readThreadSnapshot({ threadId: "b" })).pendingApprovals).toEqual([
+        expect.objectContaining({ id: "same-id" }),
+      ]);
+    } finally {
+      h.adapter.close();
+    }
+  });
+
+  it("clearing a stopped turn preserves another thread's identical approval", async () => {
+    const h = makeHarness();
+    try {
+      await h.adapter.startTurn({ threadId: "a", turnId: "turn-a", input: "first" });
+      await h.adapter.startTurn({ threadId: "b", turnId: "turn-b", input: "second" });
+      for (const spawn of h.spawns) {
+        spawn.send({
+          type: "control_request",
+          request_id: "same-id",
+          request: { subtype: "can_use_tool", tool_name: "Bash", input: {} },
+        });
+      }
+      await flush();
+      await h.adapter.interruptTurn({ threadId: "a", turnId: "turn-a" });
+      expect((await h.adapter.readThreadSnapshot({ threadId: "a" })).pendingApprovals).toHaveLength(
+        0,
+      );
+      expect((await h.adapter.readThreadSnapshot({ threadId: "b" })).pendingApprovals).toEqual([
+        expect.objectContaining({ id: "same-id" }),
+      ]);
+    } finally {
+      h.adapter.close();
+    }
+  });
+
   it("approval requests with no live turn, or a stale cancel, are denied or dropped quietly", async () => {
     const h = makeHarness();
     await h.adapter.startTurn({ threadId: "t", turnId: "u", input: "hi" });
