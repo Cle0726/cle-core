@@ -2,6 +2,7 @@
 // Hosted A/B only: truthfully test the real tool-result Copy button with an in-memory clipboard.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,7 @@ import { chromium } from "playwright";
 const script = "tools/pr-shots/metre-tool-output-copy-acceptance.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const baseline = "acc9fc7ed986199acbda60ef417edb00c94e9c85";
+const previousHelper = "1b2e53b5e8b9340994fe083fe705cd30382c1de7";
 const candidate = "8969eeacf91933c4daf8875820b35006620cfd06";
 const product = {
   "apps/metre-web/src/components/tool-cards/metre-tool-card.test.ts": "94c5fa75876234f4ef44a91da89f383fbea3f614",
@@ -29,7 +31,10 @@ assert.match(helper ?? "", /^[a-f0-9]{40}$/);
 const phase = appPin === baseline ? "baseline" : "candidate";
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 assert.equal(git("rev-parse", "HEAD"), appPin);
-assert.equal(git("rev-list", "--parents", "-n", "1", helper), helper + " " + baseline);
+assert.equal(git("rev-list", "--parents", "-n", "1", previousHelper), previousHelper + " " + baseline);
+assert.equal(git("rev-parse", previousHelper + ":" + script), "ad07f2f7ae44078d185b9795c3a50e1dd4f156f8");
+assert.equal(git("rev-list", "--parents", "-n", "1", helper), helper + " " + previousHelper);
+assert.equal(git("diff", "--name-only", "--no-renames", previousHelper, helper), script);
 assert.equal(git("diff", "--name-only", "--no-renames", baseline, helper), script);
 const helperBlob = git("rev-parse", helper + ":" + script);
 assert.equal(git("hash-object", "--no-filters", script), helperBlob);
@@ -97,7 +102,7 @@ try {
       });
       await context.addInitScript(() => {
         const probe = window.__copyProbe = {
-          attempts: [], committed: 0, events: [], trustedClicks: [], focused: 0, hovered: 0, fallback: 0,
+          attempts: [], committed: 0, events: [], trustedClicks: [], focused: 0, hovered: 0, hostFocus: 0, hostHover: 0, fallback: 0,
           mode: "success", matches: () => false, displayed: () => false
         };
         const fake = Object.freeze({
@@ -146,9 +151,14 @@ try {
         if (!card || card.id !== "ev-1") throw new Error("real turn failed to mount the target card");
         await card.updateComplete;
         const copyTarget = e => e.composedPath()[0]?.matches?.("button.copy");
-        card.addEventListener("click", e => { if (copyTarget(e)) p.trustedClicks.push(e.isTrusted && e.detail === 1); }, true);
-        card.addEventListener("focusin", e => { if (copyTarget(e) && e.isTrusted) ++p.focused; }, true);
-        card.addEventListener("pointerover", e => { if (copyTarget(e) && e.isTrusted) ++p.hovered; }, true);
+        const root = card.shadowRoot;
+        // A move between controls in one shadow can be trimmed at its host: observe the real target inside.
+        // Keep passive host witnesses to measure precisely why the earlier helper disagreed.
+        card.addEventListener("focusin", e => { if (copyTarget(e) && e.isTrusted) ++p.hostFocus; }, true);
+        card.addEventListener("pointerover", e => { if (copyTarget(e) && e.isTrusted) ++p.hostHover; }, true);
+        root.addEventListener("click", e => { if (copyTarget(e)) p.trustedClicks.push(e.isTrusted && e.detail === 1); }, true);
+        root.addEventListener("focusin", e => { if (copyTarget(e) && e.isTrusted) ++p.focused; }, true);
+        root.addEventListener("pointerover", e => { if (copyTarget(e) && e.isTrusted) ++p.hovered; }, true);
         card.addEventListener("metre-tool-card-copy", e => {
           if (p.mode === "opt-out") e.preventDefault();
           p.events.push({ matched: p.matches(e.text), prevented: e.defaultPrevented });
@@ -170,7 +180,7 @@ try {
           const text = status?.textContent ?? "";
           if (!["","已复制","复制失败"].includes(text)) throw new Error("unrecognized feedback");
           return { attempts:[...p.attempts], committed:p.committed, events:[...p.events],
-            clicks:[...p.trustedClicks], focused:p.focused, hovered:p.hovered,
+            clicks:[...p.trustedClicks], focused:p.focused, hovered:p.hovered, hostFocus:p.hostFocus, hostHover:p.hostHover,
             fallback:p.fallback, status:text, expanded:root.querySelector(".header").getAttribute("aria-expanded"),
             fits:fits(el) && (!button || fits(button)) && (!text || fits(status)),
             focusedCopy:!!button && root.activeElement === button, viewport:innerWidth };
@@ -181,8 +191,13 @@ try {
         assert.ok(mark.attempts.every(Boolean));
         assert.ok(mark.events.every(e=>e.matched));
         assert.ok(mark.clicks.every(Boolean));
-        await page.screenshot({ path:path.join(out, width + "-tool-copy-" + step + ".png"), animations:"disabled" });
-        marks.push({width,step,...mark});
+        const name = width + "-tool-copy-" + step + ".png";
+        const png = await page.screenshot({ path:path.join(out, name), animations:"disabled" });
+        const sha256 = createHash("sha256").update(png).digest("hex");
+        const record = {width,step,...mark,name,bytes:png.length,sha256};
+        marks.push(record);
+        // Emit each sanitized checkpoint before any subsequent assertion can stop the capture.
+        console.log(JSON.stringify({app:appPin,helper,helperBlob,phase,checkpoint:record}));
         return mark;
       }
       const start = await snap("closed");
@@ -195,7 +210,9 @@ try {
       for (let i=0;i<3 && !await copy.evaluate(b => b.getRootNode().activeElement === b);i++)
         await page.keyboard.press("Tab");
       const before = await snap("focused");
-      assert.ok(before.focusedCopy && before.hovered > 0 && before.focused > 0);
+      assert.equal(before.focusedCopy,true,"Tab must focus the actual Copy control");
+      assert.ok(before.hovered > 0,"trusted pointerover must reach Copy inside its shadow");
+      assert.ok(before.focused > 0,"trusted focusin must reach Copy inside its shadow");
       assert.deepEqual([before.attempts.length,before.committed,before.events.length,before.clicks.length],[0,0,0,0]);
       await copy.click();
       const ok = await snap("copied");
