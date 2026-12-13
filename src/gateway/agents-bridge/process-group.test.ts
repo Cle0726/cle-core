@@ -189,6 +189,54 @@ describe("reapProcessGroup", () => {
 });
 
 describe("ClaudeProcessGroup", () => {
+  it("reaps a spawned child if watchdog installation fails", async () => {
+    const child = fakeChild(4242);
+    child.kill = vi.fn(() => true);
+    const reap = vi.fn(async () => undefined);
+    const error = new Error("watchdog write failed");
+    const group = new ClaudeProcessGroup({
+      platform: "linux",
+      command: "claude",
+      args: [],
+      spawnImpl: vi.fn(() => child) as never,
+      writeFileSyncImpl: vi.fn(() => {
+        throw error;
+      }),
+      reapImpl: reap,
+    });
+    expect(() => group.spawn()).toThrow(error);
+    expect(reap).toHaveBeenCalledWith(4242, "SIGKILL");
+    expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+    expect(group.child).toBeNull();
+  });
+
+  it("removes the script when watchdog spawn fails even if reap fails", async () => {
+    const child = fakeChild(4242);
+    child.kill = vi.fn(() => true);
+    const unlink = vi.fn();
+    const error = new Error("watchdog spawn failed");
+    const group = new ClaudeProcessGroup({
+      platform: "linux",
+      command: "claude",
+      args: [],
+      stateDir: "/state",
+      spawnImpl: vi.fn(() => child) as never,
+      writeFileSyncImpl: vi.fn(),
+      unlinkSyncImpl: unlink,
+      spawnWatchdogImpl: vi.fn(() => {
+        throw error;
+      }),
+      reapImpl: vi.fn(async () => {
+        throw new Error("reap failed");
+      }),
+    });
+    expect(() => group.spawn()).toThrow(error);
+    expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+    await vi.waitFor(() =>
+      expect(unlink).toHaveBeenCalledWith("/state/claude-process-group-4242.sh"),
+    );
+  });
+
   it("launches with platform-correct options and tracks the leader pid", () => {
     const spawnImpl = vi.fn(() => fakeChild(4242));
     const group = new ClaudeProcessGroup({
@@ -338,6 +386,41 @@ describe("ClaudeProcessGroup", () => {
 });
 
 describe.skipIf(process.platform === "win32")("buildWatchdogScript posix integration", () => {
+  it("terminates a real isolated child when watchdog startup throws", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cle-watchdog-start-fail-"));
+    let child: ChildProcess | undefined;
+    let exited: Promise<void> | undefined;
+    const group = new ClaudeProcessGroup({
+      command: process.execPath,
+      args: ["-e", "setTimeout(() => {}, 10000)"],
+      stateDir: dir,
+      spawnImpl: ((command, args, options) => {
+        child = spawn(command, args as string[], options);
+        exited = new Promise((resolve) => {
+          child?.once("exit", () => resolve());
+        });
+        return child;
+      }) as typeof spawn,
+      spawnWatchdogImpl: () => {
+        throw new Error("synthetic watchdog failure");
+      },
+    });
+    try {
+      expect(() => group.spawn()).toThrow("synthetic watchdog failure");
+      await Promise.race([
+        exited,
+        sleep(2000).then(() => {
+          throw new Error("child did not exit");
+        }),
+      ]);
+      expect(isAlive(child?.pid)).toBe(false);
+      await waitFor(() => fs.readdirSync(dir).length === 0, 2000);
+    } finally {
+      safeKillGroup(child?.pid);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("leaves a live child's group alone while the parent is alive", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cle-watchdog-alive-"));
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], {
