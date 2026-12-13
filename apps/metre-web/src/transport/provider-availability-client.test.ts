@@ -465,7 +465,9 @@ describe("ProviderAvailabilityClient.invalidate", () => {
     async (provider) => {
       const resolve: Array<(value: unknown) => void> = [];
       const { client, request } = makeClient({
-        request: () => new Promise((done) => resolve.push(done)),
+        request: () => new Promise((done) => {
+          resolve.push(done);
+        }),
       });
 
       const previous = client.getCatalog();
@@ -486,7 +488,9 @@ describe("ProviderAvailabilityClient.invalidate", () => {
   it("keeps the new request shared when the old catalog settles first", async () => {
     const resolve: Array<(value: unknown) => void> = [];
     const { client, request } = makeClient({
-      request: () => new Promise((done) => resolve.push(done)),
+      request: () => new Promise((done) => {
+        resolve.push(done);
+      }),
     });
     const previous = client.getCatalog();
     client.invalidate();
