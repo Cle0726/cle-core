@@ -88,6 +88,176 @@ describe("MemoryEditorBridge.load", () => {
   });
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("MemoryEditorBridge list/edit ordering", () => {
+  it("keeps a confirmed edit while applying other rows and order from an older list", async () => {
+    const rpc = makeRpc();
+    const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+    const old = makeItem();
+    const saved = makeItem({ text: "已确认的新文本", updatedAt: 2 });
+    const gone = makeItem({ id: "gone" });
+    const neighbour = makeItem({ id: "neighbour" });
+    const remoteNeighbour = { ...neighbour, text: "其他行的更新" };
+    const added = makeItem({ id: "added" });
+    const late = deferred<{ items: MemoryItem[] }>();
+    rpc.request
+      .mockResolvedValueOnce({ items: [old, gone, neighbour] })
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ item: saved });
+    await bridge.load();
+    const pending = bridge.load();
+    await bridge.editItem(old.id, saved.text);
+    late.resolve({ items: [added, remoteNeighbour, old] });
+    await pending;
+    expect(bridge.getSnapshot().items).toEqual([added, remoteNeighbour, saved]);
+
+    // A later load is authoritative, including remote modifications and removals.
+    const remote = makeItem({ text: "下次读取的文本", updatedAt: 3 });
+    rpc.request
+      .mockResolvedValueOnce({ items: [remote] })
+      .mockResolvedValueOnce({ items: [] });
+    await bridge.load();
+    expect(bridge.getSnapshot().items).toEqual([remote]);
+    await bridge.load();
+    expect(bridge.getSnapshot().items).toEqual([]);
+  });
+
+  it.each(["general", "rule"])("keeps a missing confirmed row only within its category (%s)", async (category) => {
+    const rpc = makeRpc();
+    const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+    const saved = makeItem({ text: "已保存" });
+    const late = deferred<{ items: MemoryItem[] }>();
+    rpc.request
+      .mockResolvedValueOnce({ items: [makeItem()] })
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ item: saved });
+    await bridge.load();
+    const pending = bridge.load(category);
+    await bridge.editItem(saved.id, saved.text);
+    late.resolve({ items: [] });
+    await pending;
+    expect(bridge.getSnapshot().items).toEqual(category === saved.category ? [saved] : []);
+  });
+
+  it("does not protect a failed edit and protects its confirmed retry", async () => {
+    const rpc = makeRpc();
+    const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+    const original = makeItem();
+    const remote = makeItem({ text: "服务端已有文本" });
+    const retry = makeItem({ text: "重试成功文本" });
+    const first = deferred<{ items: MemoryItem[] }>();
+    const second = deferred<{ items: MemoryItem[] }>();
+    rpc.request
+      .mockResolvedValueOnce({ items: [original] })
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(new Error("edit failed"))
+      .mockReturnValueOnce(second.promise)
+      .mockResolvedValueOnce({ item: retry });
+    await bridge.load();
+    const pending = bridge.load();
+    await bridge.editItem(original.id, "未保存");
+    first.resolve({ items: [remote] });
+    await pending;
+    expect(bridge.getSnapshot().items).toEqual([remote]);
+    expect(bridge.getSnapshot().error).toBeTruthy();
+
+    const refresh = bridge.load();
+    await bridge.editItem(original.id, retry.text);
+    second.resolve({ items: [original] });
+    await refresh;
+    expect(bridge.getSnapshot().items).toEqual([retry]);
+    expect(bridge.getSnapshot().error).toBeNull();
+  });
+
+  it("does not let a previous session's reads or saves overwrite a matching id", async () => {
+    const rpc = makeRpc();
+    const bridge = new MemoryEditorBridge(rpc, "session-a");
+    const oldRead = deferred<{ items: MemoryItem[] }>();
+    const oldSave = deferred<{ item: MemoryItem }>();
+    const other = makeItem({ text: "属于 B" });
+    rpc.request
+      .mockResolvedValueOnce({ items: [makeItem()] })
+      .mockReturnValueOnce(oldRead.promise)
+      .mockReturnValueOnce(oldSave.promise)
+      .mockResolvedValueOnce({ items: [other] });
+    await bridge.load();
+    const read = bridge.load();
+    const save = bridge.editItem("mem-1", "属于 A");
+    bridge.setSessionKey("session-b");
+    expect(bridge.getSnapshot().items).toEqual([]);
+    await bridge.load();
+    oldSave.resolve({ item: makeItem({ text: "属于 A" }) });
+    oldRead.resolve({ items: [makeItem()] });
+    await Promise.all([read, save]);
+    expect(bridge.getSnapshot().items).toEqual([other]);
+    expect(bridge.getSnapshot().busyIds.size).toBe(0);
+  });
+
+  it("does not restore a previous list after a newer category load completes", async () => {
+    const rpc = makeRpc();
+    const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+    const late = deferred<{ items: MemoryItem[] }>();
+    const categoryItem = makeItem({ id: "rule-1", category: "rule" });
+    rpc.request
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ items: [categoryItem] });
+    const old = bridge.load();
+    await bridge.load("rule");
+    late.resolve({ items: [makeItem()] });
+    await old;
+    expect(bridge.getSnapshot().items).toEqual([categoryItem]);
+  });
+});
+
+describe("MemoryEditorBridge session at dispatch", () => {
+  const operations = [
+    ["list", (bridge: MemoryEditorBridge) => bridge.load("general")],
+    ["edit", (bridge: MemoryEditorBridge) => bridge.editItem("shared-id", "draft")],
+    ["pin", (bridge: MemoryEditorBridge) => bridge.togglePin("shared-id", true)],
+    ["delete", (bridge: MemoryEditorBridge) => bridge.deleteItem("shared-id")],
+  ] as const;
+
+  for (const [action, run] of operations) {
+    it.each([false, true])(`cancels undispatched ${action} on navigation (round trip: %s)`, async (back) => {
+      const rpc = makeRpc();
+      const bridge = new MemoryEditorBridge(rpc, "fixture-a");
+      const unsubscribe = bridge.subscribe(() => {
+        const snapshot = bridge.getSnapshot();
+        if (!snapshot.loading && !snapshot.busyIds.has("shared-id")) {
+          return;
+        }
+        unsubscribe();
+        bridge.setSessionKey("fixture-b");
+        if (back) {
+          bridge.setSessionKey("fixture-a");
+        }
+      });
+      await run(bridge);
+      expect(rpc.request).not.toHaveBeenCalled();
+      const current = back ? "fixture-a" : "fixture-b";
+      expect(bridge.getSnapshot()).toMatchObject({
+        sessionKey: current, loading: false, error: null, items: [],
+      });
+      expect(bridge.getSnapshot().busyIds.size).toBe(0);
+
+      // Navigation does not itself start a fresh read. Explicitly opening still does.
+      const item = makeItem({ id: "shared-id", text: "current fixture" });
+      rpc.request.mockResolvedValueOnce({ items: [item] });
+      await bridge.load();
+      expect(rpc.request).toHaveBeenCalledTimes(1);
+      expect(rpc.request).toHaveBeenCalledWith("pinkie.metre.memory", { action: "list", sessionKey: current });
+      expect(bridge.getSnapshot().items).toEqual([item]);
+    });
+  }
+});
+
 describe("MemoryEditorBridge capability degradation", () => {
   it("flips supported to false on an unknown-method error and blocks subsequent writes", async () => {
     const rpc = makeRpc();
