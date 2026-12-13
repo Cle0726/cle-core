@@ -174,6 +174,7 @@ export const PROVIDER_CAPABILITIES: Record<ExternalProviderName, ExternalProvide
 };
 
 const DEFAULT_TIMEOUT_MS = 2_000;
+const TIMEOUT_EXIT_CODE = 124;
 const MAX_OUTPUT_CHARS = 64 * 1024;
 
 const UNKNOWN_STATUS_HINT_ZH =
@@ -321,7 +322,7 @@ export function normalizeExecFileExitCode(
     return 0;
   }
   if (error.killed === true || Boolean(error.signal)) {
-    return 124;
+    return TIMEOUT_EXIT_CODE;
   }
   if (typeof error.code === "number" && Number.isFinite(error.code)) {
     return error.code;
@@ -469,6 +470,15 @@ export function classifyLoginCheckResult(result: {
   }
   if (JSON_LOGIN_FALSE_PATTERN.test(text)) {
     return false;
+  }
+  // Keep explicit sign-outs, but partial output from a failed or interrupted
+  // runner cannot establish readiness. Other provider exit codes vary.
+  if (
+    !Number.isInteger(result.exitCode) ||
+    result.exitCode < 0 ||
+    result.exitCode === TIMEOUT_EXIT_CODE
+  ) {
+    return null;
   }
   if (JSON_LOGIN_TRUE_PATTERN.test(text)) {
     return true;
