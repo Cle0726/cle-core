@@ -366,6 +366,7 @@ export class ThreadEventsClient {
     const maxFromMeta = Math.max(parsed.snapshotSequence ?? 0, parsed.lastSequence ?? 0);
     if (parsed.mode === "snapshot") {
       state.needsSnapshot = false;
+      const seenSequences = new Set(state.bySeq.keys());
       const incomingMax = parsed.events.reduce(
         (acc, env) => (env.sequence > acc ? env.sequence : acc),
         maxFromMeta,
@@ -375,10 +376,10 @@ export class ThreadEventsClient {
       state.bySeq.clear();
       state.cursor = incomingMax;
       for (const env of parsed.events) {
-        this.insertEnvelopeIntoState(state, threadId, env);
+        this.insertEnvelopeIntoState(state, threadId, env, !seenSequences.has(env.sequence));
       }
       for (const env of newerLive) {
-        this.insertEnvelopeIntoState(state, threadId, env);
+        this.insertEnvelopeIntoState(state, threadId, env, false);
       }
     } else {
       for (const env of parsed.events) {
@@ -417,6 +418,7 @@ export class ThreadEventsClient {
     state: InternalThreadState,
     threadId: string,
     envelope: ThreadEventEnvelope,
+    notify = true,
   ): boolean {
     if (state.bySeq.has(envelope.sequence)) {
       return false;
@@ -433,7 +435,7 @@ export class ThreadEventsClient {
     if (state.cursor === null || envelope.sequence > state.cursor) {
       state.cursor = envelope.sequence;
     }
-    if (envelope.kind === "session_replaced") {
+    if (notify && envelope.kind === "session_replaced") {
       this.handleSessionReplaced(state, threadId, envelope);
     }
     return true;

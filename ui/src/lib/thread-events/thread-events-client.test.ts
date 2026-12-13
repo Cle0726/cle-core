@@ -210,6 +210,26 @@ describe("ThreadEventsClient delta and snapshot reconciliation", () => {
     expect(request.mock.calls[0]?.[1]).toEqual({ threadId: "t1" });
     expect(state?.events.map((event) => event.kind)).toEqual(["missed", "live"]);
   });
+
+  it("does not notify twice for a live replacement replayed in the new snapshot", async () => {
+    const notificationSink = { notify: vi.fn() };
+    const live = envelope(1, "t1", "session_replaced", { streamId: "new", reason: "compaction" });
+    const request = vi.fn(async () => ({
+      events: [live],
+      synchronized: true,
+      mode: "snapshot",
+      lastSequence: 1,
+      streamId: "new",
+    }));
+    const client = new ThreadEventsClient(
+      createPorts({ rpc: createRpc(request), notificationSink }),
+    );
+    client.ingest(envelope(2, "t1", "old", { streamId: "old" }));
+    client.ingest(live);
+    await client.sync("t1");
+    expect(notificationSink.notify).toHaveBeenCalledTimes(1);
+    expect(client.getState("t1").notices).toHaveLength(1);
+  });
   it("applies a delta replay by merging into the existing retained window", async () => {
     const request = vi.fn(async () => ({
       events: [envelope(5, "t1", "message")],
