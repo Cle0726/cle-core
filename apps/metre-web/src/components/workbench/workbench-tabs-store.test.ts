@@ -188,3 +188,15 @@ describe("closeWorkbenchTab", () => {
     expect(result.blockedByDirtyState).toBe(false);
   });
 });
+
+it("recovers the cap after dirty overflow without evicting unsaved or active tabs", () => {
+  let state = createEmptyWorkbenchTabsState();
+  for (const id of ["a", "b", "c"]) {
+    state = openWorkbenchTab(state, { id, kind: "file", label: id, path: id, dirty: true }, 1, 2);
+  }
+  state = setWorkbenchTabDirty(state, "a", false);
+  state = setWorkbenchTabDirty(state, "b", false);
+  state = openWorkbenchTab(state, { id: "d", kind: "terminal", label: "d" }, 2, 2);
+  expect(state.tabs.map((tab) => tab.id)).toEqual(["c", "d"]);
+  expect(state.activeTabId).toBe("d");
+});
