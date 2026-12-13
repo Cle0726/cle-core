@@ -52,11 +52,54 @@ export function installImageViewer(
     return null;
   }
   let removeKeyListener: (() => void) | null = null;
+  let returnFocus: HTMLElement | null = null;
+
+  const anotherModalHasFocus = (viewer: Element): boolean => {
+    for (
+      let active = doc.activeElement;
+      active;
+      active = active.shadowRoot?.activeElement ?? null
+    ) {
+      const modal = active.closest(
+        ':is(dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"])',
+      );
+      if (modal && modal !== viewer) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   const removeOverlay = (): void => {
-    doc.getElementById(IMAGE_VIEWER_ID)?.remove();
+    const viewer = doc.getElementById(IMAGE_VIEWER_ID);
+    const keepModalFocus = viewer && anotherModalHasFocus(viewer);
+    viewer?.remove();
     removeKeyListener?.();
     removeKeyListener = null;
+    const opener = returnFocus;
+    returnFocus = null;
+    // If the opener was removed with its route, let the document keep its
+    // current focus rather than picking an unrelated background control.
+    if (!opener?.isConnected || keepModalFocus) {
+      return;
+    }
+    const bareImage = opener instanceof HTMLImageElement && !opener.hasAttribute("tabindex");
+    if (bareImage) {
+      opener.tabIndex = -1;
+    }
+    opener.focus({ preventScroll: true });
+    if (bareImage) {
+      const clearTabIndex = () => {
+        if (opener.getAttribute("tabindex") === "-1") {
+          opener.removeAttribute("tabindex");
+        }
+      };
+      if (doc.activeElement === opener) {
+        opener.addEventListener("blur", clearTabIndex, { once: true });
+      } else {
+        clearTabIndex();
+      }
+    }
   };
 
   const apply = (intent: ImageViewerIntent): void => {
@@ -68,6 +111,8 @@ export function installImageViewer(
       return;
     }
     removeOverlay();
+    const active = doc.activeElement;
+    returnFocus = active instanceof HTMLElement && active !== doc.body ? active : null;
     const viewer = doc.createElement("div");
     viewer.id = IMAGE_VIEWER_ID;
     viewer.className = "laolao-image-viewer";
@@ -90,11 +135,24 @@ export function installImageViewer(
     viewer.addEventListener("click", (event) => {
       controller.handleBackdropClick(event.target === viewer);
     });
-    const onKeyDown = (event: KeyboardEvent): void => controller.handleEscape(event.key);
+    const onKeyDown = (event: KeyboardEvent): void => {
+      // A stacked modal owns its Tab/Escape; a stray background button does not.
+      if ((event.key !== "Tab" && event.key !== "Escape") || anotherModalHasFocus(viewer)) {
+        return;
+      }
+      // The close button is the only tab stop in this dialog.
+      if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        closeButton.focus({ preventScroll: true });
+        return;
+      }
+      controller.handleEscape(event.key);
+    };
     doc.addEventListener("keydown", onKeyDown, true);
     removeKeyListener = () => doc.removeEventListener("keydown", onKeyDown, true);
 
     doc.body.append(viewer);
+    closeButton.focus({ preventScroll: true });
     const raf = target.requestAnimationFrame ?? ((callback: () => void) => setTimeout(callback, 0));
     raf(() => viewer.classList.add("is-open"));
   };
@@ -109,6 +167,9 @@ export function installImageViewer(
     }
     const handled = controller.handleThumbnailClick({ event, isThumbnail: true, image });
     if (handled) {
+      // Pointer-opened native chat thumbnails can be plain, unfocusable images;
+      // prefer their interactive wrapper when present, otherwise the image itself.
+      returnFocus = image.closest<HTMLElement>("button, a[href], [tabindex]") ?? image;
       // OpenClaw's stock handler asks WebKit to create a new browser window.
       // Catch it first and keep the preview inside this app instead.
       event.preventDefault();
