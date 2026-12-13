@@ -17,6 +17,8 @@ export const PIN_NOT_LOADED_STATUS = "这条不在已经加载的记录里，往
 
 @customElement("metre-message-pins")
 export class MetreMessagePins extends LitElement {
+  /** An ID is unique within one session, not across the whole pin store. */
+  @property({ attribute: false }) sessionKey = "";
   @property({ attribute: false }) pins: readonly MessagePin[] = [];
   /** Returns false when the pinned message is not in the loaded history. */
   @property({ attribute: false }) onJump: (id: string) => boolean = () => false;
@@ -133,9 +135,9 @@ export class MetreMessagePins extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if (
-      changed.has("pins") &&
       this.missingPinId !== null &&
-      !this.pins.some((pin) => pin.id === this.missingPinId)
+      (changed.has("sessionKey") ||
+        (changed.has("pins") && !this.pins.some((pin) => pin.id === this.missingPinId)))
     ) {
       this.missingPinId = null;
     }
