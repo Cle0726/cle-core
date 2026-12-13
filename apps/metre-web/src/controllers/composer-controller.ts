@@ -168,6 +168,9 @@ export class ComposerController {
   // ---- 队列 ----
 
   setActiveSessionKey(key: string | null): void {
+    if (key !== this.activeSessionKey) {
+      this.escArmedAt = null;
+    }
     this.activeSessionKey = key;
   }
 
