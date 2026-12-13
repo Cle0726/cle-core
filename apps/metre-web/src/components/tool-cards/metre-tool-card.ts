@@ -236,7 +236,9 @@ export class MetreToolCard extends LitElement {
     this.clearCopyResult();
     const attempt = this.copyAttempt;
     const redacted = redactCardOutputForCopy(view.output.text);
-    if (!this.dispatchEvent(new MetreToolCardCopyEvent(redacted))) return;
+    if (!this.dispatchEvent(new MetreToolCardCopyEvent(redacted))) {
+      return;
+    }
     let result: string;
     try {
       await navigator.clipboard.writeText(redacted);
@@ -244,7 +246,9 @@ export class MetreToolCard extends LitElement {
     } catch {
       result = "复制失败";
     }
-    if (attempt === this.copyAttempt) this.copyResult = result;
+    if (attempt === this.copyAttempt) {
+      this.copyResult = result;
+    }
   }
 }
 
