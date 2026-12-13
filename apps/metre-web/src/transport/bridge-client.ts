@@ -128,14 +128,17 @@ export function parseSessionSnapshot(raw: unknown): ExternalSessionSnapshot | nu
     return null;
   }
   const { threadId, provider } = raw;
-  if (typeof threadId !== "string" || !threadId || !isExternalProviderName(provider)) {
+  if (
+    typeof threadId !== "string" || !threadId || !isExternalProviderName(provider) ||
+    (raw.status !== "open" && raw.status !== "closed")
+  ) {
     return null;
   }
   return {
     threadId,
     provider,
     providerThreadId: asStringOrNull(raw.providerThreadId),
-    status: raw.status === "closed" ? "closed" : "open",
+    status: raw.status,
     activeTurnId: asStringOrNull(raw.activeTurnId),
     ...(typeof raw.parentThreadId === "string" ? { parentThreadId: raw.parentThreadId } : {}),
     ...(typeof raw.title === "string" ? { title: raw.title } : {}),
@@ -251,7 +254,14 @@ export class AgentsBridgeClient {
   async getSession(threadId: string): Promise<ExternalSessionSnapshot | null> {
     try {
       const raw = await this.ports.rpc.request("agents.bridge.getSession", { threadId });
-      return isPlainRecord(raw) ? parseSessionSnapshot(raw.session) : null;
+      if (isPlainRecord(raw) && raw.session === null) {
+        return null;
+      }
+      const session = isPlainRecord(raw) ? parseSessionSnapshot(raw.session) : null;
+      if (!session || session.threadId !== threadId) {
+        throw new BridgeRequestError("agents.bridge.getSession 返回了无法解析或不匹配的会话快照");
+      }
+      return session;
     } catch (error) {
       throw toBridgeError(error);
     }
