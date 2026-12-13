@@ -101,6 +101,49 @@ function createManualPorts(sockets: GatewaySocket[]) {
 }
 
 describe("GatewayClient handshake", () => {
+  it("ignores unsolicited and mismatched connect responses until the current handshake succeeds", async () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.handleFrame({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } });
+    expect(client.getState()).toBe("connecting");
+    await expect(client.request("sessions.list")).rejects.toBeInstanceOf(GatewayConnectionError);
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    client.handleFrame({ type: "res", id: "connect-999", ok: true, payload: { type: "hello-ok", protocol: 4 } });
+    expect(client.getState()).toBe("connecting");
+    client.handleFrame({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } });
+    expect(client.getState()).toBe("connected");
+    client.handleFrame({ type: "res", id: "connect-999", ok: false, error: { message: "late" } });
+    expect(socket.closed).toBe(false);
+    expect(client.getState()).toBe("connected");
+  });
+
+  it.each([
+    null,
+    { type: "wrong", protocol: 4 },
+    { type: "hello-ok", protocol: 3 },
+  ])("does not mark an invalid hello payload connected: %s", (payload) => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    client.handleFrame({ type: "res", id: "connect-1", ok: true, payload });
+    expect(socket.closed).toBe(true);
+    expect(client.getState()).not.toBe("connected");
+    expect(client.getHello()).toBeNull();
+  });
+
+  it("ignores malformed response IDs", () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    expect(() => client.handleFrame({ type: "res", ok: true, id: null })).not.toThrow();
+    expect(client.getState()).toBe("connecting");
+  });
+
   it("waits for connect.challenge before sending the connect request", () => {
     const socket = fakeSocket();
     const { ports } = createPorts(socket);

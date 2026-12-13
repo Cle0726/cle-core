@@ -204,7 +204,7 @@ export class GatewayClient {
       this.handleEvent(candidate as unknown as GatewayEventFrame);
       return;
     }
-    if (candidate.type === "res") {
+    if (candidate.type === "res" && typeof candidate.id === "string" && typeof candidate.ok === "boolean") {
       this.handleResponse(candidate as unknown as GatewayResponseFrame);
     }
   }
@@ -289,13 +289,25 @@ export class GatewayClient {
 
   private handleResponse(frame: GatewayResponseFrame): void {
     if (frame.type === "res" && frame.id.startsWith("connect-")) {
+      if (!this.connectSent || this.hello || frame.id !== `connect-${this.generation}`) {
+        return;
+      }
       if (!frame.ok) {
+        this.socket?.close();
+        return;
+      }
+      const payload = frame.payload;
+      if (
+        typeof payload !== "object" || payload === null ||
+        (payload as { type?: unknown }).type !== "hello-ok" ||
+        (payload as { protocol?: unknown }).protocol !== PROTOCOL_VERSION
+      ) {
         this.socket?.close();
         return;
       }
       this.clearConnectTimeout();
       this.reconnectAttempt = 0;
-      this.hello = frame.payload as GatewayHelloOk;
+      this.hello = payload as GatewayHelloOk;
       this.updateState("connected");
       return;
     }
