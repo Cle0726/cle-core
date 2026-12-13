@@ -293,3 +293,21 @@ describe("SidebarController session export", () => {
     expect(result.format).toBe("json");
   });
 });
+
+it("navigates the grouped order after pinning and archiving without reordering tree focus", () => {
+  const controller = new SidebarController();
+  controller.setSessions([
+    row({ key: "recent", updatedAt: 3 }),
+    row({ key: "active", updatedAt: 2 }),
+    row({ key: "older", updatedAt: 1 }),
+  ]);
+  expect(controller.jumpToVisibleIndex(1)).toBe("recent");
+  controller.setSessionMeta(new Map([
+    ["recent", { archived: true }],
+    ["older", { pinned: true }],
+  ]));
+  expect(controller.jumpToVisibleIndex(1)).toBe("older");
+  expect(controller.stepVisibleSession("older", "next")).toBe("active");
+  expect(controller.stepVisibleSession("older", "previous")).toBe("recent");
+  expect(controller.stepTreeFocus("recent", "ArrowDown")).toBe("active");
+});

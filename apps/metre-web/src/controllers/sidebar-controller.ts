@@ -107,7 +107,7 @@ export interface SidebarVisibleState {
   readonly tree: readonly SessionTreeNode[];
   /** The same filtered sessions, flattened and bucketed pinned/active/archived. */
   readonly groups: readonly SidebarGroup[];
-  /** Depth-first visible order, for digit-jump / Tab-step keyboard nav. */
+  /** Group order, depth-first within each group, for digit-jump / Tab-step keyboard nav. */
   readonly visibleKeysInOrder: readonly string[];
   /** Per-node running + pending-descendant rollups over the filtered tree. */
   readonly badgeCounts: ReadonlyMap<string, SessionTreeBadgeCounts>;
@@ -135,7 +135,7 @@ export function buildSidebarVisibleState(
   );
   const flat = flattenSessionTree(tree);
   const groups = groupSidebarSessions(flat, metaByKey);
-  const visibleKeysInOrder = flat.map((node) => node.session.key);
+  const visibleKeysInOrder = groups.flatMap((group) => group.nodes.map((node) => node.session.key));
   const badgeCounts = computeSessionTreeBadgeCounts(tree, pendingSessionKeys);
   return { tree, groups, visibleKeysInOrder, badgeCounts };
 }
