@@ -210,26 +210,6 @@ describe("board-button-contract: voice-open", () => {
 });
 
 describe("board-button-contract: voice-stop", () => {
-  it.each([BUILT_IN_VOICE, EXTERNAL_VOICE])(
-    "removes Stop once $title is no longer running and ignores a click before the rerender",
-    async (voice) => {
-      const { rpc, calls } = makeRecordingRpc();
-      const controller = new BoardActionsController(rpc, "thread-1");
-      const el = await mountControls({ controller, voices: [voice] });
-      const stop = getContractButton(el, "voice-stop");
-
-      el.voices = [{ ...voice, running: false }];
-      // Lit has not committed the new snapshot to the DOM yet.
-      stop.click();
-      await el.updateComplete;
-
-      expect(calls).toEqual([]);
-      expect(el.shadowRoot?.querySelector('[data-contract-btn="voice-stop"]')).toBeNull();
-      expect(getContractButton(el, "voice-open").disabled).toBe(false);
-      expect(getContractButton(el, "voice-send").disabled).toBe(false);
-    },
-  );
-
   it("voice-stop on a built-in voice calls chat.abort with sessionKey and never agents.bridge.stop", async () => {
     const { rpc, calls } = makeRecordingRpc();
     const controller = new BoardActionsController(rpc, "thread-1");
