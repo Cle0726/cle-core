@@ -312,7 +312,11 @@ export function installClassicShell(
         [...record.addedNodes, ...record.removedNodes].some(
           (node) =>
             node instanceof Element &&
-            (node.matches(MOUNT_SELECTOR) || node.querySelector(MOUNT_SELECTOR) !== null),
+            (node.matches(MOUNT_SELECTOR) ||
+              node.querySelector(MOUNT_SELECTOR) !== null ||
+              // Controls may mount after their footer bar (for example on Settings).
+              (record.target instanceof Element &&
+                record.target.matches(".sidebar-footer-actions, .sidebar-footer-bar"))),
         ),
       );
       if (relevant) {
