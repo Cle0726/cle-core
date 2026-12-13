@@ -186,6 +186,10 @@ const VERSION_PATTERN = /\bv?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z][0-9A-Za-z.-]{0,20}
 const LOGGED_OUT_MARKERS = [
   "not logged in",
   "not signed in",
+  "not currently logged in",
+  "not currently signed in",
+  "not yet logged in",
+  "not yet signed in",
   "no login",
   "logged out",
   "signed out",
