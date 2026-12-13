@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
+import "../metre-app.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   describeVoiceStatus,
@@ -255,5 +256,77 @@ describe("metre-ensemble-board", () => {
 
     list.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(handler).toHaveBeenCalledWith({ threadId: "b" });
+  });
+});
+
+
+describe("live Score voice focus stays with the same thread after a snapshot refresh", () => {
+  it.each(["list", "topbar"] as const)("does not retarget B or pull focus from %s", async (owner) => {
+    const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 };
+    const snapshot = (ids: readonly string[], bTitle = "B") => ({
+      generatedAt: 1, rawCount: 0, lastSequence: 0, usage,
+      plan: [], pending: [], changes: [], measures: [], errors: [],
+      voices: ids.map((threadId) => ({
+        threadId, parentThreadId: null, title: threadId === "B" ? bTitle : threadId, model: null, external: false, provider: null,
+        mark: "run" as const, status: null, doing: true, startedAt: null, endedAt: null, requestAt: null, usage,
+      })),
+    });
+    const app = document.createElement("metre-app");
+    app.model = { connection: "disconnected", selectedKey: "fixture", sessions: [], boardSnapshot: snapshot(["A", "B", "C"]) };
+    document.body.append(app);
+    await app.updateComplete;
+    const top = app.shadowRoot!.querySelector("metre-topbar")!;
+    await top.updateComplete;
+    const opener = [...top.shadowRoot!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "总谱")!;
+    opener.click();
+    await app.updateComplete;
+    const board = app.shadowRoot!.querySelector("metre-ensemble-board")!;
+    await board.updateComplete;
+    expect(board.useLiveDetails).toBe(true);
+    const root = board.shadowRoot!;
+    const row = (id: string) => [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((e) => e.dataset.threadId === id)!;
+    const intents: string[] = [];
+    for (const type of ["metre-board-select-thread", "metre-board-open-pending", "metre-board-refresh", "metre-board-pause", "metre-board-stop-all"]) {
+      board.addEventListener(type, () => intents.push(type));
+    }
+    row("A").focus();
+    row("A").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await board.updateComplete;
+    const b = row("B");
+    expect(root.activeElement === b).toBe(true);
+    if (owner === "topbar") opener.focus();
+    const replace = async (ids: readonly string[], bTitle = "B") => {
+      app.model = { ...app.model, boardSnapshot: snapshot(ids, bTitle) };
+      await app.updateComplete;
+      await board.updateComplete;
+      await board.updateComplete;
+      expect(app.shadowRoot!.querySelector("metre-ensemble-board") === board).toBe(true);
+      expect(app.model.selectedKey).toBe("fixture");
+    };
+    for (const ids of [["B", "C"], ["A", "B", "C"], ["0", "A", "B", "C"]]) {
+      await replace(ids);
+      expect([...root.querySelectorAll<HTMLElement>('[role="option"][tabindex="0"][aria-selected="true"]')].map((e) => e.dataset.threadId)).toEqual(["B"]);
+      expect(row("B") === b).toBe(true);
+      if (owner === "list") expect(root.activeElement === b).toBe(true);
+      else expect(top.shadowRoot!.activeElement === opener).toBe(true);
+    }
+    // Resort the surviving voice itself, not only its neighbours.
+    for (const title of ["Z", "00", "B"]) {
+      await replace(["0", "A", "B", "C"], title);
+      expect(row("B") === b).toBe(true);
+      expect(b.getAttribute("tabindex")).toBe("0");
+      if (owner === "list") expect(root.activeElement === b).toBe(true);
+      else expect(top.shadowRoot!.activeElement === opener).toBe(true);
+    }
+    await replace(["A", "C"]);
+    const entry = root.querySelector<HTMLElement>('[role="option"][tabindex="0"][aria-selected="true"]');
+    expect(entry?.dataset.threadId).toBe("C");
+    expect(root.querySelectorAll('[role="option"][tabindex="0"]')).toHaveLength(1);
+    if (owner === "topbar") expect(top.shadowRoot!.activeElement === opener).toBe(true);
+    await replace([]);
+    expect(root.querySelector('[role="option"]')).toBeNull();
+    await replace(["D"]);
+    expect(root.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.dataset.threadId).toBe("D");
+    expect(intents).toEqual([]);
   });
 });

@@ -42,6 +42,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 
 /** Lifecycle mark for a single voice, mirroring the gateway projection's `VoiceMark`. */
@@ -533,14 +534,13 @@ export class MetreEnsembleBoard extends LitElement {
     }
   `;
 
-  protected override updated(_changed: PropertyValues<this>): void {
-    // Cheap and side-effect free: re-clamp the focus index on every update so it
-    // never points past the end of whatever list (model.voices or the pending-only
-    // filter) is currently visible.
-    const length = this.visibleVoices().length;
-    if (this.focusedIndex > length - 1) {
-      this.focusedIndex = Math.max(length - 1, 0);
-    }
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (!changed.has("model")) return;
+    const previous = changed.get("model");
+    const id = previous && this.visibleVoices(previous)[this.focusedIndex]?.threadId;
+    const visible = this.visibleVoices();
+    const retained = id === undefined ? -1 : visible.findIndex((voice) => voice.threadId === id);
+    this.focusedIndex = retained >= 0 ? retained : Math.max(0, Math.min(this.focusedIndex, visible.length - 1));
   }
 
   @property({ type: Boolean, attribute: false })
@@ -689,7 +689,7 @@ export class MetreEnsembleBoard extends LitElement {
     }
     return html`
       <div class="voice-list" role="listbox" aria-label="会话声部列表" @keydown=${this.handleKeydown}>
-        ${visible.map((voice, index) => this.renderVoice(voice, index))}
+        ${repeat(visible, (voice) => voice.threadId, (voice, index) => this.renderVoice(voice, index))}
       </div>
     `;
   }
@@ -761,8 +761,8 @@ export class MetreEnsembleBoard extends LitElement {
     `;
   }
 
-  private visibleVoices(): readonly EnsembleVoiceView[] {
-    const sorted = sortedVoices(this.model.voices);
+  private visibleVoices(model: EnsembleBoardModel = this.model): readonly EnsembleVoiceView[] {
+    const sorted = sortedVoices(model.voices);
     return this.pendingOnly ? sorted.filter((voice) => voice.mark === "wait") : sorted;
   }
 
