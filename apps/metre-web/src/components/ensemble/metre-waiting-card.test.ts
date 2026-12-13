@@ -78,6 +78,36 @@ describe("metre-waiting-card", () => {
     });
   });
 
+  it("keeps focus on the same pending item when a preceding request is resolved", async () => {
+    const items = ["a", "b", "c"].map((id): WaitingCardItem => ({
+      id,
+      threadId: `thread-${id}`,
+      source: "user_question",
+      summary: id,
+      createdAt: null,
+    }));
+    const { el } = await mountCard({ items });
+    const answer = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-id="b"] button')!;
+    answer.focus();
+
+    // A fresh snapshot has new objects, but the remaining requests keep their IDs.
+    el.items = items.slice(1).map((item) => ({ ...item }));
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.activeElement).toBe(answer);
+    expect(answer.closest(".item")?.getAttribute("data-id")).toBe("b");
+    const onAnswer = vi.fn();
+    el.addEventListener(WAITING_ANSWER_EVENT, (event) =>
+      onAnswer((event as CustomEvent<WaitingAnswerDetail>).detail),
+    );
+    answer.click();
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+      id: "b",
+      threadId: "thread-b",
+      source: "user_question",
+    });
+  });
+
   it("renders the 提问 badge for a user_question item", async () => {
     const items: WaitingCardItem[] = [
       { id: "q-2", threadId: "t", source: "user_question", summary: "摘要", createdAt: null },
