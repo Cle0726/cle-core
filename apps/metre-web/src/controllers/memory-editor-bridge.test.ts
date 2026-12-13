@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryEditorBridge, type MemoryEditorRpc } from "./memory-editor-bridge.js";
+import { bindMemoryEditorLive } from "./memory-editor-wire.js";
 import { MAX_MEMORY_TEXT_LENGTH, type MemoryItem } from "../components/memory-editor/memory-editor-state.js";
 
 function makeItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
@@ -256,6 +257,56 @@ describe("MemoryEditorBridge session at dispatch", () => {
       expect(bridge.getSnapshot().items).toEqual([item]);
     });
   }
+});
+
+describe("memory editor wire disposal", () => {
+  it.each([
+    ["metre-memory-open", undefined],
+    ["memory-edit-committed", { id: "shared", text: "draft" }],
+    ["metre-memory-pin", { id: "shared", pinned: true }],
+    ["metre-memory-delete", { id: "shared" }],
+  ] as const)("retires an undispatched %s even during its synchronous busy notification", async (event, detail) => {
+    const rpc = makeRpc();
+    const target = new EventTarget();
+    const wire = bindMemoryEditorLive({
+      target,
+      rpc,
+      initialSessionKey: "fixture-a",
+      getConnectionState: () => "connected",
+      onChange: () => wire.dispose(),
+    });
+    target.dispatchEvent(new CustomEvent(event, { detail }));
+    await Promise.resolve();
+    expect(rpc.request).not.toHaveBeenCalled();
+    const retired = wire.getModelFields().memoryEditor;
+    expect(retired.items).toEqual([]);
+    expect(retired.loading).toBe(false);
+    expect(retired.busyIds.size).toBe(0);
+  });
+
+  it("drops a retired wire's already-sent reply without cancelling the next wire", async () => {
+    const rpc = makeRpc();
+    const target = new EventTarget();
+    const pending = deferred<{ items: MemoryItem[] }>();
+    const nextItem = makeItem({ text: "second fixture" });
+    rpc.request.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ items: [nextItem] });
+    const options = { target, rpc, getConnectionState: () => "connected", onChange: vi.fn() };
+    const old = bindMemoryEditorLive({ ...options, initialSessionKey: "fixture-a" });
+    const previouslySent = old.loadIfConnected();
+    old.dispose();
+    const next = bindMemoryEditorLive({ ...options, initialSessionKey: "fixture-b" });
+    await next.loadIfConnected();
+    pending.resolve({ items: [makeItem({ text: "old fixture" })] });
+    await previouslySent;
+
+    expect(rpc.request).toHaveBeenNthCalledWith(1, "pinkie.metre.memory", { action: "list", sessionKey: "fixture-a" });
+    expect(rpc.request).toHaveBeenNthCalledWith(2, "pinkie.metre.memory", { action: "list", sessionKey: "fixture-b" });
+    expect(old.getModelFields().memoryEditor.items).toEqual([]);
+    expect(next.getModelFields().memoryEditor.items).toEqual([nextItem]);
+    old.dispose();
+    await old.getBridge().editItem("shared", "retired");
+    expect(rpc.request).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("MemoryEditorBridge capability degradation", () => {

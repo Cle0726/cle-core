@@ -113,6 +113,7 @@ export function bindMemoryEditorLive(options: BindMemoryEditorOptions): MemoryEd
       options.target.removeEventListener("metre-memory-delete", onDelete);
       options.target.removeEventListener("metre-memory-clear-error", onClearError);
       unsubscribe();
+      bridge.dispose();
     },
   };
 }
