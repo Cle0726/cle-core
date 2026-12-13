@@ -150,6 +150,7 @@ try {
           // Read only the browser-selected endpoints; do not replace or adjust the live selection.
           const readBack=document.createRange();readBack.setStart(r.startContainer,r.startOffset);readBack.setEnd(r.endContainer,r.endOffset);
           return {text:readBack.toString(),begin:r.startOffset,end:r.endOffset,collapsed:r.collapsed,
+            inViewRoot:r.startContainer.getRootNode()===p.root && r.endContainer.getRootNode()===p.root,
             startOriginal:r.startContainer===p.originalText,endOriginal:r.endContainer===p.originalText,
             startCurrent:r.startContainer===text,endCurrent:r.endContainer===text};
         });
@@ -160,8 +161,10 @@ try {
           visibleContent:current.textContent,hunkRows:p.root.querySelectorAll("tr.hunk-header").length,
           pointer:[...p.pointer],selectionChanges:[...p.selectionChanges],denied:[...window.__denied]};
       },full);
-      const nativeMatch=(s)=>s.selected===phrase && !s.collapsed && s.count===1 && s.observations.length===1 &&
-        s.observations[0].text===phrase && !s.observations[0].collapsed && s.observations[0].begin===from &&
+      // The document-level isCollapsed is logged above; Chromium can retarget it at a shadow host.
+      const nativeMatch=(s)=>s.selected===phrase && s.count===1 && s.observations.length===1 &&
+        s.observations[0].inViewRoot && s.observations[0].text===phrase && !s.observations[0].collapsed &&
+        s.observations[0].begin===from &&
         s.observations[0].end===to && s.observations[0].startCurrent && s.observations[0].endCurrent;
       const capture=async(stage,s)=>{
         const filename=size+"-"+mode+"-"+stage+".png";
