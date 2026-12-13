@@ -269,6 +269,15 @@ export class MetreCommandPalette extends LitElement {
     }
   }
 
+  private handleDialogSurfaceClick(event: MouseEvent): void {
+    // A click on empty dialog chrome can leave focus on the page behind it.
+    // Only repair those surfaces, so input caret placement and option actions keep their focus.
+    const target = event.target;
+    if (target instanceof Element && target.matches(".dialog, .result-list, .empty-state")) {
+      this.renderRoot.querySelector<HTMLInputElement>(".palette-input")?.focus({ preventScroll: true });
+    }
+  }
+
   private handleBackdropClick(event: MouseEvent): void {
     if (event.target === event.currentTarget) {
       this.dispatchClose();
@@ -322,7 +331,13 @@ export class MetreCommandPalette extends LitElement {
     const activeId = index !== null ? this.optionId(index) : undefined;
     return html`
       <div class="backdrop" @click=${(event: MouseEvent) => this.handleBackdropClick(event)}>
-        <div class="dialog" role="dialog" aria-modal="true" aria-label="命令面板">
+        <div
+          class="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="命令面板"
+          @click=${this.handleDialogSurfaceClick}
+        >
           <input
             type="text"
             class="palette-input"
