@@ -204,6 +204,57 @@ describe("message pins in the timeline", () => {
     expect(reply.shadowRoot!.activeElement).toBe(pinButton(reply));
   });
 
+
+  it("clears the missing-history notice only when its pin leaves the mounted list", async () => {
+    const pins = [
+      { id: "not-loaded", role: "assistant", text: "较早的合成消息", at: 1 },
+      { id: "m-user", role: "user", text: "已加载的第一条", at: 2 },
+      { id: "m-reply", role: "assistant", text: "已加载的第二条", at: 3 },
+    ];
+    const storage = memoryStorage({ [STORAGE_KEY]: JSON.stringify(pins) });
+    const el = await mount(storage);
+    const originalBar = bar(el)!;
+    const status = () => barPart(el, ".status")[0]!.textContent;
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+
+    // Removing a different pin does not invalidate the last failed jump.
+    barPart(el, ".unpin")[1]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+    barPart(el, ".unpin")[0]!.click();
+    await settle(el);
+    expect(bar(el)).toBe(originalBar);
+    expect(barPart(el, ".text").map((n) => n.textContent)).toEqual(["已加载的第二条"]);
+    expect(status()).toBe("");
+    expect(originalBar.shadowRoot!.activeElement).toBe(barPart(el, ".unpin")[0]);
+    expect(JSON.parse(storage.data.get(STORAGE_KEY)!)).toEqual([pins[2]]);
+  });
+
+  it("does not revive the previous warning when returning to a list with the old pin", async () => {
+    const other = "agent:metre:s2";
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify([{ id: "not-loaded", role: "user", text: "A", at: 1 }]),
+      [MESSAGE_PINS_STORAGE_PREFIX + other]: JSON.stringify([{ id: "other", role: "user", text: "B", at: 2 }]),
+    });
+    const el = await mount(storage);
+    const originalBar = bar(el)!;
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(barPart(el, ".status")[0]!.textContent).toBe(PIN_NOT_LOADED_STATUS);
+    for (const session of [other, SESSION]) {
+      el.sessionKey = session;
+      await settle(el);
+      expect(bar(el)).toBe(originalBar);
+      expect(barPart(el, ".status")[0]!.textContent).toBe("");
+    }
+  });
+
   it("loads each session's own pins when the session changes", async () => {
     const storage = memoryStorage({
       [STORAGE_KEY]: JSON.stringify([{ id: "m-user", role: "user", text: "a", at: 1 }]),
