@@ -200,6 +200,32 @@ describe("shouldStickToBottom", () => {
 });
 
 describe("projectTurnItems: subagent folding", () => {
+  it("keeps a local task distinct from a child session with the same identifier", () => {
+    const event = { threadId: "parent", kind: "subagent.updated" };
+    const items = projectTurnItems([
+      { ...event, sequence: 1, payload: { id: "worker", status: "running" } },
+      { ...event, sequence: 2, payload: { childSessionKey: "worker", status: "completed" } },
+    ]);
+    expect(items.map((item) => item.sequence)).toEqual([1, 2]);
+  });
+
+  it.each(["session_replaced", "session_closed"])(
+    "keeps local task ids scoped to their parent record across %s",
+    (kind) => {
+      const update = (sequence: number, threadId: string, status: string) => ({
+        sequence, threadId, kind: "subagent.updated", payload: { id: "task-1", status },
+      });
+      const items = projectTurnItems([
+        update(1, "a", "completed"),
+        update(2, "b", "running"),
+        { sequence: 3, threadId: "a", kind, payload: {} },
+        update(4, "a", "running"),
+        update(5, "b", "completed"),
+      ]);
+      expect(items.map((item) => item.sequence)).toEqual([1, 5, 3, 4]);
+    },
+  );
+
   const T = "agent:metre:main";
   it("folds subagent.* events of one child (grouped by id) into a single card", () => {
     const items = projectTurnItems([
