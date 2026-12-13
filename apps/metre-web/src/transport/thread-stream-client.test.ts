@@ -19,6 +19,95 @@ function createRpc(responder: (method: string, params: Record<string, unknown>) 
 }
 
 describe("ThreadStreamClient replay reconciliation", () => {
+  it("requests and applies a fresh stream after gateway restart reuses a sequence", async () => {
+    let calls = 0;
+    const old = { ...envelope(1, "old"), streamId: "old" };
+    const current = { ...envelope(1, "new"), streamId: "new" };
+    const rpc = createRpc(() => {
+      calls += 1;
+      return calls === 1
+        ? { ...replay([old], "snapshot"), streamId: "old" }
+        : { ...replay([current], "snapshot"), streamId: "new" };
+    });
+    const client = new ThreadStreamClient({ rpc });
+    await client.sync("t1");
+    const state = await client.sync("t1");
+    expect(rpc.request).toHaveBeenLastCalledWith("thread.events.replay", {
+      threadId: "t1", afterSequence: 1, streamId: "old",
+    });
+    expect(state?.events.map((event) => event.kind)).toEqual(["new"]);
+  });
+
+  it("replays a new stream when its live event arrives before reconnect", async () => {
+    const old = { ...envelope(3, "old"), streamId: "old" };
+    const missed = { ...envelope(1, "missed"), streamId: "new" };
+    const live = { ...envelope(2, "live"), streamId: "new" };
+    let calls = 0;
+    const rpc = createRpc(() => {
+      calls += 1;
+      return calls === 1
+        ? { ...replay([old], "snapshot"), streamId: "old" }
+        : { ...replay([missed], "snapshot"), streamId: "new" };
+    });
+    const client = new ThreadStreamClient({ rpc });
+    await client.sync("t1");
+    client.ingestLive(live);
+    await client.waitForReplayIdle("t1");
+    expect(client.getState("t1").events.map((event) => event.kind)).toEqual(["missed", "live"]);
+  });
+
+  it("discards an old in-flight reply after a new stream arrives and retries", async () => {
+    const old = { ...envelope(1, "old"), streamId: "old" };
+    const firstNew = { ...envelope(1, "new-first"), streamId: "new" };
+    const liveNew = { ...envelope(2, "new-live"), streamId: "new" };
+    let finish: (value: unknown) => void = () => {};
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ...replay([old], "snapshot"), streamId: "old" })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...replay([firstNew], "snapshot"), streamId: "new" });
+    const client = new ThreadStreamClient({ rpc: { request } });
+    await client.sync("t1");
+    const pending = client.sync("t1");
+    client.ingestLive(liveNew);
+    finish({ ...replay([old], "snapshot"), streamId: "old" });
+    expect(await pending).toBeNull();
+    await client.waitForReplayIdle("t1");
+    expect(request).toHaveBeenLastCalledWith("thread.events.replay", { threadId: "t1" });
+    expect(client.getState("t1").events.map((event) => event.kind)).toEqual(["new-first", "new-live"]);
+  });
+
+  it("preserves same-stream live events that arrive while a snapshot is in flight", async () => {
+    const first = { ...envelope(1, "first"), streamId: "same" };
+    const live = { ...envelope(2, "live"), streamId: "same" };
+    let finish: (value: unknown) => void = () => {};
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ...replay([first], "snapshot"), streamId: "same" })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const client = new ThreadStreamClient({ rpc: { request } });
+    await client.sync("t1");
+    const pending = client.sync("t1");
+    expect(client.ingestLive(live)).toBe("buffered");
+    finish({ ...replay([first], "snapshot"), streamId: "same" });
+    expect((await pending)?.events.map((event) => event.kind)).toEqual(["first", "live"]);
+  });
+
+  it("retries when a buffered live event jumps during an in-flight replay", async () => {
+    const first = { ...envelope(1, "first"), streamId: "same" };
+    const live = { ...envelope(3, "live"), streamId: "same" };
+    let finish: (value: unknown) => void = () => {};
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ...replay([first], "snapshot"), streamId: "same" })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...replay([live], "delta"), streamId: "same" });
+    const client = new ThreadStreamClient({ rpc: { request } });
+    await client.sync("t1");
+    const pending = client.sync("t1");
+    expect(client.ingestLive(live)).toBe("buffered");
+    finish({ ...replay([first], "snapshot"), streamId: "same" });
+    await pending;
+    await client.waitForReplayIdle("t1");
+    expect(client.getState("t1").events.map((event) => event.kind)).toEqual(["first", "live"]);
+  });
   it("applies a first snapshot in sequence order", async () => {
     const rpc = createRpc(() => replay([envelope(1), envelope(2)], "snapshot"));
     const client = new ThreadStreamClient({ rpc });
