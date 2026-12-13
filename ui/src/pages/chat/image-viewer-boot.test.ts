@@ -160,6 +160,38 @@ describe("installImageViewer", () => {
     expect(document.activeElement).toBe(action);
   });
 
+  it("yields both Tab directions when the upper modal owns focus through a slot", () => {
+    boot = installImageViewer(target());
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    boot?.bridge.open("https://x/lower.png");
+
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<section role="dialog" aria-modal="true"><slot></slot></section>';
+    const actions = document.createElement("div");
+    const action = document.createElement("button");
+    actions.append(action);
+    host.append(actions);
+    document.body.append(host);
+    action.focus();
+    for (const shiftKey of [false, true]) {
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      action.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(action);
+    }
+    boot?.bridge.close();
+    expect(document.activeElement).toBe(action);
+  });
+
   it("recaptures Tab when focus drifts to an ordinary background control", () => {
     boot = installImageViewer(target());
     boot?.bridge.open("https://x/view.png");
