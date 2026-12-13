@@ -615,8 +615,7 @@ export function registerThreadRuntime(
     }
   }
 
-  async function sync(): Promise<void> {
-    const current = ++generation;
+  async function sync(current: number): Promise<void> {
     ready = false;
     collecting = true;
     buffered = [];
@@ -662,7 +661,11 @@ export function registerThreadRuntime(
         clientDisplayName: "Pinkie thread runtime",
         onEvent: guardedFrame(onEvent),
         onHelloOk: () => {
-          initial = sync().catch((error) => {
+          const current = ++generation;
+          initial = sync(current).catch((error) => {
+            if (current !== generation || stopping) {
+              return;
+            }
             collecting = false;
             ready = false;
             fail(error);
