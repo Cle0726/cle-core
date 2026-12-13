@@ -86,7 +86,7 @@ describe("ThreadStreamClient replay reconciliation", () => {
     const client = new ThreadStreamClient({ rpc: { request } });
     await client.sync("t1");
     const pending = client.sync("t1");
-    expect(client.ingestLive(live)).toBe("buffered");
+    expect(client.ingestLive(live)).toBe("gap");
     finish({ ...replay([first], "snapshot"), streamId: "same" });
     expect((await pending)?.events.map((event) => event.kind)).toEqual(["first", "live"]);
   });
@@ -102,7 +102,7 @@ describe("ThreadStreamClient replay reconciliation", () => {
     const client = new ThreadStreamClient({ rpc: { request } });
     await client.sync("t1");
     const pending = client.sync("t1");
-    expect(client.ingestLive(live)).toBe("buffered");
+    expect(client.ingestLive(live)).toBe("gap");
     finish({ ...replay([first], "snapshot"), streamId: "same" });
     await pending;
     await client.waitForReplayIdle("t1");
