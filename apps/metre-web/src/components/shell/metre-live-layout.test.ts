@@ -774,3 +774,99 @@ describe("metre-live-layout carries no third-party brand name", () => {
     expect(shadowRoot(el).innerHTML).not.toMatch(banned);
   });
 });
+
+
+describe("phone workbench drawer background ownership in the mounted app", () => {
+  // jsdom has no native Tab traversal. Assert inert on the actual flat-tree ancestors,
+  // not simulated keyboard events or an assumption about CSS visibility.
+  it.each([
+    ["工作台", "metre-workbench-pane"],
+    ["差异", "metre-diff-panel"],
+    ["总谱", "metre-ensemble-board"],
+    ["全部会话", "metre-all-sessions-board"],
+  ] as const)("%s retains the same draft and releases its background on resize or close", async (label, paneName) => {
+    await import("../metre-app.js");
+    let width = 390;
+    const queries = new Map<string, EventTarget & { readonly matches: boolean }>();
+    function matches(query: string) {
+      if (query === "(max-width: 919px)") return width <= 919;
+      if (query === "(min-width: 600px)") return width >= 600;
+      return false;
+    }
+    vi.stubGlobal("matchMedia", (query: string) => {
+      let media = queries.get(query);
+      if (!media) {
+        media = Object.defineProperty(new EventTarget(), "matches", { get: () => matches(query) }) as EventTarget & { readonly matches: boolean };
+        queries.set(query, media);
+      }
+      return media;
+    });
+    vi.stubGlobal("innerWidth", width);
+    const app = document.createElement("metre-app");
+    app.model = { connection: "disconnected", selectedKey: "fixture", sessions: [] };
+    document.body.append(app);
+    app.setComposerDraft("layout draft");
+    await app.updateComplete;
+    const root = app.shadowRoot!;
+    const layout = root.querySelector("metre-live-layout")!;
+    const topbar = root.querySelector("metre-topbar")!;
+    const composer = root.querySelector("metre-composer-bar")!;
+    const settle = async () => {
+      await app.updateComplete;
+      await Promise.all([layout.updateComplete, topbar.updateComplete, composer.updateComplete]);
+    };
+    await settle();
+    const field = composer.shadowRoot!.querySelector("textarea")!;
+    const main = layout.shadowRoot!;
+    const opener = label === "全部会话"
+      ? root.querySelector<HTMLButtonElement>(".sidebar-footer-all-sessions")!
+      : [...topbar.shadowRoot!.querySelectorAll("button")].find(button => button.textContent?.trim() === label)!;
+    const sidebar = topbar.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="切换侧边栏"]')!;
+    function checkBackground(blocked: boolean) {
+      for (const slot of ["stage", "composer", "topbar", "workbench", "overlay"]) {
+        const host = main.querySelector<HTMLSlotElement>(`slot[name="${slot}"]`)!;
+        expect(host.closest("[inert]") !== null, slot).toBe(blocked && (slot === "stage" || slot === "composer"));
+      }
+      expect(composer.shadowRoot!.querySelector("textarea") === field).toBe(true);
+      expect(field.value).toBe("layout draft");
+    }
+    const resizeTo = async (next: number) => {
+      const was = new Map([...queries.keys()].map(query => [query, matches(query)]));
+      width = next;
+      vi.stubGlobal("innerWidth", next);
+      for (const [query, media] of queries) {
+        if (was.get(query) !== media.matches) {
+          media.dispatchEvent(Object.assign(new Event("change"), { matches: media.matches, media: query }));
+        }
+      }
+      await settle();
+    };
+    checkBackground(false);
+    opener.focus();
+    opener.click();
+    await settle();
+    const pane = root.querySelector(paneName)!;
+    expect(pane).not.toBeNull();
+    await pane.updateComplete;
+    expect(layout.workbenchOpen).toBe(true);
+    expect(layout.splitMode).toBe("overlay");
+    checkBackground(true);
+    for (const [next, blocked, mode] of [[820, false, "overlay"], [1024, false, "dock"],
+      [599.5, true, "overlay"], [600, false, "overlay"], [390, true, "overlay"]] as const) {
+      await resizeTo(next);
+      expect(root.querySelector(paneName) === pane).toBe(true);
+      expect(layout.splitMode).toBe(mode);
+      checkBackground(blocked);
+    }
+    const closer = label === "工作台" ? pane.shadowRoot!.querySelector<HTMLButtonElement>(".back-to-chat")! :
+      label === "全部会话" ? sidebar : opener;
+    closer.focus();
+    closer.click();
+    await settle();
+    expect(layout.workbenchOpen).toBe(false);
+    expect(root.querySelector(paneName)).toBeNull();
+    checkBackground(false);
+    expect(topbar.shadowRoot!.activeElement === (label === "全部会话" ? sidebar : opener)).toBe(true);
+    if (label === "全部会话") expect(layout.sidebarOpen).toBe(true);
+  });
+});

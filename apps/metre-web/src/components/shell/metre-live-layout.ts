@@ -77,16 +77,28 @@ export class MetreLiveLayout extends LitElement {
   } | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private resizePrefsWindow: Window | null = null;
+  private reflowMedia: MediaQueryList | null = null;
+  @state() private belowTabletReflow = false;
+
+  private readonly syncDrawerWidth = (): void => {
+    this.belowTabletReflow = this.reflowMedia !== null && !this.reflowMedia.matches;
+  };
 
   override connectedCallback(): void {
     super.connectedCallback();
     this.preferredWidth = readSavedPanelWidth(this.resizeStorage());
     this.resizePrefsWindow = this.ownerDocument.defaultView;
+    // The tablet CSS leaves room for chat; only the phone drawer covers it.
+    this.reflowMedia = this.resizePrefsWindow?.matchMedia?.("(min-width: 600px)") ?? null;
+    this.syncDrawerWidth();
+    this.reflowMedia?.addEventListener?.("change", this.syncDrawerWidth);
     this.resizePrefsWindow?.addEventListener("storage", this.reconcileSavedWidth);
     if (this.hasUpdated) { this.observeResizeRange(); }
   }
 
   override disconnectedCallback(): void {
+    this.reflowMedia?.removeEventListener?.("change", this.syncDrawerWidth);
+    this.reflowMedia = null;
     this.resizePrefsWindow?.removeEventListener("storage", this.reconcileSavedWidth);
     this.resizePrefsWindow = null;
     this.resizeObserver?.disconnect();
@@ -487,6 +499,7 @@ export class MetreLiveLayout extends LitElement {
   `;
 
   override render(): TemplateResult {
+    const covered = this.workbenchOpen && this.splitMode === "overlay" && this.belowTabletReflow;
     return html`
       <div class="shell" data-split-mode=${this.splitMode}>
         <div class="row-body">
@@ -495,8 +508,8 @@ export class MetreLiveLayout extends LitElement {
           </div>
           <div class="stack-center">
             <div class="row-topbar"><slot name="topbar"></slot></div>
-            <div class="stack-stage"><slot name="stage"></slot></div>
-            <div class="row-composer"><slot name="composer"></slot></div>
+            <div class="stack-stage" ?inert=${covered}><slot name="stage"></slot></div>
+            <div class="row-composer" ?inert=${covered}><slot name="composer"></slot></div>
           </div>
           <div
             class="stack-workbench"
