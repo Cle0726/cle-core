@@ -187,8 +187,11 @@ describe("metre-measures-patches-card", () => {
     ["a file in the same voice", makeChange({ path: "src/new.ts" })],
     ["another voice with the same path", makeChange({ threadId: "t2", path: "src/b.ts" })],
   ] as const)("keeps the focused patch target when prepending %s", async (_, first) => {
-    const changes = [makeChange(), makeChange({ path: "src/b.ts" })];
-    const { el } = await mountCard({ changes });
+    const changesWithAdded = (added: number) => [
+      makeChange({ added }),
+      makeChange({ path: "src/b.ts", added }),
+    ];
+    const { el } = await mountCard({ changes: changesWithAdded(10) });
     const root = el.shadowRoot!;
     const focused = root.querySelectorAll<HTMLButtonElement>(".patch-file-btn")[1]!;
     const handler = vi.fn();
@@ -196,7 +199,7 @@ describe("metre-measures-patches-card", () => {
       handler((event as CustomEvent<MetreBoardOpenPatchDetail>).detail),
     );
     focused.focus();
-    el.changes = [first, ...changes.map((change) => ({ ...change, added: 20 }))];
+    el.changes = [first, ...changesWithAdded(20)];
     await el.updateComplete;
 
     const active = root.activeElement as HTMLButtonElement;
@@ -210,12 +213,12 @@ describe("metre-measures-patches-card", () => {
   });
 
   it("keeps separate change entries for a repeated path during refresh", async () => {
-    const changes = [makeChange({ added: 1 }), makeChange({ added: 2 })];
-    const { el } = await mountCard({ changes });
+    const repeatedChanges = () => [makeChange({ added: 1 }), makeChange({ added: 2 })];
+    const { el } = await mountCard({ changes: repeatedChanges() });
     const buttons = () => Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".patch-file-btn"));
     const second = buttons()[1]!;
     second.focus();
-    el.changes = [makeChange({ path: "src/new.ts" }), ...changes.map((change) => ({ ...change }))];
+    el.changes = [makeChange({ path: "src/new.ts" }), ...repeatedChanges()];
     await el.updateComplete;
 
     expect(buttons()).toHaveLength(3);
