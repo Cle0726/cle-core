@@ -40,30 +40,42 @@ export function inferParentKey(row: SessionRow): string | null {
 }
 
 export function buildSessionTree(rows: readonly unknown[]): readonly SessionTreeNode[] {
-  const sessions = rows.filter(isSessionRow);
-  const nodes = new Map<string, SessionTreeNode>();
-  for (const session of sessions) {
-    nodes.set(session.key, { session, children: [], depth: 0 });
-  }
-  const roots: SessionTreeNode[] = [];
-  for (const session of sessions) {
-    const node = nodes.get(session.key);
-    if (!node) {
+  type Node = { session: SessionRow; children: Node[]; depth: number };
+  const nodes = new Map<string, Node>();
+  for (const session of rows.filter(isSessionRow)) {
+    const prior = nodes.get(session.key);
+    if (prior && (prior.session.updatedAt ?? 0) > (session.updatedAt ?? 0)) {
       continue;
     }
-    const parentKey = inferParentKey(session);
-    const parent = parentKey ? nodes.get(parentKey) : undefined;
-    if (parent && parent !== node) {
-      (parent.children as SessionTreeNode[]).push(node);
-    } else {
-      roots.push(node);
+    nodes.set(session.key, { session, children: [], depth: 0 });
+  }
+  const roots: Node[] = [];
+  const linked = new Set<Node>();
+  for (const start of nodes.values()) {
+    if (linked.has(start)) {
+      continue;
+    }
+    // Walk upward once per chain. Break only the edge that would close a loop.
+    const path = new Set<Node>();
+    let node = start;
+    while (!linked.has(node)) {
+      path.add(node);
+      linked.add(node);
+      const parentKey = inferParentKey(node.session);
+      const parent = parentKey ? nodes.get(parentKey) : undefined;
+      if (!parent || path.has(parent)) {
+        roots.push(node);
+        break;
+      }
+      parent.children.push(node);
+      node = parent;
     }
   }
-  const sort = (items: SessionTreeNode[], depth: number): void => {
+  const sort = (items: Node[], depth: number): void => {
     items.sort((a, b) => (b.session.updatedAt ?? 0) - (a.session.updatedAt ?? 0));
     for (const item of items) {
-      (item as { depth: number }).depth = depth;
-      sort([...item.children] as SessionTreeNode[], depth + 1);
+      item.depth = depth;
+      sort(item.children, depth + 1);
     }
   };
   sort(roots, 0);
