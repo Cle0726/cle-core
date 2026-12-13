@@ -252,7 +252,12 @@ export class MetreSessionMeta extends LitElement {
 
   private returnFocusToTitle(): void {
     void this.updateComplete.then(() => {
-      this.shadowRoot?.querySelector<HTMLElement>(".title-text")?.focus();
+      // Removing the editor normally leaves focus on the document body.
+      // A rename listener may already have moved it to another control.
+      const doc = this.ownerDocument;
+      if (this.isConnected && (!doc.activeElement || doc.activeElement === doc.body)) {
+        this.shadowRoot?.querySelector<HTMLElement>(".title-text")?.focus();
+      }
     });
   }
 }
