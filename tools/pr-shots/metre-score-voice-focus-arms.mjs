@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { chromium } from "playwright";
 
-const OLD = "acc9fc7ed986199acbda60ef417edb00c94e9c85", NEW="fdfcf9006b815cd0899af7ae9a1e082ba49f22b7";
+const OLD = "acc9fc7ed986199acbda60ef417edb00c94e9c85", NEW="6cd38fbf7b80ab5e2ebde4980f9adb6469420823";
+const FIRST_RED="fdfcf9006b815cd0899af7ae9a1e082ba49f22b7", FIRST_HELPER="27fa9c8235417ebf409e46f6f308ae08ee037f8d";
 const SCRIPT = "tools/pr-shots/metre-score-voice-focus-arms.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
@@ -30,19 +31,24 @@ const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
 assert.equal(event.repository?.full_name, "Cle0726/cle-core");
 const APP=event.inputs?.sha; assert.ok(APP===OLD || APP===NEW); const candidate=APP===NEW;
 const layoutPath="apps/metre-web/src/components/ensemble/metre-ensemble-board.ts",testPath=layoutPath.replace(/\.ts$/,".test.ts");
-Object.assign(pins,{[layoutPath]:candidate?"d51055a4a6a881ed13e61159c726e8cba36ac6fe":"95318d59655102c4eb2eedce04cdc2cc345cecae",[testPath]:candidate?"5a2974cc34b196e9bbe060e8837e702602d37603":"e0e8a5d2921295650bab0f222dee38784f16816c"});
+Object.assign(pins,{[layoutPath]:candidate?"6ed5cd52839e05d04c1a065438c48bb18c019330":"95318d59655102c4eb2eedce04cdc2cc345cecae",[testPath]:candidate?"14eb4be576479150e4454c144ad03777d19f9775":"e0e8a5d2921295650bab0f222dee38784f16816c"});
 assert.equal(event.inputs.script, SCRIPT);
 const helper = process.env.GITHUB_SHA;
 assert.match(helper, /^[0-9a-f]{40}$/);
 assert.equal(git("rev-parse", "HEAD"), APP);
-assert.equal(git("rev-list", "--parents", "-n1", helper), helper + " " + OLD);
+assert.equal(git("rev-list", "--parents", "-n1", helper), helper + " " + FIRST_HELPER);
+assert.equal(git("rev-parse",FIRST_HELPER+"^"),OLD);
+assert.equal(git("rev-parse",FIRST_HELPER+":"+SCRIPT),"a4ff7f1134cf2bb02b287e0dbb7889324316d291");
+assert.equal(git("diff","--name-status","--no-renames",FIRST_HELPER,helper),"M\t"+SCRIPT);
 assert.equal(git("diff", "--name-status", "--no-renames", OLD, helper), "A\t" + SCRIPT);
 assert.equal(git("status", "--porcelain", "--untracked-files=all", "--", "apps/metre-web", "pnpm-lock.yaml"), "");
 for (const [p, id] of Object.entries(pins)) {
   assert.equal(git("rev-parse", APP + ":" + p), id);
   assert.equal(git("hash-object", "--no-filters", p), id);
 }
-if(candidate){assert.equal(git("rev-list","--parents","-n1",NEW),NEW+" "+OLD);assert.deepEqual(git("diff","--name-only","--no-renames",OLD,NEW).split("\n").sort(),[layoutPath,testPath].sort());}
+if(candidate){assert.equal(git("rev-list","--parents","-n1",NEW),NEW+" "+FIRST_RED);assert.equal(git("rev-parse",FIRST_RED+"^"),OLD);
+  assert.deepEqual(git("diff","--name-only","--no-renames",FIRST_RED,NEW).split("\n").sort(),[layoutPath,testPath].sort());
+  assert.deepEqual(git("diff","--name-only","--no-renames",OLD,NEW).split("\n").sort(),[layoutPath,testPath].sort());}
 const blob = git("rev-parse", helper + ":" + SCRIPT);
 assert.equal(git("hash-object", "--no-filters", SCRIPT), blob);
 const out = path.join(ROOT, "shots");
@@ -157,13 +163,13 @@ async function exercise(browser,id){
       const o=window.__scoreObs={opener:b,board:null,b:null,mutations:[],focusTrail:[],keys:[],intents:[],clicks:[]};
       document.addEventListener("keydown",e=>o.keys.push({key:e.key,trusted:e.isTrusted}),true);
       document.addEventListener("click",e=>{const p=e.composedPath(),btn=p.find(n=>n instanceof HTMLButtonElement);
-        o.clicks.push({opener:p.includes(b),badge:btn?.classList.contains("pending-badge")??false,trusted:e.isTrusted,detail:e.detail});},true);
+        o.clicks.push({opener:p.includes(b),badge:btn?.classList.contains("pending-badge")??false,trusted:e.isTrusted,detail:e.detail,passiveScoreTitle:p[0]===o.board?.shadowRoot.querySelector("h2.board-title")&&!btn});},true);
       for(const type of ["metre-board-select-thread","metre-board-open-pending","metre-session-jump","metre-board-refresh","metre-board-pause","metre-board-stop-all",
         "metre-board-open-voice","metre-waiting-answer","metre-send-message","metre-composer-submit","submit"]){
         document.addEventListener(type,e=>{o.intents.push(type);e.stopImmediatePropagation();if(e.cancelable)e.preventDefault();},true);
       }
     });
-    const first=thin?["A","B","R"]:id==="move-focused"?["A","B","C","D"]:["A","B","C"];
+    const first=thin?["A","B","R"]:(id==="move-focused"||id==="outside-move-pulse")?["A","B","C","D"]:["A","B","C"];
     await publish(page,first,"B",thin);await opener.click();
     const board=page.locator("metre-ensemble-board");await board.waitFor();await page.evaluate(()=>document.fonts.ready.then(()=>undefined));await paint(page);
     await board.evaluate(el=>{
@@ -217,6 +223,31 @@ async function exercise(browser,id){
           check(label+" stock position retarget",d.focusedId===order[1]&&isOnly(d,order[1])&&!b.originalB);
         }
       }
+    }else if(id==="outside-move-pulse"){
+      // Before-refresh control only. Real browser Tab to the opener, then a real click on
+      // passive Score text. Never fake a same-stack handoff via focus()/blur() or DOM hooks.
+      r.tabToOuter=await naturalTab(page,opener);
+      const outer=await take("topbar-focused");assert.ok(outer.openerFocus&&!outer.vacant);
+      const movedOutside=async (label,title,order,vacant)=>{
+        await page.evaluate(()=>{window.__scoreObs.mutations.length=0;window.__scoreObs.focusTrail.length=0;});
+        await publish(page,first,title,false);const d=await take(label);
+        assert.deepEqual(ids(d),order);
+        check(label+" preserves outside owner",vacant?d.vacant&&!d.openerFocus:d.openerFocus&&!d.vacant);
+        check(label+" no transient option focus",!d.focusTrail.some(e=>e.kind==="in"&&e.id!==null));
+        check(label+" preserves correct nonfocused tab entry and AX selection",isOnly(d,candidate?"B":order[1])&&d.focusedId===null);
+        if(candidate){
+          const b=d.rows.find(e=>e.id==="B"),tracked=d.mutations.filter(m=>m.originalB);
+          check(label+" original B physically moved",["remove","add"].every(k=>tracked.some(m=>m.kind===k)),tracked);
+          check(label+" same B DOM and AX identity",b.originalB&&d.ax.find(x=>x.id==="B").backendId===start.ax.find(x=>x.id==="B").backendId);
+        }
+      };
+      await movedOutside("topbar-B-to-tail","Z",["A","C","D","B"],false);
+      const passive=board.locator("h2.board-title");
+      assert.equal(await passive.count(),1);
+      assert.ok(await passive.evaluate(h=>h.textContent.trim()==="总谱"&&h.tabIndex===-1&&!h.closest('button,a[href],input,select,textarea,[tabindex],[contenteditable="true"],[role="button"]')));
+      await passive.click();const neutral=await take("passive-heading-after-topbar");
+      assert.ok(neutral.vacant&&!neutral.openerFocus&&neutral.focusedId===null,"passive native click must really relinquish keyboard focus before republish");
+      await movedOutside("vacant-B-to-head","00",["B","A","C","D"],true);
     }else if(id==="fallback"){
       await publish(page,["A","C"],"B",false);const d=await take("B-removed");check("removed B leaves C as surviving Tab entry (no forced focus assertion)",isOnly(d,"C"));
       await publish(page,[],"B",false);const empty=await take("empty");check("empty removes all options without activation",empty.rows.length===0&&!empty.listPresent&&empty.empty==="当前没有活跃声部");
@@ -232,8 +263,15 @@ async function exercise(browser,id){
       check("original pending-only toggle off keeps first row and all visible voices",unfiltered.badgePressed==="false"&&unfiltered.badgeFocus&&isOnly(unfiltered,"B")&&ids(unfiltered).join(",")==="B,R");
     }
     r.interactions=await page.evaluate(()=>{const {keys,clicks,intents}=window.__scoreObs;return {keys,clicks,intents};});
-    assert.deepEqual(r.interactions.intents,[]);assert.equal(r.interactions.clicks.length,thin?3:1);
-    assert.ok(r.interactions.clicks.every((c,i)=>c.trusted&&(i===0?c.opener&&c.detail>0:c.badge&&c.detail===0)));
+    assert.deepEqual(r.interactions.intents,[]);
+    if(id==="outside-move-pulse"){
+      const [open,neutral]=r.interactions.clicks;assert.equal(r.interactions.clicks.length,2);
+      assert.ok(open.trusted&&open.opener&&open.detail>0&&!open.passiveScoreTitle);
+      assert.ok(neutral.trusted&&neutral.passiveScoreTitle&&neutral.detail>0&&!neutral.opener&&!neutral.badge);
+    }else{
+      assert.equal(r.interactions.clicks.length,thin?3:1);
+      assert.ok(r.interactions.clicks.every((c,i)=>c.trusted&&(i===0?c.opener&&c.detail>0:c.badge&&c.detail===0)));
+    }
     assert.equal(r.interactions.keys.filter(k=>k.key==="ArrowDown").length,1);
     assert.ok(r.interactions.keys.every(k=>k.trusted&&(k.key==="Tab"||k.key==="ArrowDown"||thin&&k.key==="Enter")));
     assert.ok(r.sockets.length>0);assert.deepEqual(r.invalid,[]);assert.deepEqual(r.errors,[]);
@@ -243,10 +281,10 @@ async function exercise(browser,id){
 let browser,version=null,verdict="INCOMPLETE";
 try{
   browser=await chromium.launch({headless:true});version=browser.version();
-  for(const id of ["front-edit","move-focused","outside","fallback","legacy-pending"]){
+  for(const id of ["front-edit","move-focused","outside","fallback","legacy-pending","outside-move-pulse"]){
     try{await exercise(browser,id);}catch(e){faults.push({id,error:String(e?.stack||e)});}
   }
-  const complete=results.length===5&&results.every(r=>r.complete)&&faults.length===0;
+  const complete=results.length===6&&results.every(r=>r.complete)&&faults.length===0;
   const failed=results.flatMap(r=>r.checks.filter(c=>!c.pass).map(c=>({id:r.id,...c})));
   verdict=!complete?"INCOMPLETE":failed.length?"FOCUS_CONTRACT_FAILED":candidate?"CANDIDATE_FOCUS_PASS":"BASELINE_RETARGETING_CONFIRMED";
   if(!complete||failed.length)process.exitCode=1;
