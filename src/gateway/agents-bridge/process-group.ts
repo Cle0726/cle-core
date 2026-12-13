@@ -208,7 +208,15 @@ export class ClaudeProcessGroup {
       resolveProcessGroupSpawnOptions(this.platform, spawnOptions) as SpawnOptions,
     );
     this.child = child;
-    this.installWatchdog(child);
+    try {
+      this.installWatchdog(child);
+    } catch (error) {
+      // The adapter never receives this group on failure, so clean it up here.
+      // No adapter error handler has been installed on the child yet.
+      child.once("error", () => {});
+      void this.shutdown("SIGKILL").catch(() => undefined);
+      throw error;
+    }
     return child;
   }
 
@@ -236,8 +244,8 @@ export class ClaudeProcessGroup {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, data);
       });
-    writeFile(scriptPath, script);
     this.scriptPath = scriptPath;
+    writeFile(scriptPath, script);
     const watchdogImpl =
       this.options.spawnWatchdogImpl ??
       ((command: string, args: string[], options: SpawnOptions) =>
@@ -265,38 +273,44 @@ export class ClaudeProcessGroup {
     this.child = null;
     this.watchdog = null;
     this.scriptPath = null;
-    if (child) {
-      if (child.pid && Number.isInteger(child.pid)) {
-        const reap =
-          this.options.reapImpl ??
-          ((pid: number, sig?: ProcessSignal) =>
-            reapProcessGroup(this.platform, pid, {
-              signal: sig,
-              platform: this.platform,
-              env: this.options.env,
-            }));
-        await reap(child.pid, signal);
-      }
-      try {
-        child.kill?.(signal);
-      } catch {
-        /* already gone */
-      }
-    }
     try {
-      watchdog?.kill?.("SIGTERM");
-    } catch {
-      /* already gone */
-    }
-    if (scriptPath) {
+      let pendingReap: Promise<void> | undefined;
       try {
-        if (this.options.unlinkSyncImpl) {
-          this.options.unlinkSyncImpl(scriptPath);
-        } else if (!this.options.writeFileSyncImpl) {
-          fs.rmSync(scriptPath, { force: true });
+        if (child?.pid && Number.isInteger(child.pid)) {
+          const reap =
+            this.options.reapImpl ??
+            ((pid: number, sig?: ProcessSignal) =>
+              reapProcessGroup(this.platform, pid, {
+                signal: sig,
+                platform: this.platform,
+                env: this.options.env,
+              }));
+          pendingReap = reap(child.pid, signal);
         }
+      } finally {
+        try {
+          child?.kill?.(signal);
+        } catch {
+          /* already gone */
+        }
+      }
+      await pendingReap;
+    } finally {
+      try {
+        watchdog?.kill?.("SIGTERM");
       } catch {
         /* already gone */
+      }
+      if (scriptPath) {
+        try {
+          if (this.options.unlinkSyncImpl) {
+            this.options.unlinkSyncImpl(scriptPath);
+          } else if (!this.options.writeFileSyncImpl) {
+            fs.rmSync(scriptPath, { force: true });
+          }
+        } catch {
+          /* already gone */
+        }
       }
     }
   }
