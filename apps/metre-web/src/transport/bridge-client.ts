@@ -130,7 +130,9 @@ export function parseSessionSnapshot(raw: unknown): ExternalSessionSnapshot | nu
   const { threadId, provider } = raw;
   if (
     typeof threadId !== "string" || !threadId || !isExternalProviderName(provider) ||
-    (raw.status !== "open" && raw.status !== "closed")
+    (raw.status !== "open" && raw.status !== "closed") ||
+    !Array.isArray(raw.pendingRequestIds) ||
+    !raw.pendingRequestIds.every((id) => typeof id === "string")
   ) {
     return null;
   }
@@ -142,7 +144,7 @@ export function parseSessionSnapshot(raw: unknown): ExternalSessionSnapshot | nu
     activeTurnId: asStringOrNull(raw.activeTurnId),
     ...(typeof raw.parentThreadId === "string" ? { parentThreadId: raw.parentThreadId } : {}),
     ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-    pendingRequestIds: asStringArray(raw.pendingRequestIds),
+    pendingRequestIds: raw.pendingRequestIds,
     backgroundJobIds: asStringArray(raw.backgroundJobIds),
     startedAt: asFiniteNumberOr(raw.startedAt, 0),
     closedAt: typeof raw.closedAt === "number" ? raw.closedAt : null,
