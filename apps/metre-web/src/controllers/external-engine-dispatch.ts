@@ -35,6 +35,7 @@ export function createExternalEngineDispatch(options: {
   const cancelVersions = new Map<string, number>();
   const stopping = new Map<string, Promise<boolean>>();
   const aborts = new Map<string, Promise<unknown>>();
+  const starting = new Set<string>();
   function stopExternal(threadId: string): Promise<boolean> {
     const existing = stopping.get(threadId);
     if (existing) { return existing; }
@@ -68,7 +69,12 @@ export function createExternalEngineDispatch(options: {
         const model = menu?.selectedModelId ?? null;
         const policy = options.getPolicy?.();
         if (!session || session.status !== "open") {
-          await bridge.start({ threadId, provider: selected, model, ...(policy ? { policy } : {}) });
+          starting.add(threadId);
+          try {
+            await bridge.start({ threadId, provider: selected, model, ...(policy ? { policy } : {}) });
+          } finally {
+            starting.delete(threadId);
+          }
         }
         if (cancelled()) {
           await stopExternal(threadId);
@@ -109,7 +115,10 @@ export function createExternalEngineDispatch(options: {
             const existingAbort = aborts.get(key);
             if (existingAbort) { return await existingAbort; }
             const abort = (async () => {
-              if (await stopExternal(key)) { return { aborted: true }; }
+              // The gateway exposes a session as open before its adapter has
+              // finished starting. Unloading it then can precede startup and
+              // leave the newly opened adapter behind.
+              if (!starting.has(key) && await stopExternal(key)) { return { aborted: true }; }
               await pending.catch(() => {});
               await stopExternal(key);
               return { aborted: true };
