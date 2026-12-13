@@ -290,6 +290,30 @@ describe("classifyLoginCheckResult", () => {
   it("returns null for a spawn failure exit code", () => {
     expect(classifyLoginCheckResult({ exitCode: -1, stdout: "", stderr: "" })).toBeNull();
   });
+
+  it.each([124, -1, Number.NaN, 1.5])(
+    "cannot confirm a positive JSON status without a completed check (exit %s)",
+    (exitCode) => {
+      expect(
+        classifyLoginCheckResult({ exitCode, stdout: '{"loggedIn": true}', stderr: "" }),
+      ).toBeNull();
+    },
+  );
+
+  it("keeps explicit sign-outs even when the check was interrupted", () => {
+    expect(classifyLoginCheckResult({ exitCode: 124, stdout: "", stderr: "not logged in" })).toBe(
+      false,
+    );
+    expect(
+      classifyLoginCheckResult({ exitCode: -1, stdout: '{"loggedIn": false}', stderr: "" }),
+    ).toBe(false);
+  });
+
+  it("still honors an explicit status on a completed provider-specific exit", () => {
+    expect(classifyLoginCheckResult({ exitCode: 2, stdout: "Logged in locally", stderr: "" })).toBe(
+      true,
+    );
+  });
 });
 
 describe("selectResolvedBinaryPath", () => {
@@ -502,6 +526,26 @@ describe("probeExternalProviderAvailability status matrix", () => {
 });
 
 describe("probeExternalProviderAvailability error handling", () => {
+  it.each([{ killed: true }, { signal: "SIGTERM" }, { code: "ENOENT" }])(
+    "keeps the catalog unavailable when the status runner fails with %o",
+    async (error) => {
+      const report = await probeExternalProviderAvailability(
+        "codex",
+        fakeDeps({
+          run: (args) =>
+            args[0] === "--version"
+              ? readyRun(args)
+              : { ...readyRun(args), exitCode: normalizeExecFileExitCode(error) },
+        }),
+      );
+      expect(report).toMatchObject({ installed: true, loggedIn: null, status: "unknown" });
+      expect(toExternalProviderCatalogItem(report)).toMatchObject({
+        available: false,
+        status: "unknown",
+      });
+    },
+  );
+
   it("treats a throwing resolveBinary as not_installed", async () => {
     const report = await probeExternalProviderAvailability(
       "claude",
