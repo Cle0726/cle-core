@@ -79,6 +79,75 @@ describe("startSideLayoutWatcher", () => {
     document.body.innerHTML = "";
   });
 
+  function startObservedNav() {
+    renderNav(moreSection());
+    const nav = document.querySelector(".sidebar-nav")!;
+    const disconnect = vi.fn();
+    const createObserver = vi.fn((notify: () => void) => {
+      const observer = new MutationObserver(notify);
+      return {
+        watch: observer.observe.bind(observer),
+        disconnect() {
+          disconnect();
+          observer.disconnect();
+        },
+      };
+    });
+    const host = Object.assign(new EventTarget(), {
+      document,
+      Pinkie: { domWatch: { createObserver } },
+      requestAnimationFrame: vi.fn((_run: () => void) => 17),
+      cancelAnimationFrame: vi.fn(),
+    });
+    const handle = startSideLayoutWatcher(host);
+    const hide = (persisted: boolean) =>
+      host.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
+    return { host, nav, hide, handle, createObserver, disconnect };
+  }
+
+  it("keeps a single watcher across repeated page-cache restores until a real exit", async () => {
+    const { host, nav, hide, handle, createObserver, disconnect } = startObservedNav();
+    for (const round of [1, 2]) {
+      hide(true);
+      host.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(disconnect).not.toHaveBeenCalled();
+      nav.innerHTML = moreSection() + '<button class="laolao-classic-more stray"></button>';
+      await Promise.resolve();
+      expect(host.requestAnimationFrame).toHaveBeenCalledTimes(round);
+      host.requestAnimationFrame.mock.calls[round - 1]![0]();
+      expect(nav.querySelector(".stray")).toBeNull();
+      expect(nav.querySelector(".nav-section__label")?.getAttribute("type")).toBe("button");
+    }
+    expect(createObserver).toHaveBeenCalledTimes(1);
+    hide(false);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    handle.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["pagehide", "dispose"])("releases a pending frame just once on %s", async (reason) => {
+    const { host, nav, hide, handle, disconnect } = startObservedNav();
+    const removeListener = vi.spyOn(host, "removeEventListener");
+    nav.innerHTML = moreSection();
+    await Promise.resolve();
+    expect(host.requestAnimationFrame).toHaveBeenCalledTimes(1);
+    if (reason === "pagehide") {
+      hide(false);
+    } else {
+      handle.dispose();
+    }
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(host.cancelAnimationFrame).toHaveBeenCalledWith(17);
+    hide(false);
+    handle.dispose();
+    nav.innerHTML = moreSection();
+    await Promise.resolve();
+    expect(host.requestAnimationFrame).toHaveBeenCalledTimes(1);
+    expect(host.cancelAnimationFrame).toHaveBeenCalledTimes(1);
+    expect(removeListener).toHaveBeenCalledTimes(1);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it("syncs immediately and disposes cleanly without a Pinkie host", () => {
     renderNav(moreSection());
     const handle = startSideLayoutWatcher(window);
