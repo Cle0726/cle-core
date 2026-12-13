@@ -39,6 +39,7 @@ export class MetreActionMenu extends LitElement {
   @property({ type: String }) layerId = "action-menu";
 
   @state() private menuState: ActionMenuState = INITIAL_ACTION_MENU_STATE;
+  private transferRowFocus = false;
 
   static override styles = css`
     :host {
@@ -105,8 +106,20 @@ export class MetreActionMenu extends LitElement {
     // Items may arrive after connection, or the current row may become disabled.
     const { activeIndex } = this.menuState;
     if (activeIndex === null || this.items[activeIndex]?.disabled !== false) {
+      // Capture focus before Lit removes the row or its tabindex. An external
+      // focus target must not be disturbed by a background items update.
+      this.transferRowFocus = this.shadowRoot?.activeElement?.matches('[role="menuitem"]') === true;
       this.menuState = { ...this.menuState, activeIndex: firstEnabledIndex(this.items) };
     }
+  }
+
+  protected override updated(): void {
+    if (!this.transferRowFocus) {
+      return;
+    }
+    this.transferRowFocus = false;
+    const next = this.renderRoot.querySelector<HTMLElement>('[role="menuitem"][tabindex="0"]');
+    (next ?? this.anchorEl)?.focus();
   }
 
   private closeViaFocusManager(): void {

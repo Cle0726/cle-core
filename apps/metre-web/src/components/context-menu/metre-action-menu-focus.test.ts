@@ -78,6 +78,54 @@ describe("metre-action-menu keyboard focus", () => {
     expect(stops()).toHaveLength(0);
   });
 
+  it("keeps keyboard navigation working when the focused row is disabled or removed", async () => {
+    const { menu, root, rows, stops, press } = await mount();
+    rows()[1]!.focus();
+    await press("ArrowDown");
+    expect(root.activeElement).toBe(rows()[3]);
+
+    menu.items = items.map((item) => (item.id === "d" ? { ...item, disabled: true } : item));
+    await menu.updateComplete;
+    expect(root.activeElement).toBe(rows()[1]);
+    expect(stops()).toEqual([rows()[1]]);
+    await press("ArrowDown");
+    expect(root.activeElement).toBe(rows()[4]);
+
+    menu.items = items.slice(0, 3);
+    await menu.updateComplete;
+    expect(root.activeElement).toBe(rows()[1]);
+    expect(stops()).toEqual([rows()[1]]);
+  });
+
+  it.each([
+    { reason: "disabled", next: items.map((item) => ({ ...item, disabled: true })) },
+    { reason: "removed", next: [] },
+  ])("returns focus to the anchor when all rows are $reason", async ({ next }) => {
+    const { anchor, menu, rows, stops } = await mount();
+    rows()[1]!.focus();
+    menu.items = next;
+    await menu.updateComplete;
+    expect(stops()).toHaveLength(0);
+    expect(document.activeElement).toBe(anchor);
+
+    menu.items = items;
+    await menu.updateComplete;
+    expect(stops()).toEqual([rows()[1]]);
+    expect(document.activeElement).toBe(anchor);
+  });
+
+  it("does not pull focus back after the user leaves the menu", async () => {
+    const { menu, rows, stops } = await mount();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    rows()[3]!.focus();
+    outside.focus();
+    menu.items = items.slice(0, 3);
+    await menu.updateComplete;
+    expect(stops()).toEqual([rows()[1]]);
+    expect(document.activeElement).toBe(outside);
+  });
+
   it("only creates a tab stop once enabled items are available", async () => {
     const { menu, rows, stops } = await mount([]);
     expect(stops()).toHaveLength(0);
