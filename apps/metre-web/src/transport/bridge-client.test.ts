@@ -237,10 +237,10 @@ describe("AgentsBridgeClient read-only operations", () => {
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
-  it("listSessions() parses an array and drops malformed entries", async () => {
+  it("listSessions() parses valid sessions", async () => {
     const { client, request } = makeClient({
       request: async () => ({
-        sessions: [makeSnapshotPayload({ threadId: "a" }), { threadId: "" }, makeSnapshotPayload({ threadId: "b" })],
+        sessions: [makeSnapshotPayload({ threadId: "a" }), makeSnapshotPayload({ threadId: "b" })],
       }),
     });
     const sessions = await client.listSessions();
@@ -248,9 +248,22 @@ describe("AgentsBridgeClient read-only operations", () => {
     expect(request).toHaveBeenCalledWith("agents.bridge.listSessions");
   });
 
-  it("listSessions() returns an empty array for a malformed payload", async () => {
-    const { client } = makeClient({ request: async () => ({}) });
-    expect(await client.listSessions()).toEqual([]);
+  it.each([{}, { sessions: [makeSnapshotPayload(), { threadId: "" }] }])(
+    "listSessions() rejects malformed lists instead of silently hiding sessions", async (response) => {
+      const { client } = makeClient({ request: async () => response });
+      await expect(client.listSessions()).rejects.toBeInstanceOf(BridgeRequestError);
+    },
+  );
+
+  it("does not route an approval to the wrong backend when the session list is malformed", async () => {
+    const request = vi.fn(async () => ({ sessions: [makeSnapshotPayload({ status: "failed", pendingRequestIds: ["r-1"] })] }));
+    const dispatch = createExternalEngineDispatch({
+      rpc: { request }, getConnectionState: () => "connected", getMenu: () => null, onError: vi.fn(),
+    });
+    await expect(dispatch.request("thread.pending.resolve", { threadId: "t-1", requestId: "r-1", resolution: { decision: "approve" } }))
+      .rejects.toBeInstanceOf(BridgeRequestError);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("agents.bridge.listSessions");
   });
 
   it("propagates a transport rejection as a BridgeRequestError", async () => {

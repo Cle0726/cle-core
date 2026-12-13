@@ -272,14 +272,15 @@ export class AgentsBridgeClient {
     try {
       const raw = await this.ports.rpc.request("agents.bridge.listSessions");
       if (!isPlainRecord(raw) || !Array.isArray(raw.sessions)) {
-        return [];
+        throw new BridgeRequestError("agents.bridge.listSessions 返回了无法解析的会话列表");
       }
       const parsed: ExternalSessionSnapshot[] = [];
       for (const item of raw.sessions) {
         const session = parseSessionSnapshot(item);
-        if (session) {
-          parsed.push(session);
+        if (!session) {
+          throw new BridgeRequestError("agents.bridge.listSessions 返回了无法解析的会话快照");
         }
+        parsed.push(session);
       }
       return parsed;
     } catch (error) {
