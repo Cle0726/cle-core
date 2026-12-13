@@ -5,6 +5,7 @@
 // the method catalog/scope boundary, and (cxw6b) routing thread.pending.resolve/cancel to the
 // real exec/plugin approval managers and the agents-bridge external-engine path.
 import { describe, expect, it, vi } from "vitest";
+import { ThreadEventsClient } from "../../../ui/src/lib/thread-events/thread-events-client.js";
 import {
   CORE_GATEWAY_METHOD_SPECS,
   resolveCoreOperatorGatewayMethodScope,
@@ -97,6 +98,23 @@ type ReplayPayload = {
 };
 
 describe("thread.events.replay — reconnect and replay window", () => {
+  it("reconnects the real replay client across a replacement subsystem", async () => {
+    let subsystem = createThreadEventsSubsystem();
+    subsystem.events.append("restart", "before");
+    const client = new ThreadEventsClient({
+      bus: { emit() {} },
+      rpc: {
+        async request(method, params) {
+          return okPayload(await invoke(subsystem, method, { ...params }));
+        },
+      },
+    });
+    expect((await client.sync("restart"))?.events.map((event) => event.kind)).toEqual(["before"]);
+    subsystem = createThreadEventsSubsystem();
+    subsystem.events.append("restart", "after");
+    expect((await client.sync("restart"))?.events.map((event) => event.kind)).toEqual(["after"]);
+  });
+
   it("returns a fresh snapshot when the client reconnects to a different store", async () => {
     const before = createThreadEventsSubsystem();
     before.events.append("restart", "before");
