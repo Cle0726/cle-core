@@ -193,6 +193,19 @@ describe("metre-version-switcher", () => {
     expect(el.shadowRoot!.querySelector(".label")!.textContent).toBe("2 / 3");
   });
 
+  it("leaves browser history shortcuts alone", async () => {
+    const versions = [version({ id: "v1" }), version({ id: "v2" })];
+    const { el } = await mountSwitcher(model({ versions, currentIndex: 0 }));
+    const group = el.shadowRoot!.querySelector('[role="group"]')!;
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowRight", altKey: true, bubbles: true, cancelable: true,
+    });
+    group.dispatchEvent(event);
+    await el.updateComplete;
+    expect(event.defaultPrevented).toBe(false);
+    expect(el.shadowRoot!.querySelector(".label")!.textContent).toBe("1 / 2");
+  });
+
   it("ignores unrelated key presses", async () => {
     const versions = [version({ id: "v1" }), version({ id: "v2" })];
     const { el } = await mountSwitcher(model({ versions, currentIndex: 0 }));
