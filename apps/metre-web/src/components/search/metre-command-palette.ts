@@ -234,6 +234,11 @@ export class MetreCommandPalette extends LitElement {
     if (isImeEvent(event)) {
       return;
     }
+    // Options use aria-activedescendant; the combobox is this modal's only tab stop.
+    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Escape") {
       if (event.defaultPrevented) {
         this.dialogFocus.restoreAfterDismiss();
