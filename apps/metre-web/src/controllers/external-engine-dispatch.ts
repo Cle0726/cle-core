@@ -32,20 +32,47 @@ export function createExternalEngineDispatch(options: {
 }): Rpc {
   const bridge = new AgentsBridgeClient({ rpc: options.rpc, getConnectionState: options.getConnectionState });
   const queues = new Map<string, Promise<unknown>>();
-  async function dispatch(method: string, params: Readonly<Record<string, unknown>>, menu: EngineMenuState | null): Promise<unknown> {
+  const cancelVersions = new Map<string, number>();
+  const stopping = new Map<string, Promise<boolean>>();
+  const aborts = new Map<string, Promise<unknown>>();
+  function stopExternal(threadId: string): Promise<boolean> {
+    const existing = stopping.get(threadId);
+    if (existing) { return existing; }
+    const operation = (async () => {
+      const session = await bridge.getSession(threadId);
+      if (session?.status !== "open") { return false; }
+      await bridge.stop(threadId, { reason: "user-requested" });
+      return true;
+    })();
+    stopping.set(threadId, operation);
+    void operation.then(
+      () => { if (stopping.get(threadId) === operation) { stopping.delete(threadId); } },
+      () => { if (stopping.get(threadId) === operation) { stopping.delete(threadId); } },
+    );
+    return operation;
+  }
+  async function dispatch(method: string, params: Readonly<Record<string, unknown>>, menu: EngineMenuState | null, version?: number): Promise<unknown> {
     if (method === "chat.send" && typeof params.sessionKey === "string") {
       const selected = provider(menu?.selectedEngineId);
       if (selected) {
         const threadId = params.sessionKey;
+        const cancelled = () => version !== undefined && (cancelVersions.get(threadId) ?? 0) !== version;
+        if (cancelled()) { return { aborted: true }; }
         let session = await bridge.getSession(threadId);
+        if (cancelled()) { return { aborted: true }; }
         if (session?.status === "open" && session.provider !== selected) {
           await bridge.stop(threadId, { reason: "engine-switch" });
           session = null;
         }
+        if (cancelled()) { return { aborted: true }; }
         const model = menu?.selectedModelId ?? null;
         const policy = options.getPolicy?.();
         if (!session || session.status !== "open") {
           await bridge.start({ threadId, provider: selected, model, ...(policy ? { policy } : {}) });
+        }
+        if (cancelled()) {
+          await stopExternal(threadId);
+          return { aborted: true };
         }
         return bridge.sendTurn({ threadId, turnId: String(params.idempotencyKey), input: params.message, model, ...(policy ? { policy } : {}) });
       }
@@ -74,13 +101,32 @@ export function createExternalEngineDispatch(options: {
     async request(method, params = {}) {
       const menu = options.getMenu();
       try {
+        if (method === "chat.abort" && typeof params.sessionKey === "string") {
+          const key = params.sessionKey;
+          const pending = queues.get(key);
+          if (pending) {
+            cancelVersions.set(key, (cancelVersions.get(key) ?? 0) + 1);
+            const existingAbort = aborts.get(key);
+            if (existingAbort) { return await existingAbort; }
+            const abort = (async () => {
+              if (await stopExternal(key)) { return { aborted: true }; }
+              await pending.catch(() => {});
+              await stopExternal(key);
+              return { aborted: true };
+            })();
+            aborts.set(key, abort);
+            try { return await abort; } finally { if (aborts.get(key) === abort) { aborts.delete(key); } }
+          }
+        }
         // Serialize sends for the same thread so two rapid first turns cannot race start.
         if (method === "chat.send" && typeof params.sessionKey === "string" && provider(menu?.selectedEngineId)) {
           const key = params.sessionKey;
+          const version = cancelVersions.get(key) ?? 0;
           const previous = queues.get(key) ?? Promise.resolve();
-          const next = previous.catch(() => {}).then(() => dispatch(method, params, menu));
+          const abort = aborts.get(key);
+          const next = previous.catch(() => {}).then(() => abort).then(() => dispatch(method, params, menu, version));
           queues.set(key, next);
-          try { return await next; } finally { if (queues.get(key) === next) { queues.delete(key); } }
+          try { return await next; } finally { if (queues.get(key) === next) { queues.delete(key); cancelVersions.delete(key); } }
         }
         return await dispatch(method, params, menu);
       } catch (error) {

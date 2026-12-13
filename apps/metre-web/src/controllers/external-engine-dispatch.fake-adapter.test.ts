@@ -62,6 +62,81 @@ describe("W4 fake adapter: engine switch, serialization, disconnected", () => {
     expect(turns).toEqual(["one", "two"]);
   });
 
+  it("stops an external session opened after stop was requested, without sending queued turns", async () => {
+    const gateway = fakeGateway(null);
+    gateway.hold();
+    const menu: EngineMenuState = { engines: [], selectedEngineId: "claude", selectedModelId: null };
+    const rpc = createExternalEngineDispatch({ rpc: { request: gateway.request }, getConnectionState: () => "connected", getMenu: () => menu, onError: vi.fn() });
+    const first = rpc.request("chat.send", { sessionKey: "thread", message: "a", idempotencyKey: "one" });
+    const second = rpc.request("chat.send", { sessionKey: "thread", message: "b", idempotencyKey: "two" });
+    await vi.waitFor(() => expect(gateway.gates).toHaveLength(1));
+    const stopped = rpc.request("chat.abort", { sessionKey: "thread" });
+    const retry = rpc.request("chat.send", { sessionKey: "thread", message: "retry", idempotencyKey: "three" });
+    gateway.gates[0]?.();
+    await Promise.all([first, second, stopped, retry]);
+    expect(names(gateway.calls)).toContain("stop");
+    expect(gateway.calls.some((call) => call.method === "chat.abort")).toBe(false);
+    expect(gateway.calls.filter((call) => call.method === "agents.bridge.sendTurn").map((call) => call.params?.turnId)).toEqual(["three"]);
+    expect(names(gateway.calls).indexOf("stop")).toBeLessThan(names(gateway.calls).indexOf("sendTurn"));
+  });
+
+  it("stops an already running turn without waiting for the send response", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const calls: string[] = [];
+    const request = vi.fn(async (method: string) => {
+      calls.push(method);
+      if (method === "agents.bridge.getSession") { return { session: snapshot("claude") }; }
+      if (method === "agents.bridge.sendTurn") { await gate; return { result: {} }; }
+      if (method === "agents.bridge.stop") { return { session: snapshot("claude", { status: "closed" }) }; }
+      throw new Error(`unexpected method ${method}`);
+    });
+    const rpc = createExternalEngineDispatch({ rpc: { request }, getConnectionState: () => "connected", getMenu: () => ({ engines: [], selectedEngineId: "claude", selectedModelId: null }), onError: vi.fn() });
+    const send = rpc.request("chat.send", { sessionKey: "thread", message: "run", idempotencyKey: "one" });
+    await vi.waitFor(() => expect(calls).toContain("agents.bridge.sendTurn"));
+    await rpc.request("chat.abort", { sessionKey: "thread" });
+    expect(calls).toContain("agents.bridge.stop");
+    release();
+    await send;
+  });
+
+  it("honors another stop for a new turn queued while the first stop is pending", async () => {
+    const gateway = fakeGateway(null);
+    gateway.hold();
+    const rpc = createExternalEngineDispatch({ rpc: { request: gateway.request }, getConnectionState: () => "connected", getMenu: () => ({ engines: [], selectedEngineId: "claude", selectedModelId: null }), onError: vi.fn() });
+    const first = rpc.request("chat.send", { sessionKey: "thread", message: "first", idempotencyKey: "one" });
+    await vi.waitFor(() => expect(gateway.gates).toHaveLength(1));
+    const stop1 = rpc.request("chat.abort", { sessionKey: "thread" });
+    const second = rpc.request("chat.send", { sessionKey: "thread", message: "second", idempotencyKey: "two" });
+    const stop2 = rpc.request("chat.abort", { sessionKey: "thread" });
+    gateway.gates[0]?.();
+    await Promise.all([first, second, stop1, stop2]);
+    expect(names(gateway.calls)).not.toContain("sendTurn");
+    expect(names(gateway.calls)).toContain("stop");
+  });
+
+  it("reports a failed stop and does not send the cancelled turn", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let opened = false;
+    const request = vi.fn(async (method: string) => {
+      if (method === "agents.bridge.getSession") { return { session: opened ? snapshot("claude") : null }; }
+      if (method === "agents.bridge.start") { await gate; opened = true; return { session: snapshot("claude") }; }
+      if (method === "agents.bridge.stop") { throw new Error("stop failed"); }
+      throw new Error(`unexpected method ${method}`);
+    });
+    const rpc = createExternalEngineDispatch({ rpc: { request }, getConnectionState: () => "connected", getMenu: () => ({ engines: [], selectedEngineId: "claude", selectedModelId: null }), onError: vi.fn() });
+    const send = rpc.request("chat.send", { sessionKey: "thread", message: "run", idempotencyKey: "one" });
+    const sendResult = send.catch((error: unknown) => error);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith("agents.bridge.start", expect.anything()));
+    const abort = rpc.request("chat.abort", { sessionKey: "thread" });
+    const abortResult = abort.catch((error: unknown) => error);
+    release();
+    expect(await abortResult).toBeInstanceOf(Error);
+    expect(await sendResult).toBeInstanceOf(Error);
+    expect(request.mock.calls.some(([method]) => method === "agents.bridge.sendTurn")).toBe(false);
+  });
+
   it("does not block other threads while one thread is pending", async () => {
     const gateway = fakeGateway(null);
     gateway.hold();
