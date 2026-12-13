@@ -3,6 +3,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import path from "node:path";
 import { createInterface, type Interface as ReadlineInterface } from "node:readline";
+import { buildWindowsCmdExeCommandLine } from "../../process/windows-command.js";
 import {
   classifyAdapterFailure,
   createAdapterEvent,
@@ -24,8 +25,8 @@ const hasControlChar = (value: string): boolean =>
   value.includes("\r") || value.includes("\n") || value.includes("\0");
 
 // Windows .cmd/.bat files cannot be launched directly with shell:false on
-// modern Node (EINVAL). Resolve an absolute cmd.exe explicitly so no user or
-// provider string ever reaches a shell parser.
+// modern Node (EINVAL). Resolve an absolute cmd.exe and use the same checked
+// command-line builder as the other Windows subprocesses.
 const resolveWindowsCmdExe = (env: NodeJS.ProcessEnv): string => {
   const pick = (value: string | undefined): string | null => {
     const trimmed = typeof value === "string" ? value.trim() : "";
@@ -44,14 +45,22 @@ const resolveAntigravitySpawnSpec = (
   args: readonly string[],
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
-): { command: string; args: readonly string[] } => {
+): { command: string; args: readonly string[]; windowsVerbatimArguments?: true } => {
   if (hasControlChar(executable) || args.some(hasControlChar)) {
     throw new Error("Invalid control character in Antigravity ACP command");
   }
   if (platform === "win32" && WINDOWS_CMD_SHIM.test(executable)) {
+    let commandLine: string;
+    try {
+      commandLine = buildWindowsCmdExeCommandLine(executable, args);
+    } catch {
+      // Arguments may contain sensitive data: do not expose them in an error.
+      throw new Error("Unsafe Windows ACP shim command or argument");
+    }
     return {
       command: resolveWindowsCmdExe(env),
-      args: ["/d", "/c", executable, ...args],
+      args: ["/d", "/v:off", "/s", "/c", commandLine],
+      windowsVerbatimArguments: true,
     };
   }
   return { command: executable, args };
@@ -194,6 +203,7 @@ export class AntigravityTransport {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       shell: false,
+      ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     this.child = child;
     this.stderr = captureStderr(child.stderr);

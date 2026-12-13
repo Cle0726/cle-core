@@ -1,4 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AntigravityAdapter,
@@ -234,6 +237,37 @@ async function runAdapterTraps(
 }
 
 describe("antigravity transport", () => {
+  it.skipIf(process.platform !== "win32")(
+    "runs a real Windows shim in a path with spaces",
+    async () => {
+      const scratch = await mkdtemp(path.join(os.tmpdir(), "pinkie acp shim "));
+      const shim = path.join(scratch, "ACP Runner.cmd");
+      const script = path.join(scratch, "peer.cjs");
+      const argvFile = path.join(scratch, "received.json");
+      await writeFile(
+        script,
+        `require('node:fs').writeFileSync(process.env.PINKIE_ACP_TEST_ARGV, JSON.stringify(process.argv.slice(2)));\n${peer}`,
+      );
+      await writeFile(shim, `@"${process.execPath}" "${script}" %*\r\n`);
+      const transport = new AntigravityTransport({
+        executable: shim,
+        args: ["--cwd", "C:\\My Project", "mark!value"],
+        env: { PINKIE_ACP_TEST_ARGV: argvFile },
+      });
+      try {
+        await transport.open();
+        expect(JSON.parse(await readFile(argvFile, "utf8"))).toEqual([
+          "--cwd",
+          "C:\\My Project",
+          "mark!value",
+        ]);
+      } finally {
+        transport.close();
+        await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      }
+    },
+  );
+
   it("routes Windows .cmd shims through absolute cmd.exe with shell:false", async () => {
     const calls: Array<{
       command: string;
@@ -257,13 +291,70 @@ describe("antigravity transport", () => {
       expect(calls[0]?.command).toBe("D:\\Bin\\cmd.exe");
       expect(calls[0]?.args).toEqual([
         "/d",
+        "/v:off",
+        "/s",
         "/c",
-        "C:\\Tools\\agy_acp_server.cmd",
-        "--stdio",
-        "--verbose",
+        "C:\\Tools\\agy_acp_server.cmd --stdio --verbose",
       ]);
       expect(calls[0]?.options.shell).toBe(false);
+      expect(calls[0]?.options.windowsVerbatimArguments).toBe(true);
       expect(calls[0]?.options.env?.AGY_TEST).toBe("custom");
+    } finally {
+      transport.close();
+    }
+  });
+
+  it("rejects Windows command metacharacters before starting the shim without exposing arguments", async () => {
+    for (const unsafe of ["--arg=one&two", "--arg=one|two", "--arg=%SECRET%", "--arg=>file"]) {
+      let spawned = false;
+      const transport = new AntigravityTransport({
+        platform: "win32",
+        executable: "C:\\Tools\\agy_acp_server.cmd",
+        args: [unsafe],
+        spawnImpl: () => {
+          spawned = true;
+          throw new Error("must not spawn");
+        },
+      });
+      const error = await transport.initialize().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect(String(error)).not.toContain(unsafe);
+      expect(spawned).toBe(false);
+    }
+    let spawned = false;
+    const unsafePath = new AntigravityTransport({
+      platform: "win32",
+      executable: "C:\\Tools&unexpected\\agy_acp_server.cmd",
+      spawnImpl: () => {
+        spawned = true;
+        throw new Error("must not spawn");
+      },
+    });
+    await expect(unsafePath.initialize()).rejects.toThrow("Unsafe Windows ACP shim");
+    expect(spawned).toBe(false);
+  });
+
+  it("quotes a shim and arguments containing spaces as one cmd command line", async () => {
+    const calls: Array<{ args: readonly string[]; options: SpawnOptions }> = [];
+    const transport = new AntigravityTransport({
+      platform: "win32",
+      executable: "C:\\Program Files\\Agent\\agy_acp_server.cmd",
+      args: ["--cwd", "C:\\My Project"],
+      spawnImpl: (command, args, options) => {
+        calls.push({ args, options });
+        return spawnFake(command, args, options);
+      },
+    });
+    try {
+      await transport.open();
+      expect(calls[0]?.args).toEqual([
+        "/d",
+        "/v:off",
+        "/s",
+        "/c",
+        '""C:\\Program Files\\Agent\\agy_acp_server.cmd" --cwd "C:\\My Project""',
+      ]);
+      expect(calls[0]?.options.windowsVerbatimArguments).toBe(true);
     } finally {
       transport.close();
     }
