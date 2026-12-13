@@ -98,6 +98,43 @@ describe("metre-thinking-block", () => {
     expect(captured).toBe(true);
   });
 
+  it("keeps the pin out of the disclosure and region names with sibling native buttons", async () => {
+    const { el } = await mountBlock({ status: "thinking", text: "示例" });
+    const root = el.shadowRoot!;
+    const header = root.querySelector<HTMLButtonElement>("button.header")!;
+    const pin = root.querySelector(".pin")!;
+    expect(pin).toBeInstanceOf(HTMLButtonElement);
+    expect(pin.getAttribute("type")).toBe("button");
+    expect(pin.parentElement).toBe(header.parentElement);
+    expect(header.textContent).not.toContain("钉住");
+    expect(root.querySelector(".body")!.getAttribute("aria-labelledby")).toBe(header.id);
+  });
+
+  it("reflects the controlled pin state and emits one pin request without toggling disclosure", async () => {
+    const { el } = await mountBlock({ status: "done", text: "示例" });
+    const pin = el.shadowRoot!.querySelector<HTMLButtonElement>(".pin")!;
+    const header = el.shadowRoot!.querySelector<HTMLButtonElement>(".header")!;
+    const requests: boolean[] = [];
+    el.addEventListener(MetreThinkingPinEvent.type, (event) => {
+      requests.push((event as MetreThinkingPinEvent).pinned);
+    });
+
+    expect(pin.getAttribute("aria-pressed")).toBe("false");
+    pin.click();
+    await el.updateComplete;
+    expect(requests).toEqual([true]);
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(pin.getAttribute("aria-pressed")).toBe("false");
+
+    el.pinned = true;
+    await el.updateComplete;
+    expect(pin.getAttribute("aria-pressed")).toBe("true");
+    pin.click();
+    await el.updateComplete;
+    expect(requests).toEqual([true, false]);
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("applies a static (non-animated) indicator class when reducedMotion is set", async () => {
     const { el } = await mountBlock({ status: "thinking", text: "x" }, false, true);
     const indicator = el.shadowRoot!.querySelector(".indicator");
