@@ -249,6 +249,67 @@ describe("GatewayClient request correlation", () => {
 });
 
 describe("GatewayClient reconnect", () => {
+  it("keeps the in-progress connection when start is called twice", () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.start();
+    expect(connectCount()).toBe(1);
+    first.fire("open");
+    first.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    first.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    expect(client.getState()).toBe("connected");
+  });
+
+  it("keeps an in-flight request and connection when start is called while connected", async () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    first.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    first.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    const response = client.request("sessions.list", {});
+    const requestId = (JSON.parse(first.sent.at(-1)!) as { id: string }).id;
+    client.start();
+    expect(connectCount()).toBe(1);
+    first.fire("message", { data: JSON.stringify({ type: "res", id: requestId, ok: true, payload: { sessions: [] } }) });
+    await expect(response).resolves.toEqual({ sessions: [] });
+    expect(client.getState()).toBe("connected");
+  });
+
+  it("manual start during the reconnect delay retries immediately without a duplicate timer", () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount, fireLatestTimer } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    first.fire("close");
+    expect(client.getState()).toBe("reconnecting");
+    client.start();
+    expect(connectCount()).toBe(2);
+    second.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "new" } }) });
+    second.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    fireLatestTimer();
+    expect(connectCount()).toBe(2);
+    expect(client.getState()).toBe("connected");
+  });
+
+  it("can start a fresh connection after an intentional stop", () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.stop();
+    expect(first.closed).toBe(true);
+    client.start();
+    expect(connectCount()).toBe(2);
+    expect(client.getState()).toBe("connecting");
+  });
+
   it("backs off exponentially across actual reconnect attempts", () => {
     const first = fakeSocket();
     const second = fakeSocket();

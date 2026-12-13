@@ -117,7 +117,7 @@ export class GatewayClient {
   }
 
   start(): void {
-    if (this.disposed) {
+    if (this.disposed || this.socket) {
       return;
     }
     this.intentionallyClosed = false;
