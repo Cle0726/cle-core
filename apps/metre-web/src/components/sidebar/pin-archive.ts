@@ -18,8 +18,8 @@ export interface SidebarGroup {
 /**
  * Groups flattened (already-filtered) nodes into pinned / active / archived
  * buckets, preserving each bucket's relative input order. A root session
- * carries its own pinned/archived state in `metaByKey`; children are never
- * independently grouped away from an active ancestor — callers should pass
+ * carries its own pinned/archived state in `metaByKey`; unmarked descendants inherit the
+ * nearest ancestor’s group — callers should pass
  * already-flattened, already-filtered nodes (post keyword/status filter) so
  * a child matching a filter still surfaces under its parent's bucket.
  *
@@ -33,15 +33,15 @@ export function groupSidebarSessions(
   const pinned: SessionTreeNode[] = [];
   const active: SessionTreeNode[] = [];
   const archived: SessionTreeNode[] = [];
+  const byDepth: SessionTreeNode[][] = [];
   for (const node of nodes) {
     const meta = metaByKey.get(node.session.key);
-    if (meta?.archived === true) {
-      archived.push(node);
-    } else if (meta?.pinned === true) {
-      pinned.push(node);
-    } else {
-      active.push(node);
-    }
+    // Flattening is depth-first. Explicit per-session actions still take priority.
+    byDepth.length = node.depth;
+    const parentGroup = byDepth[node.depth - 1] ?? active;
+    const group = meta?.archived ? archived : meta?.pinned ? pinned : parentGroup;
+    group.push(node);
+    byDepth.push(group);
   }
   const groups: SidebarGroup[] = [];
   if (pinned.length > 0) {
