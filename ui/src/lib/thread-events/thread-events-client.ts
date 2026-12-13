@@ -234,8 +234,10 @@ export class ThreadEventsClient {
     }
     const state = this.stateOf(envelope.threadId);
     const incomingStream = typeof envelope.streamId === "string" ? envelope.streamId : null;
+    let streamChanged = false;
     if (incomingStream && state.streamId && incomingStream !== state.streamId) {
       this.resetStream(state, envelope.threadId, incomingStream);
+      streamChanged = true;
     } else if (incomingStream && !state.streamId) {
       state.streamId = incomingStream;
     }
@@ -244,6 +246,9 @@ export class ThreadEventsClient {
       return false;
     }
     this.emitUpdated(envelope.threadId, { mode: "delta", cursor: state.cursor, count: 1 });
+    if (streamChanged) {
+      void this.sync(envelope.threadId);
+    }
     return true;
   }
 

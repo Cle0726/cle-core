@@ -118,6 +118,22 @@ describe("ThreadEventsClient RPC method resolution", () => {
 });
 
 describe("ThreadEventsClient delta and snapshot reconciliation", () => {
+  it("automatically catches up when a live event first reveals a restarted gateway", async () => {
+    const request = vi.fn(async () => ({
+      events: [envelope(1, "t1", "missed", { streamId: "new" })],
+      synchronized: true,
+      mode: "snapshot",
+      lastSequence: 1,
+      streamId: "new",
+    }));
+    const client = new ThreadEventsClient(createPorts({ rpc: createRpc(request) }));
+    client.ingest(envelope(5, "t1", "old", { streamId: "old" }));
+    client.ingest(envelope(2, "t1", "live", { streamId: "new" }));
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(client.getState("t1").synchronized).toBe(true));
+    expect(client.getState("t1").events.map((event) => event.kind)).toEqual(["missed", "live"]);
+  });
+
   it("replaces old events when a restarted gateway reuses a sequence", async () => {
     const request = vi.fn(async (_method: string, _params: Readonly<Record<string, unknown>>) => ({
       events: [envelope(1, "t1", "after", { streamId: "new" })],
@@ -206,7 +222,8 @@ describe("ThreadEventsClient delta and snapshot reconciliation", () => {
     const client = new ThreadEventsClient(createPorts({ rpc: createRpc(request) }));
     client.ingest(envelope(9, "t1", "old", { streamId: "old" }));
     client.ingest(envelope(2, "t1", "live", { streamId: "new" }));
-    const state = await client.sync("t1");
+    await vi.waitFor(() => expect(client.getState("t1").synchronized).toBe(true));
+    const state = client.getState("t1");
     expect(request.mock.calls[0]?.[1]).toEqual({ threadId: "t1" });
     expect(state?.events.map((event) => event.kind)).toEqual(["missed", "live"]);
   });
