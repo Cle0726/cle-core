@@ -65,6 +65,10 @@ describe("parseSessionSnapshot", () => {
     expect(parseSessionSnapshot(makeSnapshotPayload({ status }))).toBeNull();
   });
 
+  it.each([undefined, null, "r-1", ["r-1", 42]])("rejects an invalid pending request list %s", (pendingRequestIds) => {
+    expect(parseSessionSnapshot(makeSnapshotPayload({ pendingRequestIds }))).toBeNull();
+  });
+
   it("rejects a non-object payload", () => {
     expect(parseSessionSnapshot(null)).toBeNull();
     expect(parseSessionSnapshot("nope")).toBeNull();
@@ -264,6 +268,16 @@ describe("AgentsBridgeClient read-only operations", () => {
       .rejects.toBeInstanceOf(BridgeRequestError);
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith("agents.bridge.listSessions");
+  });
+
+  it("does not route an approval when a session hides its pending requests", async () => {
+    const request = vi.fn(async () => ({ sessions: [makeSnapshotPayload({ pendingRequestIds: "r-1" })] }));
+    const dispatch = createExternalEngineDispatch({
+      rpc: { request }, getConnectionState: () => "connected", getMenu: () => null, onError: vi.fn(),
+    });
+    await expect(dispatch.request("thread.pending.resolve", { threadId: "t-1", requestId: "r-1", resolution: { decision: "approve" } }))
+      .rejects.toBeInstanceOf(BridgeRequestError);
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("propagates a transport rejection as a BridgeRequestError", async () => {
