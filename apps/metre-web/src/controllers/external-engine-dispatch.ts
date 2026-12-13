@@ -10,8 +10,18 @@ function provider(id: string | null | undefined): ExternalProviderName | null {
   return id === "claude" || id === "codex" || id === "antigravity" ? id : null;
 }
 
+class ExternalTurnCancelledError extends Error {
+  constructor() {
+    super("已停止，消息未发送");
+    this.name = "ExternalTurnCancelledError";
+  }
+}
+
 /** Never expose raw provider output: it may contain sensitive details. */
 export function describeDispatchError(error: unknown): { message: string; code?: number } {
+  if (error instanceof ExternalTurnCancelledError) {
+    return { message: error.message };
+  }
   const detail = error instanceof Error ? error.message.toLowerCase() : "";
   if (/quota|rate.limit|429/.test(detail)) {
     return { code: 429, message: "外部引擎额度不足，请稍后重试" };
@@ -58,14 +68,14 @@ export function createExternalEngineDispatch(options: {
       if (selected) {
         const threadId = params.sessionKey;
         const cancelled = () => version !== undefined && (cancelVersions.get(threadId) ?? 0) !== version;
-        if (cancelled()) { return { aborted: true }; }
+        if (cancelled()) { throw new ExternalTurnCancelledError(); }
         let session = await bridge.getSession(threadId);
-        if (cancelled()) { return { aborted: true }; }
+        if (cancelled()) { throw new ExternalTurnCancelledError(); }
         if (session?.status === "open" && session.provider !== selected) {
           await bridge.stop(threadId, { reason: "engine-switch" });
           session = null;
         }
-        if (cancelled()) { return { aborted: true }; }
+        if (cancelled()) { throw new ExternalTurnCancelledError(); }
         const model = menu?.selectedModelId ?? null;
         const policy = options.getPolicy?.();
         if (!session || session.status !== "open") {
@@ -78,7 +88,7 @@ export function createExternalEngineDispatch(options: {
         }
         if (cancelled()) {
           await stopExternal(threadId);
-          return { aborted: true };
+          throw new ExternalTurnCancelledError();
         }
         return bridge.sendTurn({ threadId, turnId: String(params.idempotencyKey), input: params.message, model, ...(policy ? { policy } : {}) });
       }

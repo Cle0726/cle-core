@@ -76,6 +76,7 @@ describe("Metre external engine startup cancellation", () => {
         message: "hello",
         idempotencyKey: "one",
       });
+      const sendResult = send.catch((error: unknown) => error);
       await vi.waitFor(() => expect(ensureThread).toHaveBeenCalledTimes(1));
       const stop = dispatch.request("chat.abort", { sessionKey: "thread" });
       await new Promise<void>((resolve) => {
@@ -83,7 +84,8 @@ describe("Metre external engine startup cancellation", () => {
       });
       expect(unloadThread).not.toHaveBeenCalled();
       release();
-      await Promise.all([send, stop]);
+      const [error] = await Promise.all([sendResult, stop]);
+      expect(error).toMatchObject({ message: "已停止，消息未发送" });
       expect(startTurn).not.toHaveBeenCalled();
       expect(bridge.getSession("thread")?.status).toBe("closed");
       expect(unloadThread).toHaveBeenCalledTimes(1);
