@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createExternalEngineDispatch } from "../controllers/external-engine-dispatch.js";
 
 import {
   AgentsBridgeClient,
@@ -58,6 +59,10 @@ describe("parseSessionSnapshot", () => {
 
   it("rejects an unknown provider name", () => {
     expect(parseSessionSnapshot(makeSnapshotPayload({ provider: "unknown-engine" }))).toBeNull();
+  });
+
+  it.each([undefined, null, "pending", "failed", "OPEN"])("rejects an unknown session status %s", (status) => {
+    expect(parseSessionSnapshot(makeSnapshotPayload({ status }))).toBeNull();
   });
 
   it("rejects a non-object payload", () => {
@@ -205,6 +210,31 @@ describe("AgentsBridgeClient read-only operations", () => {
   it("getSession() returns null when the gateway has no session", async () => {
     const { client } = makeClient({ request: async () => ({ session: null }) });
     expect(await client.getSession("missing")).toBeNull();
+  });
+
+  it.each([
+    {},
+    { session: makeSnapshotPayload({ status: "failed" }) },
+    { session: makeSnapshotPayload({ threadId: "other" }) },
+  ])("getSession() rejects an invalid or mismatched response instead of treating it as no session", async (response) => {
+    const { client } = makeClient({ request: async () => response });
+    await expect(client.getSession("t-1")).rejects.toBeInstanceOf(BridgeRequestError);
+  });
+
+  it("does not start or send an external turn when the session response is invalid", async () => {
+    const request = vi.fn(async () => ({ session: makeSnapshotPayload({ status: "failed" }) }));
+    const onError = vi.fn();
+    const dispatch = createExternalEngineDispatch({
+      rpc: { request },
+      getConnectionState: () => "connected",
+      getMenu: () => ({ engines: [], selectedEngineId: "claude", selectedModelId: null }),
+      onError,
+    });
+    await expect(dispatch.request("chat.send", { sessionKey: "t-1", message: "hi", idempotencyKey: "1" }))
+      .rejects.toBeInstanceOf(BridgeRequestError);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("agents.bridge.getSession", { threadId: "t-1" });
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it("listSessions() parses an array and drops malformed entries", async () => {
