@@ -11,11 +11,12 @@
 // `role="menu"` / `role="menuitem"` only; no third-party brand words, no
 // subtitle/explainer text, no `!important`.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { FocusManager } from "../../a11y/focus-manager.js";
 import {
   INITIAL_ACTION_MENU_STATE,
+  firstEnabledIndex,
   handleActionMenuKeydown,
   openActionMenu,
   type ActionMenuItem,
@@ -97,6 +98,17 @@ export class MetreActionMenu extends LitElement {
     }
   }
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (!changed.has("items")) {
+      return;
+    }
+    // Items may arrive after connection, or the current row may become disabled.
+    const { activeIndex } = this.menuState;
+    if (activeIndex === null || this.items[activeIndex]?.disabled !== false) {
+      this.menuState = { ...this.menuState, activeIndex: firstEnabledIndex(this.items) };
+    }
+  }
+
   private closeViaFocusManager(): void {
     if (this.focusManager?.hasLayer(this.layerId) === true) {
       // dismissLayer() calls onDismiss() and restores focus to anchorEl -- this is the
@@ -121,6 +133,10 @@ export class MetreActionMenu extends LitElement {
     event.preventDefault();
     if (outcome.type === "navigate") {
       this.menuState = outcome.nextState;
+      const { activeIndex } = outcome.nextState;
+      if (activeIndex !== null) {
+        this.renderRoot.querySelectorAll<HTMLElement>('[role="menuitem"]')[activeIndex]?.focus();
+      }
       return;
     }
     if (outcome.type === "close") {
@@ -179,7 +195,12 @@ export class MetreActionMenu extends LitElement {
         aria-disabled=${item.disabled ? "true" : "false"}
         data-active=${isActive ? "true" : "false"}
         data-pending-confirm=${isPendingConfirm ? "true" : "false"}
-        tabindex="-1"
+        tabindex=${item.disabled ? nothing : isActive ? 0 : -1}
+        @focus=${() => {
+          if (!item.disabled && this.menuState.activeIndex !== index) {
+            this.menuState = { ...this.menuState, activeIndex: index };
+          }
+        }}
         @click=${() => this.handleItemClick(item, index)}
       >
         ${isPendingConfirm ? `${item.label}？` : item.label}
