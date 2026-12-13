@@ -12,10 +12,13 @@ const script = "tools/pr-shots/metre-tool-output-copy-acceptance.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const baseline = "acc9fc7ed986199acbda60ef417edb00c94e9c85";
 const previousHelper = "1b2e53b5e8b9340994fe083fe705cd30382c1de7";
-const candidate = "8969eeacf91933c4daf8875820b35006620cfd06";
+const verifiedHelper = "5d19babe146c9469a8c2456b979dd7bf487f44e9";
+const previousProduct = "8969eeacf91933c4daf8875820b35006620cfd06";
+const candidate = "c5402307264632f2a62567a31a936af6e7adbe28";
+const productTS = "apps/metre-web/src/components/tool-cards/metre-tool-card.ts";
 const product = {
   "apps/metre-web/src/components/tool-cards/metre-tool-card.test.ts": "94c5fa75876234f4ef44a91da89f383fbea3f614",
-  "apps/metre-web/src/components/tool-cards/metre-tool-card.ts": "30981eb2f63e099634373917cef0969a3f25fa0e",
+  [productTS]: "208536b668e11647b20dc8e07db6dc635fcebbcd",
 };
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
@@ -33,7 +36,10 @@ const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8"
 assert.equal(git("rev-parse", "HEAD"), appPin);
 assert.equal(git("rev-list", "--parents", "-n", "1", previousHelper), previousHelper + " " + baseline);
 assert.equal(git("rev-parse", previousHelper + ":" + script), "ad07f2f7ae44078d185b9795c3a50e1dd4f156f8");
-assert.equal(git("rev-list", "--parents", "-n", "1", helper), helper + " " + previousHelper);
+assert.equal(git("rev-list", "--parents", "-n", "1", verifiedHelper), verifiedHelper + " " + previousHelper);
+assert.equal(git("rev-parse", verifiedHelper + ":" + script), "538737bfff009498e6bc89e913fb436af132810b");
+assert.equal(git("rev-list", "--parents", "-n", "1", helper), helper + " " + verifiedHelper);
+assert.equal(git("diff", "--name-only", "--no-renames", verifiedHelper, helper), script);
 assert.equal(git("diff", "--name-only", "--no-renames", previousHelper, helper), script);
 assert.equal(git("diff", "--name-only", "--no-renames", baseline, helper), script);
 const helperBlob = git("rev-parse", helper + ":" + script);
@@ -43,7 +49,17 @@ assert.equal(
   "",
 );
 if (phase === "candidate") {
-  assert.equal(git("rev-list", "--parents", "-n", "1", appPin), appPin + " " + baseline);
+  assert.equal(git("rev-list", "--parents", "-n", "1", previousProduct), previousProduct + " " + baseline);
+  assert.equal(git("rev-list", "--parents", "-n", "1", appPin), appPin + " " + previousProduct);
+  assert.equal(git("rev-parse", previousProduct + ":" + productTS), "30981eb2f63e099634373917cef0969a3f25fa0e");
+  assert.equal(git("diff", "--numstat", "--no-renames", previousProduct, appPin), "6\t2\t" + productTS);
+  const before = git("show", previousProduct + ":" + productTS);
+  const bracesOnly = before
+    .replace("if (!this.dispatchEvent(new MetreToolCardCopyEvent(redacted))) return;",
+      "if (!this.dispatchEvent(new MetreToolCardCopyEvent(redacted))) {\n      return;\n    }")
+    .replace("if (attempt === this.copyAttempt) this.copyResult = result;",
+      "if (attempt === this.copyAttempt) {\n      this.copyResult = result;\n    }");
+  assert.ok(bracesOnly !== before && bracesOnly === git("show", appPin + ":" + productTS), "two braces-only hunks");
   assert.deepEqual(
     git("diff", "--name-only", "--no-renames", baseline, appPin).split("\n").toSorted(),
     Object.keys(product).toSorted(),
