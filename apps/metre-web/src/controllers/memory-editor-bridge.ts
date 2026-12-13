@@ -86,7 +86,7 @@ export class MemoryEditorBridge {
   private readonly listeners = new Set<Listener>();
 
   // Capture by identity: even A → B → A invalidates A's earlier operations.
-  private session: { readonly key: string };
+  private session: { readonly key: string } | null;
   // Only the newest list can publish; track writes confirmed while it is in flight.
   private pendingList: Map<string, MemoryItem | null> | null = null;
   private items: readonly MemoryItem[] = [];
@@ -115,10 +115,19 @@ export class MemoryEditorBridge {
   }
 
   setSessionKey(key: string): void {
-    if (this.session.key === key) {
-      return;
+    if (this.session && this.session.key !== key) {
+      this.resetSession(key);
     }
-    this.session = { key };
+  }
+
+  /** Prevent undispatched requests and discard late UI results. Sent RPCs are not aborted. */
+  dispose(): void {
+    this.listeners.clear();
+    this.resetSession(null);
+  }
+
+  private resetSession(key: string | null): void {
+    this.session = key === null ? null : { key };
     this.pendingList = null;
     this.items = [];
     this.busyIds = new Set();
@@ -144,12 +153,15 @@ export class MemoryEditorBridge {
   }
 
   async load(category?: string): Promise<void> {
+    const session = this.session;
+    if (!session) {
+      return;
+    }
     if (this.locked) {
       this.error = LOCKED_ERROR;
       this.emit();
       return;
     }
-    const session = this.session;
     const confirmed = new Map<string, MemoryItem | null>();
     this.pendingList = confirmed;
     this.loading = true;
@@ -197,6 +209,10 @@ export class MemoryEditorBridge {
   }
 
   async editItem(id: string, nextText: string): Promise<void> {
+    const session = this.session;
+    if (!session) {
+      return;
+    }
     if (this.locked) {
       this.error = LOCKED_ERROR;
       this.emit();
@@ -218,7 +234,6 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
-    const session = this.session;
     this.setBusy(id, true);
     this.error = null;
     this.emit();
@@ -249,6 +264,10 @@ export class MemoryEditorBridge {
   }
 
   async togglePin(id: string, pinned: boolean): Promise<void> {
+    const session = this.session;
+    if (!session) {
+      return;
+    }
     if (this.locked) {
       this.error = LOCKED_ERROR;
       this.emit();
@@ -259,7 +278,6 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
-    const session = this.session;
     this.setBusy(id, true);
     this.error = null;
     this.emit();
@@ -290,6 +308,10 @@ export class MemoryEditorBridge {
   }
 
   async deleteItem(id: string): Promise<void> {
+    const session = this.session;
+    if (!session) {
+      return;
+    }
     if (this.locked) {
       this.error = LOCKED_ERROR;
       this.emit();
@@ -300,7 +322,6 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
-    const session = this.session;
     this.setBusy(id, true);
     this.error = null;
     this.emit();
@@ -351,7 +372,7 @@ export class MemoryEditorBridge {
 
   private buildSnapshot(): MemoryEditorBridgeSnapshot {
     return {
-      sessionKey: this.session.key,
+      sessionKey: this.session?.key ?? "",
       items: this.items,
       loading: this.loading,
       supported: this.supported,
