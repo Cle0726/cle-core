@@ -35,14 +35,14 @@ export function buildVoiceTitleMap(
   return map;
 }
 
-/** Maps the snapshot's plan steps onto 节目单's step list -- a direct field copy. */
+/** Maps the snapshot's plan states to the labels understood by 节目单. */
 export function projectProgramSteps(
   snapshot: MetreBoardSnapshotView | null | undefined,
 ): readonly ProgramStepItem[] {
   return (snapshot?.plan ?? []).map((step) => ({
     id: step.id,
     text: step.text,
-    state: step.state,
+    state: step.state === "completed" ? "done" : step.state === "in_progress" ? "active" : "pending",
   }));
 }
 
