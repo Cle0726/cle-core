@@ -289,10 +289,16 @@ function getOptionId(item: PaletteItem): string {
 // At shadow boundaries activeElement points to a host, not the actual focused control.
 function dialogFocus(doc: Document) {
   let focused = doc.activeElement;
-  let dialog = focused?.closest("dialog[open]") ?? null;
   while (focused?.shadowRoot?.activeElement) {
     focused = focused.shadowRoot.activeElement;
-    dialog = focused.closest("dialog[open]") ?? dialog;
+  }
+  // Slotted controls belong to the dialog around their slot, not their light-DOM parent.
+  let dialog = focused;
+  while (dialog && !dialog.matches("dialog[open]")) {
+    dialog =
+      dialog.assignedSlot ??
+      dialog.parentElement ??
+      (dialog.parentNode instanceof ShadowRoot ? dialog.parentNode.host : null);
   }
   return { focused, dialog };
 }
