@@ -575,7 +575,10 @@ it("re-registers the formatter when an extension replaces it for the same langua
   ]);
 });
 
-function serverFixture(languages: string[] = ["python"]) {
+function serverFixture(
+  languages: string[] = ["python"],
+  setup?: (monaco: MonacoApi, wb: WorkbenchHost) => void,
+) {
   vi.useFakeTimers();
   const { monaco, wb, rpc } = fixture();
   Object.assign(monaco, { Uri: { file: (s: string) => new URL("file://" + s) } });
@@ -630,6 +633,7 @@ function serverFixture(languages: string[] = ["python"]) {
       } as unknown as NonNullable<(typeof wb.state.tabs)[number]["model"]>,
     });
   }
+  setup?.(monaco, wb);
   const feature = createCodeEditorFeature({ monaco, workbench: wb });
   cleanups.push(feature.dispose);
   feature.mount();
@@ -698,4 +702,162 @@ it("uses the gateway shell key and the protocol shellscript document id", async 
   expect(
     f.sent.find((m) => m.method === "textDocument/didOpen")?.params.textDocument?.languageId,
   ).toBe("shellscript");
+});
+
+const editRange = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+const change = { range: editRange, newText: "z" };
+const firstUri = "file:///demo/file.c",
+  secondUri = "file:///demo/file.cpp";
+async function workspaceFixture() {
+  const writes = [vi.fn(), vi.fn()];
+  let rename!: () => Promise<unknown>, actions!: () => Promise<unknown>;
+  const versions = [7, 8];
+  const f = serverFixture(["c", "cpp"], (monaco, wb) => {
+    Object.assign(monaco.Uri, {
+      parse: (uri: string) => ({ fsPath: new URL(uri).pathname }),
+      from: ({ path }: { path: string }) => "pinkie:" + path,
+    });
+    Object.assign(monaco, { Range: vi.fn() });
+    Object.assign(monaco.editor, {
+      getModel: (uri: string) => wb.state.tabs.find((t) => t.model?.uri.toString() === uri)?.model,
+    });
+    Object.assign(wb.editor!, { getModel: () => null });
+    wb.state.tabs.forEach((tab, i) =>
+      Object.assign(tab.model!, {
+        pushEditOperations: writes[i],
+        getVersionId: () => versions[i],
+        getLineCount: () => 1,
+        getLineMaxColumn: () => 4,
+      }),
+    );
+    Object.assign(monaco.languages, {
+      registerRenameProvider: (
+        lang: string,
+        p: { provideRenameEdits: (...args: unknown[]) => Promise<unknown> },
+      ) => {
+        if (lang === "c") {
+          rename = () =>
+            p.provideRenameEdits(wb.state.tabs[0].model, { lineNumber: 1, column: 1 }, "z");
+        }
+        return { dispose: vi.fn() };
+      },
+      registerCodeActionProvider: (
+        lang: string,
+        p: { provideCodeActions: (...args: unknown[]) => Promise<unknown> },
+      ) => {
+        if (lang === "c") {
+          actions = () =>
+            p.provideCodeActions(
+              wb.state.tabs[0].model,
+              { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 2 },
+              { markers: [] },
+            );
+        }
+        return { dispose: vi.fn() };
+      },
+    });
+  });
+  await f.ready();
+  const client = [...f.wb.lspClients!.values()][0];
+  client.caps.codeActionProvider = true;
+  const apply = (edit: unknown) => {
+    f.event({ message: { method: "workspace/applyEdit", id: 98, params: { edit } } });
+    return f.sent.at(-1);
+  };
+  return {
+    ...f,
+    writes,
+    apply,
+    versions,
+    rename,
+    actions,
+    respond: (result: unknown) => f.event({ message: { id: f.sent.at(-1)?.id, result } }),
+  };
+}
+it.each(["missing", "readOnly", "version", "resource", "root", "range"])(
+  "rejects the whole workspace edit for %s",
+  async (reason) => {
+    const f = await workspaceFixture();
+    if (reason === "readOnly") {
+      f.wb.state.tabs[1].readOnly = true;
+    }
+    if (reason === "root") {
+      f.wb.state.root = "/elsewhere";
+    }
+    const other =
+      reason === "resource"
+        ? { kind: "delete", uri: secondUri }
+        : {
+            textDocument: {
+              uri: reason === "missing" ? "file:///demo/closed.c" : secondUri,
+              version: reason === "version" ? 9 : 1,
+            },
+            edits:
+              reason === "range"
+                ? [{ ...change, range: { start: editRange.start, end: { line: 9, character: 0 } } }]
+                : [change],
+          };
+    const reply = f.apply({
+      documentChanges: [{ textDocument: { uri: firstUri, version: 1 }, edits: [change] }, other],
+    });
+    expect(f.writes[0]).not.toHaveBeenCalled();
+    expect(f.writes[1]).not.toHaveBeenCalled();
+    expect(reply).toMatchObject({ id: 98, result: { applied: false } });
+  },
+);
+it("applies a valid cross-file edit and acknowledges it", async () => {
+  const f = await workspaceFixture();
+  expect(f.apply({ changes: { [firstUri]: [change], [secondUri]: [change] } })).toMatchObject({
+    id: 98,
+    result: { applied: true },
+  });
+  for (const write of f.writes) {
+    expect(write).toHaveBeenCalledOnce();
+  }
+});
+it("rejects rename after another target was edited", async () => {
+  const f = await workspaceFixture();
+  const pending = f.rename();
+  f.versions[1]++;
+  f.respond({ changes: { [firstUri]: [change], [secondUri]: [change] } });
+  expect(await pending).toBeNull();
+});
+it("pins rename to Monaco model versions rather than LSP versions", async () => {
+  const f = await workspaceFixture();
+  const pending = f.rename();
+  f.respond({
+    documentChanges: [{ textDocument: { uri: secondUri, version: 1 }, edits: [change] }],
+  });
+  expect(await pending).toMatchObject({ edits: [{ versionId: 8 }] });
+});
+it("keeps only complete writable code actions", async () => {
+  const f = await workspaceFixture();
+  const pending = f.actions();
+  f.respond([
+    {
+      title: "bad",
+      edit: { changes: { [firstUri]: [change], "file:///demo/closed.c": [change] } },
+    },
+    { title: "ok", edit: { changes: { [firstUri]: [change] } } },
+  ]);
+  expect(await pending).toMatchObject({
+    actions: [{ title: "ok", edit: { edits: [{ versionId: 7 }] } }],
+  });
+});
+it("rejects overlapping edits before writing any target", async () => {
+  const f = await workspaceFixture();
+  expect(
+    f.apply({ changes: { [firstUri]: [change], [secondUri]: [change, change] } }),
+  ).toMatchObject({ result: { applied: false } });
+  for (const write of f.writes) {
+    expect(write).not.toHaveBeenCalled();
+  }
+});
+it("does not repeat a delivered change when save follows the debounce", async () => {
+  const f = restoredFixture();
+  await vi.advanceTimersByTimeAsync(1);
+  f.edit();
+  await vi.advanceTimersByTimeAsync(200);
+  f.signal("save");
+  expect(f.messages.slice(3)).toEqual(["textDocument/didChange", "textDocument/didSave"]);
 });

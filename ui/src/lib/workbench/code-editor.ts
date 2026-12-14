@@ -168,7 +168,7 @@ export interface PublishDiagnosticsParams {
 interface LspWorkspaceEdit {
   changes?: Record<string, Array<{ range: LspRange; newText: string }>>;
   documentChanges?: Array<{
-    textDocument?: { uri: string };
+    textDocument?: { uri: string; version?: number | null };
     edits: Array<{ range: LspRange; newText: string }>;
   }>;
 }
@@ -505,7 +505,7 @@ export function runCommandFor(path: string, tools: PathTools, manifest = ""): st
 
 export interface LspClientHandlers {
   onStarted(client: LspClient): void;
-  onApplyEdit(edit: unknown): void;
+  onApplyEdit(edit: unknown, client: LspClient): boolean;
   onDiagnostics(params: PublishDiagnosticsParams): void;
   onProgress(): void;
   onShowMessage(text: string): void;
@@ -720,8 +720,21 @@ export class LspClient {
         return;
       }
       if (method === "workspace/applyEdit") {
-        this.handlers.onApplyEdit((params as { edit?: unknown } | undefined)?.edit);
-        this.reply(message.id, { applied: true });
+        let applied = false;
+        try {
+          applied = this.handlers.onApplyEdit(
+            (params as { edit?: unknown } | undefined)?.edit,
+            this,
+          );
+        } catch {
+          // A malformed edit or a Monaco rejection must still receive a response.
+        }
+        this.reply(
+          message.id,
+          applied
+            ? { applied }
+            : { applied, failureReason: "无法应用修改，请检查文件是否打开、可写且版本一致。" },
+        );
         return;
       }
       this.reply(message.id, null);
@@ -865,38 +878,103 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     doc.disposal?.dispose();
   }
 
-  function applyWorkspaceEdit(editValue: unknown): void {
-    const edit = editValue as LspWorkspaceEdit | undefined;
-    const groups = new Map<Monaco.editor.ITextModel, Array<{ range: LspRange; newText: string }>>();
-    let skipped = 0;
-    const push = (uri: string, edits: Array<{ range: LspRange; newText: string }>): boolean => {
-      const model = monaco.editor.getModel(modelUri(uri));
-      if (!model) {
+  // Capture every potential target before awaiting a rename or code action.
+  // LSP versions track flushed changes; Monaco versions also include local typing.
+  function workspaceSnapshot() {
+    const targets = new Map<string, { model: Monaco.editor.ITextModel; current: () => boolean }>();
+    for (const tab of wb.state.tabs) {
+      const model = tab.model;
+      if (model && !model.isDisposed()) {
+        targets.set(fileUri(wb.absolute(tab.path)), { model, current: formatGuard(model, tab) });
+      }
+    }
+    return targets;
+  }
+
+  function prepareWorkspaceEdit(
+    edit: LspWorkspaceEdit,
+    targets: ReturnType<typeof workspaceSnapshot>,
+  ) {
+    if (!edit || (!edit.changes && !edit.documentChanges)) {
+      return null;
+    }
+    const groups = new Map<Monaco.editor.ITextModel, Monaco.languages.IWorkspaceTextEdit[]>();
+    const ranges = new Map<Monaco.editor.ITextModel, LspRange[]>();
+    const compare = (a: LspPosition, b: LspPosition) =>
+      a.line - b.line || a.character - b.character;
+    const add = (
+      uri: string,
+      list: Array<{ range: LspRange; newText: string }>,
+      version?: number | null,
+    ) => {
+      const target = targets.get(uri);
+      if (!target?.current() || !Array.isArray(list)) {
         return false;
       }
-      groups.set(model, [...(groups.get(model) ?? []), ...edits]);
+      const { model } = target;
+      const doc = docs.get(model.uri.toString());
+      if (doc?.timer || (version != null && (doc?.model !== model || doc.version !== version))) {
+        return false;
+      }
+      const valid = (p: LspPosition) =>
+        Number.isInteger(p.line) &&
+        p.line >= 0 &&
+        p.line < model.getLineCount() &&
+        Number.isInteger(p.character) &&
+        p.character >= 0 &&
+        p.character < model.getLineMaxColumn(p.line + 1);
+      const group = groups.get(model) ?? [];
+      const spans = ranges.get(model) ?? [];
+      for (const { range, newText } of list) {
+        if (
+          typeof newText !== "string" ||
+          !valid(range.start) ||
+          !valid(range.end) ||
+          compare(range.end, range.start) < 0
+        ) {
+          return false;
+        }
+        spans.push(range);
+        group.push({
+          resource: model.uri,
+          versionId: model.getVersionId(),
+          textEdit: { range: toRange(range), text: newText },
+        });
+      }
+      groups.set(model, group);
+      ranges.set(model, spans);
       return true;
     };
-    for (const [uri, edits] of Object.entries(edit?.changes ?? {})) {
-      if (!push(uri, edits)) {
-        skipped++;
+    for (const [uri, list] of Object.entries(edit.changes ?? {})) {
+      if (!add(uri, list)) {
+        return null;
       }
     }
-    for (const change of edit?.documentChanges ?? []) {
-      if (change.textDocument && !push(change.textDocument.uri, change.edits)) {
-        skipped++;
+    for (const change of edit.documentChanges ?? []) {
+      const id = change.textDocument;
+      if (!id || !add(id.uri, change.edits, id.version)) {
+        return null;
       }
     }
-    for (const [model, edits] of groups) {
-      model.pushEditOperations(
-        [],
-        edits.map((e) => ({ range: toRange(e.range), text: e.newText })),
-        () => null,
-      );
+    // Validate overlap without changing the order of same-position insertions.
+    for (const spans of ranges.values()) {
+      spans.sort((a, b) => compare(a.start, b.start) || compare(a.end, b.end));
+      if (spans.some((span, i) => i > 0 && compare(span.start, spans[i - 1].end) < 0)) {
+        return null;
+      }
     }
-    if (skipped) {
-      wb.toast("还有 " + skipped + " 个没打开的文件需要同样修改，打开后再执行一次即可。");
-    }
+    return groups;
+  }
+
+  function providerEdits(source: OpenDocument) {
+    const targets = workspaceSnapshot();
+    return (edit: LspWorkspaceEdit) => {
+      if (docs.get(source.model.uri.toString()) !== source || !targets.get(source.uri)?.current()) {
+        return null;
+      }
+      const groups = prepareWorkspaceEdit(edit, targets);
+      return groups ? [...groups.values()].flat() : null;
+    };
   }
 
   function publishDiagnosticsToModel(params: PublishDiagnosticsParams): void {
@@ -935,8 +1013,22 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     onStarted(client) {
       byId.set(client.id, client);
     },
-    onApplyEdit(edit) {
-      applyWorkspaceEdit(edit);
+    onApplyEdit(edit, client) {
+      if (!mounted || wb.state.root !== client.root || byId.get(client.id) !== client) {
+        return false;
+      }
+      const groups = prepareWorkspaceEdit(edit as LspWorkspaceEdit, workspaceSnapshot());
+      if (!groups) {
+        return false;
+      }
+      for (const [model, edits] of groups) {
+        model.pushEditOperations(
+          [],
+          edits.map((e) => e.textEdit),
+          () => null,
+        );
+      }
+      return true;
     },
     onDiagnostics(params) {
       publishDiagnosticsToModel(params);
@@ -1058,11 +1150,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         if (docs.get(key) !== doc || model.isDisposed()) {
           return;
         }
-        doc.version++;
-        doc.client.notify("textDocument/didChange", {
-          textDocument: { uri: doc.uri, version: doc.version },
-          contentChanges: [{ text: model.getValue() }],
-        });
+        flush(model);
       }, 160);
     });
     doc.disposal = model.onWillDispose?.(() => {
@@ -1454,50 +1542,21 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (!doc) {
             return null;
           }
+          const prepare = providerEdits(doc);
           const r = await doc.client.request<LspWorkspaceEdit>(
             "textDocument/rename",
             { textDocument: { uri: doc.uri }, position: toPos(position), newName },
             20000,
           );
-          const edits: Monaco.languages.IWorkspaceTextEdit[] = [];
-          for (const [uri, list] of Object.entries(r?.changes ?? {})) {
-            for (const e of list) {
-              edits.push({
-                resource: modelUri(uri),
-                textEdit: { range: toRange(e.range), text: e.newText },
-                versionId: undefined,
-              });
-            }
+          if (!r) {
+            return null;
           }
-          for (const c of r?.documentChanges ?? []) {
-            if (c.textDocument) {
-              for (const e of c.edits) {
-                edits.push({
-                  resource: modelUri(c.textDocument.uri),
-                  textEdit: { range: toRange(e.range), text: e.newText },
-                  versionId: undefined,
-                });
-              }
-            }
+          const edits = prepare(r);
+          if (!edits) {
+            wb.toast("无法重命名，请确认相关文件均已打开、可写且没有新的修改。");
+            return null;
           }
-          const missing = new Set(
-            edits
-              .filter((e) => !monaco.editor.getModel(e.resource))
-              .map((e) => e.resource.path ?? ""),
-          );
-          if (missing.size) {
-            wb.toast(
-              "重命名还涉及 " +
-                missing.size +
-                " 个没打开的文件：" +
-                [...missing]
-                  .slice(0, 3)
-                  .map((p) => p.split("/").pop())
-                  .join("、") +
-                "，打开后再重命名一次。",
-            );
-          }
-          return { edits: edits.filter((e) => monaco.editor.getModel(e.resource)) };
+          return { edits };
         },
       }),
     );
@@ -1510,6 +1569,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             return { actions: [], dispose() {} };
           }
           try {
+            const prepare = providerEdits(doc);
             const diagnostics = context.markers
               .filter((m) => m.owner === "lsp")
               .map((m) => ({
@@ -1548,34 +1608,19 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
               },
               context: { diagnostics },
             });
-            const actions = (r ?? [])
-              .filter((a) => a.edit)
-              .map((a) => ({
-                title: a.title,
-                kind: a.kind,
-                isPreferred: a.isPreferred,
-                edit: {
-                  edits: [
-                    ...Object.entries(a.edit?.changes ?? {}).flatMap(([uri, list]) =>
-                      list.map((e) => ({
-                        resource: modelUri(uri),
-                        textEdit: { range: toRange(e.range), text: e.newText },
-                        versionId: undefined,
-                      })),
-                    ),
-                    ...(a.edit?.documentChanges ?? [])
-                      .filter((c) => c.textDocument)
-                      .flatMap((c) =>
-                        c.edits.map((e) => ({
-                          resource: modelUri(c.textDocument!.uri),
-                          textEdit: { range: toRange(e.range), text: e.newText },
-                          versionId: undefined,
-                        })),
-                      ),
-                  ],
-                },
-              }));
-            return { actions: actions as Monaco.languages.CodeAction[], dispose() {} };
+            const actions: Monaco.languages.CodeAction[] = [];
+            for (const action of r ?? []) {
+              const edits = action.edit && prepare(action.edit);
+              if (edits?.length) {
+                actions.push({
+                  title: action.title,
+                  kind: action.kind,
+                  isPreferred: action.isPreferred,
+                  edit: { edits },
+                });
+              }
+            }
+            return { actions, dispose() {} };
           } catch {
             return { actions: [], dispose() {} };
           }
