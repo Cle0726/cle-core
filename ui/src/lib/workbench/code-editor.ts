@@ -905,7 +905,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     for (const tab of wb.state.tabs) {
       const model = tab.model;
       if (model && !model.isDisposed()) {
-        targets.set(fileUri(wb.absolute(tab.path)), { model, current: formatGuard(model, tab) });
+        targets.set(fileUri(wb.absolute(tab.path)), { model, current: modelGuard(model, tab) });
       }
     }
     return targets;
@@ -1534,7 +1534,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (!doc || !doc.client.caps.documentFormattingProvider) {
             return [];
           }
-          const current = formatGuard(model);
+          const current = modelGuard(model);
           if (!current()) {
             return [];
           }
@@ -1772,8 +1772,8 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   const formatProviders = new Map<string, Disposable>();
   let formatOnSave = store.get<boolean>("formatOnSave", false);
 
-  // A formatter may finish after a tab has been replaced or edited in place.
-  function formatGuard(
+  // Async editor operations may finish after the tab has been replaced or edited.
+  function modelGuard(
     model: Monaco.editor.ITextModel,
     tab = wb.state.tabs.find((item) => item.model === model),
   ) {
@@ -1837,7 +1837,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         monaco.languages.registerDocumentFormattingEditProvider(lang, {
           displayName: name,
           async provideDocumentFormattingEdits(model) {
-            const current = formatGuard(model);
+            const current = modelGuard(model);
             if (!current()) {
               return [];
             }
@@ -1868,7 +1868,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     const model = tab.model;
-    const current = formatGuard(model, tab);
+    const current = modelGuard(model, tab);
     if (!current()) {
       return;
     }
@@ -1909,24 +1909,60 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   let aiOn = store.get<boolean>("aiComplete", true);
   let aiSeq = 0;
   let aiBusy = 0;
+  let cancelDelay: (() => void) | undefined;
+  function invalidateSuggestions() {
+    aiSeq++;
+    cancelDelay?.();
+    aiBusy = 0;
+  }
   let lastAi = "";
 
   function registerAiInlineCompletions(): void {
     toDispose.push(
       monaco.languages.registerInlineCompletionsProvider("*", {
         async provideInlineCompletions(model, position, context, token) {
-          if (!aiOn || model.uri.scheme !== "pinkie") {
+          if (
+            !mounted ||
+            !aiOn ||
+            token.isCancellationRequested ||
+            model.uri.scheme !== "pinkie" ||
+            model.isDisposed()
+          ) {
+            return { items: [] };
+          }
+          const editor = wb.editor;
+          const tab = wb.state.tabs.find((t) => t.model === model);
+          if (!editor || !tab || wb.state.active !== tab.path || editor.getModel() !== model) {
+            return { items: [] };
+          }
+          const writable = modelGuard(model, tab);
+          if (!writable()) {
             return { items: [] };
           }
           const seq = ++aiSeq;
+          cancelDelay?.();
+          const current = () =>
+            seq === aiSeq &&
+            aiOn &&
+            !token.isCancellationRequested &&
+            writable() &&
+            wb.state.active === tab.path &&
+            wb.editor === editor &&
+            editor.getModel() === model;
           // Automatic trigger: wait a beat so continuous typing doesn't fire a request per keystroke.
           if (context.triggerKind === 0) {
             await new Promise<void>((resolve) => {
-              setTimeout(resolve, 700);
+              const finish = () => {
+                cancelDelay = undefined;
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(finish, 700);
+              cancelDelay = finish;
             });
-            if (token.isCancellationRequested || seq !== aiSeq) {
-              return { items: [] };
-            }
+          }
+          if (!current()) {
+            return { items: [] };
           }
           const line = model.getLineContent(position.lineNumber);
           const after = line.slice(position.column - 1);
@@ -1946,7 +1982,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             endLineNumber: Math.min(full.endLineNumber, position.lineNumber + 40),
             endColumn: 10000,
           });
-          aiBusy++;
+          aiBusy = seq;
           wb.renderStatus();
           try {
             const r = await wb.rpc<{ text?: string; model?: string; fallback?: boolean }>(
@@ -1959,12 +1995,12 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
               },
               12000,
             );
+            if (!current() || !r.text?.trim()) {
+              return { items: [] };
+            }
             lastAi =
               (r.model ?? "").split("/").pop() +
               (r.fallback ? "（前面的模型没回应，已自动换）" : "");
-            if (token.isCancellationRequested || !r.text?.trim()) {
-              return { items: [] };
-            }
             return {
               items: [
                 {
@@ -1981,8 +2017,12 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           } catch {
             return { items: [] };
           } finally {
-            aiBusy--;
-            wb.renderStatus();
+            if (aiBusy === seq) {
+              aiBusy = 0;
+              if (mounted) {
+                wb.renderStatus();
+              }
+            }
           }
         },
         freeInlineCompletions() {},
@@ -2013,7 +2053,11 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             label: aiOn ? "关闭 AI 行内补全" : "打开 AI 行内补全",
             icon: aiOn ? "circle-slash" : "sparkle",
             run: () => {
+              if (!mounted) {
+                return;
+              }
               aiOn = !aiOn;
+              invalidateSuggestions();
               store.set("aiComplete", aiOn);
               wb.renderStatus();
             },
@@ -2900,6 +2944,13 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     wiredEditors.add(editor);
+    toDispose.push(
+      editor.onDidChangeModel?.(() => {
+        if (wb.editor === editor) {
+          invalidateSuggestions();
+        }
+      }),
+    );
     editor.updateOptions({
       inlineSuggest: { enabled: true, showToolbar: "onHover" },
       quickSuggestions: { other: true, comments: false, strings: true },
@@ -3080,6 +3131,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     mounted = false;
+    invalidateSuggestions();
     formatterRevision++;
 
     if (wireInterval) {
