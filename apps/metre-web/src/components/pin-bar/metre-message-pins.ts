@@ -170,7 +170,6 @@ export class MetreMessagePins extends LitElement {
       return;
     }
     event.preventDefault();
-    event.stopPropagation();
     this.open = false;
     // Restore focus before Lit detaches the row. Waiting for an update could
     // steal focus already moved by the user or a neighbouring control.
