@@ -100,7 +100,10 @@ export const ACTIONS: ReadonlyArray<MetreAction> = Object.freeze([
     label: "打开总谱",
     icon: "barChart",
     target: ".pk-metre-nav--board",
-    run: (ctx) => ctx.clickFirst(".pk-metre-nav--board"),
+    // 侧栏入口是切换；「打开总谱」只在尚未打开或正在收起时点击它。
+    run: (ctx) =>
+      Boolean(ctx.doc.querySelector("#pk-metre-board:not([hidden]):not(.is-leaving)")) ||
+      ctx.clickFirst(".pk-metre-nav--board"),
   },
   {
     id: "workbench",
