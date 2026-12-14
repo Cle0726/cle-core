@@ -193,3 +193,164 @@ describe("folding", () => {
     expect(dom.card()!.classList.contains("is-folded")).toBe(false);
   });
 });
+
+describe("step identity across repaints", () => {
+  const detail = (ids: (string | undefined)[], frame: number): PlanData => ({
+    updatedAt: NOW,
+    items: ids.map((id, i) => ({
+      id,
+      text: `frame-${frame}-step-${i}`,
+      status: i === 0 ? "completed" : "pending",
+    })),
+  });
+  const currentRows = (card: HTMLElement) => [
+    ...card.querySelectorAll<HTMLElement>(".pk-plan__item"),
+  ];
+
+  it.each([
+    { kind: "anonymous", ids: [undefined, undefined] },
+    { kind: "duplicate", ids: ["x", "x"] },
+  ])("shows only current $kind steps after repeated updates", ({ ids }) => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, detail(ids, 0), NOW);
+    const card = dom.card()!;
+    const first = currentRows(card);
+    for (let frame = 1; frame <= 4; frame++) {
+      dom.paint(host, detail(ids, frame), NOW);
+      const rows = currentRows(card);
+      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+        `已完成：frame-${frame}-step-0`,
+        `未开始：frame-${frame}-step-1`,
+      ]);
+      expect(rows[0]).toBe(first[0]);
+      expect(rows[1]).toBe(first[1]);
+      expect(q(card, ".pk-plan__count")?.textContent).toBe("1 / 2");
+      expect(card.querySelectorAll(".pk-plan__bar i")).toHaveLength(2);
+    }
+  });
+
+  it("keeps occurrence order within each id without colliding with named steps", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, detail([undefined, "a", "0", "", "a", "__proto__"], 0), NOW);
+    const card = dom.card()!;
+    const first = currentRows(card);
+    const next = detail(["a", undefined, "__proto__", "a", "0", undefined, "a"], 1);
+    dom.paint(host, next, NOW);
+    const moved = currentRows(card);
+    expect(moved).toHaveLength(7);
+    [1, 0, 5, 4, 2, 3].forEach((old, i) => expect(moved[i]).toBe(first[old]));
+    expect(moved[6]?.classList.contains("is-new")).toBe(true);
+    dom.paint(host, next, NOW);
+    currentRows(card).forEach((row, i) => expect(row).toBe(moved[i]));
+    dom.paint(host, detail(["0", "a"], 2), NOW);
+    const last = currentRows(card);
+    expect(last).toHaveLength(2);
+    expect(last[0]).toBe(first[2]);
+    expect(last[1]).toBe(first[1]);
+    expect(moved[6]?.isConnected).toBe(false);
+  });
+});
+
+describe("disclosure and focus continuity", () => {
+  function setup() {
+    const host = thread();
+    const dom = createPlanCardDom();
+    const initial = plan(["pending", "pending"], { explanation: "保留这条说明" });
+    dom.paint(host, initial, NOW);
+    const card = dom.card()!;
+    const head = card.querySelector<HTMLButtonElement>(".pk-plan__head")!;
+    const list = q(card, ".pk-plan__list")!;
+    const move = () => dom.paint(host, { ...initial, toolCallId: "call-plan-1" }, NOW);
+    return { host, dom, card, head, list, move };
+  }
+
+  it("hides just the folded step list and keeps the header and note available", () => {
+    const { dom, host, card, head, list } = setup();
+    head.focus();
+    head.click();
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(list.getAttribute("aria-hidden")).toBe("true");
+    expect(list.hasAttribute("inert")).toBe(true);
+    const note = q(card, ".pk-plan__note")!;
+    expect(note.textContent).toBe("保留这条说明");
+    expect(note.closest('[hidden], [inert], [aria-hidden="true"]')).toBeNull();
+    expect(head.closest('[hidden], [inert], [aria-hidden="true"]')).toBeNull();
+    head.click();
+    dom.paint(host, plan(["completed", "completed"]), NOW);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hasAttribute("aria-hidden")).toBe(false);
+    expect(list.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(head);
+  });
+
+  it("moves focus off a step before automatic folding and exposes it on reopen", () => {
+    const { dom, host, head, list } = setup();
+    const step = q(list, ".pk-plan__text")!;
+    step.tabIndex = 0;
+    step.focus();
+    expect(document.activeElement).toBe(step);
+    dom.paint(host, plan(["completed", "completed"]), NOW);
+    expect(document.activeElement).toBe(head);
+    expect(list.getAttribute("aria-hidden")).toBe("true");
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    dom.paint(host, plan(["completed", "in_progress"]), NOW);
+    expect(list.hasAttribute("aria-hidden")).toBe(false);
+    expect(list.hasAttribute("inert")).toBe(false);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("never hides a still-focused step if the header cannot accept focus", () => {
+    const { dom, host, head, list } = setup();
+    const step = q(list, ".pk-plan__text")!;
+    step.tabIndex = 0;
+    step.focus();
+    head.disabled = true;
+    dom.paint(host, plan(["completed", "completed"]), NOW);
+    expect(document.activeElement).toBe(step);
+    expect(list.hasAttribute("aria-hidden")).toBe(false);
+    expect(list.hasAttribute("inert")).toBe(false);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("retains only the same focused header when the card moves to its matching group", () => {
+    const { head, card, move } = setup();
+    head.focus();
+    head.click();
+    move();
+    expect(card.closest(".chat-group")?.id).toBe("g1");
+    expect(document.activeElement).toBe(head);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(q(card, ".pk-plan__list")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it.each(["hidden", "inert", "aria-hidden"])(
+    "does not refocus inside a %s destination",
+    (attr) => {
+      const { host, head, move } = setup();
+      q(host, "#g1")!.setAttribute(attr, "true");
+      head.focus();
+      move();
+      expect(document.activeElement).not.toBe(head);
+    },
+  );
+
+  it("does not take external focus, including when the former host is detached", () => {
+    const { host, head, move, dom } = setup();
+    const other = document.createElement("button");
+    document.body.append(other);
+    head.focus();
+    other.focus();
+    move();
+    expect(document.activeElement).toBe(other);
+    host.remove();
+    dom.paint(host, plan(["completed"]), NOW);
+    expect(document.activeElement).toBe(other);
+    dom.reset();
+    document.body.append(host);
+    dom.paint(host, plan(["pending"]), NOW);
+    expect(document.activeElement).toBe(other);
+    expect(head.isConnected).toBe(false);
+  });
+});
