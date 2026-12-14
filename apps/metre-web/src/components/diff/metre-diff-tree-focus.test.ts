@@ -97,3 +97,64 @@ describe("diff tree focus across incoming file-list updates", () => {
     expect(tree.shadowRoot!.activeElement).toBeNull();
   });
 });
+
+describe("diff tree vertical keyboard navigation", () => {
+  const rowKey = (root: ShadowRoot, key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true, ...init });
+    root.activeElement!.dispatchEvent(event);
+    return event;
+  };
+
+  it("moves focus in both directions through visible rows without changing the preview", async () => {
+    const { panel, tree, view } = await mounted(["a/first.txt", "a/second.txt", "z.txt"]);
+    const root = tree.shadowRoot!;
+    const [dir, first, second, last] = [...root.querySelectorAll<HTMLButtonElement>('button[role="treeitem"]')];
+    dir!.focus();
+    const moves = [
+      ["ArrowDown", first], ["ArrowDown", second], ["ArrowDown", last], ["ArrowDown", last],
+      ["ArrowUp", second], ["ArrowUp", first], ["ArrowUp", dir], ["ArrowUp", dir],
+    ] as const;
+    for (const [key, row] of moves) {
+      expect(rowKey(root, key).defaultPrevented).toBe(true);
+      expect(root.activeElement).toBe(row);
+      await panel.updateComplete;
+      await Promise.all([tree.updateComplete, view.updateComplete]);
+      expect(view.shadowRoot!.querySelector(".path-header")!.textContent!.trim()).toBe("a/first.txt");
+      expect(first!.getAttribute("aria-current")).toBe("true");
+    }
+    expect(dir!.getAttribute("aria-expanded")).toBe("true");
+    expect(first!.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("skips folded descendants without opening the directory or selecting another file", async () => {
+    const { tree, view } = await mounted(["a/deep/file.txt", "z.txt"]);
+    const root = tree.shadowRoot!;
+    const dir = root.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    dir.focus();
+    dir.click();
+    await tree.updateComplete;
+    const last = root.querySelector<HTMLButtonElement>('[title="z.txt"]')!;
+    rowKey(root, "ArrowDown");
+    expect(root.activeElement).toBe(last);
+    rowKey(root, "ArrowUp");
+    expect(root.activeElement).toBe(dir);
+    expect(dir.getAttribute("aria-expanded")).toBe("false");
+    expect(view.shadowRoot!.querySelector(".path-header")!.textContent!.trim()).toBe("a/deep/file.txt");
+  });
+
+  it("leaves modified, composing, and already-handled arrows alone", async () => {
+    const { tree } = await mounted(["a.txt", "b.txt"]);
+    const root = tree.shadowRoot!;
+    const first = root.querySelector<HTMLButtonElement>("button")!;
+    first.focus();
+    for (const init of [{ altKey: true }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      expect(rowKey(root, "ArrowDown", init).defaultPrevented).toBe(false);
+      expect(root.activeElement).toBe(first);
+    }
+    first.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+    expect(rowKey(root, "ArrowDown").defaultPrevented).toBe(true);
+    expect(root.activeElement).toBe(first);
+    expect(rowKey(root, "Tab").defaultPrevented).toBe(false);
+    expect(rowKey(root, "Enter").defaultPrevented).toBe(false);
+  });
+});
