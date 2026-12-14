@@ -10,10 +10,10 @@ import { chromium } from "playwright";
 
 const script = "tools/pr-shots/metre-code-block-copy-lifetime.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const baseline = "6b8b5767449e1796cd762cb459e7edeb38dac9a1";
-const candidate = "750c405c267ee5853f6f143df2142dd221a68b01";
-const previousCandidate = "67158d78def1fc1fc5c0945e5570f590cabb0eb3";
-const previousHelper = "c3ef05df1eb9055429e0cc268ffd72998c9f9df4";
+const baseline = "7c5a7be9a52a525142246641fbed0527cfc42b0d";
+const candidate = "d3b6509635dfc42e7b497d35dcd2d97e6eb30dad";
+const previousCandidate = "750c405c267ee5853f6f143df2142dd221a68b01";
+const previousHelper = "c5a74d27f8a604ddd201ba71947c61d1cd86b909";
 const product = {
   "apps/metre-web/src/components/code-block/metre-code-block.test.ts": "3642de8cec023f47022aa75980cc9f1e5db3a8fb",
   "apps/metre-web/src/components/code-block/metre-code-block.ts": "a81309074ced8aad6cd0d06c98fb2546bcdbe90e",
@@ -32,7 +32,7 @@ assert.match(helper ?? "", /^[a-f0-9]{40}$/);
 const phase = appPin === baseline ? "baseline" : "candidate";
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 assert.equal(git("rev-parse", "HEAD"), appPin);
-assert.equal(git("rev-parse", baseline + "^{tree}"), "6a1d15d33cb05a01589fd0946573aa5d14b3393d");
+assert.equal(git("rev-parse", baseline + "^{tree}"), "fbd05027965f647e736ad91c360d9ecd0bd491bd");
 assert.equal(git("rev-list", "--parents", "-n", "1", helper), [helper, previousHelper, baseline].join(" "));
 assert.equal(git("diff", "--name-only", "--no-renames", baseline, helper), script);
 const helperBlob = git("rev-parse", helper + ":" + script);
@@ -42,7 +42,7 @@ assert.equal(
   "",
 );
 if (phase === "candidate") {
-  assert.equal(git("rev-parse", appPin + "^{tree}"), "8f25e674289877156c29d9a1a6e090cc4e605f30");
+  assert.equal(git("rev-parse", appPin + "^{tree}"), "19307a83de935152b03b2b49c50727e4f3927114");
   assert.equal(git("rev-list", "--parents", "-n", "1", appPin), [appPin, previousCandidate, baseline].join(" "));
   assert.deepEqual(
     git("diff", "--name-only", "--no-renames", baseline, appPin).split("\n").toSorted(),
