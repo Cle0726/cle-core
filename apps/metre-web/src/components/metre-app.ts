@@ -1467,6 +1467,9 @@ export class MetreApp extends LitElement {
         ></metre-topbar>
         <metre-sidebar-panel
           slot="sidebar"
+          .previewLayout=${this.sidebarCollapsed || sidebarYieldsToWorkbench(this.splitMode, this.activePaneMode !== null)
+            ? null
+            : this.splitMode}
           .roots=${roots}
           .selectedKey=${selectedKey}
           .filter=${this.model.sidebarActions?.filter ?? "all"}

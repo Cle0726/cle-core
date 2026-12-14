@@ -13,7 +13,7 @@
 // #426/W7-WIRE) owns the RPC calls and feeds metaByKey/pendingSessionKeys/
 // lastErrorByKey/filter back down.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { isImeEvent } from "../../a11y/shortcut-router.js";
 import { classifySessionRowBadge, type SessionStatusBadge } from "./badges.js";
@@ -21,6 +21,7 @@ import { stepSessionKey } from "./keyboard-nav.js";
 import { filterSessionTreeByKeyword } from "./keyword-filter.js";
 import { groupSidebarSessions, type SidebarGroup, type SidebarSessionMeta } from "./pin-archive.js";
 import { formatSidebarTimestamp } from "./relative-time.js";
+import { rowPreviewTitle, sidebarRowPreviewStyles } from "./sidebar-row-preview.js";
 import {
   iconFilter,
   iconMore,
@@ -151,6 +152,14 @@ export class MetreSidebarPanel extends LitElement {
    * `footer` slot, untouched.)
    */
   @property({ type: Boolean }) connected = true;
+  /** The host's actual sidebar placement; null while hidden. */
+  @property({ attribute: false }) previewLayout: "dock" | "overlay" | null = "dock";
+
+  @state() private rowPreviewKey: string | null = null;
+  @state() private rowPreviewOverflow = false;
+  private rowPreviewAnchor: HTMLButtonElement | null = null;
+  private suppressRowPreview = false;
+  private previewResizeObserver: ResizeObserver | null = null;
 
   @state() private keyword = "";
   @state() private archivedExpanded = false;
@@ -180,7 +189,7 @@ export class MetreSidebarPanel extends LitElement {
   /** The roving-tabindex key actually rendered (defaults to the first visible row). */
   private currentRovingKey: string | null = null;
 
-  static override styles = css`
+  static override styles = [sidebarRowPreviewStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -533,6 +542,9 @@ export class MetreSidebarPanel extends LitElement {
     .row:focus-within .row-actions {
       display: inline-flex;
     }
+    .row[data-preview-anchor] .row-actions {
+      display: inline-flex;
+    }
     .row.menu-open {
       background: var(--metre-sidebar-hover);
     }
@@ -707,7 +719,65 @@ export class MetreSidebarPanel extends LitElement {
     .context-menu-item:disabled:hover {
       background: transparent;
     }
-  `;
+  `];
+
+  protected override willUpdate(changed: PropertyValues): void {
+    if (
+      changed.has("keyword") || changed.has("filter") || changed.has("previewLayout") ||
+      changed.has("renamingKey") || changed.has("contextMenu")
+    ) {
+      this.clearRowPreview();
+      return;
+    }
+    const anchor = this.rowPreviewAnchor;
+    const reader = anchor && this.previewCopy();
+    if (changed.has("roots") && anchor && reader && this.renderRoot.contains(anchor) &&
+        anchor.dataset.key === this.rowPreviewKey && this.shadowRoot?.activeElement === reader) {
+      const nodes = flattenSessionTree(filterSessionTreeByKeyword(filterSessionTree(this.roots, this.filter), this.keyword));
+      const group = groupSidebarSessions(nodes, this.metaByKey).find(({ nodes: entries }) =>
+        entries.some(({ session }) => session.key === this.rowPreviewKey));
+      const session = group?.nodes.find((node) => node.session.key === this.rowPreviewKey)?.session;
+      if (session && (group?.id !== "archived" || this.archivedExpanded) &&
+          rowPreviewTitle(session.label, session.key, null) === null) {
+        // An empty/key-only title hides the reader at render time. Return
+        // focus before that, while the same visible row still owns it.
+        this.closePreviewAndReturn(anchor);
+      }
+    }
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    const copy = this.previewCopy();
+    const focus = this.shadowRoot?.activeElement;
+    // A list repaint can reuse or remove the active button without blur.
+    if (this.rowPreviewAnchor && (
+      !this.renderRoot.contains(this.rowPreviewAnchor) ||
+      (focus !== this.rowPreviewAnchor && focus !== copy) ||
+      this.rowPreviewAnchor.dataset.key !== this.rowPreviewKey
+    )) {
+      this.clearRowPreview();
+      return;
+    }
+    if (copy && changed.has("rowPreviewKey")) {
+      copy.scrollTop = 0;
+    }
+    this.syncPreviewOverflow();
+    if (copy && !this.previewResizeObserver && typeof ResizeObserver !== "undefined") {
+      this.previewResizeObserver = new ResizeObserver(this.syncPreviewOverflow);
+      this.previewResizeObserver.observe(copy);
+    }
+  }
+
+  private readonly syncPreviewOverflow = (): void => {
+    const copy = this.previewCopy();
+    const overflow = Boolean(copy && copy.scrollHeight > copy.clientHeight + 1);
+    if (!overflow && copy && this.shadowRoot?.activeElement === copy && this.rowPreviewAnchor) {
+      // Never turn the focused reading area into an aria-hidden non-tab-stop.
+      this.closePreviewAndReturn(this.rowPreviewAnchor);
+      return;
+    }
+    this.rowPreviewOverflow = overflow;
+  };
 
   override render(): TemplateResult {
     const nowMs = Date.now();
@@ -728,6 +798,15 @@ export class MetreSidebarPanel extends LitElement {
       ...(this.archivedExpanded ? (archivedGroup?.nodes.map((node) => node.session.key) ?? []) : []),
     ];
     this.visibleKeys = visible;
+    if (this.rowPreviewKey && !visible.includes(this.rowPreviewKey)) {
+      this.clearRowPreview();
+    }
+    const preview = this.rowPreviewKey
+      ? flat.find((node) => node.session.key === this.rowPreviewKey)?.session
+      : undefined;
+    const previewLabel = preview?.label?.trim();
+    const previewStatus = preview && STATUS_BADGE_LABEL[classifySessionRowBadge(preview, this.pendingSessionKeys)];
+    const previewOpen = Boolean(previewLabel && previewLabel !== preview?.key) && this.previewLayout !== null;
     this.labelByKey.clear();
     for (const node of flat) {
       this.labelByKey.set(node.session.key, node.session.label || node.session.key);
@@ -828,6 +907,27 @@ export class MetreSidebarPanel extends LitElement {
                   : nothing}
                 ${this.renderArchivedGroup(archivedGroup, rovingKey, nowMs)}
               `}
+        </div>
+
+        <div class="row-preview" ?data-open=${previewOpen}>
+          <div
+            class="row-preview-copy"
+            tabindex=${this.rowPreviewOverflow ? "0" : "-1"}
+            aria-hidden=${this.rowPreviewOverflow ? "false" : "true"}
+            role=${this.rowPreviewOverflow ? "region" : nothing}
+            aria-label=${this.rowPreviewOverflow ? "会话标题预览" : nothing}
+            @keydown=${this.handlePreviewCopyKey}
+            @blur=${(event: FocusEvent) => {
+              if (event.relatedTarget !== this.rowPreviewAnchor) {
+                this.clearRowPreview();
+              }
+            }}
+          >
+            ${previewOpen
+              ? html`<span class="row-preview-name">${previewLabel}</span>
+                ${previewStatus ? html`<span class="row-preview-status">${previewStatus}</span>` : nothing}`
+              : nothing}
+          </div>
         </div>
 
         <div class="footer">
@@ -937,10 +1037,13 @@ export class MetreSidebarPanel extends LitElement {
     const errorText = this.lastErrorByKey.get(key) ?? null;
     const renaming = this.renamingKey === key;
     const timeLabel = formatSidebarTimestamp(node.session.updatedAt, nowMs);
+    const status = STATUS_BADGE_LABEL[classifySessionRowBadge(node.session, this.pendingSessionKeys)];
+    const title = rowPreviewTitle(node.session.label, key, status);
 
     return html`
       <li role="none">
-        <div class=${this.contextMenu?.key === key ? "row menu-open" : "row"} aria-selected=${this.selectedKey === key}>
+        <div class=${this.contextMenu?.key === key ? "row menu-open" : "row"} ?data-preview-anchor=${this.rowPreviewOverflow && this.rowPreviewKey === key}
+          aria-selected=${this.selectedKey === key}>
           ${renaming
             ? html`
                 <input
@@ -964,15 +1067,25 @@ export class MetreSidebarPanel extends LitElement {
                   role="option"
                   data-key=${key}
                   tabindex=${key === rovingKey ? 0 : -1}
-                  title=${key}
                   aria-selected=${this.selectedKey === key}
                   @click=${() => this.emitSelect(key)}
-                  @focus=${() => {
+                  @focus=${(event: FocusEvent) => {
                     this.focusedKey = key;
+                    if (!this.suppressRowPreview && title !== null && this.previewLayout !== null &&
+                        !this.contextMenu && this.renamingKey === null) {
+                      this.rowPreviewAnchor = event.currentTarget as HTMLButtonElement;
+                      this.rowPreviewKey = key;
+                    }
                   }}
+                  @blur=${(event: FocusEvent) => {
+                    if (event.currentTarget === this.rowPreviewAnchor && event.relatedTarget !== this.previewCopy()) {
+                      this.clearRowPreview();
+                    }
+                  }}
+                  @keydown=${this.handleRowPreviewKey}
                   @contextmenu=${(event: MouseEvent) => this.openContextMenu(event, key)}
                 >
-                  <span class="name">${label}</span>
+                  <span class="name" title=${title ?? nothing}>${label}</span>
                   ${this.renderBadges(node)}
                   ${timeLabel.length > 0 ? html`<span class="time">${timeLabel}</span>` : nothing}
                 </button>
@@ -1051,6 +1164,72 @@ export class MetreSidebarPanel extends LitElement {
   private readonly toggleArchivedGroup = (): void => {
     this.archivedExpanded = !this.archivedExpanded;
   };
+
+  private clearRowPreview(): void {
+    this.rowPreviewAnchor = null;
+    this.rowPreviewKey = null;
+    this.rowPreviewOverflow = false;
+  }
+
+  private previewCopy(): HTMLElement | null {
+    return this.renderRoot.querySelector<HTMLElement>(".row-preview[data-open] .row-preview-copy");
+  }
+
+  private readonly handleRowPreviewKey = (event: KeyboardEvent): void => {
+    if (
+      event.defaultPrevented || isImeEvent(event) || event.ctrlKey || event.metaKey || event.altKey ||
+      this.contextMenu || this.renamingKey !== null || event.currentTarget !== this.rowPreviewAnchor ||
+      this.previewLayout === null
+    ) {
+      return;
+    }
+    const copy = this.previewCopy();
+    if (!copy) {
+      return;
+    }
+    if (event.key === "Escape" && !event.shiftKey) {
+      this.clearRowPreview();
+    } else if (event.key === "Tab" && !event.shiftKey && this.rowPreviewOverflow) {
+      copy.focus({ preventScroll: true });
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  private readonly handlePreviewCopyKey = (event: KeyboardEvent): void => {
+    const anchor = this.rowPreviewAnchor;
+    if (!anchor || event.defaultPrevented || isImeEvent(event) ||
+        event.ctrlKey || event.metaKey || event.altKey || this.contextMenu || this.renamingKey !== null) {
+      return;
+    }
+    if (event.key === "Escape" && !event.shiftKey) {
+      this.closePreviewAndReturn(anchor);
+    } else if (event.key === "Tab") {
+      const target = event.shiftKey ? anchor : anchor.parentElement?.querySelector<HTMLButtonElement>(".more-btn");
+      if (!target) {
+        return;
+      }
+      target.focus({ preventScroll: true });
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  private closePreviewAndReturn(anchor: HTMLButtonElement): void {
+    this.clearRowPreview();
+    this.suppressRowPreview = true;
+    try {
+      if (this.renderRoot.contains(anchor)) {
+        anchor.focus({ preventScroll: true });
+      }
+    } finally {
+      this.suppressRowPreview = false;
+    }
+  }
 
   private moveFocus(key: string | null): void {
     if (key === null) {
@@ -1332,6 +1511,9 @@ export class MetreSidebarPanel extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.previewResizeObserver?.disconnect();
+    this.previewResizeObserver = null;
+    this.clearRowPreview();
     document.removeEventListener("pointerdown", this.handleDocumentPointerDown);
     document.removeEventListener("keydown", this.handleDocumentKeydown);
   }
