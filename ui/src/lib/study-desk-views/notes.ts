@@ -1882,12 +1882,20 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
     if (!preview) {
       return;
     }
+    const plan = preview;
+    const token = previewRevision;
     const result = await rpc<{ backupId?: string }>("notes.organize.apply", {
-      requestId: preview.id,
+      requestId: plan.id,
       operationIds: [],
     });
+    if (!alive || token !== previewRevision || preview !== plan) {
+      return;
+    }
     preview = null;
     await load();
+    if (!alive || token !== previewRevision) {
+      return;
+    }
     undoable("整理稿已保存", () => rpc("notes.organize.undo", { backupId: result.backupId }));
   }
 
