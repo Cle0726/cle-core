@@ -225,7 +225,7 @@ it("uses current tabs after a rerender and protects dirty buffers during replace
   await undo.run();
   expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
   h.state.tabs[0].dirty = false;
-  await undo.run();
+  await h.toast.mock.calls.at(-1)![1]!.run();
   expect(
     h.rpc.mock.calls.filter(([name]) => name === "pinkie.fs.restore").map((call) => call[1]),
   ).toEqual([{ trashId: "t1" }, { trashId: "t2" }]);
@@ -259,8 +259,11 @@ it("does not replay already restored files after a partial undo failure", async 
   h.rpc.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("restore failed"));
   await undo.run();
   expect(h.toast.mock.calls.at(-1)?.[0]).toBe("restore failed");
-  await undo.run();
-  await undo.run();
+  // The shell removes a toast before invoking its action. Only a new action is reachable.
+  const retry = h.toast.mock.calls.at(-1)![1]!;
+  expect(retry.label).toBe("重试撤销");
+  await retry.run();
+  await retry.run();
   expect(
     h.rpc.mock.calls.filter(([name]) => name === "pinkie.fs.restore").map((call) => call[1]),
   ).toEqual([{ trashId: "t1" }, { trashId: "t2" }, { trashId: "t2" }]);
@@ -279,4 +282,84 @@ it("stops reloading after a workspace switch during a replace", async () => {
   expect(h.toast).not.toHaveBeenCalled();
   expect(h.refreshGit).not.toHaveBeenCalled();
   expect(h.reloadTab).not.toHaveBeenCalled();
+});
+
+it("offers undo only after tab reloads finish, and only when backups exist", async () => {
+  const h = fixture();
+  h.state.tabs = [{ path: "src/app.ts", name: "app.ts", dirty: false }];
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  const gate = createDeferred<void>();
+  h.reloadTab.mockReturnValueOnce(gate.promise);
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(h.toast).not.toHaveBeenCalled();
+  gate.resolve();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(h.toast.mock.calls[0][1]?.label).toBe("撤销");
+  h.rpc.mockResolvedValueOnce({ changedFiles: 0, replacements: 0, trashIds: [] });
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(h.toast.mock.calls[1][1]).toBeUndefined();
+});
+it("does not restore an older backup over a newer replacement", async () => {
+  const h = fixture();
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  const old = h.toast.mock.calls[0][1]!;
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  await old.run();
+  expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
+});
+it("stops between restores when a tab changes, and refuses to overwrite a new save", async () => {
+  const h = fixture();
+  const tab = { path: "src/app.ts", name: "app.ts", dirty: false, saved: 11 };
+  h.state.tabs = [tab];
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  const gate = createDeferred<unknown>();
+  h.rpc.mockReturnValueOnce(gate.promise);
+  const task = h.toast.mock.calls[0][1]!.run();
+  tab.dirty = true;
+  gate.resolve({});
+  await task;
+  const retry = h.toast.mock.calls.at(-1)![1]!;
+  tab.dirty = false;
+  tab.saved++;
+  await retry.run();
+  expect(h.rpc.mock.calls.filter(([m]) => m === "pinkie.fs.restore")).toHaveLength(1);
+  expect(h.toast.mock.calls.at(-1)?.[0]).toContain("已更改");
+});
+it("ignores a consumed undo after presenting a retry and a retry after a session switch", async () => {
+  const h = fixture();
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  const first = h.toast.mock.calls[0][1]!;
+  h.rpc.mockRejectedValueOnce(new Error("offline"));
+  await first.run();
+  const retry = h.toast.mock.calls.at(-1)![1]!;
+  await first.run();
+  h.change();
+  await retry.run();
+  expect(h.rpc.mock.calls.filter(([method]) => method === "pinkie.fs.restore")).toHaveLength(1);
+});
+it("blocks restore over a reopened tab with the same path and version", async () => {
+  const h = fixture();
+  const tab = { path: "src/app.ts", name: "app.ts", dirty: false, saved: 1 };
+  h.state.tabs = [tab];
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  h.state.tabs = [{ ...tab }];
+  await h.toast.mock.calls[0][1]!.run();
+  expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
+  expect(h.toast.mock.calls.at(-1)?.[0]).toContain("已更改");
 });

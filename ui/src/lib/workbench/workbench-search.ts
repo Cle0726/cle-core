@@ -61,6 +61,7 @@ export interface TabState {
   path: string;
   name: string;
   dirty: boolean;
+  saved?: number;
 }
 
 export interface SideState {
@@ -112,6 +113,7 @@ export type ReloadTabFn = (tab: TabState, force?: boolean) => Promise<void>;
 export interface SearchRunState {
   value: number;
   replacing?: boolean;
+  undoToken?: symbol;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -521,6 +523,7 @@ export async function replaceAll(ctx: SearchContext): Promise<void> {
     return;
   }
   ctx.runState.replacing = true;
+  ctx.runState.undoToken = undefined;
   try {
     const result = await ctx.rpc<ReplaceAllResult>(
       "pinkie.fs.replaceAll",
@@ -537,46 +540,18 @@ export async function replaceAll(ctx: SearchContext): Promise<void> {
     if (ctx.isCurrent?.() === false) {
       return;
     }
-    let nextRestore = 0;
-    const trashIds = result.trashIds ?? [];
-    ctx.toast("已在 " + result.changedFiles + " 个文件里替换 " + result.replacements + " 处", {
-      label: "撤销",
-      run: async () => {
-        if (
-          ctx.isCurrent?.() === false ||
-          ctx.runState.replacing ||
-          nextRestore >= trashIds.length
-        ) {
-          return;
-        }
-        const dirty = ctx.tabs.filter((t) => t.dirty && r.results.some((f) => f.path === t.path));
-        if (dirty.length) {
-          ctx.toast("先保存这些文件再撤销：" + dirty.map((t) => t.name).join("、"));
-          return;
-        }
-        ctx.runState.replacing = true;
-        try {
-          while (nextRestore < trashIds.length) {
-            if (ctx.isCurrent?.() === false) {
-              return;
-            }
-            await ctx.rpc("pinkie.fs.restore", { trashId: trashIds[nextRestore] });
-            nextRestore++;
-          }
-          await reloadMatches(ctx, r);
-          if (ctx.isCurrent?.() !== false) {
-            ctx.toast("已撤销这次替换");
-          }
-        } catch (error) {
-          if (ctx.isCurrent?.() !== false) {
-            ctx.toast((error as Error).message);
-          }
-        } finally {
-          ctx.runState.replacing = false;
-        }
-      },
-    });
+    // The shell removes the action on click. Do not expose it while reloads
+    // still hold the replacement lock, or its first click will be lost.
     await reloadMatches(ctx, r);
+    if (ctx.isCurrent?.() === false) {
+      return;
+    }
+    const summary = "已在 " + result.changedFiles + " 个文件里替换 " + result.replacements + " 处";
+    if (!result.trashIds?.length) {
+      ctx.toast(summary);
+      return;
+    }
+    offerRestore(ctx, r, result.trashIds, summary);
   } catch (error) {
     if (ctx.isCurrent?.() !== false) {
       ctx.toast((error as Error).message);
@@ -584,6 +559,73 @@ export async function replaceAll(ctx: SearchContext): Promise<void> {
   } finally {
     ctx.runState.replacing = false;
   }
+}
+
+function offerRestore(
+  ctx: SearchContext,
+  results: SearchSuccessResult,
+  ids: string[],
+  summary: string,
+) {
+  const paths = new Set(results.results.map((file) => file.path));
+  const saved = new Map(
+    ctx.tabs.filter((tab) => paths.has(tab.path)).map((tab) => [tab, tab.saved]),
+  );
+  const run = ctx.runState;
+  let next = 0;
+  function offer(message: string, label: string) {
+    // Do not retain the toast closure or its captured tabs after it expires.
+    const token = Symbol();
+    run.undoToken = token;
+    ctx.toast(message, { label, run: () => restore(token) });
+  }
+
+  async function restore(token: symbol) {
+    if (ctx.isCurrent?.() === false || run.replacing || run.undoToken !== token) {
+      return;
+    }
+    run.undoToken = undefined;
+    run.replacing = true;
+    try {
+      while (next < ids.length) {
+        if (ctx.isCurrent?.() === false) {
+          return;
+        }
+        // A restore replaces the disk copy. Re-check between files and retries.
+        const tabs = ctx.tabs.filter((tab) => paths.has(tab.path));
+        if (tabs.some((tab) => !saved.has(tab) || saved.get(tab) !== tab.saved)) {
+          ctx.toast("文件已更改，已停止撤销，避免覆盖新内容");
+          return;
+        }
+        const dirty = tabs.filter((tab) => tab.dirty);
+        if (dirty.length) {
+          offer(
+            "有未保存的改动，已暂停撤销：" + dirty.map((tab) => tab.name).join("、"),
+            "重试撤销",
+          );
+          return;
+        }
+        await ctx.rpc("pinkie.fs.restore", { trashId: ids[next] });
+        next++;
+      }
+      await reloadMatches(ctx, results);
+      if (ctx.isCurrent?.() !== false) {
+        ctx.toast("已撤销这次替换");
+      }
+    } catch (error) {
+      if (ctx.isCurrent?.() !== false) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (next < ids.length) {
+          offer(message, "重试撤销");
+        } else {
+          ctx.toast(message);
+        }
+      }
+    } finally {
+      run.replacing = false;
+    }
+  }
+  offer(summary, "撤销");
 }
 
 async function reloadMatches(ctx: SearchContext, results: SearchSuccessResult) {
