@@ -172,13 +172,15 @@ it("drops stale formatter responses on reload and disposal", async () => {
   expect(register).toHaveBeenCalledTimes(count);
 });
 
-it("closes a restored document once and cancels its queued change", async () => {
+function restoredFixture() {
   vi.useFakeTimers();
   const { wb, monaco } = fixture();
   const messages: string[] = [];
   Object.assign(monaco, { Uri: { file: (path: string) => new URL("file://" + path) } });
   const changes = vi.fn(),
     disposal = vi.fn();
+  let destroy = () => {};
+  Object.assign(monaco.editor, { setModelMarkers: vi.fn() });
   let edit = () => {};
   const model = {
     uri: "pinkie:/main.py",
@@ -189,7 +191,10 @@ it("closes a restored document once and cancels its queued change", async () => 
       edit = fn;
       return { dispose: changes };
     },
-    onWillDispose: () => ({ dispose: disposal }),
+    onWillDispose: (fn: () => void) => {
+      destroy = fn;
+      return { dispose: disposal };
+    },
   };
   wb.state.tabs.push({
     path: "main.py",
@@ -222,11 +227,40 @@ it("closes a restored document once and cancels its queued change", async () => 
   const feature = createCodeEditorFeature({ monaco, workbench: wb });
   cleanups.push(feature.dispose);
   feature.mount();
-  await vi.advanceTimersByTimeAsync(1);
   const signal = (type: string) =>
     window.dispatchEvent(
       new CustomEvent("pinkie:wb-model", { detail: { type, model, absolute: "/demo/main.py" } }),
     );
+  return { messages, changes, disposal, signal, edit: () => edit(), destroy: () => destroy() };
+}
+it("flushes a debounced change before save exactly once", async () => {
+  const { edit, signal, messages } = restoredFixture();
+  await vi.advanceTimersByTimeAsync(1);
+  edit();
+  edit();
+  signal("save");
+  await vi.advanceTimersByTimeAsync(300);
+  expect(messages.slice(3)).toEqual(["textDocument/didChange", "textDocument/didSave"]);
+});
+it("closes an implicitly disposed model even without an explicit close event", async () => {
+  const { edit, destroy, signal, messages } = restoredFixture();
+  await vi.advanceTimersByTimeAsync(1);
+  edit();
+  destroy();
+  expect(messages.slice(3)).toEqual(["textDocument/didClose"]);
+  signal("close");
+  await vi.advanceTimersByTimeAsync(300);
+  expect(messages.slice(3)).toEqual(["textDocument/didClose"]);
+});
+it("cancels an open closed during language server initialization", async () => {
+  const { signal, messages } = restoredFixture();
+  signal("close");
+  await vi.advanceTimersByTimeAsync(300);
+  expect(messages).toEqual(["initialize", "initialized"]);
+});
+it("closes a restored document once and cancels its queued change", async () => {
+  const { edit, signal, messages, changes, disposal } = restoredFixture();
+  await vi.advanceTimersByTimeAsync(1);
   signal("open");
   await vi.advanceTimersByTimeAsync(1);
   edit();
