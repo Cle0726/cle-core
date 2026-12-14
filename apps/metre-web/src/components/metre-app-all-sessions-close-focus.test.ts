@@ -91,6 +91,28 @@ describe("live All Sessions board explicit close", () => {
     expect(deepActiveElement() === focusAfterBlur).toBe(true);
   });
 
+  it("does not restore outgoing board focus into a reconnected app", async () => {
+    const { app, board, opener, closer } = await mountAllSessions(false);
+    let detachedBeforeReconnect = false;
+    let reconnectedBeforeRepaint = false;
+    app.addEventListener("workbench-close", () => {
+      app.remove();
+      detachedBeforeReconnect = !app.isConnected;
+      document.body.append(app);
+      reconnectedBeforeRepaint = app.isConnected;
+    }, { once: true });
+
+    closer.click();
+    await app.updateComplete;
+    expect(detachedBeforeReconnect).toBe(true);
+    expect(reconnectedBeforeRepaint).toBe(true);
+    expect(board.isConnected).toBe(false);
+    expect(opener.isConnected).toBe(true);
+    expect(opener.getAttribute("aria-pressed")).toBe("false");
+    const focus = deepActiveElement();
+    expect(focus === null || focus === document.body || focus === document.documentElement).toBe(true);
+  });
+
   it("does not return focus to the hidden footer when the dock sidebar was collapsed", async () => {
     const { app, board, closer } = await mountAllSessions(false);
     const topbar = app.shadowRoot!.querySelector("metre-topbar")!;

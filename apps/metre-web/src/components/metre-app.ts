@@ -2166,6 +2166,7 @@ export class MetreApp extends LitElement {
 
     const intent = new AbortController();
     const session = this.model.selectedKey;
+    const sessionsGeneration = mode === "sessions" ? this.threadViewGeneration : null;
     const stopOnFocusMove = () => {
       const focused = deepActiveElement(doc);
       if (focused !== origin && !isUnfocused(focused)) {
@@ -2187,7 +2188,8 @@ export class MetreApp extends LitElement {
           this.activePaneMode === null &&
           this.activeOverlay === null &&
           this.model.selectedKey === session &&
-          (mode !== "sessions" || !this.sidebarCollapsed) &&
+          (sessionsGeneration === null ||
+            (sessionsGeneration === this.threadViewGeneration && !this.sidebarCollapsed)) &&
           isUnfocused(deepActiveElement(doc))
         ) {
           intent.abort();
