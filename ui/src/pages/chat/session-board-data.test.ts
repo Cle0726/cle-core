@@ -325,6 +325,62 @@ describe("buildView limits and children", () => {
 });
 
 describe("session board lifecycle", () => {
+  it.each(["reconnect", "reopen"])("ignores a previous list after %s", async (mode) => {
+    const clk = clock();
+    let finish!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const gw = mockGw([row("agent:main:new", { hasActiveRun: true })]);
+    let first = true;
+    const board = createSessionBoard({
+      ...clk,
+      gwRequest: async (method) => {
+        if (first && method === "sessions.list") {
+          first = false;
+          return pending;
+        }
+        return gw(method);
+      },
+    });
+    const initial = board.start();
+    if (mode === "reconnect") {
+      board.handleLost();
+      await board.handleReady();
+    } else {
+      board.stop();
+      await board.start();
+    }
+    finish({ sessions: [row("agent:main:old", { hasActiveRun: true })] });
+    await initial;
+    expect(board.view().rows[0]?.key).toBe("agent:main:new");
+    board.dispose();
+  });
+
+  it.each(["exec", "plugin"])(
+    "does not revive a stale %s approval on reconnect",
+    async (source) => {
+      const key = "agent:main:a";
+      let finish!: (value: unknown) => void;
+      const pending = new Promise((resolve) => {
+        finish = resolve;
+      });
+      const gw = mockGw([row(key, { hasActiveRun: true })]);
+      const board = createSessionBoard({
+        ...clock(),
+        gwRequest: async (method) => (method === source + ".approval.list" ? pending : gw(method)),
+      });
+      const initial = board.start();
+      await settle();
+      board.handleLost();
+      await board.handleReady();
+      finish([{ id: "old", sessionKey: key, request: { command: "old" } }]);
+      await initial;
+      expect(board.view().rows[0]?.state).toBe("run");
+      board.dispose();
+    },
+  );
+
   it("reads list and approvals on start; approval requested marks ask, resolved clears it; reconnect wipes doing and waiting", async () => {
     const sessions = [row("agent:main:a", { label: "甲", hasActiveRun: true })];
     const { board, gw, gateway, fire } = setup(sessions);

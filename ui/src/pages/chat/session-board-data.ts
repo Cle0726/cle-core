@@ -713,6 +713,8 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   const subs = new Set<(view: SessionBoardView) => void>();
   let sessions: SessionRow[] = [];
   let opened = false;
+  // An old read may settle after the same board is reopened or reconnected.
+  let generation = 0;
   let lastEventAt = 0;
   let lastListAt = 0;
   let listTimer: TimerHandle = 0;
@@ -809,11 +811,12 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     listQueued = false;
     listTimer = 0;
     lastListAt = now();
+    const owner = generation;
     const listed = await gwRequest("sessions.list", {
       limit: LIST_LIMIT,
       includeLastMessage: true,
     });
-    if (!opened) {
+    if (!opened || owner !== generation) {
       return;
     }
     // oxlint-disable-next-line oxc/no-map-spread -- shallow-copies each row so later mutation does not touch the listed payload
@@ -825,7 +828,11 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened || typeof gwRequest !== "function") {
       return;
     }
+    const owner = generation;
     const take = (items: unknown[]): void => {
+      if (owner !== generation) {
+        return;
+      }
       for (const item of items) {
         const key = approvalKey(item);
         if (!key) {
@@ -839,12 +846,15 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     } catch {
       // Approvals are best-effort.
     }
+    if (owner !== generation) {
+      return;
+    }
     try {
       take(asArray(await gwRequest("plugin.approval.list", {}), "approvals"));
     } catch {
       // Approvals are best-effort.
     }
-    if (opened) {
+    if (opened && owner === generation) {
       notify();
     }
   }
@@ -871,17 +881,22 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   }
 
   async function start(): Promise<SessionBoardView> {
+    const owner = ++generation;
     opened = true;
     liveBag.stale = false;
     liveBag.openedAt = now();
     lastEventAt = now();
     await Promise.all([readList(), readApprovals()]);
+    if (owner !== generation) {
+      return view();
+    }
     armWatch();
     notify();
     return view();
   }
 
   function stop(): void {
+    generation++;
     opened = false;
     if (listTimer) {
       clearTimer(listTimer);
@@ -1032,6 +1047,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened) {
       return;
     }
+    generation++;
     liveBag.stale = true;
     if (watchTimer) {
       clearTimer(watchTimer);
@@ -1044,6 +1060,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened) {
       return;
     }
+    const owner = ++generation;
     liveBag.stale = false;
     liveBag.doing.clear();
     liveBag.waiting.clear();
@@ -1055,6 +1072,9 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
       await readList();
     } catch {
       // First read after reconnect failed: the watchdog is still armed.
+    }
+    if (owner !== generation) {
+      return;
     }
     armWatch();
     notify();
