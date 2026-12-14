@@ -110,6 +110,12 @@
   outline-offset: 2px;
 }
 
+/* Long names in either row must not widen the grid and push script badges off the card. */
+.pk-skill-install__pick-name,
+.pk-skill-install__status {
+  overflow-wrap: anywhere;
+}
+
 .pk-skill-install__status {
   margin: 4px 0 0;
   font-size: 12px;
