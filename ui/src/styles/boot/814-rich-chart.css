@@ -106,6 +106,18 @@ html:not(#p1):not(#p2):not(#p3) .pk-chart__grid {
 html:not(#p1):not(#p2):not(#p3) .pk-chart:not(.is-table) .pk-chart__grid {
   display: none;
 }
+/* Metre：数据表可能比图表卡还宽。让网格项按卡片收缩，两轴都交给现有的滚区。
+ * 普通 Markdown 表的 overflow-x: auto 会为列头另建滚动容器，纵向滚动时粘不住。 */
+html[data-laolao-mode="metre"] .pk-chart.is-table > .pk-chart__stage {
+  min-width: 0;
+}
+html[data-laolao-mode="metre"]
+  .chat-text
+  .pk-chart.is-table
+  .pk-chart__grid
+  > table.pk-chart__table {
+  overflow-x: visible;
+}
 html:not(#p1):not(#p2):not(#p3) .chat-text table.pk-chart__table {
   width: 100%;
   margin: 0;
