@@ -21,7 +21,10 @@ const OTHER_LABELS: Readonly<Record<string, string>> = {
 
 /** Detects which modifier-glyph set to use from a platform or user-agent string. */
 export function detectShortcutPlatform(platformOrUserAgent: string): ShortcutPlatform {
-  return /mac/i.test(platformOrUserAgent) ? "mac" : "other";
+  // The sheet prefers navigator.platform. On iOS that can be a bare device
+  // name, without the "like Mac OS X" found in the corresponding user agent.
+  const appleMobile = /^(?:iPad|iPhone|iPod)$/i.test(platformOrUserAgent);
+  return appleMobile || /mac/i.test(platformOrUserAgent) ? "mac" : "other";
 }
 
 /** Maps one raw key token (e.g. "Ctrl/Cmd") to its platform-specific label. Tokens with no mapping (plain letters, "Enter", "Esc", "1..9", etc.) pass through unchanged. */
