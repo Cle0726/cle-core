@@ -273,6 +273,36 @@ describe("metre board port adapter (#332 -> #342)", () => {
     });
   });
 
+  it("waits for the initial handshake before reading any board data", async () => {
+    const connection = new FakeConnection("connecting");
+    const source = {
+      getSnapshot: vi.fn(async () => boardSnapshotPayload(1) as TransportBoardSnapshot),
+      getPendingCount: vi.fn(async () => 2),
+      getExternalVoices: vi.fn(async () => []),
+    };
+    const port = createMetreBoardPort(source, { connection });
+    const readBoard = () => Promise.all([
+      port.fetchSnapshot(),
+      port.fetchPendingCount(),
+      port.fetchExternalVoices(),
+    ]);
+
+    const offline = await readBoard();
+    for (const read of Object.values(source)) {
+      expect(read).not.toHaveBeenCalled();
+    }
+    for (const result of offline) {
+      expect(result).toMatchObject({ ok: false, reason: "error", messageZh: "网关未连接" });
+    }
+
+    connection.setState("connected");
+    const online = await readBoard();
+    expect(online.every((result) => result.ok)).toBe(true);
+    for (const read of Object.values(source)) {
+      expect(read).toHaveBeenCalledOnce();
+    }
+  });
+
   it("short-circuits to typed offline failure when connection is disconnected", async () => {
     const conn = new FakeConnection("disconnected");
     const getSnapshot = vi.fn(async () => boardSnapshotPayload(1) as TransportBoardSnapshot);
