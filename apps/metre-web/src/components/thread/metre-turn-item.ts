@@ -627,10 +627,14 @@ export class MetreTurnItem extends LitElement {
           ></metre-thinking-block>`,
         )}`;
       case "tool_call":
-        return html`<metre-tool-card
-          .id=${item.id}
-          .payload=${normalizeToolCardPayload(item.envelope.payload)}
-        ></metre-tool-card>`;
+        // The timeline reuses row positions; keep disclosure state with this event.
+        return html`${keyed(
+          JSON.stringify([item.threadId, item.id]),
+          html`<metre-tool-card
+            .id=${item.id}
+            .payload=${normalizeToolCardPayload(item.envelope.payload)}
+          ></metre-tool-card>`,
+        )}`;
       case "command_output.delta": {
         const { code, language } = normalizeCodeBlockPayload(item.envelope.payload);
         return html`<metre-code-block .code=${code} .language=${language}></metre-code-block>`;
