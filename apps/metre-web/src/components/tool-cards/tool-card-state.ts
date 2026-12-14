@@ -267,14 +267,14 @@ function acpTerminalStatus(payload: unknown): "completed" | "failed" | null {
   return item.status === "completed" || item.status === "failed" ? item.status : null;
 }
 
-/** Builds the title shown on a card's header: the tool/command name, or a generic fallback. */
-function titleOf(payload: unknown): string {
-  const name =
+/** Reads the tool name used for both the card heading and category. */
+function toolNameOf(payload: unknown): string | null {
+  return (
     readString(payload, "toolName") ??
     readString(payload, "name") ??
     readString(payload, "command") ??
-    readString(payload, "tool");
-  return name ?? "工具调用";
+    readString(payload, "tool")
+  );
 }
 
 /**
@@ -284,8 +284,7 @@ function titleOf(payload: unknown): string {
  * yet pinned down by the gateway contract).
  */
 export function buildToolCardView(id: string, payload: unknown): ToolCardView {
-  const rawName =
-    readString(payload, "toolName") ?? readString(payload, "name") ?? readString(payload, "command");
+  const rawName = toolNameOf(payload);
   const kind = classifyToolKind(rawName);
   const rawStatus = readString(payload, "status") ?? readString(payload, "state") ?? acpTerminalStatus(payload);
   const status = classifyCardStatus(rawStatus);
@@ -300,7 +299,7 @@ export function buildToolCardView(id: string, payload: unknown): ToolCardView {
     kindLabel: describeCardKind(kind),
     status,
     statusLabel: describeCardStatus(status),
-    title: titleOf(payload),
+    title: rawName ?? "工具调用",
     output: truncateCardOutput(rawOutput),
     expanded: false,
   };
