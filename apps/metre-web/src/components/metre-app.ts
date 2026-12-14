@@ -1495,7 +1495,7 @@ export class MetreApp extends LitElement {
               type="button"
               class="sidebar-footer-all-sessions"
               aria-pressed=${this.activePaneMode === "sessions"}
-              @click=${() => this.toggleAllSessionsBoard()}
+              @click=${this.toggleAllSessionsBoard}
             >
               全部会话
             </button>
@@ -2141,11 +2141,14 @@ export class MetreApp extends LitElement {
   }
 
   private closeLivePane(event: Event): void {
-    const pane = this.activePaneMode === "workbench"
+    const mode = this.activePaneMode;
+    const pane = mode === "workbench"
       ? this.renderRoot.querySelector("metre-workbench-pane")
-      : this.activePaneMode === "diff"
+      : mode === "diff"
         ? this.renderRoot.querySelector("metre-diff-panel")
-        : null;
+        : mode === "sessions"
+          ? this.renderRoot.querySelector("metre-all-sessions-board")
+          : null;
     const opener = this.paneCloseOpener;
     this.paneCloseOpener = null;
     this.activePaneMode = null;
@@ -2157,7 +2160,7 @@ export class MetreApp extends LitElement {
     const origin = deepActiveElement(doc);
     const isUnfocused = (element: Element | null): boolean =>
       element === null || element === doc.body || element === doc.documentElement;
-    if (!isUnfocused(origin) && !pane.shadowRoot?.contains(origin)) {
+    if ((mode === "sessions" || !isUnfocused(origin)) && !pane.shadowRoot?.contains(origin)) {
       return;
     }
 
@@ -2184,6 +2187,7 @@ export class MetreApp extends LitElement {
           this.activePaneMode === null &&
           this.activeOverlay === null &&
           this.model.selectedKey === session &&
+          (mode !== "sessions" || !this.sidebarCollapsed) &&
           isUnfocused(deepActiveElement(doc))
         ) {
           intent.abort();
@@ -2196,8 +2200,12 @@ export class MetreApp extends LitElement {
   /** Opens the all-sessions board (W9-W10-WIRE item ②'s sidebar-footer entry).
    * Re-selecting it while already open closes the workbench slot, matching
    * the topbar's own three-button toggle rule in `handleTopbarPaneSelect`. */
-  private toggleAllSessionsBoard(): void {
-    this.activePaneMode = this.activePaneMode === "sessions" ? null : "sessions";
+  private toggleAllSessionsBoard(event: MouseEvent): void {
+    const next = this.activePaneMode === "sessions" ? null : "sessions";
+    this.paneCloseOpener = next === "sessions" && event.currentTarget instanceof HTMLButtonElement
+      ? event.currentTarget
+      : null;
+    this.activePaneMode = next;
   }
 
   private resolveCompareModels(): readonly [
