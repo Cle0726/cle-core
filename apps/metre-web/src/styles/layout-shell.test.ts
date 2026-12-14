@@ -35,11 +35,17 @@ describe("layout-shell.css: z-index ladder", () => {
     for (const [, text = "", brace] of source.matchAll(/([^{}]*)([{}])/g)) {
       if (brace === "{") {
         stack.push(text.trim());
-      } else if (stack.pop() === selector) {
-        for (const [, value = ""] of text.matchAll(pattern)) {
-          expect(stack, `${selector} ${property} must be unconditional`).toHaveLength(0);
-          values.push(value.trim());
-        }
+        continue;
+      }
+      // A selector list can override a layer too. Unrelated shared styles are fine.
+      const group = stack.pop() ?? "";
+      if (!group.split(",").some((item) => item.trim() === selector)) {
+        continue;
+      }
+      for (const [, value = ""] of text.matchAll(pattern)) {
+        expect(stack, `${selector} ${property} must be unconditional`).toHaveLength(0);
+        expect(group, `${property} must be declared on ${selector} alone`).toBe(selector);
+        values.push(value.trim());
       }
     }
     return values;
