@@ -161,6 +161,7 @@ interface LspDiagnostic {
 }
 
 export interface PublishDiagnosticsParams {
+  version?: number;
   uri: string;
   diagnostics?: LspDiagnostic[];
 }
@@ -506,7 +507,7 @@ export function runCommandFor(path: string, tools: PathTools, manifest = ""): st
 export interface LspClientHandlers {
   onStarted(client: LspClient): void;
   onApplyEdit(edit: unknown, client: LspClient): boolean;
-  onDiagnostics(params: PublishDiagnosticsParams): void;
+  onDiagnostics(params: PublishDiagnosticsParams, client: LspClient): void;
   onProgress(): void;
   onShowMessage(text: string): void;
 }
@@ -741,7 +742,7 @@ export class LspClient {
       return;
     }
     if (method === "textDocument/publishDiagnostics") {
-      this.handlers.onDiagnostics(params as PublishDiagnosticsParams);
+      this.handlers.onDiagnostics(params as PublishDiagnosticsParams, this);
       return;
     }
     if (method === "$/progress") {
@@ -826,12 +827,24 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   });
   const fileUri = (absolutePath: string): string => monaco.Uri.file(absolutePath).toString();
 
+  // Monaco has decoded Uri.path already. The shell prepends exactly one slash.
+  function tabPath(resource: Monaco.Uri) {
+    return (resource.path ?? "").replace(/^\//, "");
+  }
+
   function workbenchPath(uri: string): string {
     const absolute = monaco.Uri.parse(uri).fsPath ?? "";
     const root = wb.state.root.replace(/\/$/, "");
     return absolute.startsWith(root + "/") ? absolute.slice(root.length + 1) : absolute;
   }
   function modelUri(uri: string): Monaco.Uri {
+    // The shell accepts both absolute and project-relative tab paths.
+    const existing = wb.state.tabs.find(
+      (tab) => tab.model && !tab.model.isDisposed() && fileUri(wb.absolute(tab.path)) === uri,
+    );
+    if (existing?.model) {
+      return existing.model.uri;
+    }
     return monaco.Uri.from({
       scheme: "pinkie",
       path: "/" + workbenchPath(uri).replace(/^\/+/, ""),
@@ -977,14 +990,20 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     };
   }
 
-  function publishDiagnosticsToModel(params: PublishDiagnosticsParams): void {
-    const path = workbenchPath(params.uri);
-    const model = monaco.editor.getModel(
-      monaco.Uri.from({ scheme: "pinkie", path: "/" + path.replace(/^\/+/, "") }),
-    );
-    if (!model) {
+  function publishDiagnosticsToModel(params: PublishDiagnosticsParams, client: LspClient): void {
+    const doc = docs.get(modelUri(params.uri).toString());
+    if (
+      !doc ||
+      doc.client !== client ||
+      doc.uri !== params.uri ||
+      client.root !== wb.state.root ||
+      doc.model.isDisposed() ||
+      doc.timer ||
+      (params.version != null && params.version !== doc.version)
+    ) {
       return;
     }
+    const { model } = doc;
     monaco.editor.setModelMarkers(
       model,
       "lsp",
@@ -1030,9 +1049,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       }
       return true;
     },
-    onDiagnostics(params) {
-      publishDiagnosticsToModel(params);
-    },
+    onDiagnostics: publishDiagnosticsToModel,
     onProgress() {
       wb.renderStatus();
     },
@@ -1775,7 +1792,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     const r = await wb.rpc<{ unavailable?: boolean; text: string }>(
       "pinkie.fs.format",
       {
-        path: decodeURIComponent((model.uri.path ?? "").slice(1)),
+        path: tabPath(model.uri),
         language: model.getLanguageId(),
         content: model.getValue(),
       },
@@ -1928,7 +1945,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             const r = await wb.rpc<{ text?: string; model?: string; fallback?: boolean }>(
               "pinkie.ai.complete",
               {
-                path: decodeURIComponent((model.uri.path ?? "").slice(1)),
+                path: tabPath(model.uri),
                 language: model.getLanguageId(),
                 prefix,
                 suffix,
@@ -2518,7 +2535,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         const r = await wb.rpc<{ text: string }>(
           "pinkie.ai.edit",
           {
-            path: decodeURIComponent((model.uri.path ?? "").slice(1)),
+            path: tabPath(model.uri),
             language: model.getLanguageId(),
             instruction,
             code: model.getValueInRange(selection),
@@ -2945,7 +2962,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (resource.scheme !== "pinkie") {
             return false;
           }
-          const path = decodeURIComponent((resource.path ?? "").replace(/^\//, ""));
+          const path = tabPath(resource);
           const sel = selectionOrPosition as
             | {
                 startLineNumber?: number;
