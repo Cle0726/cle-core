@@ -364,6 +364,11 @@
   text-align: center;
 }
 
+.chat-workspace-rail .laolao-material-preview__error,
+.laolao-material-preview.is-detached .laolao-material-preview__error {
+  overflow-wrap: anywhere;
+}
+
 .laolao-material-preview.is-detached .laolao-material-preview__image {
   display: block;
   width: auto;
