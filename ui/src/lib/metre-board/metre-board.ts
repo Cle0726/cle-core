@@ -450,7 +450,8 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
         return false;
       }
       const node = ensure();
-      if (node.hidden) {
+      // Reopening during the leave slide starts a new focus session before the node is hidden.
+      if (!api.isOpen) {
         lastFocus = doc.activeElement;
       }
       win.clearTimeout(leaveTimer);
@@ -494,7 +495,9 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
         node.classList.add("is-leaving");
         leaveTimer = win.setTimeout(done, LEAVE_MS);
       }
-      if (hadFocus) {
+      // A synchronous closed listener may have reopened the board or focused another control.
+      const active = doc.activeElement;
+      if (hadFocus && !api.isOpen && (!active || active === doc.body || node.contains(active))) {
         (lastFocus as HTMLElement | null)?.focus?.({ preventScroll: true });
       }
     },
@@ -605,6 +608,10 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     btn.type = "button";
     btn.addEventListener("click", () => api.toggle());
     controls.append(btn);
+    // The shell can replace the entire sidebar while the board is open.
+    if (api.isOpen && lastFocus?.matches("button.pk-metre-nav--board") && !lastFocus.isConnected) {
+      lastFocus = btn;
+    }
   }
 
   function homeCards(): void {
