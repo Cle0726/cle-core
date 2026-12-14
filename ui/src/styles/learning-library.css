@@ -57,6 +57,7 @@ html:not(#p1):not(#p2) .pinkie-reader [hidden] {
   opacity: 0.5;
   cursor: default;
 }
+.pinkie-library input.pinkie-library__search:focus-visible,
 :is(.pinkie-library, .pinkie-reader) :is(button, input, select):focus-visible {
   outline: 2px solid var(--lib-accent);
   outline-offset: 3px;
