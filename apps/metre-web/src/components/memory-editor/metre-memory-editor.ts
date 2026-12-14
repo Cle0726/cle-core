@@ -11,6 +11,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import {
   INITIAL_MEMORY_EDIT_STATE,
   cancelMemoryEdit,
@@ -105,7 +106,17 @@ export class MetreMemoryEditor extends LitElement {
   `;
 
   private startEdit(item: MemoryItem): void {
-    this.editState = startMemoryEdit(item);
+    const origin = deepActiveElement(this.ownerDocument);
+    // The Edit button stays visible during editing. Re-entering the same row
+    // should resume its draft, not seed it again from the last saved text.
+    if (this.editState.editingId !== item.id) {
+      this.editState = startMemoryEdit(item);
+    }
+    void this.updateComplete.then(() => {
+      if (this.isConnected && this.editState.editingId === item.id && deepActiveElement(this.ownerDocument) === origin) {
+        this.renderRoot.querySelector<HTMLInputElement>(".edit-input")?.focus();
+      }
+    });
   }
 
   private focusEditTrigger(id: string): void {
