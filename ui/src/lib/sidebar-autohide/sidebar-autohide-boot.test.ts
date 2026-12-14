@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TimerHandle } from "../dom-watch/index.ts";
+import { join, posix } from "node:path";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { install as installSidebarStep } from "../../boot/630-sidebar-autohide.ts";
+import { stats, type TimerHandle } from "../dom-watch/index.ts";
 import {
   LEGACY_SIDEBAR_AUTOHIDE_FLAG,
   SIDEBAR_AUTOHIDE_POLL_MS,
@@ -83,10 +84,13 @@ describe("installSidebarAutohide", () => {
     running.push(boot!);
     expect(document.documentElement.hasAttribute("data-pinkie-sidebar-auto")).toBe(false);
     document.body.innerHTML = SIDEBAR;
-    timer.calls[0].handler();
+    const tick = timer.calls[0];
+    assert.isDefined(tick);
+    tick.handler();
     expect(document.documentElement.getAttribute("data-pinkie-sidebar-auto")).toBe("1");
     // Repeated ticks never add a second handle.
-    timer.calls[0].handler();
+    tick.handler();
+    expect(timer.calls).toHaveLength(1);
     expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
   });
 
@@ -111,12 +115,51 @@ describe("sidebar-autohide wiring", () => {
   const ui = join(import.meta.dirname, "..", "..");
   const css = readFileSync(join(ui, "styles", "sidebar-autohide.css"), "utf8");
 
-  it("is started from main.ts and its stylesheet is imported", () => {
-    const main = readFileSync(join(ui, "main.ts"), "utf8");
-    expect(main).toContain('from "./lib/sidebar-autohide/sidebar-autohide-boot.ts"');
-    expect(main).toMatch(/^installSidebarAutohide\(\);$/m);
-    const styles = readFileSync(join(ui, "styles.css"), "utf8");
+  it("registers step 630 through the main entry and keeps the sidebar stylesheet", () => {
+    const main = readFileSync(join(ui, "main.ts"), "utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    expect(main).toContain('import { installBootModules } from "./boot/registry.ts";');
+    expect(main.filter((line) => line === "installBootModules();")).toHaveLength(1);
+    expect(main).not.toContain("installSidebarAutohide();");
+    // Check the production glob without eagerly importing every other boot module.
+    const registry = readFileSync(join(ui, "boot", "registry.ts"), "utf8");
+    const glob = registry.match(
+      /^const bootModules = import\.meta\.glob<BootModule>\(\s*(\[.*?\])\s*,\s*\{\s*eager:\s*true/msu,
+    );
+    const source = glob?.[1];
+    assert.isDefined(source);
+    const patterns = JSON.parse(source) as string[];
+    const matches = (pattern: string) => posix.matchesGlob("./630-sidebar-autohide.ts", pattern);
+    expect(patterns.some((p) => !p.startsWith("!") && matches(p))).toBe(true);
+    expect(patterns.some((p) => p.startsWith("!") && matches(p.slice(1)))).toBe(false);
+    expect(registry).toMatch(
+      /^export function installBootModules\(\)[^{]*\{\s*return runBootModules\(bootModules\);\s*\}/m,
+    );
+    expect(main).toContain('import "./styles.css";');
+    const styles = readFileSync(join(ui, "styles.css"), "utf8").split(/\r?\n/);
     expect(styles).toContain('@import "./styles/sidebar-autohide.css";');
+  });
+
+  it("runs the real 630 installer once, discovers a late sidebar and stops cleanly", () => {
+    vi.useFakeTimers();
+    const before = stats().timerCount;
+    try {
+      installSidebarStep();
+      installSidebarStep();
+      expect(stats().timerCount).toBe(before + 1);
+      document.body.innerHTML = SIDEBAR;
+      vi.advanceTimersByTime(349);
+      expect(document.querySelector(".pinkie-sidebar-edge")).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
+    } finally {
+      // The registry step returns void. The public installer reuses the active boot.
+      installSidebarAutohide()?.stop();
+      vi.useRealTimers();
+    }
+    expect(stats().timerCount).toBe(before);
+    expect(document.querySelector(".pinkie-sidebar-edge")).toBeNull();
   });
 
   it("styles the states the controller paints, without forced or theme-function rules", () => {
