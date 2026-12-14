@@ -226,6 +226,7 @@ export function createSidebarAutohideController(
   let sidebar: HTMLElement | null = null;
   let edge: HTMLButtonElement | null = null;
   let pendingEdgeFocus: HTMLElement | null = null;
+  let heldEnterTarget: HTMLButtonElement | null = null;
   let destroyed = false;
   let sidebarAbort: AbortController | null = null;
 
@@ -306,6 +307,8 @@ export function createSidebarAutohideController(
     }
     if (!attrs.peek) {
       pendingEdgeFocus = null;
+      // Escape 归还焦点后，未松开的同一次 Enter 也不能重新展开。
+      heldEnterTarget = attrs.auto && heldEnterTarget ? edge : null;
     }
     if (sidebar && sidebar.inert !== attrs.inert) {
       sidebar.inert = attrs.inert;
@@ -374,6 +377,36 @@ export function createSidebarAutohideController(
     }
   };
 
+  // 把手按下 Enter 后，浏览器会把同一次长按的重复键发给新焦点。
+  // 仅取消原按键在把手和接焦开关上的重复激活；松开重按仍可固定侧栏。
+  const onEdgeEnter = (event: KeyboardEvent): void => {
+    if (event.key !== "Enter") {
+      return;
+    }
+    if (event.type === "keyup") {
+      heldEnterTarget = null;
+      return;
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (!event.repeat) {
+      heldEnterTarget = event.target === edge && doc.activeElement === edge ? edge : null;
+    } else if (
+      heldEnterTarget &&
+      event.target === heldEnterTarget &&
+      doc.activeElement === heldEnterTarget
+    ) {
+      event.preventDefault();
+    }
+  };
+
+  const onEdgeBlur = (event: FocusEvent): void => {
+    if (event.target === heldEnterTarget) {
+      heldEnterTarget = null;
+    }
+  };
+
   const onEdgeClick = (event: MouseEvent): void => {
     const panel = sidebar;
     const fromKeyboard = event.detail === 0 && doc.activeElement === edge;
@@ -395,7 +428,11 @@ export function createSidebarAutohideController(
         !collapsedNow() &&
         doc.activeElement === edge
       ) {
-        toggleButton()?.focus({ preventScroll: true });
+        const toggle = toggleButton();
+        if (heldEnterTarget === edge) {
+          heldEnterTarget = toggle;
+        }
+        toggle?.focus({ preventScroll: true });
       }
     });
   };
@@ -642,6 +679,7 @@ export function createSidebarAutohideController(
   const onPointerdown = (event: PointerEvent): void => {
     keyboard = false;
     pendingEdgeFocus = null;
+    heldEnterTarget = null;
     const target = event.target;
     const insideSidebar = target instanceof Node && (sidebar?.contains(target) ?? false);
     const insideFloatingMenu =
@@ -716,6 +754,10 @@ export function createSidebarAutohideController(
       return;
     }
     const current = doc.querySelector<HTMLElement>(".shell--chat .sidebar");
+    const changed = sidebar !== current;
+    if (changed) {
+      heldEnterTarget = null;
+    }
     if (!current) {
       root.removeAttribute("data-pinkie-sidebar-auto");
       if (edge) {
@@ -724,7 +766,7 @@ export function createSidebarAutohideController(
       pendingEdgeFocus = null;
       return;
     }
-    if (sidebar !== current) {
+    if (changed) {
       if (sidebar) {
         sidebar.inert = false;
       }
@@ -762,6 +804,14 @@ export function createSidebarAutohideController(
       edge.addEventListener("click", onEdgeClick);
       doc.body.append(edge);
     }
+    if (changed && sidebarAbort) {
+      const options = { capture: true, signal: sidebarAbort.signal };
+      for (const target of [edge, current]) {
+        target.addEventListener("keydown", onEdgeEnter, options);
+        target.addEventListener("keyup", onEdgeEnter, options);
+        target.addEventListener("focusout", onEdgeBlur, options);
+      }
+    }
     paint();
   };
 
@@ -783,6 +833,7 @@ export function createSidebarAutohideController(
     edge?.remove();
     edge = null;
     pendingEdgeFocus = null;
+    heldEnterTarget = null;
     glide?.remove();
     glide = null;
     glideRow = null;
