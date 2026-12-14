@@ -26,7 +26,7 @@ export class TopbarSidebarToggleEvent extends Event {
 /** Fired when the user picks one of the topbar's own pane buttons (总谱 / 差异 / 工作台). */
 export class TopbarPaneSelectEvent extends CustomEvent<{ mode: TopbarPaneMode }> {
   static readonly type = "metre-topbar-pane-select";
-  constructor(mode: TopbarPaneMode, readonly workbenchOpener: HTMLButtonElement | null = null) {
+  constructor(mode: TopbarPaneMode, readonly opener: HTMLButtonElement | null = null) {
     super(TopbarPaneSelectEvent.type, { detail: { mode }, bubbles: true, composed: true });
   }
 }
@@ -229,7 +229,8 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   }
 
   private onPaneButtonClick(mode: TopbarPaneMode, event: MouseEvent): void {
-    const opener = mode === "workbench" && event.currentTarget instanceof HTMLButtonElement
+    const opener = (mode === "workbench" || mode === "diff") &&
+      event.currentTarget instanceof HTMLButtonElement
       ? event.currentTarget
       : null;
     this.dispatchEvent(new TopbarPaneSelectEvent(mode, opener));
