@@ -194,6 +194,30 @@ describe("buildToolCardView", () => {
     expect(view.output).toEqual({ text: "", truncated: false, originalLines: 0, originalChars: 0 });
   });
 
+  it.each([
+    ["read", "read", "读取"],
+    ["write_file", "write", "写入"],
+    ["bash", "command", "命令"],
+    ["custom-task", "other", "工具"],
+  ])("classifies the tool field used for the %s card title", (tool, kind, kindLabel) => {
+    const view = buildToolCardView("event-tool-name", { tool, status: "completed" });
+    expect(view).toMatchObject({ title: tool, kind, kindLabel, status: "done" });
+  });
+
+  it("uses the same tool-name precedence for the badge and title", () => {
+    const card = (names: Record<string, string>) => buildToolCardView("event-tool-precedence", names);
+    expect(card({ toolName: "read", name: "write", command: "bash", tool: "git" }))
+      .toMatchObject({ title: "read", kind: "read" });
+    expect(card({ toolName: "", name: "write", command: "bash", tool: "git" }))
+      .toMatchObject({ title: "write", kind: "write" });
+    expect(card({ name: "", command: "bash", tool: "git" }))
+      .toMatchObject({ title: "bash", kind: "command" });
+    expect(card({ name: "custom-task", tool: "read" }))
+      .toMatchObject({ title: "custom-task", kind: "other" });
+    expect(card({ toolName: "", name: "", command: "", tool: "" }))
+      .toMatchObject({ title: "工具调用", kind: "other" });
+  });
+
   it("builds a done card carrying truncated stdout", () => {
     const stdout = Array.from({ length: 10 }, (_, i) => `out${i}`).join("\n");
     const view = buildToolCardView("ev-2", {
