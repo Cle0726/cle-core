@@ -127,6 +127,33 @@ suite("describe", () => {
     expect(run.short).toBe("本轮 已对齐");
   });
 
+  it.each([
+    ["the backend has not answered", { status: null }],
+    ["backend activity is unknown", { status: {} }],
+    ["the connection is unknown", { conn: null }],
+    ["the connection is offline", { conn: { online: false } }],
+    ["the backend starts again", { status: { active: true }, since: 1000 }],
+    ["the page becomes busy again", { page: page(true), since: 1000 }],
+  ] as const)("run cell: a recent alignment is no longer valid when %s", (_, changes) => {
+    const input = baseInput({ ...changes, now: 1300 });
+    const result = describe({ ...input, aligned: true });
+    const run = result.cells.find((c) => c.id === "run")!;
+    expect(run.full).not.toContain("对齐");
+    expect(run).toEqual(describe(input).cells.find((c) => c.id === "run"));
+    expect(result.unsynced).toBe(false);
+  });
+
+  it("run cell: still confirms alignment when the page catches up to an active run", () => {
+    const result = describe(
+      baseInput({ status: { active: true }, page: page(true), aligned: true }),
+    );
+    expect(result.cells.find((c) => c.id === "run")).toMatchObject({
+      tone: "ok",
+      full: "本轮 已和后台对齐",
+      short: "本轮 已对齐",
+    });
+  });
+
   it("run cell: an unsynced state overrides an aligned flag", () => {
     const r = describe(
       baseInput({
