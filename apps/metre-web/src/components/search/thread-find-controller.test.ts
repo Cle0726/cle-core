@@ -52,6 +52,54 @@ describe("ThreadFindController", () => {
     controller.disconnect();
   });
 
+  it("keeps the current reader viewport when returning focus on Escape", () => {
+    const router = new ShortcutRouter();
+    const anchor = document.createElement("button");
+    const findInput = document.createElement("input");
+    document.body.append(anchor, findInput);
+    anchor.focus();
+    const restoreFocus = vi.spyOn(anchor, "focus");
+    const controller = new ThreadFindController({ router, onOpenChange: () => {} });
+    controller.connect();
+    try {
+      controller.open();
+      findInput.focus();
+      expect(router.dispatch(keyEvent({ key: "Escape" }))).toBe(true);
+      expect(restoreFocus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+      expect(document.activeElement).toBe(anchor);
+    } finally {
+      restoreFocus.mockRestore();
+      controller.disconnect();
+    }
+  });
+
+  it("leaves focus alone for a context change or a removed opener", () => {
+    const router = new ShortcutRouter();
+    const anchor = document.createElement("button");
+    const workspace = document.createElement("button");
+    document.body.append(anchor, workspace);
+    const controller = new ThreadFindController({ router, onOpenChange: () => {} });
+
+    anchor.focus();
+    controller.open();
+    workspace.focus();
+    expect(controller.close(false)).toBe(true);
+    expect(document.activeElement).toBe(workspace);
+
+    anchor.focus();
+    controller.open();
+    workspace.focus();
+    anchor.remove();
+    const restoreFocus = vi.spyOn(anchor, "focus");
+    try {
+      expect(controller.close()).toBe(true);
+      expect(restoreFocus).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(workspace);
+    } finally {
+      restoreFocus.mockRestore();
+    }
+  });
+
   it("delegates non-find workspace shortcuts while open and lets overlay outrank assist", () => {
     const router = new ShortcutRouter();
     const fallback = vi.fn<(action: ShortcutAction, event: ShortcutKeyEvent) => boolean>(() => true);
