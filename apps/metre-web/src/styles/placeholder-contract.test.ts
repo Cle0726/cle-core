@@ -75,8 +75,12 @@ function usesMutedPlaceholder(source: string, selector: string): boolean {
       continue;
     }
     for (const part of rule.selectorText.split(",")) {
-      // jsdom preserves the pseudo-element's case. Keep class and token names case-sensitive.
-      const target = part.trim().replace(/::placeholder$/i, "::placeholder");
+      // HTML type names and the pseudo-element ignore case; classes and tokens do not.
+      const target = part
+        .trim()
+        .replace(/(?:(?:^|[\s>+~])(?:input|textarea))?::placeholder$/i, (suffix) =>
+          suffix.toLowerCase(),
+        );
       if (!field.test(target)) {
         continue;
       }
@@ -147,6 +151,24 @@ describe("metre-web placeholders use the muted token", () => {
   it("ignores stale style definitions in source comments", () => {
     const source = "class Sample { /* static styles = css`" + valid + "`; */ }";
     expect(usesMutedPlaceholder(source, "\\.query")).toBe(false);
+  });
+
+  it.each([
+    ['<input placeholder="Q">', "input", "INPUT", true],
+    ['<textarea placeholder="Q">', "textarea", "TextArea", true],
+    ['<input placeholder="Q">', ".search input", ".search INPUT", true],
+    ['<input class="query" placeholder="Q">', ".query", ".Query", false],
+    ['<input class="input" placeholder="Q">', ".input", ".INPUT", false],
+  ] as const)("respects HTML type and class case for %s: %s vs %s", (tag, lower, upper, same) => {
+    const fields = placeholderSelectors(tag);
+    expect(fields).toHaveLength(1);
+    const check = (css: string) =>
+      usesMutedPlaceholder("class Sample { static styles = css`" + css + "`; }", fields[0]!);
+    const good = `${lower}::placeholder { ${muted} }`;
+    const bad = `${upper}::placeholder { color: #aaa; }`;
+    expect(check(`${upper}::placeholder { ${muted} }`)).toBe(same);
+    expect(check(good + bad.replace("::placeholder", "::PLACEHOLDER"))).toBe(!same);
+    expect(check(bad + good)).toBe(true);
   });
 
   it.each([
