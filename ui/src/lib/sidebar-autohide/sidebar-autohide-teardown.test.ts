@@ -134,6 +134,108 @@ describe("createSidebarAutohideController teardown and timing", () => {
     expect(clicks()).toBe(2);
   });
 
+  function enter(
+    target: HTMLElement,
+    type: "keydown" | "keyup" = "keydown",
+    repeat = false,
+  ): boolean {
+    const event = new KeyboardEvent(type, {
+      key: "Enter",
+      repeat,
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  function holdEdgeEnter() {
+    const mounted = mountedEdge();
+    mounted.edge.focus();
+    expect(enter(mounted.edge)).toBe(false);
+    mounted.activate(); // jsdom does not generate the button's default click on keydown.
+    return mounted;
+  }
+
+  it("keeps a held Enter from pinning or collapsing the freshly revealed panel", () => {
+    const { toggle, edge, flush, clicks } = holdEdgeEnter();
+    flush();
+    expect(document.activeElement).toBe(toggle);
+    for (let i = 0; i < 2; i++) {
+      expect(enter(toggle, "keydown", true)).toBe(true);
+    }
+    expect(edge.getAttribute("aria-expanded")).toBe("true");
+    expect(clicks()).toBe(1);
+    expect(enter(toggle, "keyup")).toBe(false);
+    expect(enter(toggle)).toBe(false);
+    toggle.click();
+    expect(root.hasAttribute("data-pinkie-sidebar-auto")).toBe(false);
+    expect(toggle.getAttribute("aria-label")).toBe("折叠侧边栏");
+  });
+
+  it("does not reopen on the same held Enter after Escape returns focus to the edge", () => {
+    const { toggle, edge, flush } = holdEdgeEnter();
+    flush();
+    toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).toBe(edge);
+    expect(enter(edge, "keydown", true)).toBe(true);
+    expect(edge.getAttribute("aria-expanded")).toBe("false");
+    enter(edge, "keyup");
+    expect(enter(edge)).toBe(false);
+  });
+
+  it.each(["before frame", "release", "pointer", "focus", "narrow", "detach", "destroy"])(
+    "retires the edge Enter guard on %s",
+    (change) => {
+      const { sidebar, edge, toggle, other, flush, win, controller } = holdEdgeEnter();
+      if (change === "before frame") {
+        enter(edge, "keyup");
+      }
+      flush();
+      expect(document.activeElement).toBe(toggle);
+      if (change === "release") {
+        enter(toggle, "keyup");
+      } else if (change === "pointer") {
+        toggle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      } else if (change === "focus") {
+        other.focus();
+        expect(enter(other, "keydown", true)).toBe(false);
+        toggle.focus();
+      } else if (change === "narrow") {
+        win.innerWidth = 820;
+        window.dispatchEvent(new Event("resize"));
+      } else if (change === "detach") {
+        sidebar.remove();
+        controller.reconcile();
+        edge.before(sidebar);
+        controller.reconcile();
+        toggle.focus();
+      } else if (change === "destroy") {
+        controller.destroy();
+      }
+      expect(enter(toggle, "keydown", true)).toBe(false);
+    },
+  );
+
+  it("does not carry a held edge key through blur before the opening paint", () => {
+    const { edge, other, flush, toggle } = holdEdgeEnter();
+    other.focus();
+    edge.focus();
+    flush();
+    expect(enter(toggle, "keydown", true)).toBe(false);
+  });
+
+  it("keeps a real new Enter independent on a redrawn toggle", () => {
+    const { toggle, flush } = holdEdgeEnter();
+    const replacement = toggle.cloneNode(true) as HTMLButtonElement;
+    toggle.replaceWith(replacement);
+    flush();
+    expect(document.activeElement).toBe(replacement);
+    expect(enter(replacement, "keydown", true)).toBe(true);
+    expect(enter(replacement)).toBe(false);
+    expect(enter(replacement, "keydown", true)).toBe(false);
+  });
+
   it("focuses the current toggle after the native button is redrawn", () => {
     const { toggle, flush, activate, clicks } = mountedEdge();
     activate();
