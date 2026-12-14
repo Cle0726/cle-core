@@ -2364,6 +2364,63 @@ export class MetreApp extends LitElement {
     this.emitSessionJump(selection.key);
   }
 
+  private requestNewSessionFromKeyboard(): void {
+    const doc = this.ownerDocument;
+    const origin = this.shadowRoot?.activeElement;
+    const focusedBefore = deepActiveElement(doc);
+    const revision = this.queueSessionRevision;
+    const canFocusComposer = () => !this.model.locked && !this.model.lockStatus?.locked &&
+      !this.model.compareSendLocked && !writeGuard(this.connectionModel.status).disabled;
+    // Only transfer focus from a control in the disappearing thread, not a
+    // persistent control outside the stage (including the composer itself).
+    const intent = !this.scenarioSnapshot && this.model.selectedKey && origin?.closest(".live-stage--thread") &&
+      this.activeOverlay === null && canFocusComposer() ? new AbortController() : null;
+    const isUnfocused = (element: Element | null): boolean =>
+      element === null || element === doc.body || element === doc.documentElement;
+    if (intent) {
+      const stopOnFocusMove = () => {
+        const focused = deepActiveElement(doc);
+        if (focused !== focusedBefore && !isUnfocused(focused)) {
+          intent.abort();
+        }
+      };
+      const options = { capture: true, signal: intent.signal };
+      this.renderRoot.addEventListener("focusin", stopOnFocusMove, options);
+      doc.addEventListener("focusin", stopOnFocusMove, options);
+    }
+
+    this.findController.close(false);
+    this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
+    if (!intent) {
+      return;
+    }
+
+    // Give the host's selection a microtask, then check the rendered result.
+    // Do not retain an intention for a later, unrelated navigation.
+    void Promise.resolve()
+      .then(() => this.updateComplete)
+      .then(() => {
+        if (
+          intent.signal.aborted ||
+          !this.isConnected ||
+          origin?.isConnected ||
+          this.model.selectedKey !== null ||
+          this.queueSessionRevision !== revision + 1 ||
+          this.activeOverlay !== null ||
+          !canFocusComposer() ||
+          !isUnfocused(deepActiveElement(doc))
+        ) {
+          return;
+        }
+        const composer = this.shadowRoot?.querySelector<MetreComposerBar>("metre-composer-bar");
+        if (composer && !composer.disabled) {
+          intent.abort();
+          composer.focusInput();
+        }
+      })
+      .finally(() => intent.abort());
+  }
+
   private handleWorkspaceShortcut(action: ShortcutAction, event: ShortcutKeyEvent): boolean {
     const effect = resolveWorkspaceShortcut(action, event, {
       visibleSessionKeys: this.visibleSessionKeys(),
@@ -2380,8 +2437,7 @@ export class MetreApp extends LitElement {
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
         return true;
       case "new-session":
-        this.findController.close(false);
-        this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
+        this.requestNewSessionFromKeyboard();
         return true;
       case "open-find-bar":
         this.findController.open();
