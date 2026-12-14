@@ -28,7 +28,8 @@ export function fuzzyMatchScore(haystack: string, needle: string): number | null
   if (trimmedNeedle.length === 0) {
     return 0;
   }
-  const lowerHaystack = haystack.toLowerCase();
+  // Score positions in code points, matching the query iterator.
+  const lowerHaystack = Array.from(haystack.toLowerCase());
   const lowerNeedle = trimmedNeedle.toLowerCase();
   let score = 0;
   let searchFrom = 0;
