@@ -179,6 +179,29 @@ describe("bindRecapTelemetryLive", () => {
     handle.dispose();
   });
 
+  it("dismisses the displayed recap across midnight without suppressing the next month", async () => {
+    let currentTime = new Date(2026, 11, 31, 23, 59).getTime();
+    const target = createFakeTarget();
+    const storage = createMemoryStorage();
+    const handle = bindRecapTelemetryLive({
+      target,
+      rpc: createFakeRpc({ sessions: [], totals: { input: 1, output: 1, cost: 0 } }),
+      getConnectionState: () => "connected",
+      onChange: vi.fn(),
+      storage,
+      now: () => currentTime,
+    });
+    await handle.syncSessions([], { force: true });
+    expect(handle.getModelFields().recap?.month).toBe("2026-12");
+    currentTime = new Date(2027, 0, 1).getTime();
+    target.dispatch("metre-recap-dismissed");
+    expect(storage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toBe("2026-12");
+    expect(handle.getModelFields().recap).toBeNull();
+    await handle.syncSessions([], { force: true });
+    expect(handle.getModelFields().recap?.month).toBe("2027-01");
+    handle.dispose();
+  });
+
   it("persists the dismissal, hides recap for the month, tolerates a throwing storage, and re-shows next month", async () => {
     let currentTime = new Date(2026, 11, 7).getTime();
     const now = () => currentTime;
@@ -202,14 +225,16 @@ describe("bindRecapTelemetryLive", () => {
     expect(storage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toBe("2026-12");
     expect(onChange).toHaveBeenCalled();
 
-    // Rolling into next month re-shows the recap even though it was dismissed for December.
+    // The dismissed December snapshot stays hidden until January data arrives.
     currentTime = new Date(2027, 0, 2).getTime();
-    expect(handle.getModelFields().recap).not.toBeNull();
+    expect(handle.getModelFields().recap).toBeNull();
+    await handle.syncSessions([], { force: true });
+    expect(handle.getModelFields().recap?.month).toBe("2027-01");
 
     handle.dispose();
   });
 
-  it("tolerates a storage whose setItem throws when persisting the dismissal", () => {
+  it("tolerates a storage whose setItem throws when persisting the dismissal", async () => {
     const throwingStorage: StorageLike = {
       getItem: () => null,
       setItem: () => {
@@ -219,13 +244,16 @@ describe("bindRecapTelemetryLive", () => {
     const target = createFakeTarget();
     const handle = bindRecapTelemetryLive({
       target,
-      rpc: createFakeRpc(),
-      getConnectionState: () => "disconnected",
+      rpc: createFakeRpc({ sessions: [], totals: { input: 1, output: 1, cost: 0 } }),
+      getConnectionState: () => "connected",
       onChange: () => {},
       storage: throwingStorage,
     });
 
+    await handle.syncSessions([], { force: true });
+    expect(handle.getModelFields().recap).not.toBeNull();
     expect(() => target.dispatch("metre-recap-dismissed")).not.toThrow();
+    expect(handle.getModelFields().recap).toBeNull();
     handle.dispose();
   });
 
