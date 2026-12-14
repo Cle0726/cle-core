@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from "vitest";
+import { createDeferred } from "../../../../src/test-utils/deferred.js";
 import { installCodeEditorLoader } from "./code-editor-boot.ts";
 import { createCodeEditorFeature, type MonacoApi, type WorkbenchHost } from "./code-editor.ts";
 
@@ -148,7 +149,7 @@ it("replays a restored Python model after the listener is ready and wires a late
 });
 it("drops stale formatter responses on reload and disposal", async () => {
   const { wb, monaco, rpc, register } = fixture();
-  const first = Promise.withResolvers<unknown>();
+  const first = createDeferred<unknown>();
   rpc.mockReturnValueOnce(first.promise);
   const feature = createCodeEditorFeature({ monaco, workbench: wb });
   cleanups.push(feature.dispose);
@@ -161,7 +162,7 @@ it("drops stale formatter responses on reload and disposal", async () => {
   await Promise.resolve();
   expect(wb.formatters).toEqual({ go: "gofmt" });
   const count = register.mock.calls.length;
-  const pending = Promise.withResolvers<unknown>();
+  const pending = createDeferred<unknown>();
   rpc.mockReturnValueOnce(pending.promise);
   window.dispatchEvent(new Event("pinkie:wb-ext-changed"));
   feature.dispose();
