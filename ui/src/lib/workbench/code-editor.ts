@@ -801,6 +801,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   const byId = new Map<string, LspClient>();
 
   interface OpenDocument {
+    model: Monaco.editor.ITextModel;
     client: LspClient;
     version: number;
     uri: string;
@@ -810,6 +811,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   }
   // key: monaco model uri string → open LSP document
   const docs = new Map<string, OpenDocument>();
+
+  const opening = new WeakMap<Monaco.editor.ITextModel, symbol>();
+
+  function closeDocument(key: string, model: Monaco.editor.ITextModel) {
+    opening.delete(model);
+    const doc = docs.get(key);
+    if (doc?.model !== model) {
+      return;
+    }
+    detachDocument(key);
+    doc.client.notify("textDocument/didClose", { textDocument: { uri: doc.uri } });
+  }
 
   function detachDocument(key: string) {
     const doc = docs.get(key);
@@ -932,7 +945,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
 
   function flush(model: Monaco.editor.ITextModel): OpenDocument | null {
     const doc = docs.get(model.uri.toString());
-    if (!doc) {
+    if (doc?.model !== model) {
       return null;
     }
     if (doc.timer) {
@@ -954,15 +967,12 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     }
     const key = model.uri.toString();
     if (type === "close") {
-      const doc = docs.get(key);
-      if (doc) {
-        detachDocument(key);
-        doc.client.notify("textDocument/didClose", { textDocument: { uri: doc.uri } });
-      }
+      closeDocument(key, model);
       return;
     }
     if (type === "save") {
-      const doc = docs.get(key);
+      // The server must see all edits before it runs its save hooks.
+      const doc = flush(model);
       if (doc) {
         doc.client.notify("textDocument/didSave", {
           textDocument: { uri: doc.uri },
@@ -971,11 +981,25 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       }
       return;
     }
-    const client = await clientFor(model.getLanguageId());
-    if (!mounted || !client || model.isDisposed() || docs.has(key)) {
+    const token = Symbol();
+    opening.set(model, token);
+    const language = model.getLanguageId();
+    const client = await clientFor(language);
+    if (opening.get(model) !== token) {
       return;
     }
-    const doc: OpenDocument = { client, version: 1, uri: fileUri(absolute ?? "") };
+    opening.delete(model);
+    if (
+      !mounted ||
+      !client ||
+      model.isDisposed() ||
+      docs.has(key) ||
+      model.getLanguageId() !== language ||
+      clients.get(wb.state.root + "\0" + LSP_LANGUAGE_SERVERS[language]) !== client
+    ) {
+      return;
+    }
+    const doc: OpenDocument = { model, client, version: 1, uri: fileUri(absolute ?? "") };
     docs.set(key, doc);
     client.notify("textDocument/didOpen", {
       textDocument: {
@@ -1000,9 +1024,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     });
     doc.disposal = model.onWillDispose?.(() => {
       monaco.editor.setModelMarkers(model, "lsp", []);
-      if (docs.get(key) === doc) {
-        detachDocument(key);
-      }
+      closeDocument(key, model);
     });
   }
 
