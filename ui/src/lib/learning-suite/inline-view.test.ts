@@ -71,7 +71,10 @@ function setup(records: Record<string, any>, overrides: Partial<LearningInlineDe
 }
 
 function slot(cards: unknown[], parent: Element = document.body) {
-  const el = document.createElement("div") as HTMLElement & Record<string, unknown>;
+  const el: HTMLDivElement & {
+    pinkieLearningSession?: string;
+    pinkieLearningCards?: unknown[];
+  } = document.createElement("div");
   el.setAttribute("data-pinkie-learning-slot", "t");
   el.pinkieLearningSession = SESSION;
   el.pinkieLearningCards = cards;
@@ -294,4 +297,118 @@ describe("inline learning cards", () => {
       "练习引用不正确",
     );
   });
+});
+
+describe("inline quiz number focus", () => {
+  const numberAt = (container: Element, index: number) =>
+    container.querySelectorAll<HTMLButtonElement>(".pinkie-il-items > button").item(index);
+
+  async function mountQuizzes() {
+    const batch = (id: string) => ({
+      readOnly: true,
+      activity: {
+        id,
+        kind: "batch",
+        items: ["a", "b", "c"].map((key) => ({
+          id: key,
+          question: id + key,
+          kind: "short_answer",
+        })),
+      },
+    });
+    const hook: { after?: () => void } = {};
+    const { api, calls } = setup(
+      { first: batch("first"), second: batch("second") },
+      {
+        chatViewport: () => ({
+          preserve: (_pane, redraw) => {
+            redraw();
+            hook.after?.();
+          },
+        }),
+      },
+    );
+    const pane = document.createElement("openclaw-chat-pane");
+    document.body.append(pane);
+    const first = slot([ref("first", "quiz")], pane);
+    const second = slot([ref("second", "quiz")], pane);
+    api.start();
+    await settle();
+    return { api, calls, first, second, hook };
+  }
+
+  it("keeps the focused question number on its own card without scrolling", async () => {
+    const { api, calls, first, second } = await mountQuizzes();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      for (const index of [1, 2, 0]) {
+        const old = numberAt(second, index);
+        old.focus();
+        expect(document.activeElement).toBe(old);
+        focus.mockClear();
+        old.click();
+        expect(old.isConnected).toBe(false);
+        expect(document.activeElement).toBe(numberAt(second, index));
+        expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+        expect(numberAt(second, index).getAttribute("aria-current")).toBe("true");
+        expect(second.querySelector("h3")?.textContent).toBe("second" + "abc"[index]);
+        expect(numberAt(first, 0).getAttribute("aria-current")).toBe("true");
+      }
+      expect(calls.map((call) => call.method)).toEqual([
+        "pinkie.learning.inline.get",
+        "pinkie.learning.inline.get",
+      ]);
+    } finally {
+      focus.mockRestore();
+      api.stop();
+    }
+  });
+
+  it("does not claim unfocused activation or steal focus moved during redraw", async () => {
+    const { api, first, second, hook } = await mountQuizzes();
+    const outside = numberAt(first, 0);
+    numberAt(second, 1).click();
+    expect(document.activeElement).toBe(document.body);
+    outside.focus();
+    numberAt(second, 2).click();
+    expect(document.activeElement).toBe(outside);
+    hook.after = () => outside.focus();
+    const old = numberAt(second, 0);
+    old.focus();
+    old.click();
+    expect(document.activeElement).toBe(outside);
+    api.stop();
+  });
+
+  it.each(["detached", "moved", "disabled", "hidden", "superseded"])(
+    "does not refocus a %s target",
+    async (state) => {
+      const { api, first, second, hook } = await mountQuizzes();
+      const old = numberAt(second, 1);
+      old.focus();
+      hook.after = () => {
+        if (state === "detached") {
+          second.remove();
+        } else if (state === "moved") {
+          first.append(second.firstElementChild!);
+        } else if (state === "hidden") {
+          second.hidden = true;
+        } else if (state === "superseded") {
+          numberAt(second, 1).setAttribute("aria-current", "false");
+          numberAt(second, 2).setAttribute("aria-current", "true");
+        } else {
+          numberAt(second, 1).disabled = true;
+        }
+      };
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      try {
+        old.click();
+        expect(document.activeElement).toBe(document.body);
+        expect(focus).not.toHaveBeenCalled();
+      } finally {
+        focus.mockRestore();
+        api.stop();
+      }
+    },
+  );
 });
