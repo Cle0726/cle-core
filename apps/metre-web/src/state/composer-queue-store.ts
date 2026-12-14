@@ -34,10 +34,16 @@ export function visibleQueueItems(
 /** Flattened, whitespace-collapsed display text for one queue item. */
 export function queueItemText(item: ComposerQueueItem): string {
   const raw = String(item.text ?? item.message ?? "").replace(/\s+/g, " ").trim();
-  if (raw) {
-    return raw;
+  const hasText = /[^\s\p{Default_Ignorable_Code_Point}]/u.test(raw);
+  const count = item.attachments?.length ?? 0;
+  if (!count) {
+    return hasText ? raw : "（空）";
   }
-  return item.attachments && item.attachments.length > 0 ? "（附件）" : "（空）";
+  // Keep the attachment cue visible even when the caption is clipped.
+  if (!hasText && count === 1) {
+    return "（附件）";
+  }
+  return `（${count} 个附件）${hasText ? raw : ""}`;
 }
 
 /** Status pill label for an item, or empty string when it carries no tag. */
@@ -46,10 +52,20 @@ export function queueItemTag(item: ComposerQueueItem): string {
   return key ? STATE_LABEL[key] ?? "" : "";
 }
 
-/** Clip display text to `limit` code points, appending an ellipsis. */
+/** Keep the code-point budget, retreating to a whole grapheme before the ellipsis. */
 export function clipQueueText(text: string, limit: number): string {
-  const chars = [...text];
-  return chars.length > limit ? chars.slice(0, limit).join("") + "…" : text;
+  let offset = 0;
+  let remaining = Math.trunc(limit);
+  for (const point of text) {
+    if (remaining <= 0) {
+      // A single over-budget grapheme produces only the ellipsis.
+      const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+      return text.slice(0, segments.containing(offset)?.index ?? 0) + "…";
+    }
+    offset += point.length;
+    remaining--;
+  }
+  return text;
 }
 
 export function queueItemInFlight(item: ComposerQueueItem | undefined): boolean {
