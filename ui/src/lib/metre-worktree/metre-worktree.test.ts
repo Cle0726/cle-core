@@ -507,6 +507,33 @@ describe("worktrees.list timeout", () => {
 });
 
 describe("invalidate", () => {
+  it("keeps invalidation received during an in-flight read until the next refresh", async () => {
+    let now = 1_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const root = makeRoot();
+      const gwRequest = vi.fn().mockResolvedValue(ownerReply);
+      const api = createMetreWorktree(makeDeps({ gwRequest }));
+      api.mark(root);
+      await Promise.resolve();
+      api.invalidate();
+      await flushAsync();
+      now += MIN_GAP - 1;
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      now += 2;
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(2);
+      now += MIN_GAP + 1;
+      api.mark(root);
+      await flushAsync();
+      expect(gwRequest).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
   it("lets the next mark refetch after MIN_GAP instead of waiting out TTL", async () => {
     let now = 1_000_000;
     const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
