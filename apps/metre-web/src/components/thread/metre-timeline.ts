@@ -90,6 +90,17 @@ export function isScrolledAwayFromBottom(
   return distance > thresholdPx;
 }
 
+// History and optimistic rows can use sequence zero. Only a strictly ordered,
+// single-thread window has a reliable cutoff for counting newly arrived rows.
+function isSequencedWindow(items: readonly ThreadTurnItem[], sessionKey: string): boolean {
+  return items.every(
+    (item, index) =>
+      item.threadId === sessionKey &&
+      Number.isSafeInteger(item.sequence) &&
+      item.sequence > (items[index - 1]?.sequence ?? 0),
+  );
+}
+
 @customElement("metre-timeline")
 export class MetreTimeline extends LitElement {
   @property({ attribute: false }) items: readonly ThreadTurnItem[] = [];
@@ -349,15 +360,19 @@ export class MetreTimeline extends LitElement {
       // the new one, even while still scrolled away from the bottom.
       const shrunk = nextItemCount < this.previousItemCount;
       let arrived = Math.max(0, nextItemCount - this.previousItemCount);
-      // A same-session replay snapshot can evict as many old rows as it adds.
+      // Even a growing replay window can evict old rows or backfill earlier ones.
+      const previousItems = changed.get("items") as readonly ThreadTurnItem[] | undefined;
       if (
         this.sessionKey &&
         !changed.has("sessionKey") &&
-        nextItemCount === this.previousItemCount
+        previousItems?.length &&
+        (nextItemCount === this.previousItemCount ||
+          (!shrunk &&
+            this.isUserScrolledUp &&
+            isSequencedWindow(previousItems, this.sessionKey) &&
+            isSequencedWindow(this.items, this.sessionKey)))
       ) {
-        const previousItems = changed.get("items") as readonly ThreadTurnItem[] | undefined;
-        const previousLastSequence =
-          previousItems?.reduce((max, item) => Math.max(max, item.sequence), 0) ?? 0;
+        const previousLastSequence = previousItems.reduce((max, item) => Math.max(max, item.sequence), 0);
         if (previousLastSequence > 0) {
           arrived = this.items.filter((item) => item.sequence > previousLastSequence).length;
         }
