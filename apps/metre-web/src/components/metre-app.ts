@@ -661,7 +661,7 @@ export class MetreApp extends LitElement {
    * topbar's mutually-exclusive three-button group (`topbar-state.ts`'s
    * `TopbarPaneMode` deliberately excludes them -- see that file's header). */
   @state() private activePaneMode: PaneMode | null = null;
-  private workbenchOpener: HTMLButtonElement | null = null;
+  private paneCloseOpener: HTMLButtonElement | null = null;
   /** Local filter pill selection for the all-sessions board (W9-W10-WIRE
    * item ②). Kept here rather than in `MetreAppModel` since it is pure
    * client-side UI state with no gateway round-trip, same as `composerDraft`. */
@@ -1604,7 +1604,7 @@ export class MetreApp extends LitElement {
           ? html`<div
               slot="workbench"
               class="workbench-slot"
-              @workbench-close=${(event: Event) => this.closeLiveWorkbench(event)}
+              @workbench-close=${(event: Event) => this.closeLivePane(event)}
             >
               ${this.renderWorkbenchSlot()}
             </div>`
@@ -2136,18 +2136,20 @@ export class MetreApp extends LitElement {
     // on its own `TopbarPaneMode` contract) for `topbar-state.ts`'s own callers.
     const { mode } = event.detail;
     const next = this.activePaneMode === mode ? null : mode;
-    this.workbenchOpener = next === "workbench" ? event.workbenchOpener : null;
+    this.paneCloseOpener = next === "workbench" || next === "diff" ? event.opener : null;
     this.activePaneMode = next;
   }
 
-  private closeLiveWorkbench(event: Event): void {
-    const workbench = this.activePaneMode === "workbench"
+  private closeLivePane(event: Event): void {
+    const pane = this.activePaneMode === "workbench"
       ? this.renderRoot.querySelector("metre-workbench-pane")
-      : null;
-    const opener = this.workbenchOpener;
-    this.workbenchOpener = null;
+      : this.activePaneMode === "diff"
+        ? this.renderRoot.querySelector("metre-diff-panel")
+        : null;
+    const opener = this.paneCloseOpener;
+    this.paneCloseOpener = null;
     this.activePaneMode = null;
-    if (!workbench || event.target !== workbench || !opener) {
+    if (!pane || event.target !== pane || !opener) {
       return;
     }
 
@@ -2155,7 +2157,7 @@ export class MetreApp extends LitElement {
     const origin = deepActiveElement(doc);
     const isUnfocused = (element: Element | null): boolean =>
       element === null || element === doc.body || element === doc.documentElement;
-    if (!isUnfocused(origin) && !workbench.shadowRoot?.contains(origin)) {
+    if (!isUnfocused(origin) && !pane.shadowRoot?.contains(origin)) {
       return;
     }
 
@@ -2176,7 +2178,7 @@ export class MetreApp extends LitElement {
         if (
           !intent.signal.aborted &&
           this.isConnected &&
-          !workbench.isConnected &&
+          !pane.isConnected &&
           opener.isConnected &&
           !opener.disabled &&
           this.activePaneMode === null &&
