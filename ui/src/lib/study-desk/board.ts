@@ -6,6 +6,7 @@
  * diagnostics with inline evidence tooltips, plan adoption, and recent
  * undoable receipts. Pure dependency injection, zero `window.__*` globals.
  */
+import { drawBoardSparkline } from "./board-sparkline.ts";
 import type {
   StudyDeskMotionTween,
   StudyDeskViewContext,
@@ -103,45 +104,9 @@ export function renderPlainBoardHeadline(
 export function createBoardSparkline(
   values: readonly unknown[] | undefined,
   doc: Document = document,
+  label?: string,
 ): SVGSVGElement {
-  const svg = (tag: string, attrs: Record<string, string | number> = {}): SVGElement => {
-    const node = doc.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      node.setAttribute(k, String(v));
-    }
-    return node;
-  };
-  const data = (values ?? []).map(coerceBoardNumber);
-  const graph = svg("svg", {
-    viewBox: "0 0 100 26",
-    preserveAspectRatio: "none",
-    "aria-hidden": "true",
-  }) as SVGSVGElement;
-  if (!data.length) {
-    return graph;
-  }
-  const min = Math.min(...data);
-  const max = Math.max(...data);
-  const points: Array<[number, number]> = data.map((v, i) => [
-    data.length === 1 ? 100 : (i / (data.length - 1)) * 100,
-    24 - ((v - min) / (max - min || 1)) * 20,
-  ]);
-  graph.append(
-    svg("path", {
-      d: points.map(([x, y], i) => `${i ? "L" : "M"}${x} ${y}`).join(" "),
-      fill: "none",
-      stroke: "var(--ink-3)",
-      "stroke-width": 1.4,
-      "vector-effect": "non-scaling-stroke",
-    }),
-    svg("circle", {
-      cx: points[points.length - 1][0],
-      cy: points[points.length - 1][1],
-      r: 2.6,
-      fill: "var(--pink)",
-    }),
-  );
-  return graph;
+  return drawBoardSparkline((values ?? []).map(coerceBoardNumber), doc, label);
 }
 
 interface BoardMetricsPayload {
@@ -450,7 +415,7 @@ export function mountStudyDeskBoard(
         el("small", "", label),
         big,
         el("div", "b-delta", note),
-        createBoardSparkline(points, doc),
+        createBoardSparkline(points, doc, label),
       );
       metrics.append(metric);
       countUp(counter, coerceBoardNumber(value));
