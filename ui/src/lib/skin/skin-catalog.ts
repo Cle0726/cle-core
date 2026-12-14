@@ -139,7 +139,7 @@ export function checkCssBraceBalance(css: string): CssBraceBalanceResult {
     }
     i += 1;
   }
-  return { balanced: depth === 0, finalDepth: depth, minDepth };
+  return { balanced: depth === 0 && minDepth >= 0, finalDepth: depth, minDepth };
 }
 
 function countOccurrences(haystack: string, needle: string): number {
