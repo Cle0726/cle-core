@@ -18,6 +18,9 @@
   line-height: 1.65;
   min-width: 0;
 }
+section.pld-memory {
+  --pld-muted: #786079;
+}
 html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pld-root, .pld-guide, .pld-memory) {
   --pld-paper: rgba(33, 28, 43, 0.9);
   --pld-surface: rgba(65, 48, 76, 0.5);
