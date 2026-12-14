@@ -2249,6 +2249,25 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     editWidget?.dispose?.();
+    const { root, key, active } = wb.state;
+    const tab = wb.state.tabs.find((item) => item.path === active);
+    const current = (revision: number) =>
+      mounted &&
+      wb.editor === editor &&
+      wb.state.root === root &&
+      wb.state.key === key &&
+      wb.state.active === active &&
+      tab?.model === model &&
+      wb.state.tabs.includes(tab) &&
+      !tab.readOnly &&
+      !model.isDisposed() &&
+      editor.getModel() === model &&
+      !editor.getRawOptions().readOnly &&
+      model.getVersionId() === revision;
+    const version = model.getVersionId();
+    if (!current(version)) {
+      return;
+    }
     let sel = editor.getSelection();
     if (!sel) {
       return;
@@ -2281,23 +2300,38 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         ],
       }),
     };
-    (widget as Monaco.editor.IContentWidget & Disposable).dispose = () => {
-      editor.removeContentWidget(widget);
-      editWidget = null;
-    };
-    editWidget = widget;
-    editor.addContentWidget(widget);
     const deco = editor.createDecorationsCollection([
       { range: selection, options: { className: "pk-wb-iedit-range", isWholeLine: false } },
     ]);
-    const close = () => {
+    const release = () => {
+      if (editWidget !== widget) {
+        return;
+      }
+      editWidget = null;
+      clearTimeout(focusTimer);
+      subscription.dispose();
       deco.clear();
-      (widget as Monaco.editor.IContentWidget & Disposable).dispose();
+      editor.removeContentWidget(widget);
+    };
+    const subscription = editor.onDidChangeModel(release);
+    const focusTimer = setTimeout(() => input.focus(), 30);
+    widget.dispose = release;
+    editWidget = widget;
+    editor.addContentWidget(widget);
+    const close = () => {
+      if (editWidget !== widget) {
+        return;
+      }
+      release();
       editor.focus();
     };
     const run = async () => {
       const instruction = input.value.trim();
-      if (!instruction) {
+      if (!instruction || input.disabled || editWidget !== widget) {
+        return;
+      }
+      if (!current(version)) {
+        release();
         return;
       }
       node.classList.add("is-busy");
@@ -2326,12 +2360,26 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           },
           70000,
         );
-        close();
+        if (editWidget !== widget || !current(version)) {
+          release();
+          return;
+        }
+        if (typeof r?.text !== "string") {
+          throw new Error("没有收到修改内容");
+        }
+        release();
         editor.pushUndoStop();
-        editor.executeEdits("pinkie.inlineEdit", [
-          { range: selection, text: r.text, forceMoveMarkers: true },
-        ]);
+        if (
+          !editor.executeEdits("pinkie.inlineEdit", [
+            { range: selection, text: r.text, forceMoveMarkers: true },
+          ])
+        ) {
+          wb.toast("未能应用行内修改");
+          return;
+        }
+        const applied = model.getVersionId();
         editor.pushUndoStop();
+        editor.focus();
         const lines = r.text.split("\n");
         const end = {
           lineNumber: selection.startLineNumber + lines.length - 1,
@@ -2350,11 +2398,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         wb.toast("碧琪改好了", {
           label: "撤销",
           run: () => {
-            editor.focus();
+            if (applied === version || !current(applied)) {
+              return;
+            }
             editor.trigger("pinkie", "undo", {});
+            editor.focus();
           },
         });
       } catch (error) {
+        if (editWidget !== widget || !current(version)) {
+          release();
+          return;
+        }
         node.classList.remove("is-busy");
         input.disabled = false;
         go.disabled = false;
@@ -2374,7 +2429,6 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       }
     });
     go.addEventListener("click", () => void run());
-    setTimeout(() => input.focus(), 30);
   }
 
   /* ── ▶ run current file ── */
@@ -2862,7 +2916,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     formatProviders.clear();
     registeredLanguages.clear();
 
-    editWidget = null;
+    editWidget?.dispose?.();
     closeRunPicker?.();
 
     for (const client of clients.values()) {
