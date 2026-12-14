@@ -121,6 +121,25 @@ describe("truncateCardOutput", () => {
     expect(result.originalChars).toBe(OUTPUT_MAX_CHARS + 500);
   });
 
+  it("does not split a Unicode code point across the character limit", () => {
+    const head = "x".repeat(OUTPUT_MAX_CHARS - 1);
+    const raw = head + "\u{1F642}z";
+    const result = buildToolCardView("ev-1", { name: "read", stdout: raw }).output;
+    expect(result.text.length).toBe(head.length);
+    expect(result).toEqual({ text: head, truncated: true, originalLines: 1, originalChars: raw.length });
+  });
+
+  it("keeps a complete pair which fits exactly, even with a following character", () => {
+    const fits = "x".repeat(OUTPUT_MAX_CHARS - 2) + "\u{1F642}";
+    expect(truncateCardOutput(fits).truncated).toBe(false);
+    expect(truncateCardOutput(fits + "z").text).toBe(fits);
+  });
+
+  it("does not rewrite an existing unpaired code unit at the cutoff", () => {
+    const head = "x".repeat(OUTPUT_MAX_CHARS - 1) + "\ud83d";
+    expect(truncateCardOutput(head + "z").text).toBe(head);
+  });
+
   it("does not mark truncated when exactly at both limits", () => {
     const lines = Array.from({ length: OUTPUT_MAX_LINES }, () => "a");
     const raw = lines.join("\n");
