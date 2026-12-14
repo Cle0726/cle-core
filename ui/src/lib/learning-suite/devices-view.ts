@@ -671,7 +671,12 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
     view.draw();
   }
 
-  function showImage(image: { url: string; alt: string; caption: string }, h: DeviceHost): void {
+  function showImage(
+    image: { url: string; alt: string; caption: string },
+    h: DeviceHost,
+    opener: HTMLButtonElement,
+  ): void {
+    const restoreFocus = opener.matches(":focus");
     const dialog = E("dialog", "pld-lightbox");
     const close = h.button("关闭", () => {
       dialog.close();
@@ -682,7 +687,17 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
     img.alt = image.alt;
     img.referrerPolicy = "no-referrer";
     dialog.append(close, img, hint(image.caption || image.alt));
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.addEventListener(
+      "close",
+      () => {
+        dialog.remove();
+        // Native focus restoration cannot return to a thumbnail that failed while open.
+        if (restoreFocus && opener.isConnected && opener.hidden && doc.activeElement === doc.body) {
+          opener.parentElement?.querySelector<HTMLButtonElement>(".pld-image-error button")?.focus();
+        }
+      },
+      { once: true },
+    );
     dialog.addEventListener("click", (e) => {
       if (e.target === dialog) {
         dialog.close();
@@ -732,7 +747,7 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
         .forEach((p) => copy.append(E("p", "", p)));
       if (card.image) {
         const cardImage = card.image;
-        const zoom = h.button("", () => showImage(cardImage, h), "pld-image-button");
+        const zoom = h.button("", () => showImage(cardImage, h, zoom), "pld-image-button");
         const load = (): void => {
           const img = E("img");
           img.alt = cardImage.alt;

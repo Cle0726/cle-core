@@ -66,6 +66,21 @@ function mountGuide(shadow = false) {
   return { zoom, fail, outside, active: () => (element.shadowRoot ?? document).activeElement };
 }
 
+function openLightbox(zoom: HTMLButtonElement) {
+  // jsdom does not implement showModal. Keep the stub on this dialog only.
+  const dialog = document.createElement("dialog");
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  const create = vi.spyOn(document, "createElement").mockReturnValueOnce(dialog);
+  try {
+    zoom.click();
+  } finally {
+    create.mockRestore();
+  }
+  return dialog;
+}
+
 describe("illustrated guide image focus", () => {
   afterEach(() => document.body.replaceChildren());
 
@@ -92,6 +107,26 @@ describe("illustrated guide image focus", () => {
     zoom.querySelector("img")!.dispatchEvent(new Event("load"));
     expect(active()).toBe(zoom);
     expect(zoom.getAttribute("aria-label")).toBe("放大：图一");
+  });
+
+  it("returns to retry if the thumbnail fails while the lightbox has focus", () => {
+    const { zoom, fail, active } = mountGuide(true);
+    zoom.focus();
+    const dialog = openLightbox(zoom);
+    const retry = fail();
+    expect(document.activeElement).toBe(dialog.querySelector("button"));
+    dialog.dispatchEvent(new Event("close"));
+    expect(active()).toBe(retry);
+  });
+
+  it("does not steal focus moved before the lightbox close event", () => {
+    const { zoom, fail, outside } = mountGuide();
+    zoom.focus();
+    const dialog = openLightbox(zoom);
+    fail();
+    outside.focus();
+    dialog.dispatchEvent(new Event("close"));
+    expect(document.activeElement).toBe(outside);
   });
 
   it("does not take focus from another control on error or unfocused retry", () => {
