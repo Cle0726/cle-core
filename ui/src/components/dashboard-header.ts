@@ -2,9 +2,13 @@
 import { LitElement, html, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { titleForRoute, type NavigationRouteId } from "../app-navigation.ts";
+import { I18nController } from "../i18n/index.ts";
 import { BRAND_NAME } from "../lib/brand.ts";
 
 class DashboardHeader extends LitElement {
+  // The parent can switch locales without changing any of the route properties.
+  readonly i18nController = new I18nController(this);
+
   override createRenderRoot() {
     return this;
   }
