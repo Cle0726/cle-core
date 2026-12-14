@@ -128,6 +128,9 @@ function toggleKey(storage: MetreFavStorage | undefined, key: string): boolean {
 /** 工厂：创建一套挂/摘监听器的收藏实例，所有全局依赖走 `deps` 显式注入，模块加载零副作用。 */
 export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
   const { doc, storage, isMetre } = deps;
+  // 两种菜单共用一次订阅。旧桥不一定返回 handle，换代后它的回调也必须失效。
+  type Subscription = { handle?: MetreFavWatchHandle | void };
+  let active: Subscription | undefined;
 
   function read(): string[] {
     return readList(storage);
@@ -138,6 +141,10 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
   }
 
   function decorate(menu: Element): void {
+    decorateEngineMenu(menu);
+  }
+
+  function decorateEngineMenu(menu: Element, owner?: Subscription): void {
     if (!isMetre() || !menu.isConnected) {
       return;
     }
@@ -189,11 +196,13 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
       }
     }
     // 观察回调可能晚于 Tab。等包行和排序都结束再回到原按键，不抢已移开的焦点。
+    // replaceWith 触发的 blur 可能已摘掉本次订阅；直接调用的 decorate 不依赖订阅。
     if (
       focused?.isConnected &&
       body.contains(focused) &&
       doc.activeElement === doc.body &&
-      isMetre()
+      isMetre() &&
+      (!owner || active === owner)
     ) {
       focused.focus();
     }
@@ -261,10 +270,6 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
     }
   }
 
-  // 两种菜单共用一次订阅。旧桥不一定返回 handle，换代后它的回调也必须失效。
-  type Subscription = { handle?: MetreFavWatchHandle | void };
-  let active: Subscription | undefined;
-
   function attach(): void {
     if (active || !deps.domWatch) {
       return;
@@ -278,7 +283,11 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
           if (active !== subscription) {
             return;
           }
-          (menu.matches(".pk-eng-menu") ? decorate : decoratePicker)(menu);
+          if (menu.matches(".pk-eng-menu")) {
+            decorateEngineMenu(menu, subscription);
+          } else {
+            decoratePicker(menu);
+          }
         }
       },
       { immediate: true },
