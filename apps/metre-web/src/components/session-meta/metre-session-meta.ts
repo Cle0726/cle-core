@@ -186,6 +186,10 @@ export class MetreSessionMeta extends LitElement {
   private readonly onTitleTextKeydown = (event: KeyboardEvent): void => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
+      // A held Enter may have just returned focus here from the editor.
+      if (event.key === "Enter" && event.repeat) {
+        return;
+      }
       this.startEdit();
     }
   };
@@ -203,6 +207,10 @@ export class MetreSessionMeta extends LitElement {
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      // Do not immediately close the editor on repeats from the opening key.
+      if (event.repeat) {
+        return;
+      }
       this.commitEdit();
       this.returnFocusToTitle();
       return;
