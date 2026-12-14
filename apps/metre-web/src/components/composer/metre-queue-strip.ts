@@ -250,7 +250,7 @@ export class MetreQueueStrip extends LitElement {
                   <button
                     type="button"
                     class="steer"
-                    aria-label="打断当前这一轮并马上发送"
+                    aria-description="打断当前这一轮并马上发送"
                     ?disabled=${this.disabled || !canSteerQueueItem(head)}
                     @click=${() => this.emitSteer(head.id)}
                   >
@@ -342,7 +342,7 @@ export class MetreQueueStrip extends LitElement {
                 <button
                   type="button"
                   class="steer"
-                  aria-label="打断当前这一轮并马上发送"
+                  aria-description="打断当前这一轮并马上发送"
                   ?disabled=${this.disabled || !canSteerQueueItem(item)}
                   @click=${() => this.emitSteer(item.id)}
                 >
