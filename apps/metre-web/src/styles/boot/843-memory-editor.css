@@ -9,6 +9,10 @@
   box-sizing: border-box;
   color: var(--metre-text);
 }
+.memory-overlay-card metre-memory-editor {
+  /* Let long labels and text shrink inside the editor's flex rows, without clipping. */
+  overflow-wrap: anywhere;
+}
 .memory-overlay-head {
   display: flex;
   align-items: center;
