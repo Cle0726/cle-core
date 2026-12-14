@@ -456,11 +456,19 @@ export function createStudyGameHud(options: StudyGameHudOptions = {}): StudyGame
     return refresh();
   }
 
+  let formsRequested = 0;
+  let formsApplied = 0;
   async function forms(force = false): Promise<StudyGameForm[]> {
     if (cache.forms && !force) {
       return cache.forms;
     }
+    const token = ++formsRequested;
     const r = await call<{ forms?: StudyGameForm[] }>("forms.list");
+    // Prefer the newest successful read, even when a later refresh failed.
+    if (token < formsApplied && cache.forms) {
+      return cache.forms;
+    }
+    formsApplied = token;
     cache.forms = r?.forms || [];
     return cache.forms;
   }
