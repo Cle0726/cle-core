@@ -953,3 +953,181 @@ it("preserves percent characters when requesting format on save", async () => {
     25000,
   );
 });
+
+function completionFixture() {
+  vi.useFakeTimers();
+  const { monaco, wb, rpc } = fixture();
+  let version = 1;
+  let active = true;
+  let changed = () => {};
+  const model = {
+    uri: { scheme: "pinkie", path: "/demo.js" },
+    getVersionId: () => version,
+    getLanguageId: () => "javascript",
+    isDisposed: () => false,
+    getLineContent: () => "abc",
+    getFullModelRange: () => ({ endLineNumber: 1 }),
+    getValueInRange: () => "abc",
+  };
+  Object.assign(monaco, { Range: vi.fn() });
+  Object.assign(wb.editor!, {
+    getModel: () => (active ? model : null),
+    onDidChangeModel: (fn: () => void) => {
+      changed = fn;
+      return { dispose: vi.fn() };
+    },
+    getRawOptions: () => ({ readOnly: false }),
+  });
+  let complete!: (kind: number) => Promise<unknown>;
+  let toggle!: () => void;
+  const token = { isCancellationRequested: false };
+  Object.assign(monaco.languages, {
+    registerInlineCompletionsProvider: (
+      _lang: string,
+      p: { provideInlineCompletions: (...args: unknown[]) => Promise<unknown> },
+    ) => {
+      complete = (kind) =>
+        p.provideInlineCompletions(
+          model,
+          { lineNumber: 1, column: 4 },
+          { triggerKind: kind },
+          token,
+        );
+      return { dispose: vi.fn() };
+    },
+  });
+  Object.assign(wb, {
+    showMenu: (items: { run: () => void }[]) => {
+      toggle = items[0].run;
+    },
+  });
+  const feature = createCodeEditorFeature({ monaco, workbench: wb });
+  cleanups.push(() => {
+    feature.dispose();
+    localStorage.removeItem("pinkie.wb.aiComplete");
+  });
+  feature.mount();
+  wb.state.active = "demo.js";
+  const tab = {
+    path: "demo.js",
+    model: model as unknown as NonNullable<(typeof wb.state.tabs)[number]["model"]>,
+    readOnly: false,
+  };
+  wb.state.tabs.push(tab);
+  const status = () => wb.extraStatus.get("ai")!()!;
+  status().click();
+  const pending = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(pending.promise);
+  return {
+    wb,
+    tab,
+    rpc,
+    token,
+    status,
+    complete,
+    toggle,
+    pending,
+    dispose: feature.dispose,
+    edit: () => ++version,
+    revisit: () => {
+      active = false;
+      changed();
+      active = true;
+      changed();
+    },
+    leave: () => {
+      active = false;
+    },
+    requests: () => rpc.mock.calls.filter(([m]) => m === "pinkie.ai.complete"),
+  };
+}
+it.each(["disable", "cancel", "switch", "readonly", "dispose", "edit"])(
+  "does not send buffered code after %s during debounce",
+  async (reason) => {
+    const f = completionFixture();
+    const result = f.complete(0);
+    switch (reason) {
+      case "disable":
+        f.toggle();
+        break;
+      case "cancel":
+        f.token.isCancellationRequested = true;
+        break;
+      case "switch":
+        f.wb.state.key = "other";
+        break;
+      case "readonly":
+        f.tab.readOnly = true;
+        break;
+      case "dispose":
+        f.dispose();
+        break;
+      case "edit":
+        f.edit();
+        break;
+    }
+    await vi.advanceTimersByTimeAsync(750);
+    f.pending.resolve({ text: "old" });
+    expect(await result).toEqual({ items: [] });
+    expect(f.requests()).toHaveLength(0);
+  },
+);
+it.each(["switch", "edit", "disable", "dispose", "cancel"])(
+  "drops late inline completions after %s",
+  async (reason) => {
+    const f = completionFixture();
+    const result = f.complete(1);
+    expect(f.requests()).toHaveLength(1);
+    switch (reason) {
+      case "switch":
+        f.leave();
+        break;
+      case "edit":
+        f.edit();
+        break;
+      case "disable":
+        f.toggle();
+        f.toggle();
+        break;
+      case "dispose":
+        f.dispose();
+        break;
+      case "cancel":
+        f.token.isCancellationRequested = true;
+        break;
+    }
+    f.pending.resolve({ text: "stale", model: "old" });
+    expect(await result).toEqual({ items: [] });
+    if (reason !== "dispose") {
+      expect(f.status().title).not.toContain("old");
+    }
+  },
+);
+it("keeps only the newest suggestion and status even if an older request finishes last", async () => {
+  const f = completionFixture();
+  const first = f.complete(1);
+  f.rpc.mockResolvedValueOnce({ text: "fresh", model: "current" });
+  const second = f.complete(0);
+  await vi.advanceTimersByTimeAsync(750);
+  f.pending.resolve({ text: "stale", model: "old" });
+  expect(await first).toEqual({ items: [] });
+  expect(await second).toMatchObject({ items: [{ insertText: "fresh" }] });
+  expect(f.status().title).toContain("current");
+});
+it("invalidates suggestions even after returning to the original tab", async () => {
+  const f = completionFixture();
+  const pending = f.complete(1);
+  f.revisit();
+  f.pending.resolve({ text: "stale" });
+  expect(await pending).toEqual({ items: [] });
+});
+it("does not queue a request when the file starts read-only", async () => {
+  const f = completionFixture();
+  f.tab.readOnly = true;
+  const pending = f.complete(0);
+  f.tab.readOnly = false;
+  await vi.advanceTimersByTimeAsync(750);
+  f.pending.resolve({ text: "stale" });
+  expect(await pending).toEqual({ items: [] });
+  expect(f.requests()).toHaveLength(0);
+});
