@@ -180,6 +180,22 @@ describe("metre-telemetry-bar high watermark (near auto-compaction) state", () =
     expect(compactTrigger(el)).not.toBeNull();
   });
 
+  it.each([null, lowCapacity(), midCapacity()])("ignores stale compaction clicks for %o", async (next) => {
+    const { el } = await mountBar({ context: highCapacity() });
+    const handler = vi.fn();
+    el.addEventListener(MetreTelemetryCompactEvent.eventType, handler);
+    el.context = next;
+    compactTrigger(el)!.click();
+    expect(handler).not.toHaveBeenCalled();
+    await el.updateComplete;
+    expect(compactTrigger(el)).toBeNull();
+
+    el.context = highCapacity();
+    await el.updateComplete;
+    compactTrigger(el)!.click();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it("dispatches a bubbling, composed metre-telemetry-compact event when the trigger is clicked", async () => {
     const { el } = await mountBar({ context: highCapacity() });
     const handler = vi.fn();
