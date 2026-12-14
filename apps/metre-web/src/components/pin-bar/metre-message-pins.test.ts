@@ -213,10 +213,15 @@ describe("message pins in the timeline", () => {
       expect(deepActiveElement()).toBe(go);
       const previous = storage.data.get(STORAGE_KEY);
       const restore = vi.spyOn(opener, "focus");
+      const ancestorDefaults: boolean[] = [];
+      el.shadowRoot!.querySelector(".scroll")!.addEventListener("keydown", (ancestorEvent) => {
+        ancestorDefaults.push(ancestorEvent.defaultPrevented);
+      }, { once: true });
       const handled = sendKey(go, "Escape");
       await settle(el);
       expect(opener.getAttribute("aria-expanded")).toBe("false");
       expect(handled.defaultPrevented).toBe(true);
+      expect(ancestorDefaults).toEqual([true]);
       expect(barPart(el, ".toggle")[0]).toBe(opener);
       expect(restore).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
       restore.mockRestore();
