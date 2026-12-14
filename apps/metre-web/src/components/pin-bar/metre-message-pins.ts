@@ -8,7 +8,7 @@
 // unpin from the list, focus moves to the unpin button now at the same
 // position (or the previous one, or the toggle) rather than falling to <body>.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { MessagePin } from "./message-pins.ts";
@@ -17,6 +17,8 @@ export const PIN_NOT_LOADED_STATUS = "这条不在已经加载的记录里，往
 
 @customElement("metre-message-pins")
 export class MetreMessagePins extends LitElement {
+  /** An ID is unique within one session, not across the whole pin store. */
+  @property({ attribute: false }) sessionKey = "";
   @property({ attribute: false }) pins: readonly MessagePin[] = [];
   /** Returns false when the pinned message is not in the loaded history. */
   @property({ attribute: false }) onJump: (id: string) => boolean = () => false;
@@ -24,7 +26,7 @@ export class MetreMessagePins extends LitElement {
 
   /** Expanded list; collapsed by default and toggled by the bar's own header button. */
   @property({ attribute: false }) open = false;
-  @state() private status = "";
+  @state() private missingPinId: string | null = null;
 
   /** Index of the unpin button that had focus when it was clicked. */
   private refocusUnpinAt: number | null = null;
@@ -131,6 +133,16 @@ export class MetreMessagePins extends LitElement {
     }
   `;
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (
+      this.missingPinId !== null &&
+      (changed.has("sessionKey") ||
+        (changed.has("pins") && !this.pins.some((pin) => pin.id === this.missingPinId)))
+    ) {
+      this.missingPinId = null;
+    }
+  }
+
   override render(): TemplateResult | typeof nothing {
     if (this.pins.length === 0) {
       return nothing;
@@ -152,7 +164,7 @@ export class MetreMessagePins extends LitElement {
                   (pin, index) => this.renderPin(pin, index),
                 )}
               </ul>
-              <p class="status" role="status">${this.status}</p>
+              <p class="status" role="status">${this.missingPinId === null ? "" : PIN_NOT_LOADED_STATUS}</p>
             `
           : nothing}
       </section>
@@ -193,7 +205,7 @@ export class MetreMessagePins extends LitElement {
   }
 
   private handleJump(id: string): void {
-    this.status = this.onJump(id) ? "" : PIN_NOT_LOADED_STATUS;
+    this.missingPinId = this.onJump(id) ? null : id;
   }
 
   private handleUnpin(id: string, index: number): void {
