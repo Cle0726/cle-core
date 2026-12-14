@@ -805,9 +805,22 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     version: number;
     uri: string;
     timer?: ReturnType<typeof setTimeout>;
+    changes?: Disposable;
+    disposal?: Disposable;
   }
   // key: monaco model uri string → open LSP document
   const docs = new Map<string, OpenDocument>();
+
+  function detachDocument(key: string) {
+    const doc = docs.get(key);
+    if (!doc) {
+      return;
+    }
+    docs.delete(key);
+    clearTimeout(doc.timer);
+    doc.changes?.dispose();
+    doc.disposal?.dispose();
+  }
 
   function applyWorkspaceEdit(editValue: unknown): void {
     const edit = editValue as LspWorkspaceEdit | undefined;
@@ -943,7 +956,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     if (type === "close") {
       const doc = docs.get(key);
       if (doc) {
-        docs.delete(key);
+        detachDocument(key);
         doc.client.notify("textDocument/didClose", { textDocument: { uri: doc.uri } });
       }
       return;
@@ -959,7 +972,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     const client = await clientFor(model.getLanguageId());
-    if (!client || model.isDisposed()) {
+    if (!mounted || !client || model.isDisposed() || docs.has(key)) {
       return;
     }
     const doc: OpenDocument = { client, version: 1, uri: fileUri(absolute ?? "") };
@@ -972,7 +985,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         text: model.getValue(),
       },
     });
-    model.onDidChangeContent(() => {
+    doc.changes = model.onDidChangeContent(() => {
       clearTimeout(doc.timer);
       doc.timer = setTimeout(() => {
         if (docs.get(key) !== doc || model.isDisposed()) {
@@ -985,7 +998,12 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         });
       }, 160);
     });
-    model.onWillDispose?.(() => monaco.editor.setModelMarkers(model, "lsp", []));
+    doc.disposal = model.onWillDispose?.(() => {
+      monaco.editor.setModelMarkers(model, "lsp", []);
+      if (docs.get(key) === doc) {
+        detachDocument(key);
+      }
+    });
   }
 
   function dispatchModelEvent(detail: ModelEventDetail): void {
@@ -1507,7 +1525,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       clients.delete(key);
       for (const [uri, doc] of docs) {
         if (doc.client === client) {
-          docs.delete(uri);
+          detachDocument(uri);
         }
       }
     }
@@ -1579,7 +1597,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         clients.delete(wb.state.root + "\0" + lsp);
         for (const [uri, doc] of docs) {
           if (doc.client === client) {
-            docs.delete(uri);
+            detachDocument(uri);
           }
         }
         for (const t of wb.state.tabs) {
@@ -1610,13 +1628,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     return r.unavailable ? null : r;
   }
 
+  let formatterRevision = 0;
   async function refreshFormatters(): Promise<void> {
+    const revision = ++formatterRevision;
     let map: Record<string, string>;
     try {
       map =
         (await wb.rpc<{ formatters?: Record<string, string> }>("pinkie.ext.formatters", {}, 10000))
           .formatters ?? {};
     } catch {
+      return;
+    }
+    if (!mounted || revision !== formatterRevision) {
       return;
     }
     for (const [lang, disposable] of formatProviders) {
@@ -2712,11 +2735,6 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     wb.extraStatus.set("ai", renderAiStatus);
     wb.tabActions.set("run", renderRunAction);
 
-    // Files already open (tabs restored before this module loaded) get synced once.
-    for (const t of wb.state.tabs) {
-      resyncTab(t);
-    }
-
     addWindowListener("pinkie:gateway-event", (event) => {
       const detail = (event as CustomEvent<GatewayEventDetail>).detail;
       if (detail?.event === "plugin.pinkie.lsp.message") {
@@ -2731,7 +2749,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           clients.delete(client.root + "\0" + client.language);
           for (const [uri, doc] of docs) {
             if (doc.client === client) {
-              docs.delete(uri);
+              detachDocument(uri);
             }
           }
           wb.renderStatus();
@@ -2755,6 +2773,11 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         manifestCache.clear();
       }
     });
+
+    // Files already open (tabs restored before this module loaded) get synced once.
+    for (const t of wb.state.tabs) {
+      resyncTab(t);
+    }
 
     addWindowListener("pinkie:wb-ext-changed", () => {
       reconnect(true);
@@ -2805,6 +2828,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     mounted = false;
+    formatterRevision++;
 
     if (wireInterval) {
       clearInterval(wireInterval);
@@ -2848,7 +2872,9 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     }
     clients.clear();
     byId.clear();
-    docs.clear();
+    for (const key of docs.keys()) {
+      detachDocument(key);
+    }
     manifestCache.clear();
 
     wb.extraStatus.delete("lsp");
