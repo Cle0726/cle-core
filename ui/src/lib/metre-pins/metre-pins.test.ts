@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashPinText } from "../../../../apps/metre-web/src/components/pin-bar/message-pins.ts";
 import { installMetrePins, startMetrePins, type MetrePinsTarget } from "./metre-pins-boot.ts";
@@ -191,13 +191,81 @@ describe("metre-pins boot", () => {
     expect(startMetrePins(fakeTarget("complete", { Pinkie: 3 }).target)).toBeNull();
   });
 
-  it("main.ts imports and calls the boot", () => {
-    const main = readFileSync(join(import.meta.dirname, "..", "..", "main.ts"), "utf8");
-    expect(main).toContain(
-      'import { installMetrePins } from "./lib/metre-pins/metre-pins-boot.ts";',
+  it("registers step 640 through main and the production boot glob", () => {
+    // Inspect the entry point; importing the eager registry would pull in every boot module.
+    const readSource = (file: string) =>
+      readFileSync(join(import.meta.dirname, "..", "..", file), "utf8").replace(
+        /^\s*\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/gmu,
+        "",
+      );
+    const main = readSource("main.ts");
+    expect(main.split(/\r?\n/u)).toContain(
+      'import { installBootModules } from "./boot/registry.ts";',
     );
-    expect(main).toMatch(/^installMetrePins\(\);$/m);
+    expect(main).toMatch(/^installBootModules\(\);$/mu);
+    expect(main.match(/\binstallBootModules\s*\(/gu)).toHaveLength(1);
+    expect(main).not.toMatch(/\binstallMetrePins\b/u);
+
+    const registry = readSource("boot/registry.ts");
+    const glob = registry.match(
+      /^const bootModules = import\.meta\.glob<BootModule>\(\s*(\[.*?\])\s*,\s*\{\s*eager:\s*true/msu,
+    );
+    const patterns = JSON.parse(glob?.[1] ?? "[]") as string[];
+    const registered = (name: string) =>
+      patterns.some((p) => !p.startsWith("!") && posix.matchesGlob(name, p)) &&
+      !patterns.some((p) => p.startsWith("!") && posix.matchesGlob(name, p.slice(1)));
+    expect(registered("./640-metre-pins.ts")).toBe(true);
+    expect(registered("./640-metre-pins.test.ts")).toBe(false);
+    expect(registry).toMatch(
+      /^export function installBootModules\(\)[^{]*\{\s*return runBootModules\(bootModules\);\s*\}/mu,
+    );
   });
+
+  it.each([false, true])(
+    "step 640 waits for readiness and respects existing ownership (legacy: %s)",
+    async (legacy) => {
+      renderThread(MESSAGES);
+      const watch = vi.fn();
+      const metre: Record<string, unknown> = {};
+      const { target, docListeners, winListeners } = fakeTarget("loading", {
+        Pinkie: { domWatch: { watch }, metre },
+      });
+      // Let the real installer run on our isolated target, never on the global window.
+      const boot = await import("./metre-pins-boot.ts");
+      const install = boot.installMetrePins;
+      const call = vi.spyOn(boot, "installMetrePins").mockImplementation(() => install(target));
+      try {
+        const step = await import("../../boot/640-metre-pins.ts");
+        expect(call).not.toHaveBeenCalled();
+        step.install();
+        expect(call.mock.calls).toEqual([[]]);
+        expect(docListeners.has("DOMContentLoaded")).toBe(true);
+        expect(winListeners.has("load")).toBe(true);
+        expect(metre.pins).toBeUndefined();
+        expect(watch).not.toHaveBeenCalled();
+        expect(pinKey(0)).toBeUndefined();
+
+        const owner = { stableId: () => "", paint: () => {} };
+        if (legacy) {
+          metre.pins = owner;
+        }
+        docListeners.get("DOMContentLoaded")?.();
+        const installed = metre.pins;
+        if (legacy) {
+          expect(installed).toBe(owner);
+        } else {
+          expect(installed).toMatchObject({ stableId, paint: expect.any(Function) });
+          expect(watch).toHaveBeenCalledTimes(1);
+        }
+        winListeners.get("load")?.();
+        expect(metre.pins).toBe(installed);
+        expect(watch).toHaveBeenCalledTimes(legacy ? 0 : 1);
+        expect(document.querySelectorAll(".pk-metre-pin")).toHaveLength(legacy ? 0 : 2);
+      } finally {
+        call.mockRestore();
+      }
+    },
+  );
 });
 
 describe("metre-pins keys and bar", () => {
