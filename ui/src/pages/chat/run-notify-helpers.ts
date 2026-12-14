@@ -1,6 +1,8 @@
 // K6-15 native run-notify pure engine. No DOM, no window globals, no timers.
 // Migrated behavior contract from super-pinkie `ui/injections/laolao-run-notify.js`.
 
+import { sliceUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
+
 export const RUN_NOTIFY_LONG_RUN_MS = 60_000;
 
 export type RunNotifyOutcome = "done" | "error" | "ask";
@@ -133,7 +135,7 @@ export function composeTitle(prefix: string, base: string): string {
   return prefix + base;
 }
 
-/** Body of the system notification: first sentence, no Markdown, at most 60 chars. */
+/** Body of the system notification: first sentence, no Markdown, at most 60 UTF-16 units. */
 export function firstNotifySentence(text: string | null | undefined): string {
   const clean = String(text || "")
     .replace(/[`*_#>]+/g, "")
@@ -141,7 +143,7 @@ export function firstNotifySentence(text: string | null | undefined): string {
     .trim();
   const match = /^(.+?[。！？!?](?=\s|[^。！？!?]|$))/.exec(clean);
   const sentence = (match ? match[1] : clean).trim();
-  return sentence.length > 60 ? sentence.slice(0, 59) + "…" : sentence;
+  return sentence.length > 60 ? sliceUtf16Safe(sentence, 0, 59) + "…" : sentence;
 }
 
 export function notifyTextOf(message: unknown): string {
