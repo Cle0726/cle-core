@@ -172,9 +172,10 @@ export class MetreMessagePins extends LitElement {
   }
 
   private renderPin(pin: MessagePin, index: number): TemplateResult {
+    const sessionKey = this.sessionKey;
     return html`
       <li class="item">
-        <button type="button" class="go" @click=${() => this.handleJump(pin.id)}>
+        <button type="button" class="go" @click=${() => this.handleJump(sessionKey, pin.id)}>
           <span class="role">${pin.role === "user" ? "你" : "Metre"}</span>
           <span class="text">${pin.text || "（没有文字）"}</span>
         </button>
@@ -182,7 +183,7 @@ export class MetreMessagePins extends LitElement {
           type="button"
           class="unpin"
           aria-label=${`取消置顶：${pin.text.slice(0, 30)}`}
-          @click=${() => this.handleUnpin(pin.id, index)}
+          @click=${() => this.handleUnpin(sessionKey, pin.id, index)}
         >取消置顶</button>
       </li>
     `;
@@ -204,11 +205,17 @@ export class MetreMessagePins extends LitElement {
     this.open = !this.open;
   }
 
-  private handleJump(id: string): void {
+  private handleJump(sessionKey: string, id: string): void {
+    if (sessionKey !== this.sessionKey) {
+      return;
+    }
     this.missingPinId = this.onJump(id) ? null : id;
   }
 
-  private handleUnpin(id: string, index: number): void {
+  private handleUnpin(sessionKey: string, id: string, index: number): void {
+    if (sessionKey !== this.sessionKey) {
+      return;
+    }
     this.refocusUnpinAt = index;
     this.onUnpin(id);
   }
