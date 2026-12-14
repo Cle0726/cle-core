@@ -239,6 +239,30 @@ describe("metre-pins keys and bar", () => {
     expect(bar()).toBeNull();
   });
 
+  it.each([
+    { prefixLength: 29, next: "𠮷", kept: "" },
+    { prefixLength: 29, next: "😊", kept: "" },
+    { prefixLength: 28, next: "😊", kept: "😊" },
+    { prefixLength: 29, next: "字", kept: "字" },
+    { prefixLength: 30, next: "𠮷", kept: "" },
+  ])(
+    "keeps the unpin label intact with $next after $prefixLength units",
+    ({ prefixLength, next, kept }) => {
+      const prefix = "甲".repeat(prefixLength);
+      const text = prefix + next + "乙";
+      renderThread([{ id: "msg:one", role: "assistant", text }]);
+      mount();
+      pinKey(0).click();
+      bar()?.querySelector<HTMLButtonElement>(".pk-metre-pins__toggle")?.click();
+
+      expect(stored()).toEqual([{ id: "one", role: "assistant", text, at: 42 }]);
+      expect(bar()?.querySelector(".pk-metre-pins__text")?.textContent).toBe(text);
+      expect(bar()?.querySelector(".pk-metre-pins__x")?.getAttribute("aria-label")).toBe(
+        `取消置顶：${prefix}${kept}`,
+      );
+    },
+  );
+
   it("reads pins the injection stored, even for messages not loaded", () => {
     localStorage.setItem(
       STORE_KEY,
