@@ -84,4 +84,39 @@ describe("filterSessionTreeByKeyword", () => {
     const filtered = filterSessionTreeByKeyword(roots, "ZETA");
     expect(flattenSessionTree(filtered).map((node) => node.session.key)).toEqual([latin.key]);
   });
+
+  it.each([
+    ["Café", "CAFE\u0301"],
+    ["Cafe\u0301", "CAFÉ"],
+    ["ばん", "は\u3099ん"],
+    ["は\u3099ん", "ばん"],
+  ])("keeps the ancestor and original label for equivalent spellings: %s / %s", (title, query) => {
+    const matching = Object.freeze({ ...child, label: "前缀" + title + "后缀" });
+    const roots = buildSessionTree([parent, matching, unrelated]);
+    const result = filterSessionTreeByKeyword(roots, "  " + query + "  ");
+
+    expect(flattenSessionTree(result).map((node) => node.session.key)).toEqual([parent.key, matching.key]);
+    expect(result[0]!.children[0]!.session.label).toBe(matching.label);
+    expect(flattenSessionTree(roots)).toHaveLength(3);
+  });
+
+  it.each([
+    ["Café", "cafe"],
+    ["Cafe\u0301", "cafe"],
+    ["ＡＢＣ", "abc"],
+  ])("does not strip accents or fold compatibility forms: %s / %s", (title, query) => {
+    const roots = buildSessionTree([{ key: "root", label: title }]);
+    expect(filterSessionTreeByKeyword(roots, query)).toHaveLength(0);
+  });
+
+  it.each([
+    ["Café", "CAFE\u0301"],
+    ["Cafe\u0301", "CAFÉ"],
+  ])("keeps session keys case-insensitive but not canonically interchangeable: %s", (key, other) => {
+    const node = buildSessionTree([{ key, label: "项目" }])[0]!;
+    expect(sessionMatchesKeyword(node, normalizeSidebarKeyword(key.toUpperCase()))).toBe(true);
+    expect(sessionMatchesKeyword(node, normalizeSidebarKeyword(other))).toBe(false);
+    expect(filterSessionTreeByKeyword([node], other)).toHaveLength(0);
+    expect(node.session.key).toBe(key);
+  });
 });
