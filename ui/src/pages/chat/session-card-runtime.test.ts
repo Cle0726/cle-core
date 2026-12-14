@@ -76,6 +76,7 @@ const get = (selector: string) => document.querySelector<HTMLElement>(selector);
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  rpc.mockReset();
   cards = [proposal, report];
   document.body.innerHTML =
     '<openclaw-chat-pane><div class="chat-thread-inner"><div class="chat-group assistant"><div class="chat-bubble" data-message-id="msg:ui"></div><div class="chat-group-footer"></div></div><div class="chat-group"></div></div><div class="agent-chat__composer-shell"></div></openclaw-chat-pane>';
@@ -267,4 +268,114 @@ it("keeps a failed decision retryable and ignores a stale response after confirm
   await advance();
   expect(get('[data-state="started"]')).toBeTruthy();
   expect(get(".pinkie-session-card__error")).toBeNull();
+});
+
+async function snapshot(next: Card[]) {
+  cards = next;
+  window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+  await advance(220);
+}
+
+it("does not let a late decision roll back a newer terminal snapshot", async () => {
+  await advance();
+  const decision = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(decision.promise);
+  click("开始");
+  await snapshot([{ ...proposal, state: "dismissed" }]);
+  decision.resolve({ ...proposal, state: "started" });
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("dismissed");
+});
+
+it("ignores a detached confirmation even when the same session and card are shown again", async () => {
+  await advance();
+  const old = get(".pinkie-session-card__primary")!;
+  await snapshot([]);
+  await snapshot([proposal]);
+  old.click();
+  await advance();
+  expect(rpc.mock.calls.filter(([name]) => name === "pinkie.session.card.act")).toHaveLength(0);
+  click("开始");
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
+});
+
+it("clears full prompts and retry errors when a card disappears", async () => {
+  await advance();
+  click("看完整简报 ⌄");
+  await advance();
+  expect(document.body.textContent).toContain("完整内容");
+  rpc.mockRejectedValueOnce(new Error("暂时失败"));
+  click("开始");
+  await advance();
+  expect(document.body.textContent).toContain("暂时失败");
+  await snapshot([]);
+  await snapshot([proposal]);
+  expect(document.body.textContent).not.toContain("完整内容");
+  expect(document.body.textContent).not.toContain("暂时失败");
+});
+
+it("keeps newer prompt loading ownership while the previous request settles", async () => {
+  await advance();
+  const old = createDeferred<unknown>();
+  const fresh = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(old.promise);
+  click("看完整简报 ⌄");
+  await snapshot([]);
+  await snapshot([proposal]);
+  rpc.mockReturnValueOnce(fresh.promise);
+  click("看完整简报 ⌄");
+  old.resolve({ card: { prompt: "上次内容" } });
+  await advance();
+  expect(document.body.textContent).not.toContain("上次内容");
+  expect(document.body.textContent).toContain("正在读取简报");
+  fresh.resolve({ card: { prompt: "这次内容" } });
+  await advance();
+  expect(document.body.textContent).toContain("这次内容");
+});
+
+it("preserves an in-flight decision through an unchanged snapshot", async () => {
+  await advance();
+  const pending = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(pending.promise);
+  click("开始");
+  await snapshot([proposal, report]);
+  click("开始");
+  expect(rpc.mock.calls.filter(([name]) => name === "pinkie.session.card.act")).toHaveLength(1);
+  pending.resolve({ ...proposal, state: "started" });
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
+});
+
+it("keeps a replacement decision busy if the old request rejects after removal", async () => {
+  await advance();
+  const old = createDeferred<unknown>();
+  const fresh = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(old.promise);
+  click("开始");
+  await snapshot([]);
+  await snapshot([proposal]);
+  rpc.mockReturnValueOnce(fresh.promise);
+  click("开始");
+  old.reject(new Error("旧错误"));
+  await advance();
+  expect(document.body.textContent).not.toContain("旧错误");
+  click("开始");
+  expect(rpc.mock.calls.filter(([method]) => method === "pinkie.session.card.act")).toHaveLength(2);
+  fresh.resolve({ ...proposal, state: "started" });
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
+});
+
+it("discards an obsolete brief error when the decision finishes first", async () => {
+  await advance();
+  const prompt = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(prompt.promise);
+  click("看完整简报 ⌄");
+  click("开始");
+  await advance();
+  prompt.reject(new Error("过时的简报错误"));
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
+  expect(document.body.textContent).not.toContain("过时的简报错误");
 });

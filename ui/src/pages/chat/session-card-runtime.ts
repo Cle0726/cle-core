@@ -98,6 +98,35 @@ export function startSessionCards() {
   const current = (key: string, token: number) =>
     !stopped && epoch === token && key === selected && key === currentKey();
 
+  // The gateway returns new objects even for unchanged cards. A request
+  // belongs to one continuous appearance of a card in the same state.
+  const lifetimes = new Map<string, symbol>();
+  function forgetCard(id: string) {
+    lifetimes.delete(id);
+    busy.delete(id);
+    errors.delete(id);
+    expanded.delete(id);
+    fullPrompts.delete(id);
+    loadingFull.delete(id);
+  }
+
+  function installSnapshot(next: Snapshot) {
+    const byId = new Map(next.cards.map((card) => [card.id, card]));
+    for (const previous of data?.cards ?? []) {
+      const card = byId.get(previous.id);
+      if (!card || previous.kind !== card.kind || previous.state !== card.state) {
+        forgetCard(previous.id);
+      }
+    }
+    data = next;
+  }
+
+  function trackCard(id: string) {
+    const lifetime = lifetimes.get(id) ?? Symbol();
+    lifetimes.set(id, lifetime);
+    return () => lifetimes.get(id) === lifetime;
+  }
+
   async function act(card: Card, action: string) {
     const key = selected,
       token = epoch;
@@ -111,6 +140,7 @@ export function startSessionCards() {
     ) {
       return;
     }
+    const alive = trackCard(card.id);
     busy.add(card.id);
     errors.delete(card.id);
     paint();
@@ -120,18 +150,29 @@ export function startSessionCards() {
         card.kind === "manage"
           ? (await request<{ card?: Card }>("pinkie.session.manage.confirm", params, 45000))?.card
           : await request<Card>("pinkie.session.card.act", params, 45000);
-      if (current(key, token) && data && next?.id === card.id) {
+      if (
+        current(key, token) &&
+        alive() &&
+        data &&
+        next?.id === card.id &&
+        next.kind === card.kind
+      ) {
         sequence++;
-        data.cards = data.cards.map((item) => (item.id === card.id ? next : item));
+        installSnapshot({
+          ...data,
+          cards: data.cards.map((item) => (item.id === card.id ? next : item)),
+        });
       }
       bridge.PinkieSessionList?.invalidate?.();
     } catch (error) {
-      if (current(key, token)) {
+      if (current(key, token) && alive()) {
         errors.set(card.id, error instanceof Error ? error.message : "这次没有完成，请再试一次");
       }
     } finally {
       if (epoch === token) {
-        busy.delete(card.id);
+        if (alive()) {
+          busy.delete(card.id);
+        }
         paint();
       }
     }
@@ -159,6 +200,7 @@ export function startSessionCards() {
     if (loadingFull.has(card.id)) {
       return;
     }
+    const alive = trackCard(card.id);
     loadingFull.add(card.id);
     errors.delete(card.id);
     paint();
@@ -173,17 +215,19 @@ export function startSessionCards() {
       if (typeof result?.card?.prompt !== "string") {
         throw new Error("没有取得完整简报");
       }
-      if (current(key, token)) {
+      if (current(key, token) && alive()) {
         fullPrompts.set(card.id, result.card.prompt);
         expanded.add(card.id);
       }
     } catch (error) {
-      if (current(key, token)) {
+      if (current(key, token) && alive()) {
         errors.set(card.id, error instanceof Error ? error.message : "简报暂时无法读取");
       }
     } finally {
       if (epoch === token) {
-        loadingFull.delete(card.id);
+        if (alive()) {
+          loadingFull.delete(card.id);
+        }
         paint();
       }
     }
@@ -462,6 +506,8 @@ export function startSessionCards() {
         const replacement = el("div", "pinkie-session-cards");
         signatures.set(replacement, cardSignature);
         replacement.setAttribute("aria-label", "子会话提案和汇报");
+        const mounted = () =>
+          selected === key && panels.get(card.id) === replacement && replacement.isConnected;
         replacement.append(
           renderSessionCard(card, {
             expanded,
@@ -472,12 +518,12 @@ export function startSessionCards() {
             link,
             paint,
             showFullPrompt: (item) => {
-              if (selected === key) {
+              if (mounted()) {
                 void showFullPrompt(item);
               }
             },
             act: (item, action) => {
-              if (selected === key) {
+              if (mounted()) {
                 void act(item, action);
               }
             },
@@ -568,7 +614,7 @@ export function startSessionCards() {
       if (version !== sequence || !current(key, token)) {
         return;
       }
-      data = next;
+      installSnapshot(next);
       paint();
     } catch {
       /* Keep chat usable when the gateway is reconnecting. */
@@ -585,6 +631,7 @@ export function startSessionCards() {
         epoch++;
         selected = key;
         data = null;
+        lifetimes.clear();
         busy.clear();
         errors.clear();
         expanded.clear();
