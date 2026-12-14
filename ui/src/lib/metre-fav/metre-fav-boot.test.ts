@@ -2,7 +2,7 @@
 
 // K6 metre-fav boot: legacy coexistence and the `Pinkie.metre.fav` publishing contract
 // (matches legacy laolao-metre-fav.js, which owns `window.Pinkie.metre.fav`).
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { installMetreFav, startMetreFav, type MetreFavTarget } from "./metre-fav-boot.ts";
 import { KEY, type MetreFavStorage } from "./metre-fav.ts";
 
@@ -169,6 +169,117 @@ describe("startMetreFav", () => {
     boot?.dispose();
     expect(metreOf(replaced).fav).toBe(other);
     expect(hasTopLevelFav(replaced)).toBe(false);
+  });
+});
+
+describe("native favourite decorations", () => {
+  function mount(legacyWatch = false) {
+    const callbacks: Array<(nodes: Element[]) => void> = [];
+    const disconnect = vi.fn();
+    const watch = vi.fn((_selector: string, callback: (nodes: Element[]) => void) => {
+      callbacks.push(callback);
+      return legacyWatch ? undefined : { disconnect };
+    });
+    const root = document.documentElement;
+    const mode = root.getAttribute("data-laolao-mode");
+    root.setAttribute("data-laolao-mode", "metre");
+    const menu = document.createElement("div");
+    menu.className = "pk-eng-menu";
+    menu.dataset.engine = "Synthetic";
+    menu.innerHTML = `<div class="pk-eng-menu__body">
+      <button class="pk-eng-menu__back">‹ 换引擎</button>
+      <button class="pk-eng-menu__item" role="menuitemradio"><span class="pk-eng-menu__note">a</span></button>
+      <button class="pk-eng-menu__item" role="menuitemradio"><span class="pk-eng-menu__note">b</span></button>
+    </div>`;
+    document.body.append(menu);
+    const boot = startMetreFav(makeTarget({ Pinkie: { domWatch: { watch } } }))!;
+    onTestFinished(() => {
+      boot.dispose();
+      menu.remove();
+      if (mode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", mode);
+      }
+    });
+    const item = menu.querySelector<HTMLButtonElement>(".pk-eng-menu__item")!;
+    return { boot, menu, item, callbacks, disconnect, watch };
+  }
+
+  it.each([false, true])("keeps focus on the same model after wrapping (reorder: %s)", (sort) => {
+    const { boot, menu, item, callbacks } = mount();
+    if (sort) {
+      boot.bridge.toggle("Synthetic/b");
+    }
+    const select = vi.fn();
+    item.addEventListener("click", select);
+    item.focus();
+    callbacks[0]!([menu]);
+    expect(document.activeElement).toBe(item);
+    expect(menu.querySelector(".pk-eng-menu__item")?.textContent).toBe(sort ? "b" : "a");
+    const star = item.nextElementSibling as HTMLButtonElement;
+    star.focus();
+    star.click();
+    callbacks[0]!([menu]);
+    expect(document.activeElement).toBe(star);
+    expect(star.getAttribute("aria-pressed")).toBe("true");
+    expect(menu.querySelectorAll(".pk-fav-star")).toHaveLength(2);
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it.each(["before", "during", "mode change"])("respects focus changes: %s", (when) => {
+    const { menu, item, callbacks } = mount();
+    const back = menu.querySelector<HTMLButtonElement>(".pk-eng-menu__back")!;
+    if (when === "before") {
+      back.focus();
+    } else {
+      item.focus();
+      const replace = item.replaceWith.bind(item);
+      vi.spyOn(item, "replaceWith").mockImplementationOnce((...nodes) => {
+        replace(...nodes);
+        if (when === "mode change") {
+          document.documentElement.setAttribute("data-laolao-mode", "classic");
+        } else {
+          back.focus();
+        }
+      });
+    }
+    callbacks[0]!([menu]);
+    expect(document.activeElement).toBe(when === "mode change" ? document.body : back);
+  });
+
+  it("subscribes only once and disconnects once on disposal", () => {
+    const { boot, callbacks, disconnect } = mount();
+    boot.api.attach();
+    expect(callbacks).toHaveLength(1);
+    boot.dispose();
+    boot.dispose();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("disconnects a handle returned after a synchronous detach", () => {
+    const { boot, watch, disconnect } = mount();
+    boot.api.detach();
+    watch.mockImplementationOnce(() => {
+      boot.api.detach();
+      return { disconnect };
+    });
+    boot.api.attach();
+    expect(disconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([false, true])("ignores stale batches across detach/attach (legacy: %s)", (legacy) => {
+    const { boot, menu, callbacks, disconnect } = mount(legacy);
+    boot.api.detach();
+    callbacks[0]!([menu]);
+    expect(menu.querySelector(".pk-fav-star")).toBeNull();
+    boot.api.attach();
+    callbacks[0]!([menu]);
+    expect(menu.querySelector(".pk-fav-star")).toBeNull();
+    callbacks[1]!([menu]);
+    expect(menu.querySelectorAll(".pk-fav-star")).toHaveLength(2);
+    boot.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(legacy ? 0 : 2);
   });
 });
 
