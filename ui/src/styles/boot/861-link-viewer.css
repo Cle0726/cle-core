@@ -175,6 +175,18 @@
   color: var(--muted, #a36b82);
 }
 
+/* The 13px hint sits on near-white glass even over a dark wallpaper. */
+html[data-theme-mode="light"]:is(
+    [data-laolao-mode="chat"],
+    [data-laolao-mode="project"],
+    [data-laolao-mode="learning"],
+    [data-laolao-mode="thinking"],
+    [data-laolao-mode="unrestricted"]
+  ):not([data-pinkie-night], [data-theme="dark"], [data-theme="openknot"], [data-theme="dash"])
+  .laolao-link-viewer__fallback-hint {
+  color: var(--muted-strong, #805269);
+}
+
 .laolao-link-viewer__fallback-url {
   width: min(560px, 90%);
   padding: 9px 12px;
