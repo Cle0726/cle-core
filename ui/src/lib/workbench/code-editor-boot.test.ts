@@ -242,3 +242,133 @@ it("closes a restored document once and cancels its queued change", async () => 
   expect(changes).toHaveBeenCalledTimes(1);
   expect(disposal).toHaveBeenCalledTimes(1);
 });
+
+function inlineFixture() {
+  vi.useFakeTimers();
+  const { wb, monaco, rpc } = fixture();
+  const pending = createDeferred<unknown>();
+  let version = 1;
+  const model = {
+    uri: { path: "/demo.js" },
+    getLanguageId: () => "javascript",
+    getValueInRange: () => "old",
+    getLineCount: () => 1,
+    getVersionId: () => version,
+    isDisposed: () => false,
+  };
+  const change = () => ++version;
+  const clear = vi.fn();
+  const trigger = vi.fn();
+  const executeEdits = vi.fn(() => {
+    change();
+    return true;
+  });
+  let widget!: HTMLElement;
+  let undo: (() => void) | undefined;
+  wb.toast = (_message, action) => {
+    undo = action?.run;
+  };
+  Object.assign(monaco, { Range: vi.fn() });
+  const editor = Object.assign(wb.editor!, {
+    getRawOptions: () => ({ readOnly: false }),
+    onDidChangeModel: () => ({ dispose: vi.fn() }),
+    getModel: () => model,
+    getSelection: () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 4 }),
+    addContentWidget: (item: { getDomNode: () => HTMLElement }) => {
+      widget = item.getDomNode();
+    },
+    removeContentWidget: vi.fn(),
+    createDecorationsCollection: () => ({ clear }),
+    pushUndoStop: vi.fn(),
+    focus: vi.fn(),
+    executeEdits,
+    trigger,
+  });
+  const feature = createCodeEditorFeature({ monaco, workbench: wb });
+  cleanups.push(feature.dispose);
+  feature.mount();
+  wb.state.active = "demo.js";
+  const tab = { path: wb.state.active, model: editor.getModel()!, readOnly: false };
+  wb.state.tabs.push(tab);
+  rpc.mockReturnValueOnce(pending.promise);
+  wb.inlineEdit!();
+  const input = widget.querySelector("input")!;
+  input.value = "rewrite";
+  widget.querySelector("button")!.click();
+  expect(rpc).toHaveBeenCalledWith(
+    "pinkie.ai.edit",
+    expect.objectContaining({ code: "old" }),
+    70000,
+  );
+  const finish = async () => {
+    pending.resolve({ text: "new" });
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return {
+    wb,
+    editor,
+    tab,
+    change,
+    clear,
+    executeEdits,
+    trigger,
+    finish,
+    dispose: feature.dispose,
+    undo: () => undo?.(),
+    input,
+  };
+}
+it.each(["tab", "version", "root", "readonly", "replacement", "dispose", "escape"])(
+  "drops a stale inline edit after %s",
+  async (reason) => {
+    const f = inlineFixture();
+    switch (reason) {
+      case "tab":
+        Object.assign(f.editor, { getModel: () => null });
+        break;
+      case "version":
+        f.change();
+        break;
+      case "root":
+        f.wb.state.root = "/other";
+        break;
+      case "readonly":
+        f.tab.readOnly = true;
+        break;
+      case "replacement":
+        f.wb.inlineEdit!();
+        break;
+      case "dispose":
+        f.dispose();
+        break;
+      case "escape":
+        f.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        break;
+    }
+    await f.finish();
+    expect(f.executeEdits).not.toHaveBeenCalled();
+    expect(f.clear).toHaveBeenCalledOnce();
+    expect(f.editor.removeContentWidget).toHaveBeenCalledOnce();
+  },
+);
+it("applies one inline edit and allows immediate undo", async () => {
+  const f = inlineFixture();
+  await f.finish();
+  expect(f.executeEdits).toHaveBeenCalledOnce();
+  f.undo();
+  expect(f.trigger).toHaveBeenCalledWith("pinkie", "undo", {});
+});
+it("does not undo a subsequent user edit", async () => {
+  const f = inlineFixture();
+  await f.finish();
+  f.change();
+  f.undo();
+  expect(f.trigger).not.toHaveBeenCalled();
+});
+it("does not offer undo when Monaco rejects the edit", async () => {
+  const f = inlineFixture();
+  f.executeEdits.mockReturnValue(false);
+  await f.finish();
+  f.undo();
+  expect(f.trigger).not.toHaveBeenCalled();
+});
