@@ -877,6 +877,7 @@ export class MetreSidebarPanel extends LitElement {
         class="context-menu"
         role="menu"
         aria-label="会话操作菜单"
+        @keydown=${this.handleMenuKeydown}
         style="left: ${menu.x}px; top: ${menu.y}px;"
       >
         <button type="button" class="context-menu-item" role="menuitem" ?disabled=${pending} @click=${() => this.fromContextMenu(() => this.emitTogglePin(menu.key))}>
@@ -1256,6 +1257,29 @@ export class MetreSidebarPanel extends LitElement {
       };
     });
   }
+
+  private readonly handleMenuKeydown = (event: KeyboardEvent): void => {
+    if (
+      (event.key !== "ArrowDown" && event.key !== "ArrowUp") || event.defaultPrevented ||
+      isImeEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+    ) {
+      return;
+    }
+    const menu = event.currentTarget as HTMLElement;
+    const active = this.shadowRoot?.activeElement;
+    if (!(active instanceof HTMLButtonElement) || active !== event.target) {
+      return;
+    }
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'));
+    const index = items.indexOf(active);
+    if (index < 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const direction = event.key === "ArrowDown" ? 1 : -1;
+    items[(index + direction + items.length) % items.length]?.focus();
+  };
 
   private closeContextMenu(): void {
     this.contextMenu = null;
