@@ -6,6 +6,7 @@
 // Nothing here parses provider protocol: the diagnostic is free text for humans/logs.
 
 import { StringDecoder } from "node:string_decoder";
+import { stripVTControlCharacters } from "node:util";
 
 /** Maximum retained stderr lines and characters per process. */
 export const STDERR_MAX_LINES = 20;
@@ -36,8 +37,11 @@ const CREDENTIAL_PATTERNS: readonly [RegExp, string][] = [
 
 /** Redact credential-shaped substrings from one stderr line. */
 export function redactStderrLine(line: string): string {
-  // eslint-disable-next-line no-control-regex -- stderr can carry terminal control bytes
-  let out = line.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+  let out = stripVTControlCharacters(line).replace(
+    // eslint-disable-next-line no-control-regex -- stderr can carry terminal control bytes
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,
+    "",
+  );
   for (const [pattern, replacement] of CREDENTIAL_PATTERNS) {
     out = out.replace(pattern, replacement);
   }
