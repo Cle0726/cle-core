@@ -205,3 +205,147 @@ describe("installMetreSuggest", () => {
     expect(document.querySelectorAll(".pk-metre-suggest__chip")).toHaveLength(2);
   });
 });
+
+describe("native suggestion lifetime", () => {
+  function show() {
+    const frames: FrameRequestCallback[] = [];
+    const { target, bus, store } = makeTarget({
+      requestAnimationFrame: (cb: FrameRequestCallback) => frames.push(cb),
+    });
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    installMetreSuggest(target);
+    const fill = vi.fn();
+    const state: PaneState = { sessionKey: "s1", chatMessage: "", handleChatDraftChange: fill };
+    const { pane, ta } = mountPane(state);
+    finishReply(bus, state, "[[quick_replies: Alpha, Beta]]");
+    const chip = pane.querySelector<HTMLButtonElement>(".pk-metre-suggest__chip")!;
+    chip.focus();
+    const flush = () => frames.splice(0).forEach((cb) => cb(0));
+    const reply = () => finishReply(bus, state, "[[quick_replies: Gamma, Delta]]");
+    return { target, bus, store, state, pane, ta, chip, fill, flush, reply };
+  }
+
+  it.each(["session", "draft", "input", "busy", "mode", "off", "legacy"])(
+    "ignores a stale chip before the next view event: %s",
+    (change) => {
+      const { target, store, state, pane, ta, chip, fill, flush } = show();
+      if (change === "session") {
+        state.sessionKey = "s2";
+      } else if (change === "draft") {
+        state.chatMessage = "draft";
+      } else if (change === "input") {
+        ta.value = "pending";
+      } else if (change === "busy") {
+        state.chatSending = true;
+      } else if (change === "mode") {
+        document.documentElement.setAttribute("data-laolao-mode", "classic");
+      } else if (change === "off") {
+        store.set(KEY, "off");
+      } else {
+        (target.Pinkie as Record<string, unknown>).metreSuggest = {};
+      }
+      chip.click();
+      flush();
+      expect(fill).not.toHaveBeenCalled();
+      expect(pane.querySelector(".pk-metre-suggest")).toBeNull();
+      expect(document.activeElement).not.toBe(ta);
+    },
+  );
+
+  it("does not move stale suggestions into a replacement pane on resize", () => {
+    const { bus, pane, chip, fill } = show();
+    pane.remove();
+    const fresh = mountPane({ sessionKey: "s1", chatMessage: "", handleChatDraftChange: fill });
+    bus.dispatchEvent(new Event("resize"));
+    expect(fresh.pane.querySelector(".pk-metre-suggest")).toBeNull();
+    chip.click();
+    expect(fill).not.toHaveBeenCalled();
+  });
+
+  it("rejects a row moved out of its pane even if still connected", () => {
+    const { chip, fill } = show();
+    document.body.append(chip.parentElement!);
+    chip.click();
+    expect(fill).not.toHaveBeenCalled();
+  });
+
+  it("does not let a detached chip fill or remove a newer row", () => {
+    const { pane, chip, fill, reply } = show();
+    reply();
+    const current = pane.querySelector<HTMLButtonElement>(".pk-metre-suggest__chip")!;
+    expect(current.textContent).toBe("Gamma");
+    chip.click();
+    expect(fill).not.toHaveBeenCalled();
+    expect(current.isConnected).toBe(true);
+    current.click();
+    expect(fill).toHaveBeenCalledOnce();
+  });
+
+  it.each(["session", "outside", "input", "reply", "busy", "mode"])(
+    "does not reclaim focus after a valid click and a subsequent %s change",
+    (change) => {
+      const { state, ta, chip, fill, flush, reply } = show();
+      chip.click();
+      expect(fill).toHaveBeenCalledOnce();
+      if (change === "session") {
+        state.sessionKey = "s2";
+      } else if (change === "outside") {
+        const other = document.createElement("button");
+        document.body.append(other);
+        other.focus();
+      } else if (change === "input") {
+        ta.value = "pending";
+      } else if (change === "reply") {
+        reply();
+      } else if (change === "busy") {
+        state.chatRunId = "run-2";
+      } else {
+        document.documentElement.setAttribute("data-laolao-mode", "classic");
+      }
+      const active = document.activeElement;
+      flush();
+      expect(document.activeElement).toBe(active);
+    },
+  );
+
+  it("does not remove a row synchronously replaced by the host", () => {
+    const { pane, ta, chip, fill, flush, reply } = show();
+    fill.mockImplementationOnce(reply);
+    chip.click();
+    flush();
+    expect(fill).toHaveBeenCalledOnce();
+    expect(pane.querySelector(".pk-metre-suggest__chip")?.textContent).toBe("Gamma");
+    expect(document.activeElement).not.toBe(ta);
+  });
+
+  it("does not activate a second chip from the row while its first click is being handled", () => {
+    const { chip, fill } = show();
+    const other = chip.nextElementSibling as HTMLButtonElement;
+    fill.mockImplementationOnce(() => other.click());
+    chip.click();
+    expect(fill).toHaveBeenCalledOnce();
+  });
+
+  it("does not overwrite an input selection made before the frame", () => {
+    const { ta, chip, flush } = show();
+    chip.click();
+    ta.value = "Alpha";
+    ta.focus();
+    ta.setSelectionRange(1, 3);
+    flush();
+    expect([ta.selectionStart, ta.selectionEnd]).toEqual([1, 3]);
+  });
+
+  it("still focuses the current input after the host reflects a valid click", () => {
+    const { bus, ta, state, chip, fill, flush } = show();
+    chip.click();
+    expect(fill).toHaveBeenCalledOnce();
+    expect(document.activeElement).not.toBe(ta);
+    state.chatMessage = "Alpha";
+    ta.value = "Alpha";
+    bus.dispatchEvent(new Event("pinkie:run-view"));
+    flush();
+    expect(document.activeElement).toBe(ta);
+    expect(ta.selectionStart).toBe(5);
+  });
+});

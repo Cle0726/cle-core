@@ -170,20 +170,50 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
   const pane = (): ChatPaneElement | null =>
     doc.querySelector<ChatPaneElement>("openclaw-chat-pane");
 
-  let row: HTMLDivElement | null = null;
+  type Suggestion = { row: HTMLDivElement; pane: ChatPaneElement; key: string };
+  let shown: Suggestion | null = null;
+  let pendingFocus: Suggestion | null = null;
   let wasBusy = false;
   let session = "";
 
   const hide = (): void => {
-    row?.remove();
-    row = null;
+    const previous = shown;
+    shown = null;
+    previous?.row.remove();
   };
 
+  // 两次视图事件之间，面板、会话或输入都可能已换。原生输入值有时先于状态更新。
+  function current(source: Suggestion, expected = ""): boolean {
+    const p = pane();
+    const st = p?.state;
+    if (
+      p !== source.pane ||
+      !st ||
+      String(st.sessionKey ?? "") !== source.key ||
+      !isMetre() ||
+      !enabled(storage) ||
+      busy(st)
+    ) {
+      return false;
+    }
+    const ta = p.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox textarea");
+    const unchanged = (value: unknown) => !squash(value) || value === expected;
+    return unchanged(st.chatMessage) && unchanged(ta?.value);
+  }
+
   // 放到输入框外壳前面，再量输入框的左边和宽度，让这一行和输入框左对齐、一样宽。
-  function place(p: ChatPaneElement | null): void {
-    const shell = p?.querySelector(".agent-chat__composer-shell");
-    const comp = p?.querySelector(".agent-chat__composer-combobox");
-    if (!row || !shell) {
+  function place(): void {
+    if (!shown) {
+      return;
+    }
+    if (!current(shown)) {
+      hide();
+      return;
+    }
+    const { row, pane: p } = shown;
+    const shell = p.querySelector(".agent-chat__composer-shell");
+    const comp = p.querySelector(".agent-chat__composer-combobox");
+    if (!shell) {
       return;
     }
     if (row.nextElementSibling !== shell) {
@@ -197,11 +227,16 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
     }
   }
 
-  function fill(text: string): void {
-    const p = pane();
-    if (!p?.state) {
+  function fill(source: Suggestion, text: string): void {
+    if (shown !== source || pendingFocus === source) {
       return;
     }
+    const p = source.pane;
+    if (!p.contains(source.row) || !p.state || !current(source)) {
+      hide();
+      return;
+    }
+    pendingFocus = source;
     const set = method(p, "handleChatDraftChange");
     if (set) {
       set(text);
@@ -210,8 +245,19 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
     }
     p.state.requestUpdate?.();
     p.requestUpdate?.();
+    // 宿主可能同步画出了下一排，不能由上一排把它摘掉。
+    if (pendingFocus !== source) {
+      return;
+    }
     hide();
     raf(() => {
+      if (pendingFocus !== source) {
+        return;
+      }
+      pendingFocus = null;
+      if (!current(source, text) || doc.activeElement !== doc.body) {
+        return;
+      }
       const ta = p.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox textarea");
       if (ta) {
         ta.focus();
@@ -221,11 +267,14 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
   }
 
   function show(p: ChatPaneElement | null, list: string[]): void {
+    pendingFocus = null;
     hide();
-    if (list.length < 2) {
+    if (!p || list.length < 2) {
       return;
     }
-    row = doc.createElement("div");
+    const row = doc.createElement("div");
+    const source = { row, pane: p, key: session };
+    shown = source;
     row.className = "pk-metre-suggest";
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", "下一句建议");
@@ -242,10 +291,10 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
       const b = (e.target as HTMLElement)?.closest?.(".pk-metre-suggest__chip");
       if (b) {
         e.preventDefault();
-        fill((b as HTMLElement).dataset.suggest ?? "");
+        fill(source, (b as HTMLElement).dataset.suggest ?? "");
       }
     });
-    place(p);
+    place();
   }
 
   // 每次 pinkie:run-view 看一眼：忙 → 记下、收起；刚从忙变闲且最后一条是回答、输入框空 → 出建议。
@@ -253,17 +302,20 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
     const p = pane();
     const st = p?.state;
     if (!isMetre() || !enabled(storage) || !st) {
+      pendingFocus = null;
       wasBusy = false;
       hide();
       return;
     }
     const key = String(st.sessionKey ?? "");
     if (key !== session) {
+      pendingFocus = null;
       session = key;
       wasBusy = false;
       hide();
     }
     if (busy(st)) {
+      pendingFocus = null;
       wasBusy = true;
       hide();
       return;
@@ -274,7 +326,7 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
       return;
     }
     if (!wasBusy) {
-      place(p);
+      place();
       return;
     }
     wasBusy = false;
@@ -285,20 +337,17 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
   }
 
   const onSessionSelected = (): void => {
+    pendingFocus = null;
     session = "";
     check();
-  };
-  const onResize = (): void => {
-    if (row) {
-      place(pane());
-    }
   };
   // 开始打字就收起（输入框是原生的，只看 input 事件，不拦）。
   const onInput = (e: Event): void => {
     const target = e.target as HTMLTextAreaElement | null;
     if (
-      row &&
+      shown &&
       target?.matches?.(".agent-chat__composer-combobox textarea") &&
+      shown.pane.contains(target) &&
       squash(target.value)
     ) {
       hide();
@@ -309,7 +358,7 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
     win.addEventListener("pinkie:run-view", check);
     win.addEventListener("pinkie:session-selected", onSessionSelected);
     win.addEventListener("laolao:modechange", check);
-    win.addEventListener("resize", onResize);
+    win.addEventListener("resize", place);
     doc.addEventListener("input", onInput, true);
   }
 
@@ -317,8 +366,11 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
     win.removeEventListener("pinkie:run-view", check);
     win.removeEventListener("pinkie:session-selected", onSessionSelected);
     win.removeEventListener("laolao:modechange", check);
-    win.removeEventListener("resize", onResize);
+    win.removeEventListener("resize", place);
     doc.removeEventListener("input", onInput, true);
+    pendingFocus = null;
+    wasBusy = false;
+    hide();
   }
 
   return { check, pick, attach, detach };
