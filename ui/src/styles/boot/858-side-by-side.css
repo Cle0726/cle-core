@@ -215,6 +215,11 @@ html[data-pinkie-night] .pinkie-sbs__col[data-status="aborted"] .pinkie-sbs__sta
   content: "…";
   color: var(--muted, #8a7a83);
 }
+/* A single unbroken diagnostic must stay in its column or lost-message row. */
+.pinkie-sbs p.pinkie-sbs__why,
+.pinkie-sbs p.pinkie-sbs__lost {
+  overflow-wrap: anywhere;
+}
 .pinkie-sbs__why {
   margin: 0;
   color: #c2410c;
