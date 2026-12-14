@@ -33,6 +33,34 @@ afterEach(() => {
 });
 
 describe("metre-queue-strip", () => {
+  it.each(["collapsed", "expanded"])("keeps the visible steer name and describes its consequence: %s", async (state) => {
+    await import("./metre-composer-bar.ts");
+    const bar = document.createElement("metre-composer-bar");
+    bar.connectionState = "offline";
+    bar.queuedItems = [{ id: "one", text: "第一条" }, { id: "two", text: "第二条", kind: "steered" }];
+    const intent = vi.fn();
+    for (const type of [QUEUE_STEER_EVENT, QUEUE_REMOVE_EVENT, QUEUE_CLEAR_EVENT, "metre-composer-submit"]) {
+      bar.addEventListener(type, intent);
+    }
+    document.body.append(bar);
+    await bar.updateComplete;
+    const strip = bar.shadowRoot!.querySelector("metre-queue-strip")!;
+    await strip.updateComplete;
+    if (state === "expanded") {
+      strip.shadowRoot!.querySelector<HTMLButtonElement>(".toggle")!.click();
+      await strip.updateComplete;
+    }
+    const buttons = [...strip.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.steer")];
+    expect(buttons.map((button) => button.disabled)).toEqual(state === "expanded" ? [false, true] : [false]);
+    for (const button of buttons) {
+      const visible = button.textContent?.trim();
+      expect(visible).toBe("插话");
+      expect(button.getAttribute("aria-label") ?? visible).toBe(visible);
+      expect(button.getAttribute("aria-description")).toBe("打断当前这一轮并马上发送");
+    }
+    expect(intent).not.toHaveBeenCalled();
+  });
+
   it("renders nothing when queue is empty", async () => {
     const { el } = await mountStrip([]);
     expect(el.shadowRoot!.querySelector(".strip")).toBeNull();
