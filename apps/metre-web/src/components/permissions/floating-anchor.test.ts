@@ -161,18 +161,36 @@ describe("foldChipsToFit — narrow-screen chip collapse never pushes the send b
     expect(narrow.visibleCount).toBeLessThan(wide.visibleCount);
   });
 
+  it.each([
+    { containerWidth: 248, visibleCount: 2, folded: false },
+    { containerWidth: 247, visibleCount: 1, folded: true },
+    { containerWidth: 208, visibleCount: 1, folded: true },
+    { containerWidth: 207, visibleCount: 0, folded: true },
+  ])("uses only the gaps between adjacent controls at $containerWidth px", ({
+    containerWidth, visibleCount, folded,
+  }) => {
+    const result = foldChipsToFit({
+      chipWidths: [80, 80],
+      containerWidth,
+      sendButtonWidth: 72,
+      overflowButtonWidth: 40,
+      gap: 8,
+    });
+    expect(result).toEqual({ visibleCount, folded });
+  });
+
   it("always reserves room for the send button — visible chips + overflow + send never exceed containerWidth (when the container is at least large enough for send+overflow)", () => {
     const chips = [80, 80, 80, 80];
     const sendButtonWidth = 72;
     const overflowButtonWidth = 40;
     const gap = 8;
-    const minFeasibleWidth = overflowButtonWidth + gap + sendButtonWidth + gap;
-    for (const containerWidth of [600, 400, 260, 180, minFeasibleWidth]) {
+    const minFeasibleWidth = overflowButtonWidth + gap + sendButtonWidth;
+    for (const containerWidth of [600, 400, 260, 180, 128, minFeasibleWidth]) {
       const result = foldChipsToFit({ chipWidths: chips, containerWidth, sendButtonWidth, overflowButtonWidth, gap });
       const visibleWidth = chips.slice(0, result.visibleCount).reduce((sum, w) => sum + w, 0) + result.visibleCount * gap;
       const overflowReserve = result.folded ? overflowButtonWidth + gap : 0;
-      const used = visibleWidth + overflowReserve + sendButtonWidth + gap;
-      expect(used).toBeLessThanOrEqual(containerWidth + gap);
+      const used = visibleWidth + overflowReserve + sendButtonWidth;
+      expect(used).toBeLessThanOrEqual(containerWidth);
     }
   });
 
