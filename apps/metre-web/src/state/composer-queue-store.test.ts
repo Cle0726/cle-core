@@ -33,6 +33,23 @@ describe("visibleQueueItems", () => {
 });
 
 describe("queueItemText", () => {
+  it("distinguishes equal captions and counts attachments without reading them", () => {
+    const files = [{}, {}];
+    Object.defineProperty(files, 0, { get() { throw new Error("metadata is not part of a preview"); } });
+    const row = { id: "a", text: "请检查", attachments: files };
+    expect(queueItemText(row)).toBe("（2 个附件）请检查");
+    expect(queueItemText({ ...row, attachments: [{}] })).toBe("（1 个附件）请检查");
+    expect(queueItemText({ ...row, attachments: [] })).toBe("请检查");
+    expect(queueItemText({ ...row, text: "" })).toBe("（2 个附件）");
+  });
+
+  it("uses a readable fallback for invisible text, preserving joiners in real words", () => {
+    const row = { id: "a", text: " \u200B\u200D \u2060\u200C " };
+    expect(queueItemText(row)).toBe("（空）");
+    expect(queueItemText({ ...row, attachments: [{}] })).toBe("（附件）");
+    expect(queueItemText({ id: "a", message: "👩‍💻  e\u0301" })).toBe("👩‍💻 e\u0301");
+  });
+
   it("collapses internal whitespace", () => {
     expect(queueItemText(item({ id: "a", text: "hello\n\n  world" }))).toBe("hello world");
   });
@@ -68,6 +85,21 @@ describe("queueItemTag", () => {
 });
 
 describe("clipQueueText", () => {
+  it.each(["👩‍💻", "🇨🇳", "👍🏽", "e\u0301", "✈️"])("keeps %s whole within 30 code points", (glyph) => {
+    const before = "字".repeat(29);
+    expect(clipQueueText(before + glyph + "尾", 30)).toBe(before + "…");
+    const exact = "字".repeat(30 - [...glyph].length) + glyph;
+    expect(clipQueueText(exact, 30)).toBe(exact);
+    expect(clipQueueText(exact + "尾", 30)).toBe(exact + "…");
+  });
+
+  it("omits an over-budget first grapheme rather than returning part of it", () => {
+    const long = "e" + "\u0301".repeat(30);
+    expect(clipQueueText(long, 30)).toBe("…");
+    expect(clipQueueText("首" + long, 30)).toBe("首…");
+    expect(clipQueueText("尾", 0)).toBe("…");
+  });
+
   it("returns the original string when under the limit", () => {
     expect(clipQueueText("hello", 10)).toBe("hello");
   });
