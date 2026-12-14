@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createDeferred } from "../../../../src/test-utils/deferred.js";
 import { startSessionCards, offerSessionCards } from "./session-card-runtime.ts";
 import type { Card } from "./session-card-view.ts";
 
@@ -164,8 +165,8 @@ it("handles nested manage results, role previews, retry and direct decisions", a
 });
 it("discards late prompt and action results even when returning to the same session", async () => {
   await advance();
-  const prompt = Promise.withResolvers<unknown>(),
-    act = Promise.withResolvers<unknown>();
+  const prompt = createDeferred<unknown>(),
+    act = createDeferred<unknown>();
   rpc.mockReturnValueOnce(prompt.promise);
   click("看完整简报 ⌄");
   rpc.mockReturnValueOnce(act.promise);
@@ -213,7 +214,7 @@ it("leaves an existing owner alone", () => {
 });
 
 it("ignores an earlier refresh that resolves after a newer gateway snapshot", async () => {
-  const slow = Promise.withResolvers<unknown>();
+  const slow = createDeferred<unknown>();
   rpc.mockReturnValueOnce(slow.promise);
   await advance();
   window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
@@ -256,7 +257,7 @@ it("keeps a failed decision retryable and ignores a stale response after confirm
   click("开始");
   await advance();
   expect(get(".pinkie-session-card__error")?.textContent).toBe("稍后再试");
-  const stale = Promise.withResolvers<unknown>();
+  const stale = createDeferred<unknown>();
   rpc.mockReturnValueOnce(stale.promise);
   window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
   await advance(220);
