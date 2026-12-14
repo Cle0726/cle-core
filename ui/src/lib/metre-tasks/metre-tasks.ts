@@ -247,6 +247,9 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
   // focused at each redraw, not the one that first started the async read.
   type Control = { box: HTMLElement; session: string; key: string };
   const controls = new WeakMap<Element, Control>();
+  // A pending read still redraws after detach, but no longer owns focus.
+  // Repeated attach (e.g. a late workbench) keeps the same generation.
+  let focusOwner: symbol | null = Symbol();
 
   function uniqueButton(control: Control): HTMLButtonElement | undefined {
     const { box, session, key } = control;
@@ -259,12 +262,14 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     return matches.length === 1 ? matches[0] : undefined;
   }
 
-  function refresh(): void {
+  function refresh(owner: symbol | null): void {
     const active = deps.doc.activeElement;
     const control = active && controls.get(active);
     const before = control && uniqueButton(control) === active ? control : null;
     wb()?.refreshPage?.("tasks");
     if (
+      owner !== null &&
+      owner === focusOwner &&
       before &&
       !active?.isConnected &&
       before.box.isConnected &&
@@ -283,14 +288,16 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
       : null;
   }
 
-  async function load(): Promise<void> {
+  const load = (): Promise<void> => loadFor(focusOwner);
+
+  async function loadFor(owner: symbol | null): Promise<void> {
     const w = wb();
     if (!w?.rpc || state.busy) {
       return;
     }
     state.busy = true;
     state.error = "";
-    refresh();
+    refresh(owner);
     try {
       const r = await w.rpc("pinkie.work.status", {}, 8000);
       if (r && typeof r === "object" && (r as WorkStatus).sessionKey) {
@@ -306,20 +313,21 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     } finally {
       state.busy = false;
       wb()?.renderTabs?.();
-      refresh();
+      refresh(owner);
     }
   }
 
   async function showDetail(row: Row): Promise<void> {
+    const owner = focusOwner;
     if (state.open === row.key) {
       state.open = "";
-      refresh();
+      refresh(owner);
       return;
     }
     state.open = row.key;
     state.detail = "";
     state.detailBusy = true;
-    refresh();
+    refresh(owner);
     try {
       const r = (await wb()?.rpc?.("pinkie.work.detail", { kind: row.kind, id: row.id }, 10000)) as
         | WorkDetailResult
@@ -334,7 +342,7 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     } finally {
       if (state.open === row.key) {
         state.detailBusy = false;
-        refresh();
+        refresh(owner);
       }
     }
   }
@@ -431,8 +439,9 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     if (!isMetre() || !w?.openPage) {
       return;
     }
+    const owner = focusOwner;
     await w.openPage("tasks", "后台任务", "server-process", render);
-    await load();
+    await loadFor(owner);
   }
 
   function tabAction(): HTMLButtonElement | null {
@@ -467,6 +476,7 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
   };
 
   function attach(): void {
+    focusOwner ??= Symbol();
     const w = wb();
     if (w?.tabActions && !w.tabActions.has("tasks")) {
       w.tabActions.set("tasks", tabAction as (tab?: unknown) => HTMLElement | null);
@@ -476,6 +486,7 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
   }
 
   function detach(): void {
+    focusOwner = null;
     wb()?.tabActions?.delete("tasks");
     deps.win.removeEventListener("pinkie:session-selected", onSessionSelected);
   }

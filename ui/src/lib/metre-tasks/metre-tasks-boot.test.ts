@@ -221,6 +221,77 @@ describe("background task keyboard focus", () => {
     expect(document.activeElement).toBe(outside);
   });
 
+  it.each(["load", "detail"])("does not restore a pending %s after detach", async (action) => {
+    const { wb, tasks, result, draw } = mount();
+    wb.rpc = vi.fn(async () => (action === "load" ? status() : { found: true, output: "B" }));
+    wb.refreshPage = vi.fn(() => draw());
+    const pending = action === "load" ? tasks.load() : tasks.showDetail(tasks.current()![1]!);
+    result(1).focus();
+    tasks.detach();
+    await pending;
+    expect(document.activeElement).toBe(document.body);
+    expect(wb.refreshPage).toHaveBeenCalledTimes(2);
+    expect(wb.rpc).toHaveBeenCalledOnce();
+  });
+
+  it.each(["load", "detail", "open"])(
+    "does not transfer a pending %s to a reattached page in the same host",
+    async (action) => {
+      const { wb, tasks, box, result, draw } = mount();
+      wb.rpc = vi.fn(async () => (action === "detail" ? { found: true, output: "B" } : status()));
+      wb.refreshPage = vi.fn(() => draw());
+      const pending =
+        action === "open"
+          ? tasks.open()
+          : action === "load"
+            ? tasks.load()
+            : tasks.showDetail(tasks.current()![1]!);
+      tasks.detach();
+      box.remove();
+      tasks.attach();
+      document.body.append(box);
+      draw();
+      result(1).focus();
+      await pending;
+      expect(document.activeElement).toBe(document.body);
+      expect(wb.refreshPage).toHaveBeenCalledTimes(2);
+      expect(wb.rpc).toHaveBeenCalledOnce();
+      result(1).focus();
+      wb.rpc = async () => status();
+      await tasks.load();
+      expect(document.activeElement).toBe(result(1));
+    },
+  );
+
+  it.each(["detach", "reattach"])(
+    "checks ownership again after %s during redraw",
+    async (action) => {
+      const { wb, tasks, result, draw } = mount();
+      wb.rpc = async () => status();
+      const pending = tasks.load();
+      result(1).focus();
+      wb.refreshPage = () => {
+        draw();
+        tasks.detach();
+        if (action === "reattach") {
+          tasks.attach();
+        }
+      };
+      await pending;
+      expect(document.activeElement).toBe(document.body);
+    },
+  );
+
+  it("keeps pending focus when attach is repeated without detaching", async () => {
+    const { wb, tasks, result } = mount();
+    wb.rpc = async () => status();
+    const pending = tasks.load();
+    result(1).focus();
+    tasks.attach();
+    await pending;
+    expect(document.activeElement).toBe(result(1));
+  });
+
   it("does not guess which previously duplicated task survived a refresh", async () => {
     const { wb, tasks, draw, result } = mount();
     wb.rpc = async () => status();
