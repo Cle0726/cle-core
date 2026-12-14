@@ -268,6 +268,51 @@ describe("native favourite decorations", () => {
     expect(disconnect).toHaveBeenCalledTimes(2);
   });
 
+  it.each([false, true])(
+    "does not refocus from a batch detached on blur (reattach: %s)",
+    (again) => {
+      const { boot, menu, item, callbacks, disconnect } = mount();
+      const next = menu.cloneNode(true) as HTMLElement;
+      menu.after(next);
+      onTestFinished(() => next.remove());
+      item.focus();
+      item.addEventListener(
+        "blur",
+        () => {
+          boot.api.detach();
+          if (again) {
+            boot.api.attach();
+          }
+        },
+        { once: true },
+      );
+      // Chromium blurs the removed button synchronously; jsdom may skip the event.
+      const replace = item.replaceWith.bind(item);
+      vi.spyOn(item, "replaceWith").mockImplementationOnce((...nodes) => {
+        item.blur();
+        replace(...nodes);
+      });
+      callbacks[0]!([menu, next]);
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(document.body);
+      expect(next.querySelector(".pk-fav-star")).toBeNull();
+      if (again) {
+        const other = next.querySelector<HTMLButtonElement>(".pk-eng-menu__item")!;
+        other.focus();
+        callbacks[1]!([next]);
+        expect(document.activeElement).toBe(other);
+      }
+    },
+  );
+
+  it("keeps direct bridge decoration independent of a watch subscription", () => {
+    const { boot, menu, item } = mount();
+    boot.api.detach();
+    item.focus();
+    boot.bridge.decorate(menu);
+    expect(document.activeElement).toBe(item);
+  });
+
   it.each([false, true])("ignores stale batches across detach/attach (legacy: %s)", (legacy) => {
     const { boot, menu, callbacks, disconnect } = mount(legacy);
     boot.api.detach();
