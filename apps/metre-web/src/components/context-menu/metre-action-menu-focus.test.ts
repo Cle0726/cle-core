@@ -12,13 +12,13 @@ const items: readonly ActionMenuItem[] = [
   { id: "e", label: "E", disabled: false },
 ];
 
-async function mount(initialItems = items) {
+async function mount(initialItems = items, withManager = true) {
   const anchor = document.createElement("button");
   document.body.append(anchor);
   anchor.focus();
   const menu = document.createElement("metre-action-menu");
   menu.anchorEl = anchor;
-  menu.focusManager = new FocusManager();
+  menu.focusManager = withManager ? new FocusManager() : null;
   menu.items = initialItems;
   document.body.append(menu);
   await menu.updateComplete;
@@ -124,6 +124,46 @@ describe("metre-action-menu keyboard focus", () => {
     await menu.updateComplete;
     expect(stops()).toEqual([rows()[1]]);
     expect(document.activeElement).toBe(outside);
+  });
+
+  it.each([true, false])("keeps Escape closed across late item updates (manager: %s)", async (withManager) => {
+    const { anchor, menu, rows, stops, press } = await mount(items, withManager);
+    rows()[1]!.focus();
+    await press("Escape");
+    expect(stops()).toHaveLength(0);
+
+    menu.items = [...items];
+    await menu.updateComplete;
+    expect(stops()).toHaveLength(0);
+    if (withManager) {
+      expect(menu.focusManager?.depth).toBe(0);
+      expect(document.activeElement).toBe(anchor);
+    }
+
+    menu.remove();
+    document.body.append(menu);
+    await menu.updateComplete;
+    expect(stops()).toEqual([rows()[1]]);
+    if (withManager) {
+      expect(menu.focusManager?.depth).toBe(1);
+      expect(document.activeElement).toBe(anchor);
+    }
+  });
+
+  it("does not restore a tab stop when the focus manager dismisses a still-mounted menu", async () => {
+    const { anchor, menu, rows, stops } = await mount();
+    rows()[1]!.focus();
+    expect(menu.focusManager?.popTopLayer()).toBe(true);
+    await menu.updateComplete;
+    expect(stops()).toHaveLength(0);
+    expect(document.activeElement).toBe(anchor);
+
+    menu.items = [];
+    await menu.updateComplete;
+    menu.items = items;
+    await menu.updateComplete;
+    expect(stops()).toHaveLength(0);
+    expect(document.activeElement).toBe(anchor);
   });
 
   it("only creates a tab stop once enabled items are available", async () => {

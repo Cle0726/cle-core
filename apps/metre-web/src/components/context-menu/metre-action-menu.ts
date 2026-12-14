@@ -39,6 +39,9 @@ export class MetreActionMenu extends LitElement {
   @property({ type: String }) layerId = "action-menu";
 
   @state() private menuState: ActionMenuState = INITIAL_ACTION_MENU_STATE;
+  // A closed layer may remain mounted while its items refresh. Only a new
+  // connection can reopen it; an open but empty menu still accepts late items.
+  @state() private dismissed = false;
   private transferRowFocus = false;
 
   static override styles = css`
@@ -82,12 +85,13 @@ export class MetreActionMenu extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.dismissed = false;
     this.menuState = openActionMenu(this.items);
     this.focusManager?.pushLayer({
       id: this.layerId,
       anchorEl: this.anchorEl,
       onDismiss: () => {
-        /* FocusManager restores focus to anchorEl; menu-state reset happens in handleKeydown/disconnect. */
+        this.dismissed = true;
       },
     });
   }
@@ -100,7 +104,7 @@ export class MetreActionMenu extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    if (!changed.has("items")) {
+    if (this.dismissed || !changed.has("items")) {
       return;
     }
     // Items may arrive after connection, or the current row may become disabled.
@@ -123,6 +127,7 @@ export class MetreActionMenu extends LitElement {
   }
 
   private closeViaFocusManager(): void {
+    this.dismissed = true;
     if (this.focusManager?.hasLayer(this.layerId) === true) {
       // dismissLayer() calls onDismiss() and restores focus to anchorEl -- this is the
       // single place focus returns to the trigger, matching the design doc's "关闭当前
@@ -200,7 +205,7 @@ export class MetreActionMenu extends LitElement {
   }
 
   private renderItem(item: ActionMenuItem, index: number): TemplateResult {
-    const isActive = this.menuState.activeIndex === index;
+    const isActive = !this.dismissed && this.menuState.activeIndex === index;
     const isPendingConfirm = this.menuState.pendingConfirmId === item.id;
     return html`
       <li
