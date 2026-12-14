@@ -38,13 +38,15 @@
 // empty 200, so a K6 migration's shots can only show the migrated cle-core
 // code, never the old injection it replaces (the blocked file names are
 // printed and recorded in report.json's `blockedInjections`).
-// A `report.json` alongside them lists every page/console
+// `shots.jsonl` indexes the PNGs from this run by file, actual dimensions,
+// byte count and SHA-256. A `report.json` alongside them lists every page/console
 // error observed, and this script exits non-zero if any were.
 
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { chromium } from "playwright";
+import { startShotManifest } from "./metre-web/lib.mjs";
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, word, i, all) => {
@@ -155,6 +157,8 @@ const blockedInjectionFiles = blockedInjections.flatMap((name) => [
 if (blockedInjectionFiles.length > 0) {
   console.log(`metre-web-suite: blocking legacy injections: ${blockedInjectionFiles.join(", ")}`);
 }
+
+const shots = startShotManifest(out);
 
 const MIME = {
   ".html": "text/html",
@@ -290,7 +294,8 @@ async function captureUrl(query, theme, filename, viewport) {
     // metre-approval-modal's queue cards) can still punch through into the
     // visible viewport despite its own <section> wrapper being off-screen --
     // producing a misleading screenshot with zero page/console errors.
-    await page.screenshot({ path: path.join(out, filename), timeout: 30000, fullPage: true });
+    const png = await page.screenshot({ path: path.join(out, filename), timeout: 30000, fullPage: true });
+    shots.record(filename, png);
     console.log("captured", filename);
   } finally {
     await context.close();
@@ -360,6 +365,7 @@ try {
   server.close();
 }
 
+shots.finish();
 const reportPath = path.join(out, "report.json");
 fs.writeFileSync(
   reportPath,
