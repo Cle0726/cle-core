@@ -10,8 +10,10 @@ import { chromium } from "playwright";
 
 const script = "tools/pr-shots/metre-code-block-copy-lifetime.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const baseline = "77b141c49d0966f5e6940a2e97ce159912bb58ca";
-const candidate = "67158d78def1fc1fc5c0945e5570f590cabb0eb3";
+const baseline = "6b8b5767449e1796cd762cb459e7edeb38dac9a1";
+const candidate = "750c405c267ee5853f6f143df2142dd221a68b01";
+const previousCandidate = "67158d78def1fc1fc5c0945e5570f590cabb0eb3";
+const previousHelper = "c3ef05df1eb9055429e0cc268ffd72998c9f9df4";
 const product = {
   "apps/metre-web/src/components/code-block/metre-code-block.test.ts": "3642de8cec023f47022aa75980cc9f1e5db3a8fb",
   "apps/metre-web/src/components/code-block/metre-code-block.ts": "a81309074ced8aad6cd0d06c98fb2546bcdbe90e",
@@ -30,7 +32,8 @@ assert.match(helper ?? "", /^[a-f0-9]{40}$/);
 const phase = appPin === baseline ? "baseline" : "candidate";
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 assert.equal(git("rev-parse", "HEAD"), appPin);
-assert.equal(git("rev-list", "--parents", "-n", "1", helper), helper + " " + baseline);
+assert.equal(git("rev-parse", baseline + "^{tree}"), "6a1d15d33cb05a01589fd0946573aa5d14b3393d");
+assert.equal(git("rev-list", "--parents", "-n", "1", helper), [helper, previousHelper, baseline].join(" "));
 assert.equal(git("diff", "--name-only", "--no-renames", baseline, helper), script);
 const helperBlob = git("rev-parse", helper + ":" + script);
 assert.equal(git("hash-object", "--no-filters", script), helperBlob);
@@ -39,8 +42,8 @@ assert.equal(
   "",
 );
 if (phase === "candidate") {
-  assert.equal(git("rev-parse", appPin + "^{tree}"), "857d8e51280a727ce0937a01009add7717359f1a");
-  assert.equal(git("rev-list", "--parents", "-n", "1", appPin), appPin + " " + baseline);
+  assert.equal(git("rev-parse", appPin + "^{tree}"), "8f25e674289877156c29d9a1a6e090cc4e605f30");
+  assert.equal(git("rev-list", "--parents", "-n", "1", appPin), [appPin, previousCandidate, baseline].join(" "));
   assert.deepEqual(
     git("diff", "--name-only", "--no-renames", baseline, appPin).split("\n").toSorted(),
     Object.keys(product).toSorted(),
@@ -255,8 +258,10 @@ try {
       records.push({ width, audit, blocked, sockets, errors, downloads: writes });
     } finally { await ctx.close(); }
   }
-  fs.writeFileSync(path.join(out, "copy-feedback-proof.json"), JSON.stringify({
+  const receipt = {
     app: appPin, helper, helperBlob, phase, chromium: browser.version(), records,
     scope: "Hosted production timeline/command-output stub-input presentation; no native clipboard, no real user data, no gateway."
-  }, null, 2));
+  };
+  fs.writeFileSync(path.join(out, "copy-feedback-proof.json"), JSON.stringify(receipt, null, 2));
+  console.log("CODE_COPY_RECEIPT=" + JSON.stringify(receipt));
 } finally { await browser.close(); }
