@@ -39,6 +39,39 @@ afterEach(() => {
 });
 
 describe("<metre-engine-menu> composer triggers", () => {
+  it.each(["engine", "model"])("names the shared composer menu from the %s chip", async (kind) => {
+    const composer = document.createElement("metre-composer-bar");
+    document.body.append(composer);
+    await composer.updateComplete;
+    const state: EngineMenuState = {
+      engines: [{
+        id: "demo", label: "示例引擎", kind: "built-in", available: true,
+        models: [{ id: "sample", label: "示例模型" }],
+      }],
+      selectedEngineId: "demo",
+      selectedModelId: "sample",
+    };
+    const el = await mount(state, composer);
+    expect(el.assignedSlot).toBe(composer.shadowRoot!.querySelector('slot[name="leading"]'));
+    let selections = 0;
+    const selected = () => { selections += 1; };
+    el.addEventListener("engine-select", selected);
+    el.addEventListener("engine-model-select", selected);
+    const trigger = q(el, `[data-testid="${kind}-chip"]`)!;
+    trigger.click();
+    await el.updateComplete;
+    const menu = q(el, '[role="menu"]')!;
+    const name = menu.getAttribute("aria-label");
+    expect(Array.from(menu.querySelectorAll('[aria-checked="true"]'), (row) => row.textContent?.trim()))
+      .toEqual(["示例引擎", "示例模型"]);
+    expect(el.focusManager.popTopLayer()).toBe(true);
+    await el.updateComplete;
+    expect(q(el, '[role="menu"]')).toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(trigger);
+    expect(selections).toBe(0);
+    expect(name).toBe("引擎与模型");
+  });
+
   it("shows the engine name with a caret, and no model chip before a model is picked", async () => {
     const el = await mount({ engines: ENGINES, selectedEngineId: "metre", selectedModelId: null });
     const engineChip = q(el, '[data-testid="engine-chip"]')!;
