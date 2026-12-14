@@ -269,6 +269,31 @@ describe("native suggestion lifetime", () => {
     expect(fill).not.toHaveBeenCalled();
   });
 
+  it.each(["moved", "removed"])("does not revive a %s row on resize", (change) => {
+    const { bus, chip, pane, fill } = show();
+    const row = chip.parentElement!;
+    if (change === "moved") {
+      document.body.append(row);
+    } else {
+      row.remove();
+    }
+    bus.dispatchEvent(new Event("resize"));
+    expect(pane.contains(row)).toBe(false);
+    chip.click();
+    expect(fill).not.toHaveBeenCalled();
+  });
+
+  it("can mount for the first time when the composer shell arrives late", () => {
+    const { bus, pane, reply } = show();
+    const shell = pane.querySelector(".agent-chat__composer-shell")!;
+    shell.remove();
+    reply();
+    expect(pane.querySelector(".pk-metre-suggest")).toBeNull();
+    pane.append(shell);
+    bus.dispatchEvent(new Event("resize"));
+    expect(pane.querySelector(".pk-metre-suggest__chip")?.textContent).toBe("Gamma");
+  });
+
   it("does not let a detached chip fill or remove a newer row", () => {
     const { pane, chip, fill, reply } = show();
     reply();
@@ -281,14 +306,16 @@ describe("native suggestion lifetime", () => {
     expect(fill).toHaveBeenCalledOnce();
   });
 
-  it.each(["session", "outside", "input", "reply", "busy", "mode"])(
+  it.each(["session", "state", "outside", "input", "reply", "busy", "mode"])(
     "does not reclaim focus after a valid click and a subsequent %s change",
     (change) => {
-      const { state, ta, chip, fill, flush, reply } = show();
+      const { pane, state, ta, chip, fill, flush, reply } = show();
       chip.click();
       expect(fill).toHaveBeenCalledOnce();
       if (change === "session") {
         state.sessionKey = "s2";
+      } else if (change === "state") {
+        pane.state = { ...state };
       } else if (change === "outside") {
         const other = document.createElement("button");
         document.body.append(other);
@@ -318,6 +345,46 @@ describe("native suggestion lifetime", () => {
     expect(document.activeElement).not.toBe(ta);
   });
 
+  it.each(["detached", "cleared", "view event", "replaced", "session"])(
+    "stops after the host changes during the click: %s",
+    (change) => {
+      const { bus, state, pane, ta, chip, fill, flush } = show();
+      const update = vi.fn();
+      state.requestUpdate = update;
+      Object.assign(pane, { requestUpdate: update });
+      fill.mockImplementationOnce(() => {
+        if (change === "detached") {
+          pane.remove();
+        } else if (change === "replaced") {
+          pane.state = { ...state };
+        } else if (change === "session") {
+          state.sessionKey = "s2";
+        } else {
+          delete pane.state;
+          if (change === "view event") {
+            bus.dispatchEvent(new Event("pinkie:run-view"));
+          }
+        }
+      });
+      chip.click();
+      flush();
+      expect(fill).toHaveBeenCalledOnce();
+      expect(update).not.toHaveBeenCalled();
+      expect(chip.isConnected).toBe(false);
+      expect(document.activeElement).not.toBe(ta);
+    },
+  );
+
+  it("does not request a second update if the first removed the pane", () => {
+    const { state, pane, chip, flush } = show();
+    const update = vi.fn();
+    state.requestUpdate = () => pane.remove();
+    Object.assign(pane, { requestUpdate: update });
+    chip.click();
+    flush();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("does not activate a second chip from the row while its first click is being handled", () => {
     const { chip, fill } = show();
     const other = chip.nextElementSibling as HTMLButtonElement;
@@ -333,6 +400,21 @@ describe("native suggestion lifetime", () => {
     ta.focus();
     ta.setSelectionRange(1, 3);
     flush();
+    expect([ta.selectionStart, ta.selectionEnd]).toEqual([1, 3]);
+  });
+
+  it.each(["before", "during"])("respects a host selection %s delayed focus", (when) => {
+    const { ta, chip, flush } = show();
+    chip.click();
+    ta.value = "Alpha";
+    const select = () => ta.setSelectionRange(1, 3);
+    if (when === "before") {
+      select();
+    } else {
+      ta.addEventListener("focus", select, { once: true });
+    }
+    flush();
+    expect(document.activeElement).toBe(ta);
     expect([ta.selectionStart, ta.selectionEnd]).toEqual([1, 3]);
   });
 
