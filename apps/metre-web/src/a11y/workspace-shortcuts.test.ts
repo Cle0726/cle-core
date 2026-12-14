@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "../components/metre-app.ts";
 import type { MetreApp } from "../components/metre-app.ts";
 import type { MetreComposerBar } from "../components/composer/metre-composer-bar.ts";
+import { resolveScenarioFromQuery } from "../testing/scenario-app-adapter.ts";
 
 async function mountApp(selectedKey: string | null = "s1"): Promise<MetreApp> {
   const app = document.createElement("metre-app") as MetreApp;
@@ -148,6 +149,63 @@ describe("workspace keyboard wiring on <metre-app>", () => {
       await settle(app);
       expect(app.model.selectedKey).toBeNull();
       expect(document.activeElement).toBe(removed ? document.body : external);
+      expect(composer.shadowRoot!.activeElement).toBeNull();
+    });
+
+    it("does not refocus the same app after a detach and reattach", async () => {
+      const { app, title, composer } = await mountFromTitle();
+      app.addEventListener("metre-new-session", () => {
+        queueMicrotask(() => {
+          app.remove();
+          document.body.append(app);
+          app.model = { ...app.model, selectedKey: null };
+        });
+      });
+
+      requestFrom(title);
+      await settle(app);
+      expect(app.isConnected).toBe(true);
+      expect(app.model.selectedKey).toBeNull();
+      expect(title.isConnected).toBe(false);
+      expect(composer.shadowRoot!.activeElement).toBeNull();
+    });
+
+    it("accepts a new shortcut from the reattached app without the old intent", async () => {
+      const { app, title, composer, textarea } = await mountFromTitle();
+      const onNew = vi.fn();
+      app.addEventListener("metre-new-session", onNew);
+      requestFrom(title);
+      app.remove();
+      document.body.append(app);
+      app.addEventListener("metre-new-session", () => {
+        queueMicrotask(() => {
+          app.model = { ...app.model, selectedKey: null };
+        });
+      }, { once: true });
+      title.focus();
+      requestFrom(title);
+      await settle(app);
+
+      expect(onNew).toHaveBeenCalledTimes(2);
+      expect(app.model.selectedKey).toBeNull();
+      expect(composer.shadowRoot!.activeElement).toBe(textarea);
+    });
+
+    it("does not send focus into a scenario rendered during selection", async () => {
+      const { app, title } = await mountFromTitle();
+      const scenario = resolveScenarioFromQuery("?scenario=mw-split-board");
+      expect(scenario).not.toBeNull();
+      app.addEventListener("metre-new-session", () => {
+        queueMicrotask(() => {
+          app.scenarioSnapshot = scenario;
+          app.model = { ...app.model, selectedKey: null };
+        });
+      });
+
+      requestFrom(title);
+      await settle(app);
+      const composer = app.shadowRoot!.querySelector<MetreComposerBar>("metre-composer-bar")!;
+      expect(title.isConnected).toBe(false);
       expect(composer.shadowRoot!.activeElement).toBeNull();
     });
 

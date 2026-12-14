@@ -625,6 +625,7 @@ export class MetreApp extends LitElement {
   // Only a command staged by the picker is session-bound; ordinary typed drafts are untouched.
   private sessionThinkDraft: { text: string; revision: number } | null = null;
   private queueEditFocus: AbortController | null = null;
+  private newSessionFocusIntent: AbortController | null = null;
 
   @property({ attribute: false, noAccessor: true })
   get model(): MetreAppModel {
@@ -1156,6 +1157,8 @@ export class MetreApp extends LitElement {
     this.threadViewGeneration += 1;
     this.queueEditFocus?.abort();
     this.queueEditFocus = null;
+    this.newSessionFocusIntent?.abort();
+    this.newSessionFocusIntent = null;
     this.memoryEditorLive.dispose();
     this.ensembleBoardLive.dispose();
     this.scoreMemorySession = null;
@@ -2365,6 +2368,7 @@ export class MetreApp extends LitElement {
   }
 
   private requestNewSessionFromKeyboard(): void {
+    this.newSessionFocusIntent?.abort();
     const doc = this.ownerDocument;
     const origin = this.shadowRoot?.activeElement;
     const focusedBefore = deepActiveElement(doc);
@@ -2375,6 +2379,7 @@ export class MetreApp extends LitElement {
     // persistent control outside the stage (including the composer itself).
     const intent = !this.scenarioSnapshot && this.model.selectedKey && origin?.closest(".live-stage--thread") &&
       this.activeOverlay === null && canFocusComposer() ? new AbortController() : null;
+    this.newSessionFocusIntent = intent;
     const isUnfocused = (element: Element | null): boolean =>
       element === null || element === doc.body || element === doc.documentElement;
     if (intent) {
@@ -2402,7 +2407,9 @@ export class MetreApp extends LitElement {
       .then(() => {
         if (
           intent.signal.aborted ||
+          this.newSessionFocusIntent !== intent ||
           !this.isConnected ||
+          this.scenarioSnapshot !== null ||
           origin?.isConnected ||
           this.model.selectedKey !== null ||
           this.queueSessionRevision !== revision + 1 ||
@@ -2418,7 +2425,12 @@ export class MetreApp extends LitElement {
           composer.focusInput();
         }
       })
-      .finally(() => intent.abort());
+      .finally(() => {
+        intent.abort();
+        if (this.newSessionFocusIntent === intent) {
+          this.newSessionFocusIntent = null;
+        }
+      });
   }
 
   private handleWorkspaceShortcut(action: ShortcutAction, event: ShortcutKeyEvent): boolean {
