@@ -1,0 +1,269 @@
+/* @vitest-environment jsdom */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { startSessionCards, offerSessionCards } from "./session-card-runtime.ts";
+import type { Card } from "./session-card-view.ts";
+
+const key = "agent:main:test";
+const proposal: Card = {
+  id: "p",
+  kind: "proposal",
+  state: "pending",
+  title: "整理",
+  summary: "提要",
+  anchor: { entryId: "real" },
+};
+const report: Card = {
+  id: "r",
+  kind: "report",
+  state: "started",
+  title: "回报",
+  text: "## 标题\n- **完成**\n<img src=x>",
+  childKey: "agent:project:child",
+};
+const manage: Card = {
+  id: "m",
+  kind: "manage",
+  state: "pending",
+  target: "agent:main:other",
+  actionName: "归档",
+  targetTitle: "旧项目",
+};
+let cards: Card[], stop: () => void;
+const crew = { clear: vi.fn(), render: vi.fn() };
+const fork = vi.fn();
+const rpc = vi.fn(
+  async (method: string, _params: Record<string, unknown>, _timeout?: number): Promise<unknown> => {
+    switch (method) {
+      case "pinkie.session.cards":
+        return { cards: structuredClone(cards) };
+      case "pinkie.session.manage.cards":
+        return { cards: [] };
+      case "sessions.list":
+        return { sessions: [{ key: "worker", label: "本地" }, { key: "agent:main:subagent:1" }] };
+      case "pinkie.session.lineage":
+        return {
+          states: { worker: { phase: "waiting" } },
+          children: { worker: { parentKey: key }, "agent:main:subagent:1": { parentKey: key } },
+          away: { [report.childKey!]: { mode: "project", parentKey: key } },
+        };
+      case "pinkie.session.manage.confirm":
+        return { card: { ...manage, state: "done" } };
+      case "pinkie.session.card.act":
+        return { ...proposal, state: "started" };
+      case "pinkie.session.card.get":
+        return { card: { prompt: "完整内容" } };
+      default:
+        throw new Error(method);
+    }
+  },
+);
+const advance = async (ms = 35) => {
+  await vi.advanceTimersByTimeAsync(ms);
+};
+const select = async (id: string) => {
+  history.replaceState(null, "", "/chat?session=" + id);
+  window.dispatchEvent(new Event("pinkie:session-selected"));
+  await advance();
+};
+const buttons = () => [...document.querySelectorAll("button")];
+function click(text: string) {
+  const button = buttons().find((b) => b.textContent === text);
+  expect(button).toBeDefined();
+  button!.click();
+}
+const get = (selector: string) => document.querySelector<HTMLElement>(selector);
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  cards = [proposal, report];
+  document.body.innerHTML =
+    '<openclaw-chat-pane><div class="chat-thread-inner"><div class="chat-group assistant"><div class="chat-bubble" data-message-id="msg:ui"></div><div class="chat-group-footer"></div></div><div class="chat-group"></div></div><div class="agent-chat__composer-shell"></div></openclaw-chat-pane>';
+  Object.assign(get("openclaw-chat-pane")!, {
+    state: { sessionKey: key, chatMessages: [{ id: "ui", __openclaw: { id: "real" } }] },
+  });
+  history.replaceState(null, "", "/chat");
+  vi.stubGlobal("__laolaoSidebar", { gwRequest: rpc, openChildSessionDialog: fork });
+  vi.stubGlobal("PinkieCrew", crew);
+  stop = startSessionCards();
+});
+afterEach(() => {
+  stop();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+  document.documentElement.removeAttribute("data-laolao-mode");
+});
+it("anchors by real history id, preserves report markup as text, and resolves crew across modes", async () => {
+  await advance();
+  expect(
+    get(".chat-group")?.nextElementSibling?.querySelector("section")?.dataset.sessionCard,
+  ).toBe("p");
+  expect(crew.render).toHaveBeenCalledWith(
+    get(".agent-chat__composer-shell"),
+    [
+      { key: "worker", title: "本地", mode: "chat", status: "waiting" },
+      { key: report.childKey, mode: "project", status: "done" },
+    ],
+    key,
+  );
+  click("展开全文");
+  expect(get("h4")?.textContent).toBe("标题");
+  expect(get("li strong")?.textContent).toBe("完成");
+  expect(get("img")).toBeNull();
+  const open = vi.fn();
+  window.addEventListener("pinkie:open-session-in-mode", open, { once: true });
+  get("a")!.click();
+  expect(open.mock.calls[0][0].detail.sessionKey).toBe(report.childKey);
+  click("从这里分出去");
+  expect(fork).toHaveBeenCalledWith(key, "当前会话", { fromMessage: true, forkAt: "real" });
+  document.documentElement.setAttribute("data-laolao-mode", "metre");
+  window.dispatchEvent(new Event("resize"));
+  await advance();
+  expect(get(".chat-bubble .pinkie-fork-action")).toBeTruthy();
+  expect(get(".chat-group-footer .pinkie-fork-action")).toBeNull();
+});
+it("coalesces updates, keeps unchanged buttons live and ignores duplicate clicks", async () => {
+  await advance();
+  const first = get(".pinkie-session-card__primary")!;
+  for (let i = 0; i < 3; i++) {
+    window.dispatchEvent(
+      new CustomEvent("pinkie:gateway-event", {
+        detail: { event: "chat", payload: { sessionKey: key, state: "final" } },
+      }),
+    );
+  }
+  await advance(240);
+  expect(rpc.mock.calls.filter(([m]) => m === "pinkie.session.cards")).toHaveLength(2);
+  expect(get(".pinkie-session-card__primary")).toBe(first);
+  first.click();
+  first.click();
+  await advance();
+  expect(rpc.mock.calls.filter(([m]) => m === "pinkie.session.card.act")).toEqual([
+    ["pinkie.session.card.act", { key, id: "p", action: "start" }, 45000],
+  ]);
+  expect(get(".pinkie-session-decisions")).toBeNull();
+});
+it("handles nested manage results, role previews, retry and direct decisions", async () => {
+  cards = [manage, { ...proposal, id: "d", kind: "metre-role-draft", metreRoleId: "writer" }];
+  await advance();
+  expect(get(".pinkie-session-decisions")?.textContent).toContain("2 件");
+  click("确认归档");
+  await advance();
+  expect(get('[data-session-card="m"]')?.textContent).toContain("已执行");
+  rpc.mockRejectedValueOnce(new Error("暂不可用"));
+  click("看完整草稿 ⌄");
+  await advance();
+  expect(get(".pinkie-session-card__error")?.textContent).toBe("暂不可用");
+  click("看完整草稿 ⌄");
+  await advance();
+  expect(get("pre")?.textContent).toBe("完整内容");
+  rpc.mockResolvedValueOnce({ ...cards[1], state: "adopted" });
+  click("采用");
+  await advance();
+  expect(get('[data-session-card="d"]')?.textContent).toContain("已采用");
+});
+it("discards late prompt and action results even when returning to the same session", async () => {
+  await advance();
+  const prompt = Promise.withResolvers<unknown>(),
+    act = Promise.withResolvers<unknown>();
+  rpc.mockReturnValueOnce(prompt.promise);
+  click("看完整简报 ⌄");
+  rpc.mockReturnValueOnce(act.promise);
+  click("开始");
+  await select("agent:main:subagent:1");
+  expect(get(".pinkie-session-cards")).toBeNull();
+  expect(get("[data-pinkie-session-readonly]")).toBeTruthy();
+  await select(key);
+  prompt.resolve({ card: { prompt: "不应显示" } });
+  act.resolve({ ...proposal, state: "started" });
+  await advance();
+  expect(document.body.textContent).not.toContain("不应显示");
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("pending");
+});
+it("expires a pending card without a gateway event and stops all work on disposal", async () => {
+  cards = [{ ...proposal, expiresAt: Date.now() + 500 }];
+  await advance();
+  expect(get(".pinkie-session-decisions")).toBeTruthy();
+  await advance(510);
+  expect(get('[data-state="expired"]')).toBeTruthy();
+  window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+  stop();
+  stop();
+  await advance(400);
+  expect(rpc).toHaveBeenCalledTimes(4);
+  expect(get("section")).toBeNull();
+});
+it("keeps multiple unanchored panels stationary across repeated paints", async () => {
+  cards = [report, manage];
+  await advance();
+  const thread = get(".chat-thread-inner")!;
+  const insert = vi.spyOn(thread, "insertBefore");
+  const append = vi.spyOn(thread, "append");
+  window.dispatchEvent(new Event("resize"));
+  await advance(150);
+  expect(insert).not.toHaveBeenCalled();
+  expect(append).not.toHaveBeenCalled();
+});
+it("leaves an existing owner alone", () => {
+  const owner = vi.fn();
+  vi.stubGlobal("__pinkieStartSessionCards", owner);
+  offerSessionCards();
+  expect(Reflect.get(window, "__pinkieStartSessionCards")).toBe(owner);
+  expect(owner).not.toHaveBeenCalled();
+});
+
+it("ignores an earlier refresh that resolves after a newer gateway snapshot", async () => {
+  const slow = Promise.withResolvers<unknown>();
+  rpc.mockReturnValueOnce(slow.promise);
+  await advance();
+  window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+  await advance(240);
+  expect(get('[data-session-card="p"]')).toBeTruthy();
+  slow.resolve({ cards: [manage] });
+  await advance();
+  expect(get('[data-session-card="m"]')).toBeNull();
+  expect(get('[data-session-card="p"]')).toBeTruthy();
+});
+
+it("allows optional gateway methods to fail and preserves the parent link on remount", async () => {
+  rpc.mockResolvedValueOnce({
+    cards: [report],
+    parentKey: "agent:project:source",
+    parentTitle: "原任务",
+  });
+  for (let i = 0; i < 3; i++) {
+    rpc.mockRejectedValueOnce(new Error("unsupported"));
+  }
+  await advance();
+  expect(get(".pinkie-session-parent")?.textContent).toBe("来自项目模式：原任务");
+  expect(get(".pinkie-fork-action")).toBeNull();
+  const pane = get("openclaw-chat-pane")!;
+  const next = pane.cloneNode(false) as HTMLElement;
+  next.innerHTML =
+    '<div class="chat-thread-inner"></div><div class="agent-chat__composer-shell"></div>';
+  Object.assign(next, { state: { sessionKey: key } });
+  pane.replaceWith(next);
+  await advance();
+  expect(next.querySelectorAll(".pinkie-session-parent")).toHaveLength(1);
+  expect(next.querySelectorAll(".pinkie-session-card")).toHaveLength(1);
+  expect(rpc).toHaveBeenCalledTimes(4);
+});
+
+it("keeps a failed decision retryable and ignores a stale response after confirmation", async () => {
+  cards = [proposal];
+  await advance();
+  rpc.mockRejectedValueOnce(new Error("稍后再试"));
+  click("开始");
+  await advance();
+  expect(get(".pinkie-session-card__error")?.textContent).toBe("稍后再试");
+  const stale = Promise.withResolvers<unknown>();
+  rpc.mockReturnValueOnce(stale.promise);
+  window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+  await advance(220);
+  click("开始");
+  await advance();
+  stale.resolve({ cards: [proposal] });
+  await advance();
+  expect(get('[data-state="started"]')).toBeTruthy();
+  expect(get(".pinkie-session-card__error")).toBeNull();
+});

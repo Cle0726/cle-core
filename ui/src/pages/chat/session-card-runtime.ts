@@ -1,0 +1,658 @@
+import type { CrewApi } from "../../lib/crew/crew.ts";
+import { watchTree } from "../../lib/dom-watch/dom-watch.ts";
+import type { PinkieSessionListBridge } from "../../lib/session-list-boot.ts";
+import { readCards, type Request, type Snapshot } from "./session-card-source.ts";
+import {
+  el,
+  cardButton,
+  actionsFor,
+  effectiveState,
+  renderSessionCard,
+  type Card,
+} from "./session-card-view.ts";
+import {
+  chooseAnchor,
+  cardMeasure,
+  forkEntryId,
+  type ForkHistoryEntry,
+  type CardMeasure,
+} from "./session-cards.ts";
+
+type Pane = HTMLElement & {
+  active?: boolean;
+  state?: { sessionKey?: string; chatMessages?: ForkHistoryEntry[] };
+};
+const START = "__pinkieStartSessionCards";
+const SIDEBAR = "__laolaoSidebar";
+type Host = {
+  __laolaoSidebar?: {
+    gwRequest: Request;
+    navigateSession?: (key: string) => void;
+    sessionMenu?: (
+      button: EventTarget | null,
+      key: string,
+      title: string,
+      archived: boolean,
+      options: { isChild: boolean },
+    ) => void;
+    openChildSessionDialog?: (
+      key: string,
+      title: string,
+      options: { fromMessage: boolean; forkAt: string },
+    ) => void;
+  };
+  PinkieCrew?: CrewApi;
+  PinkieSessionList?: Partial<PinkieSessionListBridge>;
+  __pinkieStartSessionCards?: () => boolean;
+};
+
+function getCardHost(): Host {
+  return window as unknown as Host;
+}
+
+// Only an injection that knows about this handshake may start the native owner.
+// Older packaged scripts still run their own renderer, regardless of load order.
+export function offerSessionCards() {
+  if (typeof window === "undefined" || typeof document === "undefined" || getCardHost()[START]) {
+    return;
+  }
+  let started = false;
+  getCardHost()[START] = () => {
+    if (!started) {
+      startSessionCards();
+      started = true;
+    }
+    return true;
+  };
+}
+
+export function startSessionCards() {
+  const bridge = getCardHost();
+  const request: Request = async (method, params, timeout) => {
+    const sidebar = bridge[SIDEBAR];
+    if (!sidebar?.gwRequest) {
+      throw new Error("网关未连接");
+    }
+    return sidebar.gwRequest(method, params, timeout);
+  };
+  let selected = "",
+    data: Snapshot | null = null,
+    sequence = 0,
+    frame = 0,
+    expiryTimer = 0,
+    refreshTimer = 0,
+    epoch = 0,
+    stopped = false;
+  let parentLink: HTMLAnchorElement | undefined,
+    decisionBar: HTMLButtonElement | undefined,
+    layoutObserver: ResizeObserver | undefined;
+  let observedThread: Element | null = null,
+    observedComposer: Element | null = null;
+  const signatures = new WeakMap<HTMLElement, string>();
+  const panels = new Map<string, HTMLElement>(),
+    expanded = new Set<string>(),
+    fullPrompts = new Map<string, string>(),
+    loadingFull = new Set<string>();
+  const busy = new Set<string>(),
+    errors = new Map<string, string>();
+  const current = (key: string, token: number) =>
+    !stopped && epoch === token && key === selected && key === currentKey();
+
+  async function act(card: Card, action: string) {
+    const key = selected,
+      token = epoch;
+    if (
+      !current(key, token) ||
+      busy.has(card.id) ||
+      !data?.cards.some(
+        (item) => item.id === card.id && item.kind === card.kind && item.state === card.state,
+      ) ||
+      !actionsFor(card).some(([id]) => id === action)
+    ) {
+      return;
+    }
+    busy.add(card.id);
+    errors.delete(card.id);
+    paint();
+    try {
+      const params = { key, id: card.id, action };
+      const next =
+        card.kind === "manage"
+          ? (await request<{ card?: Card }>("pinkie.session.manage.confirm", params, 45000))?.card
+          : await request<Card>("pinkie.session.card.act", params, 45000);
+      if (current(key, token) && data && next?.id === card.id) {
+        sequence++;
+        data.cards = data.cards.map((item) => (item.id === card.id ? next : item));
+      }
+      bridge.PinkieSessionList?.invalidate?.();
+    } catch (error) {
+      if (current(key, token)) {
+        errors.set(card.id, error instanceof Error ? error.message : "这次没有完成，请再试一次");
+      }
+    } finally {
+      if (epoch === token) {
+        busy.delete(card.id);
+        paint();
+      }
+    }
+  }
+  async function showFullPrompt(card: Card) {
+    const key = selected,
+      token = epoch;
+    if (
+      !current(key, token) ||
+      !data?.cards.some(
+        (item) => item.id === card.id && item.kind === card.kind && item.state === card.state,
+      )
+    ) {
+      return;
+    }
+    if (expanded.delete(card.id)) {
+      paint();
+      return;
+    }
+    if (fullPrompts.has(card.id)) {
+      expanded.add(card.id);
+      paint();
+      return;
+    }
+    if (loadingFull.has(card.id)) {
+      return;
+    }
+    loadingFull.add(card.id);
+    errors.delete(card.id);
+    paint();
+    try {
+      const result = await request<{ ok?: boolean; error?: string; card?: Card }>(
+        "pinkie.session.card.get",
+        { key, id: card.id },
+      );
+      if (result?.ok === false) {
+        throw new Error(result.error || "简报暂时无法读取");
+      }
+      if (typeof result?.card?.prompt !== "string") {
+        throw new Error("没有取得完整简报");
+      }
+      if (current(key, token)) {
+        fullPrompts.set(card.id, result.card.prompt);
+        expanded.add(card.id);
+      }
+    } catch (error) {
+      if (current(key, token)) {
+        errors.set(card.id, error instanceof Error ? error.message : "简报暂时无法读取");
+      }
+    } finally {
+      if (epoch === token) {
+        loadingFull.delete(card.id);
+        paint();
+      }
+    }
+  }
+  function activePane() {
+    const panes = [...document.querySelectorAll<Pane>("openclaw-chat-pane")];
+    return panes.find((pane) => pane.active === true) || panes[0] || null;
+  }
+
+  function currentKey() {
+    if (!activePane()) {
+      return "";
+    }
+    return (
+      new URL(location.href).searchParams.get("session") ||
+      activePane()?.state?.sessionKey ||
+      document.querySelector<HTMLElement>(".sidebar-recent-session--active[data-session-key]")
+        ?.dataset.sessionKey ||
+      ""
+    );
+  }
+
+  const agentOf = (key: string) => String(key || "").split(":")[1] || "";
+  const MODE_OF_AGENT: Record<string, string> = {
+    main: "唠嗑模式",
+    project: "项目模式",
+    thinking: "想法模式",
+    learning: "学习模式",
+  };
+  function link(key: string, label: string, className = "") {
+    const anchor = el("a", className, label);
+    anchor.href = "/chat?session=" + encodeURIComponent(key);
+    anchor.title = label;
+    anchor.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) {
+        return;
+      }
+      event.preventDefault();
+      // 别的模式里的会话：侧栏只认当前模式，交给模式切换器带过去。
+      if (agentOf(key) !== agentOf(currentKey())) {
+        window.dispatchEvent(
+          new CustomEvent("pinkie:open-session-in-mode", { detail: { sessionKey: key } }),
+        );
+      } else {
+        bridge[SIDEBAR]?.navigateSession?.(key);
+      }
+    });
+    return anchor;
+  }
+
+  function alignInParent(node: HTMLElement | undefined, measure: CardMeasure | null) {
+    const parent = node?.parentElement;
+    if (!parent || !measure) {
+      return;
+    }
+    const rect = parent.getBoundingClientRect();
+    const padding = Number.parseFloat(getComputedStyle(parent).paddingLeft) || 0;
+    const left = Math.max(
+      0,
+      measure.left - rect.left - parent.clientLeft - padding + parent.scrollLeft,
+    );
+    const width = `${Math.max(0, measure.width)}px`;
+    const margin = `${left}px`;
+    if (node.style.width !== width) {
+      node.style.width = width;
+    }
+    if (node.style.marginLeft !== margin) {
+      node.style.marginLeft = margin;
+    }
+    if (node.style.marginRight !== "0px") {
+      node.style.marginRight = "0px";
+    }
+  }
+
+  function alignCards(thread: Element, composer: Element | null) {
+    if (!composer) {
+      return;
+    }
+    const input = composer.getBoundingClientRect();
+    const message = thread
+      .querySelector(".chat-group.assistant .chat-group-messages")
+      ?.getBoundingClientRect();
+    const measure = cardMeasure(input, message ?? null);
+    for (const panel of panels.values()) {
+      alignInParent(panel, measure);
+    }
+    alignInParent(decisionBar, input.width > 0 ? { left: input.left, width: input.width } : null);
+  }
+
+  function observeLayout(thread: Element | null, composer: Element | null) {
+    if (
+      typeof ResizeObserver !== "function" ||
+      (thread === observedThread && composer === observedComposer)
+    ) {
+      return;
+    }
+    layoutObserver?.disconnect();
+    observedThread = thread;
+    observedComposer = composer;
+    layoutObserver = new ResizeObserver(reconcile);
+    if (thread) {
+      layoutObserver.observe(thread);
+    }
+    if (composer) {
+      layoutObserver.observe(composer);
+    }
+  }
+
+  function currentTitle(key: string) {
+    const row = [...document.querySelectorAll<HTMLElement>(".session-row-host")].find(
+      (item) => item.dataset.sessionKey === key,
+    );
+    return row?.querySelector(".sidebar-recent-session__name")?.textContent || "当前会话";
+  }
+  // Recycled bubbles and menus keep their DOM nodes across session changes.
+  const clicks = new WeakMap<HTMLElement, EventListener>();
+  function bindClick(node: HTMLElement, listener: EventListener) {
+    const prior = clicks.get(node);
+    if (prior) {
+      node.removeEventListener("click", prior);
+    }
+    clicks.set(node, listener);
+    node.addEventListener("click", listener);
+  }
+  function ensureEntryPoints(pane: Pane, key: string) {
+    const sidebar = bridge[SIDEBAR];
+    const topbar = document.querySelector(".shell--chat .topnav-shell__actions");
+    if (topbar && sidebar?.sessionMenu) {
+      let more = topbar.querySelector<HTMLButtonElement>(".pinkie-chat-session-menu");
+      if (!more) {
+        more = cardButton("⋯", null, "pinkie-chat-session-menu");
+        more.setAttribute("aria-label", "聊天会话菜单");
+        topbar.append(more);
+      }
+      bindClick(more, (event) =>
+        sidebar.sessionMenu?.(event.currentTarget, key, currentTitle(key), false, {
+          isChild: Boolean(data?.parentKey),
+        }),
+      );
+    }
+    // 非 Metre：每组只在回答下方操作栏挂一个键（对应组内最后一条可分叉气泡），悬停不压正文；Metre 的页脚排法（laolao-metre-skin.css）靠键留在气泡里。
+    const canFork = !data?.parentKey && !/:subagent:/i.test(key),
+      metre = document.documentElement.getAttribute("data-laolao-mode") === "metre",
+      last = new Map<Element, HTMLElement>();
+    const forkFrom = (bubble: HTMLElement) => () =>
+      sidebar?.openChildSessionDialog?.(key, currentTitle(key), {
+        fromMessage: true,
+        forkAt: forkEntryId(bubble.dataset.messageId ?? "", pane.state?.chatMessages),
+      });
+    for (const bubble of pane.querySelectorAll<HTMLElement>(
+      ".chat-group.assistant .chat-bubble[data-message-id]",
+    )) {
+      const ok =
+          canFork &&
+          !bubble.classList.contains("streaming") &&
+          !bubble.classList.contains("chat-bubble--tool-shell"),
+        footer = !metre && bubble.closest(".chat-group")?.querySelector(".chat-group-footer"),
+        button = bubble.querySelector<HTMLButtonElement>(":scope > .pinkie-fork-action");
+      if (!ok || footer) {
+        button?.remove();
+        if (ok && footer) {
+          last.set(footer, bubble);
+        }
+      } else {
+        bindClick(
+          button || bubble.appendChild(cardButton("从这里分出去", null, "pinkie-fork-action")),
+          forkFrom(bubble),
+        );
+      }
+    }
+    for (const button of pane.querySelectorAll<HTMLElement>(
+      ".chat-group-footer .pinkie-fork-action",
+    )) {
+      if (!last.has(button.closest(".chat-group-footer") ?? button)) {
+        button.remove();
+      }
+    }
+    for (const [footer, bubble] of last) {
+      const slot =
+        footer.querySelector(".chat-group-footer-actions") ||
+        footer.appendChild(el("div", "chat-group-footer-actions"));
+      const control =
+        slot.querySelector<HTMLElement>(".pinkie-fork-action") ||
+        slot.appendChild(cardButton("从这里分出去", null, "pinkie-fork-action"));
+      bindClick(control, forkFrom(bubble));
+      control.dataset.messageId = bubble.dataset.messageId;
+    }
+    pane.dispatchEvent(new CustomEvent("pk-chat-turns", { bubbles: true, detail: { key } }));
+  }
+
+  function paint() {
+    if (stopped) {
+      return;
+    }
+    window.clearTimeout(expiryTimer);
+    const pane = activePane(),
+      key = currentKey();
+    if (pane) {
+      pane.toggleAttribute("data-pinkie-session-readonly", /:subagent:/i.test(key));
+    }
+    const thread = pane?.querySelector(".chat-thread-inner");
+    const signature = JSON.stringify([selected, data?.parentKey, data?.parentTitle]);
+    if (!pane || !thread || !data || key !== selected || /:subagent:/i.test(key)) {
+      for (const panel of panels.values()) {
+        panel.remove();
+      }
+      panels.clear();
+      observeLayout(null, null);
+      bridge.PinkieCrew?.clear();
+      parentLink?.remove();
+      decisionBar?.remove();
+      document.querySelector(".pinkie-chat-session-menu")?.remove();
+      for (const button of pane?.querySelectorAll(".pinkie-fork-action") || []) {
+        button.remove();
+      }
+      return;
+    }
+    const host = pane.querySelector(".chat-thread, .chat-thread-scroll") || thread;
+    ensureEntryPoints(pane, key);
+    if (data.parentKey) {
+      if (
+        !parentLink ||
+        parentLink.parentElement !== host.parentElement ||
+        parentLink.dataset.signature !== signature
+      ) {
+        parentLink?.remove();
+        const fromMode =
+          agentOf(data.parentKey) !== agentOf(key) ? MODE_OF_AGENT[agentOf(data.parentKey)] : "";
+        parentLink = link(
+          data.parentKey,
+          (fromMode ? "来自" + fromMode + "：" : "来自：") + data.parentTitle,
+          "pinkie-session-parent",
+        );
+        parentLink.dataset.signature = signature;
+        host.before(parentLink);
+      }
+    } else {
+      parentLink?.remove();
+    }
+    const cards = data.cards || [],
+      ids = new Set(cards.map((card) => card.id));
+    for (const [id, panel] of panels) {
+      if (!ids.has(id)) {
+        panel.remove();
+        panels.delete(id);
+      }
+    }
+    const groups = [...thread.querySelectorAll(".chat-group")].filter(
+      (group) => !group.closest(".pinkie-session-cards"),
+    );
+    const messages = groups.map((group) => ({
+      group,
+      ids: [...group.querySelectorAll<HTMLElement>("[data-message-id]")].flatMap((node) =>
+        [
+          node.dataset.messageId ?? "",
+          forkEntryId(node.dataset.messageId ?? "", pane.state?.chatMessages),
+        ].filter(Boolean),
+      ),
+      at: Date.parse(group.querySelector("time[datetime]")?.getAttribute("datetime") || ""),
+    }));
+    const placed = new Map<Element, HTMLElement>();
+    const tail: HTMLElement[] = [];
+    for (const card of cards) {
+      const cardSignature = JSON.stringify([
+        card,
+        effectiveState(card),
+        busy.has(card.id),
+        errors.get(card.id),
+        expanded.has(card.id),
+        fullPrompts.get(card.id),
+        loadingFull.has(card.id),
+        data.childStates[card.childKey ?? ""],
+      ]);
+      let panel = panels.get(card.id);
+      if (!panel || signatures.get(panel) !== cardSignature) {
+        const replacement = el("div", "pinkie-session-cards");
+        signatures.set(replacement, cardSignature);
+        replacement.setAttribute("aria-label", "子会话提案和汇报");
+        replacement.append(
+          renderSessionCard(card, {
+            expanded,
+            fullPrompts,
+            loadingFull,
+            errors,
+            busy,
+            link,
+            paint,
+            showFullPrompt: (item) => {
+              if (selected === key) {
+                void showFullPrompt(item);
+              }
+            },
+            act: (item, action) => {
+              if (selected === key) {
+                void act(item, action);
+              }
+            },
+            childStates: data.childStates,
+          }),
+        );
+        if (panel?.isConnected) {
+          panel.replaceWith(replacement);
+        }
+        panel = replacement;
+        panels.set(card.id, panel);
+      }
+      const index = chooseAnchor({ ...card, state: "pending" }, messages);
+      let anchor: Element | null = index < 0 ? null : messages[index].group;
+      while (anchor && anchor.parentElement !== thread) {
+        anchor = anchor.parentElement;
+      }
+      if (!anchor) {
+        tail.push(panel);
+        continue;
+      }
+      const cursor = placed.get(anchor) ?? anchor;
+      if (cursor.nextElementSibling !== panel) {
+        cursor.after(panel);
+      }
+      placed.set(anchor, panel);
+    }
+    // Append as a group: moving each unanchored panel to the end on every
+    // paint would endlessly trigger our own mutation observer.
+    let next: Element | null = null;
+    for (const panel of tail.toReversed()) {
+      if (panel.parentElement !== thread || panel.nextElementSibling !== next) {
+        thread.insertBefore(panel, next);
+      }
+      next = panel;
+    }
+
+    const pending = cards.filter((card) => actionsFor(card).length);
+    const composer = pane.querySelector<HTMLElement>(".agent-chat__composer-shell");
+    if (!pending.length || !composer) {
+      decisionBar?.remove();
+    } else {
+      if (!decisionBar) {
+        decisionBar = cardButton("", null, "pinkie-session-decisions");
+      }
+      bindClick(decisionBar, () =>
+        panels.get(pending[0].id)?.scrollIntoView({ block: "center", behavior: "auto" }),
+      );
+      const label = `有 ${pending.length} 件事等你决定 ↓`;
+      if (decisionBar.textContent !== label) {
+        decisionBar.textContent = label;
+        decisionBar.setAttribute("aria-label", label);
+      }
+      if (
+        decisionBar.parentElement !== composer.parentElement ||
+        decisionBar.nextElementSibling !== composer
+      ) {
+        composer.before(decisionBar);
+      }
+    }
+    bridge.PinkieCrew?.render(composer, data.family, key);
+    observeLayout(thread, composer);
+    alignCards(thread, composer);
+
+    const expiresAt = Math.min(
+      ...pending
+        .filter((card) => card.kind !== "metre-role-draft")
+        .map((card) => card.expiresAt)
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n)),
+    );
+    if (Number.isFinite(expiresAt)) {
+      expiryTimer = window.setTimeout(
+        paint,
+        Math.min(2147483647, Math.max(0, expiresAt - Date.now())),
+      );
+    }
+  }
+
+  async function refresh() {
+    const key = selected,
+      token = epoch,
+      version = ++sequence;
+    if (!key || /:subagent:/i.test(key) || !current(key, token)) {
+      return;
+    }
+    try {
+      const next = await readCards(request, key, bridge.PinkieSessionList?.sessionStatus);
+      if (version !== sequence || !current(key, token)) {
+        return;
+      }
+      data = next;
+      paint();
+    } catch {
+      /* Keep chat usable when the gateway is reconnecting. */
+    }
+  }
+  function reconcile() {
+    if (frame || stopped) {
+      return;
+    }
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const key = currentKey();
+      if (key !== selected) {
+        epoch++;
+        selected = key;
+        data = null;
+        busy.clear();
+        errors.clear();
+        expanded.clear();
+        fullPrompts.clear();
+        loadingFull.clear();
+        void refresh();
+      }
+      paint();
+    });
+  }
+  function refreshSoon() {
+    reconcile();
+    window.clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(refresh, 180);
+  }
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  const watch = watchTree(document.documentElement, reconcile, { childList: true });
+  for (const name of ["popstate", "resize", "pinkie:session-selected", "laolao:modechange"]) {
+    window.addEventListener(name, reconcile, options);
+  }
+  window.addEventListener("pinkie:sidebar-gateway-ready", refreshSoon, options);
+  window.addEventListener(
+    "pinkie:gateway-event",
+    (event) => {
+      const detail = (
+        event as CustomEvent<{
+          event: string;
+          payload?: { sessionKey?: string; stream?: string; state?: string };
+        }>
+      ).detail;
+      const key = detail?.payload?.sessionKey;
+      if (!key || (key !== selected && !data?.cards.some((card) => card.childKey === key))) {
+        return;
+      }
+      if (
+        detail.event === "sessions.changed" ||
+        (detail.event === "agent" && detail.payload?.stream === "lifecycle") ||
+        (detail.event === "chat" &&
+          ["final", "error", "aborted"].includes(detail.payload?.state ?? ""))
+      ) {
+        refreshSoon();
+      }
+    },
+    options,
+  );
+  reconcile();
+  return () => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    epoch++;
+    events.abort();
+    watch.disconnect();
+    layoutObserver?.disconnect();
+    cancelAnimationFrame(frame);
+    window.clearTimeout(refreshTimer);
+    window.clearTimeout(expiryTimer);
+    for (const panel of panels.values()) {
+      panel.remove();
+    }
+    parentLink?.remove();
+    decisionBar?.remove();
+    bridge.PinkieCrew?.clear();
+    document.querySelector(".pinkie-chat-session-menu")?.remove();
+    for (const button of document.querySelectorAll(".pinkie-fork-action")) {
+      button.remove();
+    }
+  };
+}
