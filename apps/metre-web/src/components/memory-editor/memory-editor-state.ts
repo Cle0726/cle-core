@@ -37,9 +37,17 @@ export interface MemoryEditState {
 
 export const INITIAL_MEMORY_EDIT_STATE: MemoryEditState = { editingId: null, draft: "" };
 
+function limitDraft(text: string): string {
+  // A supplementary character starting in the last slot needs two UTF-16 units.
+  const end = (text.codePointAt(MAX_MEMORY_TEXT_LENGTH - 1) ?? 0) > 0xffff
+    ? MAX_MEMORY_TEXT_LENGTH - 1
+    : MAX_MEMORY_TEXT_LENGTH;
+  return text.slice(0, end);
+}
+
 /** Enters edit mode for `item`, seeding the draft with its current text. */
 export function startMemoryEdit(item: MemoryItem): MemoryEditState {
-  return { editingId: item.id, draft: item.text.slice(0, MAX_MEMORY_TEXT_LENGTH) };
+  return { editingId: item.id, draft: limitDraft(item.text) };
 }
 
 /** Updates the live draft while editing. A no-op (returns `state` unchanged) when not editing. */
@@ -47,7 +55,7 @@ export function updateMemoryDraft(state: MemoryEditState, draft: string): Memory
   if (state.editingId === null) {
     return state;
   }
-  return { ...state, draft: draft.slice(0, MAX_MEMORY_TEXT_LENGTH) };
+  return { ...state, draft: limitDraft(draft) };
 }
 
 /** Cancels the in-progress edit, discarding the draft. A no-op when not editing. */
