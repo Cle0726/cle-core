@@ -161,7 +161,9 @@ export function truncateCardOutput(raw: unknown): TruncatedOutput {
     truncated = true;
   }
   if (text.length > OUTPUT_MAX_CHARS) {
-    text = text.slice(0, OUTPUT_MAX_CHARS);
+    // A supplementary code point starts at the last retained code unit: omit both halves.
+    const splitsPair = (text.codePointAt(OUTPUT_MAX_CHARS - 1) ?? 0) > 0xffff;
+    text = text.slice(0, splitsPair ? OUTPUT_MAX_CHARS - 1 : OUTPUT_MAX_CHARS);
     truncated = true;
   }
   return { text, truncated, originalLines, originalChars };
