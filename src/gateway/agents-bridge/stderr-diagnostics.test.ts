@@ -15,6 +15,26 @@ import { StderrBuffer } from "./stderr-diagnostics.js";
 const MEDUSA = "sk-ant-0123456789abcdefghijklmnop";
 
 describe("stderr streaming redaction", () => {
+  it("redacts credential fields split by ANSI color sequences and chunks", () => {
+    const buffer = new StderrBuffer();
+    const synthetic = "example-sensitive-value";
+    buffer.push("api_\u001b[");
+    buffer.push("31mkey=");
+    buffer.push(synthetic);
+    expect(buffer.text()).not.toContain(synthetic);
+    expect(buffer.text()).toContain("[redacted]");
+  });
+
+  it("redacts known token shapes split by colors and keeps normal colored diagnostics", () => {
+    const buffer = new StderrBuffer();
+    buffer.push("\u001b[31mfailed\u001b[0m: s\u001b[32m");
+    buffer.push("k-exampletoken\n");
+    expect(buffer.text()).toContain("failed");
+    expect(buffer.text()).toContain("[redacted]");
+    expect(buffer.text()).not.toContain("exampletoken");
+    expect(buffer.text()).not.toContain("[31m");
+  });
+
   it("redacts a credential field and token split across arbitrary chunks", () => {
     const buffer = new StderrBuffer();
     const synthetic = "example-sensitive-value-123456";
