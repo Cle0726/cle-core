@@ -278,7 +278,7 @@ const SCENARIO_TABLE: Readonly<Record<ScenarioId, ScenarioFixture>> = {
     themes: SCENARIO_THEMES,
     content: {
       bannerLabelZh: "已断线，正在重连",
-      voiceHintZh: "断线前在奏",
+      voiceHintZh: "声部一",
       writeButtonDisabled: true,
       writeButtonLabelZh: "发送",
       lastOnlineAtMs: frozenTimeOffsetMs(-5),
