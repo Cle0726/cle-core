@@ -24,6 +24,18 @@ html[data-laolao-mode="metre"] .pinkie-chat-compaction .pk-thread-notices {
   --pk-thread-notice-inset: 6px;
 }
 
+/* The 12px notices need more contrast on Metre's daytime paper.
+   Keep the existing muted tone at night and without the chat palette. */
+html[data-laolao-mode="metre"]:not(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    [data-theme="dark"]
+  )
+  .pinkie-chat-compaction
+  .pk-thread-notices {
+  color: var(--metre-chat-small, var(--muted));
+}
+
 .pinkie-chat-compaction .pk-thread-notice {
   display: flex;
   flex-wrap: wrap;
