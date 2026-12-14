@@ -51,6 +51,11 @@ export class MetreToolCard extends LitElement {
     }
   }
 
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.clearCopyResult();
+  }
+
   private clearCopyResult(): void {
     ++this.copyAttempt;
     this.copyResult = "";
