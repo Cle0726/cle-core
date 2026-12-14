@@ -255,6 +255,50 @@ describe("<metre-draft-stash>", () => {
     });
   });
 
+  it("leaves ordinary Escape to the focused slash menu after keyboard focus leaves the non-modal stash", async () => {
+    const { app, composer, stash, input, storage } = await openStashInComposer();
+    app.model = {
+      ...app.model,
+      composerLive: {
+        sendKey: "enter",
+        tempoTier: "off",
+        queuedItems: [],
+        attachments: composer.attachments,
+        quotedReply: composer.quotedReply,
+        slashCommands: [{ id: "help", label: "help" }],
+      },
+    };
+    await app.updateComplete;
+    await composer.updateComplete;
+    input.focus(); // jsdom has no Tab traversal; an outside click would dismiss the non-modal stash.
+    input.value = "/he";
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    await app.updateComplete;
+    await composer.updateComplete;
+    await stash.updateComplete;
+    const slashMenu = () => composer.shadowRoot!.querySelector("metre-slash-menu-view");
+    expect(slashMenu()).not.toBeNull();
+    expect(q(stash, ".menu")).not.toBeNull();
+    const before = [...storage.data];
+
+    input.dispatchEvent(escapeKey(false, 27));
+    await composer.updateComplete;
+    await stash.updateComplete;
+    expect({
+      slashClosed: slashMenu() === null,
+      inputFocused: deepActiveElement(document) === input,
+      stashOpen: q(stash, ".menu") !== null,
+      draft: input.value,
+      stored: [...storage.data],
+    }).toEqual({
+      slashClosed: true,
+      inputFocused: true,
+      stashOpen: true,
+      draft: "/he",
+      stored: before,
+    });
+  });
+
   it("keeps ordinary Escape on the stash action dismissing and returning focus to its badge", async () => {
     const { stash, badge, menuAction, storage } = await openStashInComposer();
     const beforeStorage = [...storage.data];
