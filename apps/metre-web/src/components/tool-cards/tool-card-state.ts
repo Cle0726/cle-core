@@ -116,7 +116,11 @@ export function classifyToolKind(rawName: unknown): ToolCardKind {
   if (typeof rawName !== "string" || rawName.length === 0) {
     return "other";
   }
-  const lowered = rawName.toLowerCase();
+  const lowered = rawName.trim().toLowerCase();
+  // Keep compound gateway names intact before "fetch" or "search" wins on its own.
+  if (/(?:^|__|[.:])web_(?:fetch|search)$/.test(lowered)) {
+    return "network";
+  }
   const segments = lowered.split(/[_.:\s-]+/).filter((segment) => segment.length > 0);
   for (const segment of segments.toReversed()) {
     const kind = TOOL_NAME_KIND[segment];

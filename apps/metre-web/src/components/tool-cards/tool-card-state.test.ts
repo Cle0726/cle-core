@@ -197,6 +197,12 @@ describe("buildToolCardView", () => {
   it.each([
     ["read", "read", "读取"],
     ["write_file", "write", "写入"],
+    ["web_fetch", "network", "联网"],
+    ["web_search", "network", "联网"],
+    ["mcp__tools__WEB_FETCH", "network", "联网"],
+    ["git fetch", "git", "提交"],
+    ["search", "search", "查找"],
+    ["mcp__web__search", "search", "查找"],
     ["bash", "command", "命令"],
     ["custom-task", "other", "工具"],
   ])("classifies the tool field used for the %s card title", (tool, kind, kindLabel) => {
