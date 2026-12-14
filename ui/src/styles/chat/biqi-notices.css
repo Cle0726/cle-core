@@ -4,3 +4,10 @@
 .pinkie-biqi-notice-raw{display:block;margin-top:6px;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:.72;white-space:pre-wrap;word-break:break-all;user-select:text}
 .pinkie-biqi-notice-raw[hidden]{display:none}
 .callout[data-pinkie-dup]{display:none}
+
+/* all: unset 清掉了全局焦点框。只为经典模式下的键盘焦点补回，不改变按钮尺寸。 */
+html:is([data-laolao-mode="chat"], [data-laolao-mode="project"], [data-laolao-mode="thinking"])
+  button.pinkie-biqi-notice-raw-toggle:focus-visible {
+  outline: 2px solid var(--text-strong, currentColor);
+  outline-offset: 0px;
+}
