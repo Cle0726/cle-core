@@ -46,20 +46,15 @@ export interface TitleCommitResult {
 }
 
 /**
- * Commits the draft. An empty or whitespace-only draft falls back to the
- * original title instead of saving a blank one; when the (possibly
- * fallen-back) title equals the original, nothing is reported as committed
- * so the caller doesn't fire a no-op write.
+ * Keep Enter consistent with blur: a blank or whitespace-equivalent draft
+ * preserves the original title verbatim and never requests a rename.
  */
 export function commitTitleEdit(state: TitleEditState): TitleCommitResult {
-  if (!state.editing) {
-    return { state, committed: null };
+  const title = state.draft.trim();
+  if (!title || !isTitleDraftDirty(state)) {
+    return { state: cancelTitleEdit(state), committed: null };
   }
-  const trimmed = state.draft.trim();
-  const finalTitle = trimmed.length > 0 ? trimmed : state.original;
-  const nextState: TitleEditState = { original: finalTitle, draft: finalTitle, editing: false };
-  const committed = finalTitle !== state.original ? finalTitle : null;
-  return { state: nextState, committed };
+  return { state: initialTitleEditState(title), committed: title };
 }
 
 /** Cancels the in-progress edit, discarding the draft; a no-op outside of edit mode. */

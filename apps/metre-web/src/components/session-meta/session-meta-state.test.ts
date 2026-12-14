@@ -65,6 +65,24 @@ describe("title inline-edit state machine", () => {
     expect(committed).toBeNull();
   });
 
+  it.each(["  A  ", "A", "\u3000A\t"])(
+    "keeps a padded original without a write when the draft is %j",
+    (draft) => {
+      const original = initialTitleEditState("  A  ");
+      const editing = updateTitleDraft(beginTitleEdit(original), draft);
+      expect(isTitleDraftDirty(editing)).toBe(false);
+      expect(commitTitleEdit(editing)).toEqual({ state: original, committed: null });
+    },
+  );
+
+  it("still commits a change within a padded title", () => {
+    const editing = updateTitleDraft(beginTitleEdit(initialTitleEditState("  A B  ")), "  A  B  ");
+    expect(commitTitleEdit(editing)).toEqual({
+      state: initialTitleEditState("A  B"),
+      committed: "A  B",
+    });
+  });
+
   it("commit is a no-op outside of edit mode", () => {
     const notEditing = initialTitleEditState("A");
     const { state, committed } = commitTitleEdit(notEditing);
