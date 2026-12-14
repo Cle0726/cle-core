@@ -827,9 +827,16 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   });
   const fileUri = (absolutePath: string): string => monaco.Uri.file(absolutePath).toString();
 
-  // Monaco has decoded Uri.path already. The shell prepends exactly one slash.
+  // The shell normalizes both relative and absolute paths to one leading
+  // slash. Use the tab's original path and avoid decoding Uri.path twice.
   function tabPath(resource: Monaco.Uri) {
-    return (resource.path ?? "").replace(/^\//, "");
+    const tab = wb.state.tabs.find(
+      (item) =>
+        item.model &&
+        (item.model.uri === resource ||
+          (resource.scheme === "pinkie" && item.model.uri.path === resource.path)),
+    );
+    return tab?.path ?? (resource.path ?? "").replace(/^\//, "");
   }
 
   function workbenchPath(uri: string): string {

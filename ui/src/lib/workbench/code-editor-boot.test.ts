@@ -330,7 +330,7 @@ function inlineFixture(path = "demo.js") {
   const pending = createDeferred<unknown>();
   let version = 1;
   const model = {
-    uri: { path: "/" + path },
+    uri: { path: path.startsWith("/") ? path : "/" + path },
     getLanguageId: () => "javascript",
     getValueInRange: () => "old",
     getLineCount: () => 1,
@@ -871,7 +871,10 @@ async function locationFixture() {
     const tab = wb.state.tabs[0];
     tab.path = path;
     Object.assign(wb, { absolute: (p: string) => p, openFile });
-    Object.assign(tab.model!, { uri: "pinkie://" + path, getVersionId: () => 1 });
+    Object.assign(tab.model!, {
+      uri: { scheme: "pinkie", path, toString: () => "pinkie:" + path },
+      getVersionId: () => 1,
+    });
     Object.assign(monaco.Uri, {
       file: (value: string) => new URL("file://" + value.replaceAll("%", "%25")),
       parse: (uri: string) => ({ fsPath: decodeURIComponent(new URL(uri).pathname) }),
@@ -928,7 +931,7 @@ it("uses the existing absolute model for a definition", async () => {
 });
 it("opens literal percent characters without decoding Monaco paths again", async () => {
   const f = await locationFixture();
-  expect(f.open("/" + f.path)).toBe(true);
+  expect(f.open(f.path)).toBe(true);
   expect(f.openFile).toHaveBeenCalledWith(f.path, expect.objectContaining({ pinned: true }));
 });
 
@@ -939,8 +942,8 @@ it("preserves literal percent escapes in the inline edit file name", async () =>
 });
 it("preserves percent characters when requesting format on save", async () => {
   const f = await formatterFixture();
-  f.tab.path = "100% done.js";
-  Object.assign(f.tab.model.uri, { path: "/" + f.tab.path });
+  f.tab.path = "/demo/100% done.js";
+  Object.assign(f.tab.model.uri, { path: f.tab.path });
   const saved = f.wb.beforeSave!(f.tab);
   f.response.resolve({ text: "clean" });
   await saved;
