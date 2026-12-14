@@ -85,12 +85,39 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     return node;
   };
 
+  // Reparenting restarts pk-in at opacity 0. Only its own fade to a visible card
+  // may bypass the opacity check; the button and the destination must remain visible.
+  const entering = (head: HTMLButtonElement): boolean => {
+    const section = head.parentElement;
+    if (
+      !head.checkVisibility?.({ visibilityProperty: true }) ||
+      !section?.parentElement?.checkVisibility?.({ opacityProperty: true }) ||
+      doc.defaultView?.getComputedStyle(head).opacity === "0"
+    ) {
+      return false;
+    }
+    return (
+      section.getAnimations?.().some((animation) => {
+        if (
+          !("animationName" in animation) ||
+          animation.animationName !== "pk-in" ||
+          animation.playState !== "running"
+        ) {
+          return false;
+        }
+        const effect = animation.effect as KeyframeEffect | null;
+        return Number(effect?.getKeyframes?.().at(-1)?.opacity) > 0;
+      }) ?? false
+    );
+  };
+
   const focusHead = (head: HTMLButtonElement): void => {
     if (
       head.isConnected &&
       !head.matches(":disabled, [aria-disabled=true]") &&
       !head.closest("[hidden], [inert], [aria-hidden=true]") &&
-      head.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false
+      (head.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false ||
+        entering(head))
     ) {
       head.focus({ preventScroll: true });
     }

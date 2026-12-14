@@ -325,6 +325,44 @@ describe("disclosure and focus continuity", () => {
     expect(q(card, ".pk-plan__list")?.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it.each([
+    ["entering", "pk-in", "running", "1", true],
+    ["transparent card", "pk-in", "running", "0", false],
+    ["transparent host", "pk-in", "running", "1", false],
+    ["transparent button", "pk-in", "running", "1", false],
+    ["hidden host", "pk-in", "running", "1", false],
+    ["paused entry", "pk-in", "paused", "1", false],
+    ["unrelated effect", "other", "running", "1", false],
+  ] as const)(
+    "restores focus only through the card's own visible entrance: %s",
+    (state, name, playState, opacity, expected) => {
+      const { host, card, head, move } = setup();
+      const target = q(host, "#g1 .chat-group-messages")!;
+      Object.defineProperty(head, "checkVisibility", {
+        value: (options: { opacityProperty?: boolean }) =>
+          !options.opacityProperty && state !== "hidden host",
+      });
+      Object.defineProperty(target, "checkVisibility", {
+        value: () => state !== "transparent host",
+      });
+      if (state === "transparent button") {
+        head.style.opacity = "0";
+      }
+      Object.defineProperty(card, "getAnimations", {
+        value: () => [
+          {
+            animationName: name,
+            playState,
+            effect: { getKeyframes: () => [{ opacity: "0" }, { opacity }] },
+          },
+        ],
+      });
+      head.focus();
+      move();
+      expect(document.activeElement === head).toBe(expected);
+    },
+  );
+
   it.each(["hidden", "inert", "aria-hidden"])(
     "does not refocus inside a %s destination",
     (attr) => {
