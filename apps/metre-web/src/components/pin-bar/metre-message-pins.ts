@@ -11,6 +11,7 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import type { MessagePin } from "./message-pins.ts";
 
 export const PIN_NOT_LOADED_STATUS = "这条不在已经加载的记录里，往上翻能找到。";
@@ -143,12 +144,45 @@ export class MetreMessagePins extends LitElement {
     }
   }
 
+  private readonly handleListEscape = (event: KeyboardEvent): void => {
+    if (
+      !this.open ||
+      event.defaultPrevented ||
+      event.key !== "Escape" ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      isImeEvent(event)
+    ) {
+      return;
+    }
+    const root = this.shadowRoot;
+    const focused = root?.activeElement;
+    if (
+      !focused?.matches(".list button.go, .list button.unpin") ||
+      event.composedPath()[0] !== focused
+    ) {
+      return;
+    }
+    const toggle = root?.querySelector<HTMLButtonElement>("button.toggle");
+    if (!toggle?.isConnected || toggle.disabled) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.open = false;
+    // Restore focus before Lit detaches the row. Waiting for an update could
+    // steal focus already moved by the user or a neighbouring control.
+    toggle.focus({ preventScroll: true });
+  };
+
   override render(): TemplateResult | typeof nothing {
     if (this.pins.length === 0) {
       return nothing;
     }
     return html`
-      <section class="bar" aria-label="置顶的消息">
+      <section class="bar" aria-label="置顶的消息" @keydown=${this.handleListEscape}>
         <button
           type="button"
           class="toggle"
