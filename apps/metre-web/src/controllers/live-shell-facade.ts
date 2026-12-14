@@ -206,7 +206,7 @@ export interface MetreBoardPortAdapterOptions {
 /**
  * Adapts a #332 `MetreBoardClient` (exception-based) into #342 `BoardController`'s
  * result-based `MetreBoardPort`. When an optional `connection` port reports
- * disconnected/reconnecting, calls short-circuit to a typed failure so
+ * a state other than connected, calls short-circuit to a typed failure so
  * `BoardController` degrades an existing snapshot to `stale` without issuing
  * futile transport calls.
  */
@@ -217,10 +217,7 @@ export function createMetreBoardPort(
   const now = options.now ?? (() => Date.now());
   const connection = options.connection;
 
-  const isOffline = (): boolean => {
-    const state = connection?.getState();
-    return state === "disconnected" || state === "reconnecting";
-  };
+  const isOffline = (): boolean => connection !== undefined && connection.getState() !== "connected";
 
   async function run<T>(task: () => Promise<T>): Promise<MetreBoardResult<T>> {
     if (isOffline()) {
