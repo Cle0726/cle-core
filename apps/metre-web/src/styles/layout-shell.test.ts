@@ -23,24 +23,52 @@ describe("layout-shell.css: z-index ladder", () => {
     ["--metre-z-lock-curtain", 300],
   ];
 
-  it.each(expectedLadder)("declares %s: %dpx exactly once in :root", (name, value) => {
-    const re = new RegExp(`${name}:\\s*${value};`);
-    const matches = css.match(new RegExp(re, "g"));
-    expect(matches?.length).toBe(1);
+  // Only the plain :root and layer rules in this sheet define the shared ladder.
+  // Track enclosing blocks so a conditional rule cannot replace or override one.
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, " ");
+
+  function declarations(selector: string, property: string) {
+    const flags = property === "z-index" ? "gi" : "g";
+    const pattern = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]*)`, flags);
+    const stack: string[] = [];
+    const values: string[] = [];
+    for (const [, text = "", brace] of source.matchAll(/([^{}]*)([{}])/g)) {
+      if (brace === "{") {
+        stack.push(text.trim());
+      } else if (stack.pop() === selector) {
+        for (const [, value = ""] of text.matchAll(pattern)) {
+          expect(stack, `${selector} ${property} must be unconditional`).toHaveLength(0);
+          values.push(value.trim());
+        }
+      }
+    }
+    return values;
+  }
+
+  it.each(expectedLadder)("declares %s: %d exactly once in :root", (name, value) => {
+    expect(declarations(":root", name)).toEqual([String(value)]);
   });
 
-  it("keeps the ladder strictly increasing in the order content < bar < dockedSidebar < narrowOverlay < floatingMenu < approvalModal < lockCurtain", () => {
-    const values = expectedLadder.map(([, value]) => value);
+  it("keeps the actual :root layer values strictly increasing", () => {
+    const values = expectedLadder.map(([name]) => Number(declarations(":root", name)[0]));
     for (let i = 1; i < values.length; i += 1) {
       expect(values[i]).toBeGreaterThan(values[i - 1]!);
     }
   });
 
-  it("every .metre-layer-* rule's z-index references one of the ladder variables, never a bare number", () => {
-    const ruleBlocks = css.match(/\.metre-layer-[a-z-]+\s*\{[^}]*\}/g) ?? [];
-    expect(ruleBlocks.length).toBeGreaterThan(0);
-    for (const block of ruleBlocks) {
-      expect(block).toMatch(/z-index:\s*var\(--metre-z-[a-z-]+\);/);
+  it("binds each layer class to its own declared token, without overrides", () => {
+    const layers = new Set(["content", "bar", "docked-sidebar", "floating-menu"]);
+    for (const [, layer] of source.matchAll(/\.metre-layer-([a-z-]+)\s*\{/g)) {
+      layers.add(layer!);
+    }
+    const tokens = expectedLadder.map(([name]) => name);
+    for (const layer of layers) {
+      const token = `--metre-z-${layer}`;
+      expect(tokens).toContain(token);
+      const values = declarations(`.metre-layer-${layer}`, "z-index");
+      expect(values, layer).toEqual([
+        expect.stringMatching(new RegExp(`^var\\(\\s*${token}\\s*\\)$`)),
+      ]);
     }
   });
 });
