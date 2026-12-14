@@ -87,6 +87,16 @@ describe("thread-find-engine", () => {
     ]);
   });
 
+  it("finds both sigma forms without shifting mounted text ranges", async () => {
+    const timeline = await mountTimeline([makeMessage(1, "🚀 ΟΣ ος οσ Σ ς")]);
+    const { ranges } = collectThreadRanges(timeline, "Σ");
+    expect(ranges.map((range) => [range.startOffset, range.endOffset, range.toString()])).toStrictEqual([
+      [4, 5, "Σ"], [7, 8, "ς"], [10, 11, "σ"], [12, 13, "Σ"], [14, 15, "ς"],
+    ]);
+    expect(findMatchPositions("ΟΣ ος οσ", "ΟΣ")).toStrictEqual([[0, 2], [3, 5], [6, 8]]);
+    expect(findMatchPositions("ΟΣ ος οσ", "ος")).toStrictEqual([[0, 2], [3, 5], [6, 8]]);
+  });
+
   it("formats count labels identically to legacy Metre find bar", () => {
     expect(formatFindCountLabel(0, -1, "")).toStrictEqual({ label: "", state: "" });
     expect(formatFindCountLabel(0, -1, "   ")).toStrictEqual({ label: "", state: "" });
