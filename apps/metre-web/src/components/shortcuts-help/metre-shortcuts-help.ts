@@ -156,7 +156,16 @@ export class MetreShortcutsHelp extends LitElement {
   }
 
   private handleDialogKeydown(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) {
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    // Close is both the first and the last tab stop on this static sheet.
+    // Keep its native tab cycle inside the modal without owning modified tabs.
+    if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key !== "Escape") {
       return;
     }
     if (event.defaultPrevented) {
