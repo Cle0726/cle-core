@@ -1379,6 +1379,10 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (!doc || !doc.client.caps.documentFormattingProvider) {
             return [];
           }
+          const current = formatGuard(model);
+          if (!current()) {
+            return [];
+          }
           try {
             const r = await doc.client.request<Array<{ range: LspRange; newText: string }>>(
               "textDocument/formatting",
@@ -1388,6 +1392,9 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
               },
               20000,
             );
+            if (!current() || docs.get(model.uri.toString()) !== doc) {
+              return [];
+            }
             return (r ?? []).map((e) => ({ range: toRange(e.range), text: e.newText }));
           } catch (error) {
             wb.toast("格式化失败：" + (error as Error).message);
@@ -1637,6 +1644,29 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   const formatProviders = new Map<string, Disposable>();
   let formatOnSave = store.get<boolean>("formatOnSave", false);
 
+  // A formatter may finish after a tab has been replaced or edited in place.
+  function formatGuard(
+    model: Monaco.editor.ITextModel,
+    tab = wb.state.tabs.find((item) => item.model === model),
+  ) {
+    const { root, key } = wb.state;
+    const path = tab?.path;
+    const language = model.getLanguageId();
+    const version = model.getVersionId();
+    return () =>
+      mounted &&
+      wb.state.root === root &&
+      wb.state.key === key &&
+      tab?.model === model &&
+      tab.path === path &&
+      wb.state.tabs.includes(tab) &&
+      !tab.readOnly &&
+      !model.isDisposed() &&
+      model.getLanguageId() === language &&
+      model.getVersionId() === version &&
+      !(wb.editor?.getModel() === model && wb.editor.getRawOptions().readOnly);
+  }
+
   async function formatModel(model: Monaco.editor.ITextModel): Promise<{ text: string } | null> {
     const r = await wb.rpc<{ unavailable?: boolean; text: string }>(
       "pinkie.fs.format",
@@ -1647,7 +1677,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       },
       25000,
     );
-    return r.unavailable ? null : r;
+    return r.unavailable || typeof r.text !== "string" ? null : r;
   }
 
   let formatterRevision = 0;
@@ -1665,7 +1695,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     for (const [lang, disposable] of formatProviders) {
-      if (!map[lang]) {
+      if (!map[lang] || map[lang] !== wb.formatters?.[lang]) {
         disposable.dispose();
         formatProviders.delete(lang);
       }
@@ -1679,9 +1709,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         monaco.languages.registerDocumentFormattingEditProvider(lang, {
           displayName: name,
           async provideDocumentFormattingEdits(model) {
+            const current = formatGuard(model);
+            if (!current()) {
+              return [];
+            }
             try {
               const r = await formatModel(model);
-              if (!r || r.text === model.getValue()) {
+              if (
+                !r ||
+                !current() ||
+                wb.formatters?.[lang] !== name ||
+                r.text === model.getValue()
+              ) {
                 return [];
               }
               return [{ range: model.getFullModelRange(), text: r.text }];
@@ -1700,14 +1739,26 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     if (!formatOnSave || !tab.model || !wb.formatters?.[tab.model.getLanguageId()]) {
       return;
     }
+    const model = tab.model;
+    const current = formatGuard(model, tab);
+    if (!current()) {
+      return;
+    }
+    const formatter = wb.formatters[model.getLanguageId()];
     try {
-      const r = await formatModel(tab.model);
-      if (r && r.text !== tab.model.getValue()) {
+      const r = await formatModel(model);
+      if (
+        r &&
+        formatOnSave &&
+        current() &&
+        formatter === wb.formatters?.[model.getLanguageId()] &&
+        r.text !== model.getValue()
+      ) {
         const editor = wb.editor;
-        const view = editor?.getModel() === tab.model ? editor.saveViewState() : null;
-        tab.model.pushEditOperations(
+        const view = editor?.getModel() === model ? editor.saveViewState() : null;
+        model.pushEditOperations(
           [],
-          [{ range: tab.model.getFullModelRange(), text: r.text }],
+          [{ range: model.getFullModelRange(), text: r.text }],
           () => null,
         );
         if (view) {

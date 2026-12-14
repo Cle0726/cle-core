@@ -176,6 +176,24 @@ function restoredFixture() {
   vi.useFakeTimers();
   const { wb, monaco } = fixture();
   const messages: string[] = [];
+  let version = 1;
+  let format!: () => Promise<unknown[]>;
+  Object.assign(monaco, { Range: vi.fn() });
+  Object.assign(wb.editor!, { getModel: () => null });
+  Object.assign(monaco.languages, {
+    registerDocumentFormattingEditProvider: (
+      lang: string,
+      provider: {
+        provideDocumentFormattingEdits: (model: unknown, options: object) => Promise<unknown[]>;
+      },
+    ) => {
+      if (lang === "python") {
+        format = () =>
+          provider.provideDocumentFormattingEdits(model, { tabSize: 2, insertSpaces: true });
+      }
+      return { dispose: vi.fn() };
+    },
+  });
   Object.assign(monaco, { Uri: { file: (path: string) => new URL("file://" + path) } });
   const changes = vi.fn(),
     disposal = vi.fn();
@@ -185,6 +203,7 @@ function restoredFixture() {
   const model = {
     uri: "pinkie:/main.py",
     getLanguageId: () => "python",
+    getVersionId: () => version,
     isDisposed: () => false,
     getValue: () => "print(1)",
     onDidChangeContent: (fn: () => void) => {
@@ -207,14 +226,23 @@ function restoredFixture() {
       }
       if (method === "pinkie.lsp.send") {
         messages.push(params.message.method);
-        if (params.message.method === "initialize") {
+        if (["initialize", "textDocument/formatting"].includes(params.message.method)) {
+          const result =
+            params.message.method === "initialize"
+              ? { capabilities: { documentFormattingProvider: true } }
+              : [
+                  {
+                    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+                    newText: "updated",
+                  },
+                ];
           window.dispatchEvent(
             new CustomEvent("pinkie:gateway-event", {
               detail: {
                 event: "plugin.pinkie.lsp.message",
                 payload: {
                   id: "python-test",
-                  message: { id: params.message.id, result: { capabilities: {} } },
+                  message: { id: params.message.id, result },
                 },
               },
             }),
@@ -231,8 +259,27 @@ function restoredFixture() {
     window.dispatchEvent(
       new CustomEvent("pinkie:wb-model", { detail: { type, model, absolute: "/demo/main.py" } }),
     );
-  return { messages, changes, disposal, signal, edit: () => edit(), destroy: () => destroy() };
+  return {
+    messages,
+    changes,
+    disposal,
+    signal,
+    format,
+    edit: () => {
+      version++;
+      edit();
+    },
+    destroy: () => destroy(),
+  };
 }
+it("discards LSP formatting edits for a previous model revision", async () => {
+  const f = restoredFixture();
+  await vi.advanceTimersByTimeAsync(1);
+  const edits = f.format();
+  f.edit();
+  expect(await edits).toEqual([]);
+  expect(await f.format()).toMatchObject([{ text: "updated" }]);
+});
 it("flushes a debounced change before save exactly once", async () => {
   const { edit, signal, messages } = restoredFixture();
   await vi.advanceTimersByTimeAsync(1);
@@ -405,4 +452,125 @@ it("does not offer undo when Monaco rejects the edit", async () => {
   await f.finish();
   f.undo();
   expect(f.trigger).not.toHaveBeenCalled();
+});
+
+async function formatterFixture() {
+  const { monaco, wb, rpc } = fixture();
+  type Provider = { provideDocumentFormattingEdits: (model: unknown) => Promise<unknown[]> };
+  let provider!: Provider;
+  Object.assign(monaco.languages, {
+    registerDocumentFormattingEditProvider: (_lang: string, p: Provider) => {
+      provider = p;
+      return { dispose: vi.fn() };
+    },
+  });
+  rpc.mockResolvedValueOnce({ formatters: { javascript: "formatter" } });
+  localStorage.removeItem("pinkie.wb.formatOnSave");
+  const feature = createCodeEditorFeature({ monaco, workbench: wb });
+  cleanups.push(() => {
+    feature.dispose();
+    localStorage.removeItem("pinkie.wb.formatOnSave");
+  });
+  feature.mount();
+  await Promise.resolve();
+  wb.toggleFormatOnSave!();
+  let version = 1;
+  const apply = vi.fn();
+  const model = {
+    uri: { path: "/file.js" },
+    getLanguageId: () => "javascript",
+    getVersionId: () => version,
+    isDisposed: () => false,
+    getValue: () => "original",
+    getFullModelRange: () => ({}),
+    pushEditOperations: apply,
+  };
+  const tab = {
+    path: "file.js",
+    readOnly: false,
+    model: model as unknown as NonNullable<(typeof wb.state.tabs)[number]["model"]>,
+  };
+  wb.state.tabs.push(tab);
+  Object.assign(wb.editor!, {
+    getModel: () => model,
+    saveViewState: () => null,
+    getRawOptions: () => ({ readOnly: false }),
+  });
+  const response = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(response.promise);
+  return {
+    wb,
+    tab,
+    apply,
+    rpc,
+    get provider() {
+      return provider;
+    },
+    response,
+    dispose: feature.dispose,
+    edit: () => ++version,
+  };
+}
+
+it.each(["edit", "replace", "close", "readonly", "root", "dispose", "disabled", "invalid"])(
+  "does not apply stale formatting on save after %s",
+  async (reason) => {
+    const f = await formatterFixture();
+    const saved = f.wb.beforeSave!(f.tab);
+    switch (reason) {
+      case "edit":
+        f.edit();
+        break;
+      case "replace":
+        f.tab.model = { ...f.tab.model };
+        break;
+      case "close":
+        f.wb.state.tabs.length = 0;
+        break;
+      case "readonly":
+        f.tab.readOnly = true;
+        break;
+      case "root":
+        f.wb.state.root = "/other";
+        break;
+      case "dispose":
+        f.dispose();
+        break;
+      case "disabled":
+        f.wb.toggleFormatOnSave!();
+        break;
+    }
+    f.response.resolve(reason === "invalid" ? {} : { text: "stale" });
+    await saved;
+    expect(f.apply).not.toHaveBeenCalled();
+  },
+);
+it("formats a still-current document on save", async () => {
+  const f = await formatterFixture();
+  const saved = f.wb.beforeSave!(f.tab);
+  f.response.resolve({ text: "new" });
+  await saved;
+  expect(f.apply).toHaveBeenCalledWith([], [{ range: {}, text: "new" }], expect.any(Function));
+});
+it("drops stale manual formatting after a concurrent edit", async () => {
+  const f = await formatterFixture();
+  const edits = f.provider.provideDocumentFormattingEdits(f.tab.model);
+  f.edit();
+  f.response.resolve({ text: "stale" });
+  expect(await edits).toEqual([]);
+});
+it("re-registers the formatter when an extension replaces it for the same language", async () => {
+  const f = await formatterFixture();
+  const original = f.provider;
+  const edits = original.provideDocumentFormattingEdits(f.tab.model);
+  f.rpc.mockResolvedValueOnce({ formatters: { javascript: "replacement" } });
+  window.dispatchEvent(new Event("pinkie:wb-ext-changed"));
+  await Promise.resolve();
+  expect(f.provider).not.toBe(original);
+  f.response.resolve({ text: "stale" });
+  expect(await edits).toEqual([]);
+  f.rpc.mockResolvedValueOnce({ text: "updated" });
+  expect(await f.provider.provideDocumentFormattingEdits(f.tab.model)).toEqual([
+    { range: {}, text: "updated" },
+  ]);
 });
