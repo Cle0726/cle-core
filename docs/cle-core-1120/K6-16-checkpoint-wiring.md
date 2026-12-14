@@ -19,3 +19,9 @@
 - 无新 window 全局、无 DOM 观察器、无自动点击、无 `!important`。
 - 本单只迁纯函数 + 运行时控制器（K6 通用「纯函数先迁」），并通过 `pinkie-engines.ts`（`checkpoint` 引擎项）暴露给下游注入读取；不碰原生 sessions 页既有 checkpoint UI。
 - RPC 错误只在快照 `error` 字段里以中文显示，不影响其它功能。
+
+> **2026-12-14 静态补记**：上文“UI 待后端到位后另单”是 [#125 · `b79f113f`](https://github.com/Cle0726/cle-core/commit/b79f113f4ddfc8336af89828e5c7da6477804fce) 当时的记录。[#665](https://github.com/Cle0726/cle-core/pull/665) 虽已关闭、未直接合并，但其末头 [`c0416d4b`](https://github.com/Cle0726/cle-core/commit/c0416d4b3c217a43f60a68cf22cd6547abe38aab) 是 [`2a515c24`](https://github.com/Cle0726/cle-core/commit/2a515c242aca985baa77f67d819cb23ed7732f94) 的第二父提交，随 [#780 · `df27c851`](https://github.com/Cle0726/cle-core/commit/df27c851277851f390a0da65edce726aceb0236a) 进入主线。
+>
+> 按 `ui/src/` 下的同路径文件比较，[内核 `5f2814a2`](https://github.com/Cle0726/cle-core/tree/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src) 与 #780 合入时的三处内容一致：`pages/chat/components/checkpoint-view.ts` 同时匹配 [#502 · `098a4722`](https://github.com/Cle0726/cle-core/commit/098a4722059068336e6b87f5a61b999f53607c86) 和 #665 末头；`styles/boot/832-checkpoint.css` 匹配 #502，#665 末头无此路径。
+>
+> `styles/chat/checkpoint.css` 则匹配 #665 末头（blob `a3951479`），而非 #502（`7eb1483c`）。仅核 Git 父链和文件标识，不代表界面或后端已验收。
