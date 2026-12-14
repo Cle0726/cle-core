@@ -74,7 +74,9 @@ function usesMutedPlaceholder(source: string, selector: string): boolean {
     if (!(rule instanceof CSSStyleRule) || !rule.style.color) {
       continue;
     }
-    for (const target of rule.selectorText.split(",").map((part) => part.trim())) {
+    for (const part of rule.selectorText.split(",")) {
+      // jsdom preserves the pseudo-element's case. Keep class and token names case-sensitive.
+      const target = part.trim().replace(/::placeholder$/i, "::placeholder");
       if (!field.test(target)) {
         continue;
       }
@@ -121,6 +123,11 @@ describe("metre-web placeholders use the muted token", () => {
   const muted = "color: var(--metre-muted);";
   const valid = `.query::placeholder { ${muted} }`;
   it.each([
+    [`.query::PLACEHOLDER { ${muted} }`, true],
+    [`${valid} .query::PLACEHOLDER { color: #aaa; }`, false],
+    [`.query::placeholder { color: #aaa; } .query::PLACEHOLDER { ${muted} }`, true],
+    [`${valid} .Query::PLACEHOLDER { color: #aaa; }`, true],
+    [`.query::placeholder { color: var(--METRE-MUTED); }`, false],
     [`/* ${valid} */`, false],
     [`.query::placeholder { /* ${muted} */ }`, false],
     [`.query::placeholder { background-${muted} }`, false],
