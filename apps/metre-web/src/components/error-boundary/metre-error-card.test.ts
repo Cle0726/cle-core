@@ -167,6 +167,56 @@ describe("metre-error-card", () => {
     expect(el.shadowRoot!.querySelector(".error-card__details")).toBeNull();
   });
 
+  it.each(["toggle", "copy"])("collapses the details from %s on Escape without closing the card", async (from) => {
+    const { container, el } = await mountCard({ code: 429 });
+    const root = el.shadowRoot!;
+    const toggle = root.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    const outer = vi.fn();
+    const dismiss = vi.fn();
+    container.addEventListener("keydown", outer);
+    el.addEventListener("metre-error-dismiss", dismiss);
+    await openDetails(el);
+    const target = from === "copy" ? copyButton(el) : toggle;
+    target.focus();
+    const press = () => new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, composed: true, cancelable: true,
+    });
+
+    expect(target.dispatchEvent(press())).toBe(false);
+    await el.updateComplete;
+    expect(root.querySelector(".error-card__details")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(root.activeElement).toBe(toggle);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(outer).not.toHaveBeenCalled();
+    expect(toggle.dispatchEvent(press())).toBe(true);
+    expect(outer).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves composition, handled keys and unrelated controls alone", async () => {
+    const { el } = await mountCard({ code: 429 });
+    await openDetails(el);
+    const copy = copyButton(el);
+    copy.focus();
+    for (const init of [{ isComposing: true }, { keyCode: 229 }, { key: "Tab" }]) {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      expect(copy.dispatchEvent(event)).toBe(true);
+    }
+    const handled = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    handled.preventDefault();
+    copy.dispatchEvent(handled);
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(copy);
+    const close = el.shadowRoot!.querySelector<HTMLButtonElement>(".error-card__dismiss")!;
+    close.focus();
+    expect(close.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true,
+    }))).toBe(true);
+    await el.updateComplete;
+    expect(copyButton(el)).toBe(copy);
+    expect(el.shadowRoot!.activeElement).toBe(close);
+  });
+
   it("shows the classified category as the diagnostic code by default, or the explicit error-code when given", async () => {
     const { el: defaulted } = await mountCard({ message: "request timed out after 30s" });
     await openDetails(defaulted);
