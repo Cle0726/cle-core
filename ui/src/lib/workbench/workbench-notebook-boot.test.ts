@@ -156,6 +156,30 @@ describe("installWorkbenchNotebook load order", () => {
 });
 
 describe("installWorkbenchNotebook view + rpc", () => {
+  it.each(["open", "render"])(
+    "isolates edits and run requests across two views after %s",
+    async (method) => {
+      const { api, rpc } = withRpc(async () => ({ ok: true, ...SAMPLE }));
+      const first =
+        method === "open"
+          ? await api.open(mountHost(), SAMPLE.path)
+          : api.render(mountHost(), SAMPLE);
+      const other = api.render(mountHost(), { ...SAMPLE, path: "/work/other.ipynb" });
+      const cell = first.node.querySelectorAll<HTMLElement>(".pk-nb-cell")[1]!;
+      const input = cell.querySelector("textarea")!;
+      input.value = "first edit";
+      input.dispatchEvent(new Event("input"));
+      await first.api.runCell(1, cell);
+      expect(rpc).toHaveBeenCalledWith(
+        "pinkie.nb.run",
+        { path: SAMPLE.path, index: 1, source: "first edit" },
+        300_000,
+      );
+      expect(other.api.getState().dirty).toBe(false);
+      expect(other.api.getState().cells[1]?.source).toBe(SAMPLE.cells[1]?.source);
+    },
+  );
+
   it("open() loads through pinkie.nb.load and renders bar, cells and 重启内核", async () => {
     const { api, rpc } = withRpc(async () => ({ ok: true, ...SAMPLE }));
     const host = mountHost();
