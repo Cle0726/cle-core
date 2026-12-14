@@ -189,17 +189,18 @@ describe("background task keyboard focus", () => {
     },
   );
 
-  it("follows the newly focused task by kind and ID, not its prior row index", async () => {
+  it("follows the newly focused task by kind and ID, not its prior row index or title", async () => {
     const { wb, tasks, refresh, result } = mount();
     wb.rpc = async () => ({
       ...status(),
-      tier: { children: [{ id: "same", roleLabel: "B", hasOutput: true, startedAt: 2 }] },
+      tier: { children: [{ id: "same", roleLabel: "Renamed", hasOutput: true, startedAt: 2 }] },
     });
     refresh().focus();
     const pending = tasks.load();
     result(1).focus();
     await pending;
     expect(result(0).closest("li")?.dataset.kind).toBe("child");
+    expect(result(0).closest("li")?.querySelector("strong")?.textContent).toBe("Renamed");
     expect(document.activeElement).toBe(result(0));
   });
 
@@ -230,6 +231,27 @@ describe("background task keyboard focus", () => {
     await pending;
     expect(document.activeElement).toBe(document.body);
   });
+
+  it.each(["before", "after", "both"])(
+    "does not transfer focus when a duplicate has no result button (%s)",
+    async (when) => {
+      const { wb, tasks, draw, result } = mount();
+      const a = { id: "shared", label: "A", hasOutput: true };
+      const b = { id: "shared", label: "B", hasOutput: true };
+      const before = when === "after" ? [a] : [a, { ...b, hasOutput: false }];
+      const after = when === "before" ? [b] : [{ ...a, hasOutput: false }, b];
+      tasks.state.data = { sessionKey: "s1", reasoning: { jobs: before } };
+      draw();
+      wb.rpc = async () => ({ sessionKey: "s1", reasoning: { jobs: after } });
+      const pending = tasks.load();
+      expect(result(0).closest("li")?.querySelector("strong")?.textContent).toBe("A");
+      result(0).focus();
+      expect(document.activeElement).toBe(result(0));
+      await pending;
+      expect(result(0).closest("li")?.querySelector("strong")?.textContent).toBe("B");
+      expect(document.activeElement).toBe(document.body);
+    },
+  );
 
   it.each(["session", "host", "removed", "duplicate"])(
     "does not guess after %s changes",
