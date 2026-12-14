@@ -312,10 +312,20 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-learning-inline {
 .pil-seg-b {
   fill: color-mix(in srgb, var(--pil-b) 75%, var(--il-surface));
 }
-.pil-bar-label {
-  fill: #fff;
+/* 数值可能比窄段更长。先画与相邻色块相同的底边，再画深色字，夜间越界也有底。 */
+:is(.pil-seg-a, .pil-seg-b) + .pil-bar-label {
+  fill: #211b2b;
   font-size: 11.5px;
   font-weight: 600;
+  paint-order: stroke fill;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.pil-seg-a + .pil-bar-label {
+  stroke: color-mix(in srgb, var(--il-accent) 75%, var(--il-surface));
+}
+.pil-seg-b + .pil-bar-label {
+  stroke: color-mix(in srgb, var(--pil-b) 75%, var(--il-surface));
 }
 .pil-phasor {
   stroke: var(--il-accent);
