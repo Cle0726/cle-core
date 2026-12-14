@@ -374,6 +374,12 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     const ol = el("ol", "pk-mtask__list");
     ol.setAttribute("aria-label", "后台任务");
     const nowMs = now();
+    // A row without a result button can gain one on the next redraw. Count
+    // every logical row, not just the buttons, before registering focus keys.
+    const keyCounts = new Map<string, number>();
+    for (const row of list) {
+      keyCounts.set(row.key, (keyCounts.get(row.key) ?? 0) + 1);
+    }
     for (const r of list) {
       const li = el("li", "pk-mtask__row");
       li.dataset.state = r.state;
@@ -405,7 +411,7 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
           () => void showDetail(r),
           "pk-mtask__more",
         );
-        if (session && r.id) {
+        if (session && r.id && keyCounts.get(r.key) === 1) {
           controls.set(more, { box, session, key: r.key });
         }
         more.setAttribute("aria-expanded", String(opened));
