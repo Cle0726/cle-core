@@ -120,6 +120,15 @@ describe("skin-catalog pure helpers", () => {
       expect(result.minDepth).toBeLessThan(0);
     });
 
+    it("keeps the lowest depth when later opening braces restore the count", () => {
+      const css = '.a { content: "}"; } } /* } */ } .b { .c {';
+      expect(checkCssBraceBalance(css)).toStrictEqual({
+        balanced: false,
+        finalDepth: 0,
+        minDepth: -2,
+      });
+    });
+
     it("ignores braces inside comments and quoted strings", () => {
       const result = checkCssBraceBalance(
         '/* unbalanced { comment */ .a { content: "{"; color: red; }',
@@ -129,6 +138,10 @@ describe("skin-catalog pure helpers", () => {
   });
 
   describe("auditSkinCssInvariants", () => {
+    it("rejects a stray closing brace even if the final depth is zero", () => {
+      expect(auditSkinCssInvariants("} .a {").balanced).toBe(false);
+    });
+
     it("flags !important, light-dark(), and forbidden JS globals", () => {
       const audit = auditSkinCssInvariants(
         ".a { color: red !important; background: light-dark(white, black); } /* MutationObserver window.__foo */",
