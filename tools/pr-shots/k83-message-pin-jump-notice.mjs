@@ -10,8 +10,8 @@ import { chromium } from "playwright";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-const stock = "51b30e84417e00864838655d7ff15674ab4e65b7";
-const candidate = "87588e159173ee3bb28cb285a00777aa2bb3c64e";
+const stock = "6b8b5767449e1796cd762cb459e7edeb38dac9a1";
+const candidate = "7a5b4bb5f0a25dfcbec2d97fd0036409e2be1c7a";
 const leaf = "apps/metre-web/src/components/pin-bar/metre-message-pins.ts";
 const helper = "tools/pr-shots/k83-message-pin-jump-notice.mjs";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -22,7 +22,7 @@ assert.equal(process.env.SHOTS_MODE, "bare");
 const head = git("rev-parse", "HEAD");
 assert.ok([stock, candidate].includes(head), "wrong product head");
 const green = head === candidate;
-if (green) assert.equal(git("rev-parse", head + "^{tree}"), "0aaf2d382cc44fe531868ed7188eec6b1355800f");
+if (green) assert.equal(git("rev-parse", head + "^{tree}"), "fbd05027965f647e736ad91c360d9ecd0bd491bd");
 assert.equal(git("rev-parse", head + ":" + leaf), green
   ? "3ab067846cfd6ee2686bcd8749ff03650851b574" : "5704fe251db8f79c4176e44afb59706318c4a389");
 for (const [file, blob] of [
