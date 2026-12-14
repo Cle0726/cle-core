@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatShortcutKeys } from "../shortcuts-help/key-glyph.ts";
 import {
   SHORTCUT_CHEAT_SHEET_GROUPS,
   flattenShortcutEntries,
@@ -37,6 +38,35 @@ describe("SHORTCUT_CHEAT_SHEET_GROUPS", () => {
         expect(entry.description).not.toMatch(banned);
       }
     }
+  });
+
+  it.each([
+    ["mac", "⌘", "⇧"],
+    ["other", "Ctrl", "Shift"],
+  ] as const)("distinguishes the three Enter shortcuts on %s", (platform, modifier, shift) => {
+    const group = SHORTCUT_CHEAT_SHEET_GROUPS.find(({ id }) => id === "composing");
+    const entries = group?.entries.map(({ keys, description }) => ({
+      keys: formatShortcutKeys(keys, platform),
+      description,
+    }));
+    expect(entries).toContainEqual({
+      keys: ["Enter"],
+      description: expect.stringContaining("发送键偏好"),
+    });
+    expect(entries).toContainEqual({
+      keys: [modifier, "Enter"],
+      description: expect.stringMatching(/^发送.*入队/),
+    });
+    expect(entries).toContainEqual({
+      keys: [shift, "Enter"],
+      description: expect.stringMatching(/^换行/),
+    });
+  });
+
+  it("states the idle double-Escape window separately from stopping a running turn", () => {
+    const group = SHORTCUT_CHEAT_SHEET_GROUPS.find(({ id }) => id === "composing");
+    const escape = group?.entries.find(({ keys }) => keys.length === 1 && keys[0] === "Esc");
+    expect(escape?.description).toMatch(/停.*空闲.*500 毫秒内.*两次.*清空/);
   });
 
   it("describes how to open the sheet and keeps Escape as the close shortcut", () => {
