@@ -342,7 +342,7 @@ export function createLocalStore(storage: Storage | undefined, prefix = "pinkie.
   };
 }
 
-/** monaco language id → language server id understood by `pinkie.lsp.start`. */
+/** Monaco language ID → LSP textDocument languageId. */
 export const LSP_LANGUAGE_SERVERS: Record<string, string> = {
   python: "python",
   shell: "shellscript",
@@ -543,12 +543,36 @@ export class LspClient {
     this.root = root;
   }
 
+  private retired = false;
+
+  stop(exited = false): Promise<unknown> {
+    if (this.retired) {
+      return Promise.resolve();
+    }
+    this.retired = true;
+    this.state = "stopped";
+    for (const request of this.pending.values()) {
+      clearTimeout(request.timer);
+      request.reject(new Error("语言服务已停止"));
+    }
+    this.pending.clear();
+    return this.id && !exited
+      ? this.rpc("pinkie.lsp.stop", { id: this.id }).catch(() => {})
+      : Promise.resolve();
+  }
+
   async start(): Promise<boolean> {
     const result = await this.rpc<LspStartResult>(
       "pinkie.lsp.start",
       { language: this.language },
       20000,
     );
+    if (this.retired) {
+      if (result.available && result.id) {
+        await this.rpc("pinkie.lsp.stop", { id: result.id }).catch(() => {});
+      }
+      return false;
+    }
     if (!result.available) {
       this.state = "missing";
       this.reason = result.reason ?? "";
@@ -619,6 +643,9 @@ export class LspClient {
       },
       60000,
     );
+    if (this.retired) {
+      return false;
+    }
     this.caps = init?.capabilities ?? {};
     this.notify("initialized", {});
     this.state = "ready";
@@ -626,6 +653,9 @@ export class LspClient {
   }
 
   request<T = unknown>(method: string, params: unknown, timeout = 15000): Promise<T> {
+    if (this.retired) {
+      return Promise.reject(new Error("语言服务已停止"));
+    }
     const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -919,9 +949,15 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     },
   };
 
+  // The gateway keys servers by language family. Document language IDs are
+  // separate: clangd serves three languages and Bash expects "shellscript".
+  function serverLanguage(language: string) {
+    return language === "cpp" || language === "objective-c" ? "c" : language;
+  }
+
   async function clientFor(language: string): Promise<LspClient | null> {
-    const lsp = LSP_LANGUAGE_SERVERS[language];
-    if (!lsp || !wb.state.root) {
+    const lsp = serverLanguage(language);
+    if (!LSP_LANGUAGE_SERVERS[language] || !wb.state.root) {
       return null;
     }
     const key = wb.state.root + "\0" + lsp;
@@ -933,11 +969,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       created.ready = created
         .start()
         .catch((error: Error) => {
+          if (created.state === "stopped") {
+            return false;
+          }
           created.state = "error";
           created.reason = error.message;
           return false;
         })
-        .finally(() => wb.renderStatus());
+        .finally(() => {
+          if (mounted && clients.get(key) === created) {
+            wb.renderStatus();
+          }
+        });
       wb.renderStatus();
     }
     return (await client.ready) ? client : null;
@@ -995,7 +1038,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       model.isDisposed() ||
       docs.has(key) ||
       model.getLanguageId() !== language ||
-      clients.get(wb.state.root + "\0" + LSP_LANGUAGE_SERVERS[language]) !== client
+      clients.get(wb.state.root + "\0" + serverLanguage(language)) !== client
     ) {
       return;
     }
@@ -1004,7 +1047,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     client.notify("textDocument/didOpen", {
       textDocument: {
         uri: doc.uri,
-        languageId: client.language,
+        languageId: LSP_LANGUAGE_SERVERS[language],
         version: 1,
         text: model.getValue(),
       },
@@ -1543,20 +1586,25 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
 
   /* ── status bar: current file's language-server state, click to restart ── */
 
+  function retireClient(client: LspClient, exited = false) {
+    if (byId.get(client.id) === client) {
+      byId.delete(client.id);
+    }
+    for (const [uri, doc] of docs) {
+      if (doc.client === client) {
+        detachDocument(uri);
+      }
+    }
+    return client.stop(exited);
+  }
+
   function reconnect(onlyMissing: boolean): void {
     for (const [key, client] of clients) {
       if (onlyMissing && !["missing", "error", "stopped"].includes(client.state)) {
         continue;
       }
-      if (client.id) {
-        void wb.rpc("pinkie.lsp.stop", { id: client.id }).catch(() => {});
-      }
       clients.delete(key);
-      for (const [uri, doc] of docs) {
-        if (doc.client === client) {
-          detachDocument(uri);
-        }
-      }
+      void retireClient(client);
     }
     for (const t of wb.state.tabs) {
       if (
@@ -1572,11 +1620,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
 
   function renderLspStatus(tab?: WorkbenchTab): HTMLElement | null {
     const lang = tab?.model?.getLanguageId?.();
-    const lsp = lang ? LSP_LANGUAGE_SERVERS[lang] : undefined;
-    if (!lsp) {
+    if (!lang || !LSP_LANGUAGE_SERVERS[lang]) {
       return null;
     }
-    const client = clients.get(wb.state.root + "\0" + lsp);
+    const lsp = serverLanguage(lang);
+    const { root, key } = wb.state;
+    const clientKey = root + "\0" + lsp;
+    const client = clients.get(clientKey);
+    const current = () =>
+      mounted &&
+      wb.state.root === root &&
+      wb.state.key === key &&
+      clients.get(clientKey) === client;
     const b = el("button", "pk-wb-status__item");
     b.type = "button";
     const busy = !client || client.state === "starting" || Boolean(client.progress);
@@ -1615,22 +1670,26 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         ? (client.reason || "") + " 点击去扩展市场安装"
         : client?.reason || "语言服务：补全、跳转、报错。点击重启";
     b.addEventListener("click", () => {
+      if (!current() || client?.state === "starting" || client?.state === "stopped") {
+        return;
+      }
       if (client?.state === "missing") {
         wb.showExtension(EXTENSION_MARKET_NAME_FOR_LANGUAGE[lang as string] || (lang as string));
         return;
       }
       void (async () => {
-        if (client?.id) {
-          await wb.rpc("pinkie.lsp.stop", { id: client.id }).catch(() => {});
-        }
-        clients.delete(wb.state.root + "\0" + lsp);
-        for (const [uri, doc] of docs) {
-          if (doc.client === client) {
-            detachDocument(uri);
+        if (client) {
+          await retireClient(client);
+          if (clients.get(clientKey) !== client) {
+            return;
+          }
+          clients.delete(clientKey);
+          if (!mounted || wb.state.root !== root || wb.state.key !== key) {
+            return;
           }
         }
         for (const t of wb.state.tabs) {
-          if (t.model && LSP_LANGUAGE_SERVERS[t.model.getLanguageId()] === lsp) {
+          if (t.model && serverLanguage(t.model.getLanguageId()) === lsp) {
             resyncTab(t);
           }
         }
@@ -2871,14 +2930,11 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           return;
         }
         if (payload?.exited) {
-          client.state = "stopped";
-          byId.delete(client.id);
-          clients.delete(client.root + "\0" + client.language);
-          for (const [uri, doc] of docs) {
-            if (doc.client === client) {
-              detachDocument(uri);
-            }
+          const key = client.root + "\0" + client.language;
+          if (clients.get(key) === client) {
+            clients.delete(key);
           }
+          void retireClient(client, true);
           wb.renderStatus();
           return;
         }
@@ -2993,9 +3049,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     closeRunPicker?.();
 
     for (const client of clients.values()) {
-      if (client.id) {
-        void wb.rpc("pinkie.lsp.stop", { id: client.id }).catch(() => {});
-      }
+      void retireClient(client);
     }
     clients.clear();
     byId.clear();

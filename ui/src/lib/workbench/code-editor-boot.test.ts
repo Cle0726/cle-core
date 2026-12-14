@@ -574,3 +574,128 @@ it("re-registers the formatter when an extension replaces it for the same langua
     { range: {}, text: "updated" },
   ]);
 });
+
+function serverFixture(languages: string[] = ["python"]) {
+  vi.useFakeTimers();
+  const { monaco, wb, rpc } = fixture();
+  Object.assign(monaco, { Uri: { file: (s: string) => new URL("file://" + s) } });
+  const start = createDeferred<unknown>(),
+    stop = createDeferred<unknown>();
+  const sent: Array<{
+    id?: number;
+    method: string;
+    params: { textDocument?: { languageId: string } };
+  }> = [];
+  const event = (payload: object) =>
+    window.dispatchEvent(
+      new CustomEvent("pinkie:gateway-event", {
+        detail: { event: "plugin.pinkie.lsp.message", payload: { id: "srv", ...payload } },
+      }),
+    );
+  const starts: string[] = [],
+    stops: string[] = [];
+  Object.assign(wb, {
+    rpc: async (
+      method: string,
+      p: { language: string; id: string; message: (typeof sent)[number] },
+    ) => {
+      if (method === "pinkie.lsp.start") {
+        starts.push(p.language);
+        return start.promise;
+      }
+      if (method === "pinkie.lsp.stop") {
+        stops.push(p.id);
+        return stop.promise;
+      }
+      if (method === "pinkie.lsp.send") {
+        sent.push(p.message);
+        if (p.message.method === "initialize") {
+          event({ message: { id: p.message.id, result: { capabilities: {} } } });
+        }
+      }
+      return rpc(method);
+    },
+  });
+  for (const lang of languages) {
+    const path = "file." + lang;
+    wb.state.tabs.push({
+      path,
+      model: {
+        uri: "pinkie:/" + path,
+        getLanguageId: () => lang,
+        isDisposed: () => false,
+        getValue: () => "",
+        onDidChangeContent: () => ({ dispose: vi.fn() }),
+        onWillDispose: () => ({ dispose: vi.fn() }),
+      } as unknown as NonNullable<(typeof wb.state.tabs)[number]["model"]>,
+    });
+  }
+  const feature = createCodeEditorFeature({ monaco, workbench: wb });
+  cleanups.push(feature.dispose);
+  feature.mount();
+  const ready = async () => {
+    start.resolve({ available: true, id: "srv" });
+    await vi.advanceTimersByTimeAsync(1);
+  };
+  const button = () => wb.extraStatus.get("lsp")!(wb.state.tabs[0])!;
+  return { wb, starts, stops, sent, event, stop, ready, button, dispose: feature.dispose };
+}
+it("retires a late server without initializing after disposal", async () => {
+  const f = serverFixture();
+  f.dispose();
+  await f.ready();
+  expect(f.sent).toEqual([]);
+  expect(f.stops).toEqual(["srv"]);
+});
+it("settles pending requests immediately when a server exits", async () => {
+  const f = serverFixture();
+  await f.ready();
+  const client = [...f.wb.lspClients!.values()][0];
+  const rejected = vi.fn();
+  void client.request("textDocument/hover", {}).catch(rejected);
+  f.event({ exited: true });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(rejected).toHaveBeenCalledOnce();
+  expect(f.wb.lspClients!.size).toBe(0);
+});
+it("does not restart in another workspace after stop resolves", async () => {
+  const f = serverFixture();
+  await f.ready();
+  f.button().click();
+  f.wb.state.root = "/another";
+  f.stop.resolve({});
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.starts).toEqual(["python"]);
+});
+it("coalesces repeated restart clicks and ignores a retired button", async () => {
+  const f = serverFixture();
+  await f.ready();
+  const button = f.button();
+  button.click();
+  button.click();
+  f.stop.resolve({});
+  await vi.advanceTimersByTimeAsync(1);
+  button.click();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.stops).toEqual(["srv"]);
+  expect(f.starts).toHaveLength(2);
+});
+it("shares one clangd initialization without losing document language ids", async () => {
+  const f = serverFixture(["c", "cpp", "objective-c"]);
+  await f.ready();
+  expect(f.starts).toHaveLength(1);
+  expect(f.sent.filter((m) => m.method === "initialize")).toHaveLength(1);
+  expect(
+    f.sent
+      .filter((m) => m.method === "textDocument/didOpen")
+      .map((m) => m.params.textDocument?.languageId),
+  ).toEqual(["c", "cpp", "objective-c"]);
+});
+it("uses the gateway shell key and the protocol shellscript document id", async () => {
+  const f = serverFixture(["shell"]);
+  await f.ready();
+  expect(f.starts).toEqual(["shell"]);
+  expect(
+    f.sent.find((m) => m.method === "textDocument/didOpen")?.params.textDocument?.languageId,
+  ).toBe("shellscript");
+});
