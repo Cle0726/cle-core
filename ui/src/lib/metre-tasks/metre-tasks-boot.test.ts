@@ -1,9 +1,9 @@
 /* @vitest-environment jsdom */
 
 // K6 metre-tasks boot: Pinkie.metreTasks publishing and workbench wiring through the bridge.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { installMetreTasks } from "./metre-tasks-boot.ts";
-import type { Workbench } from "./metre-tasks.ts";
+import type { Workbench, WorkStatus } from "./metre-tasks.ts";
 
 const WORKBENCH_KEY = "__pinkieWorkbench";
 
@@ -117,4 +117,144 @@ describe("installMetreTasks", () => {
     tasks?.render(box);
     expect(box.querySelector(".pk-mtask__empty")?.textContent).toBe("暂无任务");
   });
+});
+
+describe("background task keyboard focus", () => {
+  const status = (): WorkStatus => ({
+    sessionKey: "s1",
+    reasoning: { jobs: [{ id: "same", label: "A", hasOutput: true }] },
+    tier: { children: [{ id: "same", roleLabel: "B", hasOutput: true }] },
+  });
+
+  function mount() {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const box = document.createElement("div");
+    const outside = document.createElement("button");
+    document.body.append(box, outside);
+    const wb = makeWorkbench();
+    const tasks = installMetreTasks(makeTarget({ __pinkieWorkbench: wb }))!;
+    onTestFinished(() => tasks.detach());
+    // The workbench clears the page host before calling its renderer.
+    function draw(host = box) {
+      host.replaceChildren();
+      tasks.render(host);
+    }
+    wb.refreshPage = () => draw();
+    tasks.state.data = status();
+    draw();
+    const refresh = () => box.querySelector<HTMLButtonElement>(".pk-mtask__bar button")!;
+    const result = (index: number) =>
+      box.querySelectorAll<HTMLButtonElement>(".pk-mtask__more")[index]!;
+    return { box, outside, wb, tasks, draw, refresh, result };
+  }
+
+  it.each(["success", "failure"])("retains Refresh while loading and on %s", async (outcome) => {
+    const { tasks, wb, refresh } = mount();
+    wb.rpc = async () => {
+      if (outcome === "failure") {
+        throw new Error("offline");
+      }
+      return status();
+    };
+    refresh().focus();
+    const pending = tasks.load();
+    expect(document.activeElement).toBe(refresh());
+    await pending;
+    expect(Boolean(tasks.state.error)).toBe(outcome === "failure");
+    expect(document.activeElement).toBe(refresh());
+  });
+
+  it.each(["success", "failure"])(
+    "retains the result toggle on %s and collapse",
+    async (outcome) => {
+      const { wb, tasks, result } = mount();
+      const read = vi.fn(async () => {
+        if (outcome === "failure") {
+          throw new Error("offline");
+        }
+        return { found: true, output: "synthetic" };
+      });
+      wb.rpc = read;
+      result(1).focus();
+      result(1).click();
+      expect(tasks.state.detailBusy).toBe(true);
+      expect(document.activeElement).toBe(result(1));
+      await vi.waitFor(() => expect(tasks.state.detailBusy).toBe(false));
+      expect(document.activeElement).toBe(result(1));
+      expect(result(1).getAttribute("aria-expanded")).toBe("true");
+      result(1).click();
+      expect(document.activeElement).toBe(result(1));
+      expect(result(1).getAttribute("aria-expanded")).toBe("false");
+      expect(read).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("follows the newly focused task by kind and ID, not its prior row index", async () => {
+    const { wb, tasks, refresh, result } = mount();
+    wb.rpc = async () => ({
+      ...status(),
+      tier: { children: [{ id: "same", roleLabel: "B", hasOutput: true, startedAt: 2 }] },
+    });
+    refresh().focus();
+    const pending = tasks.load();
+    result(1).focus();
+    await pending;
+    expect(result(0).closest("li")?.dataset.kind).toBe("child");
+    expect(document.activeElement).toBe(result(0));
+  });
+
+  it.each(["before", "during"])("does not steal focus moved outside %s redraw", async (when) => {
+    const { outside, wb, tasks, draw, result } = mount();
+    wb.rpc = async () => status();
+    const pending = tasks.load();
+    result(1).focus();
+    if (when === "before") {
+      outside.focus();
+    } else {
+      wb.refreshPage = () => {
+        draw();
+        outside.focus();
+      };
+    }
+    await pending;
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("does not guess which previously duplicated task survived a refresh", async () => {
+    const { wb, tasks, draw, result } = mount();
+    wb.rpc = async () => status();
+    tasks.state.data!.tier!.children!.push({ id: "same", roleLabel: "C", hasOutput: true });
+    draw();
+    const pending = tasks.load();
+    result(2).focus();
+    await pending;
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each(["session", "host", "removed", "duplicate"])(
+    "does not guess after %s changes",
+    async (change) => {
+      const { box, wb, tasks, draw, result } = mount();
+      const next = status();
+      wb.rpc = async () => next;
+      const pending = tasks.load();
+      result(1).focus();
+      if (change === "session") {
+        wb.state = { key: "s2" };
+        next.sessionKey = "s2";
+      } else if (change === "host") {
+        wb.refreshPage = () => {
+          const fresh = document.createElement("div");
+          box.replaceWith(fresh);
+          draw(fresh);
+        };
+      } else if (change === "removed") {
+        next.tier = {};
+      } else {
+        next.tier!.children!.push({ id: "same", roleLabel: "C", hasOutput: true });
+      }
+      await pending;
+      expect(document.activeElement).toBe(document.body);
+    },
+  );
 });

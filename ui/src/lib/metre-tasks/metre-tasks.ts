@@ -243,8 +243,38 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
   }
 
   const wb = (): Workbench | undefined | null => deps.workbench();
-  // 开着的那一页跟着状态重画（工作台只在它正显示时才重画）
-  const refresh = (): void => wb()?.refreshPage?.("tasks");
+  // The workbench clears the page host before rendering. Remember the control
+  // focused at each redraw, not the one that first started the async read.
+  type Control = { box: HTMLElement; session: string; key: string };
+  const controls = new WeakMap<Element, Control>();
+
+  function uniqueButton(control: Control): HTMLButtonElement | undefined {
+    const { box, session, key } = control;
+    const matches = Array.from(box.querySelectorAll<HTMLButtonElement>(".pk-mtask__btn")).filter(
+      (button) => {
+        const target = controls.get(button);
+        return target?.box === box && target.session === session && target.key === key;
+      },
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  function refresh(): void {
+    const active = deps.doc.activeElement;
+    const control = active && controls.get(active);
+    const before = control && uniqueButton(control) === active ? control : null;
+    wb()?.refreshPage?.("tasks");
+    if (
+      before &&
+      !active?.isConnected &&
+      before.box.isConnected &&
+      deps.doc.activeElement === deps.doc.body &&
+      isMetre() &&
+      before.session === wb()?.state?.key
+    ) {
+      uniqueButton(before)?.focus({ preventScroll: true });
+    }
+  }
 
   // 只认当前会话的那一份：换了会话，旧的不再显示
   function current(): Row[] | null {
@@ -314,7 +344,12 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     page.append(el("h1", "pk-wb-page__title", "后台任务"));
     const list = current();
     const bar = el("div", "pk-mtask__bar");
-    bar.append(btn("刷新", () => void load()));
+    const session = wb()?.state?.key;
+    const reload = btn("刷新", () => void load());
+    if (session) {
+      controls.set(reload, { box, session, key: "refresh" });
+    }
+    bar.append(reload);
     if (state.busy) {
       bar.append(el("span", "pk-mtask__meta", "正在问后台…"));
     } else if (list) {
@@ -370,6 +405,9 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
           () => void showDetail(r),
           "pk-mtask__more",
         );
+        if (session && r.id) {
+          controls.set(more, { box, session, key: r.key });
+        }
         more.setAttribute("aria-expanded", String(opened));
         li.append(more);
         if (opened) {
