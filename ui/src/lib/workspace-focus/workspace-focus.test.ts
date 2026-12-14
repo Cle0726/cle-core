@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { html, render } from "lit";
 import { describe, expect, it } from "vitest";
 import {
   classifyPath,
@@ -150,6 +151,75 @@ describe("SECTION_LABELS", () => {
     expect(SECTION_LABELS.get("artifacts")).toBe("会话附件");
     expect(SECTION_LABELS.get("read")).toBe("会话资料");
     expect(SECTION_LABELS.get("browser")).toBe("工作目录");
+  });
+});
+
+describe("workspace title redraw", () => {
+  function paint(rail: HTMLElement, labels: string[]): HTMLElement[] {
+    render(
+      html`
+        <div class="laolao-workspace-focus"></div>
+        ${labels.map(
+          (label) => html`
+            <section class="chat-workspace-rail__section">
+              <div class="chat-workspace-rail__section-title">${label}</div>
+            </section>
+          `,
+        )}
+      `,
+      rail,
+    );
+    return Array.from(rail.querySelectorAll<HTMLElement>(".chat-workspace-rail__section-title"));
+  }
+
+  it("can render new locale text into the same four Lit titles after relabeling", () => {
+    const rail = document.createElement("aside");
+    const presenter = createWorkspaceFocusPresenter();
+    const titles = paint(rail, ["已更改", "已读取", "工件", "项目文件"]);
+    const contents = () => titles.map((title) => title.textContent);
+    presenter.decorate(rail);
+    expect(contents()).toEqual(["本轮重点文件", "会话资料", "会话附件", "工作目录"]);
+
+    const next = ["تم التغيير", "تمت القراءة", "العناصر", "ملفات المشروع"];
+    paint(rail, next);
+    presenter.decorate(rail);
+    expect(contents()).toEqual(next);
+    expect(rail.querySelector("button")).toBeNull();
+    presenter.dispose();
+  });
+
+  it("keeps the original text and comment nodes across repeated passes and independent rails", () => {
+    const rail = document.createElement("aside");
+    const peer = document.createElement("aside");
+    const presenter = createWorkspaceFocusPresenter();
+    const [title] = paint(rail, ["Changed"]);
+    const [other] = paint(peer, ["Changed"]);
+    const nodes = Array.from(title.childNodes);
+    presenter.decorate(rail);
+    presenter.decorate(rail);
+
+    expect(title.textContent).toBe("本轮重点文件");
+    expect(title.childNodes).toHaveLength(nodes.length);
+    nodes.forEach((node, index) => expect(title.childNodes[index]).toBe(node));
+    expect(other.textContent).toBe("Changed");
+    presenter.dispose();
+  });
+
+  it("preserves blank and unknown titles and can repopulate an empty section", () => {
+    const rail = document.createElement("aside");
+    const presenter = createWorkspaceFocusPresenter();
+    const [title, unknown] = paint(rail, ["", "その他"]);
+    presenter.decorate(rail);
+    expect(title.textContent).toBe("");
+    expect(unknown.textContent).toBe("その他");
+
+    paint(rail, ["Read", "その他"]);
+    presenter.decorate(rail);
+    expect(title.textContent).toBe("会话资料");
+    paint(rail, ["", "その他"]);
+    expect(title.textContent).toBe("");
+    expect(unknown.textContent).toBe("その他");
+    presenter.dispose();
   });
 });
 
