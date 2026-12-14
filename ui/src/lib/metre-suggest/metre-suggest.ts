@@ -170,7 +170,7 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
   const pane = (): ChatPaneElement | null =>
     doc.querySelector<ChatPaneElement>("openclaw-chat-pane");
 
-  type Suggestion = { row: HTMLDivElement; pane: ChatPaneElement; key: string };
+  type Suggestion = { row: HTMLDivElement; pane: ChatPaneElement; key: string; mounted: boolean };
   let shown: Suggestion | null = null;
   let pendingFocus: Suggestion | null = null;
   let wasBusy = false;
@@ -203,14 +203,16 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
 
   // 放到输入框外壳前面，再量输入框的左边和宽度，让这一行和输入框左对齐、一样宽。
   function place(): void {
-    if (!shown) {
+    const source = shown;
+    if (!source) {
       return;
     }
-    if (!current(shown)) {
+    const { row, pane: p } = source;
+    // 外壳可能晚到；但已挂过又被移走的行不能在 resize 时重新挂回。
+    if (!current(source) || (source.mounted && !p.contains(row))) {
       hide();
       return;
     }
-    const { row, pane: p } = shown;
     const shell = p.querySelector(".agent-chat__composer-shell");
     const comp = p.querySelector(".agent-chat__composer-combobox");
     if (!shell) {
@@ -219,6 +221,7 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
     if (row.nextElementSibling !== shell) {
       shell.before(row);
     }
+    source.mounted = true;
     const parent = row.parentElement?.getBoundingClientRect?.();
     const c = comp?.getBoundingClientRect?.();
     if (parent && c && c.width > 0) {
@@ -236,32 +239,52 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
       hide();
       return;
     }
+    const state = p.state;
+    // 填入和每次刷新都可能同步卸载面板、替换状态或换会话。
+    const ownsHost = () =>
+      pendingFocus === source &&
+      pane() === p &&
+      p.state === state &&
+      String(state.sessionKey ?? "") === source.key;
     pendingFocus = source;
     const set = method(p, "handleChatDraftChange");
     if (set) {
       set(text);
     } else {
-      p.state.chatMessage = text;
+      state.chatMessage = text;
     }
-    p.state.requestUpdate?.();
-    p.requestUpdate?.();
+    if (ownsHost()) {
+      state.requestUpdate?.();
+    }
+    if (ownsHost()) {
+      p.requestUpdate?.();
+    }
     // 宿主可能同步画出了下一排，不能由上一排把它摘掉。
     if (pendingFocus !== source) {
       return;
     }
     hide();
+    if (!ownsHost()) {
+      if (pendingFocus === source) {
+        pendingFocus = null;
+      }
+      return;
+    }
     raf(() => {
       if (pendingFocus !== source) {
         return;
       }
       pendingFocus = null;
-      if (!current(source, text) || doc.activeElement !== doc.body) {
+      if (p.state !== state || !current(source, text) || doc.activeElement !== doc.body) {
         return;
       }
       const ta = p.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox textarea");
       if (ta) {
+        const selected = ta.selectionStart !== ta.selectionEnd;
         ta.focus();
-        ta.setSelectionRange?.(ta.value.length, ta.value.length);
+        if (!selected && doc.activeElement === ta && ta.selectionStart === ta.selectionEnd) {
+          ta.setSelectionRange?.(ta.value.length, ta.value.length);
+        }
       }
     });
   }
@@ -273,7 +296,7 @@ export function createMetreSuggest(deps: MetreSuggestDeps): MetreSuggestApi {
       return;
     }
     const row = doc.createElement("div");
-    const source = { row, pane: p, key: session };
+    const source = { row, pane: p, key: session, mounted: false };
     shown = source;
     row.className = "pk-metre-suggest";
     row.setAttribute("role", "group");
