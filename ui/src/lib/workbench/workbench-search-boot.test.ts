@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from "vitest";
+import { createDeferred } from "../../../../src/test-utils/deferred.js";
 import { installWorkbenchSearch, renderProjectSearch } from "./workbench-search-boot.ts";
 import type {
   SearchState,
@@ -158,8 +159,8 @@ it("debounces filters, lets Enter flush exactly once and opens the selected matc
 });
 it("keeps a newer request busy when a stale request rejects and clears pending work", async () => {
   const h = fixture();
-  const old = Promise.withResolvers<unknown>(),
-    next = Promise.withResolvers<unknown>();
+  const old = createDeferred<unknown>(),
+    next = createDeferred<unknown>();
   h.rpc.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
   h.query("one");
   await vi.advanceTimersByTimeAsync(380);
@@ -237,7 +238,7 @@ it("does not write a stale response, reload or undo after returning to the same 
   h.click("replace-all");
   await vi.advanceTimersByTimeAsync(1);
   const undo = h.toast.mock.calls[0][1]!;
-  const late = Promise.withResolvers<unknown>();
+  const late = createDeferred<unknown>();
   h.rpc.mockReturnValueOnce(late.promise);
   h.click("case-sensitive");
   h.change();
@@ -268,7 +269,7 @@ it("stops reloading after a workspace switch during a replace", async () => {
   const h = fixture();
   h.query("hello");
   await vi.advanceTimersByTimeAsync(380);
-  const late = Promise.withResolvers<unknown>();
+  const late = createDeferred<unknown>();
   h.rpc.mockReturnValueOnce(late.promise);
   h.click("replace-all");
   h.state.root = "/other";
