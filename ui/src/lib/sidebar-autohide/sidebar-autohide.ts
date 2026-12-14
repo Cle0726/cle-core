@@ -225,6 +225,7 @@ export function createSidebarAutohideController(
   let cardUntil = 0;
   let sidebar: HTMLElement | null = null;
   let edge: HTMLButtonElement | null = null;
+  let pendingEdgeFocus: HTMLElement | null = null;
   let destroyed = false;
   let sidebarAbort: AbortController | null = null;
 
@@ -300,6 +301,12 @@ export function createSidebarAutohideController(
     setAttr(root, "data-pinkie-sidebar-peek", attrs.peek);
     setAttr(root, "data-pinkie-sidebar-auto", attrs.auto);
     setAttr(root, "data-pinkie-sidebar-card", attrs.card);
+    if (edge) {
+      setAttr(edge, "aria-expanded", String(Boolean(attrs.peek && sidebar?.isConnected)));
+    }
+    if (!attrs.peek) {
+      pendingEdgeFocus = null;
+    }
     if (sidebar && sidebar.inert !== attrs.inert) {
       sidebar.inert = attrs.inert;
     }
@@ -365,6 +372,32 @@ export function createSidebarAutohideController(
     if (edge?.matches(":hover")) {
       reveal();
     }
+  };
+
+  const onEdgeClick = (event: MouseEvent): void => {
+    const panel = sidebar;
+    const fromKeyboard = event.detail === 0 && doc.activeElement === edge;
+    reveal();
+    if (!fromKeyboard || !panel || !peek) {
+      return;
+    }
+    // 把手在文档末尾。等原生开关重绘后再接焦，不抢用户已移开的焦点。
+    pendingEdgeFocus = panel;
+    win.requestAnimationFrame(() => {
+      if (pendingEdgeFocus !== panel) {
+        return;
+      }
+      pendingEdgeFocus = null;
+      if (
+        panel === sidebar &&
+        panel.isConnected &&
+        desktopNow() &&
+        !collapsedNow() &&
+        doc.activeElement === edge
+      ) {
+        toggleButton()?.focus({ preventScroll: true });
+      }
+    });
   };
 
   const menuOpenNow = (): boolean =>
@@ -579,16 +612,36 @@ export function createSidebarAutohideController(
     });
   };
 
+  // 捕获时避开已打开的菜单，冒泡时再确认按键没被目标控件消费。
+  const escapes = new WeakSet<KeyboardEvent>();
   const onKeydown = (event: KeyboardEvent): void => {
     keyboard = true;
-    if (event.key === "Escape" && peek && !menuOpenNow()) {
-      conceal();
+    if (
+      event.key === "Escape" &&
+      peek &&
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      !menuOpenNow()
+    ) {
+      escapes.add(event);
+    }
+  };
+
+  const onEscape = (event: KeyboardEvent): void => {
+    if (!escapes.delete(event) || event.defaultPrevented || !peek || menuOpenNow()) {
+      return;
+    }
+    const focused = doc.activeElement;
+    const inside = sidebar?.contains(focused);
+    conceal();
+    if (inside && (doc.activeElement === focused || doc.activeElement === doc.body)) {
       edge?.focus({ preventScroll: true });
     }
   };
 
   const onPointerdown = (event: PointerEvent): void => {
     keyboard = false;
+    pendingEdgeFocus = null;
     const target = event.target;
     const insideSidebar = target instanceof Node && (sidebar?.contains(target) ?? false);
     const insideFloatingMenu =
@@ -665,6 +718,10 @@ export function createSidebarAutohideController(
     const current = doc.querySelector<HTMLElement>(".shell--chat .sidebar");
     if (!current) {
       root.removeAttribute("data-pinkie-sidebar-auto");
+      if (edge) {
+        setAttr(edge, "aria-expanded", "false");
+      }
+      pendingEdgeFocus = null;
       return;
     }
     if (sidebar !== current) {
@@ -702,7 +759,7 @@ export function createSidebarAutohideController(
         revealTimer.clear();
         laterConceal();
       });
-      edge.addEventListener("click", reveal);
+      edge.addEventListener("click", onEdgeClick);
       doc.body.append(edge);
     }
     paint();
@@ -712,6 +769,7 @@ export function createSidebarAutohideController(
     destroyed = true;
     doc.removeEventListener("click", onDocumentClick, true);
     doc.removeEventListener("keydown", onKeydown, true);
+    doc.removeEventListener("keydown", onEscape);
     doc.removeEventListener("pointerdown", onPointerdown, true);
     win.removeEventListener("resize", onResize);
     doc.removeEventListener("pointermove", onDocumentPointermove);
@@ -724,6 +782,7 @@ export function createSidebarAutohideController(
     collapseTimer.clear();
     edge?.remove();
     edge = null;
+    pendingEdgeFocus = null;
     glide?.remove();
     glide = null;
     glideRow = null;
@@ -747,6 +806,7 @@ export function createSidebarAutohideController(
 
   doc.addEventListener("click", onDocumentClick, true);
   doc.addEventListener("keydown", onKeydown, true);
+  doc.addEventListener("keydown", onEscape);
   doc.addEventListener("pointerdown", onPointerdown, true);
   win.addEventListener("resize", onResize);
   doc.addEventListener("pointermove", onDocumentPointermove, { passive: true });
