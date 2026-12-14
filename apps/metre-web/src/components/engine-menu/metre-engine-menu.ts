@@ -309,14 +309,15 @@ export class MetreEngineMenu extends LitElement {
     if (this.menuOpen) {
       return;
     }
-    this.menuOpen = true;
-    this.getController().open({
+    const controller = this.getController();
+    controller.open({
       key: trigger + "-menu-trigger",
       // Resolved lazily at dismiss time so a chip repaint while the menu is
       // open (e.g. the trigger label changing after a selection) is
       // reflected in where focus lands, never the stale node captured here.
       resolve: () => (trigger === "model" ? this.modelTriggerEl ?? this.triggerEl : this.triggerEl) ?? null,
     });
+    this.menuOpen = controller.isOpen;
   }
 
   private closeMenu(): void {

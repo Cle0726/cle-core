@@ -39,6 +39,28 @@ afterEach(() => {
 });
 
 describe("<metre-engine-menu> composer triggers", () => {
+  it("keeps a second picker from taking over the active picker’s focus layer", async () => {
+    const state = { engines: ENGINES, selectedEngineId: "metre", selectedModelId: null };
+    const first = await mount(state);
+    const second = await mount(state);
+    second.focusManager = first.focusManager;
+    await second.updateComplete;
+    const trigger = (el: MetreEngineMenu) => q(el, '[data-testid="engine-chip"]')!;
+    trigger(first).click();
+    trigger(second).click();
+    await Promise.all([first.updateComplete, second.updateComplete]);
+    expect(q(second, '[role="menu"]')).toBeNull();
+    second.remove();
+    expect(first.focusManager.popTopLayer()).toBe(true);
+    await first.updateComplete;
+    expect(first.shadowRoot!.activeElement).toBe(trigger(first));
+    document.body.append(second);
+    trigger(second).click();
+    await second.updateComplete;
+    expect(q(second, '[role="menu"]')).not.toBeNull();
+    expect(first.focusManager.popTopLayer()).toBe(true);
+  });
+
   it.each(["engine", "model"])("names the shared composer menu from the %s chip", async (kind) => {
     const composer = document.createElement("metre-composer-bar");
     document.body.append(composer);
