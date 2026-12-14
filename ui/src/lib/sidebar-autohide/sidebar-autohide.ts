@@ -805,11 +805,11 @@ export function createSidebarAutohideController(
       doc.body.append(edge);
     }
     if (changed && sidebarAbort) {
-      const options = { capture: true, signal: sidebarAbort.signal };
+      const enterListeners = { capture: true, signal: sidebarAbort.signal };
       for (const target of [edge, current]) {
-        target.addEventListener("keydown", onEdgeEnter, options);
-        target.addEventListener("keyup", onEdgeEnter, options);
-        target.addEventListener("focusout", onEdgeBlur, options);
+        target.addEventListener("keydown", onEdgeEnter, enterListeners);
+        target.addEventListener("keyup", onEdgeEnter, enterListeners);
+        target.addEventListener("focusout", onEdgeBlur, enterListeners);
       }
     }
     paint();
