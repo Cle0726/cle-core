@@ -17,6 +17,7 @@
 // metre-offline-banner.ts and metre-code-block.ts.
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import { customElement, property, state } from "lit/decorators.js";
 import { mapError, type RawErrorInput, type UserFacingError } from "./error-zh-mapper.ts";
 
@@ -204,6 +205,7 @@ export class MetreErrorCard extends LitElement {
             type="button"
             class="error-card__btn"
             aria-expanded=${this.detailsExpanded ? "true" : "false"}
+            @keydown=${this.handleDetailsKeydown}
             @click=${this.toggleDetails}
           >
             ${this.detailsExpanded ? "隐藏详情" : "显示详情"}
@@ -211,7 +213,7 @@ export class MetreErrorCard extends LitElement {
         </div>
         ${this.detailsExpanded
           ? html`
-              <div class="error-card__details">
+              <div class="error-card__details" @keydown=${this.handleDetailsKeydown}>
                 <div class="error-card__diagnostic">诊断编号：${this.diagnosticCode}</div>
                 <div class="error-card__detail-text">${mapped.sanitizedDetail}</div>
                 <button type="button" class="error-card__btn" @click=${this.handleCopy}>
@@ -234,6 +236,25 @@ export class MetreErrorCard extends LitElement {
 
   private handleDismiss(): void {
     this.dispatchEvent(new CustomEvent("metre-error-dismiss", { bubbles: true, composed: true }));
+  }
+
+  private handleDetailsKeydown(event: KeyboardEvent): void {
+    if (
+      !this.detailsExpanded ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      isImeEvent(event)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.detailsExpanded = false;
+    if (this.shadowRoot?.activeElement === event.target) {
+      this.renderRoot
+        .querySelector<HTMLButtonElement>("button[aria-expanded]")
+        ?.focus({ preventScroll: true });
+    }
   }
 
   private toggleDetails(): void {
