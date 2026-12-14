@@ -324,13 +324,13 @@ it("closes a restored document once and cancels its queued change", async () => 
   expect(disposal).toHaveBeenCalledTimes(1);
 });
 
-function inlineFixture() {
+function inlineFixture(path = "demo.js") {
   vi.useFakeTimers();
   const { wb, monaco, rpc } = fixture();
   const pending = createDeferred<unknown>();
   let version = 1;
   const model = {
-    uri: { path: "/demo.js" },
+    uri: { path: "/" + path },
     getLanguageId: () => "javascript",
     getValueInRange: () => "old",
     getLineCount: () => 1,
@@ -368,7 +368,7 @@ function inlineFixture() {
   const feature = createCodeEditorFeature({ monaco, workbench: wb });
   cleanups.push(feature.dispose);
   feature.mount();
-  wb.state.active = "demo.js";
+  wb.state.active = path;
   const tab = { path: wb.state.active, model: editor.getModel()!, readOnly: false };
   wb.state.tabs.push(tab);
   rpc.mockReturnValueOnce(pending.promise);
@@ -378,7 +378,7 @@ function inlineFixture() {
   widget.querySelector("button")!.click();
   expect(rpc).toHaveBeenCalledWith(
     "pinkie.ai.edit",
-    expect.objectContaining({ code: "old" }),
+    expect.objectContaining({ code: "old", path }),
     70000,
   );
   const finish = async () => {
@@ -860,4 +860,93 @@ it("does not repeat a delivered change when save follows the debounce", async ()
   await vi.advanceTimersByTimeAsync(200);
   f.signal("save");
   expect(f.messages.slice(3)).toEqual(["textDocument/didChange", "textDocument/didSave"]);
+});
+
+async function locationFixture() {
+  const markers = vi.fn(),
+    openFile = vi.fn();
+  let definition!: () => Promise<unknown>, open!: (path: string) => boolean;
+  const path = "/demo/100% done.c";
+  const f = serverFixture(["c"], (monaco, wb) => {
+    const tab = wb.state.tabs[0];
+    tab.path = path;
+    Object.assign(wb, { absolute: (p: string) => p, openFile });
+    Object.assign(tab.model!, { uri: "pinkie://" + path, getVersionId: () => 1 });
+    Object.assign(monaco.Uri, {
+      file: (value: string) => new URL("file://" + value.replaceAll("%", "%25")),
+      parse: (uri: string) => ({ fsPath: decodeURIComponent(new URL(uri).pathname) }),
+      from: (resource: { path: string }) => "pinkie:" + resource.path,
+    });
+    Object.assign(monaco, { Range: vi.fn() });
+    Object.assign(monaco.editor, {
+      setModelMarkers: markers,
+      getModel: (uri: string) => (uri === tab.model!.uri.toString() ? tab.model : null),
+      registerEditorOpener: (p: {
+        openCodeEditor: (source: unknown, resource: unknown) => boolean;
+      }) => {
+        open = (value) => p.openCodeEditor(null, { scheme: "pinkie", path: value });
+        return { dispose: vi.fn() };
+      },
+    });
+    Object.assign(monaco.languages, {
+      registerDefinitionProvider: (
+        lang: string,
+        p: { provideDefinition: (...args: unknown[]) => Promise<unknown> },
+      ) => {
+        if (lang === "c") {
+          definition = () => p.provideDefinition(tab.model, { lineNumber: 1, column: 1 });
+        }
+        return { dispose: vi.fn() };
+      },
+    });
+  });
+  await f.ready();
+  const uri = "file:///demo/100%25%20done.c";
+  const diagnose = (version: number) =>
+    f.event({
+      message: {
+        method: "textDocument/publishDiagnostics",
+        params: { uri, version, diagnostics: [{ range: editRange, message: "unknown name" }] },
+      },
+    });
+  return { ...f, markers, open, openFile, path, uri, definition, diagnose };
+}
+it("routes current diagnostics to an absolute tab and ignores stale versions", async () => {
+  const f = await locationFixture();
+  f.diagnose(1);
+  expect(f.markers).toHaveBeenCalledWith(f.wb.state.tabs[0].model, "lsp", [
+    expect.objectContaining({ message: "unknown name" }),
+  ]);
+  f.diagnose(0);
+  expect(f.markers).toHaveBeenCalledOnce();
+});
+it("uses the existing absolute model for a definition", async () => {
+  const f = await locationFixture();
+  const pending = f.definition();
+  f.event({ message: { id: f.sent.at(-1)?.id, result: { uri: f.uri, range: editRange } } });
+  expect(await pending).toMatchObject([{ uri: f.wb.state.tabs[0].model!.uri }]);
+});
+it("opens literal percent characters without decoding Monaco paths again", async () => {
+  const f = await locationFixture();
+  expect(f.open("/" + f.path)).toBe(true);
+  expect(f.openFile).toHaveBeenCalledWith(f.path, expect.objectContaining({ pinned: true }));
+});
+
+it("preserves literal percent escapes in the inline edit file name", async () => {
+  const f = inlineFixture("/demo/notes%20draft.js");
+  await f.finish();
+  expect(f.executeEdits).toHaveBeenCalledOnce();
+});
+it("preserves percent characters when requesting format on save", async () => {
+  const f = await formatterFixture();
+  f.tab.path = "100% done.js";
+  Object.assign(f.tab.model.uri, { path: "/" + f.tab.path });
+  const saved = f.wb.beforeSave!(f.tab);
+  f.response.resolve({ text: "clean" });
+  await saved;
+  expect(f.rpc).toHaveBeenCalledWith(
+    "pinkie.fs.format",
+    expect.objectContaining({ path: f.tab.path }),
+    25000,
+  );
 });
