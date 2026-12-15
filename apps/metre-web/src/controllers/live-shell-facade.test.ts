@@ -371,6 +371,34 @@ describe("LiveShellFacade composition over #333 and #342", () => {
     expect(conn.listenerCount()).toBe(0);
   });
 
+  it("discards the first snapshot if it arrives offline and reads again on reconnect", async () => {
+    const rpc = new FakeRpc();
+    const conn = new FakeConnection("connected");
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
+    rpc.setHandler("metre.board.snapshot", async () => {
+      await pending;
+      return boardSnapshotPayload(41);
+    });
+    const facade = new LiveShellFacade({ rpc, connection: conn, boardScheduler: new ManualScheduler() });
+    facade.hostConnected();
+    await flushMicrotasks();
+    expect(rpc.callCount("metre.board.snapshot")).toBe(1);
+    conn.setState("disconnected");
+    finish();
+    await flushMicrotasks();
+    expect(facade.getBoardState()).toMatchObject({ status: "error", snapshot: null });
+
+    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(42));
+    conn.setState("connected");
+    await flushMicrotasks();
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(42);
+    facade.dispose();
+  });
+
   it("degrades ready board to stale preserving snapshot on disconnect, and recovers on reconnect", async () => {
     let seq = 1;
     const rpc = new FakeRpc();
