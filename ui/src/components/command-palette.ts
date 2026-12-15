@@ -141,6 +141,7 @@ function groupItems(items: PaletteItem[]): Array<[string, PaletteItem[]]> {
 
 let previouslyFocused: Element | null = null;
 let activeDialog: HTMLDialogElement | null = null;
+let paletteOpenId = 0;
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -165,11 +166,24 @@ function saveFocus(doc: Document) {
 
 function restoreFocus() {
   const target = previouslyFocused;
+  const closingDialog = activeDialog;
+  const openId = paletteOpenId;
   previouslyFocused = null;
   activeDialog = null;
   if (target instanceof HTMLElement && target.isConnected) {
     requestAnimationFrame(() => {
-      if (target.isConnected) {
+      // A newer palette may already have closed again before this frame.
+      if (openId !== paletteOpenId || activeDialog || !target.isConnected) {
+        return;
+      }
+      const doc = target.ownerDocument;
+      const { focused } = dialogFocus(doc);
+      if (
+        !focused ||
+        focused === doc.body ||
+        focused === doc.documentElement ||
+        closingDialog?.contains(focused)
+      ) {
         target.focus();
       }
     });
@@ -329,6 +343,8 @@ function syncDialog(el: Element | undefined, canOpen: () => boolean) {
   if (!canOpen()) {
     return;
   }
+  // Only a committed opening supersedes a pending restore, including the fallback below.
+  paletteOpenId += 1;
   if (typeof el.showModal === "function") {
     try {
       el.removeAttribute("aria-modal");

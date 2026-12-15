@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installDialogPolyfill } from "../test-helpers/modal-dialog.ts";
+import { installDialogPolyfill, nextFrame } from "../test-helpers/modal-dialog.ts";
 import { CommandPalette } from "./command-palette.ts";
 
 describe("command palette native dialog lifecycle", () => {
@@ -207,8 +207,77 @@ describe("command palette native dialog lifecycle", () => {
     input.focus();
     escape(input);
     await settled();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await nextFrame();
     expect(host.shadowRoot?.activeElement).toBe(button);
+  });
+
+  it.each(["Escape", "Enter"])(
+    "keeps focus moved after %s before the restore frame",
+    async (key) => {
+      const host = document.createElement("div");
+      const opener = document.createElement("button");
+      host.attachShadow({ mode: "open" }).append(opener);
+      const next = document.createElement("input");
+      container.append(host, next);
+      opener.focus();
+      toggle();
+      await settled();
+      const input = palette.querySelector("input")!;
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      await settled();
+      expect(palette.querySelector("dialog")).toBeNull();
+
+      next.focus();
+      await nextFrame();
+      expect(document.activeElement).toBe(next);
+    },
+  );
+
+  it("restores only the last opener when two palettes close in one frame", async () => {
+    const host = document.createElement("div");
+    const toolbar = host.attachShadow({ mode: "open" });
+    const first = document.createElement("button");
+    const second = document.createElement("button");
+    toolbar.append(first, second);
+    container.append(host);
+
+    for (const opener of [first, second]) {
+      opener.focus();
+      toggle();
+      await settled();
+      const input = palette.querySelector("input")!;
+      input.focus();
+      escape(input);
+      await settled();
+      expect(palette.querySelector("dialog")).toBeNull();
+    }
+
+    const staleFocus = vi.spyOn(first, "focus");
+    await nextFrame();
+    expect(staleFocus).not.toHaveBeenCalled();
+    expect(toolbar.activeElement).toBe(second);
+  });
+
+  it("keeps a pending restore when a second open is canceled before render", async () => {
+    const opener = document.createElement("button");
+    container.append(opener);
+    opener.focus();
+    toggle();
+    await settled();
+    const input = palette.querySelector("input")!;
+    input.focus();
+    escape(input);
+    await settled();
+    expect(document.activeElement).toBe(document.body);
+
+    toggle();
+    expect(escape(document.body)).toBe(false);
+    await settled();
+    expect(attempts).toHaveLength(1);
+    expect(palette.querySelector("dialog")).toBeNull();
+    await nextFrame();
+    expect(document.activeElement).toBe(opener);
   });
 
   it("does not open a dismissed render and can immediately open its replacement", async () => {
