@@ -325,6 +325,39 @@ describe("buildView limits and children", () => {
 });
 
 describe("session board lifecycle", () => {
+  it.each([true, false])("keeps the latest successful list when refresh succeeds=%s", async (ok) => {
+    const clk = clock();
+    let finish!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const gw = mockGw([row("agent:main:new", { hasActiveRun: true })]);
+    let calls = 0;
+    const board = createSessionBoard({
+      ...clk,
+      gwRequest: async (method) => {
+        if (method === "sessions.list") {
+          if (++calls === 1) {
+            return pending;
+          }
+          if (!ok) {
+            throw new Error("refresh failed");
+          }
+        }
+        return gw(method);
+      },
+    });
+    const initial = board.start();
+    board.requestList();
+    clk.tick(1000);
+    await settle();
+    expect(calls).toBe(2);
+    finish({ sessions: [row("agent:main:old", { hasActiveRun: true })] });
+    await initial;
+    expect(board.view().rows[0]?.key).toBe(ok ? "agent:main:new" : "agent:main:old");
+    board.dispose();
+  });
+
   it.each(["reconnect", "reopen"])("ignores a previous list after %s", async (mode) => {
     const clk = clock();
     let finish!: (value: unknown) => void;

@@ -715,6 +715,8 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   let opened = false;
   // An old read may settle after the same board is reopened or reconnected.
   let generation = 0;
+  let listRequest = 0;
+  let appliedListRequest = 0;
   let lastEventAt = 0;
   let lastListAt = 0;
   let listTimer: TimerHandle = 0;
@@ -812,15 +814,18 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     listTimer = 0;
     lastListAt = now();
     const owner = generation;
+    const request = ++listRequest;
     const listed = await gwRequest("sessions.list", {
       limit: LIST_LIMIT,
       includeLastMessage: true,
     });
-    if (!opened || owner !== generation) {
+    // Only a successful newer read supersedes an outstanding list.
+    if (!opened || owner !== generation || request < appliedListRequest) {
       return;
     }
     // oxlint-disable-next-line oxc/no-map-spread -- shallow-copies each row so later mutation does not touch the listed payload
     sessions = asArray(listed, "sessions").map((s) => ({ ...(s as AnyRecord) }) as SessionRow);
+    appliedListRequest = request;
     notify();
   }
 
