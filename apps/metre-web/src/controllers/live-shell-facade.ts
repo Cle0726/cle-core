@@ -225,6 +225,9 @@ export function createMetreBoardPort(
     }
     try {
       const data = await task();
+      if (isOffline()) {
+        return { ok: false, reason: "error", messageZh: "网关未连接" };
+      }
       return { ok: true, data, fetchedAt: now() };
     } catch (error) {
       return toBoardFailure(error);
