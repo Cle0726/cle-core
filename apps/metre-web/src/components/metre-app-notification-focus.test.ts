@@ -42,7 +42,10 @@ function escape(target: EventTarget, isComposing = false): KeyboardEvent {
 
 type BellActivation = "keyboard" | "pointer-body" | "pointer-with-another-focus";
 
-async function mountTray(activation: BellActivation = "keyboard") {
+async function mountTray(
+  activation: BellActivation = "keyboard",
+  beforeActivation?: (app: HTMLElement, bell: HTMLButtonElement) => void,
+) {
   vi.stubGlobal("innerWidth", 820);
   vi.stubGlobal("innerHeight", 900);
   vi.stubGlobal(
@@ -62,6 +65,7 @@ async function mountTray(activation: BellActivation = "keyboard") {
   await topbar.updateComplete;
   const bell = topbar.shadowRoot!.querySelector<HTMLButtonElement>(".notifications-button")!;
   const other = topbar.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="切换侧边栏"]')!;
+  beforeActivation?.(app, bell);
   if (activation === "keyboard") {
     bell.focus();
   } else if (activation === "pointer-with-another-focus") {
@@ -94,6 +98,60 @@ async function mountTray(activation: BellActivation = "keyboard") {
 }
 
 describe("live notification dropdown at the real queue cap", () => {
+  it("does not give a standalone bell an unowned disclosure state", async () => {
+    const topbar = document.createElement("metre-topbar");
+    document.body.append(topbar);
+    await topbar.updateComplete;
+    const bell = topbar.shadowRoot!.querySelector<HTMLButtonElement>(".notifications-button")!;
+    expect(bell.hasAttribute("aria-expanded")).toBe(false);
+  });
+
+  it("keeps the bell collapsed when a different live overlay is open", async () => {
+    const { app, bell, topbar, tray } = await mountTray();
+    const region = tray.shadowRoot!.querySelector<HTMLElement>(".notification-region")!;
+    expect(escape(region).defaultPrevented).toBe(true);
+    await app.updateComplete;
+    await topbar.updateComplete;
+    const helpButton = topbar.shadowRoot!.querySelector<HTMLButtonElement>(
+      'button[aria-label="快捷键一览"]',
+    )!;
+    helpButton.click();
+    await app.updateComplete;
+    await topbar.updateComplete;
+    expect(app.shadowRoot!.querySelector("metre-shortcuts-help")).not.toBeNull();
+    expect(app.shadowRoot!.querySelector("metre-notification-center")).toBeNull();
+    expect(bell.getAttribute("aria-expanded")).toBe("false");
+  });
+
+
+  it("exposes the mounted bell's collapsed, opened and Escape-closed states", async () => {
+    const action = vi.fn();
+    const { app, bell, topbar, tray } = await mountTray("keyboard", (mounted, trigger) => {
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      for (const eventName of [
+        "metre-notification-mark-read",
+        "metre-notification-mark-all-read",
+        "metre-notification-clear",
+        "metre-notification-clear-all",
+      ]) {
+        mounted.addEventListener(eventName, action);
+      }
+    });
+    await topbar.updateComplete;
+    expect(bell.getAttribute("aria-expanded")).toBe("true");
+    const region = tray.shadowRoot!.querySelector<HTMLElement>(".notification-region")!;
+    expect(deepActiveElement()).toBe(region);
+
+    expect(escape(region).defaultPrevented).toBe(true);
+    await app.updateComplete;
+    await topbar.updateComplete;
+    await Promise.resolve();
+    expect(tray.isConnected).toBe(false);
+    expect(bell.getAttribute("aria-expanded")).toBe("false");
+    expect(deepActiveElement()).toBe(bell);
+    expect(action).not.toHaveBeenCalled();
+  });
+
   it("shows 50 store-fed unread rows and one running session without changing focus on their actions", async () => {
     const { app, topbar, tray } = await mountTray();
     expect(MAX_NOTIFICATIONS).toBe(50);
