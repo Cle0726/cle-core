@@ -593,7 +593,10 @@ function offerRestore(
         }
         // A restore replaces the disk copy. Re-check between files and retries.
         const tabs = ctx.tabs.filter((tab) => paths.has(tab.path));
-        if (tabs.some((tab) => !saved.has(tab) || saved.get(tab) !== tab.saved)) {
+        // A user can save and close a tab before clicking Undo. Its saved
+        // revision still matters even after it leaves the live tab list.
+        const changed = Array.from(saved).some(([tab, revision]) => tab.saved !== revision);
+        if (changed || tabs.some((tab) => !saved.has(tab))) {
           ctx.toast("文件已更改，已停止撤销，避免覆盖新内容");
           return;
         }
