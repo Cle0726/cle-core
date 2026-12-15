@@ -123,3 +123,62 @@ it("replaces an existing diff just once and activates its new models", async () 
   expect(state.tabs[1].modified).toBe(spec.modified);
   expect(host.activate).toHaveBeenCalledWith(diff.path);
 });
+
+it("round trips only file tabs and selects the first file when a comparison was active", () => {
+  const data = new Map<string, string>();
+  const store = createStore({
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => {
+      data.set(key, value);
+    },
+  });
+  const { state } = fixture();
+  state.root = "/repo";
+  state.active = "diff:a.js";
+  state.expanded.add("src");
+  tabs.persistTabs(store, state);
+  expect(store.get("expanded./repo", [])).toEqual(["src"]);
+  const next = createInitialWorkbenchState(store);
+  const activate = vi.fn();
+  next.root = "/other";
+  tabs.restoreTabs(store, next, activate);
+  expect(activate).not.toHaveBeenCalled();
+  next.root = "/repo";
+  tabs.restoreTabs(store, next, activate);
+  expect(next.tabs).toEqual([{ path: "a.js", name: "a.js", kind: "pending", pinned: true }]);
+  expect(activate).toHaveBeenCalledExactlyOnceWith("a.js");
+});
+
+it("caps saved tabs and folders and excludes page selection", () => {
+  const { state, file } = fixture();
+  const store = { set: vi.fn(), get: <T>(_key: string, fallback: T) => fallback };
+  tabs.persistTabs(store, state);
+  expect(store.set).not.toHaveBeenCalled();
+  state.root = "/repo";
+  state.tabs = Array.from({ length: 31 }, (_, i) => ({ ...file, path: String(i) }));
+  state.expanded = new Set(Array.from({ length: 301 }, (_, i) => String(i)));
+  state.active = "page:welcome";
+  tabs.persistTabs(store, state);
+  expect(store.set.mock.calls[0][1].tabs).toHaveLength(30);
+  expect(store.set.mock.calls[0][1].active).toBe("");
+  expect(store.set.mock.calls[1][1]).toHaveLength(300);
+});
+
+it("updates both overflow edges as a tab strip scrolls and shrinks", () => {
+  const list = document.createElement("div"),
+    more = document.createElement("button");
+  Object.defineProperties(list, {
+    scrollWidth: { value: 120 },
+    clientWidth: { value: 100, configurable: true },
+  });
+  tabs.updateTabsOverflow(list, more);
+  expect(list.className).toBe("is-clip-end");
+  list.scrollLeft = 20;
+  tabs.updateTabsOverflow(list, more);
+  expect(list.className).toBe("is-clip-start");
+  expect(more.hidden).toBe(false);
+  Object.defineProperty(list, "clientWidth", { value: 119 });
+  tabs.updateTabsOverflow(list, more);
+  expect(list.className).toBe("");
+  expect(more.hidden).toBe(true);
+});
