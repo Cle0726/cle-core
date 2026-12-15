@@ -363,3 +363,17 @@ it("blocks restore over a reopened tab with the same path and version", async ()
   expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
   expect(h.toast.mock.calls.at(-1)?.[0]).toContain("已更改");
 });
+it("does not undo over a newer save after its tab closed", async () => {
+  const h = fixture();
+  const tab = { path: "src/app.ts", name: "app.ts", dirty: false, saved: 1 };
+  h.state.tabs = [tab];
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  h.click("replace-all");
+  await vi.advanceTimersByTimeAsync(1);
+  tab.saved++;
+  h.state.tabs = [];
+  await h.toast.mock.calls[0][1]!.run();
+  expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
+  expect(h.toast.mock.calls.at(-1)?.[0]).toContain("已更改");
+});
