@@ -377,3 +377,35 @@ it("does not undo over a newer save after its tab closed", async () => {
   expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
   expect(h.toast.mock.calls.at(-1)?.[0]).toContain("已更改");
 });
+
+it("ignores a detached hit even when a redraw reuses the same results", async () => {
+  const h = fixture();
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  const old = h.get(".pk-wb-hit");
+  h.draw();
+  old.click();
+  expect(h.openFile).not.toHaveBeenCalled();
+  h.get(".pk-wb-hit").click();
+  expect(h.openFile).toHaveBeenCalledOnce();
+});
+
+it("does not let a retired search panel replace files or mutate current filters", async () => {
+  const h = fixture();
+  const query = h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  const replace = h.get('[data-icon="replace-all"]');
+  const regex = h.get('[data-icon="regex"]');
+  const field = h.get(".pk-wb-search__replace") as HTMLInputElement;
+  h.draw();
+  replace.click();
+  regex.click();
+  field.value = "wrong";
+  field.dispatchEvent(new Event("input"));
+  query.value = "old";
+  query.dispatchEvent(new Event("input"));
+  query.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.rpc).toHaveBeenCalledTimes(1);
+  expect(h.search).toMatchObject({ query: "hello", replace: "", regex: false });
+});

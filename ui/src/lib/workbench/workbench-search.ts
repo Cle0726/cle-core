@@ -292,7 +292,23 @@ export function renderSearch(ctx: SearchContext): void {
   const s = ctx.search;
   const box = ctx.el("div", "pk-wb-search");
   const row = ctx.el("div", "pk-wb-search__row");
-  const expand = ctx.button(
+  // A redraw can reuse the search state and result object. Retire only the
+  // removed controls, leaving pending requests and undo actions intact.
+  const live = (node: HTMLElement) => ctx.sideBody.contains(node) && ctx.isCurrent?.() !== false;
+  const button: ButtonFn = (icon, title, click, className) => {
+    const node = ctx.button(
+      icon,
+      title,
+      () => {
+        if (live(node)) {
+          click();
+        }
+      },
+      className,
+    );
+    return node;
+  };
+  const expand = button(
     s.showReplace ? "chevron-down" : "chevron-right",
     "切换替换",
     () => {
@@ -309,16 +325,19 @@ export function renderSearch(ctx: SearchContext): void {
   q.value = s.query;
   q.spellcheck = false;
   q.addEventListener("input", () => {
+    if (!live(q)) {
+      return;
+    }
     s.query = q.value;
     ctx.searchSoon();
   });
   q.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Enter") {
+    if (live(q) && (e as KeyboardEvent).key === "Enter") {
       void runSearch(ctx);
     }
   });
   const chipCtx: ToggleChipContext = {
-    button: ctx.button,
+    button,
     search: s,
     onToggle: () => void runSearch(ctx),
   };
@@ -337,15 +356,18 @@ export function renderSearch(ctx: SearchContext): void {
     r.value = s.replace;
     r.spellcheck = false;
     r.addEventListener("input", () => {
+      if (!live(r)) {
+        return;
+      }
       s.replace = r.value;
       renderResults(ctx);
     });
-    const all = ctx.button("replace-all", "全部替换", () => void replaceAll(ctx), "pk-wb-chip");
+    const all = button("replace-all", "全部替换", () => void replaceAll(ctx), "pk-wb-chip");
     rWrap.append(r, all);
     fields.append(rWrap);
   }
   row.append(expand, fields);
-  const more = ctx.button(
+  const more = button(
     "ellipsis",
     "包含 / 排除的文件",
     () => {
@@ -365,10 +387,16 @@ export function renderSearch(ctx: SearchContext): void {
     exc.placeholder = "要排除的文件";
     exc.value = s.exclude;
     inc.addEventListener("input", () => {
+      if (!live(inc)) {
+        return;
+      }
       s.include = inc.value;
       ctx.searchSoon();
     });
     exc.addEventListener("input", () => {
+      if (!live(exc)) {
+        return;
+      }
       s.exclude = exc.value;
       ctx.searchSoon();
     });
@@ -494,7 +522,11 @@ export function renderResults(ctx: SearchContext, target?: HTMLElement): void {
       line.append(ctx.el("span", "", post));
       line.title = file.path + ":" + match.line;
       line.addEventListener("click", () => {
-        if (ctx.isCurrent?.() === false || ctx.search.results !== r) {
+        if (
+          !ctx.sideBody.contains(line) ||
+          ctx.isCurrent?.() === false ||
+          ctx.search.results !== r
+        ) {
           return;
         }
         ctx.openFile(file.path, {
