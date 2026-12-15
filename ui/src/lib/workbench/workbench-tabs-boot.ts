@@ -4,6 +4,9 @@ import {
   openDiffTab,
   openFile,
   pinTab,
+  persistTabs,
+  restoreTabs,
+  updateTabsOverflow,
   type CloseAllTabsContext,
   type CloseTabContext,
 } from "./workbench.ts";
@@ -28,6 +31,9 @@ function detach(editor: Editor | null): CloseTabContext["clearEditorModelIfActiv
 export const tabLifecycle = Object.freeze({
   openFile,
   pinTab,
+  persistTabs,
+  restoreTabs,
+  updateTabsOverflow,
   openDiffTab,
   closeTab(host: CloseHost, path: string, force?: boolean) {
     closeTab({ ...host, clearEditorModelIfActive: detach(host.editor) }, path, force);
