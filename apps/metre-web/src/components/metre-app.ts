@@ -1464,6 +1464,7 @@ export class MetreApp extends LitElement {
           }}
           @metre-topbar-notifications=${(event: Event) => this.toggleNotificationTray(event)}
           .unreadCount=${unreadNotificationCount({ items: this.model.notifications ?? [] })}
+          .notificationsExpanded=${this.activeOverlay === "notifications"}
         ></metre-topbar>
         <metre-sidebar-panel
           slot="sidebar"
