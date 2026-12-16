@@ -55,6 +55,37 @@ describe("clockTimeWithSeconds", () => {
   });
 });
 
+describe("board clock placeholders", () => {
+  it.each([
+    null,
+    undefined,
+    0,
+    "",
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_VALUE,
+    "not-a-time",
+    new Date(Number.NaN),
+  ])("uses one em dash for missing or invalid input %s", (at) => {
+    expect(clockTime(at)).toBe("—");
+    expect(clockTimeWithSeconds(at)).toBe("—");
+  });
+
+  it("keeps local time for valid timestamps and ISO strings", () => {
+    const d = new Date(2026, 0, 1, 9, 5, 3);
+    for (const at of [d.getTime(), d.toISOString()]) {
+      expect(clockTime(at)).toBe("09:05");
+      expect(clockTimeWithSeconds(at)).toBe("09:05:03");
+    }
+  });
+
+  it("treats the epoch as a valid Date even though numeric zero means missing", () => {
+    const epoch = new Date(0);
+    expect(clockTime(epoch)).toBe(epoch.toTimeString().slice(0, 5));
+    expect(clockTimeWithSeconds(epoch)).toBe(epoch.toTimeString().slice(0, 8));
+  });
+});
+
 describe("formatDuration", () => {
   it("returns an em dash for a non-positive or NaN value", () => {
     expect(formatDuration(0)).toBe("—");

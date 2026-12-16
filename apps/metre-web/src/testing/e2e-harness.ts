@@ -201,6 +201,41 @@ export interface DualClientConsistencyResult {
   readonly clientBTurnItems: readonly ThreadTurnItem[];
 }
 
+// Compare JSON projections without sorting or rewriting them. Dense array indices
+// are keys too, so order matters for lists but not for object members.
+function sameProjection(left: readonly ThreadTurnItem[], right: readonly ThreadTurnItem[]): boolean {
+  const pending: [unknown, unknown][] = [[left, right]];
+  const seen = new WeakMap<object, WeakSet<object>>();
+  for (let pair = pending.pop(); pair; pair = pending.pop()) {
+    const [a, b] = pair;
+    if (a === b) {
+      continue;
+    }
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+      return false;
+    }
+    if (Array.isArray(a) !== Array.isArray(b)) {
+      return false;
+    }
+    const matches = seen.get(a) ?? new WeakSet<object>();
+    if (matches.has(b)) {
+      continue;
+    }
+    seen.set(a, matches.add(b));
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) {
+      return false;
+    }
+    for (const key of keys) {
+      if (!Object.hasOwn(b, key)) {
+        return false;
+      }
+      pending.push([(a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]]);
+    }
+  }
+  return true;
+}
+
 /**
  * Feeds the same session's envelope stream to two independent client-side
  * logs -- optionally in different delivery order or chunking, simulating
@@ -226,7 +261,7 @@ export class DualClientConsistencyValidator {
     const clientATurnItems = projectTurnItems(this.clientA);
     const clientBTurnItems = projectTurnItems(this.clientB);
     return {
-      equal: JSON.stringify(clientATurnItems) === JSON.stringify(clientBTurnItems),
+      equal: sameProjection(clientATurnItems, clientBTurnItems),
       clientATurnItems,
       clientBTurnItems,
     };
