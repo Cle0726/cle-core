@@ -396,6 +396,7 @@ function normalizePlanStepStatus(raw: string | null, completedFlag: unknown): Pl
     case "done":
     case "finished":
       return "completed";
+    case "inprogress":
     case "in_progress":
     case "running":
     case "active":

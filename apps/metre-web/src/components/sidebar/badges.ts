@@ -39,7 +39,7 @@ export function classifySessionRowBadge(
   pendingSessionKeys: ReadonlySet<string> = new Set(),
 ): SessionStatusBadge {
   return classifySessionBadge({
-    hasActiveRun: row.hasActiveRun,
+    hasActiveRun: row.hasActiveRun === true || (row.activeRunIds?.length ?? 0) > 0,
     label: row.label,
     hasPendingRequest: pendingSessionKeys.has(row.key),
   });

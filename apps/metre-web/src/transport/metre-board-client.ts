@@ -336,15 +336,19 @@ function parseVoiceErrorView(raw: unknown): MetreBoardVoiceErrorView | null {
   };
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 function parseCounts(raw: unknown): MetreBoardCounts {
   const record = isPlainRecord(raw) ? raw : {};
   return {
-    total: asFiniteNumberOr(record.total, 0),
-    running: asFiniteNumberOr(record.running, 0),
-    done: asFiniteNumberOr(record.done, 0),
-    failed: asFiniteNumberOr(record.failed, 0),
-    waiting: asFiniteNumberOr(record.waiting, 0),
-    returned: asFiniteNumberOr(record.returned, 0),
+    total: isCount(record.total) ? record.total : 0,
+    running: isCount(record.running) ? record.running : 0,
+    done: isCount(record.done) ? record.done : 0,
+    failed: isCount(record.failed) ? record.failed : 0,
+    waiting: isCount(record.waiting) ? record.waiting : 0,
+    returned: isCount(record.returned) ? record.returned : 0,
   };
 }
 
@@ -375,10 +379,10 @@ export function parseMetreBoardSnapshot(raw: unknown): MetreBoardSnapshot | null
   if (typeof generatedAt !== "number" || !Number.isFinite(generatedAt)) {
     return null;
   }
-  if (typeof rawCount !== "number" || !Number.isFinite(rawCount)) {
+  if (!isCount(rawCount)) {
     return null;
   }
-  if (typeof lastSequence !== "number" || !Number.isFinite(lastSequence)) {
+  if (!isCount(lastSequence)) {
     return null;
   }
   return {
@@ -405,7 +409,7 @@ export function parsePendingCountResult(raw: unknown): number | null {
     return null;
   }
   const count = raw.count;
-  return typeof count === "number" && Number.isFinite(count) ? count : null;
+  return isCount(count) ? count : null;
 }
 
 /** Parses a `metre.board.externalVoices` response; returns `null` for any shape it cannot trust. */

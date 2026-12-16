@@ -82,8 +82,8 @@ export function enqueueToast(state: ToastQueueState, params: EnqueueToastParams,
   if (next.length <= MAX_CONCURRENT_TOASTS) {
     return { items: next };
   }
-  const trimmed = next.toSorted((a, b) => a.createdAt - b.createdAt).slice(next.length - MAX_CONCURRENT_TOASTS);
-  return { items: trimmed };
+  // 队列已经按入队顺序排列；系统时钟可能回拨，不能用 createdAt 重排。
+  return { items: next.slice(-MAX_CONCURRENT_TOASTS) };
 }
 
 /** 移出一条提示（手动关闭、动作已消费、或到期）。缺失时原样返回（同引用）。 */

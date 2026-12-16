@@ -127,16 +127,17 @@ const SUBAGENT_KINDS: ReadonlySet<string> = new Set([
   "subagent_report",
 ]);
 
-function readChildThreadId(envelope: ThreadEventEnvelope): string | null {
+function explicitChildThreadId(envelope: ThreadEventEnvelope): string | null {
   return (
     readStringField(envelope.payload, "childThreadId") ??
-    readStringField(envelope.payload, "childSessionKey") ??
-    readStringField(envelope.payload, "id")
+    readStringField(envelope.payload, "childSessionKey")
   );
 }
 
 function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
-  const foldKey = SUBAGENT_KINDS.has(envelope.kind) ? readChildThreadId(envelope) : null;
+  const foldKey = SUBAGENT_KINDS.has(envelope.kind)
+    ? explicitChildThreadId(envelope) ?? readStringField(envelope.payload, "id")
+    : null;
   return {
     type: "event",
     id: `ev-${envelope.sequence}`,
@@ -168,10 +169,20 @@ function mergeSubagentItem(prev: EventTurnItem, next: EventTurnItem): EventTurnI
  * card: keeps the first occurrence's position, shows the latest envelope.
  */
 function foldSubagentItems(items: readonly ThreadTurnItem[]): readonly ThreadTurnItem[] {
-  const firstIndex = new Map<string, number>();
+  const children = new Map<string, number>();
+  const localTasks = new Map<string, Map<string, number>>();
   const out: ThreadTurnItem[] = [];
   for (const item of items) {
+    // Real child sessions can outlive a record. Bare task ids may be reused.
+    if (item.type === "session_replaced" || (item.type === "event" && item.kind === "session_closed")) {
+      localTasks.delete(item.threadId);
+    }
     if (item.type === "event" && item.foldKey) {
+      let firstIndex = children;
+      if (!explicitChildThreadId(item.envelope)) {
+        firstIndex = localTasks.get(item.threadId) ?? new Map<string, number>();
+        localTasks.set(item.threadId, firstIndex);
+      }
       const at = firstIndex.get(item.foldKey);
       if (at !== undefined) {
         const prev = out[at];

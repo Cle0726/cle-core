@@ -70,3 +70,11 @@ describe("approval queue projection", () => {
     expect(queue.queued.map((item) => item.id)).toEqual(["req-b"]);
   });
 });
+
+it("queues a replayed request once without collapsing other threads", () => {
+  const own = record();
+  const child = record({ threadId: "child", createdAt: 200 });
+  const queue = buildApprovalQueue([own, { ...own }], [{ ...own }, child, { ...child }]);
+  expect(queue.primary).toEqual({ ...own, isDescendant: false });
+  expect(queue.queued).toEqual([{ ...child, isDescendant: true }]);
+});

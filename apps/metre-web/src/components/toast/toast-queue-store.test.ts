@@ -62,7 +62,7 @@ describe("toast-queue-store", () => {
       expect(second.items[0]).toMatchObject({ id: "t1", message: "second", createdAt: 2000 });
     });
 
-    it("keeps a replaced item's queue position stable rather than moving it to the tail", () => {
+    it("moves a refreshed item to the queue tail", () => {
       const s1 = enqueueToast(EMPTY_TOAST_QUEUE_STATE, { id: "t1", message: "a" }, 1000);
       const s2 = enqueueToast(s1, { id: "t2", message: "b" }, 1001);
       const s3 = enqueueToast(s2, { id: "t1", message: "a-refreshed" }, 1002);
@@ -70,7 +70,7 @@ describe("toast-queue-store", () => {
       expect(s3.items.map((item) => item.id)).toEqual(["t2", "t1"]);
     });
 
-    it("drops the oldest item by createdAt once beyond MAX_CONCURRENT_TOASTS", () => {
+    it("drops the first arrival once beyond MAX_CONCURRENT_TOASTS", () => {
       let state: ToastQueueState = EMPTY_TOAST_QUEUE_STATE;
       for (let i = 0; i < MAX_CONCURRENT_TOASTS; i += 1) {
         state = enqueueToast(state, { id: `t${i}`, message: `m${i}` }, 1000 + i);
@@ -80,6 +80,36 @@ describe("toast-queue-store", () => {
       expect(state.items).toHaveLength(MAX_CONCURRENT_TOASTS);
       expect(state.items.map((item) => item.id)).not.toContain("t0");
       expect(state.items.map((item) => item.id)).toContain("new");
+    });
+
+    it.each([
+      { scenario: "the clock rolls back on arrival", times: [1000, 1001, 1002, 900] },
+      { scenario: "an earlier arrival has a later timestamp", times: [1000, 500, 1002, 1003] },
+      { scenario: "all timestamps tie", times: [1000, 1000, 1000, 1000] },
+      { scenario: "several items arrive after rollback", times: [1000, 1001, 1002, 900, 901] },
+    ])("preserves FIFO order when $scenario", ({ times }) => {
+      let state: ToastQueueState = EMPTY_TOAST_QUEUE_STATE;
+      const ids = times.map((_, index) => `t${index}`);
+      for (const [index, now] of times.entries()) {
+        state = enqueueToast(state, { id: ids[index]!, message: "new", durationMs: 2500 }, now);
+      }
+
+      expect(state.items.map((entry) => entry.id)).toEqual(ids.slice(-MAX_CONCURRENT_TOASTS));
+      expect(state.items.at(-1)).toMatchObject({
+        createdAt: times.at(-1),
+        expiresAt: times.at(-1)! + 2500,
+      });
+    });
+
+    it("counts a refreshed item as a new arrival after the clock rolls back", () => {
+      const first = enqueueToast(EMPTY_TOAST_QUEUE_STATE, { id: "a", message: "old" }, 1000);
+      const second = enqueueToast(first, { id: "b", message: "b" }, 1001);
+      const full = enqueueToast(second, { id: "c", message: "c" }, 1002);
+      const refreshed = enqueueToast(full, { id: "a", message: "updated" }, 900);
+      const next = enqueueToast(refreshed, { id: "d", message: "d" }, 901);
+
+      expect(next.items.map((entry) => entry.id)).toEqual(["c", "a", "d"]);
+      expect(next.items[1]).toMatchObject({ message: "updated", createdAt: 900 });
     });
   });
 

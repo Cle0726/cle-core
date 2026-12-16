@@ -17,6 +17,22 @@ const child: SessionRow = {
 const running: SessionRow = { key: "agent:main:cron:daily", label: "在跑", hasActiveRun: true };
 
 describe("session tree projection", () => {
+  it("uses each key once and orders siblings by their most recent update", () => {
+    const newer = { ...child, key: "newer", updatedAt: 150 };
+    const tree = buildSessionTree([parent, child, newer, { ...child, updatedAt: 50 }]);
+    expect(tree[0]?.children.map((node) => node.session)).toEqual([newer, child]);
+  });
+
+  it("keeps cyclic sessions and their running child reachable exactly once", () => {
+    const tree = buildSessionTree([
+      { key: "leaf", parentSessionKey: "a", hasActiveRun: true },
+      { key: "a", parentSessionKey: "b" },
+      { key: "b", spawnedBy: "a" },
+    ]);
+    expect(flattenSessionTree(tree).map((node) => node.session.key).toSorted()).toEqual(["a", "b", "leaf"]);
+    expect(flattenSessionTree(filterSessionTree(tree, "running")).at(-1)?.session.key).toBe("leaf");
+  });
+
   it("nests subagents under their parent session", () => {
     const roots = buildSessionTree([parent, child]);
     expect(roots).toHaveLength(1);

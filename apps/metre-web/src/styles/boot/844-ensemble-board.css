@@ -2,6 +2,14 @@
 .score-live-details {
   --metre-surface-2: light-dark(#f5f4f1, var(--metre-surface));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
+}
+
+/* Keep the intrinsic row width (including the measure label) inside this
+   card. Only the card scrolls, never the drawer or its other live rows. */
+.score-live-details > metre-measures-patches-card {
+  display: grid;
+  overflow-x: auto;
 }

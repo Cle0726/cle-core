@@ -38,8 +38,8 @@ export interface UsagePopoverRow {
 
 const UNKNOWN_MODEL_LABEL = "未知模型";
 
-function finiteOrZero(value: number | null | undefined): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+function tokenCountOrZero(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function totalTokens(totals: UsagePopoverTotals): number {
@@ -61,10 +61,10 @@ export function accumulateUsagePopoverTotals(
   let cacheWrite = 0;
   let costUsd: number | null = null;
   for (const turn of turns) {
-    input += finiteOrZero(turn.input);
-    output += finiteOrZero(turn.output);
-    cacheRead += finiteOrZero(turn.cacheRead);
-    cacheWrite += finiteOrZero(turn.cacheWrite);
+    input += tokenCountOrZero(turn.input);
+    output += tokenCountOrZero(turn.output);
+    cacheRead += tokenCountOrZero(turn.cacheRead);
+    cacheWrite += tokenCountOrZero(turn.cacheWrite);
     if (typeof turn.costUsd === "number" && Number.isFinite(turn.costUsd)) {
       costUsd = (costUsd ?? 0) + turn.costUsd;
     }
@@ -143,9 +143,9 @@ export function isUsagePopoverEmpty(rows: readonly UsagePopoverRow[]): boolean {
   );
 }
 
-/** Formats a token count using K/M/B unit buckets; "—" for missing/NaN input. */
+/** Formats a token count using K/M/B unit buckets; "—" for missing or invalid counts. */
 export function formatUsagePopoverTokenCount(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n)) {
+  if (n == null || !Number.isFinite(n) || n < 0) {
     return "—";
   }
   if (n >= 1e9) {
