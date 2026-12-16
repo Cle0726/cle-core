@@ -39,10 +39,6 @@ function readPayloadString(payload: unknown, key: string): string | null {
   return typeof value === "string" ? value : null;
 }
 
-function readPayloadRole(payload: unknown): string {
-  return readPayloadString(payload, "role") ?? readPayloadString(payload, "speaker") ?? "event";
-}
-
 function readPayloadText(payload: unknown): string | null {
   return (
     readPayloadString(payload, "text") ??
@@ -67,8 +63,21 @@ function formatContinuationWakeMarkdown(item: ContinuationWakeHintItem): string 
 }
 
 function formatEventMarkdown(item: EventTurnItem): string {
-  const role = readPayloadRole(item.envelope.payload);
-  const text = readPayloadText(item.envelope.payload);
+  const { payload } = item.envelope;
+  const conversational = item.kind === "user_message" || item.kind === "assistant_message" || item.kind === "agent_item";
+  const data = conversational && payload && typeof payload === "object"
+    ? (payload as Record<string, unknown>).data
+    : null;
+  const defaultRole = item.kind === "user_message" ? "user" : item.kind === "assistant_message" ? "assistant" : "event";
+  const nestedRole = readPayloadString(data, "role");
+  const role = readPayloadString(payload, "role") ?? readPayloadString(payload, "speaker") ??
+    (nestedRole === "user" || nestedRole === "assistant" ? nestedRole : defaultRole);
+  // Only conversation events expose plain strings, deltas and nested data in the timeline.
+  const text = conversational && typeof payload === "string"
+    ? payload
+    : readPayloadText(payload) ??
+      (conversational ? readPayloadString(payload, "delta") : null) ??
+      readPayloadText(data) ?? readPayloadString(data, "delta");
   if (text === null) {
     // Opaque/unknown event kind: no displayable text field. Keep the kind
     // visible so the export stays forward-compatible rather than silently
