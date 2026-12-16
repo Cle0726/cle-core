@@ -45,4 +45,39 @@ describe("Metre topbar session title when horizontal slack runs out", () => {
     expect(title?.getAttribute("title")).toBe("Metre 已锁定");
     expect(title?.textContent).not.toContain(label);
   });
+
+  it.each([
+    ["whitespace", " \t\n"],
+    ["Unicode spaces", "\u00a0\u0085\u3000"],
+    ["zero-width characters", "\u200b\u200c\u200d\u2060\ufeff"],
+    ["direction marks and a variation selector", "\u2066\u2069\ufe0f"],
+  ])("keeps a named heading across redraws for labels containing only %s", async (_, blank) => {
+    const el = await mount("上一页");
+    const root = el.shadowRoot!;
+    const heading = root.querySelector<HTMLElement>('[role="heading"]')!;
+    const toggle = root.querySelector<HTMLButtonElement>(".topbar-nav-toggle")!;
+    toggle.focus();
+
+    const readable = "  接口 👩‍💻 e\u0301  ";
+    for (const [label, locked, expected] of [
+      [blank, false, "新会话"],
+      [readable, false, readable],
+      [readable, true, "Metre 已锁定"],
+      [blank, true, "Metre 已锁定"],
+      [blank, false, "新会话"],
+    ] as const) {
+      el.sessionLabel = label;
+      el.locked = locked;
+      await el.updateComplete;
+
+      expect(root.querySelector('[role="heading"]')).toBe(heading);
+      expect(heading.getAttribute("aria-level")).toBe("1");
+      expect(heading.getAttribute("aria-label")).toBe(expected);
+      expect(heading.title).toBe(expected);
+      expect(heading.querySelector(".title-text")?.textContent).toBe(expected);
+      expect(heading.tabIndex).toBe(-1);
+      expect(root.activeElement).toBe(toggle);
+      expect(el.sessionLabel).toBe(label);
+    }
+  });
 });
