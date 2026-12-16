@@ -1,17 +1,14 @@
 // Thin Lit dialog for the "?" / Ctrl+/ shortcuts cheat sheet
-// (K8-3-FRONTEND-DESIGN.md §3.4, rows 7-8). Pure presentational view: it only
-// renders whatever `open`/`groups`/`platformOrUserAgent` it is given and
-// forwards the user's dismiss intent as a `close-requested` CustomEvent --
-// the actual open/close bookkeeping, FocusManager layer, and ShortcutRouter
-// registration live in `./shortcuts-help-controller.ts`, same split as
-// metre-offline-banner.ts's model-vs-view convention.
+// (K8-3-FRONTEND-DESIGN.md §3.4, rows 7-8). The host owns open state and
+// shortcut priority. This view handles initial and return focus on dismissal.
 //
 // Scope note: wiring this component + its controller into metre-app.ts (or
 // any other host surface) is left to that host's own PR, matching the scope
 // note already on metre-offline-banner.ts and shortcuts-help-controller.ts.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { DialogFocusReturn } from "../../a11y/dialog-focus-return.js";
 import {
   SHORTCUT_CHEAT_SHEET_GROUPS,
   type ShortcutGroup,
@@ -28,6 +25,9 @@ function defaultPlatformOrUserAgent(): string {
 @customElement("metre-shortcuts-help")
 export class MetreShortcutsHelp extends LitElement {
   @property({ type: Boolean }) open = false;
+  @property({ attribute: false }) pointerOpener: HTMLButtonElement | null = null;
+
+  private readonly dialogFocus = new DialogFocusReturn(this);
 
   @property({ attribute: false }) groups: readonly ShortcutGroup[] = SHORTCUT_CHEAT_SHEET_GROUPS;
 
@@ -41,7 +41,8 @@ export class MetreShortcutsHelp extends LitElement {
     .backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.45);
+      background: rgba(27, 26, 24, 0.36);
+      backdrop-filter: blur(6px);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -53,9 +54,10 @@ export class MetreShortcutsHelp extends LitElement {
       width: min(560px, 90vw);
       max-height: 80vh;
       overflow: auto;
-      background: var(--metre-surface);
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 8px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.18);
       padding: 20px 24px;
       font-family: var(--metre-sans);
       color: var(--metre-text);
@@ -65,21 +67,25 @@ export class MetreShortcutsHelp extends LitElement {
       align-items: center;
       justify-content: space-between;
       margin-bottom: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--metre-line);
     }
     h2 {
       margin: 0;
       font-size: 1.1em;
+      font-weight: 600;
     }
     .close-button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line);
+      background: var(--metre-sidebar);
       color: inherit;
-      border-radius: 4px;
-      padding: 4px 10px;
+      border-radius: 999px;
+      padding: 4px 12px;
       cursor: pointer;
-      transition: border-color 160ms ease;
+      transition: background var(--motion-fast, 120ms) ease, border-color var(--motion-fast, 120ms) ease;
     }
     .close-button:hover {
+      background: var(--metre-sidebar-hover);
       border-color: var(--metre-accent);
     }
     .group {
@@ -103,11 +109,15 @@ export class MetreShortcutsHelp extends LitElement {
       align-items: baseline;
       justify-content: space-between;
       gap: 12px;
-      padding: 4px 0;
+      padding: 6px 8px;
+      border-radius: 8px;
       border-bottom: 1px solid var(--metre-line);
     }
     .entry:last-child {
       border-bottom: none;
+    }
+    .entry:hover {
+      background: var(--metre-sidebar-hover);
     }
     .description {
       flex: 1;
@@ -121,18 +131,50 @@ export class MetreShortcutsHelp extends LitElement {
     kbd {
       font-family: var(--metre-mono);
       font-size: 0.85em;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 4px;
+      border: 1px solid var(--metre-line);
+      border-radius: 6px;
       padding: 1px 6px;
       background: var(--metre-sidebar);
-      color: inherit;
+      color: var(--metre-text);
     }
   `;
+
+  protected override updated(changed: PropertyValues<this>): void {
+    if (changed.has("open") && this.open) {
+      this.dialogFocus.opened(
+        this.renderRoot.querySelector<HTMLButtonElement>(".close-button"),
+        this.pointerOpener,
+      );
+    }
+  }
 
   private requestClose(): void {
     this.dispatchEvent(
       new CustomEvent("close-requested", { bubbles: true, composed: true }),
     );
+    this.dialogFocus.restoreAfterDismiss();
+  }
+
+  private handleDialogKeydown(event: KeyboardEvent): void {
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    // Close is both the first and the last tab stop on this static sheet.
+    // Keep its native tab cycle inside the modal without owning modified tabs.
+    if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key !== "Escape") {
+      return;
+    }
+    if (event.defaultPrevented) {
+      // Live-shell capture may already be dismissing this overlay.
+      this.dialogFocus.restoreAfterDismiss();
+      return;
+    }
+    event.preventDefault();
+    this.requestClose();
   }
 
   private handleBackdropClick(event: MouseEvent): void {
@@ -170,7 +212,13 @@ export class MetreShortcutsHelp extends LitElement {
     }
     return html`
       <div class="backdrop" @click=${(event: MouseEvent) => this.handleBackdropClick(event)}>
-        <div class="dialog" role="dialog" aria-modal="true" aria-label="快捷键一览">
+        <div
+          class="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="快捷键一览"
+          @keydown=${(event: KeyboardEvent) => this.handleDialogKeydown(event)}
+        >
           <div class="header">
             <h2>快捷键一览</h2>
             <button

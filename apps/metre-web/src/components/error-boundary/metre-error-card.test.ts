@@ -50,6 +50,25 @@ async function openDetails(el: MetreErrorCard): Promise<void> {
   await el.updateComplete;
 }
 
+function copyButton(el: MetreErrorCard): HTMLButtonElement {
+  return el.shadowRoot!.querySelector(".error-card__details button") as HTMLButtonElement;
+}
+
+async function settleCopy(el: MetreErrorCard): Promise<void> {
+  await Promise.resolve();
+  await el.updateComplete;
+}
+
+function deferredWrite(): { promise: Promise<void>; success: () => void; failure: () => void } {
+  let success!: () => void;
+  let failure!: () => void;
+  const promise = new Promise<void>((resolve, reject) => {
+    success = () => resolve();
+    failure = () => reject(new Error("copy denied"));
+  });
+  return { promise, success, failure };
+}
+
 afterEach(() => {
   document.body.innerHTML = "";
 });
@@ -226,5 +245,74 @@ describe("metre-error-card", () => {
     await el.updateComplete;
 
     expect(copyBtn.textContent).toContain("复制失败");
+  });
+
+  it("resets copied feedback when the diagnostic code changes without closing details", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const { el } = await mountCard(
+      { message: "sample detail" },
+      { errorCode: "SAMPLE-A", clipboard: { writeText } },
+    );
+    await openDetails(el);
+    copyButton(el).click();
+    await settleCopy(el);
+    expect(copyButton(el).textContent).toContain("已复制");
+
+    el.errorCode = "SAMPLE-B";
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector(".error-card__diagnostic")!.textContent).toBe("诊断编号：SAMPLE-B");
+    expect(copyButton(el).textContent).toContain("复制诊断编号");
+  });
+
+  it.each(["success", "failure"] as const)(
+    "ignores a late %s from a different error on the same card",
+    async (outcome) => {
+      const first = deferredWrite();
+      const writeText = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(undefined);
+      const { el } = await mountCard(
+        { message: "sample A" },
+        { errorCode: "SAMPLE", clipboard: { writeText } },
+      );
+      await openDetails(el);
+      const button = copyButton(el);
+      button.click();
+
+      el.error = { message: "sample B" };
+      await el.updateComplete;
+      expect(copyButton(el)).toBe(button);
+      expect(button.textContent).toContain("复制诊断编号");
+
+      first[outcome]();
+      await settleCopy(el);
+      expect(button.textContent).toContain("复制诊断编号");
+
+      button.click();
+      await settleCopy(el);
+      expect(writeText.mock.calls).toEqual([["诊断编号：SAMPLE\nsample A"], ["诊断编号：SAMPLE\nsample B"]]);
+      expect(button.textContent).toContain("已复制");
+    },
+  );
+
+  it.each([
+    { older: "success", newer: "failure", label: "复制失败" },
+    { older: "failure", newer: "success", label: "已复制" },
+  ] as const)("keeps the latest click's $newer on the same error", async ({ older, newer, label }) => {
+    const first = deferredWrite();
+    const second = deferredWrite();
+    const writeText = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { el } = await mountCard({ message: "sample detail" }, { clipboard: { writeText } });
+    await openDetails(el);
+    const button = copyButton(el);
+    button.click();
+    button.click();
+
+    second[newer]();
+    await settleCopy(el);
+    expect(button.textContent).toContain(label);
+
+    first[older]();
+    await settleCopy(el);
+    expect(button.textContent).toContain(label);
   });
 });

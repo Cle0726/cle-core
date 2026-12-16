@@ -56,6 +56,10 @@ export class MetreSessionMeta extends LitElement {
       display: block;
       font-family: var(--metre-sans);
       color: var(--metre-text);
+      background: var(--metre-sidebar);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 8px 10px;
     }
     .row {
       display: flex;
@@ -106,12 +110,12 @@ export class MetreSessionMeta extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      border: 1px solid var(--metre-line-strong);
+      border: 1px solid var(--metre-line);
       border-radius: 999px;
       padding: 2px 8px;
       font-size: 11px;
       color: var(--metre-muted);
-      background: var(--metre-surface);
+      background: var(--metre-card);
     }
     .summary {
       margin: 8px 0 0;
@@ -182,6 +186,10 @@ export class MetreSessionMeta extends LitElement {
   private readonly onTitleTextKeydown = (event: KeyboardEvent): void => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
+      // A held Enter may have just returned focus here from the editor.
+      if (event.key === "Enter" && event.repeat) {
+        return;
+      }
       this.startEdit();
     }
   };
@@ -199,7 +207,12 @@ export class MetreSessionMeta extends LitElement {
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      // Do not immediately close the editor on repeats from the opening key.
+      if (event.repeat) {
+        return;
+      }
       this.commitEdit();
+      this.returnFocusToTitle();
       return;
     }
     if (event.key === "Escape") {
@@ -226,7 +239,6 @@ export class MetreSessionMeta extends LitElement {
     const { state: nextTitleEdit, committed } = commitTitleEdit(this.titleEdit);
     this.titleEdit = nextTitleEdit;
     this.lastModelTitle = nextTitleEdit.original;
-    this.returnFocusToTitle();
     if (committed !== null) {
       this.dispatchEvent(
         new CustomEvent<SessionMetaRenameDetail>(SESSION_META_RENAME_EVENT, {

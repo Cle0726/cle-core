@@ -2,10 +2,34 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-approval-modal.ts";
-import { formatApprovalPayload, formatDescendantBadge, type MetreApprovalModal } from "./metre-approval-modal.ts";
+import {
+  formatApprovalPayload,
+  formatDescendantBadge,
+  resolveAlwaysAllowPattern,
+  type MetreApprovalModal,
+} from "./metre-approval-modal.ts";
 import { ApprovalController, type ApprovalRequestPort } from "./approval-controller.ts";
 import { buildApprovalQueue } from "./approval-queue-store.ts";
+import type { MetreAskCard } from "./metre-ask-card.ts";
 import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
+import type { ExecApprovalsFile, ExecApprovalsGateway, ExecApprovalsSnapshot } from "../permissions/perm-policy.ts";
+
+function makeAllowlistGateway(initialFile: ExecApprovalsFile, initialHash = "h0") {
+  let file = initialFile;
+  let hash = initialHash;
+  const gateway: ExecApprovalsGateway = {
+    get: vi.fn(async (): Promise<ExecApprovalsSnapshot> => ({ file, hash })),
+    set: vi.fn(async ({ file: nextFile, baseHash }) => {
+      if (baseHash !== hash) {
+        throw new Error("base hash changed since last load");
+      }
+      file = nextFile;
+      hash = hash + "+1";
+      return { file, hash };
+    }),
+  };
+  return { gateway, getFile: () => file };
+}
 
 function record(overrides: Partial<PendingRequestRecord> = {}): PendingRequestRecord {
   return {
@@ -177,6 +201,43 @@ describe("metre-approval-modal", () => {
 });
 
 describe("metre-approval-modal / ask_user routing", () => {
+  it.each([
+    { id: "question-b", threadId: "agent:main:main" },
+    { id: "question-a", threadId: "agent:main:other" },
+  ])("does not project another request's unsent answer into $threadId/$id", async (next) => {
+    const first = record({
+      id: "question-a",
+      source: "user_question",
+      payload: { question: "Which color?", options: ["Blue"] },
+    });
+    const { el } = await mountModal(buildApprovalQueue([first]));
+    async function fields() {
+      await el.updateComplete;
+      const card = el.shadowRoot!.querySelector<MetreAskCard>("metre-ask-card")!;
+      await card.updateComplete;
+      return {
+        input: card.shadowRoot!.querySelector<HTMLInputElement>(".ask-card__freetext-input")!,
+        submit: card.shadowRoot!.querySelector<HTMLButtonElement>(".ask-card__btn--primary")!,
+      };
+    }
+
+    const original = await fields();
+    original.input.value = "my unsubmitted draft";
+    original.input.dispatchEvent(new Event("input"));
+    // A replay rebuild for the same request must not erase ongoing typing.
+    el.queue = buildApprovalQueue([{ ...first }]);
+    const replay = await fields();
+    expect(replay.input).toBe(original.input);
+    expect(replay.input.value).toBe("my unsubmitted draft");
+    expect(replay.submit.disabled).toBe(false);
+
+    // Equal question text is not evidence that this is the same request.
+    el.queue = buildApprovalQueue([{ ...first, ...next }]);
+    const replacement = await fields();
+    expect(replacement.input.value).toBe("");
+    expect(replacement.submit.disabled).toBe(true);
+  });
+
   it("renders metre-ask-card instead of the approve/reject card for a user_question item with a valid payload", async () => {
     const queue = buildApprovalQueue([
       record({ source: "user_question", payload: { question: "继续吗？", options: ["是", "否"] } }),
@@ -276,5 +337,187 @@ describe("metre-approval-modal / ask_user routing", () => {
     const { el } = await mountModal(buildApprovalQueue([], [child]));
     const badge = el.shadowRoot!.querySelector(".approval-card__badge")?.textContent?.trim();
     expect(badge).toBe("子会话：清理构建缓存");
+  });
+});
+
+describe("metre-approval-modal / 始终允许", () => {
+  it("resolveAlwaysAllowPattern reads the first argv token from a structured exec_approval payload", () => {
+    const item = { ...record(), isDescendant: false, payload: { command: "git push", commandArgv: ["git", "push"] } };
+    expect(resolveAlwaysAllowPattern(item)).toBe("git");
+  });
+
+  it("resolveAlwaysAllowPattern falls back to the first whitespace token of plain text", () => {
+    const item = { ...record(), isDescendant: false, payload: "rm -rf tmp/" };
+    expect(resolveAlwaysAllowPattern(item)).toBe("rm");
+  });
+
+  it("resolveAlwaysAllowPattern returns null for a non exec_approval source", () => {
+    const item = {
+      ...record({ source: "user_question", payload: { question: "继续吗？", options: [] } }),
+      isDescendant: false,
+    };
+    expect(resolveAlwaysAllowPattern(item)).toBeNull();
+  });
+
+  it("hides the 始终允许 button when the controller was not wired with an allowlist gateway", async () => {
+    const controller = new ApprovalController(createPort(async () => ({})), "agent:main:main");
+    const queue = buildApprovalQueue([record({ payload: { command: "git push" } })]);
+    const { el } = await mountModal(queue, controller);
+
+    const buttons = [...el.shadowRoot!.querySelectorAll(".approval-card__actions button")].map(
+      (button) => button.textContent?.trim(),
+    );
+    expect(buttons).not.toContain("始终允许");
+  });
+
+  it("writes the allowlist entry then resolves when 始终允许 is clicked", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway, getFile } = makeAllowlistGateway({ version: 1 });
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+    const onQueueChanged = vi.fn();
+    const queue = buildApprovalQueue([record({ payload: { command: "git push" } })]);
+    const { el } = await mountModal(queue, controller, onQueueChanged);
+
+    const buttons = [...el.shadowRoot!.querySelectorAll(".approval-card__actions button")];
+    const alwaysButton = buttons.find((button) => button.textContent?.trim() === "始终允许") as HTMLButtonElement;
+    expect(alwaysButton).toBeTruthy();
+    alwaysButton.click();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(getFile().agents?.metre?.allowlist).toEqual([{ pattern: "git" }]);
+    expect(requestSpy).toHaveBeenCalledWith(
+      "thread.pending.resolve",
+      expect.objectContaining({ requestId: "req-1" }),
+    );
+    expect(onQueueChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an inline error and keeps the card open when the allowlist write fails", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const gateway: ExecApprovalsGateway = {
+      get: vi.fn(async () => ({ file: { version: 1 }, hash: "h0" })),
+      set: vi.fn(async () => {
+        throw new Error("写入允许清单失败");
+      }),
+    };
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+    const queue = buildApprovalQueue([record({ payload: { command: "git push" } })]);
+    const { el } = await mountModal(queue, controller);
+
+    const buttons = [...el.shadowRoot!.querySelectorAll(".approval-card__actions button")];
+    const alwaysButton = buttons.find((button) => button.textContent?.trim() === "始终允许") as HTMLButtonElement;
+    alwaysButton.click();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    await el.updateComplete;
+
+    expect(requestSpy).not.toHaveBeenCalled();
+    expect(el.shadowRoot!.querySelector(".approval-card__error")?.textContent).toContain("写入允许清单失败");
+    const dialog = el.shadowRoot!.querySelector("dialog.approval-dialog") as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+  });
+});
+
+describe("queued native exec approval descriptions", () => {
+  it("distinguishes two queued approvals by the same sanitized command displayed by the primary card", async () => {
+    const queue = buildApprovalQueue([
+      record({ id: "fixture-primary", payload: { command: "echo fixture-primary" } }),
+      record({
+        id: "fixture-A",
+        createdAt: 200,
+        payload: { approvalKind: "exec", approvalId: "fixture-A", command: "echo fixture-A" },
+      }),
+      record({
+        id: "fixture-B",
+        createdAt: 300,
+        payload: { approvalKind: "exec", approvalId: "fixture-B", command: "echo fixture-B" },
+      }),
+    ]);
+    const { el } = await mountModal(queue, null);
+    const rows = Array.from(el.shadowRoot!.querySelectorAll(".approval-queue-row"));
+    expect(rows).toHaveLength(2);
+    expect(el.controller).toBeNull();
+    expect(el.shadowRoot!.querySelector(".approval-card__body")?.textContent).toBe("echo fixture-primary");
+
+    const described = rows.map((row) => {
+      const description = row.querySelector(".approval-queue-row__command")!;
+      expect(description.tagName).toBe("CODE");
+      const controls = Array.from(row.querySelectorAll("button"));
+      expect(controls.map((button) => button.textContent?.trim())).toEqual(["拒绝", "允许"]);
+      expect(controls.map((button) => button.getAttribute("aria-describedby"))).toEqual([
+        description.id,
+        description.id,
+      ]);
+      expect(el.shadowRoot!.getElementById(description.id)).toBe(description);
+      return { id: description.id, text: description.textContent };
+    });
+    expect(described.map(({ text }) => text)).toEqual(["echo fixture-A", "echo fixture-B"]);
+    expect(new Set(described.map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("only projects a matching native request's display field, never an arbitrary or nested payload", async () => {
+    const queue = buildApprovalQueue([
+      record({ id: "fixture-primary", payload: { command: "echo fixture-primary" } }),
+      record({
+        id: "fixture-safe",
+        createdAt: 200,
+        payload: {
+          approvalKind: "exec",
+          approvalId: "fixture-safe",
+          command: "echo fixture-safe",
+          commandArgv: ["sentinel-raw-args"],
+          env: { TEST_ONLY: "sentinel-environment" },
+        },
+      }),
+      record({
+        id: "fixture-unmarked",
+        createdAt: 300,
+        payload: { command: "echo sentinel-unmarked" },
+      }),
+      record({
+        id: "fixture-other-id",
+        createdAt: 400,
+        payload: {
+          approvalKind: "exec",
+          approvalId: "not-the-queued-request",
+          command: "echo sentinel-mismatched",
+        },
+      }),
+      record({
+        id: "fixture-no-display",
+        createdAt: 500,
+        payload: {
+          approvalKind: "exec",
+          approvalId: "fixture-no-display",
+          systemRunPlan: { commandText: "echo sentinel-nested" },
+        },
+      }),
+      record({
+        id: "fixture-question",
+        source: "user_question",
+        createdAt: 600,
+        payload: {
+          question: "sentinel-other-kind",
+          options: ["fixture"],
+          command: "echo sentinel-other-kind",
+          approvalKind: "exec",
+          approvalId: "fixture-question",
+        },
+      }),
+    ]);
+    const { el } = await mountModal(queue, null);
+    const list = el.shadowRoot!.querySelector(".approval-queue-rest")!;
+    expect(list.querySelectorAll(".approval-queue-row")).toHaveLength(5);
+    expect(Array.from(list.querySelectorAll("code")).map((node) => node.textContent)).toEqual([
+      "echo fixture-safe",
+    ]);
+    expect(list.querySelectorAll("button[aria-describedby]")).toHaveLength(2);
+    expect(list.textContent).not.toContain("sentinel-");
+    expect(el.controller).toBeNull();
   });
 });

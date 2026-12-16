@@ -1,11 +1,13 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import type { GatewayBrowserClient, GatewayHelloOk } from "../../../api/gateway.ts";
 import type { ArtifactDownloadResult, SessionWorkspaceListResult } from "../../../api/types.ts";
 import { icons } from "../../../components/icons.ts";
 import "../../../components/tooltip.ts";
 import { t } from "../../../i18n/index.ts";
 import { copyToClipboard } from "../../../lib/clipboard.ts";
+import { pinkieIconMarkup } from "../../../lib/pinkie-icons.ts";
 import {
   scopedAgentParamsForSession,
   type SessionCapability,
@@ -20,6 +22,7 @@ import {
   createWorkspaceFocusPresenter,
   type WorkspaceFocusPresenter,
 } from "../../../lib/workspace-focus/index.ts";
+import { scheduleWorkspaceRailEntriesSync } from "../workspace-rail-entries.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 
 export type SessionWorkspaceProps = {
@@ -550,6 +553,24 @@ function renderWorkspaceRailSection(
 // click listener doesn't leak across session switches.
 const workspaceFocusPresenters = new WeakMap<HTMLElement, WorkspaceFocusPresenter>();
 
+/**
+ * K6 laolao-link-viewer.js rail launcher ("打开浏览器"). Shown only in Pinkie
+ * mode and, in an expanded rail, only while the browser workspace is split or
+ * docked (styles/boot/861-link-viewer.css). The click is handled by the chat
+ * pane's link-viewer controller, like chat links.
+ */
+function renderBrowserLauncher(): TemplateResult {
+  // Static markup from the icon registry (no user data).
+  return html`<button
+    id="laolao-browser-workspace-entry"
+    type="button"
+    title="打开浏览器"
+    aria-label="打开浏览器"
+  >
+    ${unsafeHTML(pinkieIconMarkup("globe"))}
+  </button>`;
+}
+
 export function renderSessionWorkspaceRail(
   sessionWorkspace: SessionWorkspaceProps | undefined,
 ): TemplateResult | typeof nothing {
@@ -575,6 +596,7 @@ export function renderSessionWorkspaceRail(
       <aside
         class="chat-workspace-rail chat-workspace-rail--collapsed"
         aria-label=${t("chat.workspaceFiles.label")}
+        ${ref(() => scheduleWorkspaceRailEntriesSync())}
       >
         <openclaw-tooltip .content=${t("chat.workspaceFiles.expand")}>
           <button
@@ -592,7 +614,7 @@ export function renderSessionWorkspaceRail(
         <span class="chat-workspace-rail__collapsed-icon" aria-hidden="true"
           >${icons.fileText}</span
         >
-        ${terminalButton}
+        ${terminalButton} ${renderBrowserLauncher()}
       </aside>
     `;
   }
@@ -870,7 +892,11 @@ export function renderSessionWorkspaceRail(
           </div>
         `;
   return html`
-    <aside class="chat-workspace-rail" aria-label=${t("chat.workspaceFiles.label")}>
+    <aside
+      class="chat-workspace-rail"
+      aria-label=${t("chat.workspaceFiles.label")}
+      ${ref(() => scheduleWorkspaceRailEntriesSync())}
+    >
       <div class="chat-workspace-rail__header">
         <div class="chat-workspace-rail__title">
           <span class="chat-workspace-rail__eyebrow">${t("chat.workspaceFiles.workspace")}</span>
@@ -964,6 +990,7 @@ export function renderSessionWorkspaceRail(
           presenter.decorate(rail);
         })}
       ></span>
+      ${renderBrowserLauncher()}
     </aside>
   `;
 }

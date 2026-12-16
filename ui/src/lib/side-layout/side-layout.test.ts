@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { startSideLayoutWatcher, syncMoreButton } from "./side-layout.ts";
 import type { SideLayoutWindow } from "./side-layout.ts";
 
-const CSS_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "../../styles/side-layout.css");
+const CSS_PATH = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../styles/boot/859-side-layout.css",
+);
 
 const readCss = (): string => readFileSync(CSS_PATH, "utf8");
 

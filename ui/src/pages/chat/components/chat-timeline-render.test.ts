@@ -1,8 +1,22 @@
 import { html, render } from "lit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MessageGroup, ToolCard } from "../../../lib/chat/chat-types.ts";
 import type { TimelineItem } from "../chat-timeline.ts";
-import { renderTimelineMessageGroup, renderTimelineStep } from "./chat-timeline-render.ts";
+import { createProcessCardController } from "../process-card-controller.ts";
+import {
+  renderTimelineGroup,
+  renderTimelineMessageGroup,
+  renderTimelineStep,
+} from "./chat-timeline-render.ts";
+import type { ProcessStatusPill } from "./process-status-pill.ts";
+import type { ProcessThinkingBox } from "./process-thinking-box.ts";
+
+// These rendered step/status slots do not contain math; leave optional KaTeX
+// asset loading to the markdown renderer's own tests.
+vi.mock("../../../lib/rich-math/render-markdown-math.ts", () => ({
+  renderMarkdownMath: () => {},
+  hasPendingMath: () => false,
+}));
 
 function mount(template: unknown): HTMLElement {
   const host = document.createElement("div");
@@ -90,5 +104,71 @@ describe("renderTimelineMessageGroup", () => {
       renderTimelineMessageGroup(group, { showReasoning: false, showToolCalls: false }),
     );
     expect(host.querySelector(".chat-group")).toBeNull();
+  });
+});
+
+describe("process snapshots in the real timeline view", () => {
+  it("feeds only the owning card's native thinking and status slots", async () => {
+    const session = "agent:main:second";
+    const key = "pinkie:process:agent:main:second:run:r";
+    const controller = createProcessCardController({
+      getSessionKey: () => session,
+      resolveCardKey: () => key,
+      reducedMotion: () => true,
+      storage: { getItem: () => null, setItem: () => {} },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      controller.start();
+      const emit = (stream: string, data: Record<string, unknown>) =>
+        controller.handleGatewayEvent("agent", { runId: "r", sessionKey: session, stream, data });
+      emit("lifecycle", { phase: "start" });
+      emit("thinking", { delta: "one real thought" });
+      emit("tool", { phase: "start", name: "read" });
+      const snapshot = controller.getSnapshot(key);
+      expect(snapshot.statusState).toBe("working");
+      const card = (id: string) =>
+        ({
+          kind: "group",
+          key: id,
+          role: "assistant",
+          messages: [],
+          timestamp: 1,
+          isProcessCard: true,
+          processLive: true,
+          processRows: [],
+          processRowCount: 1,
+        }) as TimelineItem;
+      render(
+        [key, "unrelated"].map((id) =>
+          renderTimelineGroup(
+            card(id),
+            session,
+            () => null,
+            () => snapshot,
+          ),
+        ),
+        host,
+      );
+      const pills = [...host.querySelectorAll<ProcessStatusPill>("laolao-process-status")];
+      const slots = [...host.querySelectorAll<ProcessThinkingBox>("laolao-process-thinking")];
+      await Promise.all([...pills, ...slots].map((el) => el.updateComplete));
+      expect(pills[0].view).toEqual({
+        state: "working",
+        phrase: snapshot.statusPhrase,
+        time: snapshot.statusTime,
+      });
+      expect(pills[0].querySelector(".pinkie-status__phrase")?.textContent).toBe(
+        snapshot.statusPhrase,
+      );
+      expect(slots[0].episodes[0].typing).toEqual(snapshot.typingViews[0]);
+      expect(slots[0].textContent).toContain("one real thought");
+      expect(pills[1].view).toBeNull();
+      expect(host.querySelector('[data-pinkie-process="unrelated"] .pinkie-thinking')).toBeNull();
+    } finally {
+      controller.dispose();
+      host.remove();
+    }
   });
 });

@@ -2,7 +2,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { styleMap } from "lit/directives/style-map.js";
-import type { SessionsListResult } from "../../api/types.ts";
+import type { ModelCatalogEntry, SessionsListResult } from "../../api/types.ts";
 import type { ChatSendShortcut } from "../../app/settings.ts";
 import { icons } from "../../components/icons.ts";
 import type { ProviderQuotaPillProps } from "../../components/provider-quota-pill.ts";
@@ -15,10 +15,12 @@ import type {
 } from "../../lib/chat/chat-types.ts";
 import type { ChatSideResult } from "../../lib/chat/side-result.ts";
 import type { EmbedSandboxMode } from "../../lib/chat/tool-display.ts";
+import type { CheckpointButtonView, CheckpointDialogView } from "./checkpoint-native.ts";
 import {
   handleChatAttachmentDrop,
   renderChatComposer,
   resetChatComposerState,
+  type ChatComposerResearch,
 } from "./components/chat-composer.ts";
 import {
   renderSessionWorkspaceRail,
@@ -38,7 +40,15 @@ import {
   resetChatThreadPresentationState,
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
+import type { ProcessSnapshotGetter } from "./components/chat-timeline-render.ts";
+import type {
+  SideBySidePanelHandlers,
+  SideBySidePanelView,
+} from "./components/side-by-side-panel.ts";
+import { renderCheckpointDialog } from "./components/checkpoint-view.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
+import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
+import type { QueueSteerView } from "./queue-steer-native.ts";
 import type { RealtimeTalkConversationEntry } from "./realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./realtime-talk.ts";
 import type { ChatRunUiStatus } from "./run-lifecycle.ts";
@@ -121,6 +131,8 @@ export type ChatProps = {
   onQueueRemove: (id: string) => void;
   onQueueRetry?: (id: string) => void;
   onQueueSteer?: (id: string) => void;
+  /** K6 queue-steer: follow-up toggle + queue row labels. */
+  followUp?: QueueSteerView | null;
   onGoalCommand?: (command: string) => void;
   onDismissSideResult?: () => void;
   onNewSession: () => void;
@@ -142,13 +154,34 @@ export type ChatProps = {
   onChatScroll?: (event: Event) => void;
   basePath?: string;
   composerControls?: TemplateResult | typeof nothing;
+  /** K6-8d native side-by-side toggle + model-pair row, forwarded to the composer. */
+  sideBySideControls?: TemplateResult | typeof nothing;
+  /** K6 composer-tray: the 「深度研究」 switch; omitted when the pane has no gateway. */
+  research?: ChatComposerResearch;
   replyTarget?: { messageId: string; text: string; senderLabel?: string | null } | null;
   onClearReply?: () => void;
   onSetReply?: (target: { messageId: string; text: string; senderLabel?: string | null }) => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  onEditMessage?: (detail: { messageKey: string; entryId: string; text: string }) => void;
+  onEditMessage?: (detail: {
+    messageKey: string;
+    entryId: string;
+    text: string;
+  }) => void | boolean | Promise<boolean>;
+  messageActions?: MessageActionsRuntime;
+  messageActionsVersion?: number;
+  messageActionModels?: ModelCatalogEntry[];
+  /** K6 checkpoint (「回到这一轮之前」): null while the native layer stands down. */
+  checkpoint?: CheckpointButtonView | null;
+  checkpointVersion?: number;
+  checkpointDialog?: CheckpointDialogView | null;
   sessionWorkspace?: SessionWorkspaceProps;
+  /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
+  getProcessSnapshot?: ProcessSnapshotGetter;
+  processCardRenderVersion?: number;
+  /** K6-8d native side-by-side comparison panel, forwarded to the thread. */
+  sideBySidePanel?: SideBySidePanelView | null;
+  sideBySidePanelHandlers?: SideBySidePanelHandlers;
 };
 
 export function resetChatViewState(paneId?: string) {
@@ -202,6 +235,15 @@ export function renderChat(props: ChatProps) {
     onSetReply: props.onSetReply,
     isPaneBusy: props.isPaneBusy,
     onEditMessage: props.onEditMessage,
+    getProcessSnapshot: props.getProcessSnapshot,
+    processCardRenderVersion: props.processCardRenderVersion,
+    sideBySidePanel: props.sideBySidePanel,
+    sideBySidePanelHandlers: props.sideBySidePanelHandlers,
+    messageActions: props.messageActions,
+    messageActionsVersion: props.messageActionsVersion,
+    checkpoint: props.checkpoint,
+    checkpointVersion: props.checkpointVersion,
+    messageActionModels: props.messageActionModels,
     onFocusComposer: () =>
       chatSection
         ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
@@ -239,6 +281,8 @@ export function renderChat(props: ChatProps) {
     realtimeTalkDetail: props.realtimeTalkDetail,
     realtimeTalkConversation: props.realtimeTalkConversation,
     composerControls: props.composerControls,
+    sideBySideControls: props.sideBySideControls,
+    research: props.research,
     getDraft: props.getDraft,
     onDraftChange: props.onDraftChange,
     onRequestUpdate: requestUpdate,
@@ -252,6 +296,7 @@ export function renderChat(props: ChatProps) {
     onQueueRemove: props.onQueueRemove,
     onQueueRetry: props.onQueueRetry,
     onQueueSteer: props.onQueueSteer,
+    followUp: props.followUp,
     onGoalCommand: props.onGoalCommand,
     onDismissSideResult: props.onDismissSideResult,
     onNewSession: props.onNewSession,
@@ -353,7 +398,7 @@ export function renderChat(props: ChatProps) {
               class="chat-main"
               style="flex: ${sidebarOpen ? `0 1 ${splitRatio * 100}%` : "1 1 100%"}"
             >
-              ${thread} ${chatColumnFooter}
+              ${thread} ${chatColumnFooter} ${renderCheckpointDialog(props.checkpointDialog)}
             </div>
 
             ${sidebarOpen

@@ -12,6 +12,15 @@
 
 import type { ThreadEventEnvelope } from "../transport/rpc-types.js";
 import { isThreadEventEnvelope } from "../transport/rpc-types.js";
+import {
+  mergeAssistantDeltaEnvelopes,
+  projectBackgroundWork,
+  projectThreadLifecycle,
+  projectThreadLineage,
+  type BackgroundWorkProjectionItem,
+  type SubagentLineageItem,
+  type ThreadLifecycleProjection,
+} from "./thread-projections.js";
 
 export interface SessionReplacedCopy {
   readonly label: string;
@@ -63,6 +72,8 @@ export interface EventTurnItem {
   readonly threadId: string;
   readonly kind: string;
   readonly envelope: ThreadEventEnvelope;
+  /** Fold key for subagent.* events (explicit child key, else payload id); NOT a navigation target. */
+  readonly foldKey?: string;
 }
 
 export type ThreadTurnItem = SessionReplacedBannerItem | ContinuationWakeHintItem | EventTurnItem;
@@ -107,7 +118,25 @@ function toContinuationWakeHint(envelope: ThreadEventEnvelope): ContinuationWake
   };
 }
 
+const SUBAGENT_KINDS: ReadonlySet<string> = new Set([
+  "subagent.updated",
+  "subagent.started",
+  "subagent.completed",
+  "subagent.failed",
+  "subagent_spawn",
+  "subagent_report",
+]);
+
+function readChildThreadId(envelope: ThreadEventEnvelope): string | null {
+  return (
+    readStringField(envelope.payload, "childThreadId") ??
+    readStringField(envelope.payload, "childSessionKey") ??
+    readStringField(envelope.payload, "id")
+  );
+}
+
 function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
+  const foldKey = SUBAGENT_KINDS.has(envelope.kind) ? readChildThreadId(envelope) : null;
   return {
     type: "event",
     id: `ev-${envelope.sequence}`,
@@ -115,7 +144,45 @@ function toEventTurnItem(envelope: ThreadEventEnvelope): EventTurnItem {
     threadId: envelope.threadId,
     kind: envelope.kind,
     envelope,
+    ...(foldKey ? { foldKey } : {}),
   };
+}
+
+function mergeSubagentItem(prev: EventTurnItem, next: EventTurnItem): EventTurnItem {
+  const a = prev.envelope.payload;
+  const b = next.envelope.payload;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
+    return next;
+  }
+  return {
+    ...next,
+    envelope: {
+      ...next.envelope,
+      payload: { ...(a as Record<string, unknown>), ...(b as Record<string, unknown>) },
+    },
+  };
+}
+
+/**
+ * Folds repeated subagent.* events for the same child into a single timeline
+ * card: keeps the first occurrence's position, shows the latest envelope.
+ */
+function foldSubagentItems(items: readonly ThreadTurnItem[]): readonly ThreadTurnItem[] {
+  const firstIndex = new Map<string, number>();
+  const out: ThreadTurnItem[] = [];
+  for (const item of items) {
+    if (item.type === "event" && item.foldKey) {
+      const at = firstIndex.get(item.foldKey);
+      if (at !== undefined) {
+        const prev = out[at];
+        out[at] = prev && prev.type === "event" ? mergeSubagentItem(prev, item) : item;
+        continue;
+      }
+      firstIndex.set(item.foldKey, out.length);
+    }
+    out.push(item);
+  }
+  return out;
 }
 
 function toTurnItem(envelope: ThreadEventEnvelope): ThreadTurnItem {
@@ -127,6 +194,83 @@ function toTurnItem(envelope: ThreadEventEnvelope): ThreadTurnItem {
     default:
       return toEventTurnItem(envelope);
   }
+}
+
+function isCodexPlanStep(step: unknown): boolean {
+  if (typeof step === "string") {
+    return step.trim().length > 0;
+  }
+  if (typeof step !== "object" || step === null || Array.isArray(step)) {
+    return false;
+  }
+  const { step: label, status } = step as Record<string, unknown>;
+  return (
+    typeof label === "string" &&
+    label.trim().length > 0 &&
+    (status === undefined ||
+      status === "pending" ||
+      status === "inProgress" ||
+      status === "in_progress" ||
+      status === "completed")
+  );
+}
+
+/** Only the two exact Codex wire shapes are understood here. Retain unknown and mixed payloads. */
+function codexPlanSignal(
+  event: ThreadEventEnvelope,
+): { turnId: string; kind: "fragment" | "checklist" } | null {
+  const value = event.payload;
+  if (event.kind !== "plan.updated" || typeof value !== "object" || value === null) {
+    return null;
+  }
+  const keys = Object.keys(value);
+  const { provider, turnId, delta, plan } = value as Record<string, unknown>;
+  if (
+    keys.length !== 3 ||
+    !keys.includes("provider") ||
+    !keys.includes("turnId") ||
+    provider !== "codex" ||
+    typeof turnId !== "string" ||
+    !turnId.trim()
+  ) {
+    return null;
+  }
+  if (keys.includes("delta") && typeof delta === "string" && delta.trim()) {
+    return { turnId, kind: "fragment" };
+  }
+  if (keys.includes("plan") && Array.isArray(plan) && plan.length > 0) {
+    for (const step of plan) {
+      if (!isCodexPlanStep(step)) {
+        return null;
+      }
+    }
+    return { turnId, kind: "checklist" };
+  }
+  return null;
+}
+
+/** A later checklist replaces earlier wire fragments in the same turn, not an open preview. */
+function hideSupersededCodexPlanFragments(
+  events: readonly ThreadEventEnvelope[],
+): readonly ThreadEventEnvelope[] {
+  const laterPlans = new Map<string, Set<string>>();
+  const superseded = new Set<ThreadEventEnvelope>();
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i]!;
+    const { threadId } = event;
+    if (event.kind === "session_closed" || event.kind === "session_replaced") {
+      laterPlans.delete(threadId);
+    }
+    const signal = codexPlanSignal(event);
+    if (signal?.kind === "checklist") {
+      const turns = laterPlans.get(threadId) ?? new Set();
+      turns.add(signal.turnId);
+      laterPlans.set(threadId, turns);
+    } else if (signal?.kind === "fragment" && laterPlans.get(threadId)?.has(signal.turnId)) {
+      superseded.add(event);
+    }
+  }
+  return superseded.size > 0 ? events.filter((event) => !superseded.has(event)) : events;
 }
 
 /**
@@ -141,7 +285,8 @@ function toTurnItem(envelope: ThreadEventEnvelope): ThreadTurnItem {
  * replay and a buffered live envelope for the same sequence observed before
  * reconciliation settles). Collapsing duplicates here keeps the rendered
  * timeline consistent -- one turn-item per sequence -- regardless of how
- * that transient overlap is shaped upstream.
+ * that transient overlap is shaped upstream. The Codex plan pass is display-only
+ * and may omit earlier fragments already represented by a later checklist.
  */
 export function projectTurnItems(events: readonly unknown[]): readonly ThreadTurnItem[] {
   const valid = events.filter(isThreadEventEnvelope);
@@ -150,7 +295,34 @@ export function projectTurnItems(events: readonly unknown[]): readonly ThreadTur
     bySequence.set(envelope.sequence, envelope);
   }
   const sorted = [...bySequence.values()].toSorted((a, b) => a.sequence - b.sequence);
-  return sorted.map(toTurnItem);
+  const merged = mergeAssistantDeltaEnvelopes(sorted);
+  return foldSubagentItems(hideSupersededCodexPlanFragments(merged).map(toTurnItem));
+}
+
+export interface ThreadSnapshotProjection {
+  readonly items: readonly ThreadTurnItem[];
+  readonly lifecycle: ThreadLifecycleProjection;
+  readonly background: readonly BackgroundWorkProjectionItem[];
+  readonly lineage: readonly SubagentLineageItem[];
+  readonly lastSequence: number;
+}
+
+/**
+ * Projects a thread's envelope window into all derived views in one pure pass:
+ * merged timeline items, 8-state run lifecycle, background jobs, and subagent lineage.
+ */
+export function projectThreadSnapshot(events: readonly unknown[]): ThreadSnapshotProjection {
+  const items = projectTurnItems(events);
+  const lifecycle = projectThreadLifecycle(events);
+  const background = projectBackgroundWork(events);
+  const lineage = projectThreadLineage(events);
+  return {
+    items,
+    lifecycle,
+    background,
+    lineage,
+    lastSequence: lifecycle.lastSequence,
+  };
 }
 
 export interface ScrollAnchorInput {
@@ -178,3 +350,27 @@ export function shouldStickToBottom(input: ScrollAnchorInput): boolean {
   }
   return input.wasAtBottom;
 }
+
+export {
+  filterUnconfirmedOptimistic,
+  historyMessageToTurnItem,
+  mergeThreadTimeline,
+  optimisticMessageToTurnItem,
+  ThreadHistoryState,
+  type MergeThreadTimelineInput,
+  type OptimisticUserMessage,
+  type ThreadHistoryStateOptions,
+} from "./thread-history.js";
+
+export {
+  mergeActiveBackgroundJobs,
+  mergeAssistantDeltaEnvelopes,
+  projectBackgroundWork,
+  projectThreadLifecycle,
+  projectThreadLineage,
+  type BackgroundWorkProjectionItem,
+  type BackgroundWorkStatus,
+  type RunLifecycleState,
+  type SubagentLineageItem,
+  type ThreadLifecycleProjection,
+} from "./thread-projections.js";

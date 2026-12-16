@@ -70,7 +70,7 @@ function parseCustomProperties(block: string): Record<string, string> {
   const re = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(block)) !== null) {
-    vars[match[1]] = match[2].trim();
+    vars[match[1]!] = match[2]!.trim();
   }
   return vars;
 }
@@ -97,14 +97,14 @@ const tokensDarkBase = onlyHexValues(
 );
 
 const lightSurfaces = {
-  bg: tokensLightBase["--metre-bg"],
-  surface: tokensLightBase["--metre-surface"],
-  card: tokensLightBase["--metre-card"],
+  bg: tokensLightBase["--metre-bg"]!,
+  surface: tokensLightBase["--metre-surface"]!,
+  card: tokensLightBase["--metre-card"]!,
 };
 const darkSurfaces = {
-  bg: tokensDarkBase["--metre-bg"],
-  surface: tokensDarkBase["--metre-surface"],
-  card: tokensDarkBase["--metre-card"],
+  bg: tokensDarkBase["--metre-bg"]!,
+  surface: tokensDarkBase["--metre-surface"]!,
+  card: tokensDarkBase["--metre-card"]!,
 };
 
 // --- High-contrast overrides: data-attribute path --------------------------
@@ -154,25 +154,25 @@ const hcThemes: readonly HcTheme[] = [
 describe("theme-accessibility.css high-contrast overrides meet WCAG AAA", () => {
   it.each(hcThemes)("$name: body text (--metre-text) >= 7:1 on every surface", ({ vars, surfaces }) => {
     for (const surface of Object.values(surfaces)) {
-      expect(contrastRatio(vars["--metre-text"], surface)).toBeGreaterThanOrEqual(BODY_TEXT_AAA_MIN);
+      expect(contrastRatio(vars["--metre-text"]!, surface)).toBeGreaterThanOrEqual(BODY_TEXT_AAA_MIN);
     }
   });
 
   it.each(hcThemes)("$name: secondary text (--metre-muted) >= 4.5:1 on every surface", ({ vars, surfaces }) => {
     for (const surface of Object.values(surfaces)) {
-      expect(contrastRatio(vars["--metre-muted"], surface)).toBeGreaterThanOrEqual(SECONDARY_MIN);
+      expect(contrastRatio(vars["--metre-muted"]!, surface)).toBeGreaterThanOrEqual(SECONDARY_MIN);
     }
   });
 
   it.each(hcThemes)("$name: border (--metre-border) >= 4.5:1 on every surface", ({ vars, surfaces }) => {
     for (const surface of Object.values(surfaces)) {
-      expect(contrastRatio(vars["--metre-border"], surface)).toBeGreaterThanOrEqual(SECONDARY_MIN);
+      expect(contrastRatio(vars["--metre-border"]!, surface)).toBeGreaterThanOrEqual(SECONDARY_MIN);
     }
   });
 
   it.each(hcThemes)("$name: accent / focus ring (--metre-accent) >= 4.5:1 on every surface", ({ vars, surfaces }) => {
     for (const surface of Object.values(surfaces)) {
-      expect(contrastRatio(vars["--metre-accent"], surface)).toBeGreaterThanOrEqual(SECONDARY_MIN);
+      expect(contrastRatio(vars["--metre-accent"]!, surface)).toBeGreaterThanOrEqual(SECONDARY_MIN);
     }
   });
 
@@ -186,7 +186,7 @@ describe("theme-accessibility.css high-contrast overrides meet WCAG AAA", () => 
 
   it("--metre-focus-ring tracks --metre-accent in every high-contrast variant", () => {
     for (const theme of hcThemes) {
-      expect(theme.vars["--metre-focus-ring"]).toBe(theme.vars["--metre-accent"]);
+      expect(theme.vars["--metre-focus-ring"]!).toBe(theme.vars["--metre-accent"]!);
     }
   });
 });

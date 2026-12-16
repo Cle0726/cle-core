@@ -47,6 +47,15 @@ import {
 import { renderWelcomeState } from "./components/chat-welcome.ts";
 import { describeRunStatus } from "./run-status-describe.ts";
 
+// unit tests run with isolate: false, so an earlier file in this worker (for
+// example chat-timeline-render.test.ts) may have already evaluated
+// ./components/chat-message.ts for real, which defeats the vi.mock calls in
+// this file. Drop the module cache before this file's imports are evaluated so
+// the graph below is re-imported with this file's mocks applied.
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
 const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
   vi.fn(async (state: ChatHeaderTestState) => {
     const agentId = state.agentsSelectedId ?? "main";
@@ -57,6 +66,12 @@ const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
     state.toolsEffectiveResult = { agentId, profile: "coding", groups: [] };
   }),
 );
+// None of the composer, routing or timeline-view behaviors under test require
+// the optional math renderer's stylesheet or browser-side math typesetting.
+vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
+  renderMarkdownMath: () => {},
+  hasPendingMath: () => false,
+}));
 const buildChatItemsMock = vi.hoisted(() =>
   vi.fn((props: { messages: unknown[]; stream: string | null; streamStartedAt: number | null }) => {
     if (
@@ -208,7 +223,13 @@ vi.mock("./chat-thread.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("./components/chat-message.ts", () => ({
+vi.mock("./components/chat-message.ts", async (importOriginal) => ({
+  // Keep the real exports this file does not override: with isolate: false an
+  // earlier or later file in the same worker can evaluate chat-message.ts
+  // through this mock, and a closed factory hides renderGroupedMessage from
+  // chat-timeline-render.ts.
+  ...(await importOriginal<typeof import("./components/chat-message.ts")>()),
+  editingMessageSignature: () => "[]",
   getAssistantAttachmentAvailabilityRenderVersion: () => assistantAttachmentRenderVersionMock.value,
   renderMessageGroup: renderMessageGroupMock,
   renderStreamGroup: (parts: Array<{ kind: string; text?: string }>) => {
@@ -637,6 +658,25 @@ function renderChatView(overrides: Partial<Parameters<typeof renderChat>[0]> = {
 }
 
 describe("run status composer integration", () => {
+  it("does not render the fallback status alongside the native status bar", () => {
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, startedAt: 1000 },
+      plan: {
+        items: [
+          { text: "一", status: "completed" },
+          { text: "二", status: "in_progress" },
+        ],
+      },
+    });
+    const container = renderChatView({
+      pinkieRunStatus: view,
+      runStatus: { phase: "in-progress", runId: "r", sessionKey: "main", occurredAt: 1000 },
+    });
+    expect(container.querySelectorAll(".pk-run")).toHaveLength(1);
+    expect(container.querySelector(".agent-chat__run-status")).toBeNull();
+  });
+
   it("renders a plan status and invokes stop only after a click", () => {
     const action = vi.fn();
     const view = describeRunStatus({
@@ -2221,6 +2261,81 @@ describe("chat composer IME composition", () => {
     expect(arrowEvent.defaultPrevented).toBe(false);
     expect(onSend).not.toHaveBeenCalled();
     expect(onHistoryKeydown).not.toHaveBeenCalled();
+  });
+
+  describe("history arrow keys re-render the recalled draft", () => {
+    function historyResult(preventDefault: boolean) {
+      return {
+        handled: true,
+        preventDefault,
+        restoreCaret: null,
+        decision: "handled:history-up" as const,
+        historyNavigationActiveBefore: false,
+        historyNavigationActiveAfter: true,
+        selectionStart: 0,
+        selectionEnd: 0,
+        valueLength: 0,
+      };
+    }
+
+    function setup(options: { recalled: string; preventDefault: boolean }) {
+      let hostDraft = "draft";
+      const onRequestUpdate = vi.fn();
+      const onHistoryKeydown = vi.fn(() => {
+        hostDraft = options.recalled;
+        return historyResult(options.preventDefault);
+      });
+      const container = renderChatView({
+        draft: "draft",
+        getDraft: () => hostDraft,
+        onDraftChange: (next: string) => {
+          hostDraft = next;
+        },
+        onHistoryKeydown,
+        onRequestUpdate,
+      });
+      const textarea = requireElement(
+        container,
+        ".agent-chat__composer-combobox > textarea",
+        "composer textarea",
+      ) as HTMLTextAreaElement;
+      textarea.value = "draft";
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowUp",
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(event);
+      return { event, onHistoryKeydown, onRequestUpdate };
+    }
+
+    it("requests an update when history swaps the host draft", () => {
+      const { event, onHistoryKeydown, onRequestUpdate } = setup({
+        recalled: "上一句问题",
+        preventDefault: true,
+      });
+
+      expect(onHistoryKeydown).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+      expect(onRequestUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips the update when the host draft already matches the textarea", () => {
+      const { event, onRequestUpdate } = setup({ recalled: "draft", preventDefault: true });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(onRequestUpdate).not.toHaveBeenCalled();
+    });
+
+    it("leaves the render alone when history lets the browser move the caret", () => {
+      const { event, onRequestUpdate } = setup({
+        recalled: "上一句问题",
+        preventDefault: false,
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(onRequestUpdate).not.toHaveBeenCalled();
+    });
   });
 
   it("does not force textarea resize during IME composition", () => {
@@ -4267,4 +4382,55 @@ describe("right-click Reply", () => {
     // Without onSetReply, the handler returns early and no menu is created
     expect(document.querySelector(".chat-reply-context-menu")).toBeNull();
   });
+});
+
+it("updates live process slots when only the pane snapshot version changes", async () => {
+  const key = "pinkie:process:main:run:fresh";
+  const item = {
+    kind: "group",
+    role: "assistant",
+    key,
+    messages: [],
+    timestamp: 1,
+    isProcessCard: true,
+    processRows: [],
+    processRowCount: 1,
+    processLive: true,
+  };
+  const items = [item] as unknown as ReturnType<typeof buildChatItemsMock>;
+  const { createProcessCardController } = await import("./process-card-controller.ts");
+  const controller = createProcessCardController({
+    getSessionKey: () => "main",
+    resolveCardKey: () => key,
+    reducedMotion: () => true,
+    storage: { getItem: () => null, setItem: () => {} },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    controller.start();
+    const emit = (stream: string, data: Record<string, unknown>) =>
+      controller.handleGatewayEvent("agent", { stream, data, runId: "fresh", sessionKey: "main" });
+    const props = createChatProps({ getProcessSnapshot: (id) => controller.getSnapshot(id) });
+    const paint = async (version: number) => {
+      buildChatItemsMock.mockReturnValueOnce(items);
+      render(renderChat({ ...props, processCardRenderVersion: version }), host);
+      await Promise.all(
+        [...host.querySelectorAll("laolao-process-status,laolao-process-thinking")].map(
+          (node) => (node as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete,
+        ),
+      );
+    };
+    emit("lifecycle", { phase: "start" });
+    await paint(1);
+    expect(host.querySelector(".pinkie-thinking__text")).toBeNull();
+    emit("thinking", { delta: "real update" });
+    emit("tool", { phase: "start", name: "read" });
+    await paint(2);
+    expect(host.querySelector(".pinkie-thinking__text")?.textContent).toBe("real update");
+    expect(host.querySelector(".pinkie-status-pill")?.getAttribute("data-state")).toBe("working");
+  } finally {
+    controller.dispose();
+    host.remove();
+  }
 });

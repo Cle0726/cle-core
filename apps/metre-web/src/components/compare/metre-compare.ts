@@ -16,8 +16,8 @@ import { customElement, property, state } from "lit/decorators.js";
 import {
   canDiscardBoth,
   canKeepSide,
+  focusOrder,
   getSide,
-  nextFocusTarget,
   resolveDiscardBoth,
   resolveKeepSide,
   type CompareFocusTarget,
@@ -37,6 +37,15 @@ const STATUS_LABEL: Readonly<Record<CompareSideState["status"], string>> = {
   error: "出错",
 };
 
+// Puts a space between Chinese and a Latin/digit edge of the model label
+// (「留下 model-alpha 这一边」), but leaves pure-Chinese labels tight
+// (「留下甲方这一边」).
+function formatKeepSideLabel(label: string): string {
+  const lead = /^[A-Za-z0-9]/.test(label) ? " " : "";
+  const trail = /[A-Za-z0-9]$/.test(label) ? " " : "";
+  return `留下${lead}${label}${trail}这一边`;
+}
+
 @customElement("metre-compare")
 export class MetreCompare extends LitElement {
   @property({ attribute: false }) model: CompareModel = {
@@ -52,6 +61,8 @@ export class MetreCompare extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      font-family: var(--metre-sans);
+      color: var(--metre-text);
     }
     .board {
       display: grid;
@@ -59,16 +70,19 @@ export class MetreCompare extends LitElement {
       gap: 1px;
       background: var(--metre-line);
       border: 1px solid var(--metre-line);
-      border-radius: 6px;
+      border-radius: 12px;
       overflow: hidden;
+      box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
     }
     .column {
-      background: var(--metre-surface);
+      background: var(--metre-card);
+      color: var(--metre-text);
       display: flex;
       flex-direction: column;
       min-height: 160px;
     }
     .column[data-resolved="kept"] {
+      background: var(--metre-accent-soft);
       outline: 2px solid var(--metre-accent);
       outline-offset: -2px;
     }
@@ -83,6 +97,7 @@ export class MetreCompare extends LitElement {
       padding: 8px 12px;
       border-bottom: 1px solid var(--metre-line);
       font-family: var(--metre-serif);
+      color: var(--metre-text);
     }
     .status {
       font-size: 0.85em;
@@ -96,6 +111,7 @@ export class MetreCompare extends LitElement {
       white-space: pre-wrap;
       overflow: auto;
       flex: 1;
+      color: var(--metre-text);
     }
     .error-message {
       color: var(--metre-danger);
@@ -107,12 +123,16 @@ export class MetreCompare extends LitElement {
       padding: 12px 0 0;
     }
     .action-bar button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
+      border-radius: 999px;
       padding: 6px 14px;
       cursor: pointer;
-      transition: border-color var(--motion-fast, 160ms) ease;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
     }
     .action-bar button:disabled {
       cursor: not-allowed;
@@ -120,7 +140,13 @@ export class MetreCompare extends LitElement {
       opacity: 0.6;
     }
     .action-bar button:not(:disabled):hover {
+      background: var(--metre-accent-soft);
       border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .action-bar button:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     .action-bar .discard {
       margin-left: auto;
@@ -158,20 +184,42 @@ export class MetreCompare extends LitElement {
     this.emitResolution({ kind: "discard-both" });
   }
 
+  private enabledTargets(): CompareFocusTarget[] {
+    return focusOrder().filter((target) =>
+      target === "discard-both" ? canDiscardBoth(this.model) : canKeepSide(this.model, target),
+    );
+  }
+
   private handleActionBarKeydown(event: KeyboardEvent): void {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
+    const enabled = this.enabledTargets();
+    if (enabled.length === 0) {
+      return;
+    }
+    const index = Math.max(0, enabled.indexOf(this.focusedTarget));
+    let nextIndex: number;
+    switch (event.key) {
+      case "ArrowRight":
+        nextIndex = (index + 1) % enabled.length;
+        break;
+      case "ArrowLeft":
+        nextIndex = (index + enabled.length - 1) % enabled.length;
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = enabled.length - 1;
+        break;
+      default:
+        return;
+    }
+    const next = enabled[nextIndex]!;
     event.preventDefault();
-    const direction = event.key === "ArrowRight" ? 1 : -1;
-    this.focusedTarget = nextFocusTarget(this.focusedTarget, direction);
-    this.updateComplete
-      .then(() => {
-        this.renderRoot.querySelector<HTMLButtonElement>(`[data-focus-target="${this.focusedTarget}"]`)?.focus();
-      })
-      .catch(() => {
-        // Focus restoration is best-effort; a missed frame is not fatal.
-      });
+    this.focusedTarget = next;
+    this.renderRoot.querySelector<HTMLButtonElement>(`[data-focus-target="${next}"]`)?.focus();
   }
 
   private renderColumn(side: CompareSideState): TemplateResult {
@@ -206,6 +254,8 @@ export class MetreCompare extends LitElement {
 
   override render(): TemplateResult {
     const [left, right] = this.model.sides;
+    const enabled = this.enabledTargets();
+    const tabStop = enabled.includes(this.focusedTarget) ? this.focusedTarget : enabled[0];
     return html`
       <div class="board">${this.renderColumn(left)}${this.renderColumn(right)}</div>
       <div
@@ -217,27 +267,36 @@ export class MetreCompare extends LitElement {
         <button
           type="button"
           data-focus-target="a"
-          tabindex=${this.focusedTarget === "a" ? 0 : -1}
-          ?disabled=${!canKeepSide(this.model, "a")}
+          tabindex=${tabStop === "a" ? 0 : -1}
+            @focus=${() => {
+              this.focusedTarget = "a";
+            }}
+          ?disabled=${!enabled.includes("a")}
           @click=${() => this.handleKeep("a")}
         >
-          留下${left.label}这一边
+          ${formatKeepSideLabel(left.label)}
         </button>
         <button
           type="button"
           data-focus-target="b"
-          tabindex=${this.focusedTarget === "b" ? 0 : -1}
-          ?disabled=${!canKeepSide(this.model, "b")}
+          tabindex=${tabStop === "b" ? 0 : -1}
+            @focus=${() => {
+              this.focusedTarget = "b";
+            }}
+          ?disabled=${!enabled.includes("b")}
           @click=${() => this.handleKeep("b")}
         >
-          留下${right.label}这一边
+          ${formatKeepSideLabel(right.label)}
         </button>
         <button
           type="button"
           class="discard"
           data-focus-target="discard-both"
-          tabindex=${this.focusedTarget === "discard-both" ? 0 : -1}
-          ?disabled=${!canDiscardBoth(this.model)}
+          tabindex=${tabStop === "discard-both" ? 0 : -1}
+            @focus=${() => {
+              this.focusedTarget = "discard-both";
+            }}
+          ?disabled=${!enabled.includes("discard-both")}
           @click=${() => this.handleDiscardBoth()}
         >
           都不留

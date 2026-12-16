@@ -44,6 +44,7 @@ import {
   resolveUiSelectedSessionAgentId,
 } from "../../lib/sessions/session-key.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { defaultLegacyResumeActive, dispatchNativePinkieEvent } from "./chat-resume.ts";
 import {
   controlUiNowMs,
   recordControlUiPerformanceEvent,
@@ -385,6 +386,22 @@ function isUnknownGatewayMethodError(err: unknown, method: string): err is Gatew
     err instanceof GatewayRequestError &&
     err.gatewayCode === "INVALID_REQUEST" &&
     err.message.includes(`unknown method: ${method}`)
+  );
+}
+
+// K6-1d: matches legacy laolao-resume.js's own `isHistoryRebuildingError` regex
+// verbatim (session history/transcript projection rebuilding, or a bare
+// UNAVAILABLE gateway code) so the native `pinkie:history-rebuilding` dispatch
+// below fires on exactly the same condition the injection script used to.
+function isHistoryRebuildingError(err: unknown): boolean {
+  const text =
+    err instanceof GatewayRequestError
+      ? err.message
+      : err instanceof Error
+        ? err.message
+        : String(err ?? "");
+  return /session history is rebuilding|transcript projection is rebuilding|projection is rebuilding|UNAVAILABLE/i.test(
+    text,
   );
 }
 
@@ -1033,6 +1050,16 @@ async function loadChatHistoryUncached(
       requestAgentId,
       previousRunId,
     });
+    // K6-1d: native equivalent of legacy laolao-resume.js's
+    // `pinkie:session-history-rebuilding` dispatch from its own
+    // fetchRecentHistory catch block, on the same UNAVAILABLE/rebuilding
+    // condition (see isHistoryRebuildingError above). Event name is the
+    // distinct `pinkie:history-rebuilding` the injection script only ever
+    // listened for and never itself produced natively; detail carries just
+    // `{sessionKey}` since no legacy consumer reads this event's detail.
+    if (isHistoryRebuildingError(err) && !defaultLegacyResumeActive()) {
+      dispatchNativePinkieEvent("pinkie:history-rebuilding");
+    }
     if (isMissingOperatorReadScopeError(err)) {
       state.chatMessages = [];
       state.chatThinkingLevel = null;
