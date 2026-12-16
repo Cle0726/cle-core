@@ -16,6 +16,7 @@ import {
   renderUsageMosaic,
   sessionTouchesSelectedHours,
 } from "./metrics.ts";
+import { renderUsageQueryInput } from "./query-input.ts";
 import {
   addQueryToken,
   applySuggestionToQuery,
@@ -930,20 +931,12 @@ export function renderUsage(props: UsageProps) {
 
         <div class="usage-query-section">
           <div class="usage-query-bar">
-            <input
-              class="usage-query-input"
-              type="text"
-              .value=${filters.queryDraft}
-              placeholder=${isMetreMode() ? "" : t("usage.query.placeholder")}
-              @input=${(e: Event) =>
-                filterActions.onQueryDraftChange((e.target as HTMLInputElement).value)}
-              @keydown=${(e: KeyboardEvent) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  filterActions.onApplyQuery();
-                }
-              }}
-            />
+            ${renderUsageQueryInput({
+              draft: filters.queryDraft,
+              label: t("chat.selectors.sessionSearch"),
+              placeholder: isMetreMode() ? "" : t("usage.query.placeholder"),
+              actions: filterActions,
+            })}
             <div class="usage-query-actions">
               <button
                 class="btn btn--sm"
