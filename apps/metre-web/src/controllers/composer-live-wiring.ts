@@ -25,7 +25,6 @@ import {
   type QueueSendState,
 } from "../state/composer-queue-store.js";
 import type { StorageLike } from "../state/workspace-prefs-bridge.js";
-import type { SessionRow } from "../transport/rpc-types.js";
 import {
   clearQuotedReply,
   consumeQuotedReplyForSubmit,
@@ -50,10 +49,11 @@ import {
   QUEUE_REMOVE_EVENT,
   QUEUE_REORDER_EVENT,
   QUEUE_STEER_EVENT,
+  type QueueEditEventDetail,
   type QueueItemEventDetail,
   type QueueReorderEventDetail,
 } from "../components/composer/metre-queue-strip.js";
-import { MetreTempoChangeEvent } from "../components/composer/metre-tempo-chip.js";
+import { MetreTempoChangeEvent, MetreTempoMenuEvent, type TempoChoice } from "../components/composer/metre-tempo-chip.js";
 import {
   mapError,
   type ErrorCategory,
@@ -80,6 +80,8 @@ import { isGatewayConnectionError } from "../transport/gateway-client.js";
 export const COMPOSER_QUOTE_SET_EVENT = "metre-composer-quote-set";
 export const TEMPO_DEFAULT_STORAGE_KEY = "pk.metre.tempo.tier";
 export const TEMPO_SESSION_STORAGE_KEY = "pk.metre.tempo.sessions";
+// Old builds mirrored every session override into TEMPO_DEFAULT_STORAGE_KEY.
+const EXPLICIT_DEFAULT_STORAGE_KEY = "pk.metre.tempo.default.v2";
 const MAX_STORED_SESSION_TEMPOS = 64;
 
 export const DEFAULT_METRE_SLASH_COMMANDS: readonly SlashCommand[] = Object.freeze([
@@ -127,12 +129,7 @@ export interface LiveQueuedMessage extends ComposerQueueItem {
 
 export interface ComposerLiveState {
   readonly sendKey: SendKeyPreference;
-  readonly tempoTier: TempoTier;
-  readonly sessionTempo?: {
-    readonly allowed: readonly TempoTier[];
-    readonly inherited: boolean;
-    readonly disabled: boolean;
-  };
+  readonly tempoTier: TempoChoice;
   readonly queuePaused?: boolean;
   readonly queuedItems: readonly ComposerQueueItem[];
   readonly attachments: AttachmentModel;
@@ -142,8 +139,6 @@ export interface ComposerLiveState {
 
 export interface ComposerSessionSyncInput {
   readonly sessionKey: string | null;
-  /** Live list row; null means no session, undefined retains the offline composer. */
-  readonly sessionTempoRow?: SessionRow | null;
   readonly streaming: boolean;
   readonly locked: boolean;
   readonly connected: boolean;
@@ -179,7 +174,7 @@ export interface ComposerLiveWiringPorts {
     readonly text: string;
     readonly idempotencyKey: string;
   }) => void;
-  readonly onRestoreDraft?: (text: string) => void;
+  readonly onRestoreDraft?: (text: string, focusOrigin?: Element) => void;
   readonly readAttachmentContent?: (file: Blob) => Promise<string | undefined>;
   readonly createId?: () => string;
   readonly now?: () => number;
@@ -458,8 +453,6 @@ export class ComposerLiveWiring {
 
   private sendKey: SendKeyPreference;
   private activeSessionKey: string | null = null;
-  private tempoRow: SessionRow | null | undefined;
-  private readonly pendingTempo = new Set<string>();
   private activeStreaming = false;
   private locked = false;
   private connected = false;
@@ -471,6 +464,7 @@ export class ComposerLiveWiring {
   private disposed = false;
 
   private defaultTempo: TempoTier | null;
+  private tempoMenuScope: AbortController | null = null;
   private readonly sessionTempos: Map<string, TempoTier>;
   private queue: readonly LiveQueuedMessage[] = [];
   private readonly streamingBySession = new Map<string, boolean>();
@@ -493,27 +487,29 @@ export class ComposerLiveWiring {
     this.createId = ports.createId ?? defaultCreateId;
     this.now = ports.now ?? (() => Date.now());
     this.sendKey = ports.initialSendKey ?? "enter";
-    const storedDefault = readStorageRaw(ports.storage, TEMPO_DEFAULT_STORAGE_KEY);
-    this.defaultTempo = isTempoTier(storedDefault) ? storedDefault : null;
     this.sessionTempos = readStoredSessionTempos(ports.storage);
+    let storedDefault = readStorageRaw(ports.storage, EXPLICIT_DEFAULT_STORAGE_KEY);
+    if (storedDefault === null) {
+      const legacy = readStorageRaw(ports.storage, TEMPO_DEFAULT_STORAGE_KEY);
+      if (isTempoTier(legacy)) {
+        // Preserve a standalone default. With session records, the old global
+        // was ambiguous: keep every session choice but never assign it to others.
+        storedDefault = this.sessionTempos.size === 0 ? legacy : "inherit";
+        writeStorageRaw(ports.storage, EXPLICIT_DEFAULT_STORAGE_KEY, storedDefault);
+      }
+    }
+    this.defaultTempo = isTempoTier(storedDefault) ? storedDefault : null;
   }
 
   getState(): ComposerLiveState {
+    const tempo = this.resolveTempoSelection(this.activeSessionKey);
     const visibleQueue =
       this.locked || !this.activeSessionKey
         ? []
         : visibleQueueItems(this.queue, this.activeSessionKey);
-    const selection = this.resolveTempoSelection(this.activeSessionKey);
-    const allowed = this.allowedTempo();
     return {
       sendKey: this.sendKey,
-      tempoTier: selection.tier,
-      ...(this.tempoRow !== undefined ? { sessionTempo: {
-        allowed,
-        inherited: !selection.explicit,
-        disabled: !this.activeSessionKey || this.locked || !this.connected ||
-          !allowed.length || this.pendingTempo.has(this.activeSessionKey),
-      } } : {}),
+      tempoTier: tempo.explicit ? tempo.tier : "inherit",
       queuedItems: visibleQueue,
       ...(!this.locked && this.activeSessionKey && this.pausedSessions.has(this.activeSessionKey)
         ? { queuePaused: true }
@@ -546,13 +542,6 @@ export class ComposerLiveWiring {
     readonly tier: TempoTier;
     readonly explicit: boolean;
   } {
-    if (this.tempoRow !== undefined && sessionKey === this.activeSessionKey) {
-      const tier = this.tempoRow?.thinkingLevel;
-      const effective = this.tempoRow?.effectiveThinkingLevel;
-      return isTempoTier(tier) ? {tier, explicit: true} : {
-        tier: isTempoTier(effective) ? effective : "off", explicit: false,
-      };
-    }
     if (sessionKey) {
       const perSession = this.sessionTempos.get(sessionKey);
       if (perSession !== undefined) {
@@ -569,52 +558,20 @@ export class ComposerLiveWiring {
     this.sendKey = sendKey;
   }
 
-  private allowedTempo(): readonly TempoTier[] {
-    const offered = this.tempoRow?.thinkingLevels;
-    return Array.isArray(offered)
-      ? TEMPO_TIER_ORDER.filter(tier => offered.some(level => level?.id === tier)) : [];
-  }
-
-  private async commitTempo(tier: TempoTier): Promise<void> {
-    if (this.tempoRow === undefined) {
-      this.setTempoTier(tier);
+  setTempoTier(tier: TempoChoice, sessionKey: string | null = this.activeSessionKey): void {
+    if (tier !== "inherit" && !isTempoTier(tier)) {
       return;
     }
-    const key = this.activeSessionKey;
-    if (!key || this.tempoRow?.key !== key || this.locked || !this.connected ||
-        !this.allowedTempo().includes(tier) || this.pendingTempo.has(key)) {
-      return;
-    }
-    // One in-flight change per session. Keep rendering the last server row until
-    // refresh confirms the new value; a late reply never selects another session.
-    this.pendingTempo.add(key);
-    this.ports.onChange();
-    try {
-      await this.ports.rpc.request("sessions.patch", { key, thinkingLevel: tier });
-      if (!this.disposed) {
-        await this.ports.refreshSessions();
-      }
-    } catch (error) {
-      if (!this.disposed && this.activeSessionKey === key) {
-        this.reportError(error, "思考档位未保存");
-      }
-    } finally {
-      this.pendingTempo.delete(key);
-      if (!this.disposed) {
-        this.ports.onChange();
-      }
-    }
-  }
-
-  setTempoTier(tier: TempoTier, sessionKey: string | null = this.activeSessionKey): void {
-    if (!isTempoTier(tier)) {
-      return;
-    }
-    this.defaultTempo = tier;
-    writeStorageRaw(this.ports.storage, TEMPO_DEFAULT_STORAGE_KEY, tier);
     if (sessionKey) {
-      this.sessionTempos.set(sessionKey, tier);
+      if (tier === "inherit") {
+        this.sessionTempos.delete(sessionKey);
+      } else {
+        this.sessionTempos.set(sessionKey, tier);
+      }
       writeStoredSessionTempos(this.ports.storage, this.sessionTempos);
+    } else {
+      this.defaultTempo = tier === "inherit" ? null : tier;
+      writeStorageRaw(this.ports.storage, EXPLICIT_DEFAULT_STORAGE_KEY, tier);
     }
     this.ports.onChange();
   }
@@ -720,8 +677,11 @@ export class ComposerLiveWiring {
     }
     const becameAvailable = input.connected && !input.locked && (!this.connected || this.locked);
     this.connectionKnown = true;
+    if (input.sessionKey !== this.activeSessionKey || input.locked) {
+      this.tempoMenuScope?.abort();
+      this.tempoMenuScope = null;
+    }
     this.activeSessionKey = input.sessionKey;
-    this.tempoRow = input.sessionTempoRow;
     this.activeStreaming = input.streaming;
     this.locked = input.locked;
     this.connected = input.connected;
@@ -798,7 +758,12 @@ export class ComposerLiveWiring {
 
     const idempotencyKey = input.idempotencyKey ?? this.createId();
     const tempoSelection = this.resolveTempoSelection(input.sessionKey);
-    const thinking = tempoSelection.explicit ? tempoSelection.tier : undefined;
+    // A standalone /think is a user-authored session directive. Do not attach a different
+    // browser-local per-turn override to that one request, or change the local preference.
+    const level = /^\/think[ \t]+([a-z]+)$/i.exec(trimmed)?.[1]?.toLowerCase();
+    const standaloneThink = !quoted && !consumedEntries.length &&
+      (level === "default" || isTempoTier(level));
+    const thinking = tempoSelection.explicit && !standaloneThink ? tempoSelection.tier : undefined;
     const isStreaming =
       input.streaming ??
       (this.streamingBySession.get(input.sessionKey) ??
@@ -936,6 +901,10 @@ export class ComposerLiveWiring {
   }
 
   editQueuedItem(id: string): string | null {
+    return this.restoreQueuedItem(id);
+  }
+
+  private restoreQueuedItem(id: string, focusOrigin?: Element): string | null {
     const target = this.queue.find((item) => item.id === id);
     if (!target || queueItemInFlight(target)) {
       return null;
@@ -959,7 +928,11 @@ export class ComposerLiveWiring {
         }
       }
     }
-    this.ports.onRestoreDraft?.(result.draftText);
+    if (focusOrigin) {
+      this.ports.onRestoreDraft?.(result.draftText, focusOrigin);
+    } else {
+      this.ports.onRestoreDraft?.(result.draftText);
+    }
     this.ports.onChange();
     return result.draftText;
   }
@@ -1157,10 +1130,27 @@ export class ComposerLiveWiring {
 
   /** Subscribes to composer, queue, tempo, error-dismiss, and toast DOM events on `target`. */
   bind(target: ComposerLiveEventTarget): () => void {
+    const onTempoMenu = (event: Event): void => {
+      if (!(event instanceof MetreTempoMenuEvent)) {
+        return;
+      }
+      if (this.disposed || this.locked) {
+        event.preventDefault();
+        return;
+      }
+      this.tempoMenuScope ??= new AbortController();
+      event.scope = this.tempoMenuScope.signal;
+    };
     const onTempoChange = (event: Event): void => {
       const detail = (event as CustomEvent<{ tier?: unknown }>).detail;
-      if (isTempoTier(detail?.tier)) {
-        void this.commitTempo(detail.tier);
+      const staleMenu = event instanceof MetreTempoChangeEvent && event.scope !== undefined &&
+        event.scope !== this.tempoMenuScope?.signal;
+      if (this.disposed || this.locked || staleMenu) {
+        event.preventDefault();
+        return;
+      }
+      if (detail?.tier === "inherit" || isTempoTier(detail?.tier)) {
+        this.setTempoTier(detail.tier);
       }
     };
     const onAttach = (event: Event): void => {
@@ -1203,9 +1193,15 @@ export class ComposerLiveWiring {
       }
     };
     const onQueueEdit = (event: Event): void => {
-      const detail = (event as CustomEvent<QueueItemEventDetail>).detail;
+      const detail = (event as CustomEvent<QueueEditEventDetail>).detail;
       if (detail && typeof detail.id === "string") {
-        this.editQueuedItem(detail.id);
+        const origin = detail.focusOrigin;
+        const root =
+          typeof origin?.getRootNode === "function"
+            ? (origin.getRootNode() as Partial<ShadowRoot>)
+            : undefined;
+        const source = event.composedPath()[0];
+        this.restoreQueuedItem(detail.id, source && root?.host === source ? origin : undefined);
       }
     };
     const onQueueClear = (): void => {
@@ -1234,6 +1230,7 @@ export class ComposerLiveWiring {
     };
 
     const bindings: ReadonlyArray<readonly [string, (event: Event) => void]> = [
+      [MetreTempoMenuEvent.eventType, onTempoMenu],
       [MetreTempoChangeEvent.eventType, onTempoChange],
       [COMPOSER_ATTACH_EVENT, onAttach],
       [COMPOSER_ATTACHMENT_REMOVE_EVENT, onAttachmentRemove],
@@ -1254,6 +1251,8 @@ export class ComposerLiveWiring {
       target.addEventListener(type, handler);
     }
     return () => {
+      this.tempoMenuScope?.abort();
+      this.tempoMenuScope = null;
       for (const [type, handler] of bindings) {
         target.removeEventListener(type, handler);
       }
@@ -1262,6 +1261,8 @@ export class ComposerLiveWiring {
 
   dispose(): void {
     this.disposed = true;
+    this.tempoMenuScope?.abort();
+    this.tempoMenuScope = null;
     this.clearToastTimer();
     this.drainingSessions.clear();
     this.parkedSessions.clear();
@@ -1445,7 +1446,7 @@ export class ComposerLiveWiring {
 
 export interface ComposerLiveAppHost extends ComposerLiveEventTarget {
   recordOptimisticUserMessage(threadId: string, text: string, idempotencyKey?: string): void;
-  setComposerDraft(text: string): void;
+  setComposerDraft(text: string, focusOrigin?: Element): void;
 }
 
 /** Instantiates `ComposerLiveWiring`, binds all composer events to `app`, and returns one dispose handle. */
@@ -1458,7 +1459,7 @@ export function createBoundComposerWiring(
     readAttachmentContent: readBrowserFileAsBase64,
     onOptimisticUserMessage: ({ sessionKey, text, idempotencyKey }) =>
       app.recordOptimisticUserMessage(sessionKey, text, idempotencyKey),
-    onRestoreDraft: (text) => app.setComposerDraft(text),
+    onRestoreDraft: (text, focusOrigin) => app.setComposerDraft(text, focusOrigin),
     ...ports,
   });
   const unbind = wiring.bind(app);

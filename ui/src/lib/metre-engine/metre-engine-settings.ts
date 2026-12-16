@@ -49,12 +49,13 @@ export function mountEngineSettings(
   host.append(note);
   let enabled: boolean | null = null;
   let armed: ReturnType<typeof setTimeout> | 0 = 0;
+  let closing = false;
   let said = "";
   const show = (text = said) => {
     said = text;
     kit.setPressed?.(on, enabled === true);
     kit.setPressed?.(off, enabled === false);
-    on.disabled = off.disabled = store.enabling || enabled === null;
+    on.disabled = off.disabled = closing || store.enabling || enabled === null;
     off.textContent = armed ? "再点一次关掉" : "关掉";
     note.textContent = store.enabling ? "正在准备外部引擎…" : said;
     note.hidden = !note.textContent;
@@ -81,7 +82,7 @@ export function mountEngineSettings(
     show(enabled ? "已开启" : "没能打开，原因见上面的提示。");
   });
   off.addEventListener("click", async () => {
-    if (enabled !== true || store.enabling) {
+    if (enabled !== true || store.enabling || closing) {
       return;
     }
     if (!armed) {
@@ -94,16 +95,24 @@ export function mountEngineSettings(
     }
     clearTimeout(armed);
     armed = 0;
+    closing = true;
+    show("正在关闭外部引擎…");
     try {
       const status = (await store.rpc("pinkie.engines.enable", { on: false }, 30000)) as {
         enabled?: boolean;
       } | null;
-      enabled = status?.enabled === true;
+      if (status?.enabled !== false) {
+        throw new Error("未确认外部引擎已关闭");
+      }
+      enabled = false;
       await store.loadCatalog(true);
       store.toast("外部引擎已经关掉");
-      show("已关闭");
+      said = "已关闭";
     } catch (error) {
-      show("没能关掉：" + errorText(error));
+      said = "没能关掉：" + errorText(error);
+    } finally {
+      closing = false;
+      show();
     }
     deps.repaint();
     void store.loadView();

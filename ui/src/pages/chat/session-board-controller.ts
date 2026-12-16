@@ -74,6 +74,7 @@ export class SessionBoardController {
   private connected: boolean | null = null;
   private cleanups: Array<() => void> = [];
   private metreNode: HTMLElement | null = null;
+  private metreOwner: SessionBoardMetreHost | null = null;
   /** Portal node for the panel, appended directly to `document.body` (see `paintPanel`). */
   private panelNode: HTMLElement | null = null;
 
@@ -125,6 +126,7 @@ export class SessionBoardController {
       this.paintMetre();
     });
     listen("pinkie:metre-board-closed", () => {
+      this.metreOwner = null;
       this.unfolded = false;
       if (!this.panelOpen) {
         this.board.stop();
@@ -153,6 +155,7 @@ export class SessionBoardController {
     this.panelNode?.remove();
     this.panelNode = null;
     this.metreNode = null;
+    this.metreOwner = null;
   }
 
   /** Forwards a raw gateway event frame to the engine. */
@@ -445,6 +448,18 @@ export class SessionBoardController {
       node.addEventListener("keydown", (event) => this.onListKeydown(event, false));
       this.metreNode = node;
     }
+    // Lit can reuse a row for a different session; fill() also detaches the whole list.
+    // Remember the focused control's role and key before either of those changes.
+    const node = this.metreNode;
+    const active = this.doc.activeElement;
+    const attribute =
+      this.metreOwner === board && active && node.contains(active)
+        ? ["data-sb-key", "data-sb-expand", "data-sb-kids", "data-sb-fold"].find((name) =>
+            active.hasAttribute(name),
+          )
+        : undefined;
+    const key = attribute && active?.getAttribute(attribute);
+    this.metreOwner = board;
     const current = this.metreView();
     render(
       html`<p class="pk-sb-sum" data-skin="metre">${summarizeSessionBoard(this.view, "metre")}</p>
@@ -456,16 +471,28 @@ export class SessionBoardController {
           costs: this.costs,
           unfolded: this.unfolded,
         })}`,
-      this.metreNode,
+      node,
     );
-    const node = this.metreNode;
     if (board.keepPlace) {
       board.keepPlace(() => board.fill("all", node));
     } else {
       board.fill("all", node);
     }
+    if (
+      !node.isConnected ||
+      this.metreOwner !== board ||
+      this.metreHost() !== board ||
+      !this.metreShown()
+    ) {
+      return;
+    }
     if (focusFold) {
       node.querySelector<HTMLElement>("[data-sb-fold]")?.focus({ preventScroll: true });
+    } else if (attribute && this.doc.activeElement === this.doc.body) {
+      // Never interpolate a session key into a selector or guess a neighbouring row.
+      [...node.querySelectorAll<HTMLElement>(`[${attribute}]`)]
+        .find((candidate) => candidate.getAttribute(attribute) === key)
+        ?.focus({ preventScroll: true });
     }
   }
 

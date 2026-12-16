@@ -92,3 +92,18 @@ describe("cacheHitRatePercent", () => {
     expect(cacheHitRatePercent(100, 0)).toBe(100);
   });
 });
+
+it("keeps valid usage when a turn reports negative token counts", () => {
+  const totals = accumulateUsage([
+    { input: 10, output: 5, cacheRead: 2, cacheWrite: 1 },
+    { input: -1, output: -1, cacheRead: -1, cacheWrite: -1, costUsd: 0.02 },
+  ]);
+  expect(totals).toEqual({ input: 10, output: 5, cacheRead: 2, cacheWrite: 1, costUsd: 0.02 });
+  expect(formatTokenCount(-1)).toBe("—");
+  expect(formatTokenCount(Infinity)).toBe("—");
+});
+
+it("treats negative counts like missing fields in the cache ratio", () => {
+  expect(cacheHitRatePercent(-5, 10)).toBe(0);
+  expect(cacheHitRatePercent(0, -1)).toBeNull();
+});

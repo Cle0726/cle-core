@@ -273,6 +273,36 @@ describe("metre board port adapter (#332 -> #342)", () => {
     });
   });
 
+  it("waits for the initial handshake before reading any board data", async () => {
+    const connection = new FakeConnection("connecting");
+    const source = {
+      getSnapshot: vi.fn(async () => boardSnapshotPayload(1) as TransportBoardSnapshot),
+      getPendingCount: vi.fn(async () => 2),
+      getExternalVoices: vi.fn(async () => []),
+    };
+    const port = createMetreBoardPort(source, { connection });
+    const readBoard = () => Promise.all([
+      port.fetchSnapshot(),
+      port.fetchPendingCount(),
+      port.fetchExternalVoices(),
+    ]);
+
+    const offline = await readBoard();
+    for (const read of Object.values(source)) {
+      expect(read).not.toHaveBeenCalled();
+    }
+    for (const result of offline) {
+      expect(result).toMatchObject({ ok: false, reason: "error", messageZh: "网关未连接" });
+    }
+
+    connection.setState("connected");
+    const online = await readBoard();
+    expect(online.every((result) => result.ok)).toBe(true);
+    for (const read of Object.values(source)) {
+      expect(read).toHaveBeenCalledOnce();
+    }
+  });
+
   it("short-circuits to typed offline failure when connection is disconnected", async () => {
     const conn = new FakeConnection("disconnected");
     const getSnapshot = vi.fn(async () => boardSnapshotPayload(1) as TransportBoardSnapshot);
@@ -339,6 +369,34 @@ describe("LiveShellFacade composition over #333 and #342", () => {
     facade.dispose();
     expect(scheduler.activeCount()).toBe(0);
     expect(conn.listenerCount()).toBe(0);
+  });
+
+  it("discards the first snapshot if it arrives offline and reads again on reconnect", async () => {
+    const rpc = new FakeRpc();
+    const conn = new FakeConnection("connected");
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
+    rpc.setHandler("metre.board.snapshot", async () => {
+      await pending;
+      return boardSnapshotPayload(41);
+    });
+    const facade = new LiveShellFacade({ rpc, connection: conn, boardScheduler: new ManualScheduler() });
+    facade.hostConnected();
+    await flushMicrotasks();
+    expect(rpc.callCount("metre.board.snapshot")).toBe(1);
+    conn.setState("disconnected");
+    finish();
+    await flushMicrotasks();
+    expect(facade.getBoardState()).toMatchObject({ status: "error", snapshot: null });
+
+    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(42));
+    conn.setState("connected");
+    await flushMicrotasks();
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(42);
+    facade.dispose();
   });
 
   it("degrades ready board to stale preserving snapshot on disconnect, and recovers on reconnect", async () => {

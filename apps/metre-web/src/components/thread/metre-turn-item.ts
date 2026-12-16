@@ -25,8 +25,9 @@
 // bubbles, and screen readers still get it. Non-conversational kinds
 // (thinking/tool/code/fallback JSON) keep their visible label unchanged.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
 import "../thinking/metre-thinking-block.js";
 import "../tool-cards/metre-tool-card.js";
@@ -269,6 +270,28 @@ export class MetreTurnItem extends LitElement {
   @state() private stopBusy = false;
   /** Why the last stop did not take effect; null after a successful stop. */
   @state() private stopNotice: string | null = null;
+
+  private stopTarget: string | null = null;
+  private stopGeneration = 0;
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (!changed.has("item")) {
+      return;
+    }
+    const item = this.item;
+    const card = item?.type === "event" && SUBAGENT_KINDS.has(item.kind)
+      ? parseSubagentPayload(item.kind, item.envelope.payload)
+      : null;
+    const target = card?.stopThreadId && (card.phase === "started" || card.phase === "running")
+      ? JSON.stringify([item.threadId, card.stopThreadId])
+      : null;
+    if (target !== this.stopTarget) {
+      this.stopTarget = target;
+      this.stopGeneration += 1;
+      this.stopBusy = false;
+      this.stopNotice = null;
+    }
+  }
 
   /** Focus this message's pin button (used after the last pin is removed from the bar). */
   focusPinButton(): void {
@@ -617,10 +640,14 @@ export class MetreTurnItem extends LitElement {
   ): TemplateResult | typeof nothing {
     switch (item.kind) {
       case "agent_thinking":
-        return html`<metre-thinking-block
-          block-id=${item.id}
-          .payload=${normalizeThinkingPayload(item.envelope.payload)}
-        ></metre-thinking-block>`;
+        // Replay sequence IDs are scoped to a thread, but the timeline reuses its rows.
+        return html`${keyed(
+          item.threadId,
+          html`<metre-thinking-block
+            block-id=${item.id}
+            .payload=${normalizeThinkingPayload(item.envelope.payload)}
+          ></metre-thinking-block>`,
+        )}`;
       case "tool_call":
         return html`<metre-tool-card
           .id=${item.id}
@@ -831,9 +858,10 @@ export class MetreTurnItem extends LitElement {
     }
     this.stopBusy = true;
     this.stopNotice = null;
+    const generation = this.stopGeneration;
     let settled = false;
     const settle = (notice: string | null) => {
-      if (settled) {
+      if (settled || generation !== this.stopGeneration) {
         return;
       }
       settled = true;

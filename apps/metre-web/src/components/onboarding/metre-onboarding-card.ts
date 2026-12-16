@@ -128,6 +128,12 @@ export class MetreOnboardingCard extends LitElement {
     }
   `;
 
+  protected override willUpdate(): void {
+    if (this.focusedChipIndex >= this.chips.length) {
+      this.focusedChipIndex = 0;
+    }
+  }
+
   private handleDismissClick(): void {
     this.dispatchEvent(new CustomEvent<void>("onboarding-dismissed", { bubbles: true, composed: true }));
   }
@@ -144,22 +150,14 @@ export class MetreOnboardingCard extends LitElement {
     );
   }
 
-  private handleChipKeydown(event: KeyboardEvent): void {
+  private handleChipKeydown(event: KeyboardEvent, index: number): void {
+    // Enter and Space already activate the focused native button.
     if (!isChipNavKey(event.key)) {
-      if (event.key === "Enter" || event.key === " ") {
-        const chip = this.chips[this.focusedChipIndex];
-        if (chip) {
-          event.preventDefault();
-          this.handleChipClick(chip, this.focusedChipIndex);
-        }
-      }
       return;
     }
     event.preventDefault();
-    const nextIndex = nextChipIndex(this.chips, this.focusedChipIndex, event.key);
-    this.focusedChipIndex = nextIndex;
-    const nextButton = this.renderRoot.querySelectorAll<HTMLButtonElement>(".chip")[nextIndex];
-    nextButton?.focus();
+    const nextIndex = nextChipIndex(this.chips, index, event.key);
+    this.renderRoot.querySelectorAll<HTMLButtonElement>(".chip")[nextIndex]?.focus();
   }
 
   private renderChipRow(): TemplateResult | typeof nothing {
@@ -178,7 +176,8 @@ export class MetreOnboardingCard extends LitElement {
                 aria-selected=${index === this.focusedChipIndex}
                 tabindex=${index === this.focusedChipIndex ? 0 : -1}
                 @click=${() => this.handleChipClick(chip, index)}
-                @keydown=${(event: KeyboardEvent) => this.handleChipKeydown(event)}
+                @focus=${() => (this.focusedChipIndex = index)}
+                @keydown=${(event: KeyboardEvent) => this.handleChipKeydown(event, index)}
               >
                 ${chip.label}
               </button>

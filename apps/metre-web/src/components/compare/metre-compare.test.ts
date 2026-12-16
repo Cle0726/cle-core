@@ -34,6 +34,21 @@ afterEach(() => {
 });
 
 describe("metre-compare", () => {
+  it.each(["complete", "error"] as const)("keeps the displayed left answer B when A is %s", async (status) => {
+    const { el } = await mountCompare(buildModel({ id: "b", status: "complete" }, { id: "a", status }));
+    const [left, right] = actionBarButtons(el);
+    expect(left!.textContent).toContain("B");
+    expect(left!.disabled).toBe(false);
+    expect(left!.tabIndex).toBe(0);
+    expect(right!.disabled).toBe(status === "error");
+    left!.focus();
+    left!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(el.shadowRoot!.activeElement).toBe(actionBarButtons(el)[status === "error" ? 2 : 1]);
+    left!.click();
+    await el.updateComplete;
+    expect(el.model.resolution).toEqual({ kind: "keep", sideId: "b" });
+  });
+
   it("renders both columns with their label and streaming status text, with empty bodies", async () => {
     const { el } = await mountCompare(buildModel());
 
@@ -150,6 +165,77 @@ describe("metre-compare", () => {
     bar.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
     await el.updateComplete;
     expect(discard?.tabIndex).toBe(0);
+  });
+
+  it.each([
+    ["error", "complete", [1, 2]],
+    ["complete", "error", [0, 2]],
+    ["error", "error", [2]],
+  ] as const)("keeps exactly one enabled keyboard entry for %s/%s without resolving", async (a, b, order) => {
+    const { el } = await mountCompare(buildModel({ status: a }, { status: b }));
+    const buttons = actionBarButtons(el);
+    const resolved = vi.fn();
+    el.addEventListener("compare-resolved", resolved);
+    const check = (index: number) => {
+      expect(buttons.filter((button) => button.tabIndex === 0)).toEqual([buttons[index]]);
+      expect(buttons[index]?.disabled).toBe(false);
+    };
+    const step = async (key: string, index: number) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      el.shadowRoot!.activeElement!.dispatchEvent(event);
+      await el.updateComplete;
+      expect(event.defaultPrevented).toBe(true);
+      check(index);
+      expect(el.shadowRoot!.activeElement).toBe(buttons[index]);
+    };
+    const first = order[0];
+    const last = order[order.length - 1]!;
+    check(first);
+    buttons[first]!.focus();
+    await step("ArrowLeft", last);
+    await step("ArrowRight", first);
+    await step("End", last);
+    await step("Home", first);
+    await step("ArrowRight", last);
+    await step("ArrowLeft", first);
+    expect(resolved).not.toHaveBeenCalled();
+    expect(el.model.resolution).toBeNull();
+  });
+
+  it("navigates from the button actually focused and leaves Tab and modified arrows native", async () => {
+    const { el } = await mountCompare(buildModel({ status: "complete" }, { status: "complete" }));
+    const [a, b, discard] = actionBarButtons(el);
+    b!.focus();
+    await el.updateComplete;
+    expect(b?.tabIndex).toBe(0);
+    expect(a?.tabIndex).toBe(-1);
+    for (const init of [{ key: "Tab" }, { key: "ArrowLeft", altKey: true }, { key: "Home", ctrlKey: true }]) {
+      const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      b!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(el.shadowRoot!.activeElement).toBe(b);
+    }
+    b!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(discard);
+    expect(el.model.resolution).toBeNull();
+  });
+
+  it("leaves no tab stop while a result is pending or resolved, and enables the survivor without stealing focus", async () => {
+    const { el } = await mountCompare(buildModel({ status: "error" }, { status: "streaming" }));
+    const buttons = actionBarButtons(el);
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    expect(buttons.every((button) => button.disabled && button.tabIndex === -1)).toBe(true);
+    el.model = buildModel({ status: "error" }, { status: "complete" });
+    await el.updateComplete;
+    expect(buttons.filter((button) => !button.disabled && button.tabIndex === 0)).toEqual([buttons[1]]);
+    expect(document.activeElement).toBe(outside);
+    buttons[1]!.click();
+    await el.updateComplete;
+    expect(el.model.resolution).toEqual({ kind: "keep", sideId: "b" });
+    expect(buttons.every((button) => button.disabled && button.tabIndex === -1)).toBe(true);
   });
 
   it("ignores unrelated keys on the action bar (no tabindex change, no preventDefault-driven side effects)", async () => {

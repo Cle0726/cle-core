@@ -240,6 +240,21 @@ describe("metre-lock-gate", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it("lets Escape cancel composition before dismissing the dialog", async () => {
+    const onCancel = vi.fn();
+    const { el } = await mountGate(status(), null, { onCancel, dismissible: true });
+    const input = el.shadowRoot!.querySelector("input")!;
+    const init = { key: "Escape", bubbles: true, cancelable: true };
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent("keydown", { ...init, ...ime });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(onCancel).not.toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent("keydown", init));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("hides the cancel button and ignores Escape when not dismissible", async () => {
     const onCancel = vi.fn();
     const { el } = await mountGate(status(), null, { onCancel, dismissible: false });

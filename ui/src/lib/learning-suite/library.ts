@@ -82,10 +82,16 @@ export function formatLibraryBookTypeLabel(type: string): string {
 }
 
 export function formatLibraryAuthorLabel(author: unknown): string {
-  return String(author ?? "")
+  const displayLimit = 80;
+  const label = String(author ?? "")
     .split(/,|https?:\/\//)[0]
-    .trim()
-    .slice(0, 80);
+    .trim();
+  const beforeCut = label.charCodeAt(displayLimit - 1);
+  const afterCut = label.charCodeAt(displayLimit);
+  // If the display cap bisects a Unicode character, omit the whole character.
+  const cutsPair =
+    beforeCut >= 0xd800 && beforeCut <= 0xdbff && afterCut >= 0xdc00 && afterCut <= 0xdfff;
+  return label.slice(0, cutsPair ? displayLimit - 1 : displayLimit);
 }
 
 export function computeLibraryChapterRange(

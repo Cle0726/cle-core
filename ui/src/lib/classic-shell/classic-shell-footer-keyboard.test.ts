@@ -1,0 +1,169 @@
+/* @vitest-environment jsdom */
+
+import { afterEach, expect, it, vi } from "vitest";
+import { createClassicShellFooter } from "./classic-shell-footer.ts";
+
+let footer: ReturnType<typeof createClassicShellFooter> | undefined;
+const activated = vi.fn((event: Event) => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+});
+
+function setup(host = "sidebar-footer-actions") {
+  document.body.innerHTML = [
+    '<aside class="sidebar"><nav class="sidebar-nav"><span class="nav-item--home">概览</span>',
+    '<section class="nav-section nav-section--more"><div class="nav-section__items">',
+    '<span class="nav-item">甲页</span><span class="nav-item">乙页</span></div></section></nav>',
+    '<div class="sidebar-shell__footer"><div class="' + host + '">',
+    '<button aria-label="文档" disabled></button></div></div></aside>',
+    '<button id="outside">其他</button>',
+  ].join("");
+  const controller = createClassicShellFooter({
+    win: window as unknown as Window & Record<string, unknown>,
+    doc: document,
+  });
+  footer = controller;
+  controller.ensureFooterMenu("chat");
+  const trigger = document.querySelector<HTMLButtonElement>(".laolao-footer-more")!;
+  const menu = document.querySelector<HTMLElement>(".laolao-footer-overflow")!;
+  // Only navigate these inert fixtures. Block and fail any menu-item activation.
+  menu.addEventListener("click", activated, true);
+  const outside = document.querySelector<HTMLButtonElement>("#outside")!;
+  const open = (detail = 0) => {
+    trigger.focus();
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+    expect(menu.hidden).toBe(false);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+  };
+  return { controller, trigger, menu, outside, open };
+}
+
+function key(name: string, options: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", {
+    key: name,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  document.activeElement!.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+afterEach(() => {
+  footer?.dispose();
+  footer = undefined;
+  document.body.replaceChildren();
+  const count = activated.mock.calls.length;
+  activated.mockClear();
+  expect(count).toBe(0);
+});
+
+it.each(["sidebar-footer-actions", "sidebar-footer-bar"])(
+  "focuses the first enabled item on keyboard open and returns on Escape in %s",
+  (host) => {
+    const { controller, trigger, menu, open } = setup(host);
+    const [disabled, first] = open();
+    expect(disabled?.disabled).toBe(true);
+    expect(menu.querySelector('[role="separator"]')).not.toBeNull();
+    expect(document.activeElement).toBe(first);
+    expect(key("Escape")).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    // The separate classic-shell-boot document listener owns closing.
+    controller.closeFooterMenu();
+    expect(menu.hidden).toBe(true);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    const reopened = open();
+    expect(reopened[1]).not.toBe(first);
+    expect(document.activeElement).toBe(reopened[1]);
+  },
+);
+
+it("wraps within available rows, skipping separators, disabled and hidden items", () => {
+  const { open } = setup();
+  const [, first, middle, last] = open();
+  first!.focus();
+  for (const [name, expected] of [
+    ["ArrowDown", middle],
+    ["End", last],
+    ["ArrowDown", first],
+    ["ArrowUp", last],
+    ["Home", first],
+  ] as const) {
+    expect(key(name)).toBe(true);
+    expect(document.activeElement).toBe(expected);
+  }
+  middle!.hidden = true;
+  key("ArrowDown");
+  expect(document.activeElement).toBe(last);
+  middle!.hidden = false;
+  middle!.disabled = true;
+  key("ArrowUp");
+  expect(document.activeElement).toBe(first);
+});
+
+it("does not move focus for pointer opens, external opens or ordinary closes", () => {
+  const { controller, trigger, outside, open } = setup();
+  open(1);
+  expect(document.activeElement).toBe(trigger);
+  controller.closeFooterMenu();
+  outside.focus();
+  trigger.click();
+  expect(document.activeElement).toBe(outside);
+  controller.handlePointerDown(outside);
+  expect(document.activeElement).toBe(outside);
+});
+
+it("leaves tab, unrelated, modified, composing and already handled keys alone", () => {
+  const { open } = setup();
+  const [, first] = open();
+  first!.focus();
+  expect(key("Tab")).toBe(false);
+  expect(key("ArrowRight")).toBe(false);
+  expect(key("End", { ctrlKey: true })).toBe(false);
+  expect(key("ArrowDown", { isComposing: true })).toBe(false);
+  first!.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
+  key("ArrowDown");
+  expect(document.activeElement).toBe(first);
+});
+
+it("does not override focus already moved by a target handler", () => {
+  const { outside, open } = setup();
+  const [, first] = open();
+  first!.focus();
+  first!.addEventListener("keydown", () => outside.focus(), { once: true });
+  key("Escape");
+  expect(document.activeElement).toBe(outside);
+});
+
+it("keeps focus on the trigger when all rows are disabled", () => {
+  const { trigger, open } = setup();
+  document.querySelector(".sidebar-nav")!.remove();
+  const rows = open();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.disabled).toBe(true);
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("does not send Escape focus to a replacement trigger that did not open the menu", () => {
+  const { trigger, controller, open } = setup();
+  const [, first] = open();
+  first!.focus();
+  trigger.remove();
+  controller.ensureFooterMenu("chat");
+  const replacement = document.querySelector<HTMLButtonElement>(".laolao-footer-more")!;
+  expect(replacement.getAttribute("aria-expanded")).toBe("false");
+  key("Escape");
+  expect(document.activeElement).not.toBe(replacement);
+});
+
+it("ignores a retained menu after the shell has created a new one", () => {
+  const { controller, menu, open } = setup();
+  const [, first] = open();
+  menu.remove();
+  controller.ensureFooterMenu("chat");
+  document.body.append(menu);
+  first!.focus();
+  expect(key("ArrowDown")).toBe(false);
+  expect(document.activeElement).toBe(first);
+});

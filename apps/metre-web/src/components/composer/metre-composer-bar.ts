@@ -129,6 +129,7 @@ export class MetreComposerBar extends LitElement {
   /** Queued messages rendered inside the compact 30px strip flush above the composer bar. */
   @property({ type: Boolean }) queuePaused = false;
   @property({ attribute: false }) queuedItems: readonly ComposerQueueItem[] = [];
+  @property({ attribute: false }) queueSessionRevision = 0;
 
   /** Active send-key preference (`"enter"` vs `"modifier-enter"`). */
   @property({ type: String, attribute: "send-key" }) sendKey: SendKeyPreference = "enter";
@@ -161,7 +162,7 @@ export class MetreComposerBar extends LitElement {
   /** Decorative usage-ring fill ratio in [0, 1]; purely visual, no live data wired here. */
   @property({ type: Number, attribute: "usage-ratio" }) usageRatio = 0;
 
-  /** Decorative connection-state dot color; purely visual, no live data wired here. */
+  /** Read-only connection state supplied by the host; the offline banner handles announcements. */
   @property({ type: String, attribute: "connection-state" }) connectionState:
     | "online"
     | "offline" = "online";
@@ -177,6 +178,7 @@ export class MetreComposerBar extends LitElement {
    */
   private suppressSlashMenuSync = false;
   private escArmedAt: number | null = null;
+  private pendingAttachmentFocus: Element | null = null;
 
   static override styles = css`
     :host {
@@ -368,8 +370,11 @@ export class MetreComposerBar extends LitElement {
       box-sizing: border-box;
       display: flex;
       align-items: center;
-      gap: 14px;
-      height: 32px;
+      /* Let whole control groups wrap in the usable composer width. The
+         tablet workbench can make that width much smaller than the window. */
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      min-height: 32px;
       padding: 0 4px;
     }
     .mode-switch {
@@ -395,11 +400,17 @@ export class MetreComposerBar extends LitElement {
       display: flex;
       align-items: center;
       gap: 6px;
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow: hidden;
+      flex: 1 1 12rem;
+      min-inline-size: min(100%, 12rem);
+      flex-wrap: wrap;
+      --metre-perm-chip-wrap: wrap;
+      --metre-perm-label-space: nowrap;
       color: var(--metre-muted);
       font-size: 13px;
+    }
+    .leading slot::slotted(.compare-trigger-btn) {
+      flex: none;
+      white-space: nowrap;
     }
     .tempo {
       display: flex;
@@ -494,6 +505,20 @@ export class MetreComposerBar extends LitElement {
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    // The tray handles surviving neighbors itself. Only hand focus back before
+    // Lit unmounts the whole tray, while the user is still on that last chip.
+    const tray = this.pendingAttachmentFocus;
+    this.pendingAttachmentFocus = null;
+    if (
+      tray &&
+      this.shadowRoot?.activeElement === tray &&
+      this.attachments.entries.length === 0 &&
+      !this.disabled &&
+      !changed.has("queueSessionRevision")
+    ) {
+      this.renderRoot.querySelector<HTMLTextAreaElement>(".input")?.focus({ preventScroll: true });
+    }
+
     if (changed.has("streaming")) {
       this.escArmedAt = null;
     }
@@ -560,6 +585,7 @@ export class MetreComposerBar extends LitElement {
     const hasQueueStrip = this.queuedItems.length > 0;
     const usageRatio = Number.isFinite(this.usageRatio) ? Math.min(1, Math.max(0, this.usageRatio)) : 0;
     const usagePercent = Math.round(usageRatio * 100);
+    const connectionText = this.connectionState === "offline" ? "连接状态：离线" : "连接状态：在线";
     return html`
       <div class="shell" part="bar">
         <div class="stagefx" aria-hidden="true">
@@ -569,6 +595,7 @@ export class MetreComposerBar extends LitElement {
         ${hasQueueStrip
           ? html`<metre-queue-strip
               .items=${this.queuedItems}
+              .sessionRevision=${this.queueSessionRevision}
               .paused=${this.queuePaused}
               ?disabled=${this.disabled}
             ></metre-queue-strip>`
@@ -642,7 +669,8 @@ export class MetreComposerBar extends LitElement {
               ${this.streaming ? "停止" : "发送"}
             </button>
           </div>
-          ${this.slashMenu.isOpen
+          <slot name="command-args"></slot>
+          ${this.slashMenu.isOpen && !this.disabled
             ? html`<metre-slash-menu-view
                 .state=${this.slashMenu}
                 .commands=${this.slashCommands}
@@ -684,7 +712,13 @@ export class MetreComposerBar extends LitElement {
             ${usageRatio > 0
               ? html`<span class="usage-label" aria-hidden="true">${usagePercent}%</span>`
               : nothing}
-            <span class="status-dot" data-state=${this.connectionState} role="status"></span>
+            <span
+              class="status-dot"
+              data-state=${this.connectionState}
+              role="img"
+              aria-label=${connectionText}
+              title=${connectionText}
+            ></span>
             <button type="button" class="more" aria-label="更多" @click=${this.handleMoreClick}>
               ···
             </button>
@@ -721,7 +755,10 @@ export class MetreComposerBar extends LitElement {
       return;
     }
     event.preventDefault();
-    this.trySubmit();
+    // A held Enter must not send again or submit the completion accepted by its first keydown.
+    if (!event.repeat) {
+      this.trySubmit();
+    }
   };
 
   private handleEscapeKey(event: KeyboardEvent): void {
@@ -798,6 +835,9 @@ export class MetreComposerBar extends LitElement {
 
   /** Fills the draft with the picked command and closes the menu; never submits. */
   private applySlashCommandSelection(command: SlashCommand): void {
+    if (this.disabled) {
+      return;
+    }
     this.suppressSlashMenuSync = true;
     this.value = `/${command.id} `;
     this.slashMenu = closeSlashMenuPure();
@@ -885,6 +925,8 @@ export class MetreComposerBar extends LitElement {
   private readonly handleAttachmentRemoved = (
     event: CustomEvent<AttachmentRemovedEventDetail>,
   ): void => {
+    const focused = this.shadowRoot?.activeElement;
+    const last = this.attachments.entries.length === 1 ? this.attachments.entries[0] : null;
     this.dispatchEvent(
       new CustomEvent<ComposerAttachmentRemoveEventDetail>(COMPOSER_ATTACHMENT_REMOVE_EVENT, {
         detail: { id: event.detail.id },
@@ -892,6 +934,12 @@ export class MetreComposerBar extends LitElement {
         composed: true,
       }),
     );
+    if (focused && focused === event.currentTarget && last?.file.id === event.detail.id) {
+      // Let the owner publish its snapshot first. Expire the intent on our
+      // next render even if the owner declines to remove the attachment.
+      this.pendingAttachmentFocus = focused;
+      this.requestUpdate();
+    }
   };
 
   private readonly handleQuoteDismiss = (): void => {

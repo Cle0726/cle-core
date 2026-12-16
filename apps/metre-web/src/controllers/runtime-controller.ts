@@ -231,21 +231,26 @@ export class MetreRuntimeController {
 
   /** Registers a thread for tracking and performs its initial replay. Live events are always buffered regardless of tracking. */
   async attachThread(threadId: string): Promise<ThreadStreamState | null> {
-    this.trackedThreadIds.add(threadId);
-    return this.threadStream.sync(threadId);
+    // Track the same key that ThreadStreamClient.sync uses for its replay cursor.
+    const key = threadId.trim();
+    if (!key) {
+      return null;
+    }
+    this.trackedThreadIds.add(key);
+    return this.threadStream.sync(key);
   }
 
   /** Stops auto-resyncing this thread on reconnect. Does not discard already-retained events. */
   detachThread(threadId: string): void {
-    this.trackedThreadIds.delete(threadId);
+    this.trackedThreadIds.delete(threadId.trim());
   }
 
   getTurnItems(threadId: string): readonly ThreadTurnItem[] {
-    return projectTurnItems(this.threadStream.getState(threadId).events);
+    return projectTurnItems(this.getThreadStreamState(threadId).events);
   }
 
   getThreadStreamState(threadId: string): ThreadStreamState {
-    return this.threadStream.getState(threadId);
+    return this.threadStream.getState(threadId.trim());
   }
 
   private resyncTrackedThreads(): void {

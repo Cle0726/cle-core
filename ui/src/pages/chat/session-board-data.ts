@@ -713,6 +713,12 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   const subs = new Set<(view: SessionBoardView) => void>();
   let sessions: SessionRow[] = [];
   let opened = false;
+  // An old read may settle after the same board is reopened or reconnected.
+  let generation = 0;
+  let listRequest = 0;
+  let appliedListRequest = 0;
+  // Only track events that can race the two opening snapshots.
+  let pendingApprovals: { liveKeys: Set<string>; resolvedIds: Set<string> } | undefined;
   let lastEventAt = 0;
   let lastListAt = 0;
   let listTimer: TimerHandle = 0;
@@ -809,15 +815,19 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     listQueued = false;
     listTimer = 0;
     lastListAt = now();
+    const owner = generation;
+    const request = ++listRequest;
     const listed = await gwRequest("sessions.list", {
       limit: LIST_LIMIT,
       includeLastMessage: true,
     });
-    if (!opened) {
+    // Only a successful newer read supersedes an outstanding list.
+    if (!opened || owner !== generation || request < appliedListRequest) {
       return;
     }
     // oxlint-disable-next-line oxc/no-map-spread -- shallow-copies each row so later mutation does not touch the listed payload
     sessions = asArray(listed, "sessions").map((s) => ({ ...(s as AnyRecord) }) as SessionRow);
+    appliedListRequest = request;
     notify();
   }
 
@@ -825,13 +835,20 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened || typeof gwRequest !== "function") {
       return;
     }
+    const owner = generation;
+    const pending = { liveKeys: new Set<string>(), resolvedIds: new Set<string>() };
+    pendingApprovals = pending;
     const take = (items: unknown[]): void => {
+      if (owner !== generation) {
+        return;
+      }
       for (const item of items) {
         const key = approvalKey(item);
-        if (!key) {
+        const id = approvalId(item);
+        if (!key || pending.liveKeys.has(key) || pending.resolvedIds.has(id)) {
           continue;
         }
-        liveBag.waiting.set(key, { id: approvalId(item), command: approvalCommand(item) });
+        liveBag.waiting.set(key, { id, command: approvalCommand(item) });
       }
     };
     try {
@@ -839,12 +856,16 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     } catch {
       // Approvals are best-effort.
     }
+    if (owner !== generation) {
+      return;
+    }
     try {
       take(asArray(await gwRequest("plugin.approval.list", {}), "approvals"));
     } catch {
       // Approvals are best-effort.
     }
-    if (opened) {
+    if (opened && owner === generation) {
+      pendingApprovals = undefined;
       notify();
     }
   }
@@ -871,17 +892,24 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   }
 
   async function start(): Promise<SessionBoardView> {
+    const owner = ++generation;
     opened = true;
+    liveBag.waiting.clear();
     liveBag.stale = false;
     liveBag.openedAt = now();
     lastEventAt = now();
     await Promise.all([readList(), readApprovals()]);
+    if (owner !== generation) {
+      return view();
+    }
     armWatch();
     notify();
     return view();
   }
 
   function stop(): void {
+    generation++;
+    pendingApprovals = undefined;
     opened = false;
     if (listTimer) {
       clearTimer(listTimer);
@@ -901,6 +929,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     }
     const record = asRecord(payload);
     const request = asRecord(record.request);
+    pendingApprovals?.liveKeys.add(key);
     liveBag.waiting.set(key, {
       id: (record.id || request.id || "") as string,
       command: approvalCommand(payload),
@@ -912,6 +941,12 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     const request = asRecord(record.request);
     const id = (record.id || request.id || "") as string;
     const key = payloadKey(payload);
+    // A resolution may carry only an id, before the session is known locally.
+    if (id) {
+      pendingApprovals?.resolvedIds.add(id);
+    } else if (key) {
+      pendingApprovals?.liveKeys.add(key);
+    }
     if (key && liveBag.waiting.has(key)) {
       const cur = liveBag.waiting.get(key);
       if (!id || !cur?.id || cur.id === id) {
@@ -1032,6 +1067,8 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened) {
       return;
     }
+    generation++;
+    pendingApprovals = undefined;
     liveBag.stale = true;
     if (watchTimer) {
       clearTimer(watchTimer);
@@ -1044,6 +1081,8 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     if (!opened) {
       return;
     }
+    const owner = ++generation;
+    pendingApprovals = undefined;
     liveBag.stale = false;
     liveBag.doing.clear();
     liveBag.waiting.clear();
@@ -1055,6 +1094,9 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
       await readList();
     } catch {
       // First read after reconnect failed: the watchdog is still armed.
+    }
+    if (owner !== generation) {
+      return;
     }
     armWatch();
     notify();

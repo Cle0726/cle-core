@@ -85,11 +85,20 @@ export function isInsideModalElement(element: Element | null): boolean {
   if (!element || typeof element.closest !== "function") {
     return false;
   }
-  return element.closest(MODAL_SELECTOR) !== null;
+  return element.closest(MODAL_SELECTOR) !== null && !isHiddenElement(element);
 }
 
 function isHiddenElement(element: Element): boolean {
-  return typeof element.closest === "function" && element.closest("[hidden]") !== null;
+  // A native dialog can keep aria-modal and its children mounted after close().
+  let current: Element | null = element;
+  while (current) {
+    if (current.closest("[hidden], dialog:not([open])")) {
+      return true;
+    }
+    const root: Node = current.getRootNode();
+    current = isShadowRootNode(root) ? root.host : null;
+  }
+  return false;
 }
 
 function hasOpenModalInSubtree(root: ParentNode, visited: Set<ParentNode>): boolean {
@@ -193,6 +202,12 @@ export function toShortcutKeyEvent(
   const path = collectEventPathElements(event, doc);
   const isTypingTarget = path.some((el) => isTypingElement(el));
   const isEditorTarget = path.some((el) => isEditorElement(el));
+  // Synthetic keydowns sent to window/document never reach the focused
+  // control, even when the path above falls back to that control.
+  const isLocalEscapeTarget =
+    event.key === "Escape" &&
+    isElementNode(event.target) &&
+    path[0]?.hasAttribute("data-metre-local-escape") === true;
   const needsModalCheck =
     event.key === "?" &&
     !event.ctrlKey &&
@@ -216,6 +231,7 @@ export function toShortcutKeyEvent(
     keyCode: event.keyCode,
     isTypingTarget,
     isEditorTarget,
+    isLocalEscapeTarget,
     isModalOpen,
   };
 }

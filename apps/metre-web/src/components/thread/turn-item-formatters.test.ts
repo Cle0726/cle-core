@@ -126,6 +126,14 @@ describe("parsePlanPayload", () => {
     });
   });
 
+  it.each(["inProgress", "in_progress"])("normalizes %s in replayed plan steps", (status) => {
+    const parsed = parsePlanPayload({
+      plan: [{ step: "核对清单", status }],
+    });
+    expect(parsed?.steps).toEqual([{ text: "核对清单", status: "in_progress" }]);
+    expect(parsed?.completedCount).toBe(0);
+  });
+
   it("parses markdown checklist strings", () => {
     const parsed = parsePlanPayload("- [x] 步骤一\n- [ ] 步骤二");
     expect(parsed?.completedCount).toBe(1);
@@ -168,6 +176,34 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       summary: "全部 12 条用例通过",
       stopThreadId: "agent:metre:sub-42",
     });
+  });
+
+  it.each([
+    ["pending", "后台任务等待执行"],
+    ["running", "后台任务运行中"],
+    ["in_progress", "后台任务运行中"],
+    ["completed", "后台任务已完成"],
+    ["future-protocol-state", "后台任务运行中"],
+  ])("maps the background work status %s without altering its job details", (status, label) => {
+    expect(
+      parseBackgroundPayload("background_work", {
+        provider: "antigravity",
+        jobId: "job-1",
+        status,
+        summary: "构建任务",
+      }),
+    ).toEqual({
+      statusLabelZh: label,
+      jobId: "job-1",
+      detail: "构建任务",
+    });
+  });
+
+  it("keeps cancellation precedence when the last background status was pending", () => {
+    expect(
+      parseBackgroundPayload("continuation_cancelled", { jobId: "job-1", status: "pending" })
+        ?.statusLabelZh,
+    ).toBe("后台任务已取消");
   });
 
   it("parses approval and background work statuses", () => {

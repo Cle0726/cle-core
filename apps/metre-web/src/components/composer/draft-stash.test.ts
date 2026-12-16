@@ -96,3 +96,15 @@ describe("clipDraft / stashAgo", () => {
     expect(stashAgo(now + 5000, now)).toBe("刚才");
   });
 });
+
+it("leaves ambiguous stored drafts untouched instead of removing both by ID", () => {
+  const raw = JSON.stringify([item("same", "第一份"), item("same", "第二份")]);
+  const key = DRAFT_STASH_STORAGE_PREFIX + KEY;
+  const storage = memoryStorage({ [key]: raw });
+  expect(loadDraftStash(storage, KEY)).toBeNull();
+  expect(storage.data.get(key)).toBe(raw);
+});
+
+it("refuses a new ID collision so the composer keeps its draft", () => {
+  expect(pushDraftStash([item("same")], item("same", "新的草稿"))).toBeNull();
+});

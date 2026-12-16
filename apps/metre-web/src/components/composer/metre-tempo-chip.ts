@@ -31,13 +31,33 @@ import {
 
 export type { TempoTier } from "./composer-tempo.ts";
 
+export type TempoChoice = TempoTier | "inherit";
+const LIVE_TEMPO_CHOICES: readonly TempoChoice[] = ["inherit", ...TEMPO_TIER_ORDER];
+
+const LOCAL_TEMPO_LABEL = "思考档位（仅此浏览器）";
+
+function choiceLabel(tier: TempoChoice): string {
+  return tier === "inherit" ? "默认" : TEMPO_TIER_LABEL[tier];
+}
+
+/** The live host revokes an open menu synchronously when its session changes. */
+export class MetreTempoMenuEvent extends Event {
+  static readonly eventType = "metre-tempo-menu-open";
+  scope?: AbortSignal;
+
+  constructor() {
+    super(MetreTempoMenuEvent.eventType, { bubbles: true, composed: true, cancelable: true });
+  }
+}
+
 /** Fired when the popover commits a new tier (Enter/Space), bubbles+composed. */
-export class MetreTempoChangeEvent extends CustomEvent<{ tier: TempoTier }> {
+export class MetreTempoChangeEvent extends CustomEvent<{ tier: TempoChoice }> {
   static readonly eventType = "metre-tempo-change";
 
-  constructor(tier: TempoTier) {
+  constructor(tier: TempoChoice, readonly scope?: AbortSignal) {
     super(MetreTempoChangeEvent.eventType, {
       detail: { tier },
+      cancelable: true,
       bubbles: true,
       composed: true,
     });
@@ -46,18 +66,25 @@ export class MetreTempoChangeEvent extends CustomEvent<{ tier: TempoTier }> {
 
 @customElement("metre-tempo-chip")
 export class MetreTempoChip extends LitElement {
-  @property({ type: String }) tier: TempoTier = "off";
-  @property({ attribute: false }) allowed?: readonly TempoTier[];
-  @property({ type: Boolean }) inherited = false;
-  @property({ type: Boolean }) disabled = false;
-  @property({ type: Boolean }) controlled = false;
-
-  private get options(): readonly TempoTier[] {
-    return this.allowed ?? TEMPO_TIER_ORDER;
-  }
+  @property({ type: String }) tier: TempoChoice = "off";
 
   @state() private open = false;
-  @state() private pendingTier: TempoTier = "off";
+  @state() private pendingTier: TempoChoice = "off";
+  private scope?: AbortSignal;
+
+  private get choices(): readonly TempoChoice[] {
+    return this.scope || this.tier === "inherit" ? LIVE_TEMPO_CHOICES : TEMPO_TIER_ORDER;
+  }
+  private readonly discard = (): void => {
+    this.open = false;
+    this.scope?.removeEventListener("abort", this.discard);
+    this.scope = undefined;
+  };
+
+  override disconnectedCallback(): void {
+    this.discard();
+    super.disconnectedCallback();
+  }
 
   @query(".trigger") private triggerEl?: HTMLButtonElement;
   @query(".popover") private popoverEl?: HTMLElement;
@@ -172,21 +199,20 @@ export class MetreTempoChip extends LitElement {
   }
 
   override render(): TemplateResult {
-    const periodMs = TEMPO_PERIOD_MS[this.tier];
-    const isOff = this.tier === "off";
+    const periodMs = this.tier === "inherit" ? 0 : TEMPO_PERIOD_MS[this.tier];
+    const isOff = this.tier === "off" || this.tier === "inherit";
     return html`
       <button
         type="button"
         class="trigger"
         aria-haspopup="true"
         aria-expanded=${this.open}
-        ?disabled=${this.disabled || !this.options.length}
         aria-controls="metre-tempo-popover"
         style="--metre-tempo-period: ${periodMs}ms"
         @click=${this.onTriggerClick}
       >
         <span class="label ${isOff ? "off" : "active"}">
-          ${this.inherited ? "默认" : isOff ? TEMPO_TIER_LABEL.off : `Andante · ${TEMPO_TIER_LABEL[this.tier]}`}
+          ${isOff ? choiceLabel(this.tier) : `Andante · ${choiceLabel(this.tier)}`}
         </span>
         <span class="dot" ?data-pulse=${!isOff}></span>
       </button>
@@ -195,30 +221,32 @@ export class MetreTempoChip extends LitElement {
   }
 
   private renderPopover(): TemplateResult {
-    const idx = this.options.indexOf(this.pendingTier);
+    const idx = this.choices.indexOf(this.pendingTier);
     return html`
       <div
         id="metre-tempo-popover"
         class="popover"
         role="slider"
         tabindex="0"
+        aria-label=${this.scope ? LOCAL_TEMPO_LABEL : nothing}
+        title=${this.scope ? LOCAL_TEMPO_LABEL : nothing}
         aria-orientation="horizontal"
         aria-valuemin="0"
-        aria-valuemax=${this.options.length - 1}
+        aria-valuemax=${this.choices.length - 1}
         aria-valuenow=${idx}
-        aria-valuetext=${tempoValueText(this.pendingTier)}
+        aria-valuetext=${this.pendingTier === "inherit" ? "沿用默认档位" : tempoValueText(this.pendingTier)}
         @keydown=${this.onSliderKeydown}
       >
         <div class="ticks" aria-hidden="true">
-          ${this.options.map(
+          ${this.choices.map(
             (tierOption, i) =>
               html`<span
                 class="tick ${i === idx ? "active" : ""}"
-                title=${TEMPO_TIER_LABEL[tierOption]}
+                title=${choiceLabel(tierOption)}
               ></span>`,
           )}
         </div>
-        <p class="pending-label" aria-hidden="true">${TEMPO_TIER_LABEL[this.pendingTier]}</p>
+        <p class="pending-label" aria-hidden="true">${choiceLabel(this.pendingTier)}</p>
       </div>
     `;
   }
@@ -232,42 +260,53 @@ export class MetreTempoChip extends LitElement {
   }
 
   private openPopover(): void {
-    if (this.disabled || !this.options.length) {
+    const request = new MetreTempoMenuEvent();
+    if (!this.dispatchEvent(request) || request.scope?.aborted) {
       return;
     }
-    this.pendingTier = this.options.includes(this.tier) ? this.tier : this.options[0]!;
+    this.scope = request.scope;
+    this.scope?.addEventListener("abort", this.discard, { once: true });
+    this.pendingTier = this.tier;
     this.open = true;
   }
 
   private closePopover(options: { commit: boolean }): void {
-    this.open = false;
-    if (options.commit && !this.disabled && this.options.includes(this.pendingTier) &&
-      (this.inherited || this.pendingTier !== this.tier)) {
-      if (!this.controlled) {
-        this.tier = this.pendingTier;
+    if (!this.open) {
+      return;
+    }
+    const scope = this.scope;
+    this.discard();
+    if (options.commit && this.pendingTier !== this.tier) {
+      if (!this.dispatchEvent(new MetreTempoChangeEvent(this.pendingTier, scope))) {
+        return;
       }
-      this.dispatchEvent(new MetreTempoChangeEvent(this.pendingTier));
+      this.tier = this.pendingTier;
     }
     this.triggerEl?.focus();
   }
 
   private onSliderKeydown(event: KeyboardEvent): void {
+    if (!this.open || event.currentTarget !== this.popoverEl) {
+      return;
+    }
+    const choices = this.choices;
+    const idx = choices.indexOf(this.pendingTier);
     switch (event.key) {
       case "ArrowLeft":
         event.preventDefault();
-        this.pendingTier = this.options[Math.max(0, this.options.indexOf(this.pendingTier) - 1)] ?? this.tier;
+        this.pendingTier = choices[Math.max(0, idx - 1)]!;
         break;
       case "ArrowRight":
         event.preventDefault();
-        this.pendingTier = this.options[Math.min(this.options.length - 1, this.options.indexOf(this.pendingTier) + 1)] ?? this.tier;
+        this.pendingTier = choices[Math.min(choices.length - 1, idx + 1)]!;
         break;
       case "Home":
         event.preventDefault();
-        this.pendingTier = this.options[0] ?? this.tier;
+        this.pendingTier = choices[0]!;
         break;
       case "End":
         event.preventDefault();
-        this.pendingTier = this.options.at(-1) ?? this.tier;
+        this.pendingTier = choices[choices.length - 1]!;
         break;
       case "Enter":
       case " ":

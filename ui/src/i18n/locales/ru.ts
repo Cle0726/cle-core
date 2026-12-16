@@ -439,6 +439,8 @@ export const ru: TranslationMap = {
     security: {
       browserEnabled: "Браузер включен",
       toolProfile: "Профиль инструмента",
+      permissionPresets: "Профили разрешений",
+      permissionPresetSaveFailed: "Не удалось сохранить профиль: {error}",
     },
   },
   execApproval: {

@@ -183,3 +183,16 @@ describe("pin-bar-store", () => {
     });
   });
 });
+
+it("retains a new pin after a clock rollback at capacity", () => {
+  let state = EMPTY_PIN_BAR_STATE;
+  for (let i = 0; i < MAX_PINNED_ITEMS; i += 1) {
+    state = pinItem(state, target(String(i), i), "existing", i + 100);
+  }
+  const newest = target("new", MAX_PINNED_ITEMS);
+  const updated = pinItem(state, newest, "new", 50);
+  expect(isPinned(updated, newest)).toBe(true);
+  expect(isPinned(updated, target("0", 0))).toBe(false);
+  expect(updated.items).toHaveLength(MAX_PINNED_ITEMS);
+  expect(isPinned(state, target("0", 0))).toBe(true);
+});

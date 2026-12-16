@@ -15,14 +15,16 @@
  * mapping used in the migration report.
  */
 
+import { sliceUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
+
 const DEFAULT_CLIP_MAX = 160;
 
-/** Collapses whitespace and truncates to `max` chars (default 160, matching the legacy `MAX`) with an ellipsis. `null`/`undefined` input becomes `""`. */
+/** Collapses whitespace and truncates to `max` UTF-16 units (default 160, matching the legacy `MAX`) with an ellipsis. `null`/`undefined` input becomes `""`. */
 export function clip(value: unknown, max: number = DEFAULT_CLIP_MAX): string {
   const text = String(value ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+  return text.length > max ? sliceUtf16Safe(text, 0, max - 1) + "…" : text;
 }
 
 /** Coerces a numeric timestamp or a date-parseable value (string/Date) to epoch ms, or `0` for anything invalid/missing. */

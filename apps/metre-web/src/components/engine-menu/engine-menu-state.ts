@@ -94,16 +94,16 @@ export function selectEngine(state: EngineMenuState, engineId: string): EngineMe
 }
 
 /**
- * Selects a model belonging to the currently selected engine. Rejects when no
- * engine is selected, the model id does not belong to it, or it is already
- * selected -- returning the input state unchanged in each case.
+ * Only an available, selected engine can accept a model change.
+ * Preserve the input reference for unavailable engines, unknown models,
+ * and repeated selections.
  */
 export function selectModel(state: EngineMenuState, modelId: string): EngineMenuState {
   if (state.selectedModelId === modelId) {
     return state;
   }
   const engine = state.selectedEngineId ? findEngine(state, state.selectedEngineId) : null;
-  if (!engine) {
+  if (!engine || !engine.available) {
     return state;
   }
   const model = engine.models.find((candidate) => candidate.id === modelId);

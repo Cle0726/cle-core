@@ -15,6 +15,8 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { DialogFocusReturn } from "../../a11y/dialog-focus-return.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   rankCommandPaletteCandidates,
   stepPaletteSelection,
@@ -49,11 +51,13 @@ export class MetreCommandPalette extends LitElement {
   /** Controls dialog visibility; renders nothing when false. */
   @property({ type: Boolean }) open = false;
 
+  private readonly dialogFocus = new DialogFocusReturn(this);
+
   /** Full candidate list to search over; re-ranked locally against the query. */
   @property({ attribute: false }) candidates: readonly MetreCommandPaletteCandidate[] = [];
 
   @state() private query = "";
-  @state() private selectedIndex: number | null = null;
+  @state() private selectedId: string | null = null;
 
   static override styles = css`
     :host {
@@ -170,7 +174,15 @@ export class MetreCommandPalette extends LitElement {
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    if (!changed.has("open") || !this.open) {
+    if (!this.open) {
+      return;
+    }
+    if (!changed.has("open")) {
+      // A refreshed session list can insert, remove or rename the selected result.
+      // A vanished choice must not silently turn into its neighbor.
+      if (changed.has("candidates") && this.selectedId !== null && this.selectedIndex(this.results()) === null) {
+        this.selectedId = null;
+      }
       return;
     }
     // Reset synchronously in willUpdate (before render), not updated(): a
@@ -179,20 +191,23 @@ export class MetreCommandPalette extends LitElement {
     // for, so the dialog would render one frame behind (stale selection,
     // leftover query) on every open.
     this.query = "";
-    this.selectedIndex = this.candidates.length > 0 ? 0 : null;
+    this.selectedId = this.candidates[0]?.id ?? null;
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     if (!changed.has("open") || !this.open) {
       return;
     }
-    queueMicrotask(() => {
-      this.renderRoot.querySelector<HTMLInputElement>(".palette-input")?.focus();
-    });
+    this.dialogFocus.opened(this.renderRoot.querySelector<HTMLInputElement>(".palette-input"));
   }
 
   private results(): readonly CommandPaletteResult[] {
     return rankCommandPaletteCandidates(this.candidates, this.query);
+  }
+
+  private selectedIndex(results: readonly CommandPaletteResult[]): number | null {
+    const index = results.findIndex(({ candidate }) => candidate.id === this.selectedId);
+    return index < 0 ? null : index;
   }
 
   private dispatchRun(commandId: string): void {
@@ -207,16 +222,28 @@ export class MetreCommandPalette extends LitElement {
 
   private dispatchClose(): void {
     this.dispatchEvent(new CustomEvent<void>("metre-command-close", { bubbles: true, composed: true }));
+    this.dialogFocus.restoreAfterDismiss();
   }
 
   private handleInput(event: InputEvent): void {
     this.query = (event.target as HTMLInputElement).value;
-    const count = this.results().length;
-    this.selectedIndex = count > 0 ? 0 : null;
+    this.selectedId = this.results()[0]?.candidate.id ?? null;
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    if (isImeEvent(event)) {
+      return;
+    }
+    // Options use aria-activedescendant; the combobox is this modal's only tab stop.
+    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Escape") {
+      if (event.defaultPrevented) {
+        this.dialogFocus.restoreAfterDismiss();
+        return;
+      }
       event.preventDefault();
       this.dispatchClose();
       return;
@@ -224,22 +251,30 @@ export class MetreCommandPalette extends LitElement {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const results = this.results();
-      this.selectedIndex = stepPaletteSelection(
+      const index = stepPaletteSelection(
         results.length,
-        this.selectedIndex,
+        this.selectedIndex(results),
         event.key === "ArrowDown" ? "next" : "previous",
       );
+      this.selectedId = index === null ? null : results[index]!.candidate.id;
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      if (this.selectedIndex === null) {
-        return;
+      const results = this.results();
+      const index = this.selectedIndex(results);
+      if (index !== null) {
+        this.dispatchRun(results[index]!.candidate.id);
       }
-      const result = this.results()[this.selectedIndex];
-      if (result) {
-        this.dispatchRun(result.candidate.id);
-      }
+    }
+  }
+
+  private handleDialogSurfaceClick(event: MouseEvent): void {
+    // A click on empty dialog chrome can leave focus on the page behind it.
+    // Only repair those surfaces, so input caret placement and option actions keep their focus.
+    const target = event.target;
+    if (target instanceof Element && target.matches(".dialog, .result-list, .empty-state")) {
+      this.renderRoot.querySelector<HTMLInputElement>(".palette-input")?.focus({ preventScroll: true });
     }
   }
 
@@ -253,14 +288,14 @@ export class MetreCommandPalette extends LitElement {
     return `metre-command-option-${index}`;
   }
 
-  private renderResults(results: readonly CommandPaletteResult[]): TemplateResult {
+  private renderResults(results: readonly CommandPaletteResult[], selectedIndex: number | null): TemplateResult {
     if (results.length === 0) {
       return html`<div class="empty-state" role="status" aria-live="polite">没有匹配的命令</div>`;
     }
     return html`
       <ul class="result-list" role="listbox" id="metre-command-listbox" aria-label="命令结果">
         ${results.map((result, index) => {
-          const selected = index === this.selectedIndex;
+          const selected = index === selectedIndex;
           const candidate = result.candidate as MetreCommandPaletteCandidate;
           return html`
             <li
@@ -270,7 +305,7 @@ export class MetreCommandPalette extends LitElement {
               class="result-item ${selected ? "selected" : ""}"
               @click=${() => this.dispatchRun(candidate.id)}
               @mouseenter=${() => {
-                this.selectedIndex = index;
+                this.selectedId = candidate.id;
               }}
             >
               <span class="label">${candidate.label}</span>
@@ -292,10 +327,17 @@ export class MetreCommandPalette extends LitElement {
       return nothing;
     }
     const results = this.results();
-    const activeId = this.selectedIndex !== null ? this.optionId(this.selectedIndex) : undefined;
+    const index = this.selectedIndex(results);
+    const activeId = index !== null ? this.optionId(index) : undefined;
     return html`
       <div class="backdrop" @click=${(event: MouseEvent) => this.handleBackdropClick(event)}>
-        <div class="dialog" role="dialog" aria-modal="true" aria-label="命令面板">
+        <div
+          class="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="命令面板"
+          @click=${this.handleDialogSurfaceClick}
+        >
           <input
             type="text"
             class="palette-input"
@@ -309,7 +351,7 @@ export class MetreCommandPalette extends LitElement {
             @input=${(event: InputEvent) => this.handleInput(event)}
             @keydown=${(event: KeyboardEvent) => this.handleKeydown(event)}
           />
-          ${this.renderResults(results)}
+          ${this.renderResults(results, index)}
         </div>
       </div>
     `;
