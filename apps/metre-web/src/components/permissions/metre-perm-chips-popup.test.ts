@@ -160,3 +160,53 @@ describe("native composer permission level keyboard", () => {
     expect(set).not.toHaveBeenCalled();
   });
 });
+
+describe("Escape in permission popups", () => {
+  it.each([
+    ["allowlist", false, "input"],
+    ["runtime-mode", false, "[data-runtime-mode]"],
+    ["overflow", true, ".pk-perm-pop__item"],
+    ["allowlist", true, "input"],
+    ["runtime-mode", true, "[data-runtime-mode]"],
+  ] as const)("dismisses %s and returns to its opener (folded=%s)", async (menu, folded, selector) => {
+    const { el, set } = await mount(800, 800, new DOMRect(260, 410, 60, 24));
+    el.runtimePolicy = { maxRuntimeMode: "full-access" };
+    el.layoutInputs = { ...el.layoutInputs, containerWidth: folded ? 120 : 800 };
+    await el.updateComplete;
+    const trigger = folded ? ".pk-perm-overflow" : `[data-chip-id="${menu}"]`;
+    const opener = el.shadowRoot!.querySelector<HTMLButtonElement>(trigger)!;
+    opener.focus();
+    opener.click();
+    await el.updateComplete;
+    if (folded && menu !== "overflow") {
+      const choice = panel(el)!.querySelector<HTMLButtonElement>(`[data-chip-id="${menu}"]`)!;
+      choice.focus();
+      choice.click();
+      await el.updateComplete;
+      expect(el.shadowRoot?.activeElement).toBe(opener);
+    }
+
+    const control = panel(el)!.querySelector<HTMLElement>(selector)!;
+    control.focus();
+    const claimed = escape();
+    claimed.preventDefault();
+    for (const event of [claimed, escape({ isComposing: true }), escape({ keyCode: 229 })]) {
+      control.dispatchEvent(event);
+      await el.updateComplete;
+      expect(panel(el)).not.toBeNull();
+    }
+    const outer = vi.fn();
+    el.addEventListener("keydown", outer);
+    const plain = escape();
+    control.dispatchEvent(plain);
+    await el.updateComplete;
+    expect(plain.defaultPrevented).toBe(true);
+    expect(outer).not.toHaveBeenCalled();
+    expect(panel(el)).toBeNull();
+    expect(el.shadowRoot?.activeElement).toBe(opener);
+    expect(set).not.toHaveBeenCalled();
+
+    opener.dispatchEvent(escape());
+    expect(outer).toHaveBeenCalledOnce();
+  });
+});
