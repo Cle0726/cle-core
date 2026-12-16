@@ -580,14 +580,9 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "无生产引用,仅 1 个测试引用",
   ],
   [
-    "lib/model-picker/catalog-order.ts",
-    "laolao-model-picker.js",
-    "K6 model-picker 第一单只搬纯函数,第二单(弹层接线)接进 chat-model-controls 时删本条",
-  ],
-  [
     "lib/model-picker/reasoning-tiers.ts",
     "laolao-model-picker.js",
-    "K6 model-picker 第一单只搬纯函数,第二单(弹层接线)接进 chat-model-controls 时删本条",
+    "K6 model-picker 列表面已接(chat-model-surface);九档滑块半边另开单接线时删本条",
   ],
   ["lib/native-rpc/index.ts", "源码未标注注入名(待协调者确认)", "无任何引用(桶文件/孤立)"],
   [
