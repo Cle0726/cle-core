@@ -47,7 +47,7 @@ export class EngineMenuController {
 
   /** Opens the menu anchored to the given trigger. No-op if already open. */
   open(anchor: EngineMenuAnchor): void {
-    if (this.isOpen) {
+    if (this.isOpen || this.focusManager.hasLayer(FOCUS_LAYER_ID)) {
       return;
     }
     this.anchor = anchor;
