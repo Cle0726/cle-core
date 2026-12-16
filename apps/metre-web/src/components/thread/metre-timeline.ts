@@ -244,6 +244,7 @@ export class MetreTimeline extends LitElement {
               >
                 ${this.messagePins.length > 0
                   ? html`<metre-message-pins
+                      .sessionKey=${this.sessionKey}
                       .pins=${this.messagePins}
                       .onJump=${(id: string) => this.jumpToPin(id)}
                       .onUnpin=${(id: string) => this.unpinFromBar(id)}
