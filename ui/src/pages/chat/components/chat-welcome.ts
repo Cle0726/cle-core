@@ -53,7 +53,11 @@ export function renderWelcomeState(props: ChatWelcomeProps) {
             style="width:56px; height:56px; border-radius:50%; object-fit:cover;"
           />`
         : avatarText
-          ? html`<div class="agent-chat__avatar agent-chat__avatar--text" aria-label=${name}>
+          ? html`<div
+              class="agent-chat__avatar agent-chat__avatar--text"
+              role="img"
+              aria-label=${name}
+            >
               ${avatarText}
             </div>`
           : html`<div class="agent-chat__avatar agent-chat__avatar--logo">
