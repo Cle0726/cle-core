@@ -178,6 +178,7 @@ export class MetreComposerBar extends LitElement {
    */
   private suppressSlashMenuSync = false;
   private escArmedAt: number | null = null;
+  private pendingAttachmentFocus: Element | null = null;
 
   static override styles = css`
     :host {
@@ -504,6 +505,20 @@ export class MetreComposerBar extends LitElement {
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    // The tray handles surviving neighbors itself. Only hand focus back before
+    // Lit unmounts the whole tray, while the user is still on that last chip.
+    const tray = this.pendingAttachmentFocus;
+    this.pendingAttachmentFocus = null;
+    if (
+      tray &&
+      this.shadowRoot?.activeElement === tray &&
+      this.attachments.entries.length === 0 &&
+      !this.disabled &&
+      !changed.has("queueSessionRevision")
+    ) {
+      this.renderRoot.querySelector<HTMLTextAreaElement>(".input")?.focus({ preventScroll: true });
+    }
+
     if (changed.has("streaming")) {
       this.escArmedAt = null;
     }
@@ -910,6 +925,8 @@ export class MetreComposerBar extends LitElement {
   private readonly handleAttachmentRemoved = (
     event: CustomEvent<AttachmentRemovedEventDetail>,
   ): void => {
+    const focused = this.shadowRoot?.activeElement;
+    const last = this.attachments.entries.length === 1 ? this.attachments.entries[0] : null;
     this.dispatchEvent(
       new CustomEvent<ComposerAttachmentRemoveEventDetail>(COMPOSER_ATTACHMENT_REMOVE_EVENT, {
         detail: { id: event.detail.id },
@@ -917,6 +934,12 @@ export class MetreComposerBar extends LitElement {
         composed: true,
       }),
     );
+    if (focused && focused === event.currentTarget && last?.file.id === event.detail.id) {
+      // Let the owner publish its snapshot first. Expire the intent on our
+      // next render even if the owner declines to remove the attachment.
+      this.pendingAttachmentFocus = focused;
+      this.requestUpdate();
+    }
   };
 
   private readonly handleQuoteDismiss = (): void => {
