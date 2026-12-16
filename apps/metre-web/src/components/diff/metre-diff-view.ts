@@ -4,6 +4,8 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { DiffFile, DiffLine } from "./diff-parser.ts";
 
 const noHunkText: Record<DiffFile["status"], string> = {
@@ -124,9 +126,24 @@ export class MetreDiffView extends LitElement {
         : file.hunks.length === 0
           ? html`<p class=${file.status === "renamed" ? "no-hunks-note rename-note" : "no-hunks-note"}>${noHunkText[file.status]}</p>`
           : html`<table role="table" aria-label="代码差异">
-              ${file.hunks.map((hunk) => this.renderHunk(hunk))}
+              ${this.renderHunks(file)}
             </table>`}
     `;
+  }
+
+  private renderHunks(file: DiffFile) {
+    // Preserve text nodes in an unchanged hunk without transferring ranges between files.
+    const occurrences = new Map<string, number>();
+    const keyFor = (hunk: DiffFile["hunks"][number]) => {
+      const coords = hunk.oldStart + ":" + hunk.newStart;
+      const occurrence = occurrences.get(coords) ?? 0;
+      occurrences.set(coords, occurrence + 1);
+      return coords + ":" + occurrence;
+    };
+    return keyed(
+      JSON.stringify([file.oldPath, file.newPath]),
+      repeat(file.hunks, keyFor, (hunk) => this.renderHunk(hunk)),
+    );
   }
 
   private renderHunk(hunk: DiffFile["hunks"][number]): TemplateResult {
