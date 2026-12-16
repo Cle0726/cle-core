@@ -36,8 +36,10 @@ export const SHORTCUT_CHEAT_SHEET_GROUPS: readonly ShortcutGroup[] = [
     id: "composing",
     title: "输入与发送",
     entries: [
-      { keys: ["Enter"], description: "按发送偏好发送或换行（运行中入队）" },
-      { keys: ["Esc"], description: "在跑时停本轮；空闲且有字时连按两次清空输入框" },
+      { keys: ["Enter"], description: "按「发送键偏好」发送或换行（运行中入队）" },
+      { keys: ["Ctrl/Cmd", "Enter"], description: "发送消息（运行中入队）" },
+      { keys: ["Shift", "Enter"], description: "换行，不发送" },
+      { keys: ["Esc"], description: "运行中停止本轮；空闲且有字时，500 毫秒内连按两次清空输入框" },
     ],
   },
   {

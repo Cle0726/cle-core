@@ -71,10 +71,14 @@ async function mountComposer(props: { value?: string; streaming?: boolean }): Pr
 }
 
 async function composerKey(
-  props: { value?: string; streaming?: boolean },
+  props: { value?: string; streaming?: boolean; sendKey?: MetreComposerBar["sendKey"] },
   init: { key: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
 ): Promise<string> {
   const el = await mountComposer(props);
+  if (props.sendKey !== undefined) {
+    el.sendKey = props.sendKey;
+    await el.updateComplete;
+  }
   const seen: string[] = [];
   el.addEventListener("metre-composer-submit", () => seen.push("submit"));
   el.addEventListener("metre-composer-abort", () => seen.push("abort"));
@@ -203,9 +207,29 @@ const ROWS: readonly Row[] = [
     id: "send-key-preference-modifier",
     legacy: { keys: "偏好选「Ctrl/⌘+Enter 发送」后单按 Enter 只换行", source: "laolao-metre-prefs.js（I7）" },
     expected: "none",
-    status: "missing",
-    note: "设置里能存 sendKey，但输入框不读它（无 sendKey 属性），单按 Enter 仍然发送",
-    probe: () => composerKey({ value: "你好" }, { key: "Enter" }),
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter" }),
+  },
+  {
+    id: "send-key-modifier-shift-enter",
+    legacy: { keys: "修饰键发送偏好下 Shift+Enter 仍换行", source: "laolao-metre-prefs.js（I7）+ 原生输入框" },
+    expected: "none",
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter", shiftKey: true }),
+  },
+  {
+    id: "send-key-modifier-ctrl-enter",
+    legacy: { keys: "修饰键发送偏好下 Ctrl+Enter 发送", source: "laolao-metre-prefs.js（I7）" },
+    expected: "submit",
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter", ctrlKey: true }),
+  },
+  {
+    id: "send-key-modifier-cmd-enter",
+    legacy: { keys: "修饰键发送偏好下 ⌘+Enter 发送", source: "laolao-metre-prefs.js（I7）" },
+    expected: "submit",
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter", metaKey: true }),
   },
   {
     id: "esc-stop-running-turn",
@@ -295,9 +319,7 @@ describe("T2 键位对照核验表", () => {
 
   it("缺口清单（对着这份清单派单，补上一项就把对应行改成 wired）", () => {
     const gaps = ROWS.filter((row) => row.status !== "wired").map((row) => `${row.status}:${row.id}`);
-    expect(gaps).toStrictEqual([
-      "missing:send-key-preference-modifier",
-    ]);
+    expect(gaps).toStrictEqual([]);
   });
 
   it("快捷键一览（cheat sheet）覆盖了所有 wired 的全局键位，且没有写旧版没有的键", () => {

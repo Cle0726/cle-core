@@ -174,6 +174,7 @@ export class MetreShortcutsHelp extends LitElement {
       return;
     }
     event.preventDefault();
+    event.stopPropagation();
     this.requestClose();
   }
 

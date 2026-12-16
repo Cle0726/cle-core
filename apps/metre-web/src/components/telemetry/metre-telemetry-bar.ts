@@ -227,6 +227,9 @@ export class MetreTelemetryBar extends LitElement {
   }
 
   private onCompactClick(): void {
+    if (!this.context || contextWatermark(this.context) !== "high") {
+      return;
+    }
     this.dispatchEvent(new MetreTelemetryCompactEvent());
   }
 

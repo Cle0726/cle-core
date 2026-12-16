@@ -16,7 +16,6 @@ import { customElement, property, state } from "lit/decorators.js";
 import {
   canDiscardBoth,
   canKeepSide,
-  focusOrder,
   getSide,
   resolveDiscardBoth,
   resolveKeepSide,
@@ -56,7 +55,7 @@ export class MetreCompare extends LitElement {
     resolution: null,
   };
 
-  @state() private focusedTarget: CompareFocusTarget = "a";
+  @state() private focusedTarget: CompareFocusTarget | null = null;
 
   static override styles = css`
     :host {
@@ -185,7 +184,9 @@ export class MetreCompare extends LitElement {
   }
 
   private enabledTargets(): CompareFocusTarget[] {
-    return focusOrder().filter((target) =>
+    const [left, right] = this.model.sides;
+    const order: CompareFocusTarget[] = [left.id, right.id, "discard-both"];
+    return order.filter((target) =>
       target === "discard-both" ? canDiscardBoth(this.model) : canKeepSide(this.model, target),
     );
   }
@@ -198,7 +199,7 @@ export class MetreCompare extends LitElement {
     if (enabled.length === 0) {
       return;
     }
-    const index = Math.max(0, enabled.indexOf(this.focusedTarget));
+    const index = this.focusedTarget ? Math.max(0, enabled.indexOf(this.focusedTarget)) : 0;
     let nextIndex: number;
     switch (event.key) {
       case "ArrowRight":
@@ -255,7 +256,7 @@ export class MetreCompare extends LitElement {
   override render(): TemplateResult {
     const [left, right] = this.model.sides;
     const enabled = this.enabledTargets();
-    const tabStop = enabled.includes(this.focusedTarget) ? this.focusedTarget : enabled[0];
+    const tabStop = this.focusedTarget && enabled.includes(this.focusedTarget) ? this.focusedTarget : enabled[0];
     return html`
       <div class="board">${this.renderColumn(left)}${this.renderColumn(right)}</div>
       <div
@@ -266,25 +267,25 @@ export class MetreCompare extends LitElement {
       >
         <button
           type="button"
-          data-focus-target="a"
-          tabindex=${tabStop === "a" ? 0 : -1}
+          data-focus-target=${left.id}
+          tabindex=${tabStop === left.id ? 0 : -1}
             @focus=${() => {
-              this.focusedTarget = "a";
+              this.focusedTarget = left.id;
             }}
-          ?disabled=${!enabled.includes("a")}
-          @click=${() => this.handleKeep("a")}
+          ?disabled=${!enabled.includes(left.id)}
+          @click=${() => this.handleKeep(left.id)}
         >
           ${formatKeepSideLabel(left.label)}
         </button>
         <button
           type="button"
-          data-focus-target="b"
-          tabindex=${tabStop === "b" ? 0 : -1}
+          data-focus-target=${right.id}
+          tabindex=${tabStop === right.id ? 0 : -1}
             @focus=${() => {
-              this.focusedTarget = "b";
+              this.focusedTarget = right.id;
             }}
-          ?disabled=${!enabled.includes("b")}
-          @click=${() => this.handleKeep("b")}
+          ?disabled=${!enabled.includes(right.id)}
+          @click=${() => this.handleKeep(right.id)}
         >
           ${formatKeepSideLabel(right.label)}
         </button>

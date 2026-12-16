@@ -168,6 +168,20 @@ describe("metre-web design tokens meet the WCAG contrast contract", () => {
   });
 
   it.each([
+    { name: "light", selector: ':root[data-contrast="high"] {', base: lightBase, system: lightHc },
+    { name: "dark", selector: ':root[data-contrast="high"][data-theme="dark"] {', base: darkBase, system: darkHc },
+  ])("$name: the in-app contrast switch strengthens both lines just like the OS", ({ selector, base, system }) => {
+    const manual = onlyHexValues(parseCustomProperties(extractBlockBody(beforeMedia, selector).body));
+    for (const token of ["--metre-line", "--metre-line-strong"]) {
+      expect(manual[token]).toBe(system[token]);
+      for (const surface of ["--metre-bg", "--metre-surface", "--metre-card"]) {
+        const bg = base[surface]!;
+        expect(contrastRatio(manual[token]!, bg)).toBeGreaterThan(contrastRatio(base[token]!, bg));
+      }
+    }
+  });
+
+  it.each([
     { name: "light", vars: lightBase },
     { name: "dark", vars: darkBase },
   ])("$name: diff-panel add/del/danger tokens (--metre-v2/--metre-v4/--metre-danger) on active/surface >= 4.5:1", ({ vars }) => {
