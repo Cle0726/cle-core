@@ -63,6 +63,23 @@ html #pinkie-learning-reminder {
   pointer-events: none;
   -webkit-app-region: drag;
 }
+/* Like base.css, default to a dark surface. Keep both the name and nearest
+   date legible after the stale fade, even when the old sheet loads last. */
+html[data-laolao-mode="learning"] #pinkie-learning-reminder {
+  color: #b6a9c2;
+  --reminder-accent: #ef8bb6;
+}
+/* The injected Classic sheet paints this particular pane header white even
+   at night. The native shell sets the same flag without loading that sheet. */
+html[data-laolao-mode="learning"][data-theme-mode="light"] #pinkie-learning-reminder,
+html[data-laolao-mode="learning"][data-laolao-classic-shell="1"]:has(
+    > head > link[rel="stylesheet"][href^="/laolao-classic-shell.css?"]
+  )
+  .chat-pane__header
+  #pinkie-learning-reminder {
+  color: #4c445b;
+  --reminder-accent: #8b2050;
+}
 html #pinkie-learning-reminder[hidden] {
   display: none;
 }
@@ -79,10 +96,11 @@ html #pinkie-learning-reminder[hidden] {
   font-size: 13px;
   font-weight: 600;
 }
-#pinkie-learning-reminder
+html
+  #pinkie-learning-reminder
   .pinkie-learning-reminder__exam[data-nearest="true"]
   .pinkie-learning-reminder__days {
-  color: #e0679f;
+  color: var(--reminder-accent, #e0679f);
 }
 #pinkie-learning-reminder[data-density="nearest"]
   .pinkie-learning-reminder__exam[data-nearest="false"] {
@@ -90,4 +108,7 @@ html #pinkie-learning-reminder[hidden] {
 }
 html #pinkie-learning-reminder[data-stale="true"] {
   opacity: 0.6;
+}
+html[data-laolao-mode="learning"] #pinkie-learning-reminder[data-stale="true"] {
+  opacity: 0.88;
 }
