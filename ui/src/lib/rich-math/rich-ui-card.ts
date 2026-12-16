@@ -429,6 +429,10 @@ export function makeTableSortable(table: HTMLTableElement): void {
     return;
   }
   table.setAttribute("data-pk-sort", "");
+  const nestedControl =
+    "a[href],button,input,select,textarea,label,summary,[tabindex],audio[controls],video[controls]," +
+    '[contenteditable]:not([contenteditable="false" i]),[role=button],[role=link],[role=checkbox],' +
+    "[role=radio],[role=switch],[role=menuitem],[role=option],[role=tab]";
   const heads = Array.from(head.cells);
   heads.forEach((th, col) => {
     th.tabIndex = 0;
@@ -456,8 +460,27 @@ export function makeTableSortable(table: HTMLTableElement): void {
         body.append(r);
       }
     };
-    th.addEventListener("click", go);
+    th.addEventListener("click", (e) => {
+      if (e.defaultPrevented) {
+        return;
+      }
+      // 只看命中点到表头之间的原始路径，子控件处理点击时可能已经移除了图标。
+      for (const node of e.composedPath()) {
+        if (node === th) {
+          go();
+          return;
+        }
+        if ((node as Element).matches?.(nestedControl)) {
+          return;
+        }
+      }
+    });
     th.addEventListener("keydown", (e: KeyboardEvent) => {
+      // 部分输入法只在组字期间报告 229。
+      // oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+      if (e.target !== th || e.defaultPrevented || e.isComposing || e.keyCode === 229) {
+        return;
+      }
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         go();
