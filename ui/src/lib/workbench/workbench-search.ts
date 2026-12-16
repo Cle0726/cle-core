@@ -114,6 +114,7 @@ export interface SearchRunState {
   value: number;
   replacing?: boolean;
   undoToken?: symbol;
+  disposeUndoSaveWatch?: () => void;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -132,6 +133,7 @@ export interface SearchContext {
   tabs: TabState[];
   runState: SearchRunState;
   isCurrent?: () => boolean;
+  workbenchRoot?: string;
   el: ElFn;
   icon: IconFn;
   button: ButtonFn;
@@ -543,6 +545,48 @@ export function renderResults(ctx: SearchContext, target?: HTMLElement): void {
   }
 }
 
+interface UndoSaveWatch {
+  changed: () => boolean;
+  dispose: () => void;
+}
+
+/** Observe successful shell saves even after the saved tab closes. */
+function watchUndoSaves(ctx: SearchContext, paths: ReadonlySet<string>): UndoSaveWatch | undefined {
+  const view = ctx.sideBody.ownerDocument.defaultView;
+  if (!view || ctx.workbenchRoot === undefined) {
+    return undefined;
+  }
+  const root = ctx.workbenchRoot.replace(/\/$/, "");
+  const affected = new Set(
+    [...paths].map((path) => (path.startsWith("/") ? path : root + "/" + path)),
+  );
+  let changed = false;
+  const dispose = () => {
+    view.removeEventListener("pinkie:wb-model", onModel);
+    if (ctx.runState.disposeUndoSaveWatch === dispose) {
+      ctx.runState.disposeUndoSaveWatch = undefined;
+    }
+  };
+  const onModel = (event: Event) => {
+    if (ctx.isCurrent?.() === false) {
+      dispose();
+      return;
+    }
+    const detail = (event as CustomEvent<{ type?: string; absolute?: string }>).detail;
+    if (
+      detail?.type === "save" &&
+      typeof detail.absolute === "string" &&
+      affected.has(detail.absolute)
+    ) {
+      changed = true;
+      dispose();
+    }
+  };
+  view.addEventListener("pinkie:wb-model", onModel);
+  ctx.runState.disposeUndoSaveWatch = dispose;
+  return { changed: () => changed, dispose };
+}
+
 export async function replaceAll(ctx: SearchContext): Promise<void> {
   const s = ctx.search;
   const r = s.results;
@@ -556,6 +600,10 @@ export async function replaceAll(ctx: SearchContext): Promise<void> {
   }
   ctx.runState.replacing = true;
   ctx.runState.undoToken = undefined;
+  ctx.runState.disposeUndoSaveWatch?.();
+  const paths = new Set(r.results.map((file) => file.path));
+  const watch = watchUndoSaves(ctx, paths);
+  let offered = false;
   try {
     const result = await ctx.rpc<ReplaceAllResult>(
       "pinkie.fs.replaceAll",
@@ -583,13 +631,17 @@ export async function replaceAll(ctx: SearchContext): Promise<void> {
       ctx.toast(summary);
       return;
     }
-    offerRestore(ctx, r, result.trashIds, summary);
+    offerRestore(ctx, r, result.trashIds, summary, paths, watch);
+    offered = true;
   } catch (error) {
     if (ctx.isCurrent?.() !== false) {
       ctx.toast((error as Error).message);
     }
   } finally {
     ctx.runState.replacing = false;
+    if (!offered) {
+      watch?.dispose();
+    }
   }
 }
 
@@ -598,17 +650,30 @@ function offerRestore(
   results: SearchSuccessResult,
   ids: string[],
   summary: string,
+  paths: ReadonlySet<string>,
+  watch: UndoSaveWatch | undefined,
 ) {
-  const paths = new Set(results.results.map((file) => file.path));
   const saved = new Map(
     ctx.tabs.filter((tab) => paths.has(tab.path)).map((tab) => [tab, tab.saved]),
   );
   const run = ctx.runState;
   let next = 0;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
   function offer(message: string, label: string) {
     // Do not retain the toast closure or its captured tabs after it expires.
     const token = Symbol();
     run.undoToken = token;
+    clearTimeout(expiry);
+    // The actionable shell toast is removed after about 9 seconds. Bound the
+    // watcher even when that toast is dismissed without invoking the action.
+    if (watch) {
+      expiry = setTimeout(() => {
+        if (run.undoToken === token) {
+          run.undoToken = undefined;
+          watch.dispose();
+        }
+      }, 30_000);
+    }
     ctx.toast(message, { label, run: () => restore(token) });
   }
 
@@ -617,6 +682,7 @@ function offerRestore(
       return;
     }
     run.undoToken = undefined;
+    clearTimeout(expiry);
     run.replacing = true;
     try {
       while (next < ids.length) {
@@ -628,7 +694,7 @@ function offerRestore(
         // A user can save and close a tab before clicking Undo. Its saved
         // revision still matters even after it leaves the live tab list.
         const changed = Array.from(saved).some(([tab, revision]) => tab.saved !== revision);
-        if (changed || tabs.some((tab) => !saved.has(tab))) {
+        if (changed || watch?.changed() || (!watch && tabs.some((tab) => !saved.has(tab)))) {
           ctx.toast("文件已更改，已停止撤销，避免覆盖新内容");
           return;
         }
@@ -658,6 +724,9 @@ function offerRestore(
       }
     } finally {
       run.replacing = false;
+      if (!run.undoToken) {
+        watch?.dispose();
+      }
     }
   }
   offer(summary, "撤销");

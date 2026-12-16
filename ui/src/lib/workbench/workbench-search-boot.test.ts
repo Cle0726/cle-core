@@ -350,19 +350,86 @@ it("ignores a consumed undo after presenting a retry and a retry after a session
   await retry.run();
   expect(h.rpc.mock.calls.filter(([method]) => method === "pinkie.fs.restore")).toHaveLength(1);
 });
-it("blocks restore over a reopened tab with the same path and version", async () => {
+it.each([false, true])(
+  "does not overwrite a later save on a now-closed tab (was open: %s)",
+  async (wasOpen) => {
+    const h = fixture();
+    const tab = { path: "src/app.ts", name: "app.ts", dirty: false, saved: 1 };
+    h.state.tabs = wasOpen ? [tab] : [];
+    h.query("hello");
+    await vi.advanceTimersByTimeAsync(380);
+    h.click("replace-all");
+    await vi.advanceTimersByTimeAsync(1);
+
+    const absolute = h.state.root + "/" + tab.path;
+    const opened = { ...tab, path: wasOpen ? tab.path : absolute, saved: 2 };
+    h.state.tabs = [opened];
+    window.dispatchEvent(
+      new CustomEvent("pinkie:wb-model", {
+        detail: { type: "save", path: opened.path, absolute },
+      }),
+    );
+    h.state.tabs = [];
+    await h.toast.mock.calls[0][1]!.run();
+    expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
+    expect(h.toast.mock.calls.at(-1)?.[0]).toContain("已更改");
+  },
+);
+
+it.each([false, true])(
+  "allows undo after opening a clean tab without editing (was open: %s)",
+  async (wasOpen) => {
+    const h = fixture();
+    const tab = { path: "src/app.ts", name: "app.ts", dirty: false, saved: 1 };
+    h.state.tabs = wasOpen ? [tab] : [];
+    h.query("hello");
+    await vi.advanceTimersByTimeAsync(380);
+    h.click("replace-all");
+    await vi.advanceTimersByTimeAsync(1);
+    h.state.tabs = [{ ...tab }];
+    for (const [type, absolute] of [
+      ["open", h.state.root + "/" + tab.path],
+      ["save", "another-project/" + tab.path],
+    ]) {
+      window.dispatchEvent(
+        new CustomEvent("pinkie:wb-model", { detail: { type, path: tab.path, absolute } }),
+      );
+    }
+    await h.toast.mock.calls[0][1]!.run();
+    expect(h.rpc.mock.calls.filter(([method]) => method === "pinkie.fs.restore")).toHaveLength(2);
+  },
+);
+
+it("remembers a save while the replacement request is in flight", async () => {
   const h = fixture();
-  const tab = { path: "src/app.ts", name: "app.ts", dirty: false, saved: 1 };
-  h.state.tabs = [tab];
+  h.query("hello");
+  await vi.advanceTimersByTimeAsync(380);
+  const replacement = createDeferred<unknown>();
+  h.rpc.mockReturnValueOnce(replacement.promise);
+  h.click("replace-all");
+  window.dispatchEvent(
+    new CustomEvent("pinkie:wb-model", {
+      detail: { type: "save", absolute: h.state.root + "/src/app.ts" },
+    }),
+  );
+  replacement.resolve({ changedFiles: 1, replacements: 1, trashIds: ["t1"] });
+  await vi.advanceTimersByTimeAsync(1);
+  await h.toast.mock.calls[0][1]!.run();
+  expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
+});
+
+it("retires a dismissed or expired undo instead of retaining its save watcher", async () => {
+  const h = fixture();
   h.query("hello");
   await vi.advanceTimersByTimeAsync(380);
   h.click("replace-all");
   await vi.advanceTimersByTimeAsync(1);
-  h.state.tabs = [{ ...tab }];
-  await h.toast.mock.calls[0][1]!.run();
+  const undo = h.toast.mock.calls[0][1]!;
+  await vi.advanceTimersByTimeAsync(30_001);
+  await undo.run();
   expect(h.rpc).not.toHaveBeenCalledWith("pinkie.fs.restore", expect.anything());
-  expect(h.toast.mock.calls.at(-1)?.[0]).toContain("已更改");
 });
+
 it("does not undo over a newer save after its tab closed", async () => {
   const h = fixture();
   const tab = { path: "src/app.ts", name: "app.ts", dirty: false, saved: 1 };
