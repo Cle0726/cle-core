@@ -1,6 +1,9 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deepActiveElement } from "../../a11y/keyboard-guard.ts";
+import "../metre-app.ts";
+import type { MetreApp } from "../metre-app.ts";
 import "../thread/metre-timeline.ts";
 import type { MetreTimeline } from "../thread/metre-timeline.ts";
 import type { MetreTurnItem } from "../thread/metre-turn-item.ts";
@@ -155,6 +158,171 @@ describe("message pins in the timeline", () => {
     expect(barPart(el, ".status")[0]?.textContent).toBe("");
   });
 
+
+  describe("keyboard Escape in the expanded pin list", () => {
+    function sendKey(target: HTMLElement, key: string, init: KeyboardEventInit = {}, legacyCode?: number) {
+      const action = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        ...init,
+      });
+      if (legacyCode !== undefined) {
+        Object.defineProperty(action, "keyCode", { value: legacyCode });
+      }
+      target.dispatchEvent(action);
+      return action;
+    }
+
+    function twoPins() {
+      return memoryStorage({
+        [STORAGE_KEY]: JSON.stringify([
+          { id: "m-user", role: "user", text: "a", at: 1 },
+          { id: "m-reply", role: "assistant", text: "b", at: 2 },
+        ]),
+      });
+    }
+
+    async function openAtRow(el: MetreTimeline) {
+      const list = bar(el)!;
+      const opener = barPart(el, ".toggle")[0]!;
+      // jsdom has no default/native Tab or Enter activation. Activate the actual
+      // disclosure button, then set focus on a real element in its Tab order.
+      opener.focus();
+      opener.click();
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(opener);
+      const go = barPart(el, ".go")[0]!;
+      go.focus();
+      expect(deepActiveElement()).toBe(go);
+      return { list, opener, go };
+    }
+
+    it("closes and returns to the same toggle after a same-session row update", async () => {
+      const storage = twoPins();
+      const el = await mount(storage);
+      const { list, opener, go } = await openAtRow(el);
+      const unrelatedPin = pinButton(turns(el).find((turn) => turn.pinId === "m-reply")!)!;
+      // This programmatic activation changes another pin without simulating a focus move.
+      unrelatedPin.click();
+      await settle(el);
+      expect(bar(el)).toBe(list);
+      expect(barPart(el, ".go")).toEqual([go]);
+      expect(deepActiveElement()).toBe(go);
+      const previous = storage.data.get(STORAGE_KEY);
+      const restore = vi.spyOn(opener, "focus");
+      const ancestorDefaults: boolean[] = [];
+      el.shadowRoot!.querySelector(".scroll")!.addEventListener("keydown", (ancestorEvent) => {
+        ancestorDefaults.push(ancestorEvent.defaultPrevented);
+      }, { once: true });
+      const handled = sendKey(go, "Escape");
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("false");
+      expect(handled.defaultPrevented).toBe(true);
+      expect(ancestorDefaults).toEqual([true]);
+      expect(barPart(el, ".toggle")[0]).toBe(opener);
+      expect(restore).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+      restore.mockRestore();
+      expect(deepActiveElement()).toBe(opener);
+      expect(storage.data.get(STORAGE_KEY)).toBe(previous);
+      expect(sendKey(opener, "Escape").defaultPrevented).toBe(false);
+    });
+
+    it("does not close or steal focus when Escape comes from another timeline control", async () => {
+      const el = await mount(twoPins());
+      const { opener, go } = await openAtRow(el);
+      const outside = pinButton(turns(el).find((turn) => turn.pinId === "m-user")!)!;
+      outside.focus();
+      expect(deepActiveElement()).toBe(outside);
+      expect(sendKey(outside, "Escape").defaultPrevented).toBe(false);
+      // A synthetic stale row event must not look like real list focus.
+      expect(sendKey(go, "Escape").defaultPrevented).toBe(false);
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(outside);
+    });
+
+    const passThrough: [string, KeyboardEventInit, number?][] = [
+      ["IME", { isComposing: true }],
+      ["legacy IME", {}, 229],
+      ["Ctrl", { ctrlKey: true }],
+      ["Meta", { metaKey: true }],
+      ["Alt", { altKey: true }],
+      ["Shift", { shiftKey: true }],
+    ];
+
+    it.each(passThrough)("leaves %s Escape untouched inside the list", async (_label, init, legacyCode) => {
+      const el = await mount(twoPins());
+      const { opener, go } = await openAtRow(el);
+      expect(sendKey(go, "Escape", init, legacyCode).defaultPrevented).toBe(false);
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(go);
+    });
+
+    it("leaves the capture-phase Find and dialog Escape paths in their existing order", async () => {
+      const app = document.createElement("metre-app") as MetreApp;
+      const rpc = {
+        request: vi.fn(async (method: string) => {
+          if (method === "chat.history") {
+            return {
+              sessionKey: SESSION,
+              messages: [
+                { id: "m-user", role: "user", content: "a" },
+                { id: "m-reply", role: "assistant", content: "b" },
+              ],
+            };
+          }
+          return { threadId: SESSION, mode: "snapshot", events: [], lastSequence: 0, synchronized: true };
+        }),
+      };
+      app.model = { sessions: [{ key: SESSION, label: "合成会话" }], selectedKey: SESSION, connection: "connected", rpc };
+      document.body.append(app);
+      await app.updateComplete;
+      const timeline = app.shadowRoot!.querySelector<MetreTimeline>("metre-timeline")!;
+      timeline.pinStorage = twoPins();
+      await vi.waitFor(() => expect(timeline.items).toHaveLength(2));
+      await settle(timeline);
+      const { opener, go } = await openAtRow(timeline);
+      expect(sendKey(go, "f", { ctrlKey: true }).defaultPrevented).toBe(true);
+      await app.updateComplete;
+      const find = app.shadowRoot!.querySelector("metre-find-bar")!;
+      expect(find).not.toBeNull();
+      await find.updateComplete;
+      const input = find.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+      input.focus();
+      expect(deepActiveElement()).toBe(input);
+
+      app.dispatchEvent(new CustomEvent("metre-open-export", { bubbles: true, composed: true }));
+      await app.updateComplete;
+      const exportPanel = app.shadowRoot!.querySelector("metre-export-dialog")!;
+      expect(exportPanel).not.toBeNull();
+      await exportPanel.updateComplete;
+      const dialog = exportPanel.shadowRoot!.querySelector<HTMLDialogElement>("dialog[open]")!;
+      expect(dialog).not.toBeNull();
+      const cancel = dialog.querySelector<HTMLButtonElement>(".export-btn")!;
+      cancel.focus();
+      expect(deepActiveElement()).toBe(cancel);
+      expect(sendKey(cancel, "Escape").defaultPrevented).toBe(true);
+      await app.updateComplete;
+      expect(app.shadowRoot!.querySelector("metre-export-dialog")).toBeNull();
+      expect(app.shadowRoot!.querySelector("metre-find-bar")).toBe(find);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+
+      // Tab endpoint while Find remains open: its registered assist layer
+      // consumes the key at window capture, so the list must not close as well.
+      go.focus();
+      expect(deepActiveElement()).toBe(go);
+      expect(sendKey(go, "Escape").defaultPrevented).toBe(true);
+      await app.updateComplete;
+      expect(app.shadowRoot!.querySelector("metre-find-bar")).toBeNull();
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(go);
+    });
+  });
+
   it("says so when the pinned message is not in the loaded history", async () => {
     const storage = memoryStorage({
       [STORAGE_KEY]: JSON.stringify([{ id: "m-older", role: "user", text: "很早以前", at: 1 }]),
@@ -202,6 +370,97 @@ describe("message pins in the timeline", () => {
     expect(bar(el)).toBeNull();
     const reply = turns(el)[2]!;
     expect(reply.shadowRoot!.activeElement).toBe(pinButton(reply));
+  });
+
+
+  it("clears the missing-history notice only when its pin leaves the mounted list", async () => {
+    const pins = [
+      { id: "not-loaded", role: "assistant", text: "较早的合成消息", at: 1 },
+      { id: "m-user", role: "user", text: "已加载的第一条", at: 2 },
+      { id: "m-reply", role: "assistant", text: "已加载的第二条", at: 3 },
+    ];
+    const storage = memoryStorage({ [STORAGE_KEY]: JSON.stringify(pins) });
+    const el = await mount(storage);
+    const originalBar = bar(el)!;
+    const status = () => barPart(el, ".status")[0]!.textContent;
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+
+    // Removing a different pin does not invalidate the last failed jump.
+    barPart(el, ".unpin")[1]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+    barPart(el, ".unpin")[0]!.click();
+    await settle(el);
+    expect(bar(el)).toBe(originalBar);
+    expect(barPart(el, ".text").map((n) => n.textContent)).toEqual(["已加载的第二条"]);
+    expect(status()).toBe("");
+    expect(originalBar.shadowRoot!.activeElement).toBe(barPart(el, ".unpin")[0]);
+    expect(JSON.parse(storage.data.get(STORAGE_KEY)!)).toEqual([pins[2]]);
+  });
+
+  it("does not revive the previous warning when returning to a list with the old pin", async () => {
+    const other = "agent:metre:s2";
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify([{ id: "not-loaded", role: "user", text: "A", at: 1 }]),
+      [MESSAGE_PINS_STORAGE_PREFIX + other]: JSON.stringify([{ id: "other", role: "user", text: "B", at: 2 }]),
+    });
+    const el = await mount(storage);
+    const originalBar = bar(el)!;
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(barPart(el, ".status")[0]!.textContent).toBe(PIN_NOT_LOADED_STATUS);
+    for (const session of [other, SESSION]) {
+      el.sessionKey = session;
+      await settle(el);
+      expect(bar(el)).toBe(originalBar);
+      expect(barPart(el, ".status")[0]!.textContent).toBe("");
+    }
+  });
+
+  it("does not carry a failed jump across sessions that share a pin ID", async () => {
+    const other = "agent:metre:s2";
+    const pin = JSON.stringify([{ id: "shared", role: "user", text: "same pin", at: 1 }]);
+    const storage = memoryStorage({ [STORAGE_KEY]: pin, [MESSAGE_PINS_STORAGE_PREFIX + other]: pin });
+    const row = (threadId: string, id: string): ThreadTurnItem => ({
+      type: "event", id, sequence: 1, threadId, kind: "user_message",
+      envelope: { id, sequence: 1, threadId, kind: "user_message", payload: id },
+    });
+    const first = [row(SESSION, "a-only")];
+    const el = await mount(storage, SESSION, first);
+    const original = bar(el)!;
+    const status = () => barPart(el, ".status")[0]?.textContent;
+    barPart(el, ".toggle")[0]!.click();
+    await settle(el);
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+
+    el.items = [row(other, "shared")];
+    el.sessionKey = other;
+    await settle(el);
+    expect(bar(el)).toBe(original);
+    expect(original.open).toBe(true);
+    expect(turns(el).map((turn) => turn.pinId)).toEqual(["shared"]);
+    expect(status()).toBe("");
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(turns(el)[0]!.shadowRoot!.querySelector(".event.pin-flash")).not.toBeNull();
+
+    el.items = first;
+    el.sessionKey = SESSION;
+    await settle(el);
+    expect(bar(el)).toBe(original);
+    expect(status()).toBe("");
+    barPart(el, ".go")[0]!.click();
+    await settle(el);
+    expect(status()).toBe(PIN_NOT_LOADED_STATUS);
+    expect([...storage.data.values()]).toEqual([pin, pin]);
   });
 
   it("loads each session's own pins when the session changes", async () => {

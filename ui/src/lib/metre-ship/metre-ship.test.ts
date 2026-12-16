@@ -733,3 +733,25 @@ describe("createMetreShip: 兜底分支与 session 切换清理", () => {
     expect(state.data?.branch).toBe("feature-b");
   });
 });
+
+it("切会话时立即读取新分支，旧状态晚到不覆盖当前抽屉", async () => {
+  document.documentElement.setAttribute("data-laolao-mode", "metre");
+  const drawer = makeDrawer();
+  const win = makeWin("https://example.test/chat?session=agent:metre:aaa");
+  let finish!: (status: ShipStatus) => void;
+  const old = new Promise<ShipStatus>((resolve) => {
+    finish = resolve;
+  });
+  const gwRequest = makeGw(makeStatus({ branch: "feature-b" })).mockReturnValueOnce(old);
+  const ship = createMetreShip(makeDeps({ win, gwRequest }));
+  ship.decorate(drawer);
+  win.location.href = "https://example.test/chat?session=agent:metre:bbb";
+  ship.decorate(drawer);
+  expect(gwRequest).toHaveBeenCalledTimes(2);
+  expect((await waitForLoaded(ship, drawer)).data?.branch).toBe("feature-b");
+  finish(makeStatus({ branch: "feature-a" }));
+  await old;
+  expect(drawer.querySelectorAll(".pk-ship")).toHaveLength(1);
+  expect(drawer.textContent).toContain("feature-b");
+  expect(drawer.textContent).not.toContain("feature-a");
+});
