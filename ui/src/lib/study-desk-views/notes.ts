@@ -331,6 +331,7 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let section: ManuscriptResponse | null = null;
   let preview: ManuscriptPreviewPlan | null = null;
+  let previewRevision = 0;
   let moves: NotesMovesPreview | null = null;
   let wrongAttempts: WrongAttempt[] = [];
   let autoSuggested = false;
@@ -668,6 +669,8 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
   function navigate(next: NotesRoute): void {
     root.classList.remove("n-directory-open");
     directory.setAttribute("aria-expanded", "false");
+    previewRevision++;
+    organize.disabled = false;
     route = next;
     mode = next.mode || (next.subject ? "manuscript" : "cards");
     local.notesRoute = { ...route, mode };
@@ -1847,6 +1850,7 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
       mode = "manuscript";
       local.notesRoute = { ...route, mode };
     }
+    const token = ++previewRevision;
     organize.disabled = true;
     toast("碧琪正在整理这一节，大约需要半分钟…");
     try {
@@ -1855,14 +1859,22 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
         { exam: route.exam, subject: route.subject, requestId: createUuid() },
         180_000,
       );
-      if (!alive) {
+      if (!alive || token !== previewRevision) {
         return;
       }
       preview = plan;
       await load();
-      toast("预览好了，看一遍再保存");
+      if (token === previewRevision && preview === plan) {
+        toast("预览好了，看一遍再保存");
+      }
+    } catch (error) {
+      if (token === previewRevision) {
+        throw error;
+      }
     } finally {
-      organize.disabled = false;
+      if (token === previewRevision) {
+        organize.disabled = false;
+      }
     }
   }
 
@@ -1870,12 +1882,20 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
     if (!preview) {
       return;
     }
+    const plan = preview;
+    const token = previewRevision;
     const result = await rpc<{ backupId?: string }>("notes.organize.apply", {
-      requestId: preview.id,
+      requestId: plan.id,
       operationIds: [],
     });
+    if (!alive || token !== previewRevision || preview !== plan) {
+      return;
+    }
     preview = null;
     await load();
+    if (!alive || token !== previewRevision) {
+      return;
+    }
     undoable("整理稿已保存", () => rpc("notes.organize.undo", { backupId: result.backupId }));
   }
 
