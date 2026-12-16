@@ -238,7 +238,7 @@ export class MetreFindBar extends LitElement {
 
   /** Moves to the next or previous match, wrapping at both ends. */
   step(direction: StepDirection): boolean {
-    if (this.matchRanges.some((range) => !range.startContainer.isConnected)) {
+    if (this.matchRanges.some((range) => range.collapsed || !range.startContainer.isConnected)) {
       this.runSearch(false);
     }
     if (this.matchRanges.length === 0) {
