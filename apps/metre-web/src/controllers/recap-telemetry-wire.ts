@@ -109,7 +109,12 @@ export function bindRecapTelemetryLive(options: BindRecapTelemetryOptions): Reca
   });
 
   const handleDismissed: EventListener = () => {
-    dismissedMonth = formatCurrentMonth(now);
+    // The last loaded recap can still be visible after local midnight.
+    const recap = loader.getSnapshot().recap;
+    if (!recap) {
+      return;
+    }
+    dismissedMonth = recap.month;
     writeDismissedMonth(options.storage, dismissedMonth);
     if (!disposed) {
       options.onChange();
@@ -126,8 +131,10 @@ export function bindRecapTelemetryLive(options: BindRecapTelemetryOptions): Reca
   }
 
   return {
-    getModelFields: () =>
-      projectRecapTelemetryModel(loader.getSnapshot(), { dismissed: dismissedMonth === formatCurrentMonth(now) }),
+    getModelFields: () => {
+      const snapshot = loader.getSnapshot();
+      return projectRecapTelemetryModel(snapshot, { dismissed: dismissedMonth === snapshot.recap?.month });
+    },
     getLoader: () => loader,
     syncSessions,
     notifyConnected: () => syncSessions(latestSessions, { force: true }),
