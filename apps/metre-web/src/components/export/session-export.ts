@@ -94,10 +94,16 @@ export function exportSessionAsMarkdown(input: SessionExportInput): string {
   const title = markdownEscapeHeading(redactSensitiveText(input.sessionTitle));
   const lines = [`# ${title.length > 0 ? title : "会话记录"}`, ""];
   for (const item of input.items) {
-    lines.push(turnItemToMarkdown(item));
+    // Normalize the separator between turns, never line breaks inside their text.
+    const turn = turnItemToMarkdown(item);
+    let end = turn.length;
+    while (end > 0 && (turn[end - 1] === "\r" || turn[end - 1] === "\n")) {
+      end--;
+    }
+    lines.push(turn.slice(0, end));
     lines.push("");
   }
-  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  return lines.join("\n").trimEnd() + "\n";
 }
 
 /** Renders a session as structured, redacted JSON. Pure: same input -> same output. */
