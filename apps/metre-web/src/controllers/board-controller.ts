@@ -244,6 +244,7 @@ export class BoardController implements ReactiveController {
   // --- Lit ReactiveController lifecycle --------------------------------------
 
   hostConnected(): void {
+    this.disposed = false;
     void this.refresh();
     this.refreshTimer = this.scheduler.setInterval(() => {
       void this.refresh();
