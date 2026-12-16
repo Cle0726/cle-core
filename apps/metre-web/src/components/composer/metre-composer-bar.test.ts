@@ -482,6 +482,68 @@ describe("metre-composer-bar quoted reply pill", () => {
 });
 
 describe("metre-composer-bar slash command menu", () => {
+  it("keeps the draft unchanged if an open command option is clicked while the textarea is disabled", async () => {
+    const { el } = await mountComposerBar({ value: "/co", slashCommands: SAMPLE_SLASH_COMMANDS });
+    const view = () => el.shadowRoot!.querySelector("metre-slash-menu-view");
+    const option = () => view()?.shadowRoot?.querySelector<HTMLElement>('[role="option"]');
+    const edits: string[] = [];
+    el.addEventListener("metre-composer-input", (event) => {
+      edits.push((event as CustomEvent<{ value: string }>).detail.value);
+    });
+    const submit = vi.fn();
+    el.addEventListener("metre-composer-submit", submit);
+    expect(option()?.textContent).toContain("压缩上下文");
+
+    el.disabled = true;
+    await el.updateComplete;
+    expect(textarea(el).disabled).toBe(true);
+    option()?.click(); // Stock leaves this real row reachable despite the lock.
+    await el.updateComplete;
+    expect([el.value, edits, submit.mock.calls.length]).toEqual(["/co", [], 0]);
+    expect(view()).toBeNull();
+
+    el.disabled = false;
+    await el.updateComplete;
+    expect(option()?.textContent).toContain("压缩上下文");
+    option()!.click();
+    await el.updateComplete;
+    expect([el.value, edits, submit.mock.calls.length]).toEqual(["/compact ", ["/compact "], 0]);
+  });
+
+  it("ignores a still-mounted option when the disabled flag changed before the next render", async () => {
+    const { el } = await mountComposerBar({ value: "/", slashCommands: SAMPLE_SLASH_COMMANDS });
+    textarea(el).dispatchEvent(keydownEvent({ key: "ArrowDown" }));
+    await el.updateComplete;
+    const row = el.shadowRoot!.querySelector("metre-slash-menu-view")!.shadowRoot!
+      .querySelector<HTMLElement>('[role="option"][aria-selected="true"]')!;
+    expect(row.textContent).toContain("压缩上下文");
+    const edits = vi.fn();
+    const submit = vi.fn();
+    el.addEventListener("metre-composer-input", edits);
+    el.addEventListener("metre-composer-submit", submit);
+    el.disabled = true;
+    expect(row.isConnected).toBe(true);
+    row.click();
+    await el.updateComplete;
+    expect([el.value, edits.mock.calls.length, submit.mock.calls.length]).toEqual(["/", 0, 0]);
+    el.disabled = false;
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector("metre-slash-menu-view")!.shadowRoot!
+      .querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("压缩上下文");
+  });
+
+  it("still lets an unlocked streaming composer complete a command without queuing or sending it", async () => {
+    const { el } = await mountComposerBar({ value: "/co", streaming: true, slashCommands: SAMPLE_SLASH_COMMANDS });
+    const submit = vi.fn();
+    el.addEventListener("metre-composer-submit", submit);
+    expect(textarea(el).disabled).toBe(false);
+    el.shadowRoot!.querySelector("metre-slash-menu-view")!.shadowRoot!
+      .querySelector<HTMLElement>('[role="option"]')!.click();
+    await el.updateComplete;
+    expect(el.value).toBe("/compact ");
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("does not render the slash menu without slashCommands (default)", async () => {
     const { el } = await mountComposerBar({ value: "/" });
 
@@ -766,6 +828,32 @@ describe("metre-composer-bar brand hygiene", () => {
 function metreComposerBarCtor(): { styles: unknown } {
   return customElements.get("metre-composer-bar") as unknown as { styles: unknown };
 }
+
+describe("metre-composer-bar connection indicator", () => {
+  it("exposes its current meaning without relying on the dot color or adding another live region", async () => {
+    const { el } = await mountComposerBar({ value: "未发送", queuedCount: 2 });
+    const input = textarea(el);
+    input.focus();
+    const dot = el.shadowRoot!.querySelector<HTMLElement>(".status-dot")!;
+
+    for (const [state, label] of [
+      ["online", "连接状态：在线"],
+      ["offline", "连接状态：离线"],
+      ["online", "连接状态：在线"],
+    ] as const) {
+      el.connectionState = state;
+      await el.updateComplete;
+      expect(dot.dataset.state).toBe(state);
+      expect(dot.getAttribute("aria-label")).toBe(label);
+      expect(dot.title).toBe(label);
+      expect(dot.getAttribute("role")).toBe("img");
+      expect(dot.tabIndex).toBe(-1);
+      expect(el.shadowRoot!.activeElement).toBe(input);
+      expect(input.value).toBe("未发送");
+      expect(el.shadowRoot!.querySelector(".queued-badge")?.textContent).toContain("排队 2 条");
+    }
+  });
+});
 
 describe("metre-composer-bar usage ring label", () => {
   it("shows no percentage label while there is no usage reading", async () => {

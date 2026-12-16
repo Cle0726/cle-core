@@ -91,13 +91,16 @@ interface MutableFile {
  * yields whatever files were successfully recognized.
  */
 export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions = {}): ParsedDiff {
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_DIFF_BYTES;
-  let truncated = false;
-  let input = text;
-  if (input.length > maxBytes) {
-    input = input.slice(0, maxBytes);
-    truncated = true;
-  }
+  const maxBytes = Math.max(0, Math.floor(options.maxBytes ?? DEFAULT_MAX_DIFF_BYTES));
+  // Three bytes per UTF-16 code unit is an upper bound, so ordinary small patches
+  // need no byte buffer. encodeInto never splits a multibyte code point.
+  const read = text.length <= maxBytes / 3
+    ? text.length
+    : new TextEncoder().encodeInto(text, new Uint8Array(maxBytes)).read;
+  const truncated = read < text.length;
+  // A partial record can itself look like a valid filename or added line.
+  // If the very next character is LF, the record already fits in full.
+  const input = truncated ? text.slice(0, Math.max(0, text.lastIndexOf("\n", read))) : text;
 
   if (input.length === 0) {
     return { files: [], truncated };

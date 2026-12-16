@@ -72,6 +72,37 @@ describe("metre-workbench-pane", () => {
     expect(tabEls[1]!.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("associates only the selected tab with the visible, named content panel", async () => {
+    const tabs = [makeTab(), makeTab({ id: "t2", label: "other.ts", path: "src/other.ts" })];
+    const { el } = await mountPane(tabs, "t1");
+    const root = el.shadowRoot!;
+    const content = root.querySelector(".content")!;
+    const slot = content.querySelector("slot")!;
+    const visible = el.querySelector(".pane-content")!;
+    for (const tab of tabs) {
+      el.activeTabId = tab.id;
+      visible.textContent = `Contents of ${tab.label}`;
+      await el.updateComplete;
+      const selected = root.querySelector('[role="tab"][aria-selected="true"]')!;
+      const panel = root.querySelector('[role="tabpanel"]');
+      expect(panel).toBe(content);
+      expect(root.getElementById(selected.getAttribute("aria-controls") ?? "")).toBe(content);
+      expect(root.querySelectorAll('[role="tab"][aria-controls]')).toHaveLength(1);
+      const label = root.getElementById(content.getAttribute("aria-labelledby") ?? "");
+      expect(label).toBe(selected.querySelector(".tab-label"));
+      expect(label?.textContent).toBe(tab.label);
+      expect(slot.assignedElements()).toContain(visible);
+    }
+    el.activeTabId = "unknown";
+    await el.updateComplete;
+    expect(root.querySelector('[role="tabpanel"], [aria-controls], [aria-labelledby]')).toBeNull();
+    expect(root.querySelector(".content")).toBe(content);
+    el.tabs = [];
+    await el.updateComplete;
+    expect(root.querySelector('[role="tabpanel"], [aria-controls], .content')).toBeNull();
+    expect(root.querySelector(".empty-state")).not.toBeNull();
+  });
+
   it("shows a dirty dot only for dirty tabs", async () => {
     const tabs = [makeTab({ id: "t1", dirty: true }), makeTab({ id: "t2", label: "clean.ts", path: "src/clean.ts" })];
     const { el } = await mountPane(tabs, "t1");
@@ -251,6 +282,48 @@ describe("metre-workbench-pane", () => {
     expect(el.activeTabId).toBe("t1");
     expect(el.tabs).toBe(tabs);
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Enter", " ", "ArrowLeft", "ArrowRight"])(
+    "leaves %j on an inactive tab's native close button to that button",
+    async (key) => {
+      const tabs = [makeTab(), makeTab({ id: "other", label: "other.ts", path: "other.ts" })];
+      const { el } = await mountPane(tabs, "t1");
+      const close = el.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="关闭other.ts"]')!;
+      const selected = vi.fn();
+      const closed = vi.fn();
+      el.addEventListener("workbench-tab-select", selected);
+      el.addEventListener("workbench-tab-close", closed);
+      close.focus();
+      const keydown = new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true });
+      close.dispatchEvent(keydown);
+      expect(selected).not.toHaveBeenCalled();
+      expect(keydown.defaultPrevented).toBe(false);
+      expect(el.shadowRoot!.activeElement).toBe(close);
+      expect(closed).not.toHaveBeenCalled();
+      // jsdom does not synthesize a trusted button click from dispatched key events.
+      // Verify separately that the native button's activation path closes only its tab.
+      close.click();
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect((closed.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tabId: "other" });
+      expect(selected).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["Enter", " "])("still selects an inactive tab when the tab itself handles %j", async (key) => {
+    const { el } = await mountPane(
+      [makeTab(), makeTab({ id: "other", label: "other.ts", path: "other.ts" })],
+      "t1",
+    );
+    const tab = el.shadowRoot!.querySelector<HTMLElement>('[role="tab"][aria-selected="false"]')!;
+    const selected = vi.fn();
+    el.addEventListener("workbench-tab-select", selected);
+    tab.focus();
+    const keydown = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    tab.dispatchEvent(keydown);
+    expect(keydown.defaultPrevented).toBe(true);
+    expect(selected).toHaveBeenCalledTimes(1);
+    expect((selected.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tabId: "other" });
   });
 
   it("moves focus with ArrowRight/ArrowLeft across tabs, wrapping at the ends", async () => {

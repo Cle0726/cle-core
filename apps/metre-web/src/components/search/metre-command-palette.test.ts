@@ -120,6 +120,92 @@ describe("metre-command-palette", () => {
     expect(items[1]?.classList.contains("selected")).toBe(false);
   });
 
+  function activeLabel(): string | null {
+    const target = queryInput(el)?.getAttribute("aria-activedescendant");
+    const option = target ? el.shadowRoot?.getElementById(target) : null;
+    if (target) {
+      expect(option?.getAttribute("aria-selected")).toBe("true");
+    }
+    return option?.querySelector(".label")?.textContent ?? null;
+  }
+
+  it("keeps the highlighted command by identity across fresh, reordered session lists", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el)!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await el.updateComplete;
+    expect(activeLabel()).toBe("新建会话");
+    expect(el.shadowRoot?.activeElement).toBe(input);
+    const intents: string[] = [];
+    el.addEventListener("metre-command-run", (event) => {
+      intents.push((event as CustomEvent<{ commandId: string }>).detail.commandId);
+    });
+
+    el.candidates = [
+      { id: "inserted", kind: "session", label: "刚更新的会话" },
+      ...CANDIDATES.map((item) => ({ ...item })),
+    ];
+    // A host update has already replaced the data, even if Lit has not painted it yet.
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    expect([activeLabel(), intents]).toEqual(["新建会话", ["action-new"]]);
+    expect(el.shadowRoot?.activeElement).toBe(input);
+  });
+
+  it("never jumps to a neighbor or retains a dangling active option after the selected result disappears", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el)!;
+    const press = (key: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    const intents: string[] = [];
+    el.addEventListener("metre-command-run", (event) => {
+      intents.push((event as CustomEvent<{ commandId: string }>).detail.commandId);
+    });
+    press("ArrowDown");
+    await el.updateComplete;
+    el.candidates = [CANDIDATES[0]!, CANDIDATES[2]!];
+    press("Enter");
+    await el.updateComplete;
+    expect([activeLabel(), intents]).toEqual([null, []]);
+    expect(el.shadowRoot?.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
+    press("ArrowUp");
+    await el.updateComplete;
+    expect(activeLabel()).toBe("重构侧栏");
+
+    el.candidates = [];
+    await el.updateComplete;
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(el.shadowRoot?.activeElement).toBe(input);
+    expect(intents).toEqual([]);
+  });
+
+  it("clears a result that no longer matches the query after a live rename", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el)!;
+    input.value = "侧栏";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await el.updateComplete;
+    expect(activeLabel()).toBe("重构侧栏");
+
+    el.candidates = CANDIDATES.map((item) =>
+      item.id === "session-2" ? { ...item, label: "重构其他部分" } : { ...item },
+    );
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector('[role="option"]')).toBeNull();
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(el.shadowRoot?.activeElement).toBe(input);
+
+    el.candidates = CANDIDATES;
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector('[role="option"]')).not.toBeNull();
+    expect(activeLabel()).toBeNull();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await el.updateComplete;
+    expect(activeLabel()).toBe("重构侧栏");
+  });
+
   it("moves the selection with ArrowDown and wraps past the last row", async () => {
     el.open = true;
     await el.updateComplete;
