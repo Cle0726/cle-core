@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const layoutCss = readFileSync(path.resolve(here, "./layout.css"), "utf8");
+const bootCss = readFileSync(path.resolve(here, "../boot/005-effort-dot-gap.css"), "utf8");
 const shotScript = readFileSync(
   path.resolve(here, "../../../../tools/pr-shots/composer-close-dot-gap.mjs"),
   "utf8",
@@ -24,16 +25,26 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-function findRule(css: string, test: (selector: string) => boolean) {
+function gapRules(css: string) {
+  const rules: Array<{ selector: string; body: string }> = [];
   const plain = stripComments(css);
   const re = /([^{}]+)\{([^{}]*)\}/g;
   for (let m = re.exec(plain); m; m = re.exec(plain)) {
     const selector = m[1].replace(/\s+/g, " ").trim();
-    if (test(selector)) {
-      return { selector, body: m[2] };
+    if (
+      selector
+        .split(",")
+        .some(
+          (part) =>
+            part.includes('html[data-laolao-mode="metre"]') &&
+            part.trim().endsWith(".agent-chat__input .pinkie-effort-trigger"),
+        ) &&
+      /(?:^|;)\s*padding(?:-left|-inline(?:-start)?)?\s*:/.test(m[2])
+    ) {
+      rules.push({ selector, body: m[2] });
     }
   }
-  return null;
+  return rules;
 }
 
 /** 只覆盖本文件用到的选择器语法：#id、.class、[attr]、:not(…)、元素名。 */
@@ -55,19 +66,18 @@ function beats(a: [number, number, number], b: [number, number, number]): boolea
   return false;
 }
 
-const rule = findRule(
-  layoutCss,
-  (s) => s.includes(".pinkie-effort-trigger") && s.includes(":not(#_m6)"),
-);
+const [rule] = gapRules(bootCss);
 
 describe("composer「• 关闭」档位点与文字间距", () => {
-  it("layout.css 里有专门的 Metre 档位按钮左内边距规则", () => {
-    expect(rule).not.toBeNull();
+  it("由 boot 规则独占左内边距，layout.css 不再声明与之竞争的值", () => {
+    // 同等特异性的两个声明会让间距随样式表加载顺序在 5px 和 6px 之间变化。
+    expect(gapRules(layoutCss)).toEqual([]);
+    expect(gapRules(bootCss)).toHaveLength(1);
     expect(rule?.selector).toContain('html[data-laolao-mode="metre"]');
     expect(rule?.selector).toContain(".agent-chat__input .pinkie-effort-trigger");
   });
 
-  it("点右缘到文字左缘 >= 4px", () => {
+  it("点右缘到文字左缘为 4–6px", () => {
     const padding = Number(/padding-left:\s*([\d.]+)px/.exec(rule?.body || "")?.[1]);
     expect(Number.isFinite(padding)).toBe(true);
     const gap = padding - (SKIN_DOT_LEFT + SKIN_DOT_WIDTH);
@@ -84,17 +94,19 @@ describe("composer「• 关闭」档位点与文字间距", () => {
   });
 
   it("新规则与截图脚本不含禁用写法", () => {
-    const tail = layoutCss.slice(layoutCss.indexOf("M-close"));
     for (const literal of BANNED) {
-      expect(tail).not.toContain(literal);
+      expect(stripComments(bootCss)).not.toContain(literal);
       expect(shotScript).not.toContain(literal);
     }
     expect(shotScript).not.toContain(["process", ".cwd("].join(""));
     expect(shotScript).not.toContain(["Mutation", "Observer"].join(""));
   });
 
-  it("截图脚本实测间距并断言 >= 4px，且等开屏隐藏", () => {
+  it("截图脚本等开屏隐藏，实测静止及悬停间距", () => {
     expect(shotScript).toContain("#laolao-splash");
+    expect(shotScript).toContain("agent:metre:main");
+    expect(shotScript).toContain(".hover()");
     expect(shotScript).toMatch(/gap\s*<\s*4/);
+    expect(shotScript).toMatch(/gap\s*>\s*6/);
   });
 });

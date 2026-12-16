@@ -445,6 +445,39 @@ describe("terminal tabs with terminal capability", () => {
     expect(bridge.getSnapshot().tabOutputs[tabId]?.content).toBe("hello");
   });
 
+  it.each(["terminal", "file"] as const)("drops evicted terminal output when opening a %s tab", async (kind) => {
+    let now = 0;
+    const rpc = new FakeRpc();
+    rpc.setHandler("pinkie.fs.read", async () => "file contents");
+    const bridge = createDiffWorkbenchBridge({
+      capabilities: { fileRead: true, terminal: true },
+      maxTabs: 2,
+      now: () => ++now,
+      rpc,
+    });
+    bridge.openTerminalTab("old");
+    bridge.ingestTerminalEvent("terminal.data", { sessionId: "old", data: "old output" });
+    bridge.openTerminalTab("keep");
+    bridge.ingestTerminalEvent("terminal.data", { sessionId: "keep", data: "keep output" });
+
+    const opening = kind === "terminal" ? bridge.openTerminalTab("new") : bridge.openFileTab("new.txt");
+    // Eviction takes effect even while a newly opened file is waiting on its RPC.
+    const snapshot = bridge.getSnapshot();
+    expect(snapshot.tabsState.tabs.map((tab) => tab.id)).not.toContain("terminal:old");
+    expect(snapshot.tabOutputs["terminal:old"]).toBeUndefined();
+    expect(snapshot.tabOutputs["terminal:keep"]?.content).toBe("keep output");
+    for (const event of ["terminal.data", "terminal.exit"] as const) {
+      expect(bridge.ingestTerminalEvent(event, { sessionId: "old", data: "late", exitCode: 1 })).toEqual({
+        opened: false, reason: "not_found",
+      });
+    }
+    expect((await opening).opened).toBe(true);
+    bridge.openTerminalTab("old");
+    expect(bridge.getSnapshot().tabOutputs["terminal:old"]).toEqual({
+      content: "", exited: false, exitCode: null, error: null,
+    });
+  });
+
   it("returns not_found for a terminal event on a session that was never opened", () => {
     const bridge = createDiffWorkbenchBridge({ capabilities: { fileRead: false, terminal: true } });
     const outcome = bridge.ingestTerminalEvent("terminal.data", { sessionId: "unknown", data: "x" });

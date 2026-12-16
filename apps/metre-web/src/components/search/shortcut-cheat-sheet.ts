@@ -25,6 +25,7 @@ export const SHORTCUT_CHEAT_SHEET_GROUPS: readonly ShortcutGroup[] = [
     entries: [
       { keys: ["Ctrl/Cmd", "K"], description: "打开命令面板" },
       { keys: ["Ctrl/Cmd", "N"], description: "新建会话" },
+      { keys: ["Ctrl/Cmd", "F"], description: "在会话中查找" },
       { keys: ["Ctrl/Cmd", "1..9"], description: "跳过隐藏行，切到第 N 个可见会话" },
       { keys: ["Ctrl", "Tab"], description: "切到下一个会话" },
       { keys: ["Ctrl", "Shift", "Tab"], description: "切到上一个会话" },
@@ -43,8 +44,8 @@ export const SHORTCUT_CHEAT_SHEET_GROUPS: readonly ShortcutGroup[] = [
     id: "help",
     title: "帮助",
     entries: [
-      { keys: ["?"], description: "非输入态下打开/关闭本快捷键一览" },
-      { keys: ["Ctrl/Cmd", "/"], description: "任意态打开/关闭本快捷键一览" },
+      { keys: ["?"], description: "非输入态下打开快捷键一览" },
+      { keys: ["Ctrl/Cmd", "/"], description: "打开快捷键一览（输入时也可用）" },
     ],
   },
   {

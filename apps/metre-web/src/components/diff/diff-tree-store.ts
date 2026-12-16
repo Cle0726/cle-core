@@ -40,7 +40,10 @@ export function buildDiffFileTree(files: readonly DiffFile[]): readonly DiffTree
       const segment = segments[i]!;
       keyPrefix = keyPrefix ? `${keyPrefix}/${segment}` : segment;
       const isLeaf = i === segments.length - 1;
-      let child = node.children.get(segment);
+      // A diff can remove a file and add a directory at its old path, or the reverse.
+      // Keep both rows even though their filesystem path is the same.
+      const childKey = isLeaf ? `file:${segment}` : `directory:${segment}`;
+      let child = node.children.get(childKey);
       if (!child) {
         child = {
           kind: isLeaf ? "file" : "directory",
@@ -49,10 +52,9 @@ export function buildDiffFileTree(files: readonly DiffFile[]): readonly DiffTree
           children: new Map(),
           file: null,
         };
-        node.children.set(segment, child);
+        node.children.set(childKey, child);
       }
       if (isLeaf) {
-        child.kind = "file";
         child.file = file;
       }
       node = child;

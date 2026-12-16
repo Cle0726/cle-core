@@ -15,6 +15,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import { classifySessionRowBadge, type SessionStatusBadge } from "./badges.js";
 import { stepSessionKey } from "./keyboard-nav.js";
 import { filterSessionTreeByKeyword } from "./keyword-filter.js";
@@ -718,9 +719,12 @@ export class MetreSidebarPanel extends LitElement {
     const activeGroup = groups.find((group) => group.id === "active");
     const archivedGroup = groups.find((group) => group.id === "archived");
 
+    const { today, earlier } = activeGroup ? splitByToday(activeGroup.nodes, nowMs) : { today: [], earlier: [] };
+
     const visible: string[] = [
       ...(pinnedGroup?.nodes.map((node) => node.session.key) ?? []),
-      ...(activeGroup?.nodes.map((node) => node.session.key) ?? []),
+      ...today.map((node) => node.session.key),
+      ...earlier.map((node) => node.session.key),
       ...(this.archivedExpanded ? (archivedGroup?.nodes.map((node) => node.session.key) ?? []) : []),
     ];
     this.visibleKeys = visible;
@@ -733,8 +737,6 @@ export class MetreSidebarPanel extends LitElement {
     const rovingKey =
       rovingCandidate !== null && visible.includes(rovingCandidate) ? rovingCandidate : visible[0] ?? null;
     this.currentRovingKey = rovingKey;
-
-    const { today, earlier } = activeGroup ? splitByToday(activeGroup.nodes, nowMs) : { today: [], earlier: [] };
 
     return html`
       <div class="panel">
@@ -875,6 +877,7 @@ export class MetreSidebarPanel extends LitElement {
         class="context-menu"
         role="menu"
         aria-label="会话操作菜单"
+        @keydown=${this.handleMenuKeydown}
         style="left: ${menu.x}px; top: ${menu.y}px;"
       >
         <button type="button" class="context-menu-item" role="menuitem" ?disabled=${pending} @click=${() => this.fromContextMenu(() => this.emitTogglePin(menu.key))}>
@@ -1025,7 +1028,7 @@ export class MetreSidebarPanel extends LitElement {
   };
 
   private readonly handleFilterKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape") {
+    if (event.key !== "Escape" || isImeEvent(event)) {
       return;
     }
     event.stopPropagation();
@@ -1060,6 +1063,11 @@ export class MetreSidebarPanel extends LitElement {
   }
 
   private readonly handleListKeydown = (event: KeyboardEvent): void => {
+    // Disclosure, row-action buttons and editors own their native key behavior.
+    if (event.target !== event.currentTarget &&
+        !(event.target instanceof Element && event.target.closest('[role="option"]'))) {
+      return;
+    }
     const keys = this.visibleKeys;
     if (keys.length === 0) {
       return;
@@ -1250,6 +1258,29 @@ export class MetreSidebarPanel extends LitElement {
     });
   }
 
+  private readonly handleMenuKeydown = (event: KeyboardEvent): void => {
+    if (
+      (event.key !== "ArrowDown" && event.key !== "ArrowUp") || event.defaultPrevented ||
+      isImeEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+    ) {
+      return;
+    }
+    const menu = event.currentTarget as HTMLElement;
+    const active = this.shadowRoot?.activeElement;
+    if (!(active instanceof HTMLButtonElement) || active !== event.target) {
+      return;
+    }
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'));
+    const index = items.indexOf(active);
+    if (index < 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const direction = event.key === "ArrowDown" ? 1 : -1;
+    items[(index + direction + items.length) % items.length]?.focus();
+  };
+
   private closeContextMenu(): void {
     this.contextMenu = null;
   }
@@ -1282,7 +1313,7 @@ export class MetreSidebarPanel extends LitElement {
 
   private readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
     const menu = this.contextMenu;
-    if (!menu || event.key !== "Escape") {
+    if (!menu || event.key !== "Escape" || isImeEvent(event)) {
       return;
     }
     this.closeContextMenu();

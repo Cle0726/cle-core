@@ -5,9 +5,11 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import {
   canSteerQueueItem,
   clipQueueText,
+  queueItemInFlight,
   queueItemTag,
   queueItemText,
   type ComposerQueueItem,
@@ -17,10 +19,15 @@ export const QUEUE_REMOVE_EVENT = "metre-queue-remove";
 export const QUEUE_STEER_EVENT = "metre-queue-steer";
 export const QUEUE_REORDER_EVENT = "metre-queue-reorder";
 export const QUEUE_EDIT_EVENT = "metre-queue-edit";
+export const QUEUE_RESUME_EVENT = "metre-queue-resume";
 export const QUEUE_CLEAR_EVENT = "metre-queue-clear";
 
 export interface QueueItemEventDetail {
   readonly id: string;
+}
+
+export interface QueueEditEventDetail extends QueueItemEventDetail {
+  readonly focusOrigin?: Element;
 }
 
 export interface QueueReorderEventDetail {
@@ -33,9 +40,14 @@ const COLLAPSED_PREVIEW_LIMIT = 30;
 @customElement("metre-queue-strip")
 export class MetreQueueStrip extends LitElement {
   @property({ attribute: false }) items: readonly ComposerQueueItem[] = [];
+  @property({ attribute: false }) sessionRevision = 0;
   @property({ type: Boolean, reflect: true }) disabled = false;
 
+  @property({ type: Boolean }) paused = false;
+
   @state() private expanded = false;
+  private removedRowFocus: Element | null = null;
+  private retainedRowButton: HTMLButtonElement | null = null;
 
   static override styles = css`
     :host {
@@ -162,8 +174,35 @@ export class MetreQueueStrip extends LitElement {
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    if (changed.has("items") && this.items.length === 0 && this.expanded) {
+    const sessionChanged = changed.has("sessionRevision");
+    if (!sessionChanged && this.expanded && changed.has("items")) {
+      const button = this.shadowRoot?.activeElement;
+      this.retainedRowButton = button instanceof HTMLButtonElement && button.closest(".row") ? button : null;
+    }
+    if (this.expanded && (sessionChanged || (changed.has("items") && this.items.length === 0))) {
+      const focused = this.shadowRoot?.activeElement;
+      if (sessionChanged && this.items.length > 0 && focused?.closest(".row")) {
+        this.removedRowFocus = focused;
+      }
       this.expanded = false;
+    }
+  }
+
+  protected override updated(): void {
+    const removed = this.removedRowFocus;
+    this.removedRowFocus = null;
+    const retained = this.retainedRowButton;
+    this.retainedRowButton = null;
+    const doc = this.ownerDocument;
+    const focused = doc.activeElement;
+    if (!focused || focused === doc.body || focused === doc.documentElement) {
+      // Moving a keyed row may blur its button. Restore only that same surviving
+      // control, never a recycled neighbor, disabled action or external focus.
+      if (retained?.isConnected && !retained.disabled) {
+        retained.focus({ preventScroll: true });
+      } else if (removed && !removed.isConnected) {
+        this.renderRoot.querySelector<HTMLButtonElement>(".toggle")?.focus();
+      }
     }
   }
 
@@ -193,12 +232,25 @@ export class MetreQueueStrip extends LitElement {
               `
             : html`<span class="peek"></span>`}
           <span class="acts">
+            ${this.paused
+              ? html`<button
+                  type="button"
+                  class="resume"
+                  ?disabled=${this.disabled}
+                  @click=${() =>
+                    this.dispatchEvent(
+                      new CustomEvent(QUEUE_RESUME_EVENT, { bubbles: true, composed: true }),
+                    )}
+                >
+                  继续
+                </button>`
+              : nothing}
             ${!expanded
               ? html`
                   <button
                     type="button"
                     class="steer"
-                    aria-label="打断当前这一轮并马上发送"
+                    aria-description="打断当前这一轮并马上发送"
                     ?disabled=${this.disabled || !canSteerQueueItem(head)}
                     @click=${() => this.emitSteer(head.id)}
                   >
@@ -220,7 +272,7 @@ export class MetreQueueStrip extends LitElement {
                     type="button"
                     class="remove"
                     aria-label="取消排队"
-                    ?disabled=${this.disabled}
+                    ?disabled=${this.disabled || queueItemInFlight(head)}
                     @click=${() => this.emitRemove(head.id)}
                   >
                     ×
@@ -231,7 +283,7 @@ export class MetreQueueStrip extends LitElement {
                     type="button"
                     class="clear"
                     aria-label="全部清空"
-                    ?disabled=${this.disabled}
+                    ?disabled=${!this.canClear}
                     @click=${this.emitClear}
                   >
                     清空
@@ -247,7 +299,7 @@ export class MetreQueueStrip extends LitElement {
   private renderList(): TemplateResult {
     return html`
       <ol class="list">
-        ${this.items.map((item, index) => {
+        ${repeat(this.items, (item) => item.id, (item, index) => {
           const tag = queueItemTag(item);
           return html`
             <li class="row" data-id=${item.id} data-state=${item.sendState ?? ""}>
@@ -258,7 +310,10 @@ export class MetreQueueStrip extends LitElement {
                   type="button"
                   class="up"
                   aria-label="上移"
-                  ?disabled=${this.disabled || index === 0}
+                  ?disabled=${this.disabled ||
+                  index === 0 ||
+                  queueItemInFlight(item) ||
+                  queueItemInFlight(this.items[index - 1])}
                   @click=${() => this.emitReorder(item.id, "up")}
                 >
                   ↑
@@ -267,7 +322,10 @@ export class MetreQueueStrip extends LitElement {
                   type="button"
                   class="down"
                   aria-label="下移"
-                  ?disabled=${this.disabled || index === this.items.length - 1}
+                  ?disabled=${this.disabled ||
+                  index === this.items.length - 1 ||
+                  queueItemInFlight(item) ||
+                  queueItemInFlight(this.items[index + 1])}
                   @click=${() => this.emitReorder(item.id, "down")}
                 >
                   ↓
@@ -276,7 +334,7 @@ export class MetreQueueStrip extends LitElement {
                   type="button"
                   class="edit"
                   aria-label="编辑"
-                  ?disabled=${this.disabled}
+                  ?disabled=${this.disabled || queueItemInFlight(item)}
                   @click=${() => this.emitEdit(item.id)}
                 >
                   编辑
@@ -284,7 +342,7 @@ export class MetreQueueStrip extends LitElement {
                 <button
                   type="button"
                   class="steer"
-                  aria-label="打断当前这一轮并马上发送"
+                  aria-description="打断当前这一轮并马上发送"
                   ?disabled=${this.disabled || !canSteerQueueItem(item)}
                   @click=${() => this.emitSteer(item.id)}
                 >
@@ -294,7 +352,7 @@ export class MetreQueueStrip extends LitElement {
                   type="button"
                   class="remove"
                   aria-label="取消排队"
-                  ?disabled=${this.disabled}
+                  ?disabled=${this.disabled || queueItemInFlight(item)}
                   @click=${() => this.emitRemove(item.id)}
                 >
                   ×
@@ -342,16 +400,27 @@ export class MetreQueueStrip extends LitElement {
   }
 
   private emitEdit(id: string): void {
+    const focused = this.shadowRoot?.activeElement;
+    const focusedRow = focused?.closest<HTMLElement>(".row");
+    const focusOrigin = focusedRow?.dataset.id === id ? focused : null;
     this.dispatchEvent(
-      new CustomEvent<QueueItemEventDetail>(QUEUE_EDIT_EVENT, {
-        detail: { id },
+      new CustomEvent<QueueEditEventDetail>(QUEUE_EDIT_EVENT, {
+        detail: focusOrigin ? { id, focusOrigin } : { id },
         bubbles: true,
         composed: true,
       }),
     );
   }
 
+  private get canClear(): boolean {
+    return !this.disabled && this.items.some((item) => !queueItemInFlight(item));
+  }
+
   private readonly emitClear = (): void => {
+    // The DOM can still contain the old enabled button until Lit repaints.
+    if (!this.canClear) {
+      return;
+    }
     this.dispatchEvent(new CustomEvent<void>(QUEUE_CLEAR_EVENT, { bubbles: true, composed: true }));
   };
 }

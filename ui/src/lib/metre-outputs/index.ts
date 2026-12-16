@@ -4,9 +4,12 @@ export {
   callIdOf,
   dirName,
   INTERNAL_MESSAGE_RE,
+  isTurnEnd,
   isViewerPath,
   keyOf,
   mergeOutputRows,
+  outputRowLabel,
+  outputRowWhen,
   pathOf,
   sessionOutputs,
   textOf,
@@ -21,4 +24,5 @@ export type {
   OutputRow,
   RelOf,
   SessionOutputFile,
+  TurnEventPayload,
 } from "./metre-outputs.ts";

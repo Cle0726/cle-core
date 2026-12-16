@@ -436,6 +436,8 @@ export const es: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "Permisos predefinidos",
+      permissionPresetSaveFailed: "No se pudo guardar la configuración predefinida: {error}",
     },
   },
   execApproval: {

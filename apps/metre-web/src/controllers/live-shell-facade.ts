@@ -19,6 +19,7 @@
 // controller 文件；零 DOM 全局依赖、零 `any`、零凭据字面量、零第三方品牌词。
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
+import { provideShellBoard } from "../boot/844-ensemble-board.js";
 import {
   ProviderAvailabilityClient,
   type ProviderAvailabilitySnapshot as TransportProviderSnapshot,
@@ -272,14 +273,17 @@ export interface LiveShellFacadeOptions {
  * and #332 + #342 (`BoardController`) under one connection-aware lifecycle.
  */
 export class LiveShellFacade {
+  private readonly removeBoardPort: () => void;
   private readonly connection: LiveShellConnectionPort;
   private readonly externalHost: ReactiveControllerHost | undefined;
+  private readonly providerClient: ProviderAvailabilityClient;
   private readonly providerController: ProviderAvailabilityController;
   private readonly boardController: BoardController;
   private readonly boardListeners = new Set<(state: BoardControllerState) => void>();
 
   private unsubscribeConnection: (() => void) | null = null;
   private boardConnected = false;
+  private providerNeedsRefresh = false;
   private disposed = false;
 
   constructor(options: LiveShellFacadeOptions) {
@@ -294,13 +298,13 @@ export class LiveShellFacade {
     if (options.now !== undefined) {
       providerClientPorts.now = options.now;
     }
-    const providerClient = new ProviderAvailabilityClient(providerClientPorts, providerClientOptions);
+    this.providerClient = new ProviderAvailabilityClient(providerClientPorts, providerClientOptions);
 
     const providerCtrlOptions: {
       port: ProviderAvailabilityPort;
       now?: () => number;
       debounceMs?: number;
-    } = { port: createProviderAvailabilityPort(providerClient) };
+    } = { port: createProviderAvailabilityPort(this.providerClient) };
     if (options.now !== undefined) {
       providerCtrlOptions.now = options.now;
     }
@@ -310,10 +314,10 @@ export class LiveShellFacade {
     this.providerController = new ProviderAvailabilityController(providerCtrlOptions);
 
     const boardClient = new MetreBoardClient({ rpc: options.rpc });
-    const boardAdapterOptions: MetreBoardPortAdapterOptions = { connection: options.connection };
-    if (options.now !== undefined) {
-      boardAdapterOptions.now = options.now;
-    }
+    const boardAdapterOptions: MetreBoardPortAdapterOptions = {
+      connection: options.connection,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    };
     const boardPort = createMetreBoardPort(boardClient, boardAdapterOptions);
 
     const internalHost: ReactiveControllerHost = {
@@ -345,6 +349,7 @@ export class LiveShellFacade {
       boardPorts.now = options.now;
     }
     this.boardController = new BoardController(internalHost, boardPorts);
+    this.removeBoardPort = provideShellBoard(options.rpc, () => this.getBoardState());
   }
 
   // --- Provider availability delegation (#333) ---------------------------------
@@ -427,6 +432,7 @@ export class LiveShellFacade {
 
   hostDisconnected(): void {
     this.disposed = true;
+    this.removeBoardPort();
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = null;
     this.boardController.hostDisconnected();
@@ -443,6 +449,11 @@ export class LiveShellFacade {
       return;
     }
     if (state === "connected") {
+      if (this.providerNeedsRefresh) {
+        // Reconnect may happen within the catalog TTL; the previous gateway's verdict is not fresh.
+        this.providerClient.invalidate();
+        this.providerNeedsRefresh = false;
+      }
       void this.providerController.refresh();
       if (!this.boardConnected) {
         this.boardConnected = true;
@@ -453,6 +464,7 @@ export class LiveShellFacade {
       return;
     }
     if (state === "disconnected" || state === "reconnecting") {
+      this.providerNeedsRefresh = true;
       const current = this.boardController.getState();
       // 安全态优先：已锁定（locked）绝不因连接抖动降级回 stale；
       // 尚未获取过任何快照（snapshot === null）时也保持原状不造假 stale。

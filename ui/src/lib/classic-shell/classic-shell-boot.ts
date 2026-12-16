@@ -53,6 +53,8 @@ const LEGACY_SCRIPT_SELECTOR = 'script[src*="/laolao-classic-shell.js"]';
 const LAUNCHER_SELECTOR =
   ":scope > #pinkie-party-entry, :scope > #pinkie-roundtable-entry, :scope > #pinkie-power-entry";
 const MOUNT_SELECTOR =
+  LEGACY_SCRIPT_SELECTOR +
+  ", " +
   ".shell--chat, .chat-workbench, .sidebar-shell__footer, .sidebar-nav, .dashboard-header__breadcrumb, .agent-chat__input, .sidebar-footer-actions, .topbar-breadcrumbs, .chat-pane__header";
 const RAIL_TOGGLE_LABEL = "折叠或展开左侧栏";
 
@@ -70,9 +72,14 @@ const startWatch = (
   (obs?.watch ?? obs?.observe)?.call(obs, target, init);
 };
 
-/** True while the legacy `laolao-classic-shell.js` injection is on the page. */
-export function hasLegacyClassicShellScript(doc: Pick<Document, "querySelector">): boolean {
-  return Boolean(doc.querySelector(LEGACY_SCRIPT_SELECTOR));
+// A failed fetch cannot install the injection, even if its loader keeps the tag.
+const failedLegacyScripts = new WeakSet<Element>();
+
+/** True while a pending or successful legacy shell injection is present. */
+export function hasLegacyClassicShellScript(doc: Pick<Document, "querySelectorAll">): boolean {
+  return [...doc.querySelectorAll(LEGACY_SCRIPT_SELECTOR)].some(
+    (tag) => !failedLegacyScripts.has(tag),
+  );
 }
 
 export function installClassicShell(
@@ -104,7 +111,8 @@ export function installClassicShell(
   let mountObserver: DomWatchObserver | null = null;
   let railObserver: DomWatchObserver | null = null;
   let observedWorkbench: Element | null = null;
-  let disposed = false;
+  let active = false;
+  let cancelHandoff: (() => void) | null = null;
 
   const activeMode = (): ClassicShellModeId =>
     resolveActiveModeId({
@@ -235,12 +243,11 @@ export function installClassicShell(
 
   const render = (): void => {
     rafId = null;
-    if (disposed) {
+    if (!active) {
       return;
     }
     // The legacy injection can be added after install; yield before touching any chrome.
-    if (hasLegacyClassicShellScript(doc)) {
-      teardown();
+    if (yieldToLegacy()) {
       return;
     }
     const page = doc.querySelector("openclaw-app-shell .shell, .shell");
@@ -259,7 +266,7 @@ export function installClassicShell(
   };
 
   const schedule = (): void => {
-    if (rafId !== null) {
+    if (!active || rafId !== null) {
       return;
     }
     rafId = win.requestAnimationFrame(render);
@@ -298,45 +305,51 @@ export function installClassicShell(
     ["pinkie:session-selected", onSessionSelected],
     ["pinkie:sidebar-gateway-ready", schedule],
   ];
-  winListeners.forEach(([type, handler]) => win.addEventListener(type, handler));
-  doc.addEventListener("pointerdown", onPointerDown, true);
-  doc.addEventListener("keydown", onKeyDown);
-  const waitForDom = doc.readyState === "loading";
-  if (waitForDom) {
-    doc.addEventListener("DOMContentLoaded", schedule, { once: true });
-  }
-
-  mountObserver =
-    domWatch?.createObserver?.((records) => {
-      const relevant = records.some((record) =>
-        [...record.addedNodes, ...record.removedNodes].some(
-          (node) =>
-            node instanceof Element &&
-            (node.matches(MOUNT_SELECTOR) || node.querySelector(MOUNT_SELECTOR) !== null),
-        ),
-      );
-      if (relevant) {
-        schedule();
-      }
-    }) ?? null;
-  startWatch(mountObserver, doc.documentElement, { childList: true, subtree: true });
-
-  schedule();
+  const onMountMutations = (records: MutationRecord[]): void => {
+    const relevant = records.some((record) =>
+      [...record.addedNodes, ...record.removedNodes].some(
+        (node) =>
+          node instanceof Element &&
+          (node.matches(MOUNT_SELECTOR) ||
+            node.querySelector(MOUNT_SELECTOR) !== null ||
+            // Controls may mount after their footer bar (for example on Settings).
+            (record.target instanceof Element &&
+              record.target.matches(".sidebar-footer-actions, .sidebar-footer-bar"))),
+      ),
+    );
+    // The injection checks Pinkie.classicShell while executing: a script insertion
+    // must hand off in the mutation microtask, not the next animation frame.
+    if (relevant && !yieldToLegacy()) {
+      schedule();
+    }
+  };
 
   const publicApi: Readonly<PinkieClassicShellApi> = Object.freeze({
     render,
     activeMode,
     closeFooterMenu,
   });
-  pinkie[SHELL_KEY] = publicApi;
+  const activate = (): void => {
+    active = true;
+    pinkie[SHELL_KEY] = publicApi;
+    winListeners.forEach(([type, handler]) => win.addEventListener(type, handler));
+    doc.addEventListener("pointerdown", onPointerDown, true);
+    doc.addEventListener("keydown", onKeyDown);
+    if (doc.readyState === "loading") {
+      doc.addEventListener("DOMContentLoaded", schedule, { once: true });
+    }
+    mountObserver = domWatch?.createObserver?.(onMountMutations) ?? null;
+    startWatch(mountObserver, doc.documentElement, { childList: true, subtree: true });
+    schedule();
+  };
 
   // Shared by dispose() and the legacy yield in render(); the yield keeps the
   // data-laolao-classic-shell flag because the legacy shell sets and relies on it too.
   const teardown = (): void => {
-    if (disposed) {
+    if (!active) {
       return;
     }
-    disposed = true;
+    active = false;
     mountObserver?.disconnect?.();
     railObserver?.disconnect?.();
     mountObserver = null;
@@ -351,22 +364,69 @@ export function installClassicShell(
     winListeners.forEach(([type, handler]) => win.removeEventListener(type, handler));
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("keydown", onKeyDown);
-    if (waitForDom) {
-      doc.removeEventListener("DOMContentLoaded", schedule);
-    }
+    doc.removeEventListener("DOMContentLoaded", schedule);
     footer.dispose();
     if (pinkie[SHELL_KEY] === publicApi) {
       delete pinkie[SHELL_KEY];
     }
   };
 
+  function yieldToLegacy(): boolean {
+    if (!hasLegacyClassicShellScript(doc)) {
+      return false;
+    }
+    teardown();
+    // The loader may remove a failed tag and synchronously insert a retry.
+    // Capture the entire handoff, not just the first script's outcome.
+    let retry: number | null = null;
+    const isLegacyEvent = (event: Event): event is Event & { target: Element } =>
+      event.target instanceof Element && event.target.matches(LEGACY_SCRIPT_SELECTOR);
+    const cancel = () => {
+      doc.removeEventListener("load", onLoad, true);
+      doc.removeEventListener("error", onError, true);
+      if (retry !== null) {
+        win.clearTimeout(retry);
+      }
+      cancelHandoff = null;
+    };
+    const onLoad = (event: Event) => {
+      if (isLegacyEvent(event)) {
+        cancel();
+      }
+    };
+    const onError = (event: Event) => {
+      if (!isLegacyEvent(event)) {
+        return;
+      }
+      failedLegacyScripts.add(event.target);
+      if (retry === null) {
+        retry = win.setTimeout(() => {
+          retry = null;
+          if (win["Pinkie"] !== pinkie || pinkie[SHELL_KEY]) {
+            cancel();
+          } else if (!hasLegacyClassicShellScript(doc)) {
+            cancel();
+            activate();
+          }
+          // Otherwise the replacement script is still pending.
+        }, 0);
+      }
+    };
+    cancelHandoff = cancel;
+    doc.addEventListener("load", onLoad, true);
+    doc.addEventListener("error", onError, true);
+    return true;
+  }
+
   const dispose = (): void => {
-    if (disposed) {
+    cancelHandoff?.();
+    if (!active) {
       return;
     }
     teardown();
     delete doc.documentElement.dataset.laolaoClassicShell;
   };
 
+  activate();
   return { publicApi, dispose };
 }

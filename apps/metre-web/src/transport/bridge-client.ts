@@ -128,18 +128,23 @@ export function parseSessionSnapshot(raw: unknown): ExternalSessionSnapshot | nu
     return null;
   }
   const { threadId, provider } = raw;
-  if (typeof threadId !== "string" || !threadId || !isExternalProviderName(provider)) {
+  if (
+    typeof threadId !== "string" || !threadId || !isExternalProviderName(provider) ||
+    (raw.status !== "open" && raw.status !== "closed") ||
+    !Array.isArray(raw.pendingRequestIds) ||
+    !raw.pendingRequestIds.every((id) => typeof id === "string")
+  ) {
     return null;
   }
   return {
     threadId,
     provider,
     providerThreadId: asStringOrNull(raw.providerThreadId),
-    status: raw.status === "closed" ? "closed" : "open",
+    status: raw.status,
     activeTurnId: asStringOrNull(raw.activeTurnId),
     ...(typeof raw.parentThreadId === "string" ? { parentThreadId: raw.parentThreadId } : {}),
     ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-    pendingRequestIds: asStringArray(raw.pendingRequestIds),
+    pendingRequestIds: raw.pendingRequestIds,
     backgroundJobIds: asStringArray(raw.backgroundJobIds),
     startedAt: asFiniteNumberOr(raw.startedAt, 0),
     closedAt: typeof raw.closedAt === "number" ? raw.closedAt : null,
@@ -251,7 +256,14 @@ export class AgentsBridgeClient {
   async getSession(threadId: string): Promise<ExternalSessionSnapshot | null> {
     try {
       const raw = await this.ports.rpc.request("agents.bridge.getSession", { threadId });
-      return isPlainRecord(raw) ? parseSessionSnapshot(raw.session) : null;
+      if (isPlainRecord(raw) && raw.session === null) {
+        return null;
+      }
+      const session = isPlainRecord(raw) ? parseSessionSnapshot(raw.session) : null;
+      if (!session || session.threadId !== threadId) {
+        throw new BridgeRequestError("agents.bridge.getSession 返回了无法解析或不匹配的会话快照");
+      }
+      return session;
     } catch (error) {
       throw toBridgeError(error);
     }
@@ -262,14 +274,15 @@ export class AgentsBridgeClient {
     try {
       const raw = await this.ports.rpc.request("agents.bridge.listSessions");
       if (!isPlainRecord(raw) || !Array.isArray(raw.sessions)) {
-        return [];
+        throw new BridgeRequestError("agents.bridge.listSessions 返回了无法解析的会话列表");
       }
       const parsed: ExternalSessionSnapshot[] = [];
       for (const item of raw.sessions) {
         const session = parseSessionSnapshot(item);
-        if (session) {
-          parsed.push(session);
+        if (!session) {
+          throw new BridgeRequestError("agents.bridge.listSessions 返回了无法解析的会话快照");
         }
+        parsed.push(session);
       }
       return parsed;
     } catch (error) {

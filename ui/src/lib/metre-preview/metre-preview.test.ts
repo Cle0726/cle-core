@@ -25,7 +25,7 @@ function buildPane(): {
   pane: HTMLElement;
   setHistory: (history: readonly MetrePreviewMessage[]) => void;
 } {
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+  const pane = document.createElement("openclaw-chat-pane") as unknown as HTMLElement & {
     state?: { chatMessages?: readonly MetrePreviewMessage[] };
   };
   pane.setAttribute("active", "");
@@ -346,5 +346,42 @@ describe("start / dispose", () => {
     lib.start();
     lib.dispose();
     expect(() => lib.dispose()).not.toThrow();
+  });
+});
+
+describe("preview observation lifetime", () => {
+  it("disconnects the native watcher exactly once per start", () => {
+    const disconnect = vi.fn();
+    const lib = createMetrePreview(createDeps({ domWatch: { watch: () => ({ disconnect }) } }));
+    lib.start();
+    lib.dispose();
+    lib.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores old callbacks after disposal and restart even without a disconnect handle", () => {
+    const callbacks: Array<() => void> = [];
+    const frame = vi.fn(() => 1);
+    const lib = createMetrePreview(
+      createDeps({
+        requestAnimationFrame: frame,
+        cancelAnimationFrame: vi.fn(),
+        domWatch: {
+          watch: (_, callback) => {
+            callbacks.push(callback);
+          },
+        },
+      }),
+    );
+    lib.start();
+    lib.dispose();
+    callbacks[0]();
+    expect(frame).not.toHaveBeenCalled();
+    lib.start();
+    callbacks[0]();
+    expect(frame).not.toHaveBeenCalled();
+    callbacks[1]();
+    expect(frame).toHaveBeenCalledTimes(1);
+    lib.dispose();
   });
 });
