@@ -209,3 +209,12 @@ describe("formatUsagePopoverCostUsd", () => {
     expect(formatUsagePopoverCostUsd(Number.NaN)).toBe("—");
   });
 });
+
+it("does not subtract negative counters from the session breakdown", () => {
+  const rows = buildUsagePopoverRows([
+    turn(),
+    turn({ input: -1, output: -1, cacheRead: -1, cacheWrite: -1, costUsd: null }),
+  ], "session");
+  expect(rows[0]?.totals).toEqual(accumulateUsagePopoverTotals([turn()]));
+  expect(formatUsagePopoverTokenCount(-1)).toBe("—");
+});
