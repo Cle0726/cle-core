@@ -62,6 +62,13 @@ export function stableId(domId: string | null | undefined, text = ""): string {
   return id.startsWith("msg:") && id.length > 4 ? id.slice(4) : "";
 }
 
+function unpinLabel(text: string): string {
+  const limit = 30;
+  // Preserve the UTF-16 limit, but omit a pair that straddles the cut.
+  const end = (text.codePointAt(limit - 1) ?? 0) > 0xffff ? limit - 1 : limit;
+  return `取消置顶：${text.slice(0, end)}`;
+}
+
 export function createMetrePins(deps: MetrePinsDeps): MetrePins {
   const { doc, win } = deps;
   const now = deps.now ?? (() => Date.now());
@@ -242,7 +249,7 @@ export function createMetrePins(deps: MetrePinsDeps): MetrePins {
         );
         go.addEventListener("click", () => jump(pin.id, status));
         const remove = button(`${BAR_PREFIX}x`, "取消置顶");
-        remove.setAttribute("aria-label", `取消置顶：${(pin.text || "").slice(0, 30)}`);
+        remove.setAttribute("aria-label", unpinLabel(pin.text || ""));
         remove.addEventListener("click", () => {
           unpinned = pin.id;
           save(key, removeMessagePin(load(key), pin.id));

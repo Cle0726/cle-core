@@ -4,6 +4,7 @@
 // dynamically so the module stays inert outside the Pinkie app shell.
 
 import { artifactAgentFor, artifactRevealLabel } from "./artifact-display.ts";
+import { createShortcutSheetFocus } from "./artifact-shortcuts-focus.ts";
 
 export type ArtifactRpcFn = (
   method: string,
@@ -736,17 +737,9 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", "快捷键");
     const head = el("div", "pinkie-shortcuts__head");
-    head.append(
-      el("h3", "laolao-modal__title", "快捷键"),
-      button(
-        "关闭快捷键一览",
-        "pinkie-art-close",
-        () => {
-          closeSheet();
-        },
-        "×",
-      ),
-    );
+    const close = button("关闭快捷键一览", "pinkie-art-close", closeSheet, "×");
+    const focus = createShortcutSheetFocus(box, close);
+    head.append(el("h3", "laolao-modal__title", "快捷键"), close);
     const grid = el("div", "pinkie-shortcuts__grid");
     for (const group of applyMetreKeymap(ctx, buildShortcutGroups(ctx))) {
       const section = el("section", "pinkie-shortcuts__group");
@@ -770,10 +763,12 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
       }
     }
     function closeSheet(): void {
+      const restoreFocus = focus.beforeClose();
       mask.remove();
       doc.removeEventListener("keydown", onKey, true);
       if (sheet?.mask === mask) {
         sheet = null;
+        restoreFocus();
       }
     }
     doc.addEventListener("keydown", onKey, true);
@@ -785,6 +780,7 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
     mask.append(box);
     doc.body.append(mask);
     sheet = { mask, close: closeSheet };
+    focus.enter();
     return sheet;
   };
 

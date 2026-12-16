@@ -37,9 +37,9 @@ html[data-laolao-mode="metre"]:not(#_mc) .chat-text pre code.language-diff .hljs
 html[data-laolao-mode="metre"]:not(#_mc)
   .chat-text
   pre
-  code.language-diff
+  code.hljs.language-diff
   :is(.hljs-comment, .hljs-section) {
-  color: var(--metre-muted, #73726c);
+  color: var(--metre-chat-small, var(--metre-muted, #73726c));
 }
 
 /* 夜间差异行配色。 */
