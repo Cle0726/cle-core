@@ -31,3 +31,9 @@
 4. **K6-16d/e · artifacts / usage UI**：等后端与视觉基线核对后再开，避免半迁导致双 UI。
 
 > 本文件只做审计，未改任何产品源码、未删注入、未改基线。
+
+> **2026-12-14 静态补记（K6-16b）**：[#108 · `805c0ca1`](https://github.com/Cle0726/cle-core/commit/805c0ca1f6257b58b0f4be3eb43588431fbe2d9f) 把 `usage/metrics.ts` 列为建议位置。[#166 · `88439ed8`](https://github.com/Cle0726/cle-core/commit/88439ed8fc27655421953e32f59e0de6724b0cee) 实际把 `fmtTok` 和 `fmtCost` 放在 [`ui/src/lib/usage-capsule/usage-capsule.ts`](https://github.com/Cle0726/cle-core/blob/88439ed8fc27655421953e32f59e0de6724b0cee/ui/src/lib/usage-capsule/usage-capsule.ts#L28-L46)。该文件后来有改动，但[内核 `5f2814a2` 的这两段函数](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/usage-capsule/usage-capsule.ts#L28-L46)与当时逐字一致。
+>
+> 用量页的 `ui/src/pages/usage/metrics.ts` 另用 [`formatTokens`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/usage/metrics.ts#L27-L29) 和 [`formatCost`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/usage/metrics.ts#L444-L446)。合成数字 `1000` 在胶囊中格式化为 `1K`，在用量页[保留一位小数](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/format.ts#L177-L196)，得到 `1.0K`；`0.001` 分别得到 `$0.0010` 和默认的 `$0.00`。两套预期不能互换。
+>
+> 只比对固定源码和合成数字，未读取真实用量、发起请求或渲染界面。显示格式不代表实际用量、单价或账单。
