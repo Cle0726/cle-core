@@ -1,3 +1,4 @@
+import { parseSync, Visitor } from "vite";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -88,28 +89,162 @@ describe("red line 1: zero !important across all styles", () => {
 });
 
 describe("red line 2: zero third-party brand words in user-visible copy", () => {
-  // §K8-3 统一禁用品牌词清单，与 testing/scenarios.test.ts 的 FORBIDDEN_BRAND_WORDS
-  // 保持一致（该文件自身因是 *.test.ts 被排除在本扫描之外，不会自我命中）。
+  // §1.3 / §5.3：原四项继续扫整份去注释源码；短名只查文案，不把 T3 变量、
+  // EST3A、Mausoleum 等技术标识或普通英文当成品牌。中文紧邻短名仍须命中。
   const BANNED_BRAND_WORDS = ["OpenClaw", "OpenMaus", "T3 Code", "Artifacts"];
+  const shortName = /(?<![\w$])(?:T3(?:\.codes)?|Maus)(?![\w$])/i;
+  const menuEntry = /^(?:09-about|第三方许可)$/i;
 
-  // 唯一文档化豁免：见文件头注释。只剥离这一个已知、非用户可见的字面量，
-  // 不放宽其余任何匹配。
-  const KNOWN_NON_USER_FACING_LITERAL = "openclaw-control-ui";
+  function brandHits(path: string, raw: string): string[] {
+    const css = path.endsWith(".css");
+    let body = css ? stripCssComments(raw) : stripTsComments(raw);
+    // 只免真实文件里的这一个 WS client.id 默认值；同文件第二处和 UI 复用都报错。
+    if (path === "transport/gateway-client.ts") {
+      body = body.replace(
+        /^[ \t]*id: this\.ports\.clientId \?\? "openclaw-control-ui",[ \t]*$/m,
+        "",
+      );
+    }
+    const lower = body.toLowerCase();
+    const hits = BANNED_BRAND_WORDS.filter((word) => lower.includes(word.toLowerCase()));
+    if (!shortName.test(raw) && !/09-about|第三方许可/i.test(raw)) {
+      return hits;
+    }
+
+    function check(text: string) {
+      const word = shortName.exec(text)?.[0] ?? menuEntry.exec(text.trim())?.[0];
+      if (word) {
+        hits.push(word);
+      }
+    }
+
+    function checkCss(text: string) {
+      for (const match of stripCssComments(text).matchAll(
+        /(?:^|[;{])\s*content\s*:\s*(["'])(.*?)\1/gis,
+      )) {
+        check(match[2] ?? "");
+      }
+    }
+
+    if (css) {
+      checkCss(body);
+      return hits;
+    }
+
+    // 只读 Lit 片段。先定位正文或展示属性，再代入该位置的直接字符串字面量；
+    // 其他插值不求值，协议键、class、data-* 也不能被当成可见标签。
+    new Visitor({
+      TaggedTemplateExpression({ tag, quasi }) {
+        if (tag.type !== "Identifier") {
+          return;
+        }
+        const parts = quasi.quasis.map(({ value }) => value.cooked ?? value.raw);
+        if (tag.name === "css") {
+          checkCss(parts.join("\uFFFC"));
+          return;
+        }
+        if (tag.name !== "html" && tag.name !== "svg") {
+          return;
+        }
+        function checkLabel(value: string) {
+          check(
+            value.replace(/\uFFFC(\d+)\uFFFC/g, (_, index: string) => {
+              const arg = quasi.expressions[Number(index)];
+              return arg?.type === "Literal" && typeof arg.value === "string"
+                ? arg.value
+                : "\uFFFC";
+            }),
+          );
+        }
+
+        const markup = parts.map((part, i) => (i ? `\uFFFC${i - 1}\uFFFC` : "") + part).join("");
+        const uiKey =
+          /^(?:aria-label|aria-description|aria-valuetext|\.ariaLabel|\.?(?:title|label|placeholder|alt))$/i;
+        const tokens = /<(?:"[^"]*"|'[^']*'|[^"'<>])*>|[^<>]+/g;
+        for (const [part] of markup.replace(/<!--[\s\S]*?-->/g, "").matchAll(tokens)) {
+          if (!part.startsWith("<")) {
+            checkLabel(part);
+            continue;
+          }
+          for (const attr of part.matchAll(/\s([^\s=]+)\s*=\s*(?:(["'])(.*?)\2|([^\s>]+))/gs)) {
+            if (uiKey.test(attr[1] ?? "")) {
+              checkLabel(attr[3] ?? attr[4] ?? "");
+            }
+          }
+        }
+      },
+    }).visit(parseSync(path, raw).program);
+    return hits;
+  }
 
   it("no source file contains a banned brand word outside the documented internal protocol id", () => {
     const offenders: string[] = [];
     for (const f of [...tsFiles, ...cssFiles]) {
       const raw = readFileSync(f, "utf8");
-      const stripped = f.endsWith(".css") ? stripCssComments(raw) : stripTsComments(raw);
-      const body = stripped.split(KNOWN_NON_USER_FACING_LITERAL).join("");
-      const lower = body.toLowerCase();
-      for (const word of BANNED_BRAND_WORDS) {
-        if (lower.includes(word.toLowerCase())) {
-          offenders.push(`${relPath(f)}: ${word}`);
-        }
+      for (const word of brandHits(relPath(f), raw)) {
+        offenders.push(`${relPath(f)}: ${word}`);
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  const menu = "components/engine-menu/metre-engine-menu.ts";
+  it.each([
+    "<button>T3</button>",
+    '<button aria-label="t3.codes">引擎</button>',
+    '<button title="T3 Tools">引擎</button>',
+    '<button aria-label="${model}引擎 T3">${label}</button>',
+    '<button aria-description="T3 Connect">引擎</button>',
+    '<input placeholder="使用Maus引擎">',
+    '<button>${"Maus"}</button>',
+    '<button aria-label=${"Maus"}>引擎</button>',
+    '<button .ariaLabel=${"T3"}>引擎</button>',
+    '<button .title=${"第三方许可"}>关于</button>',
+    '<button data-id=${"C.le."} aria-label="引擎${"Maus"}">引擎</button>',
+    '<button>${"09-about"}</button>',
+    "<button>第三方许可</button>",
+    '<button aria-label="09-about">关于</button>',
+    '<button aria-label="openclaw-control-ui">引擎</button>',
+  ])("rejects a synthetic toolbar label: %s", (markup) => {
+    expect(brandHits(menu, "html`" + markup + "`")).not.toEqual([]);
+  });
+
+  it("keeps technical names, comments, providers and license text distinct from toolbar copy", () => {
+    const source = [
+      "// T3 Tools / Maus / 第三方许可",
+      "const T3 = 'EST3A'; /* T3 Connect */",
+      'html`<button class="maus" aria-label="Metre / OpenAI">Mausoleum</button>`',
+      'const notice = "第三方许可证见 THIRD_PARTY_NOTICES.md";',
+    ].join("\n");
+    expect(brandHits(menu, source)).toEqual([]);
+    expect(brandHits("toolbar.css", '/* T3 */ .menu > .maus { content: "C.le."; }')).toEqual([]);
+    expect(brandHits("toolbar.css", '.tip::after { content: "Maus"; }')).toEqual(["Maus"]);
+  });
+
+  it.each([
+    'const internalProviderKey = "T3";',
+    'const wireInternal = "Maus";',
+    'const wire = { name: "Maus", label: "T3", title: "09-about" };',
+    'const licenseKey = "第三方许可";',
+    "const topic = `Maus`;",
+    'html`<button data-id=${"Maus"} class=${"T3"}>引擎</button>`',
+    'html`<button data-info=${"> T3"}>引擎</button>`',
+    'html`<button data-info=${" aria-label=\\"Maus\\""}>引擎</button>`',
+    'css`.menu > .maus { --content: "T3"; }`',
+  ])("does not read protocol or metadata values as UI labels: %s", (source) => {
+    expect(brandHits(menu, source)).toEqual([]);
+  });
+
+  it("checks CSS generated text in a Lit style", () => {
+    expect(brandHits(menu, 'css`.tip::after { content: "T3"; }`')).toEqual(["T3"]);
+  });
+
+  it("exempts only the transport default, not other occurrences of its literal", () => {
+    const path = "transport/gateway-client.ts";
+    const id = '  id: this.ports.clientId ?? "openclaw-control-ui",';
+    expect(brandHits(path, id)).toEqual([]);
+    expect(brandHits(menu, id)).toEqual(["OpenClaw"]);
+    expect(brandHits(path, id + '\nconst title = "openclaw-control-ui";')).toEqual(["OpenClaw"]);
   });
 });
 
