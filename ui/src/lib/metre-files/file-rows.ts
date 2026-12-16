@@ -71,33 +71,47 @@ export function installMetreFileRows(host: Host = globalThis as unknown as Host)
   const pane = () =>
     doc.querySelector<Pane>("openclaw-chat-pane[active]") ??
     doc.querySelector<Pane>("openclaw-chat-pane");
+  // A click can arrive after the pane has changed but before the next paint.
+  // Remember who rendered the row, not just the session at click time.
+  const owners = new WeakMap<Element, { pane: Pane; session: string | undefined; id: string }>();
+  function turn(current: Pane, group: Element) {
+    const history = current.state?.chatMessages;
+    const id = Array.from(group.querySelectorAll<HTMLElement>(".chat-bubble[data-message-id]")).at(
+      -1,
+    )?.dataset.messageId;
+    if (!id || !Array.isArray(history) || !history.length) {
+      return undefined;
+    }
+    const item = host[actionsKey]?.historyItem?.(id, history);
+    const index = item ? history.indexOf(item) : -1;
+    return index < 0 ? undefined : { id, files: filesTouchedThisTurn(history, index) };
+  }
+  function owns(row: Element, current: Pane, id: string) {
+    const owner = owners.get(row);
+    return (
+      owner?.pane === current && owner.session === current.state?.sessionKey && owner.id === id
+    );
+  }
   function paint() {
     const current = pane();
     if (!current) {
       return;
     }
-    const history = current.state?.chatMessages;
     for (const group of current.querySelectorAll(".chat-group.assistant")) {
       const old = group.querySelector<HTMLElement>(".pk-mfile-row");
-      const id = Array.from(
-        group.querySelectorAll<HTMLElement>(".chat-bubble[data-message-id]"),
-      ).at(-1)?.dataset.messageId;
-      const item =
-        id && Array.isArray(history) && history.length
-          ? host[actionsKey]?.historyItem?.(id, history)
-          : null;
-      const index = item && history ? history.indexOf(item) : -1;
-      const files = history && index >= 0 ? filesTouchedThisTurn(history, index) : [];
-      if (!files.length) {
+      const data = turn(current, group);
+      if (!data?.files.length) {
         old?.remove();
         continue;
       }
+      const { id, files } = data;
       // Paths can contain both "|" and "*", so use an unambiguous identity.
       const signature = JSON.stringify(files);
-      if (old?.dataset.pkFiles === signature) {
+      if (old?.dataset.pkFiles === signature && owns(old, current, id)) {
         continue;
       }
       const row = buildRow(doc, files);
+      owners.set(row, { pane: current, session: current.state?.sessionKey, id });
       row.dataset.pkFiles = signature;
       const footer = group.querySelector(".chat-group-footer");
       if (old) {
@@ -136,6 +150,28 @@ export function installMetreFileRows(host: Host = globalThis as unknown as Host)
     const bench = host[workbenchKey];
     const root = bench?.state?.root;
     const { path, action } = chip.dataset;
+    function stillListed(activePane: Pane) {
+      const row = chip.closest(".pk-mfile-row");
+      const group = row?.closest(".chat-group.assistant");
+      if (!row || !group || chip.dataset.path !== path || chip.dataset.action !== action) {
+        return false;
+      }
+      // Streaming may append to history while show() is pending. Recheck this
+      // particular visible action instead of comparing entire history arrays.
+      try {
+        const data = turn(activePane, group);
+        return (
+          data &&
+          owns(row, activePane, data.id) &&
+          data.files
+            .slice(0, limit)
+            .some((file) => file.path === path && (file.changed ? "diff" : "open") === action)
+        );
+      } catch {
+        // The late-bound history reader can disappear while the workbench opens.
+        return false;
+      }
+    }
     const stale = () =>
       !current ||
       !current.contains(chip) ||
@@ -143,7 +179,8 @@ export function installMetreFileRows(host: Host = globalThis as unknown as Host)
       current.state?.sessionKey !== session ||
       host[workbenchKey] !== bench ||
       (root && root !== bench?.state?.root) ||
-      doc.documentElement.getAttribute("data-laolao-mode") !== "metre";
+      doc.documentElement.getAttribute("data-laolao-mode") !== "metre" ||
+      !stillListed(current);
     if (!path || stale()) {
       return "stale";
     }
