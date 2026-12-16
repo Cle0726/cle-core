@@ -61,6 +61,16 @@ function rpcReturning(value: unknown): MetreBoardRpcTransport {
   return { request: vi.fn(async () => value) };
 }
 
+function deferredReply() {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<unknown>((accept, fail) => {
+    resolve = accept;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
 function createClient(
   transport: MetreBoardRpcTransport,
   now: () => number = () => 1_234,
@@ -492,6 +502,78 @@ describe("createMetreBoardRpcClient view state machine", () => {
     expect(client.getViewState().snapshot?.rawCount).toBe(4);
     expect(client.getViewState().messageZh).not.toContain("network down");
   });
+
+  it.each(["resolve", "reject"])("ignores a late %s after disconnect", async (outcome) => {
+    const old = deferredReply();
+    const request = vi.fn().mockResolvedValueOnce(snapshot()).mockReturnValueOnce(old.promise);
+    const client = createClient({ request });
+    await client.fetchSnapshot();
+    const pending = client.fetchSnapshot();
+    client.markDisconnected();
+    const stale = client.getViewState();
+    expect(stale.status).toBe("stale");
+    if (outcome === "resolve") {
+      old.resolve(snapshot({ rawCount: 99 }));
+    } else {
+      old.reject(new Error("unknown method"));
+    }
+    await pending;
+    expect(client.getViewState()).toBe(stale);
+  });
+
+  it("does not overwrite a newer snapshot when the old connection responds last", async () => {
+    const old = deferredReply();
+    const request = vi
+      .fn()
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValue(snapshot({ rawCount: 2 }));
+    const client = createClient({ request });
+    const before = client.fetchSnapshot();
+    client.markDisconnected();
+    const after = client.fetchSnapshot();
+    expect(request).toHaveBeenCalledTimes(2);
+    await after;
+    old.resolve(snapshot({ rawCount: 1 }));
+    await before;
+    expect(client.getViewState().snapshot?.rawCount).toBe(2);
+  });
+
+  it("starts a fresh request after reconnect and coalesces only within that connection", async () => {
+    const old = deferredReply();
+    const fresh = deferredReply();
+    const request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValue(fresh.promise);
+    const client = createClient({ request });
+    const before = client.fetchSnapshot();
+    client.markDisconnected();
+    const after = client.fetchSnapshot();
+    expect(request).toHaveBeenCalledTimes(2);
+    old.resolve(snapshot({ rawCount: 1 }));
+    await before;
+    expect(client.getViewState().status).toBe("loading");
+    const duplicate = client.fetchSnapshot();
+    expect(request).toHaveBeenCalledTimes(2);
+    fresh.resolve(snapshot({ rawCount: 2 }));
+    await Promise.all([after, duplicate]);
+    expect(client.getViewState().snapshot?.rawCount).toBe(2);
+  });
+
+  it.each(["fetchPendingCount", "fetchExternalVoices"] as const)(
+    "keeps the last snapshot when %s fails or returns invalid data",
+    async (method) => {
+      const request = vi
+        .fn()
+        .mockResolvedValueOnce(snapshot())
+        .mockRejectedValueOnce(new Error("unknown method"))
+        .mockResolvedValueOnce(null);
+      const client = createClient({ request });
+      await client.fetchSnapshot();
+      const ready = client.getViewState();
+      for (const reason of ["unsupported", "invalid_payload"]) {
+        expect(await client[method]()).toMatchObject({ ok: false, reason });
+        expect(client.getViewState()).toBe(ready);
+      }
+    },
+  );
 
   it("does not let badge-only RPCs alter the board view state", async () => {
     const client = createClient({
