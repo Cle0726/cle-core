@@ -58,3 +58,15 @@ it("keeps both hunks when a supplied patch repeats a coordinate pair", async () 
     .toEqual(["after first", "keep this exact phrase here", "other text"]);
   expect(range.toString()).toBe("this exact phrase");
 });
+
+it("retains selected text when rows are added and removed inside the same hunk", async () => {
+  const { refresh, text, range } = await mount(patch("one.txt", tail));
+  const extended = tail.replace("+20 @@", "+20,2 @@").replace("+keep", "+inserted\n+keep");
+  for (const hunk of [extended, tail]) {
+    const view = await refresh(patch("one.txt", hunk));
+    expect(view.shadowRoot!.querySelectorAll("tr.add")).toHaveLength(hunk === tail ? 1 : 2);
+    expect(range.toString()).toBe("this exact phrase");
+    expect(range.startContainer).toBe(text);
+    expect(text.parentElement!.previousElementSibling!.textContent).toBe(hunk === tail ? "20" : "21");
+  }
+});
