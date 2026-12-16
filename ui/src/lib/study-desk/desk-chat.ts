@@ -900,12 +900,7 @@ export function createDeskChatController(options: DeskChatControllerOptions): De
     if (stripLoading?.key === k) {
       return stripLoading.job;
     }
-    if (
-      !config.force &&
-      stripData &&
-      stripData.session === k &&
-      now() - stripAt < 60_000
-    ) {
+    if (!config.force && stripData && stripData.session === k && now() - stripAt < 60_000) {
       return null;
     }
     const job = request<DeskTodayData>("pinkie.learning.desk.today", { sessionKey: k })
