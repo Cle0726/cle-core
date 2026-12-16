@@ -114,7 +114,7 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
   let realLamps: LampState[] | null = null;
   let lampTimer: ReturnType<typeof setTimeout> | null = null;
   const lampAnims = new Map<number, { to: LampState; t0: number }>();
-  let queued = false;
+  let syncTimer: ReturnType<typeof setTimeout> | null = null;
   let attached = false;
   let motionPreference: MediaQueryList | null = null;
   let disposeRoot: (() => void) | null = null;
@@ -581,10 +581,9 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
     pace();
   }
   const queue = (): void => {
-    if (!queued) {
-      queued = true;
-      deps.setTimeout(() => {
-        queued = false;
+    if (attached && syncTimer === null) {
+      syncTimer = deps.setTimeout(() => {
+        syncTimer = null;
         sync();
       }, 150);
     }
@@ -660,6 +659,10 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
       return;
     }
     attached = false;
+    if (syncTimer !== null) {
+      deps.clearTimeout(syncTimer);
+      syncTimer = null;
+    }
     offAll();
     disposeRoot?.();
     disposeRoot = null;
