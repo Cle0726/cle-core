@@ -224,6 +224,9 @@ export function createCleLine(deps: CleLineDeps): CleLine {
           drop();
           current?.replaceWith(staticGlyph());
         };
+        // The live space no longer shows the last running step. A new run
+        // may start with that same step before the sign-off timer fires.
+        cle.kind = "";
         cle.space.set(kind === "done" ? "done" : "stopped");
         cle.finishing =
           kind === "done"

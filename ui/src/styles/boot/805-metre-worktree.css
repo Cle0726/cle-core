@@ -17,7 +17,7 @@ html[data-laolao-mode="metre"]
   .sidebar-recent-session__link:has(> .pk-ml-wt)::after {
   margin-inline-start: 6px;
 }
-html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt {
+html[data-laolao-mode="metre"] aside.sidebar .session-row-host span.pk-ml-wt {
   flex: 1 1 0px;
   min-width: 0;
   display: flex;
@@ -27,7 +27,7 @@ html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt {
   height: 20px;
   overflow: hidden;
   font: 400 12px/20px var(--metre-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-  color: var(--metre-muted);
+  color: var(--metre-side-muted, var(--metre-muted));
 }
 html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt::before {
   content: "";
