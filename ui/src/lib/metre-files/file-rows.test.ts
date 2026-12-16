@@ -127,3 +127,83 @@ it("renews a single live notice after failures and allows retry", async () => {
   expect(pane.querySelector('[role="status"]')).toBeNull();
   expect(await api.openChip(chips()[1])).toBe("diff");
 });
+
+it("rejects a previous session's button before repaint even when files match", async () => {
+  const { api, chips, bench, pane } = fixture();
+  const old = chips()[0];
+  pane.state.sessionKey = "another";
+  expect(await api.openChip(old)).toBe("stale");
+  expect(bench.show).not.toHaveBeenCalled();
+  api.paint();
+  expect(chips()[0]).not.toBe(old);
+  expect(await api.openChip(chips()[0])).toBe("open");
+  expect(bench.open).toHaveBeenCalledExactlyOnceWith("a", { pinned: true });
+});
+it("does not reuse buttons across messages with identical files", async () => {
+  const { api, chips, bench, pane, history, host } = fixture();
+  const old = chips()[1];
+  const bubble = pane.querySelector<HTMLElement>('[data-message-id="last"]')!;
+  bubble.dataset.messageId = "next";
+  Object.assign(host, {
+    __pinkieMessageActions: { historyItem: (id: string) => (id === "next" ? history[0] : null) },
+  });
+  expect(await api.openChip(old)).toBe("stale");
+  expect(bench.show).not.toHaveBeenCalled();
+  api.paint();
+  expect(chips()[1]).not.toBe(old);
+  expect(await api.openChip(chips()[1])).toBe("diff");
+  expect(bench.diff).toHaveBeenCalledExactlyOnceWith("b");
+});
+it.each(["clear", "replace", "change action", "lose message", "reader error"])(
+  "discards a pending click when history changes: %s",
+  async (change) => {
+    const { api, chips, bench, pane, history, host } = fixture();
+    const task = api.openChip(chips()[1]);
+    expect(bench.show).toHaveBeenCalledTimes(1);
+    switch (change) {
+      case "clear":
+        pane.state.chatMessages = [];
+        break;
+      case "replace":
+        history[0].content = [call("/p/c", "write")];
+        break;
+      case "change action":
+        history[0].content = [call("/p/b")];
+        break;
+      case "reader error":
+        Object.assign(host, {
+          __pinkieMessageActions: {
+            historyItem: () => {
+              throw new Error("history unavailable");
+            },
+          },
+        });
+        break;
+      case "lose message":
+        pane.querySelector('[data-message-id="last"]')?.remove();
+        break;
+    }
+    expect(await task).toBe("stale");
+    expect(bench.open).not.toHaveBeenCalled();
+    expect(bench.diff).not.toHaveBeenCalled();
+    expect(pane.querySelector('[role="status"]')).toBeNull();
+  },
+);
+it("does not use a file removed before a click", async () => {
+  const { api, chips, bench, history } = fixture();
+  history[0].content = [call("/p/b", "write")];
+  expect(await api.openChip(chips()[0])).toBe("stale");
+  expect(bench.show).not.toHaveBeenCalled();
+  expect(bench.open).not.toHaveBeenCalled();
+});
+it("keeps the same focused button valid during a streaming append", async () => {
+  const { api, chips, bench, history } = fixture();
+  const button = chips()[0];
+  button.focus();
+  const task = api.openChip(button);
+  history.push({ role: "assistant", content: "more text" });
+  api.paint();
+  expect(document.activeElement).toBe(button);
+  expect(await task).toBe("open");
+  expect(bench.open).toHaveBeenCalledExactlyOnceWith("a", { pinned: true });
+});
