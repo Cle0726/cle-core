@@ -85,6 +85,7 @@ export function createContextCompactDom(
   let unsubscribe: (() => void) | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let popover: HTMLElement | null = null;
+  let popoverButton: HTMLButtonElement | null = null;
   // Nodes this module created itself. Legacy laolao-context-compact.js uses
   // the very same class names, so withdrawal must never select by class
   // alone or it deletes the legacy viewer (and its open state) every poll.
@@ -104,7 +105,8 @@ export function createContextCompactDom(
   const closePopover = (): void => {
     popover?.remove();
     popover = null;
-    doc.querySelector(`.${BUTTON_CLASS}`)?.setAttribute("aria-expanded", "false");
+    popoverButton?.setAttribute("aria-expanded", "false");
+    popoverButton = null;
   };
 
   // ---- composer-actions button + confirm popover -------------------------
@@ -142,6 +144,7 @@ export function createContextCompactDom(
       closePopover();
       return;
     }
+    popoverButton = button;
     popover = doc.createElement("section");
     popover.id = POPOVER_ID;
     popover.setAttribute("role", "dialog");
@@ -268,6 +271,9 @@ export function createContextCompactDom(
       void runCompact(button);
     });
     viewer.addEventListener("toggle", () => {
+      if (!mounted || !viewer.isConnected) {
+        return;
+      }
       dockPanel(viewer);
       if (viewer.open) {
         void controller.fetchContextCapacity({ force: true });
@@ -511,29 +517,27 @@ export function createContextCompactDom(
 
   // ---- top-level render + lifecycle ---------------------------------------
 
-  function render(): void {
-    if (isLegacyActive()) {
-      // Legacy laolao-context-compact.js is present and owns this DOM.
-      // Withdraw anything we rendered earlier (e.g. a takeover that lapsed)
-      // so the two scripts never show two buttons or fight over one slot.
-      // Only our own nodes: legacy's look identical and must stay intact.
-      const ownedOnly = (node: Element): boolean => owned.has(node);
-      Array.from(doc.querySelectorAll(`.${BUTTON_CLASS}`))
-        .filter(ownedOnly)
-        .forEach((node) => node.remove());
-      Array.from(doc.querySelectorAll(".laolao-context-viewer"))
-        .filter(ownedOnly)
-        .forEach((node) => {
-          panelOf(node as ViewerElement)?.remove();
+  // Slots can survive a pane change, and legacy controls use the same classes.
+  // Remove only what this handle installed so the next pane can bind its own handlers.
+  function removeOwnedDom(): void {
+    closePopover();
+    doc
+      .querySelectorAll(
+        `.${BUTTON_CLASS}, .laolao-context-viewer, .laolao-context-viewer__popover.is-floating, .laolao-compaction-notice`,
+      )
+      .forEach((node) => {
+        if (owned.has(node)) {
           node.remove();
-        });
-      Array.from(doc.querySelectorAll(".laolao-context-viewer__popover.is-floating"))
-        .filter(ownedOnly)
-        .forEach((node) => node.remove());
-      Array.from(doc.querySelectorAll(".laolao-compaction-notice"))
-        .filter(ownedOnly)
-        .forEach((node) => node.remove());
-      closePopover();
+        }
+      });
+  }
+
+  function render(): void {
+    if (!mounted) {
+      return;
+    }
+    if (isLegacyActive()) {
+      removeOwnedDom();
       return;
     }
     renderButton();
@@ -616,10 +620,7 @@ export function createContextCompactDom(
     win.removeEventListener("resize", onResize);
     unsubscribe?.();
     unsubscribe = null;
-    closePopover();
-    Array.from(doc.querySelectorAll(".laolao-context-viewer__popover.is-floating"))
-      .filter((panel) => owned.has(panel))
-      .forEach((panel) => panel.remove());
+    removeOwnedDom();
   }
 
   return { mount, dispose };
