@@ -181,6 +181,12 @@ laolao-process-status {
 .pinkie-status__phrase {
   font-weight: 600;
 }
+/* Keep settled text legible where dark backgrounds show through the pill. */
+html[data-pinkie-night]
+  .pinkie-status-pill:is([data-state="done"], [data-state="oops"])
+  > .pinkie-status__phrase:not(.is-shimmer) {
+  color: #6e405a;
+}
 .pinkie-status__time {
   color: #a36b82;
   font-variant-numeric: tabular-nums;
