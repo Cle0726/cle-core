@@ -232,3 +232,15 @@ describe("ShortcutRouter.dispatch", () => {
     expect(router.dispatch(key({ key: "Escape" }))).toBe(false);
   });
 });
+
+it("keeps a remounted layer active when its previous cleanup runs twice", () => {
+  const router = new ShortcutRouter();
+  const descriptor = layer("overlay", true);
+  const oldCleanup = router.registerLayer(descriptor);
+  oldCleanup();
+  const cleanup = router.registerLayer(descriptor);
+  oldCleanup();
+  expect(router.dispatch(key({ key: "Escape" }))).toBe(true);
+  cleanup();
+  expect(router.isLayerRegistered("overlay")).toBe(false);
+});
