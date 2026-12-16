@@ -58,7 +58,9 @@ function fixture() {
     expect.poll(() => button(".pk-cap__sheet .pk-cap__actions button").disabled).toBe(false);
   const blocked = async () => {
     // Drain the completed fixture request and its UI continuations before retrying.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
     submit();
     await ready();
     expect(document.querySelector(".pk-cap__sheet .pk-cap__status")?.textContent).toBe(
