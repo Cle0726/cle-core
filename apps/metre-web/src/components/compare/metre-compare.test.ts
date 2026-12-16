@@ -34,6 +34,21 @@ afterEach(() => {
 });
 
 describe("metre-compare", () => {
+  it.each(["complete", "error"] as const)("keeps the displayed left answer B when A is %s", async (status) => {
+    const { el } = await mountCompare(buildModel({ id: "b", status: "complete" }, { id: "a", status }));
+    const [left, right] = actionBarButtons(el);
+    expect(left!.textContent).toContain("B");
+    expect(left!.disabled).toBe(false);
+    expect(left!.tabIndex).toBe(0);
+    expect(right!.disabled).toBe(status === "error");
+    left!.focus();
+    left!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(el.shadowRoot!.activeElement).toBe(actionBarButtons(el)[status === "error" ? 2 : 1]);
+    left!.click();
+    await el.updateComplete;
+    expect(el.model.resolution).toEqual({ kind: "keep", sideId: "b" });
+  });
+
   it("renders both columns with their label and streaming status text, with empty bodies", async () => {
     const { el } = await mountCompare(buildModel());
 
