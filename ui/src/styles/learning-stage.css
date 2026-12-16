@@ -437,6 +437,20 @@
   white-space: pre-wrap;
 }
 
+.laolao-learning-stage.is-resolved
+  :is(
+    .laolao-learning-stage__eyebrow,
+    .laolao-learning-stage__question,
+    .laolao-learning-result__feedback,
+    .laolao-learning-result__explanation,
+    .laolao-learning-result__criteria,
+    .laolao-learning-result__error,
+    .laolao-learning-stage__lead,
+    .laolao-learning-keypoint
+  ) {
+  overflow-wrap: anywhere;
+}
+
 /* Internal learning control turns stay in the transcript but are not shown. */
 .chat-group.user.laolao-learning-control-message {
   display: none;
