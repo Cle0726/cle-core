@@ -848,6 +848,15 @@ export interface OpenFileContext {
   disposeTab: (tab: WorkbenchTab) => void;
 }
 
+function borrowsModel(candidate: WorkbenchTab, source: WorkbenchTab): boolean {
+  return (
+    Boolean(source.model) &&
+    candidate.kind === "diff" &&
+    candidate.modified === source.model &&
+    !candidate.modifiedOwned
+  );
+}
+
 export function openFile(
   ctx: OpenFileContext,
   path: string,
@@ -860,7 +869,11 @@ export function openFile(
   if (!tab) {
     const previewTab = options.preview
       ? ctx.state.tabs.find(
-          (candidate) => !candidate.pinned && candidate.kind !== "diff" && !candidate.dirty,
+          (candidate) =>
+            !candidate.pinned &&
+            candidate.kind !== "diff" &&
+            !candidate.dirty &&
+            !ctx.state.tabs.some((other) => borrowsModel(other, candidate)),
         )
       : undefined;
     const created: WorkbenchTab = {
@@ -1887,11 +1900,18 @@ export function closeTab(ctx: CloseTabContext, path: string, force?: boolean): v
       return;
     }
   }
+  // A comparison can share the source model. Retire borrowers before Monaco
+  // releases that model, but only after the dirty-file confirmation succeeds.
+  const linked = state.tabs.filter((other) => borrowsModel(other, tab));
+  for (const diff of linked) {
+    ctx.disposeTab(diff);
+    state.tabs.splice(state.tabs.indexOf(diff), 1);
+  }
   const index = state.tabs.indexOf(tab);
   ctx.clearEditorModelIfActive(tab);
   ctx.disposeTab(tab);
   state.tabs.splice(index, 1);
-  if (state.active === path) {
+  if (state.active === path || linked.some((diff) => diff.path === state.active)) {
     const next = state.tabs[index] ?? state.tabs[index - 1];
     state.active = "";
     if (next) {
@@ -1922,11 +1942,11 @@ export interface CloseAllTabsContext {
 
 export function closeAllTabs(ctx: CloseAllTabsContext, force?: boolean): void {
   const { state } = ctx;
+  if (state.tabs.some((tab) => tab.kind === "diff")) {
+    ctx.clearDiffModel();
+  }
   for (const tab of state.tabs) {
     ctx.clearEditorModelIfActive(tab);
-    if (tab.kind === "diff") {
-      ctx.clearDiffModel();
-    }
     ctx.disposeTab(tab);
   }
   state.tabs = [];
