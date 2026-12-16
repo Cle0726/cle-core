@@ -51,12 +51,16 @@ export function installMetreUsage(win: Window = window): MetreUsageBridge | null
   }
 
   const nav = createMetreUsageNav(doc, win);
-  const ensure = (): void => nav.ensure();
+  let disposed = false;
+  const ensure = (): void => {
+    if (!disposed) {
+      nav.ensure();
+    }
+  };
   const later = (): void => {
     win.setTimeout(ensure, 0);
   };
   let pollHandle: { stop?: () => void } | undefined;
-  let disposed = false;
   const startPoll = (): boolean => {
     const domWatch = (target.Pinkie as AnyRecord | undefined)?.domWatch as AnyRecord | undefined;
     const poll = domWatch?.poll;

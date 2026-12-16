@@ -477,6 +477,9 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
   }
 
   function watchTempo(): void {
+    if (!started) {
+      return;
+    }
     for (const el of doc.querySelectorAll<HTMLElement>(
       ".pinkie-reasoning-current, .pinkie-effort-trigger .pinkie-external-tier",
     )) {
@@ -484,11 +487,14 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
       if (tempoWatched.has(el)) {
         continue;
       }
-      tempoWatched.add(el);
       const observer = deps.createObserver?.(() => syncTempo(el));
-      observer?.watch(el, { childList: true, characterData: true });
       if (observer) {
-        cleanups.push(() => observer.disconnect());
+        observer.watch(el, { childList: true, characterData: true });
+        tempoWatched.add(el);
+        cleanups.push(() => {
+          observer.disconnect();
+          tempoWatched.delete(el);
+        });
       }
     }
   }
