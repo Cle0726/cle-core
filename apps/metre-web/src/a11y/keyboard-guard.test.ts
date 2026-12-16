@@ -155,3 +155,33 @@ describe("keyboard-guard: typing / editor / modal detection", () => {
     expect(classifyShortcutAction(shortcut!)).toBe("shortcut-help");
   });
 });
+
+describe("shortcut help around closed native dialogs", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("allows help after close even if aria-modal stays on the dialog", () => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.append(dialog);
+    dialog.open = true;
+    expect(classifyShortcutAction(captureShortcutEvent(document.body, { key: "?" })!)).toBe("none");
+    dialog.open = false;
+    expect(classifyShortcutAction(captureShortcutEvent(document.body, { key: "?" })!)).toBe("shortcut-help");
+  });
+
+  it("ignores modal content in the shadow tree of a closed dialog's descendant", () => {
+    const dialog = document.createElement("dialog");
+    const host = document.createElement("div");
+    const modal = document.createElement("div");
+    modal.setAttribute("aria-modal", "true");
+    host.attachShadow({ mode: "open" }).append(modal);
+    dialog.append(host);
+    document.body.append(dialog);
+    expect(hasOpenModal()).toBe(false);
+    expect(hasOpenModal(host.shadowRoot)).toBe(false);
+    dialog.open = true;
+    expect(hasOpenModal()).toBe(true);
+  });
+});
