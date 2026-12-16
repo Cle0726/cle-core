@@ -6,6 +6,7 @@ import {
   createMetreAllow,
   entriesOf,
   friendlyError,
+  levelIsRuleOnly,
   levelNote,
   problem,
   type ApprovalsFile,
@@ -148,6 +149,21 @@ describe("metre-allow pure helpers", () => {
     expect(
       levelNote({ agents: { metre: { security: "allowlist", allowlist: [{ pattern: " * " }] } } }),
     ).toBe("清单里有「全部命令」，所以都会直接跑，不再问你。");
+  });
+
+  it("flags only the plain list-rule restatement as explanation", () => {
+    expect(levelIsRuleOnly(ASK_FILE)).toBe(true);
+    expect(levelIsRuleOnly({ defaults: { security: "allowlist", ask: "off" } })).toBe(true);
+    expect(levelIsRuleOnly({ agents: { metre: { security: "deny" } } })).toBe(false);
+    expect(levelIsRuleOnly({ agents: { metre: { security: "allowlist", ask: "always" } } })).toBe(
+      false,
+    );
+    expect(levelIsRuleOnly({ version: 1 })).toBe(false);
+    expect(
+      levelIsRuleOnly({
+        agents: { metre: { security: "allowlist", allowlist: [{ pattern: "*" }] } },
+      }),
+    ).toBe(false);
   });
 
   it("only a bare * without argPattern counts as all commands", () => {

@@ -181,7 +181,12 @@ describe("installMotionPreference", () => {
     expect(h.observed).toHaveLength(1);
     const style = addStyle("@media (prefers-reduced-motion: no-preference) { .a { color: red; } }");
     h.observed[0](
-      [{ target: document.head, addedNodes: [style] as unknown as NodeList } as MutationRecord],
+      [
+        {
+          target: document.head,
+          addedNodes: [style] as unknown as NodeList,
+        } as unknown as MutationRecord,
+      ],
       {} as MutationObserver,
     );
     expect(mediaTextOf(style)).toBe(REDUCED_MOTION_NEVER);

@@ -1,0 +1,37 @@
+/* K6: Metre-mode styling for the archive undo toast (ported 1:1 from laolao-metre-undo.css).
+ * Scoped strictly to html[data-laolao-mode="metre"]; other modes are unaffected.
+ * `:not(#_mu)` ensures higher specificity than legacy night rules in laolao-sidebar.css
+ * without using exclamation-priority overrides.
+ * `bottom: 176px` is an intentional Metre-mode placement adjustment per [win-coord]
+ * #7517941287: the legacy `bottom: 32px` from laolao-sidebar.css overlaps the bottom
+ * Metre/model footer strip, so the toast is lifted above the composer + footer strip
+ * at both 1440px and 820px. */
+html[data-laolao-mode="metre"]:not(#_mu) .pinkie-archive-undo {
+  bottom: 176px;
+  border: 1px solid var(--metre-line);
+  border-radius: 6px;
+  background: var(--metre-surface);
+  color: var(--metre-text);
+  box-shadow: var(--metre-pop-shadow);
+  font: 500 13px/1.4 var(--metre-sans);
+}
+
+html[data-laolao-mode="metre"]:not(#_mu) .pinkie-archive-undo button {
+  border-radius: 4px;
+  color: var(--metre-cobalt);
+  font: inherit;
+}
+
+html[data-laolao-mode="metre"]:not(#_mu) .pinkie-archive-undo button:hover {
+  background: var(--metre-hover);
+}
+
+html[data-laolao-mode="metre"]:not(#_mu) .pinkie-archive-undo button:disabled {
+  color: var(--metre-muted);
+  cursor: default;
+}
+
+html[data-laolao-mode="metre"]:not(#_mu) .pinkie-archive-undo button:focus-visible {
+  outline: 2px solid var(--metre-cobalt);
+  outline-offset: 1px;
+}

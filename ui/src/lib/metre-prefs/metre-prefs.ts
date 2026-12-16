@@ -318,6 +318,7 @@ export function createMetrePrefs(deps: MetrePrefsDeps): MetrePrefs {
     const group = node(doc, "div", S + "segments");
     group.setAttribute("role", "group");
     group.setAttribute("aria-labelledby", id);
+    group.setAttribute("aria-description", hint);
     const btns: Array<[string, HTMLButtonElement]> = list.map(([key, text]) => {
       const btn = node(doc, "button", S + "choice", text) as HTMLButtonElement;
       btn.type = "button";
@@ -328,7 +329,6 @@ export function createMetrePrefs(deps: MetrePrefsDeps): MetrePrefs {
     });
     control.append(group);
     row.append(copy, control);
-    void hint;
     return [row, btns];
   }
 

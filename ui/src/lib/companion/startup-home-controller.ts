@@ -9,6 +9,7 @@
  *   listeners, timers, or rAF callbacks.
  */
 
+import { pendingWebGptBeforeSend } from "../composer-extensions/web-gpt-collab-send-hook.ts";
 import {
   STARTUP_HOME_FESTIVAL_KEY,
   STARTUP_HOME_MODE_HANDOFF_KEY,
@@ -1174,6 +1175,24 @@ export function createStartupHomeController(
         }
         if (result?.status === "web-direct") {
           delivery = "web-direct";
+        }
+      }
+
+      if (delivery !== "web-direct") {
+        const pendingWebGpt = pendingWebGptBeforeSend();
+        if (pendingWebGpt) {
+          const outcome = await pendingWebGpt;
+          if (!ownsNativeRequest(request)) {
+            throw new Error("会话已切换，原文已保留。");
+          }
+          if (outcome === "blocked" || outcome === "cancelled") {
+            const err: TaggedError = new Error("发送已停止，原文已保留。");
+            err.notified = true;
+            throw err;
+          }
+          if (outcome === "web-direct") {
+            delivery = "web-direct";
+          }
         }
       }
 

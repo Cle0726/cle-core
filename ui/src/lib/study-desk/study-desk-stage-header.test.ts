@@ -125,6 +125,24 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
     desk.destroy();
   });
 
+  it("groups the question, options, submit and hint in layout order", async () => {
+    const { desk } = mountDesk();
+    await desk.startSet();
+    await flush();
+    const column = stageHost()?.querySelector(":scope > .qcol");
+    expect(column).toBeTruthy();
+    expect([...column!.children].map((node) => node.className)).toEqual([
+      "q-meta",
+      "q-text",
+      "opts",
+      "confirm confirm-answer",
+      "link",
+      "say",
+    ]);
+    expect(column?.querySelectorAll(".opts > li")).toHaveLength(2);
+    desk.destroy();
+  });
+
   it("keeps the clock running after focus moves to the desk chat and back", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
@@ -159,6 +177,9 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
     const { desk } = mountDesk();
     await desk.startSet();
     await flush();
+    if (!desk.local) {
+      throw new Error("Expected the mounted desk to expose its local state");
+    }
     const stage = (desk.local() as unknown as { stage?: { streak: number } }).stage;
     expect(stage).toBeTruthy();
     if (stage) {
@@ -178,4 +199,48 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
     expect(streak?.textContent).toBe("连对 2");
     desk.destroy();
   });
+});
+
+it("keeps the submitted option selected until grading finishes", async () => {
+  const { desk, gwRequest } = mountDesk();
+  try {
+    await desk.startSet();
+    await flush();
+    const host = stageHost()!;
+    const [first, second] = host.querySelectorAll<HTMLButtonElement>(".opts button");
+    gwRequest.mockResolvedValueOnce({ correct: false, answer: second.dataset.option });
+    first.click();
+    host.querySelector<HTMLButtonElement>(".confirm-answer")!.click();
+    expect(second.disabled).toBe(true);
+    second.click();
+    await flush();
+    expect(first.classList.contains("sel")).toBe(true);
+    expect(first.classList.contains("no")).toBe(true);
+    expect(second.classList.contains("rev")).toBe(true);
+    expect(second.classList.contains("sel")).toBe(false);
+  } finally {
+    desk.destroy();
+  }
+});
+
+it("allows a new choice and retry after grading fails", async () => {
+  const { desk, gwRequest } = mountDesk();
+  try {
+    await desk.startSet();
+    await flush();
+    const host = stageHost()!;
+    const [first, second] = host.querySelectorAll<HTMLButtonElement>(".opts button");
+    const submit = host.querySelector<HTMLButtonElement>(".confirm-answer")!;
+    gwRequest.mockRejectedValueOnce(new Error("grading failed"));
+    first.click();
+    submit.click();
+    await flush();
+    expect(host.querySelector(".say")?.textContent).toContain("grading failed");
+    second.click();
+    submit.click();
+    await flush();
+    expect(second.classList.contains("ok")).toBe(true);
+  } finally {
+    desk.destroy();
+  }
 });

@@ -433,6 +433,8 @@ export const zh_TW: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "權限預設",
+      permissionPresetSaveFailed: "預設沒有儲存成功：{error}",
     },
   },
   execApproval: {

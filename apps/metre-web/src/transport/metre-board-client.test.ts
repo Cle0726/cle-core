@@ -426,3 +426,24 @@ describe("parseMetreBoardSnapshot B1 字段", () => {
     expect(parseMetreBoardSnapshot({ ...base, phase: "bogus" })?.phase).toBe("before");
   });
 });
+
+it("rejects impossible pending counts instead of reporting them to the board", async () => {
+  const { client } = makeClient(async () => ({ count: -1 }));
+  await expect(client.getPendingCount()).rejects.toMatchObject({ kind: "invalid_payload" });
+  expect(parsePendingCountResult({ count: 1.5 })).toBeNull();
+  expect(parsePendingCountResult({ count: 0 })).toBe(0);
+});
+
+it("requires non-negative safe integers for snapshot totals and cursors", () => {
+  for (const value of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    expect(parseMetreBoardSnapshot(makeSnapshotPayload({ rawCount: value }))).toBeNull();
+    expect(parseMetreBoardSnapshot(makeSnapshotPayload({ lastSequence: value }))).toBeNull();
+  }
+});
+
+it("keeps valid voice counts when another counter is invalid", () => {
+  const counts = { total: 2, running: 1, failed: -2, waiting: 0.5 };
+  expect(parseMetreBoardSnapshot(makeSnapshotPayload({ counts }))?.counts).toMatchObject({
+    total: 2, running: 1, failed: 0, waiting: 0,
+  });
+});

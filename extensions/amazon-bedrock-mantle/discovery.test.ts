@@ -508,13 +508,21 @@ describe("bedrock mantle discovery", () => {
       }),
     );
 
-    const provider = await resolveImplicitMantleProvider({
-      env: {
-        AWS_BEARER_TOKEN_BEDROCK: "my-token", // pragma: allowlist secret
-        AWS_REGION: "us-east-1",
-      } as NodeJS.ProcessEnv,
-      fetchFn: mockFetch as unknown as typeof fetch,
-    });
+    // Pin the clock inside the Sonnet 5 introductory-pricing window (ends 2026-09-01 UTC).
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 7, 31));
+    let provider: Awaited<ReturnType<typeof resolveImplicitMantleProvider>>;
+    try {
+      provider = await resolveImplicitMantleProvider({
+        env: {
+          AWS_BEARER_TOKEN_BEDROCK: "my-token", // pragma: allowlist secret
+          AWS_REGION: "us-east-1",
+        } as NodeJS.ProcessEnv,
+        fetchFn: mockFetch as unknown as typeof fetch,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(provider?.baseUrl).toBe("https://bedrock-mantle.us-east-1.api.aws/v1");
     expect(provider?.api).toBe("openai-completions");

@@ -51,3 +51,18 @@
   max-height: 640px;
   overflow: auto;
 }
+
+/* Only-mode keeps all sections mounted. If a session list is both the first
+   and last visible section, give it the spare tracks without overriding its
+   own max-width or changing the placement of other previews. */
+.gallery-page > :is(
+  [data-gallery-section="metre-sidebar-panel"],
+  [data-gallery-section="metre-ensemble-board"]
+):nth-child(1 of :not([hidden])):nth-last-child(1 of :not([hidden])) {
+  grid-column: 1 / -1;
+
+  /* On phone widths the default section gutters still clip the focused row. */
+  @media (max-width: 420px) {
+    padding-inline: 4px;
+  }
+}

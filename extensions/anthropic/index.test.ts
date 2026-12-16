@@ -643,11 +643,20 @@ describe("anthropic provider replay hooks", () => {
 
   it("resolves Claude Sonnet 5 with its exact API contract", async () => {
     const provider = await registerSingleProviderPlugin(anthropicPlugin);
-    const resolved = provider.resolveDynamicModel?.({
-      provider: "anthropic",
-      modelId: "claude-sonnet-5",
-      modelRegistry: createModelRegistry([]),
-    } as ProviderResolveDynamicModelContext);
+    // Pin the clock inside the introductory-pricing window (ends 2026-09-01 UTC)
+    // so this contract test does not rot once standard pricing applies.
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 7, 31));
+    let resolved: ReturnType<NonNullable<typeof provider.resolveDynamicModel>>;
+    try {
+      resolved = provider.resolveDynamicModel?.({
+        provider: "anthropic",
+        modelId: "claude-sonnet-5",
+        modelRegistry: createModelRegistry([]),
+      } as ProviderResolveDynamicModelContext);
+    } finally {
+      vi.useRealTimers();
+    }
 
     expectFields(resolved, {
       provider: "anthropic",

@@ -6,6 +6,7 @@
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
+const MAX_DATE_MS = 8.64e15;
 
 function pad2(value: number): string {
   return value < 10 ? `0${value}` : `${value}`;
@@ -22,7 +23,13 @@ function pad2(value: number): string {
  * element entirely rather than rendering a garbled label.
  */
 export function formatSidebarTimestamp(updatedAt: number | null | undefined, nowMs: number): string {
-  if (typeof updatedAt !== "number" || !Number.isFinite(updatedAt)) {
+  if (
+    typeof updatedAt !== "number" ||
+    !Number.isFinite(updatedAt) ||
+    Math.abs(updatedAt) > MAX_DATE_MS ||
+    !Number.isFinite(nowMs) ||
+    Math.abs(nowMs) > MAX_DATE_MS
+  ) {
     return "";
   }
   const deltaMs = nowMs - updatedAt;

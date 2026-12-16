@@ -95,6 +95,29 @@ export function formatMockExamCountdown(
   return { seconds, label: `剩余 ${mins}:${secs}` };
 }
 
+// Use the projected line: SVG y increases downwards, and distinct samples
+// can round to the same plotted coordinate.
+function practiceWaveTrend(points: ReadonlyArray<{ x: number; y: number }>): string {
+  if (points.length < 2) {
+    return "";
+  }
+  let rises = false;
+  let falls = false;
+  for (let i = 1; i < points.length; i++) {
+    const previous = points[i - 1];
+    const current = points[i];
+    if (!previous || !current || current.x <= previous.x) {
+      return "";
+    }
+    rises ||= current.y < previous.y;
+    falls ||= current.y > previous.y;
+  }
+  if (rises && falls) {
+    return "有升有降";
+  }
+  return rises ? "上升" : falls ? "下降" : "水平";
+}
+
 export function plotPracticeSamplesSvg(
   samples: ReadonlyArray<{ x: number; y: number }>,
   doc: Document = document,
@@ -103,17 +126,20 @@ export function plotPracticeSamplesSvg(
   const svg = doc.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 400 150");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "RC充电曲线，横轴时间、纵轴电容电压");
-  svg.classList.add("pinkie-practice-wave");
   const maxX = samples[samples.length - 1]?.x || 1;
   const maxY = Math.max(1, ...samples.map((p) => Math.abs(p.y)));
+  const points = samples.map(({ x, y }) => ({
+    x: 30 + (x / maxX) * 350,
+    y: 75 - (y / maxY) * 60,
+  }));
+  const axes = "RC充电曲线，横轴时间、纵轴电容电压";
+  const trend = samples.every(({ x, y }) => Number.isFinite(x) && x >= 0 && Number.isFinite(y))
+    ? practiceWaveTrend(points)
+    : "";
+  svg.setAttribute("aria-label", trend ? `${axes}，走势：${trend}` : axes);
+  svg.classList.add("pinkie-practice-wave");
   const path = doc.createElementNS(ns, "path");
-  path.setAttribute(
-    "d",
-    samples
-      .map((p, i) => `${i ? "L" : "M"}${30 + (p.x / maxX) * 350},${75 - (p.y / maxY) * 60}`)
-      .join(" "),
-  );
+  path.setAttribute("d", points.map(({ x, y }, i) => `${i ? "L" : "M"}${x},${y}`).join(" "));
   path.setAttribute("class", "pinkie-il-curve");
   svg.append(path);
   return {
@@ -179,7 +205,7 @@ export function createLearningPracticeDialog(
     const head = el("header", "pinkie-il-header");
     const status = el("p", "pinkie-il-source");
     const tabs = el("nav", "pinkie-il-items");
-    const slot = el("div");
+    const slot = el("div", "pinkie-practice-slot");
 
     head.append(
       el("strong", "", "练习与实验"),
@@ -265,6 +291,26 @@ export function createLearningPracticeDialog(
       { once: true },
     );
 
+    currentDialog.addEventListener("click", (event) => {
+      if (event.target !== currentDialog) {
+        return;
+      }
+      const r = currentDialog.getBoundingClientRect();
+      if (
+        event.clientX < r.left ||
+        event.clientX > r.right ||
+        event.clientY < r.top ||
+        event.clientY > r.bottom
+      ) {
+        currentDialog.close?.();
+      }
+    });
+
+    // The modal opens below the app top bar instead of over its pills (cle-core#550 review).
+    const bar = doc.querySelector(".topbar")?.getBoundingClientRect();
+    if (bar && bar.bottom > 0) {
+      currentDialog.style.setProperty("--pinkie-practice-top", `${Math.round(bar.bottom)}px`);
+    }
     if (typeof currentDialog.showModal === "function") {
       currentDialog.showModal();
     } else {

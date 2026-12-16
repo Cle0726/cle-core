@@ -307,16 +307,18 @@ function activeRunsRegistry(): ActiveRuns | null {
     : null;
 }
 
-export function pinkieRunIsActive(): boolean {
+export function pinkieRunIsActive(paneSessionKey?: string): boolean {
   const activeRuns = activeRunsRegistry();
-  const sessionKey = currentSessionKey();
+  const sessionKey = paneSessionKey ?? currentSessionKey();
   if (sessionKey && activeRuns?.has(sessionKey)) {
     return activeRuns.get(sessionKey) === true;
   }
   const panes = Array.from(globalThis.document?.querySelectorAll?.("openclaw-chat-pane") || []).map(
     (pane) => asLoose(asLoose(pane).state),
   );
-  const state = panes.find((item) => !sessionKey || item.sessionKey === sessionKey) || panes[0];
+  const state =
+    panes.find((item) => !sessionKey || item.sessionKey === sessionKey) ||
+    (!paneSessionKey ? panes[0] : undefined);
   if (!state) {
     return false;
   }
@@ -360,8 +362,8 @@ export function pinkieProcessTurnKey(
   head: TimelineItem | undefined,
   ownerKey: string,
   byPosition = false,
+  session = currentSessionKey(),
 ): string {
-  const session = currentSessionKey();
   const runId = byPosition ? "" : pinkieTurnRunId(head);
   if (runId) {
     return `pinkie:process:${session}:run:${runId}`;

@@ -32,8 +32,6 @@ const INPUT = `${COMBO} textarea`;
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 const LEGACY_TOAST = "__laolaoToast";
 const TITLE = "聊天里用 ! 直接跑命令";
-const DESC =
-  "打开后，以 ! 开头的消息不发给模型，直接在这个会话绑定的文件夹里跑；结果只显示在对话里，模型看不到。";
 
 type Rpc = (method: string, params: unknown, timeoutMs: number) => Promise<unknown>;
 type Reply = (ok: boolean, result: unknown) => void;
@@ -262,7 +260,8 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     head.append(icon, el("h3", `${S}card-title`, TITLE));
     const row = el("div", `${S}row`);
     const copy = el("div", `${S}row-copy`);
-    copy.append(el("span", `${S}row-title`, "打开"), el("span", `${S}hint`, DESC));
+    // Metre allows no explanatory copy: the card is its title plus the switch.
+    copy.append(el("span", `${S}row-title`, "打开"));
     const control = el("div", `${S}row-control`);
     const sw = el("button", `${S}switch`) as HTMLButtonElement;
     sw.type = "button";

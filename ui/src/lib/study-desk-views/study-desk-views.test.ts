@@ -21,7 +21,6 @@ import {
   computeVocabMemoryLevel,
   createHandbookController,
   createLessonController,
-  installLessonView,
   createRewardController,
   createVocabSelectionSpec,
   editDistance,
@@ -32,6 +31,7 @@ import {
   gradeClozeAnswer,
   gradeOrderAnswer,
   gradeSpellAnswer,
+  installLessonView,
   isChoiceCorrect,
   isLessonReadyForPractice,
   localDrillRpc,
@@ -119,7 +119,7 @@ describe("K6-23b study-desk-views", () => {
         },
         local: () => localState,
       },
-      request: async (method) => {
+      request: (async (method: string) => {
         if (method === "pinkie.learning.vocab.list") {
           return {
             words: [
@@ -139,7 +139,7 @@ describe("K6-23b study-desk-views", () => {
           };
         }
         return {};
-      },
+      }) as unknown as Parameters<typeof mountVocabView>[1]["request"],
       go: vi.fn(),
     });
     await tick(10);
@@ -271,7 +271,7 @@ describe("K6-23b study-desk-views", () => {
       {
         local: () => ({}),
         go: vi.fn(),
-        request: async () => ({}),
+        request: async <T>() => ({}) as T,
       },
     );
     const chip = host.querySelector<HTMLButtonElement>(".pk-ask-ref");
@@ -318,7 +318,7 @@ describe("K6-23b study-desk-views", () => {
         icon: () => document.createElement("i"),
         local: () => ({}),
       },
-      request: async (method) => {
+      request: (async (method: string) => {
         if (method === "pinkie.learning.notes.toc") {
           return { inbox: 1, today: { count: 2 }, resting: 0, mistakes: 0, moved: 0, exams: [] };
         }
@@ -335,7 +335,7 @@ describe("K6-23b study-desk-views", () => {
           };
         }
         return {};
-      },
+      }) as unknown as Parameters<typeof mountNotesView>[1]["request"],
     });
     await tick(10);
     expect(root.querySelector(".n-irow")?.getAttribute("data-note-id")).toBe("n1");

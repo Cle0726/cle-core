@@ -54,6 +54,8 @@ export type SubagentPhase = "started" | "running" | "completed" | "failed";
 
 export interface ParsedSubagentPayload {
   readonly childThreadId: string | null;
+  /** Explicit `childThreadId` only (no fallback chain); gates the stop button. */
+  readonly stopThreadId: string | null;
   readonly title: string;
   readonly phase: SubagentPhase;
   readonly phaseLabelZh: string;
@@ -327,8 +329,9 @@ function formatDurationMsZh(durationMs: number): string | null {
   if (seconds < 60) {
     return `${seconds.toFixed(1).replace(/\.0$/, "")} 秒`;
   }
-  const mins = Math.floor(seconds / 60);
-  const remSec = Math.round(seconds % 60);
+  const roundedSeconds = Math.round(seconds);
+  const mins = Math.floor(roundedSeconds / 60);
+  const remSec = roundedSeconds % 60;
   return remSec > 0 ? `${mins} 分 ${remSec} 秒` : `${mins} 分钟`;
 }
 
@@ -393,6 +396,7 @@ function normalizePlanStepStatus(raw: string | null, completedFlag: unknown): Pl
     case "done":
     case "finished":
       return "completed";
+    case "inprogress":
     case "in_progress":
     case "running":
     case "active":
@@ -528,6 +532,7 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
           : "started";
     return {
       childThreadId: null,
+      stopThreadId: null,
       title: trimmed,
       phase,
       phaseLabelZh: subagentPhaseLabelZh(phase),
@@ -542,6 +547,10 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
   // parent threadId, and never treat a tool-use id (toolu_...) as a session.
   const explicitChildKey =
     readFieldStr(payload, "childThreadId") ?? readFieldStr(payload, "childSessionKey");
+  // Stop needs an explicit childThreadId, with the same toolu_ guard as navigation.
+  const explicitStopId = readFieldStr(payload, "childThreadId");
+  const stopThreadId =
+    explicitStopId && !explicitStopId.startsWith("toolu_") ? explicitStopId : null;
   const childThreadId =
     explicitChildKey && !explicitChildKey.startsWith("toolu_") ? explicitChildKey : null;
   const title =
@@ -582,6 +591,7 @@ export function parseSubagentPayload(kind: string, payload: unknown): ParsedSuba
 
   return {
     childThreadId,
+    stopThreadId,
     title,
     phase,
     phaseLabelZh: subagentPhaseLabelZh(phase),
@@ -640,7 +650,9 @@ export function parseBackgroundPayload(kind: string, payload: unknown): ParsedBa
         ? "后台任务已完成"
         : rawStatus === "failed"
           ? "后台任务失败"
-          : "后台任务运行中";
+          : rawStatus === "pending"
+            ? "后台任务等待执行"
+            : "后台任务运行中";
   const detail =
     readFieldStr(payload, "summary") ??
     readFieldStr(payload, "command") ??

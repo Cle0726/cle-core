@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMetreLibrary, type MetreLibraryDeps, type PinkieWorkbench } from "./metre-library";
+import {
+  createMetreLibrary,
+  type MetreLibraryDeps,
+  type PinkieWorkbench,
+} from "./metre-library.ts";
 
 function createDeps(overrides: Partial<MetreLibraryDeps> = {}): MetreLibraryDeps {
   return {
@@ -202,6 +206,78 @@ describe("openPreview（DOM 结构与 class 名）", () => {
     const close = document.querySelector(".pk-mlib-preview__close") as HTMLButtonElement;
     close.click();
     expect(document.querySelector(".pk-mlib-preview")).toBeNull();
+  });
+
+  function tabFrom(target: HTMLElement, init: KeyboardEventInit = {}): boolean {
+    target.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it("图片的滚动区可从关闭键抵达，并能回到关闭键", async () => {
+    const gwRequest = vi
+      .fn()
+      .mockResolvedValue({ kind: "image", dataUrl: "data:image/png;base64,xx" });
+    const lib = createMetreLibrary(createDeps({ gwRequest }));
+    try {
+      await lib.openPreview("/fixture/image.png");
+      const close = document.querySelector<HTMLButtonElement>(".pk-mlib-preview__close")!;
+      const body = document.querySelector<HTMLElement>(".pk-mlib-preview__body")!;
+      expect(body.tabIndex).toBe(0);
+      expect(tabFrom(close)).toBe(false);
+      expect(tabFrom(close, { shiftKey: true })).toBe(true);
+      expect(document.activeElement).toBe(body);
+      expect(tabFrom(body)).toBe(true);
+      expect(document.activeElement).toBe(close);
+    } finally {
+      lib.closePanel();
+    }
+  });
+
+  it("文本预览仅在两端回绕 Tab，保留中间的原生移动", async () => {
+    const gwRequest = vi.fn().mockResolvedValue({ kind: "text", content: "合成文本" });
+    const lib = createMetreLibrary(createDeps({ gwRequest }));
+    try {
+      await lib.openPreview("/fixture/readme.txt");
+      const close = document.querySelector<HTMLButtonElement>(".pk-mlib-preview__close")!;
+      const text = document.querySelector<HTMLElement>(".pk-mlib-preview__text")!;
+      expect(tabFrom(close)).toBe(false);
+      expect(tabFrom(text, { shiftKey: true })).toBe(false);
+      expect(tabFrom(close, { shiftKey: true })).toBe(true);
+      expect(document.activeElement).toBe(text);
+      expect(tabFrom(text)).toBe(true);
+      expect(document.activeElement).toBe(close);
+    } finally {
+      lib.closePanel();
+    }
+  });
+
+  it("只有关闭键时双向 Tab 不离开预览，不拦截组合键或输入法", async () => {
+    const lib = createMetreLibrary(createDeps());
+    try {
+      await lib.openPreview("/fixture/missing.txt");
+      const close = document.querySelector<HTMLButtonElement>(".pk-mlib-preview__close")!;
+      for (const init of [
+        { ctrlKey: true },
+        { altKey: true },
+        { metaKey: true },
+        { isComposing: true },
+        { keyCode: 229 },
+      ]) {
+        expect(tabFrom(close, init)).toBe(false);
+      }
+      expect(tabFrom(close)).toBe(true);
+      expect(tabFrom(close, { shiftKey: true })).toBe(true);
+      expect(document.activeElement).toBe(close);
+    } finally {
+      lib.closePanel();
+    }
   });
 
   it("按下 Escape 关闭面板", async () => {

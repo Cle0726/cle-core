@@ -271,6 +271,26 @@ describe("recentPage", () => {
     expect(page.map((n) => n.session.key)).toEqual(["a", "b", "c", "d"]);
   });
 
+  it.each([
+    { childKey: "agent:main:child", state: { hasActiveRun: true } },
+    { childKey: "agent:main:subagent:worker", state: { phase: "waiting" } },
+  ])("keeps a family past the cap while $childKey is live", ({ childKey, state }) => {
+    const newest = { key: "agent:main:new", lastMessagePreview: "newer", updatedAt: 30 };
+    const parent = { key: "agent:main:old", lastMessagePreview: "older", updatedAt: 10 };
+    const child = { key: childKey, spawnedBy: parent.key, updatedAt: 5 };
+    const page = (live: boolean, selected = "") =>
+      recentPage(
+        buildTree([newest, parent, live ? { ...child, ...state } : child]),
+        1,
+        selected,
+      ).map((root) => root.session.key);
+
+    expect(page(true)).toEqual([newest.key, parent.key]);
+    expect(page(true, childKey)).toEqual([newest.key, parent.key]);
+    expect(page(false)).toEqual([newest.key]);
+    expect(page(false, childKey)).toEqual([newest.key, parent.key]);
+  });
+
   it("does not duplicate a row that is already visible", () => {
     const roots = [node("a"), node("b")];
     expect(recentPage(roots, 2, "a").map((n) => n.session.key)).toEqual(["a", "b"]);

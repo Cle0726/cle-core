@@ -1854,6 +1854,9 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       } catch {
         settings = {};
       }
+      if (!alive) {
+        return;
+      }
       const size = route.size || settings.size || 10;
       const data: DrillSessionData = route.session
         ? route.session

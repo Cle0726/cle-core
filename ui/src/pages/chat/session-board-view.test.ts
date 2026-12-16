@@ -209,3 +209,152 @@ describe("renderSessionBoardList", () => {
     expect(expanded.querySelector(".pk-sb-row.is-child .pk-sb-kids")).toBeNull();
   });
 });
+
+describe("Metre session board accessible names", () => {
+  it("names a row once without borrowing its nested buttons' action labels", () => {
+    const parent = running("agent:metre:a", { label: "合成报告" });
+    const child = running("agent:metre:a:subagent:b", { spawnedBy: parent.key, label: "图表" });
+    const live = bag();
+    live.expandedParents?.add(parent.key);
+    const root = mount(viewOf([parent, child], live), {
+      skin: "metre",
+      now: NOW,
+      detailOpen: new Set([parent.key]),
+    });
+    const rows = root.querySelectorAll('[role="option"]');
+    expect(rows[0].getAttribute("aria-label")).toBe(
+      "Metre 合成报告 在跑 2 分 另有 1 个分身在跑 会话 1",
+    );
+    expect(rows[1].getAttribute("aria-label")).toBe("Metre 图表 在跑 2 分 会话 1 的分身 1");
+    expect(rows[0].querySelector("[data-sb-expand]")?.getAttribute("aria-label")).toBe(
+      "收起会话 1「合成报告」的详情",
+    );
+    expect(rows[0].querySelector("[data-sb-kids]")?.getAttribute("aria-label")).toBe(
+      "另有 1 个分身在跑，收起会话 1「合成报告」的分身",
+    );
+  });
+
+  it("distinguishes duplicate RTL rows and refreshes the visible status and elapsed time", () => {
+    const view = viewOf(["a", "b"].map((id) => running("agent:project:" + id, { label: "تقرير" })));
+    const root = mount(view, { skin: "metre", now: NOW, cross: "metre" });
+    const names = () =>
+      [...root.querySelectorAll('[role="option"]')].map((n) => n.getAttribute("aria-label"));
+    expect(names()).toEqual(["项目 تقرير 在跑 2 分 会话 1", "项目 تقرير 在跑 2 分 会话 2"]);
+    render(
+      renderSessionBoardList(
+        { ...view, offline: true },
+        { skin: "metre", now: NOW + 60_000, cross: "metre" },
+      ),
+      root,
+    );
+    expect(names()).toEqual([
+      "项目 تقرير 断线前在跑 3 分 会话 1",
+      "项目 تقرير 断线前在跑 3 分 会话 2",
+    ]);
+    expect(root.querySelector('[role="option"]')?.getAttribute("title")).toBe("会切到「项目」");
+  });
+
+  it("uses the recent position and never adds blank titles or session keys to row names", () => {
+    const root = mount(
+      viewOf([
+        running("agent:metre:a", { label: "   " }),
+        { key: "agent:metre:b", label: "agent:metre:b", status: "done", updatedAt: NOW },
+      ]),
+      { skin: "metre", now: NOW },
+    );
+    expect(
+      [...root.querySelectorAll('[role="option"]')].map((n) => n.getAttribute("aria-label")),
+    ).toEqual(["Metre 新会话 在跑 2 分 会话 1", "Metre 新会话 完成 刚做完的会话 1"]);
+  });
+
+  it("names both groups and updates the detail action when a row is reused", () => {
+    const a = running("agent:metre:a", { label: "报告" });
+    const b = running("agent:metre:b", { label: "报告" });
+    const done = { key: "agent:metre:z", status: "done", updatedAt: NOW, label: "报告" };
+    const options = { skin: "metre", now: NOW, detailOpen: new Set([a.key]) } as const;
+    const root = mount(viewOf([a, b, done]), options);
+    const names = (selector: string) =>
+      [...root.querySelectorAll(selector)].map((n) => n.getAttribute("aria-label"));
+    expect(names('[role="listbox"]')).toEqual(["当前会话", "刚做完的会话"]);
+    expect(names("[data-sb-expand]")).toEqual([
+      "收起会话 1「报告」的详情",
+      "展开会话 2「报告」的详情",
+      "展开刚做完的会话 1「报告」的详情",
+    ]);
+    render(renderSessionBoardList(viewOf([b, a, done]), options), root);
+    const button = root.querySelector('[data-sb-expand="agent:metre:a"]');
+    expect(button?.getAttribute("aria-label")).toBe("收起会话 2「报告」的详情");
+    expect(button?.getAttribute("aria-expanded")).toBe("true");
+    expect(button?.closest('[role="option"]')?.getAttribute("tabindex")).toBe("-1");
+    expect(button?.getAttribute("tabindex")).toBeNull();
+  });
+
+  it("distinguishes equal child counts, parents and child details", () => {
+    const a = running("agent:metre:a");
+    const b = running("agent:metre:b");
+    const live = bag();
+    live.expandedParents?.add(a.key);
+    const rows = [a, b, ...[a, b].map((p) => running(p.key + ":subagent:x", { spawnedBy: p.key }))];
+    const root = mount(viewOf(rows, live), { skin: "metre", now: NOW });
+    const kids = [...root.querySelectorAll("[data-sb-kids]")];
+    expect(kids.map((n) => n.textContent?.trim())).toEqual([
+      "另有 1 个分身在跑",
+      "另有 1 个分身在跑",
+    ]);
+    expect(kids.map((n) => n.getAttribute("aria-label"))).toEqual([
+      "另有 1 个分身在跑，收起会话 1「新会话」的分身",
+      "另有 1 个分身在跑，展开会话 2「新会话」的分身",
+    ]);
+    expect(kids.map((n) => n.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+    expect(root.querySelector(".is-child [data-sb-expand]")?.getAttribute("aria-label")).toBe(
+      "展开会话 1 的分身 1「新会话」的详情",
+    );
+  });
+
+  it("retains RTL titles and falls back for blanks or a leaked session key", () => {
+    const label = 'تقرير "<&>"';
+    const view = viewOf([
+      running("agent:metre:a", { label }),
+      running("agent:metre:b", { label: "  " }),
+      running("agent:metre:c", { label: "agent:metre:c" }),
+    ]);
+    const root = mount(view, { skin: "metre", now: NOW });
+    expect(root.querySelector(".pk-sb-title")?.textContent).toBe(label);
+    expect(
+      [...root.querySelectorAll("[data-sb-expand]")].map((n) => n.getAttribute("aria-label")),
+    ).toEqual([
+      `展开会话 1「${label}」的详情`,
+      "展开会话 2「新会话」的详情",
+      "展开会话 3「新会话」的详情",
+    ]);
+  });
+
+  it("names both fold states without changing their visible text", () => {
+    const rows = Array.from({ length: 13 }, (_, i) => running(`agent:metre:s${i}`));
+    const view = buildView(rows, bag(), NOW, { allRows: true });
+    for (const unfolded of [false, true]) {
+      const root = mount(view, { skin: "metre", now: NOW, unfolded });
+      const fold = root.querySelector("[data-sb-fold]");
+      expect(fold?.textContent?.trim()).toBe(unfolded ? "收起" : "还有 1 个在跑");
+      expect(fold?.getAttribute("aria-expanded")).toBe(String(unfolded));
+      expect(fold?.getAttribute("aria-label")).toBe(
+        unfolded ? "收起，显示前 12 个会话" : "还有 1 个在跑，展开全部会话",
+      );
+    }
+  });
+
+  it("keeps the Pinkie panel names unchanged", () => {
+    const rows = Array.from({ length: 13 }, (_, i) => running(`agent:main:s${i}`));
+    rows.push(running("agent:main:subagent:x", { spawnedBy: "agent:main:s0" }));
+    const root = mount(viewOf(rows), { skin: "pinkie", now: NOW });
+    expect(root.querySelector("[data-sb-expand]")?.getAttribute("aria-label")).toBe("展开");
+    for (const selector of [
+      "[data-sb-kids]",
+      "[data-sb-fold]",
+      '[role="listbox"]',
+      '[role="option"]',
+    ]) {
+      expect(root.querySelector(selector)?.getAttribute("aria-label")).toBeNull();
+    }
+  });
+});

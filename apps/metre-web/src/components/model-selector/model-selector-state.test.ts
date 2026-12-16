@@ -183,3 +183,18 @@ describe("stepModelSelection", () => {
     expect(stepModelSelection(ids, "missing", "next")).toBe("a");
   });
 });
+
+it("visits every model in both directions when favorites also appear in provider groups", () => {
+  const entries = ["a", "b", "c"].map((id) => makeEntry({ id, provider: "p" }));
+  const groups = buildModelSelectorGroups(entries, new Set(["b"]));
+  const visible = flattenModelSelectorGroupIds(groups);
+  expect(visible).toEqual(["b", "a", "b", "c"]);
+  for (const direction of ["next", "previous"] as const) {
+    let current: string | null = "b";
+    const visited = entries.map(() => {
+      current = stepModelSelection(visible, current, direction);
+      return current;
+    });
+    expect(visited).toEqual(direction === "next" ? ["a", "c", "b"] : ["c", "a", "b"]);
+  }
+});

@@ -43,6 +43,41 @@ describe("findMatches", () => {
   });
 });
 
+describe("in-page match offsets and highlights", () => {
+  it("uses original UTF-16 positions even when an earlier letter expands in lowercase", () => {
+    const text = "\u0130\u{1F680} MATCH next Match!";
+    const query = " match ";
+    expect(findMatches([{ id: "x", text }], query)).toEqual([
+      { itemId: "x", index: 4 },
+      { itemId: "x", index: 15 },
+    ]);
+    const parts = splitTextForHighlight(text, query);
+    expect(parts.filter((part) => part.isMatch).map((part) => part.text)).toEqual(["MATCH", "Match"]);
+    expect(parts.map((part) => part.text).join("")).toBe(text);
+  });
+
+  it("highlights a literal expanding query without swallowing its neighbor", () => {
+    const text = "A\u0130B i\u0307";
+    expect(splitTextForHighlight(text, "\u0130")).toEqual([
+      { text: "A", isMatch: false },
+      { text: "\u0130", isMatch: true },
+      { text: "B i\u0307", isMatch: false },
+    ]);
+    expect(findMatches([{ id: "x", text }], "\u0130")).toEqual([{ itemId: "x", index: 1 }]);
+  });
+
+  it("does not cap matches within or across items at the thread find bar's limit", () => {
+    const text = "a".repeat(1_001);
+    const matches = findMatches([{ id: "x", text }, { id: "y", text: "A" }], "a");
+    expect(matches).toHaveLength(1_002);
+    expect(matches.slice(-2)).toEqual([
+      { itemId: "x", index: 1_000 },
+      { itemId: "y", index: 0 },
+    ]);
+    expect(splitTextForHighlight(text, "a").filter((part) => part.isMatch)).toHaveLength(1_001);
+  });
+});
+
 describe("stepMatchIndex", () => {
   it("returns null when there are no matches", () => {
     expect(stepMatchIndex(0, null, "next")).toBeNull();

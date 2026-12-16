@@ -31,6 +31,8 @@ import { BRAND_NAME } from "../lib/brand.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
+import { startMetreBoardBoot, type MetreBoardBoot } from "../lib/metre-board-boot.ts";
+import { mountSidebarWorktree, type SidebarWorktree } from "../lib/metre-worktree/sidebar-port.ts";
 import { resolveSessionDisplayName } from "../lib/session-display.ts";
 import {
   buildTree,
@@ -66,6 +68,11 @@ import {
   resolvePreferredSessionForAgent,
   resolveSessionAgentFilterOptions,
 } from "../lib/sessions/session-options.ts";
+import {
+  publishSidebarHandle,
+  resolveCurrentSidebarMode,
+} from "../lib/sidebar-publish/sidebar-publish.ts";
+import { SIDEBAR_ACTIVE_MODE_KEY } from "../lib/sidebar-state/state.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
@@ -73,6 +80,7 @@ import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
 import { SessionBoardController } from "../pages/chat/session-board-controller.ts";
 import { pluginTabKey, pluginTabSearch } from "../pages/plugin/route.ts";
 import { icons, type IconName } from "./icons.ts";
+import { MEMORY_NOT_READY, type MemoryDrawer } from "./memory-drawer.ts";
 
 type SidebarRecentSession = {
   key: string;
@@ -154,12 +162,29 @@ class AppSidebar extends LitElement {
   @property({ attribute: false }) collapsed = false;
   @property({ attribute: false }) connected = false;
   @property({ attribute: false }) canPairDevice = false;
-  @property({ attribute: false }) sessionKey = "";
+  private memorySessionKey = "";
+
+  @property({ attribute: false, noAccessor: true })
+  get sessionKey(): string {
+    return this.memorySessionKey;
+  }
+
+  set sessionKey(value: string) {
+    const previous = this.memorySessionKey;
+    if (value !== previous) {
+      this.closeMemoryDrawer();
+    }
+    this.memorySessionKey = value;
+    this.requestUpdate("sessionKey", previous);
+  }
   @property({ attribute: false }) sidebarPinnedRoutes: readonly SidebarNavRoute[] =
     DEFAULT_SIDEBAR_PINNED_ROUTES;
   @property({ attribute: false }) sidebarMoreExpanded = false;
   @property({ attribute: false }) themeMode: ThemeMode = "system";
   @state() private runNotifyMarks: Record<string, RunNotifyMark> = {};
+  @state() private runNotifyBeats: ReadonlySet<string> = new Set();
+  // Beats also notify the store's subscribers: copy marks only when they changed.
+  private lastRunNotifyMarks: Readonly<Record<string, RunNotifyMark>> | null = null;
   @property({ attribute: false }) onOpenPalette?: () => void;
   @property({ attribute: false }) onToggleSidebar?: () => void;
   @property({ attribute: false }) onToggleMore?: () => void;
@@ -208,6 +233,7 @@ class AppSidebar extends LitElement {
       this.selectSession(key);
     },
   });
+  private metreBoardBoot: MetreBoardBoot | null = null;
   private customizeMenuTrigger: HTMLElement | null = null;
   private sessionMenuTrigger: HTMLElement | null = null;
   private sessionGroupMenuTrigger: HTMLElement | null = null;
@@ -215,6 +241,8 @@ class AppSidebar extends LitElement {
   private sessionRowsByAgent: Record<string, SessionsListResult["sessions"]> = {};
   private sessionCreatedOrder = new Map<string, number>();
   private gatewayClient: GatewayBrowserClient | null = null;
+  private sidebarWorktree: SidebarWorktree | null = null;
+  private disposeSidebarHandle: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
     ReturnType<typeof globalThis.setTimeout>
@@ -224,9 +252,109 @@ class AppSidebar extends LitElement {
     super.connectedCallback();
     this.style.display = "contents";
     this.startSubscriptions();
+    this.disposeSidebarHandle = publishSidebarHandle({
+      getRequest: () => {
+        const client = this.gatewayClient;
+        return client ? (method, params) => client.request(method, params) : null;
+      },
+      navigateSession: (key) => this.selectSession(key),
+      isConnected: () => this.connected,
+      currentMode: () =>
+        resolveCurrentSidebarMode({
+          presented: document.documentElement.getAttribute("data-laolao-mode"),
+          pageSessionKey:
+            new URL(globalThis.location.href).searchParams.get("session") ||
+            this.getRouteSessionKey(),
+          stored: getSafeLocalStorage()?.getItem(SIDEBAR_ACTIVE_MODE_KEY),
+        }),
+    });
+  }
+
+  private memoryDrawer: MemoryDrawer | null = null;
+
+  /** K6 laolao-memory: the drawer is appended to <body> (like the injection)
+   *  so its fixed layer is never clipped by the sidebar's own stacking box. */
+  private openMemoryDrawer() {
+    if (this.memoryDrawer?.ensureCurrentScope()) {
+      return;
+    }
+    this.closeMemoryDrawer();
+    // The installed skin may have started after Lit rendered the footer button.
+    // Its public handle is published by the running script (not just a script tag).
+    const legacy = this.legacyMemoryOwner();
+    if (legacy) {
+      legacy.open();
+      return;
+    }
+    const drawer = document.createElement("openclaw-memory-drawer");
+    const readRoute = () => new URL(document.location.href);
+    const readMode = () => document.documentElement.getAttribute("data-laolao-mode") || "chat";
+    const readGatewayKey = () => this.context?.gateway.snapshot.sessionKey ?? "";
+    const route = readRoute();
+    const routeKey = route.searchParams.get("session");
+    const sidebarKey = this.sessionKey;
+    const gatewayKey = readGatewayKey();
+    const client = this.gatewayClient;
+    const mode = readMode();
+    const sessionKey = routeKey || sidebarKey || gatewayKey;
+    drawer.mode = mode;
+    drawer.sessionKey = sessionKey;
+    drawer.isScopeCurrent = () => {
+      // A direct history.pushState does not emit popstate. Validate at action
+      // and reply time as well as closing on the normal sidebar/session signals.
+      const current = readRoute();
+      return this.isConnected && this.memoryDrawer === drawer &&
+        drawer.sessionKey === sessionKey && drawer.mode === mode &&
+        this.sessionKey === sidebarKey && readGatewayKey() === gatewayKey &&
+        this.gatewayClient === client && current.pathname === route.pathname &&
+        current.searchParams.get("session") === routeKey && readMode() === mode;
+    };
+    drawer.request = (method, params) =>
+      client ? client.request(method, params) : Promise.reject(new Error(MEMORY_NOT_READY));
+    drawer.onClose = () => this.closeMemoryDrawer(drawer);
+    this.memoryDrawer = drawer;
+    document.body.append(drawer);
+  }
+
+  private closeMemoryDrawer(drawer = this.memoryDrawer) {
+    if (!drawer || drawer !== this.memoryDrawer) {
+      return;
+    }
+    this.memoryDrawer = null;
+    drawer.remove();
+  }
+
+  private legacyMemoryOwner() {
+    const owner = (window as Window & { __clekkMemoryUI?: { open?: () => void } })[
+      "__clekkMemoryUI"
+    ];
+    return typeof owner?.open === "function" ? { open: () => owner.open?.() } : null;
+  }
+
+  private renderMemoryEntry() {
+    // If the older script inserted its own footer entry before a Lit repaint,
+    // leave its listener and menu target in place. When the native entry came
+    // first, the legacy ensureEntry() recognizes it and its click delegates above.
+    if (
+      this.legacyMemoryOwner() &&
+      this.querySelector(
+        ".sidebar-footer-bar > .laolao-memory-entry:not([data-native-memory-entry])",
+      )
+    ) {
+      return nothing;
+    }
+    return html`<button
+      class="laolao-memory-entry"
+      data-native-memory-entry
+      type="button"
+      title="当前模式的独立长期记忆"
+      aria-label="打开当前模式的独立长期记忆"
+      @click=${() => this.openMemoryDrawer()}
+    ></button>`;
   }
 
   override disconnectedCallback() {
+    this.closeMemoryDrawer();
     this.closeCustomizeMenu();
     this.closeSessionMenu();
     this.closeSessionGroupMenu();
@@ -246,6 +374,12 @@ class AppSidebar extends LitElement {
     this.stopSessionBoardEvents?.();
     this.stopSessionBoardEvents = undefined;
     this.sessionBoard.detach();
+    this.sidebarWorktree?.dispose();
+    this.sidebarWorktree = null;
+    this.disposeSidebarHandle?.();
+    this.disposeSidebarHandle = null;
+    this.metreBoardBoot?.dispose();
+    this.metreBoardBoot = null;
     this.gatewayClient = null;
     for (const timer of this.routePreloadTimers.values()) {
       globalThis.clearTimeout(timer);
@@ -281,25 +415,36 @@ class AppSidebar extends LitElement {
       this.requestUpdate();
     });
     this.sessionBoard.attach();
+    this.metreBoardBoot = startMetreBoardBoot(globalThis as never, this.gatewayClient);
     this.sessionBoard.handleConnection(context.gateway.snapshot.connected);
     this.stopSessionBoardEvents = context.gateway.subscribeEvents((event) => {
       this.sessionBoard.handleGatewayEvent(event);
     });
     this.stopGatewaySubscription = context.gateway.subscribe((snapshot) => {
       this.updateGatewayClient(snapshot);
+      this.metreBoardBoot?.setClient(this.gatewayClient);
       this.sessionBoard.handleConnection(snapshot.connected);
       this.requestUpdate();
     });
     const runNotifyStore = getRunNotifyStore();
-    this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+    this.lastRunNotifyMarks = runNotifyStore.snapshot().marks;
+    this.runNotifyMarks = { ...this.lastRunNotifyMarks };
+    this.runNotifyBeats = runNotifyStore.beats();
     this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
-      this.runNotifyMarks = { ...runNotifyStore.snapshot().marks };
+      const marks = runNotifyStore.snapshot().marks;
+      if (marks !== this.lastRunNotifyMarks) {
+        this.lastRunNotifyMarks = marks;
+        this.runNotifyMarks = { ...marks };
+      }
+      this.runNotifyBeats = runNotifyStore.beats();
     });
   }
 
   override updated() {
     this.startSubscriptions();
     this.sessionBoard.layout(this);
+    this.sidebarWorktree ??= mountSidebarWorktree(() => this.gatewayClient);
+    this.sidebarWorktree?.mark(this);
   }
 
   private readonly updateSessions = (snapshot: {
@@ -311,6 +456,7 @@ class AppSidebar extends LitElement {
     this.sessionsAgentId = snapshot.agentId;
     this.sessionsLoading = snapshot.loading;
     this.sessionBoard.noteSessionsChanged();
+    this.sidebarWorktree?.invalidate();
     if (snapshot.result) {
       for (const row of snapshot.result.sessions) {
         if (row.key && !this.sessionCreatedOrder.has(row.key)) {
@@ -331,9 +477,11 @@ class AppSidebar extends LitElement {
     if (client === this.gatewayClient) {
       return;
     }
+    this.closeMemoryDrawer();
     this.sessionRowsByAgent = {};
     this.sessionCreatedOrder.clear();
     this.gatewayClient = client;
+    this.sidebarWorktree?.invalidate();
   }
 
   private renderBrand() {
@@ -474,6 +622,9 @@ class AppSidebar extends LitElement {
   }
 
   private readonly selectSession = (sessionKey: string) => {
+    if (this.memoryDrawer && this.memoryDrawer.sessionKey !== sessionKey) {
+      this.closeMemoryDrawer();
+    }
     this.context?.gateway.setSessionKey(sessionKey);
     this.onNavigate?.("chat", {
       search: searchForSession(sessionKey),
@@ -481,6 +632,9 @@ class AppSidebar extends LitElement {
   };
 
   private readonly replaceCurrentSession = (sessionKey: string) => {
+    if (this.memoryDrawer && this.memoryDrawer.sessionKey !== sessionKey) {
+      this.closeMemoryDrawer();
+    }
     this.context?.gateway.setSessionKey(sessionKey);
     if (this.activeRouteId === "chat") {
       this.onNavigate?.("chat", {
@@ -1347,6 +1501,7 @@ class AppSidebar extends LitElement {
       <div
         class=${rowClass}
         data-pinkie-run=${runNotifyMark || nothing}
+        data-pinkie-beat=${this.runNotifyBeats.has(session.key) ? "1" : nothing}
         data-session-key=${session.key}
         draggable="true"
         @dragstart=${(event: DragEvent) => {
@@ -1819,6 +1974,7 @@ class AppSidebar extends LitElement {
               <span class="sidebar-mode-switch">
                 <openclaw-theme-mode-toggle .mode=${this.themeMode}></openclaw-theme-mode-toggle>
               </span>
+              ${this.renderMemoryEntry()}
             </div>
           </div>
         </div>

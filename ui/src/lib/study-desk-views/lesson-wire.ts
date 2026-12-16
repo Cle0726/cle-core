@@ -52,15 +52,23 @@ export function installLessonView(
   const instances = new Map<object, LessonController>();
 
   const adapterFor = (ctx: StudyDeskViewContext): LessonDeskAdapter => {
-    const state = ctx.pane?.state ?? {};
-    const paneKey = state as Record<string, unknown>;
+    const state = ctx.pane?.state ?? ctx.local?.() ?? {};
     return {
-      icon: (name, opts) => (ctx.icon ? ctx.icon(name, opts) : doc.createElement("i")),
+      icon: (name, opts) => {
+        const node = ctx.icon?.(name, opts);
+        if (node instanceof HTMLElement) {
+          return node;
+        }
+        const holder = doc.createElement("span");
+        if (node) {
+          holder.append(node);
+        }
+        return holder;
+      },
       sticker: ctx.sticker,
-      local: () => paneKey,
+      local: () => state,
       sessionKey: () => (typeof ctx.sessionKey === "function" ? ctx.sessionKey() : ctx.sessionKey),
-      request: ((method, params, timeout) =>
-        ctx.request(method, params, timeout)) as LessonDeskAdapter["request"],
+      request: ctx.request,
       go: ctx.go,
       back: desk.back,
       backView: desk.backView,
@@ -74,8 +82,14 @@ export function installLessonView(
           item: opts.item ?? 0,
           size: opts.size,
         }),
-      claimHeavy: desk.claimHeavy,
-      motion: ctx.motion,
+      claimHeavy: (kind) => desk.claimHeavy(kind),
+      motion: {
+        splitIn: (node) => {
+          if (node instanceof HTMLElement) {
+            ctx.motion?.splitIn?.(node);
+          }
+        },
+      },
       get chat() {
         return options.chat?.();
       },
@@ -84,7 +98,7 @@ export function installLessonView(
   };
 
   const forContext = (ctx: StudyDeskViewContext): LessonController => {
-    const key = (ctx.pane?.state ?? ctx) as object;
+    const key = ctx.pane?.state ?? ctx;
     let instance = instances.get(key);
     if (!instance) {
       instance = createLessonController(adapterFor(ctx));

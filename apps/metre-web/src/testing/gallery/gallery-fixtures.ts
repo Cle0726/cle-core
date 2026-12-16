@@ -239,7 +239,7 @@ export function buildGalleryFixtures(): GalleryFixtures {
     composer: { value: "检查一下这段落的配器平衡", streaming: false, disabled: false },
     homeStage: {
       catStatus: "idle",
-      guideText: "选择左侧的会话开始阅读，或等待新会话出现。",
+      guideText: "",
     },
     ensembleBoard: {
       voices: [

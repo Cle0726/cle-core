@@ -261,6 +261,8 @@ export class ProviderAvailabilityController {
     if (this.disposed) {
       return;
     }
+    // This check supersedes the catalog response, so it cannot serve a later refresh.
+    this.inFlight = null;
     const seq = this.beginRequest(this.now());
     try {
       const snapshot = await this.port.getProviderStatus(provider);

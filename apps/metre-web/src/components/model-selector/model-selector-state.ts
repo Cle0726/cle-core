@@ -148,11 +148,14 @@ export function stepModelSelection(
   if (visibleIds.length === 0) {
     return null;
   }
-  const currentIndex = currentId === null ? -1 : visibleIds.indexOf(currentId);
+  // Selection tracks a model id, not which copy of a favorite is highlighted.
+  // Visit each id once, in first-visible order, so later rows stay reachable.
+  const order = [...new Set(visibleIds)];
+  const currentIndex = currentId === null ? -1 : order.indexOf(currentId);
   if (currentIndex === -1) {
-    return visibleIds[0] ?? null;
+    return order[0] ?? null;
   }
   const delta = direction === "next" ? 1 : -1;
-  const nextIndex = (currentIndex + delta + visibleIds.length) % visibleIds.length;
-  return visibleIds[nextIndex] ?? null;
+  const nextIndex = (currentIndex + delta + order.length) % order.length;
+  return order[nextIndex] ?? null;
 }

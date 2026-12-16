@@ -24,6 +24,13 @@ describe("normalizeLanguageLabel", () => {
     expect(normalizeLanguageLabel("  Zig  ")).toBe("Zig");
   });
 
+  it.each([
+    ["  Constructor  ", "Constructor"],
+    ["__proto__", "__proto__"],
+  ])("keeps unknown label %j even if it names an inherited entry", (raw, expected) => {
+    expect(normalizeLanguageLabel(raw)).toBe(expected);
+  });
+
   it("falls back to 纯文本 for null, undefined, or empty/whitespace-only input", () => {
     expect(normalizeLanguageLabel(null)).toBe("纯文本");
     expect(normalizeLanguageLabel(undefined)).toBe("纯文本");
@@ -157,7 +164,7 @@ describe("CopyButtonController", () => {
   });
 
   it("reverts to idle after the configured delay, using the caller-supplied timer", () => {
-    let scheduled: { callback: () => void; ms: number } | null = null;
+    let scheduled = null as { callback: () => void; ms: number } | null;
     let nextHandle = 1;
     const timers = {
       setTimeout: (callback: () => void, ms: number) => {

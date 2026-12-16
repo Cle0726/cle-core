@@ -146,6 +146,40 @@ describe("metre-recap-bar keyboard operability", () => {
     expect(expandButton(el).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("returns focus to the toggle when Escape removes the focused close button", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+    const dismissed = vi.fn();
+    el.addEventListener(RECAP_BAR_CLOSE_EVENT, dismissed);
+    expandButton(el).click();
+    await el.updateComplete;
+    const close = closeButton(el);
+    close.focus();
+    expect(el.shadowRoot!.activeElement).toBe(close);
+
+    close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    await el.updateComplete;
+
+    expect(closeButton(el)).toBeNull();
+    expect(expandButton(el).getAttribute("aria-expanded")).toBe("false");
+    expect(el.shadowRoot!.activeElement).toBe(expandButton(el));
+    expect(dismissed).not.toHaveBeenCalled();
+  });
+
+  it("does not steal outside focus when Escape is forwarded to the expanded bar", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    expandButton(el).click();
+    await el.updateComplete;
+    outside.focus();
+
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    await el.updateComplete;
+
+    expect(expandButton(el).getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(outside);
+  });
+
   it("Escape while already collapsed is a no-op (does not throw or re-expand)", async () => {
     const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
 
@@ -187,6 +221,51 @@ describe("metre-recap-bar dismissal event", () => {
     const { el } = await mountRecapBar(model({ month: "2026-03" }));
 
     expect(closeButton(el).getAttribute("aria-label")).toContain("3月");
+  });
+});
+
+function buttonLabels(el: MetreRecapBar): string[] {
+  return Array.from(el.shadowRoot!.querySelectorAll("button"), (button) => button.textContent?.trim() ?? "");
+}
+
+describe("metre-recap-bar never shows 展开 and 收起 together", () => {
+  it("a collapsed multi-line bar renders only the 展开 button", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+
+    expect(closeButton(el)).toBeNull();
+    const labels = buttonLabels(el);
+    expect(labels).toEqual(["展开"]);
+    expect(labels.includes("展开") && labels.includes("收起")).toBe(false);
+  });
+
+  it("an expanded multi-line bar renders 收拢 and 关闭, never 收起", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+
+    expandButton(el).click();
+    await el.updateComplete;
+
+    const labels = buttonLabels(el);
+    expect(labels).toEqual(["收拢", "关闭"]);
+    expect(labels).not.toContain("收起");
+  });
+
+  it("clicking 关闭 on an expanded multi-line bar dispatches the close event", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+    const handler = vi.fn();
+    document.body.addEventListener(RECAP_BAR_CLOSE_EVENT, handler);
+
+    expandButton(el).click();
+    await el.updateComplete;
+    closeButton(el).click();
+
+    expect(handler).toHaveBeenCalledOnce();
+    document.body.removeEventListener(RECAP_BAR_CLOSE_EVENT, handler);
+  });
+
+  it("a single-line bar labels its dismiss button 关闭", async () => {
+    const { el } = await mountRecapBar(model());
+
+    expect(buttonLabels(el)).toEqual(["关闭"]);
   });
 });
 

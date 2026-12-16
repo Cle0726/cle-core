@@ -10,6 +10,7 @@ import {
   supportedHandsOffModes,
   clampHandsOffMode,
   isSendableKeydown,
+  isComposerSubmitKeydown,
   composerSubmitAction,
   composerEscAction,
   nextEscArmedAt,
@@ -71,6 +72,35 @@ describe("isSendableKeydown", () => {
   });
 });
 
+describe("isComposerSubmitKeydown", () => {
+  const base = {
+    key: "Enter",
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    isComposing: false,
+    keyCode: 13,
+  };
+
+  it("submits on plain Enter under 'enter' preference and skips Shift+Enter", () => {
+    expect(isComposerSubmitKeydown(base, "enter")).toBe(true);
+    expect(isComposerSubmitKeydown({ ...base, shiftKey: true }, "enter")).toBe(false);
+  });
+
+  it("requires Ctrl or Meta under 'modifier-enter' preference and ignores plain Enter", () => {
+    expect(isComposerSubmitKeydown(base, "modifier-enter")).toBe(false);
+    expect(isComposerSubmitKeydown({ ...base, ctrlKey: true }, "modifier-enter")).toBe(true);
+    expect(isComposerSubmitKeydown({ ...base, metaKey: true }, "modifier-enter")).toBe(true);
+    expect(isComposerSubmitKeydown({ ...base, ctrlKey: true, shiftKey: true }, "modifier-enter")).toBe(false);
+  });
+
+  it("never submits during IME composition even with modifier pressed", () => {
+    expect(isComposerSubmitKeydown({ ...base, ctrlKey: true, isComposing: true }, "modifier-enter")).toBe(false);
+    expect(isComposerSubmitKeydown({ ...base, metaKey: true, keyCode: 229 }, "modifier-enter")).toBe(false);
+  });
+});
+
 describe("composerSubmitAction", () => {
   it("sends immediately when idle", () => {
     expect(composerSubmitAction("idle")).toEqual({ kind: "send" });
@@ -121,5 +151,12 @@ describe("nextEscArmedAt", () => {
   it("resets armedAt to null for stop and clear actions", () => {
     expect(nextEscArmedAt({ kind: "stop" })).toBeNull();
     expect(nextEscArmedAt({ kind: "clear" })).toBeNull();
+  });
+});
+
+it("re-arms instead of clearing a draft when the clock moves backwards", () => {
+  expect(composerEscAction({ runState: "idle", armedAt: 2000 }, 1000)).toEqual({
+    kind: "arm",
+    armedAt: 1000,
   });
 });

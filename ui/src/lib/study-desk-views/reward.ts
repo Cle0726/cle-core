@@ -158,6 +158,8 @@ export interface RewardSummary {
 }
 
 export interface RewardCompleteOptions {
+  /** Set false on the dedicated result page to show only labels, state and actions. */
+  showCommentary?: boolean;
   cheer?: Promise<string | { line?: string } | null> | string | { line?: string } | null;
   requireSuggestion?: boolean;
   onAgain?: () => void;
@@ -1152,10 +1154,10 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
     seal.append(createEl("b", "", String(days)), createEl("small", "", "天"));
 
     const row = createEl("div", "pk-week");
-    row.setAttribute("role", "img");
     const names = ["一", "二", "三", "四", "五", "六", "日"];
     names.forEach((name, i) => {
       const cell = createEl("span", "pk-week-cell");
+      cell.setAttribute("role", "img");
       cell.append(createEl("i", "", name));
       if (future.has(i)) {
         cell.dataset.state = "future";
@@ -1427,6 +1429,12 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
     const name = REWARD_STICKER_SLOTS[slotKey];
     const src = deps.getStickerSrc?.(name) || "";
     let img = host.querySelector<HTMLImageElement>("img.pk-react");
+    // No image to show: leave the slot empty. A sized <img> without src paints as an empty
+    // outlined box in Chromium.
+    if (!src) {
+      img?.remove();
+      return Promise.resolve();
+    }
     if (!img) {
       img = createEl("img", "pk-sticker pk-react");
       img.alt = "";
@@ -1436,9 +1444,7 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
       img.setAttribute("aria-hidden", "true");
       host.append(img);
     }
-    if (src) {
-      img.src = src;
-    }
+    img.src = src;
     img.dataset.slot = slot || "focus";
     const motion = motionOf(host);
     const gsap = gsapOf(motion);
@@ -1554,7 +1560,15 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
     back.type = "button";
     back.setAttribute("aria-label", back.textContent || "回笔记本");
     actions.append(again, back);
-    screen.append(stickerHost, heading, event, board, streakHost, line, failNote, actions);
+    screen.append(stickerHost, heading);
+    if (opts.showCommentary !== false) {
+      screen.append(event);
+    }
+    screen.append(board, streakHost);
+    if (opts.showCommentary !== false) {
+      screen.append(line);
+    }
+    screen.append(failNote, actions);
     host.append(screen);
 
     const active = document.activeElement;
@@ -1628,7 +1642,7 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
       );
     }
 
-    const cheer = failed ? null : opts.cheer;
+    const cheer = failed || opts.showCommentary === false ? null : opts.cheer;
     if (cheer) {
       void Promise.race([
         Promise.resolve(cheer).then((v) =>

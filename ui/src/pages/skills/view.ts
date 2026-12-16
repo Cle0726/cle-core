@@ -530,7 +530,13 @@ function renderSkill(skill: SkillStatusEntry, props: SkillsProps) {
         <div class="list-title" style="display: flex; align-items: center; gap: 8px;">
           <span class="statusDot ${dotClass}"></span>
           ${skill.emoji ? html`<span>${skill.emoji}</span>` : nothing}
-          <span>${skill.name}</span>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            style="padding: 0; border: 0; background: none; text-align: inherit; letter-spacing: inherit; cursor: inherit;"
+          >
+            ${skill.name}
+          </button>
         </div>
         <div class="list-sub">${clampText(skill.description, 140)}</div>
       </div>

@@ -170,7 +170,7 @@ describe("metre-tempo-chip", () => {
     keydown(el, "ArrowRight");
     await el.updateComplete;
 
-    let detail: { tier: TempoTier } | undefined;
+    let detail: MetreTempoChangeEvent["detail"] | undefined;
     el.addEventListener(MetreTempoChangeEvent.eventType, (event) => {
       detail = (event as MetreTempoChangeEvent).detail;
     });
@@ -189,7 +189,7 @@ describe("metre-tempo-chip", () => {
     keydown(el, "ArrowRight");
     await el.updateComplete;
 
-    let detail: { tier: TempoTier } | undefined;
+    let detail: MetreTempoChangeEvent["detail"] | undefined;
     el.addEventListener(MetreTempoChangeEvent.eventType, (event) => {
       detail = (event as MetreTempoChangeEvent).detail;
     });

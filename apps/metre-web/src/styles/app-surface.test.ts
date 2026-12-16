@@ -27,6 +27,46 @@ const BRAND_WORDS = [
   "antigravity",
 ];
 
+// Only scan literal var() calls and declarations, not examples in strings or comments.
+function cssCode(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (part) =>
+    part.startsWith("/") ? " " : '""',
+  );
+}
+
+function baseMetreTokens(source = readFileSync(join(herePath, "tokens.css"), "utf8")): Set<string> {
+  const css = cssCode(source);
+  const names = new Set<string>();
+  // Gather direct declarations across top-level :root rules. Theme overrides
+  // and nested @media rules alone cannot supply the default value.
+  let depth = 0;
+  let base = false;
+  for (const [, text = "", delimiter] of css.matchAll(/([^{};]*)([{};])/g)) {
+    if (delimiter === "{") {
+      if (depth === 0) {
+        // Mask escaped punctuation first: \) cannot end :is(), and \, cannot start a selector.
+        let selectors = text.replace(/\\[\\(),]/g, "_");
+        while (/\([^()]*\)/.test(selectors)) {
+          selectors = selectors.replace(/\([^()]*\)/g, "");
+        }
+        base = /(?:^|,)\s*:root\s*(?:,|$)/i.test(selectors);
+      }
+      depth++;
+      continue;
+    }
+    if (depth === 1 && base) {
+      const name = /^\s*(--metre-[^\s:]+)\s*:\s*\S/.exec(text)?.[1];
+      if (name) {
+        names.add(name);
+      }
+    }
+    if (delimiter === "}") {
+      depth--;
+    }
+  }
+  return names;
+}
+
 describe("app-surface.css token discipline", () => {
   it("contains zero !important declarations", () => {
     expect(appSurfaceCss).not.toMatch(/!important/);
@@ -43,11 +83,23 @@ describe("app-surface.css token discipline", () => {
     }
   });
 
-  it("every custom-property reference is a --metre-* or --motion-* token", () => {
-    const varRefs = [...appSurfaceCss.matchAll(/var\(\s*(--[a-z0-9-]+)/gi)].map((m) => m[1]);
-    expect(varRefs.length).toBeGreaterThan(0);
-    for (const ref of varRefs) {
-      expect(ref.startsWith("--metre-") || ref.startsWith("--motion-")).toBe(true);
+  it("keeps escaped selector punctuation distinct from a top-level :root", () => {
+    const names = baseMetreTokens(String.raw`
+      :is([data-glyph=\)], :root, .other)[data-preview] { --metre-preview: white; }
+      .preview\,:root { --metre-local: white; }
+      .path\\, :root { --metre-base: white; }
+    `);
+    expect([...names]).toEqual(["--metre-base"]);
+  });
+
+  it("every custom-property reference uses a base --metre-* token or --motion-*", () => {
+    const refs = [...cssCode(appSurfaceCss).matchAll(/\bvar\(\s*(--[^\s,)]+)/gi)].map((m) => m[1]!);
+    expect(refs.some((ref) => ref.startsWith("--metre-"))).toBe(true);
+    const names = baseMetreTokens();
+    for (const ref of new Set(refs)) {
+      if (!ref.startsWith("--motion-")) {
+        expect(names, "Missing base token in tokens.css: " + ref).toContain(ref);
+      }
     }
   });
 });
