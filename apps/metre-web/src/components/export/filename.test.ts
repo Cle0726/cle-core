@@ -68,3 +68,9 @@ describe("sanitizeExportFilename", () => {
     expect(sanitizeExportFilename("Export", "json")).toBe("Export.json");
   });
 });
+
+it("keeps complete characters and the extension at the title limit", () => {
+  const prefix = "字".repeat(78);
+  expect(sanitizeExportFilename(prefix + " 🚀", ".json")).toBe(prefix + ".json");
+  expect(sanitizeExportFilename(prefix + "🚀!", "md")).toBe(prefix + "🚀.md");
+});
