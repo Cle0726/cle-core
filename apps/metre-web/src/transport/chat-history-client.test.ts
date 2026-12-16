@@ -20,6 +20,8 @@ describe("parseHistoryTimestamp", () => {
     expect(parseHistoryTimestamp(null)).toBeNull();
     expect(parseHistoryTimestamp(0)).toBeNull();
     expect(parseHistoryTimestamp(-1)).toBeNull();
+    expect(parseHistoryTimestamp("0")).toBeNull();
+    expect(parseHistoryTimestamp(" -1 ")).toBeNull();
     expect(parseHistoryTimestamp("not-a-date")).toBeNull();
   });
 });
@@ -43,6 +45,17 @@ describe("extractChatHistoryMessageText", () => {
 });
 
 describe("parseChatHistoryResult", () => {
+  it("uses the next valid time when a numeric timestamp string is non-positive", () => {
+    const parsed = parseChatHistoryResult({
+      sessionKey: "agent:metre:s1",
+      messages: [
+        { role: "user", content: "first", timestamp: "0", at: "1700000000" },
+        { role: "assistant", content: "second", timestamp: "-1" },
+      ],
+    });
+    expect(parsed?.messages.map((message) => message.timestamp)).toEqual([1_700_000_000_000, null]);
+  });
+
   it("parses well-formed history payloads and drops malformed/empty messages", () => {
     const parsed = parseChatHistoryResult({
       sessionKey: "agent:metre:old-1",

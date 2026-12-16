@@ -14,6 +14,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { WorkbenchTab } from "./workbench-tabs-store.js";
 
 export interface WorkbenchTabSelectEventDetail {
@@ -205,7 +206,7 @@ export class MetreWorkbenchPane extends LitElement {
     }
     return html`
       <div class="tab-bar" role="tablist" aria-label="工作台标签栏">
-        ${this.tabs.map((tab, index) => {
+        ${repeat(this.tabs, (tab) => tab.id, (tab, index) => {
           const selected = tab.id === this.activeTabId;
           return html`
             <div

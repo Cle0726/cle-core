@@ -229,6 +229,28 @@ rename to renamed.txt
     expect(file.hunks).toHaveLength(0);
   });
 
+  it("recognizes git diff --binary and still parses the next text file", () => {
+    const patch = [
+      "diff --git a/image.bin b/image.bin",
+      "new file mode 100644",
+      "GIT binary patch",
+      "literal 4",
+      "LcmZQbOiBg-0!{%Z",
+      "",
+      "literal 0",
+      "HcmV?d00001",
+      "",
+      "diff --git a/file.txt b/file.txt",
+      "@@ -1 +1 @@",
+      "-before",
+      "+after",
+    ].join("\n");
+    expect(parseUnifiedDiff(patch).files).toMatchObject([
+      { status: "added", isBinary: true, hunks: [], additions: 0, deletions: 0 },
+      { newPath: "file.txt", isBinary: false, additions: 1, deletions: 1 },
+    ]);
+  });
+
   it("does not count a no-newline-at-eof marker as a diff line", () => {
     const result = parseUnifiedDiff(NO_NEWLINE_SAMPLE);
     const file = result.files[0]!;

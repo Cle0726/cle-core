@@ -1,8 +1,8 @@
 // Thread-event notices redraw once when their [data-pinkie-compaction] host mounts.
-import { html, nothing, render } from "lit";
-import { ref } from "lit/directives/ref.js";
+import { nothing, render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { redrawThreadNoticesOnHostMount } from "./thread-notices-host.ts";
+import { installThreadEvents } from "../../lib/thread-events/thread-events-boot.ts";
+import { redrawThreadNoticesOnHostMount, renderThreadNoticesHost } from "./thread-notices-host.ts";
 
 type PinkieWindow = Window & { Pinkie?: Record<string, unknown> };
 
@@ -12,13 +12,7 @@ const flush = () =>
   });
 
 function hostTemplate(sessionKey: string, show = true) {
-  return show
-    ? html`<div
-        class="pinkie-chat-compaction"
-        data-pinkie-compaction=${sessionKey}
-        ${ref(redrawThreadNoticesOnHostMount)}
-      ></div>`
-    : nothing;
+  return show ? renderThreadNoticesHost(sessionKey) : nothing;
 }
 
 describe("redrawThreadNoticesOnHostMount", () => {
@@ -63,6 +57,46 @@ describe("redrawThreadNoticesOnHostMount", () => {
     await flush();
     expect(renderChatNotices).toHaveBeenCalledTimes(2);
     expect(renderChatNotices).toHaveBeenLastCalledWith("s2");
+  });
+
+  it("replaces the previous session's notice when the same pane switches without a replay", async () => {
+    const win = window as PinkieWindow;
+    const previousUrl = window.location.href;
+    delete win.Pinkie;
+    window.history.replaceState(null, "", "/?session=s1");
+    const bridge = installThreadEvents(window)!;
+    try {
+      render(hostTemplate("s1"), container);
+      await flush();
+      const emit = (threadId: string, reason: string) =>
+        window.dispatchEvent(
+          new CustomEvent("pinkie:gateway-event", {
+            detail: {
+              event: "thread.event",
+              payload: { threadId, sequence: 1, kind: "session_replaced", payload: { reason } },
+            },
+          }),
+        );
+      emit("s1", "compaction");
+      emit("s2", "new_session");
+      expect(
+        container.querySelector(".pk-thread-notice")?.getAttribute("data-replace-reason"),
+      ).toBe("compaction");
+
+      // Selection precedes Lit's route update, and no later gateway event can repair the slot.
+      window.history.replaceState(null, "", "/?session=s2");
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+      render(hostTemplate("s2"), container);
+      await flush();
+      const host = container.querySelector('[data-pinkie-compaction="s2"]')!;
+      expect(host.querySelector(".pk-thread-notices")?.getAttribute("data-thread-id")).toBe("s2");
+      expect(host.querySelector(".pk-thread-notice")?.getAttribute("data-replace-reason")).toBe(
+        "new_session",
+      );
+    } finally {
+      bridge.dispose();
+      window.history.replaceState(null, "", previousUrl);
+    }
   });
 
   it("calls the renderer with Pinkie.threadEvents as this", async () => {

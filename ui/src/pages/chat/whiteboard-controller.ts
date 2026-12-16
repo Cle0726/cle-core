@@ -154,7 +154,34 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   let statusTimer = 0;
   let entry: HTMLButtonElement | null = null;
   let disposed = false;
-  refs.dialog.hidden = true;
+  const inerted = new Set<Element>();
+
+  function showBackdrop(): void {
+    refs.scrim.hidden = false;
+    for (const el of doc.body.children) {
+      if (
+        el === refs.dialog ||
+        el === refs.scrim ||
+        el.hasAttribute("inert") ||
+        el.matches(
+          'script, style, link, [id^="pinkie-native-"], [id^="pinkie-update-"], [id^="laolao-native-"]',
+        )
+      ) {
+        continue;
+      }
+      el.setAttribute("inert", "");
+      inerted.add(el);
+    }
+  }
+
+  function hideBackdrop(): void {
+    refs.scrim.hidden = true;
+    // Leave pre-existing inert siblings and shell window controls alone.
+    for (const el of inerted) {
+      el.removeAttribute("inert");
+    }
+    inerted.clear();
+  }
 
   // Shared schedulers pause themselves while the page is hidden; plain intervals are the fallback.
   function schedule(fn: () => void, ms: number, quietName = ""): Stop {
@@ -748,12 +775,15 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
   function open(): void {
+    if (disposed) {
+      return;
+    }
     const k = currentKey();
     if (!allowed(k)) {
       return;
     }
     if (!refs.dialog.isConnected) {
-      doc.body.append(refs.dialog);
+      doc.body.append(refs.scrim, refs.dialog);
     }
     if (k !== key) {
       key = k;
@@ -769,6 +799,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       say("正在打开白板…");
     }
     refs.dialog.hidden = false;
+    showBackdrop();
     stopPoll?.();
     stopPoll = schedule(() => !gesture && !doc.hidden && void pull(), deps.pollIntervalMs ?? 2000);
     render();
@@ -777,11 +808,12 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     void pull(true);
   }
   function close(): void {
-    if (!isOpen()) {
+    if (!isOpen() && !stopPoll && refs.scrim.hidden) {
       return;
     }
     commitEdit();
     refs.dialog.hidden = true;
+    hideBackdrop();
     stopPoll?.();
     stopPoll = null;
     gesture = null;
@@ -816,7 +848,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       entry.hidden = !show;
       entry.setAttribute("aria-expanded", String(isOpen()));
     }
-    if (isOpen() && k !== key) {
+    if (!refs.scrim.hidden && !isOpen()) {
+      // The host removed or hid the dialog without using the bridge.
+      close();
+    } else if (isOpen() && k !== key) {
       if (show) {
         open();
       } else {
@@ -832,13 +867,14 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   }
 
   function dispose(): void {
-    close();
     disposed = true;
+    close();
     listeners.abort();
     win.clearTimeout(statusTimer);
     entry?.remove();
     entry = null;
     refs.dialog.remove();
+    refs.scrim.remove();
   }
 
   return { open, close, toggle, isOpen, exportPng, allowed, syncEntry, dispose };

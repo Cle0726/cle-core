@@ -193,4 +193,57 @@ describe("ThreadReconnectCatchup", () => {
     ).toBe(true);
     expect(catchup.getBackgroundJobs("s1")).toEqual([]);
   });
+
+  it("preserves live job changes that arrive while an older background list is loading", async () => {
+    let deliver!: (value: unknown) => void;
+    const response = new Promise<unknown>((resolve) => { deliver = resolve; });
+    const catchup = new ThreadReconnectCatchup({
+      rpc: { request: vi.fn(() => response) },
+      replayThread: async () => {},
+    });
+
+    const loading = catchup.refreshBackgroundForThread("s1");
+    catchup.applyLiveThreadEvent({
+      sequence: 1, threadId: "s1", kind: "continuation_wake", at: 200,
+      payload: { jobId: "finished" },
+    });
+    catchup.applyLiveThreadEvent({
+      sequence: 2, threadId: "s1", kind: "background_work", at: 250,
+      payload: { jobId: "new", status: "running", summary: "正在执行" },
+    });
+    catchup.applyLiveThreadEvent({
+      sequence: 1, threadId: "s2", kind: "background_work", at: 300,
+      payload: { jobId: "other", status: "running" },
+    });
+    deliver({ threadId: "s1", jobs: [
+      { jobId: "finished", startedAt: 10 },
+      { jobId: "still-running", startedAt: 20 },
+    ] });
+
+    expect(await loading).toEqual([
+      { jobId: "still-running", startedAt: 20 },
+      { jobId: "new", detail: "正在执行", startedAt: 250 },
+    ]);
+    expect(catchup.getBackgroundJobs("s1")).toEqual(await loading);
+    expect(catchup.getBackgroundJobs("s2")).toEqual([{ jobId: "other", startedAt: 300 }]);
+  });
+
+  it("keeps the newer request's live events when an older request finishes late", async () => {
+    const deliveries: Array<(value: unknown) => void> = [];
+    const catchup = new ThreadReconnectCatchup({
+      rpc: { request: vi.fn(() => new Promise<unknown>((resolve) => { deliveries.push(resolve); })) },
+      replayThread: async () => {},
+    });
+    const older = catchup.refreshBackgroundForThread("s1");
+    const newer = catchup.refreshBackgroundForThread("s1");
+    deliveries[0]!({ threadId: "s1", jobs: [{ jobId: "old", startedAt: 1 }] });
+    expect(await older).toBeNull();
+    catchup.applyLiveThreadEvent({
+      sequence: 1, threadId: "s1", kind: "background_work", at: 3,
+      payload: { jobId: "new", status: "running" },
+    });
+    deliveries[1]!({ threadId: "s1", jobs: [] });
+    expect(await newer).toEqual([{ jobId: "new", startedAt: 3 }]);
+    expect(catchup.getBackgroundJobs("s1")).toEqual([{ jobId: "new", startedAt: 3 }]);
+  });
 });
