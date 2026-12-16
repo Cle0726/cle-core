@@ -20,6 +20,8 @@ import * as richMath from "../../lib/rich-math/rich-math.ts";
 import * as sessionTitles from "../../lib/session-titles.ts";
 import * as tokenFormat from "../../lib/token-format.ts";
 import * as tuningConfig from "../../lib/tuning-config.ts";
+import { installUsageCacheOwner } from "../usage/cache-owner.ts";
+import { aggregateCacheMetrics, cacheMetrics, type CacheCountTotals } from "../usage/cache-rate.ts";
 import * as artifactDisplay from "./artifact-display.ts";
 import * as biqiNotices from "./biqi-notices.ts";
 import * as chatResume from "./chat-resume.ts";
@@ -51,6 +53,16 @@ import { usageCacheBridge, registerUsageCacheMetrics } from "./usage-cache-bridg
 // K6-15 run-notify: publish window.__pinkieRunNotify / __pinkieNotifyPermission before the
 // deferred laolao-run-notify.js runs, so it yields at its own guard (run-notify-global.ts).
 installRunNotifyGlobals();
+// K6 laolao-usage-cache: the native cache-rate engine (cle-core#81) backs
+// enginesSync.usageCache from startup, so it no longer needs the injection.
+registerUsageCacheMetrics({
+  cacheMetrics: (totals) => cacheMetrics((totals ?? {}) as CacheCountTotals),
+  aggregateCacheMetrics: (models) =>
+    aggregateCacheMetrics((models ?? []) as Array<{ totals?: CacheCountTotals }>),
+});
+// The usage-page cache panel yields to laolao-usage-cache.js when it is still loaded
+// (decided at DOMContentLoaded; see cache-owner.ts).
+installUsageCacheOwner();
 
 export {
   chatResume,

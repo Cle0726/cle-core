@@ -30,6 +30,7 @@ import {
 } from "../chat-thread.ts";
 import { pinkieEarlierHistory, pinkieLegacyHistoryView } from "../chat-timeline-view.ts";
 import type { TimelineItem } from "../chat-timeline.ts";
+import type { CheckpointButtonView } from "../checkpoint-native.ts";
 import { sessionDeepThinkTier } from "../deep-think-helpers.ts";
 import { DeletedMessages } from "../deleted-messages.ts";
 import { entryIdOf } from "../message-actions-helpers.ts";
@@ -37,6 +38,7 @@ import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import { getOrCreateSessionCacheValue } from "../session-cache.ts";
+import { renderThreadNoticesHost } from "../thread-notices-host.ts";
 import {
   editingMessageSignature,
   getAssistantAttachmentAvailabilityRenderVersion,
@@ -44,8 +46,14 @@ import {
 } from "./chat-message.ts";
 import { renderRealtimeTalkConversation } from "./chat-realtime-controls.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
-import { renderTimelineGroup, renderTimelineMessageGroup } from "./chat-timeline-render.ts";
+import {
+  renderTimelineGroup,
+  renderTimelineMessageGroup,
+  type ProcessSnapshotGetter,
+} from "./chat-timeline-render.ts";
 import { renderWelcomeState, resolveAssistantDisplayAvatar } from "./chat-welcome.ts";
+import "./side-by-side-panel.ts";
+import type { SideBySidePanelHandlers, SideBySidePanelView } from "./side-by-side-panel.ts";
 
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
 const deletedMessagesMap = new Map<string, DeletedMessages>();
@@ -116,14 +124,23 @@ type ChatThreadProps = {
   onFocusComposer?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
+  /** K6-8d native side-by-side comparison panel, rendered at the end of the thread. */
+  sideBySidePanel?: SideBySidePanelView | null;
+  sideBySidePanelHandlers?: SideBySidePanelHandlers;
   messageActions?: MessageActionsRuntime;
   messageActionsVersion?: number;
   messageActionModels?: ModelCatalogEntry[];
+  /** K6 checkpoint per-turn button targets; version bumps on list / dialog changes. */
+  checkpoint?: CheckpointButtonView | null;
+  checkpointVersion?: number;
   onEditMessage?: (detail: {
     messageKey: string;
     entryId: string;
     text: string;
   }) => void | boolean | Promise<boolean>;
+  /** K6-12d: live `ProcessCardController` snapshot lookup for one process card. */
+  getProcessSnapshot?: ProcessSnapshotGetter;
+  processCardRenderVersion?: number;
 };
 
 type ChatPinnedMessagesProps = Pick<
@@ -749,6 +766,8 @@ export function renderChatThread(input: ChatThreadProps) {
             props.sessionKey,
             props.isPaneBusy,
             props.messageActionsVersion,
+            props.processCardRenderVersion,
+            props.checkpointVersion,
             props.messageActionModels,
             editingMessageSignature(props.sessionKey),
             props.fullMessageAgentId,
@@ -864,19 +883,26 @@ export function renderChatThread(input: ChatThreadProps) {
                         onEditMessage: props.onEditMessage,
                         messageActions: props.messageActions,
                         messageActionModels: props.messageActionModels,
+                        checkpoint: props.checkpoint,
                         precedingUserEntryId:
                           precedingUsers.get(
                             (group as unknown as MessageGroup).messages[0]?.message,
                           ) ?? "",
                       }),
+                    props.getProcessSnapshot,
                   );
                 }
                 return nothing;
               },
             ),
         )}
-        <div class="pinkie-chat-compaction" data-pinkie-compaction=${props.sessionKey}></div>
-        ${renderRealtimeTalkConversation(props)}
+        ${renderThreadNoticesHost(props.sessionKey)} ${renderRealtimeTalkConversation(props)}
+        ${props.sideBySidePanel
+          ? html`<laolao-side-by-side-panel
+              .view=${props.sideBySidePanel}
+              .handlers=${props.sideBySidePanelHandlers ?? null}
+            ></laolao-side-by-side-panel>`
+          : nothing}
       </div>
     </div>
   `;

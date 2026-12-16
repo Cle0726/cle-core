@@ -1,0 +1,434 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { installSplash, type SplashBootRoot } from "./splash-boot.ts";
+import type { SplashMotion } from "./splash.ts";
+
+const SPLASH_ID = "laolao-splash";
+const CLEARED_EVENT = "laolao:splash-cleared";
+
+type FakeMotion = {
+  motion: SplashMotion;
+  fn: (key: string) => Mock;
+  accessed: Set<string>;
+};
+
+// Any method the controller reaches for becomes a spy, so the tests do not
+// depend on the full `SplashMotion` surface.
+function createFakeMotion(): FakeMotion {
+  const fns = new Map<string, Mock>();
+  const accessed = new Set<string>();
+  const fn = (key: string): Mock => {
+    let spy = fns.get(key);
+    if (!spy) {
+      // `stable` hands back a readiness check that the controller calls.
+      spy = key === "stable" ? vi.fn((predicate: () => boolean) => () => predicate()) : vi.fn();
+      fns.set(key, spy);
+    }
+    return spy;
+  };
+  const motion = new Proxy(
+    {},
+    {
+      get: (_target, key) => {
+        if (typeof key !== "string" || key === "then") {
+          return undefined;
+        }
+        accessed.add(key);
+        return fn(key);
+      },
+    },
+  ) as unknown as SplashMotion;
+  return { motion, fn, accessed };
+}
+
+type FakeRaf = {
+  requestAnimationFrame: Mock;
+  cancelAnimationFrame: Mock;
+  pending: Map<number, ReturnType<typeof setTimeout>>;
+};
+
+function createFakeRaf(): FakeRaf {
+  const pending = new Map<number, ReturnType<typeof setTimeout>>();
+  let nextId = 0;
+  const requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+    nextId += 1;
+    const id = nextId;
+    pending.set(
+      id,
+      setTimeout(() => {
+        pending.delete(id);
+        cb(Date.now());
+      }, 16),
+    );
+    return id;
+  });
+  const cancelAnimationFrame = vi.fn((id: number) => {
+    const handle = pending.get(id);
+    if (handle !== undefined) {
+      clearTimeout(handle);
+      pending.delete(id);
+    }
+  });
+  return { requestAnimationFrame, cancelAnimationFrame, pending };
+}
+
+type FakeRootOptions = {
+  url?: string;
+  motion?: SplashMotion | null;
+};
+
+type FakeRoot = {
+  root: SplashBootRoot;
+  raf: FakeRaf;
+  history: { replaceState: Mock; pushState: Mock; state: null };
+  sessionStorage: { getItem: Mock; removeItem: Mock };
+  localStorage: { getItem: Mock };
+};
+
+function createFakeRoot(options: FakeRootOptions = {}): FakeRoot {
+  vi.useFakeTimers();
+  const raf = createFakeRaf();
+  const history = { replaceState: vi.fn(), pushState: vi.fn(), state: null };
+  const sessionStorage = { getItem: vi.fn(() => null), removeItem: vi.fn() };
+  const localStorage = { getItem: vi.fn(() => null) };
+  const location = new URL(options.url ?? "http://localhost/chat") as unknown as Location;
+  const root: SplashBootRoot = {
+    document,
+    location,
+    history,
+    sessionStorage,
+    localStorage,
+    navigator: globalThis.navigator,
+    performance: globalThis.performance,
+    CustomEvent: globalThis.CustomEvent,
+    Event: globalThis.Event,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
+    requestAnimationFrame: raf.requestAnimationFrame,
+    cancelAnimationFrame: raf.cancelAnimationFrame,
+    addEventListener: window.addEventListener.bind(window),
+    removeEventListener: window.removeEventListener.bind(window),
+    dispatchEvent: window.dispatchEvent.bind(window),
+    getComputedStyle: window.getComputedStyle.bind(window),
+    matchMedia: vi.fn(() => ({
+      matches: false,
+      media: "",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    })),
+  };
+  if (options.motion !== null) {
+    root.PinkieMotion = options.motion ?? createFakeMotion().motion;
+  }
+  return { root, raf, history, sessionStorage, localStorage };
+}
+
+function mountSplashDom(): HTMLElement {
+  const splash = document.createElement("div");
+  splash.id = SPLASH_ID;
+  splash.className = "laolao-splash";
+  const fill = document.createElement("div");
+  fill.id = "laolao-splash-fill";
+  const message = document.createElement("div");
+  message.id = "laolao-splash-message";
+  const percentage = document.createElement("span");
+  percentage.id = "laolao-splash-percentage";
+  splash.append(fill, message, percentage);
+  document.body.append(splash);
+  return splash;
+}
+
+const cleanups: Array<() => void> = [];
+
+function collectClearedEvents(): Set<CustomEvent<unknown>> {
+  const events = new Set<CustomEvent<unknown>>();
+  const onCleared = (event: Event) => {
+    events.add(event as CustomEvent<unknown>);
+  };
+  window.addEventListener(CLEARED_EVENT, onCleared);
+  document.addEventListener(CLEARED_EVENT, onCleared);
+  cleanups.push(() => {
+    window.removeEventListener(CLEARED_EVENT, onCleared);
+    document.removeEventListener(CLEARED_EVENT, onCleared);
+  });
+  return events;
+}
+
+afterEach(() => {
+  while (cleanups.length > 0) {
+    cleanups.pop()?.();
+  }
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("installSplash", () => {
+  it("stays inert in pure cle-core when #laolao-splash is absent", () => {
+    const { root, raf } = createFakeRoot();
+    expect(document.getElementById(SPLASH_ID)).toBeNull();
+    expect(installSplash(root)).toBeNull();
+    expect(raf.requestAnimationFrame).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("returns null when the root has no document", () => {
+    expect(installSplash({})).toBeNull();
+  });
+
+  it("does not take over a splash already claimed by legacy laolao-splash.js", () => {
+    const fake = createFakeMotion();
+    const { root, raf } = createFakeRoot({ motion: fake.motion });
+    const splash = mountSplashDom();
+    splash.dataset.laolaoSplashController = "1";
+
+    expect(installSplash(root)).toBeNull();
+    expect(splash.dataset.laolaoSplashNative).toBeUndefined();
+    expect(fake.accessed.size).toBe(0);
+    expect(raf.requestAnimationFrame).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(document.getElementById(SPLASH_ID)).toBe(splash);
+  });
+
+  it("returns null cleanly when PinkieMotion is missing", () => {
+    const { root, raf } = createFakeRoot({ motion: null });
+    const splash = mountSplashDom();
+
+    expect(() => installSplash(root)).not.toThrow();
+    expect(installSplash(root)).toBeNull();
+    expect(splash.dataset.laolaoSplashNative).toBeUndefined();
+    expect(splash.dataset.laolaoSplashController).toBeUndefined();
+    expect(raf.requestAnimationFrame).not.toHaveBeenCalled();
+  });
+
+  it("mounts the native controller, drives motion, and disposes cleanly", () => {
+    const fake = createFakeMotion();
+    const { root, raf } = createFakeRoot({ motion: fake.motion });
+    const splash = mountSplashDom();
+
+    const controller = installSplash(root);
+    expect(controller).not.toBeNull();
+    expect(splash.dataset.laolaoSplashController).toBe("1");
+    expect(splash.dataset.laolaoSplashNative).toBe("1");
+
+    vi.advanceTimersByTime(250);
+    expect(fake.fn("progress")).toHaveBeenCalled();
+    expect(fake.fn("text")).toHaveBeenCalled();
+
+    // A second install must not create a competing controller.
+    expect(installSplash(root)).toBeNull();
+
+    expect(() => controller?.dispose()).not.toThrow();
+    expect(raf.pending.size).toBe(0);
+    expect(() => vi.advanceTimersByTime(10_000)).not.toThrow();
+    expect(raf.pending.size).toBe(0);
+  });
+
+  it("clears the splash immediately on the docked fast-path", () => {
+    const { root, history } = createFakeRoot({
+      url: "http://localhost/chat?laolao-dock=1",
+    });
+    const cleared = collectClearedEvents();
+    mountSplashDom();
+
+    const controller = installSplash(root);
+    vi.advanceTimersByTime(5_000);
+
+    expect(document.getElementById(SPLASH_ID)).toBeNull();
+
+    expect(history.replaceState).toHaveBeenCalled();
+    const lastCall = history.replaceState.mock.calls.at(-1);
+    expect(String(lastCall?.[2])).not.toContain("laolao-dock");
+
+    const details = [...cleared].map((event) => event.detail);
+    expect(details).toContainEqual(expect.objectContaining({ docked: true }));
+
+    controller?.dispose();
+  });
+
+  it("defers mounting until DOMContentLoaded while the document is loading", () => {
+    const fake = createFakeMotion();
+    const { root } = createFakeRoot({ motion: fake.motion });
+    const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    const addListener = vi.spyOn(document, "addEventListener");
+
+    expect(installSplash(root)).toBeNull();
+    const domReadyCalls = addListener.mock.calls.filter(([type]) => type === "DOMContentLoaded");
+    expect(domReadyCalls).toHaveLength(1);
+    expect(domReadyCalls[0]?.[2]).toEqual({ once: true });
+
+    // The parser reaches the splash markup right before DOMContentLoaded.
+    const splash = mountSplashDom();
+    expect(splash.dataset.laolaoSplashNative).toBeUndefined();
+    readyState.mockReturnValue("interactive");
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+
+    expect(splash.dataset.laolaoSplashController).toBe("1");
+    expect(splash.dataset.laolaoSplashNative).toBe("1");
+
+    // `once: true` — a stray second event must not mount another controller.
+    splash.dataset.laolaoSplashNative = "probe";
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(splash.dataset.laolaoSplashNative).toBe("probe");
+  });
+
+  it("does not register a DOMContentLoaded listener when the document is already parsed", () => {
+    const { root } = createFakeRoot();
+    const addListener = vi.spyOn(document, "addEventListener");
+
+    expect(installSplash(root)).toBeNull();
+    expect(addListener.mock.calls.some(([type]) => type === "DOMContentLoaded")).toBe(false);
+  });
+
+  it("renders the metre brand mark from root.__pinkieMetreBrand in metre mode", () => {
+    const METRE_BRAND_KEY = "__pinkieMetreBrand";
+    const fake = createFakeMotion();
+    const { root } = createFakeRoot({ motion: fake.motion });
+    const mark = vi.fn(() => "<svg data-test-brand></svg>");
+    const brandedRoot = Object.assign(root, {
+      [METRE_BRAND_KEY]: { mark },
+      localStorage: {
+        getItem: (k: string) => (k === "laolao:active-mode" ? "metre" : null),
+      },
+    }) as SplashBootRoot;
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    try {
+      const splash = mountSplashDom();
+      if (!splash.querySelector(".laolao-splash__content")) {
+        const content = document.createElement("div");
+        content.className = "laolao-splash__content";
+        splash.append(content);
+      }
+      const controller = installSplash(brandedRoot);
+      expect(controller).not.toBeNull();
+      vi.advanceTimersByTime(250);
+
+      expect(mark).toHaveBeenCalledWith({ title: "" });
+      expect(splash.querySelector(".laolao-splash__metre-mark [data-test-brand]")).not.toBeNull();
+
+      controller?.dispose();
+    } finally {
+      document.documentElement.removeAttribute("data-laolao-mode");
+      document.documentElement.removeAttribute("data-laolao-splash-metre");
+    }
+  });
+});
+
+function extractBlock(source: string, start: number): string {
+  const open = source.indexOf("{", start);
+  if (open < 0) {
+    return "";
+  }
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "{") {
+      depth += 1;
+    } else if (source[i] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(start, i + 1);
+      }
+    }
+  }
+  return source.slice(start);
+}
+
+describe("splash.css guardrails", () => {
+  function resolveSplashCss(): string {
+    const fromRepoRoot = path.resolve(process.cwd(), "ui/src/styles/boot/748-splash.css");
+    if (fs.existsSync(fromRepoRoot)) {
+      return fromRepoRoot;
+    }
+    return path.resolve(process.cwd(), "src/styles/boot/748-splash.css");
+  }
+
+  const css = fs.readFileSync(resolveSplashCss(), "utf8");
+
+  it("never uses !important", () => {
+    expect(css).not.toContain("!important");
+  });
+
+  it("uses root-relative splash asset URLs", () => {
+    expect(css).not.toContain('url("./');
+    expect(css).not.toMatch(/url\(\s*["']?\.\.?\//);
+    const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((match) => match[1]);
+    for (const url of urls) {
+      expect(url.startsWith("/") || url.startsWith("data:")).toBe(true);
+    }
+  });
+
+  it("defines the base and leaving splash rules", () => {
+    expect(css).toMatch(/\.laolao-splash\s*[{,]/);
+    expect(css).toContain(".laolao-splash.is-leaving");
+  });
+
+  it("overrides progress animations under reduced motion without !important", () => {
+    expect(css).not.toMatch(/!\s*important/i);
+
+    const fxIndex = css.indexOf(".laolao-splash--fx .laolao-splash__progress-fill::before");
+    expect(fxIndex).toBeGreaterThanOrEqual(0);
+
+    const reducedMotion = [
+      ...css.matchAll(/@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/g),
+    ].find((match) => (match.index ?? -1) > fxIndex);
+    expect(reducedMotion).toBeDefined();
+
+    const block = extractBlock(css, reducedMotion?.index ?? 0);
+    const inner = block.slice(block.indexOf("{") + 1, block.lastIndexOf("}"));
+    const selectors = [...inner.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+      .flatMap((match) => (match[1] ?? "").split(","))
+      .map((selector) => selector.trim())
+      .filter((selector) => selector.includes(":not(#_sp1):not(#_sp2)"));
+
+    expect(
+      selectors.some(
+        (selector) =>
+          selector.includes(".laolao-splash__progress-fill") && !selector.includes("::before"),
+      ),
+    ).toBe(true);
+    expect(
+      selectors.some((selector) => /\.laolao-splash__progress-fill\S*::before/.test(selector)),
+    ).toBe(true);
+  });
+});
+
+describe("installSplash with a late PinkieMotion", () => {
+  let restoreReadyState: (() => void) | undefined;
+
+  // Restore explicitly so the getter spy never leaks under `isolate: false`.
+  afterEach(() => {
+    restoreReadyState?.();
+    restoreReadyState = undefined;
+  });
+
+  it("mounts once PinkieMotion arrives by DOMContentLoaded and does not remount on load", () => {
+    const { root } = createFakeRoot({ motion: null });
+    const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    restoreReadyState = () => readyState.mockRestore();
+    const splash = mountSplashDom();
+
+    // A later `<script defer>` has not defined PinkieMotion yet.
+    expect(() => installSplash(root)).not.toThrow();
+    expect(splash.dataset.laolaoSplashNative).toBeUndefined();
+    expect(splash.dataset.laolaoSplashController).toBeUndefined();
+
+    // The deferred script runs, then the parser fires DOMContentLoaded.
+    root.PinkieMotion = createFakeMotion().motion;
+    document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+
+    expect(splash.dataset.laolaoSplashController).toBe("1");
+    expect(splash.dataset.laolaoSplashNative).toBe("1");
+
+    // A later `load` must not mount a second controller.
+    splash.dataset.laolaoSplashNative = "probe";
+    window.dispatchEvent(new Event("load"));
+    expect(splash.dataset.laolaoSplashNative).toBe("probe");
+    expect(document.querySelectorAll(`#${SPLASH_ID}`)).toHaveLength(1);
+  });
+});

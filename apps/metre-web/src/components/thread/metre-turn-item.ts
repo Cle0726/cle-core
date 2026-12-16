@@ -27,6 +27,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
 import "../thinking/metre-thinking-block.js";
 import "../tool-cards/metre-tool-card.js";
@@ -617,10 +618,14 @@ export class MetreTurnItem extends LitElement {
   ): TemplateResult | typeof nothing {
     switch (item.kind) {
       case "agent_thinking":
-        return html`<metre-thinking-block
-          block-id=${item.id}
-          .payload=${normalizeThinkingPayload(item.envelope.payload)}
-        ></metre-thinking-block>`;
+        // Replay sequence IDs are scoped to a thread, but the timeline reuses its rows.
+        return html`${keyed(
+          item.threadId,
+          html`<metre-thinking-block
+            block-id=${item.id}
+            .payload=${normalizeThinkingPayload(item.envelope.payload)}
+          ></metre-thinking-block>`,
+        )}`;
       case "tool_call":
         return html`<metre-tool-card
           .id=${item.id}

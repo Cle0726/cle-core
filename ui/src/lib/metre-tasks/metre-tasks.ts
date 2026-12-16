@@ -172,6 +172,7 @@ export interface Workbench {
     render: (box: HTMLElement) => void,
   ) => Promise<void> | void;
   renderTabs?: () => void;
+  refreshPage?: (id: string) => void;
   tabActions?: Map<string, (tab?: unknown) => HTMLElement | null>;
 }
 
@@ -242,6 +243,8 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
   }
 
   const wb = (): Workbench | undefined | null => deps.workbench();
+  // 开着的那一页跟着状态重画（工作台只在它正显示时才重画）
+  const refresh = (): void => wb()?.refreshPage?.("tasks");
 
   // 只认当前会话的那一份：换了会话，旧的不再显示
   function current(): Row[] | null {
@@ -257,6 +260,7 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     }
     state.busy = true;
     state.error = "";
+    refresh();
     try {
       const r = await w.rpc("pinkie.work.status", {}, 8000);
       if (r && typeof r === "object" && (r as WorkStatus).sessionKey) {
@@ -272,17 +276,20 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     } finally {
       state.busy = false;
       wb()?.renderTabs?.();
+      refresh();
     }
   }
 
   async function showDetail(row: Row): Promise<void> {
     if (state.open === row.key) {
       state.open = "";
+      refresh();
       return;
     }
     state.open = row.key;
     state.detail = "";
     state.detailBusy = true;
+    refresh();
     try {
       const r = (await wb()?.rpc?.("pinkie.work.detail", { kind: row.kind, id: row.id }, 10000)) as
         | WorkDetailResult
@@ -297,6 +304,7 @@ export function createMetreTasks(deps: MetreTasksDeps): MetreTasksApi {
     } finally {
       if (state.open === row.key) {
         state.detailBusy = false;
+        refresh();
       }
     }
   }

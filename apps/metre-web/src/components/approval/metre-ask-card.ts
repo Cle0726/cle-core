@@ -12,6 +12,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.ts";
 
 export interface AskAnswerDetail {
   readonly answer: string;
@@ -152,13 +153,12 @@ export class MetreAskCard extends LitElement {
       <div class="ask-card__question">${this.question}</div>
       ${this.options.length > 0
         ? html`
-            <div class="ask-card__options" role="list" aria-label="可选答案">
+            <div class="ask-card__options" role="group" aria-label="可选答案">
               ${this.options.map(
                 (option) => html`
                   <button
                     type="button"
                     class="ask-card__option"
-                    role="listitem"
                     ?disabled=${this.busy}
                     @click=${() => this.emitAnswer(option)}
                   >
@@ -180,7 +180,7 @@ export class MetreAskCard extends LitElement {
             this.freeTextDraft = (event.target as HTMLInputElement).value;
           }}
           @keydown=${(event: KeyboardEvent) => {
-            if (event.key === "Enter" && this.freeTextDraft.trim()) {
+            if (event.key === "Enter" && !isImeEvent(event) && this.freeTextDraft.trim()) {
               this.emitAnswer(this.freeTextDraft.trim());
             }
           }}

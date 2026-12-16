@@ -48,6 +48,35 @@ export interface GatewayClientPorts {
 
 export type GatewayConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
 
+/**
+ * Why a request was rejected for lack of a live socket:
+ * - `"not-connected"`: rejected before sending (no socket / handshake not done yet).
+ * - `"disconnected"`: the socket closed while the request was in flight; the gateway may or may
+ *   not have received it, so callers retrying must reuse the same idempotency key.
+ */
+export type GatewayConnectionErrorCode = "not-connected" | "disconnected";
+
+const CONNECTION_ERROR_MESSAGES: Readonly<Record<GatewayConnectionErrorCode, string>> = {
+  "not-connected": "gateway not connected",
+  disconnected: "gateway disconnected",
+};
+
+/** Rejection for a request that never got (or lost) its socket. The message text is kept as-is. */
+export class GatewayConnectionError extends Error {
+  readonly code: GatewayConnectionErrorCode;
+
+  constructor(code: GatewayConnectionErrorCode) {
+    super(CONNECTION_ERROR_MESSAGES[code]);
+    this.name = "GatewayConnectionError";
+    this.code = code;
+  }
+}
+
+/** True when `error` is a connection loss (before or during the request), not a server reply. */
+export function isGatewayConnectionError(error: unknown): error is GatewayConnectionError {
+  return error instanceof GatewayConnectionError;
+}
+
 interface PendingRequest {
   readonly resolve: (payload: unknown) => void;
   readonly reject: (error: Error) => void;
@@ -131,7 +160,7 @@ export class GatewayClient {
 
   request(method: string, params: Readonly<Record<string, unknown>> = {}): Promise<unknown> {
     if (!this.socket || this.socket.readyState !== 1 || !this.hello) {
-      return Promise.reject(new Error("gateway not connected"));
+      return Promise.reject(new GatewayConnectionError("not-connected"));
     }
     const id = `m-${++this.requestId}`;
     return new Promise<unknown>((resolve, reject) => {
@@ -279,7 +308,7 @@ export class GatewayClient {
     this.hello = null;
     this.connectSent = false;
     this.clearConnectTimeout();
-    this.rejectAllPending(new Error("gateway disconnected"));
+    this.rejectAllPending(new GatewayConnectionError("disconnected"));
     this.updateState("reconnecting");
     const base = this.ports.reconnectBaseDelayMs ?? RECONNECT_BASE_DELAY_MS;
     const max = this.ports.reconnectMaxDelayMs ?? RECONNECT_MAX_DELAY_MS;

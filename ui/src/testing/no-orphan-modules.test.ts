@@ -573,16 +573,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-session-manager / laolao-session-controls(源码内提及)",
     "仅被孤儿簇引用: lib/metre-workspace/index.ts",
   ],
-  [
-    "lib/metre-worktree/index.ts",
-    "laolao-metre-worktree.js (同目录推断,源码未逐文件标注)",
-    "无任何引用(桶文件/孤立)",
-  ],
-  [
-    "lib/metre-worktree/metre-worktree.ts",
-    "laolao-metre-worktree.js",
-    "仅被孤儿簇引用: lib/metre-worktree/index.ts",
-  ],
   ["lib/mode-switch/mode-session.ts", "laolao-mode-switcher.js", "无生产引用,仅 1 个测试引用"],
   [
     "lib/mode-transition/mode-transition-fx.ts",
@@ -803,11 +793,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "laolao-workbench-code.js (同目录推断,源码未逐文件标注)",
     "仅被孤儿簇引用: lib/workbench/code-editor.ts, lib/workbench/index.ts",
   ],
-  [
-    "lib/workbench/notebook.ts",
-    "laolao-workbench-code.js (同目录推断,源码未逐文件标注)",
-    "仅被孤儿簇引用: lib/workbench/index.ts",
-  ],
   ["lib/workbench/status-bar.ts", "laolao-workbench.js", "仅被孤儿簇引用: lib/workbench/index.ts"],
   [
     "lib/workbench/terminal.ts",
@@ -857,9 +842,7 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
   ],
   ["pages/chat/checkpoint-controller.ts", "laolao-checkpoint.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/crew-summary.ts", "laolao-crew.js", "无生产引用,仅 1 个测试引用"],
-  ["pages/chat/deep-think-arm.ts", "laolao-deep-think.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/desktop-apps-controller.ts", "laolao-desktop-apps.js", "无生产引用,仅 1 个测试引用"],
-  ["pages/chat/session-cards.ts", "laolao-session-cards.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/session-tools-mention.ts", "laolao-session-tools.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/session-tools-paste.ts", "laolao-session-tools.js", "无生产引用,仅 1 个测试引用"],
   ["pages/chat/sidebar-effort.ts", "laolao-sidebar.js", "无生产引用,仅 1 个测试引用"],
@@ -879,7 +862,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
   ],
   ["pages/config/rest-state.ts", "laolao-rest.js", "无生产引用,仅 1 个测试引用"],
   ["pages/config/update-dialog.ts", "laolao-update-dialog.js", "无生产引用,仅 1 个测试引用"],
-  ["pages/config/user-settings-rules.ts", "laolao-settings-user.js", "无生产引用,仅 1 个测试引用"],
   ["pages/usage/cache-rate.ts", "laolao-usage-cache.js", "无生产引用,仅 1 个测试引用"],
   [
     "pages/usage/local-usage-snapshot.ts",

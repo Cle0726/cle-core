@@ -463,7 +463,7 @@ export function createMetrePr(deps: MetrePrDeps): MetrePrApi {
         const box2 = el("input");
         box2.type = "checkbox";
         box2.checked = s.picked.has(i);
-        box2.setAttribute("aria-label", "改这一条");
+        box2.setAttribute("aria-label", `改这一条（第 ${i + 1} 项）${f.title?.trim() ?? ""}`);
         box2.addEventListener("change", () => {
           if (box2.checked) {
             s.picked.add(i);

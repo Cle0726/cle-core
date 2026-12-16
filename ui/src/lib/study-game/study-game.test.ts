@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -82,17 +82,9 @@ describe("study-game source hygiene", () => {
   });
 });
 
-describe("study-game-core.css invariants", () => {
-  const candidatePaths = [
-    resolve(process.cwd(), "ui/src/styles/study-game-core.css"),
-    resolve(process.cwd(), "src/styles/study-game-core.css"),
-  ];
-
+describe("numbered study game FX stylesheet invariants", () => {
   it("exists, is substantial, and avoids light-dark()/!important with balanced braces", () => {
-    const cssPath = candidatePaths.find((path) => existsSync(path));
-    expect(cssPath, `expected one of: ${candidatePaths.join(", ")}`).toBeTruthy();
-
-    const css = readFileSync(cssPath as string, "utf8");
+    const css = readFileSync(resolve(here, "../../styles/boot/896-study-game-fx.css"), "utf8");
     expect(css.length).toBeGreaterThan(5000);
     expect(css.includes("light-dark(")).toBe(false);
     expect(css.includes("!important")).toBe(false);
@@ -100,5 +92,11 @@ describe("study-game-core.css invariants", () => {
     const openBraces = css.split("{").length - 1;
     const closeBraces = css.split("}").length - 1;
     expect(openBraces).toBe(closeBraces);
+  });
+
+  it("keeps reward-card styling on either dark theme signal", () => {
+    const css = readFileSync(resolve(here, "../../styles/boot/896-study-game-fx.css"), "utf8");
+    const night = /html:is\(\[data-pinkie-night\], \[data-theme-mode="dark"\]\) \.pk-award/g;
+    expect(css.match(night)).toHaveLength(8);
   });
 });

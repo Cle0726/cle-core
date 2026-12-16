@@ -6,6 +6,7 @@ import "./metre-queue-strip.ts";
 import {
   MetreQueueStrip,
   QUEUE_CLEAR_EVENT,
+  QUEUE_RESUME_EVENT,
   QUEUE_EDIT_EVENT,
   QUEUE_REMOVE_EVENT,
   QUEUE_REORDER_EVENT,
@@ -32,6 +33,34 @@ afterEach(() => {
 });
 
 describe("metre-queue-strip", () => {
+  it.each(["collapsed", "expanded"])("keeps the visible steer name and describes its consequence: %s", async (state) => {
+    await import("./metre-composer-bar.ts");
+    const bar = document.createElement("metre-composer-bar");
+    bar.connectionState = "offline";
+    bar.queuedItems = [{ id: "one", text: "第一条" }, { id: "two", text: "第二条", kind: "steered" }];
+    const intent = vi.fn();
+    for (const type of [QUEUE_STEER_EVENT, QUEUE_REMOVE_EVENT, QUEUE_CLEAR_EVENT, "metre-composer-submit"]) {
+      bar.addEventListener(type, intent);
+    }
+    document.body.append(bar);
+    await bar.updateComplete;
+    const strip = bar.shadowRoot!.querySelector("metre-queue-strip")!;
+    await strip.updateComplete;
+    if (state === "expanded") {
+      strip.shadowRoot!.querySelector<HTMLButtonElement>(".toggle")!.click();
+      await strip.updateComplete;
+    }
+    const buttons = [...strip.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.steer")];
+    expect(buttons.map((button) => button.disabled)).toEqual(state === "expanded" ? [false, true] : [false]);
+    for (const button of buttons) {
+      const visible = button.textContent?.trim();
+      expect(visible).toBe("插话");
+      expect(button.getAttribute("aria-label") ?? visible).toBe(visible);
+      expect(button.getAttribute("aria-description")).toBe("打断当前这一轮并马上发送");
+    }
+    expect(intent).not.toHaveBeenCalled();
+  });
+
   it("renders nothing when queue is empty", async () => {
     const { el } = await mountStrip([]);
     expect(el.shadowRoot!.querySelector(".strip")).toBeNull();
@@ -102,10 +131,119 @@ describe("metre-queue-strip", () => {
     expect((el.shadowRoot!.querySelector(".steer") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("shows one resume action and cannot move a neighbor past a pending delivery", async () => {
+    const { el } = await mountStrip([
+      { id: "a", text: "first", sendState: "unconfirmed" },
+      { id: "b", text: "second" },
+    ]);
+    el.paused = true;
+    await el.updateComplete;
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelectorAll(".resume")).toHaveLength(1);
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('[data-id="b"] .up')?.disabled).toBe(
+      true,
+    );
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('[data-id="a"] .remove')?.disabled).toBe(
+      true,
+    );
+    const resume = vi.fn();
+    el.addEventListener(QUEUE_RESUME_EVENT, resume);
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".resume")!.click();
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps 30px bar height contract with zero !important and zero hardcoded hex colors", () => {
     const cssText = String(MetreQueueStrip.styles);
     expect(cssText).toContain("height: 30px");
     expect(cssText).not.toContain("!important");
     expect(cssText).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
+
+  it.each(["up", "down"] as const)("keeps consecutive %s activations on the same queued message", async (direction) => {
+    const { el } = await mountStrip(["a", "b", "c", "d"].map((id) => ({ id, text: id })));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const id = direction === "up" ? "c" : "b";
+    const button = root.querySelector<HTMLButtonElement>(`[data-id="${id}"] .${direction}`)!;
+    button.focus();
+    const intents: string[] = [];
+    el.addEventListener(QUEUE_REORDER_EVENT, (event) => {
+      const detail = (event as CustomEvent<{ id: string; direction: "up" | "down" }>).detail;
+      intents.push(detail.id);
+      const from = el.items.findIndex(item => item.id === detail.id);
+      const to = from + (detail.direction === "up" ? -1 : 1);
+      const reordered = [...el.items];
+      [reordered[from], reordered[to]] = [reordered[to]!, reordered[from]!];
+      el.items = reordered;
+    });
+
+    const activateFocus = () => (root.activeElement as HTMLButtonElement | null)?.click();
+    activateFocus();
+    await el.updateComplete;
+    const focusAfterFirst = root.activeElement?.closest<HTMLElement>(".row")?.dataset.id;
+    activateFocus();
+    await el.updateComplete;
+    expect([focusAfterFirst, ...intents]).toEqual([id, id, id]);
+    expect(el.items.map(item => item.id)).toEqual(direction === "up" ? ["c", "a", "b", "d"] : ["a", "c", "d", "b"]);
+    expect(button.disabled).toBe(true);
+  });
+
+  it("does not transfer cancellation focus to a neighbor when an item drains", async () => {
+    const { el } = await mountStrip(["a", "b", "c"].map(id => ({id,text:id})));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const button = root.querySelector<HTMLButtonElement>('[data-id="b"] .remove')!;
+    button.focus();
+    const removed = vi.fn();
+    el.addEventListener(QUEUE_REMOVE_EVENT, removed);
+    el.items = el.items.filter(item => item.id !== "b");
+    await el.updateComplete;
+    (root.activeElement as HTMLButtonElement | null)?.click();
+    expect(removed).not.toHaveBeenCalled();
+    expect(button.isConnected).toBe(false);
+  });
+
+  it("does not reclaim focus after the user has moved outside before a queue reorder paints", async () => {
+    const {el,container} = await mountStrip(["a", "b", "c"].map(id => ({id,text:id})));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    root.querySelector<HTMLButtonElement>('[data-id="b"] .edit')!.focus();
+    el.items = [el.items[1]!, el.items[0]!, el.items[2]!];
+    const outside = document.createElement("button");
+    container.append(outside);
+    outside.focus();
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
+  });
+
+
+  it("keeps the same button if moving its row temporarily drops DOM focus", async () => {
+    const { el } = await mountStrip(["a", "b", "c"].map((id) => ({ id, text: id })));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const list = root.querySelector<HTMLOListElement>("ol")!;
+    const button = root.querySelector<HTMLButtonElement>('[data-id="c"] .edit')!;
+    button.focus();
+    const insert = list.insertBefore.bind(list);
+    let moved = false;
+    // Some engines blur a focused descendant when insertBefore relocates its row.
+    // jsdom does not reliably reproduce that native side effect.
+    list.insertBefore = (node, before) => {
+      if (node.contains(button) && node.parentNode === list) {
+        moved = true;
+        button.blur();
+      }
+      return insert(node, before);
+    };
+    el.items = [el.items[2]!, el.items[0]!, el.items[1]!];
+    await el.updateComplete;
+    expect(moved).toBe(true);
+    expect(root.activeElement).toBe(button);
+  });
+
 });

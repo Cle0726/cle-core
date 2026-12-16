@@ -328,7 +328,7 @@ describe("installDesktopApps", () => {
     expect(appsListCalls(gwRequest)).toBe(0);
   });
 
-  it("keeps the stylesheet imported, free of !important and :host-context", () => {
+  it("keeps the stylesheet imported and free of forbidden CSS overrides", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const css = readFileSync(resolve(here, "../../styles/chat/desktop-apps.css"), "utf8");
     const entry = readFileSync(resolve(here, "../../styles.css"), "utf8");

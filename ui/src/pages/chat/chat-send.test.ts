@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionRow, SessionsListResult } from "../../api/types.ts";
 import type { UiSettings } from "../../app/settings.ts";
+import { registerWebGptBeforeSend } from "../../lib/composer-extensions/web-gpt-collab-send-hook.ts";
 import { createSessionCapability } from "../../lib/sessions/index.ts";
 import {
   getChatAttachmentDataUrl,
@@ -3594,6 +3595,104 @@ describe("C.le. stream survives steer (Super Pinkie patch apply-stream-survive-s
       expect(host.chatStream, label).toBe("");
       expect(host.chatStreamStartedAt, label).not.toBe(111);
       expect(typeof host.chatStreamStartedAt, label).toBe("number");
+    }
+  });
+});
+
+describe("handleSendChat web-gpt-collab before-send hook", () => {
+  let unregister: (() => void) | null = null;
+
+  beforeAll(async () => {
+    await loadChatHelpers();
+  });
+
+  afterEach(() => {
+    unregister?.();
+    unregister = null;
+  });
+
+  function makeConnectedHost(overrides?: Partial<TestChatHost>) {
+    const request = vi.fn(async (method: string) =>
+      method === "chat.history" ? { messages: [] } : { runId: "run-1" },
+    );
+    return {
+      host: makeHost({
+        client: { request } as unknown as TestChatHost["client"],
+        sessionKey: "agent:main:main",
+        ...overrides,
+      }),
+      request,
+    };
+  }
+
+  it("proceeds to native chat.send when hook returns native", async () => {
+    unregister = registerWebGptBeforeSend(async () => "native");
+    const { host, request } = makeConnectedHost({ chatMessage: "hello native" });
+
+    await handleSendChat(host);
+
+    expect(request).toHaveBeenCalledWith("chat.send", expect.anything());
+  });
+
+  it("skips chat.send, clears unchanged draft & reply target, keeps attachments untouched, and reloads chat.history on web-direct", async () => {
+    const hook = vi.fn(async (ctx: { hasAttachments?: boolean; message: string }) => {
+      expect(ctx.hasAttachments).toBe(true);
+      expect(ctx.message).toContain("prev");
+      return "web-direct" as const;
+    });
+    unregister = registerWebGptBeforeSend(hook);
+    const { host, request } = makeConnectedHost({
+      chatMessage: "ask web gpt",
+      chatAttachments: [
+        { id: "att-1", dataUrl: "data:image/png;base64,AA==", mimeType: "image/png" },
+      ],
+      chatReplyTarget: { messageId: "m-1", text: "prev", senderLabel: "Pinkie" },
+    });
+
+    await handleSendChat(host);
+
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalledWith("chat.send", expect.anything());
+    expect(request).toHaveBeenCalledWith("chat.history", expect.anything());
+    expect(host.chatMessage).toBe("");
+    expect(host.chatReplyTarget).toBeNull();
+    expect(host.chatAttachments).toHaveLength(1);
+    expect(host.chatAttachments[0]).toMatchObject({ id: "att-1" });
+  });
+
+  it("preserves edited draft when user modifies chatMessage while web-direct is in flight", async () => {
+    const deferred = createDeferred<"web-direct">();
+    unregister = registerWebGptBeforeSend(() => deferred.promise);
+    const { host } = makeConnectedHost({ chatMessage: "original draft" });
+
+    const sending = handleSendChat(host);
+    host.chatMessage = "new draft typed mid-turn";
+    deferred.resolve("web-direct");
+    await sending;
+
+    expect(host.chatMessage).toBe("new draft typed mid-turn");
+  });
+
+  it("preserves draft, attachments, and reply target when hook returns blocked or cancelled", async () => {
+    for (const outcome of ["blocked", "cancelled"] as const) {
+      unregister?.();
+      unregister = registerWebGptBeforeSend(async () => outcome);
+      const attachments = [
+        { id: "att-1", dataUrl: "data:image/png;base64,AA==", mimeType: "image/png" },
+      ];
+      const replyTarget = { messageId: "m-1", text: "prev", senderLabel: "Pinkie" };
+      const { host, request } = makeConnectedHost({
+        chatMessage: "keep me",
+        chatAttachments: attachments,
+        chatReplyTarget: replyTarget,
+      });
+
+      await handleSendChat(host);
+
+      expect(request, outcome).not.toHaveBeenCalledWith("chat.send", expect.anything());
+      expect(host.chatMessage, outcome).toBe("keep me");
+      expect(host.chatAttachments, outcome).toEqual(attachments);
+      expect(host.chatReplyTarget, outcome).toEqual(replyTarget);
     }
   });
 });

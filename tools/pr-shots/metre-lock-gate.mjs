@@ -120,6 +120,21 @@ try {
               .filter(Boolean),
             inputs: dialog?.querySelectorAll(".lock-gate__input").length ?? 0,
             buttons: dialog?.querySelectorAll("button").length ?? 0,
+            // The card edge must resolve to --metre-line-strong (>= 3:1 on
+            // --metre-bg, day and night), not the low-contrast --metre-line.
+            edge: dialog ? getComputedStyle(dialog).borderTopColor : null,
+            // Resolve the token to the same rgb() form getComputedStyle uses.
+            strongEdge: (() => {
+              if (!dialog) {
+                return null;
+              }
+              const probe = document.createElement("div");
+              probe.style.color = "var(--metre-line-strong)";
+              dialog.append(probe);
+              const resolved = getComputedStyle(probe).color;
+              probe.remove();
+              return resolved;
+            })(),
           };
         });
         const label = `${viewport.width}-${theme}`;
@@ -129,6 +144,11 @@ try {
         }
         if (report.desc !== 0 || report.paragraphs.some((t) => t.includes("默认锁定"))) {
           throw new Error(`unlock dialog still has explanatory copy ${JSON.stringify(report)}`);
+        }
+        if (!report.strongEdge || report.edge !== report.strongEdge) {
+          throw new Error(
+            `unlock dialog edge is not --metre-line-strong: edge=${report.edge} strong=${report.strongEdge}`,
+          );
         }
         await page.screenshot({
           path: path.join(out, `metre-lock-gate-${viewport.width}-${theme}.png`),

@@ -435,6 +435,8 @@ export const vi: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "Bộ quyền định sẵn",
+      permissionPresetSaveFailed: "Không lưu được bộ quyền định sẵn: {error}",
     },
   },
   execApproval: {

@@ -329,8 +329,9 @@ function formatDurationMsZh(durationMs: number): string | null {
   if (seconds < 60) {
     return `${seconds.toFixed(1).replace(/\.0$/, "")} 秒`;
   }
-  const mins = Math.floor(seconds / 60);
-  const remSec = Math.round(seconds % 60);
+  const roundedSeconds = Math.round(seconds);
+  const mins = Math.floor(roundedSeconds / 60);
+  const remSec = roundedSeconds % 60;
   return remSec > 0 ? `${mins} 分 ${remSec} 秒` : `${mins} 分钟`;
 }
 
@@ -648,7 +649,9 @@ export function parseBackgroundPayload(kind: string, payload: unknown): ParsedBa
         ? "后台任务已完成"
         : rawStatus === "failed"
           ? "后台任务失败"
-          : "后台任务运行中";
+          : rawStatus === "pending"
+            ? "后台任务等待执行"
+            : "后台任务运行中";
   const detail =
     readFieldStr(payload, "summary") ??
     readFieldStr(payload, "command") ??

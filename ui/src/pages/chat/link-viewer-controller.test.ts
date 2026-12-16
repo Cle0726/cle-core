@@ -91,7 +91,7 @@ describe("createLinkViewerController", () => {
     const { controller, preview, external } = makeHarness({ browserBridge: () => null });
     const event = makeEvent({ href: "file:///tmp/a.html" });
     expect(controller.handleClick(event)).toBe(true);
-    expect(preview).toHaveBeenCalledWith("file:///tmp/a.html");
+    expect(preview).toHaveBeenCalledWith("file:///tmp/a.html", event.target);
     expect(external).not.toHaveBeenCalled();
   });
 
