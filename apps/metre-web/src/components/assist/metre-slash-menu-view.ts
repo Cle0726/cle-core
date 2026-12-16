@@ -9,7 +9,7 @@
 // of scope here; it only renders the already-filtered list and turns a
 // mouse click into a selection event.
 
-import { LitElement, css, html, type TemplateResult } from "lit";
+import { LitElement, css, html, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import {
   filterSlashCommands,
@@ -76,6 +76,28 @@ export class MetreSlashMenuView extends LitElement {
       color: var(--metre-muted);
     }
   `;
+
+  protected override updated(changed: PropertyValues<this>): void {
+    if (!this.state.isOpen || (!changed.has("state") && !changed.has("commands"))) {
+      return;
+    }
+    const menu = this.renderRoot.querySelector<HTMLElement>(".menu");
+    const row = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!menu || !row || menu.clientHeight === 0) {
+      return;
+    }
+    // Shift only the menu's viewport, not the composer or page. Use the nearest
+    // edge, leaving fully visible rows (and tall rows spanning the viewport) alone.
+    const top = menu.getBoundingClientRect().top + menu.clientTop;
+    const bounds = row.getBoundingClientRect();
+    const start = bounds.top - top;
+    const end = bounds.bottom - (top + menu.clientHeight);
+    if (start > 0 && end > 0) {
+      menu.scrollTop += Math.min(start, end);
+    } else if (start < 0 && end < 0) {
+      menu.scrollTop += Math.max(start, end);
+    }
+  }
 
   override render(): TemplateResult {
     if (!this.state.isOpen) {
