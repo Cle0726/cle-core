@@ -24,3 +24,9 @@
 - 零 DOM 观察器、零 `window.__*` 全局、不自动点击、不加品牌字样和说明文字。
 - 注入原来给别处读的 `window.__pinkieBiqiTranslateNotice` 读取契约：由共享桥 `window.Pinkie.enginesSync.biqiNotices.translateBiqiNotice` 承接（同函数签名）。
 - 规则表、文案、优先级与原注入逐字一致；Metre 下标一一对应。
+
+> **2026-12-14 静态补记**：上文“本单”指 [#78 · `bf6e2c45`](https://github.com/Cle0726/cle-core/commit/bf6e2c45d2a05f4077ea99e29a64021f3b6e1a46)。[#535 末头 · `c2ae8699`](https://github.com/Cle0726/cle-core/commit/c2ae869960252e996c869ee87d6512f2ddd07c7b) 是列车内提交 [`701d6ee9`](https://github.com/Cle0726/cle-core/commit/701d6ee9084e6cad8ef85e6cd7008c5c89c743c1) 的第二父提交；从 [#625 主线合入 · `0a372e9e`](https://github.com/Cle0726/cle-core/commit/0a372e9e2b6fd8bedac6801a7957ae43c38a0116) 的第二父提交 [`b3928a28`](https://github.com/Cle0726/cle-core/commit/b3928a283dcb33cfa9a0847cc422d313d257baed) 沿第一父回溯 4 步即到该列车内提交。两单的合并时间戳与父链顺序相反，归档按父链。
+>
+> 按 #535 末头、列车内提交、#625 主线合入的顺序，`ui/src/main.ts` 的 blob 分别是 `057407f2`、`51cb675f`、`5b1f13f7`；`ui/src/pages/chat/biqi-notices-boot.ts` 则三处均为 `fc2a42be`。
+>
+> [#583 · `fc38454c`](https://github.com/Cle0726/cle-core/commit/fc38454c28f7f860cbe152efa06ccda9bb4859e1) 后来新增 `ui/src/boot/350-biqi-notices.ts`。[内核 `5f2814a2`](https://github.com/Cle0726/cle-core/tree/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src) 的宿主文件和编号入口分别与 #625、#583 的同路径文件一致。仅核 Git 路径与父链，未验证运行时行为。
