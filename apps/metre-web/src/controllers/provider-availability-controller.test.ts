@@ -83,6 +83,29 @@ describe("pure badge/hint/launch projections", () => {
       badge: "needs-login",
       hintZh: describeProviderHintZh("needs-login"),
       canLaunchNow: false,
+      models: [],
+      capabilities: null,
+    });
+  });
+
+  it("carries a snapshot's real models and capabilities through to the menu entry unchanged", () => {
+    const entry = toProviderMenuEntry({
+      provider: "claude",
+      status: "available",
+      models: ["claude-opus-5-5", "claude-sonnet-5-5"],
+      capabilities: {
+        supportsEffort: false,
+        supportsInterject: true,
+        supportsModelSelection: true,
+        supportsApproval: true,
+      },
+    });
+    expect(entry.models).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
+    expect(entry.capabilities).toEqual({
+      supportsEffort: false,
+      supportsInterject: true,
+      supportsModelSelection: true,
+      supportsApproval: true,
     });
   });
 

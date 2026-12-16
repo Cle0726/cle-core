@@ -13,6 +13,7 @@ import { createAgentIdentityCapability } from "../lib/agents/identity.ts";
 import { createAgentCapability } from "../lib/agents/index.ts";
 import { createChannelCapability } from "../lib/channels/index.ts";
 import { createRuntimeConfigCapability } from "../lib/config/index.ts";
+import { syncNightMode } from "../lib/night-mode-boot.ts";
 import { createSessionCapability } from "../lib/sessions/index.ts";
 import { createWorkboardCapability } from "../lib/workboard/capability.ts";
 import { createAgentSelectionCapability } from "./agent-selection.ts";
@@ -73,6 +74,8 @@ function applyStartupPresentation(settings: ReturnType<typeof loadSettings>): vo
   root.style.colorScheme = root.dataset.themeMode;
   root.style.setProperty("--control-ui-text-scale", `${(settings.textScale ?? 100) / 100}`);
   syncCustomThemeStyleTag(settings.customTheme);
+  // K6-17: data-theme-mode just changed; refresh html[data-pinkie-night].
+  syncNightMode();
 }
 
 function createApplicationTheme(

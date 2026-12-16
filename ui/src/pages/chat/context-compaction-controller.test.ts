@@ -5,6 +5,7 @@ import {
   USAGE_CACHE_TTL_MS,
   USAGE_REFRESH_FOLLOWUP_MS,
   type PinkieContextCompactBridge,
+  type ContextCompactionRequestFn,
 } from "./context-compaction-controller.ts";
 import { compactionStorageKey, type CompactionStorage } from "./context-compaction.ts";
 
@@ -77,7 +78,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       now: () => now,
       isLegacyActive: () => false,
@@ -115,7 +116,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       now: () => now,
       setTimeoutFn: timers.setTimeoutFn,
@@ -244,7 +245,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       windowTarget: target,
       now: () => 4_000_000,
@@ -288,7 +289,7 @@ describe("context-compaction-controller", () => {
     const storage = createMemoryStorage();
     let sessionKey = "agent:main:main";
     let runActive = true;
-    let resolveRpc: ((v: unknown) => void) | null = null;
+    let resolveRpc = null as ((v: unknown) => void) | null;
     const request = vi.fn(
       () =>
         new Promise((resolve) => {
@@ -299,7 +300,7 @@ describe("context-compaction-controller", () => {
     const controller = createContextCompactionController({
       getSessionKey: () => sessionKey,
       isRunActive: () => runActive,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       isLegacyActive: () => false,
     });
@@ -348,7 +349,7 @@ describe("context-compaction-controller", () => {
     const storage = createMemoryStorage();
     const key = "agent:learning:lesson-1";
     let now = 5_000_000;
-    let resolveFetch: ((v: unknown) => void) | null = null;
+    let resolveFetch = null as ((v: unknown) => void) | null;
     let listCalls = 0;
 
     const request = vi.fn(() => {
@@ -360,7 +361,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       now: () => now,
       isLegacyActive: () => false,
@@ -485,7 +486,7 @@ describe("context-compaction-controller", () => {
 
     const handle = startContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       windowTarget: target,
       now: () => 7_000_000,

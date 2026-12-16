@@ -872,6 +872,39 @@ describe("K6-20 companion-controller", () => {
     expect(buildClarifyMessage("把按钮改成蓝色", readyClarify, [])).toBe("把按钮改成蓝色");
   });
 
+  it("does not mount a companion in Metre and removes it on mode changes", () => {
+    vi.useFakeTimers();
+    const shell = document.createElement("div");
+    shell.className = "agent-chat__composer-shell";
+    document.body.append(shell);
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const controller = createCompanionController({ rigWarmer: vi.fn() });
+    cleanups.push(() => controller.destroy());
+
+    controller.start();
+    controller.mount();
+    vi.advanceTimersByTime(800);
+    expect(shell.querySelector(".pinkie-buddy")).toBeNull();
+
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    window.dispatchEvent(new Event("laolao:modechange"));
+    controller.beat();
+    expect(shell.querySelector(".pinkie-buddy")).not.toBeNull();
+    shell.querySelector<HTMLButtonElement>(".pinkie-buddy__figure")?.click();
+    expect(document.body.querySelector(":scope > .pinkie-buddy__menu")).not.toBeNull();
+    controller.suspend();
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    window.dispatchEvent(new Event("laolao:modechange"));
+    expect(document.querySelector(".pinkie-buddy")).toBeNull();
+    vi.advanceTimersByTime(800);
+    expect(document.querySelector(".pinkie-buddy")).toBeNull();
+
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    controller.resume();
+    expect(shell.querySelector(".pinkie-buddy .pinkie-buddy__menu")).not.toBeNull();
+  });
+
   it("handles preference toggles, mood/speech transitions, focus timer, narration, rest/visibility guards, suspend/resume, and destroy cleanup", () => {
     vi.useFakeTimers();
     const card = document.createElement("div");

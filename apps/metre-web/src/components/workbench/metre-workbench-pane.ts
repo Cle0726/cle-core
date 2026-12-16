@@ -45,29 +45,31 @@ export class MetreWorkbenchPane extends LitElement {
     .tab-bar {
       display: flex;
       align-items: stretch;
-      gap: 2px;
+      gap: 4px;
       flex-shrink: 0;
-      border-bottom: 1px solid var(--metre-line-strong);
+      border-bottom: 1px solid var(--metre-line);
       background: var(--metre-sidebar);
+      padding: 4px 6px;
       overflow-x: auto;
     }
     .tab {
       display: flex;
       align-items: center;
       gap: 6px;
-      border: none;
-      border-right: 1px solid var(--metre-line);
+      border: 1px solid transparent;
+      border-radius: 999px;
       background: transparent;
       color: var(--metre-muted);
-      padding: 6px 6px 6px 12px;
+      padding: 4px 6px 4px 12px;
       cursor: pointer;
       font-size: 0.85em;
       white-space: nowrap;
       max-width: 220px;
     }
     .tab[aria-selected="true"] {
-      color: var(--metre-text);
-      background: var(--metre-surface);
+      color: var(--metre-accent);
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
     }
     .tab:hover {
       color: var(--metre-text);
@@ -129,6 +131,8 @@ export class MetreWorkbenchPane extends LitElement {
     .empty-state {
       flex: 1 1 auto;
       display: flex;
+      flex-direction: column;
+      gap: 8px;
       align-items: center;
       justify-content: center;
       min-height: 0;
@@ -136,6 +140,11 @@ export class MetreWorkbenchPane extends LitElement {
       font-size: 0.9em;
       text-align: center;
       padding: 24px;
+    }
+    .empty-state .back-to-chat {
+      margin-left: 0;
+      border: 1px solid var(--metre-line);
+      border-radius: 4px;
     }
   `;
 
@@ -165,6 +174,10 @@ export class MetreWorkbenchPane extends LitElement {
   }
 
   private handleTabKeydown(event: KeyboardEvent, index: number): void {
+    // The nested close button owns its native keyboard activation.
+    if (event.target !== event.currentTarget) {
+      return;
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       const tab = this.tabs[index];
@@ -199,12 +212,13 @@ export class MetreWorkbenchPane extends LitElement {
               class="tab"
               role="tab"
               aria-selected=${selected}
+              aria-controls=${selected ? "workbench-active-panel" : nothing}
               tabindex=${selected ? 0 : -1}
               title=${tab.label}
               @click=${() => this.dispatchTabSelect(tab.id)}
               @keydown=${(event: KeyboardEvent) => this.handleTabKeydown(event, index)}
             >
-              <span class="tab-label">${tab.label}</span>
+              <span class="tab-label" id=${selected ? "workbench-active-label" : nothing}>${tab.label}</span>
               ${tab.dirty ? html`<span class="dirty-dot" aria-label="未保存"></span>` : nothing}
               <button
                 type="button"
@@ -217,23 +231,42 @@ export class MetreWorkbenchPane extends LitElement {
             </div>
           `;
         })}
-        <button
-          type="button"
-          class="back-to-chat"
-          aria-label="返回对话"
-          @click=${() => this.dispatchWorkbenchClose()}
-        >
-          返回对话
-        </button>
+        ${this.renderBackToChat()}
       </div>
+    `;
+  }
+
+  private renderBackToChat(): TemplateResult {
+    return html`
+      <button
+        type="button"
+        class="back-to-chat"
+        aria-label="返回对话"
+        @click=${this.dispatchWorkbenchClose}
+      >
+        返回对话
+      </button>
     `;
   }
 
   private renderBody(): TemplateResult {
     if (this.tabs.length === 0) {
-      return html`<div class="empty-state">尚未打开任何文件或终端</div>`;
+      return html`
+        <div class="empty-state">
+          <span>尚未打开任何文件或终端</span>
+          ${this.renderBackToChat()}
+        </div>
+      `;
     }
-    return html`<div class="content"><slot></slot></div>`;
+    const hasActive = this.tabs.some((tab) => tab.id === this.activeTabId);
+    return html`
+      <div
+        class="content"
+        id=${hasActive ? "workbench-active-panel" : nothing}
+        role=${hasActive ? "tabpanel" : nothing}
+        aria-labelledby=${hasActive ? "workbench-active-label" : nothing}
+      ><slot></slot></div>
+    `;
   }
 
   override render(): TemplateResult {

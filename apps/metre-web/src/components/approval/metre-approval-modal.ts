@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import type { ApprovalActionResult, ApprovalController } from "./approval-controller.ts";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval-queue-store.ts";
 import type { AskAnswerDetail } from "./metre-ask-card.ts";
@@ -39,6 +40,30 @@ export function formatDescendantBadge(childTitle?: string): string {
   return `子会话：${trimmed}`;
 }
 
+/**
+ * Derives the allowlist pattern "始终允许" would persist for an exec_approval item:
+ * the structured payload's first argv token when present, else the first
+ * whitespace-delimited token of its command/preview text. Returns null when no
+ * command text is present at all, so the button never offers a pattern it cannot
+ * actually bind to a future command.
+ */
+export function resolveAlwaysAllowPattern(item: ApprovalQueueItem): string | null {
+  if (item.source !== "exec_approval") {
+    return null;
+  }
+  const payload = item.payload;
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    const argv = record.commandArgv;
+    if (Array.isArray(argv) && typeof argv[0] === "string" && argv[0].trim()) {
+      return argv[0].trim();
+    }
+  }
+  const text = formatApprovalPayload(payload);
+  const firstToken = text.trim().split(/\s+/)[0];
+  return firstToken ? firstToken : null;
+}
+
 /** Extracts human-readable approval card text from structured gateway payloads before JSON fallback. */
 export function formatApprovalPayload(payload: unknown): string {
   if (typeof payload === "string") {
@@ -58,6 +83,22 @@ export function formatApprovalPayload(payload: unknown): string {
   } catch {
     return "";
   }
+}
+
+// The gateway's native exec bridge marks the queued request and carries its
+// redacted command text. Match the request identity and use only that same
+// display field as the primary card, never the raw-payload fallbacks.
+function queuedNativeCommandPreview(item: ApprovalQueueItem): string {
+  const payload = item.payload;
+  if (item.source !== "exec_approval" || !payload || typeof payload !== "object") {
+    return "";
+  }
+  const record = payload as Record<string, unknown>;
+  return record.approvalKind === "exec" &&
+    record.approvalId === item.id &&
+    typeof record.command === "string"
+    ? record.command.trim()
+    : "";
 }
 
 /**
@@ -104,22 +145,24 @@ export class MetreApprovalModal extends LitElement {
       inset: 0;
       margin: auto;
       transform: none;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 10px;
-      background: var(--metre-surface);
-      color: var(--metre-text);
+      width: min(460px, calc(100vw - 32px));
       padding: 0;
-      width: min(420px, calc(100vw - 32px));
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      background: var(--metre-card);
+      color: var(--metre-text);
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.2);
+      overflow: hidden;
     }
     dialog.approval-dialog::backdrop {
-      background: rgba(0, 0, 0, 0.32);
+      background: rgba(27, 26, 24, 0.42);
+      backdrop-filter: blur(6px);
     }
     .approval-card {
-      padding: 16px;
+      padding: 20px 22px 18px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
     .approval-card__source {
       font-size: 12px;
@@ -130,30 +173,39 @@ export class MetreApprovalModal extends LitElement {
       align-items: center;
       gap: 4px;
       font-size: 11px;
+      font-weight: 500;
       color: var(--metre-accent);
-      border: 1px solid var(--metre-accent);
+      background: var(--metre-accent-soft);
+      border: 1px solid var(--metre-line);
       border-radius: 999px;
-      padding: 1px 8px;
+      padding: 2px 8px;
       margin-left: 6px;
     }
     .approval-card__body {
       font-size: 13px;
-      line-height: 1.5;
+      line-height: 1.55;
       white-space: pre-wrap;
       word-break: break-word;
+      background: var(--metre-bg);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 12px 14px;
     }
     .approval-card__error {
       font-size: 12px;
       color: var(--metre-danger);
     }
+    .approval-card__reason::placeholder {
+      color: var(--metre-muted);
+    }
     .approval-card__reason {
       width: 100%;
       box-sizing: border-box;
       border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
+      border-radius: 10px;
       background: var(--metre-bg);
       color: var(--metre-text);
-      padding: 6px 8px;
+      padding: 9px 12px;
       font: inherit;
       resize: vertical;
       min-height: 48px;
@@ -165,31 +217,38 @@ export class MetreApprovalModal extends LitElement {
     }
     button.approval-btn {
       border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
+      background: var(--metre-card);
       color: var(--metre-text);
-      border-radius: 6px;
-      padding: 6px 14px;
+      border-radius: 999px;
+      padding: 7px 16px;
       font: inherit;
+      font-size: 13px;
       cursor: pointer;
+      transition:
+        background var(--motion-fast, 120ms) ease,
+        border-color var(--motion-fast, 120ms) ease;
     }
     button.approval-btn:disabled {
       opacity: 0.5;
       cursor: default;
     }
     button.approval-btn--primary {
+      background: var(--metre-accent);
       border-color: var(--metre-accent);
-      color: var(--metre-accent);
+      color: var(--metre-card);
     }
     button.approval-btn--danger {
       border-color: var(--metre-danger);
       color: var(--metre-danger);
+      background: var(--metre-card);
     }
     .approval-queue-rest {
+      background: var(--metre-sidebar);
       border-top: 1px solid var(--metre-line);
-      padding: 8px 16px 12px;
+      padding: 10px 22px 14px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       max-height: 160px;
       overflow: auto;
     }
@@ -199,12 +258,26 @@ export class MetreApprovalModal extends LitElement {
       justify-content: space-between;
       gap: 8px;
       font-size: 12px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 8px;
+      padding: 6px 10px;
     }
     .approval-queue-row__label {
+      min-width: 0;
+      color: var(--metre-muted);
+    }
+    .approval-queue-row__source {
+      display: block;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      color: var(--metre-muted);
+    }
+    .approval-queue-row__command {
+      display: block;
+      color: var(--metre-text);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
     .approval-queue-row__actions {
       display: flex;
@@ -255,7 +328,11 @@ export class MetreApprovalModal extends LitElement {
     const error = this.errorByRequestId[item.id];
     const askPayload = item.source === "user_question" ? asAskUserPayload(item.payload) : null;
     if (askPayload) {
-      return this.renderAskCard(item, askPayload, busy, error);
+      // Free text belongs to this request, not to the primary slot in the queue.
+      return html`${keyed(
+        JSON.stringify([item.threadId, item.id]),
+        this.renderAskCard(item, askPayload, busy, error),
+      )}`;
     }
     const body = formatApprovalPayload(item.payload);
     return html`
@@ -322,6 +399,18 @@ export class MetreApprovalModal extends LitElement {
                 >
                   允许一次
                 </button>
+                ${this.controller?.canAllowAlways && resolveAlwaysAllowPattern(item)
+                  ? html`
+                      <button
+                        type="button"
+                        class="approval-btn approval-btn--primary"
+                        ?disabled=${busy}
+                        @click=${() => this.runAlwaysAllow(item)}
+                      >
+                        始终允许
+                      </button>
+                    `
+                  : nothing}
               `}
         </div>
       </div>
@@ -392,17 +481,25 @@ export class MetreApprovalModal extends LitElement {
   private renderQueuedList(items: readonly ApprovalQueueItem[]): TemplateResult {
     return html`
       <div class="approval-queue-rest" role="list" aria-label="排队中的审批">
-        ${items.map((item) => {
+        ${items.map((item, index) => {
           const busy = this.busyRequestId === item.id;
+          const command = queuedNativeCommandPreview(item);
+          const descriptionId = command ? `queued-approval-command-${index}` : nothing;
           return html`
             <div class="approval-queue-row" role="listitem">
               <span class="approval-queue-row__label">
-                ${sourceLabel(item.source)}${item.isDescendant ? `（子会话）` : ""}
+                <span class="approval-queue-row__source">
+                  ${sourceLabel(item.source)}${item.isDescendant ? `（子会话）` : ""}
+                </span>
+                ${command
+                  ? html`<code class="approval-queue-row__command" id=${descriptionId}>${command}</code>`
+                  : nothing}
               </span>
               <span class="approval-queue-row__actions">
                 <button
                   type="button"
                   class="approval-btn approval-btn--compact"
+                  aria-describedby=${descriptionId}
                   ?disabled=${busy}
                   @click=${() => this.runAction(item, "cancel")}
                 >
@@ -411,6 +508,7 @@ export class MetreApprovalModal extends LitElement {
                 <button
                   type="button"
                   class="approval-btn approval-btn--primary approval-btn--compact"
+                  aria-describedby=${descriptionId}
                   ?disabled=${busy}
                   @click=${() => this.runAction(item, "resolve")}
                 >
@@ -444,6 +542,38 @@ export class MetreApprovalModal extends LitElement {
       this.reasonOpen = false;
       this.reasonDraft = "";
     }
+    this.busyRequestId = null;
+    if (!result.ok) {
+      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
+      return;
+    }
+    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
+    this.errorByRequestId = rest;
+    this.onQueueChanged?.();
+  }
+
+  /**
+   * "始终允许": delegates to `ApprovalController.resolveAlways`, which only releases this
+   * request after the allowlist write it performs first has actually succeeded. A failed
+   * write surfaces inline here exactly like a failed `resolve()`/`cancel()` and never
+   * clears the pending card.
+   */
+  private async runAlwaysAllow(item: ApprovalQueueItem): Promise<void> {
+    if (!this.controller) {
+      return;
+    }
+    const pattern = resolveAlwaysAllowPattern(item);
+    if (!pattern) {
+      return;
+    }
+    this.busyRequestId = item.id;
+    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
+    const result = await this.controller.resolveAlways(
+      item.id,
+      pattern,
+      { decision: "approve" },
+      { descendant: item.isDescendant },
+    );
     this.busyRequestId = null;
     if (!result.ok) {
       this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };

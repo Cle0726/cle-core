@@ -63,8 +63,8 @@ export class MetreTelemetryBar extends LitElement {
       align-items: center;
       gap: 12px;
       padding: 4px 10px;
-      border-top: 1px solid var(--metre-line, #d8dce3);
-      background: var(--metre-surface, #ffffff);
+      border-top: 1px solid var(--metre-line);
+      background: var(--metre-sidebar);
       flex-wrap: wrap;
     }
     :host([compact]) .bar,

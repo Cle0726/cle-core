@@ -211,6 +211,10 @@ export function buildThinkingBlockView(
     expanded,
     pinned,
     hidden,
-    reducedMotionStatic: options.reducedMotion === true,
+    // Once a block has settled (done/aborted) its indicator dot should stop
+    // pulsing regardless of the OS-level reduced-motion flag -- a finished
+    // block has nothing live to indicate, so an endless CSS animation on it
+    // is just wasted cycles/attention, not an a11y-only concern.
+    reducedMotionStatic: options.reducedMotion === true || status !== "thinking",
   };
 }

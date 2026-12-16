@@ -60,14 +60,17 @@ export class MetreVersionSwitcher extends LitElement {
       font-family: var(--metre-serif);
     }
     .step {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      border-radius: 999px;
       width: 24px;
       height: 24px;
       line-height: 1;
       cursor: pointer;
-      transition: border-color var(--motion-fast, 160ms) ease;
+      transition: background var(--motion-fast, 160ms) ease, border-color var(--motion-fast, 160ms) ease;
     }
     .step:disabled {
       cursor: not-allowed;
@@ -75,6 +78,7 @@ export class MetreVersionSwitcher extends LitElement {
       opacity: 0.6;
     }
     .step:not(:disabled):hover {
+      background: var(--metre-sidebar-hover);
       border-color: var(--metre-accent);
     }
     .label {
@@ -92,12 +96,13 @@ export class MetreVersionSwitcher extends LitElement {
     }
     .adopt {
       margin-left: auto;
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 4px 12px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      border-radius: 999px;
+      padding: 4px 14px;
       cursor: pointer;
-      transition: border-color var(--motion-fast, 160ms) ease;
+      transition: background var(--motion-fast, 160ms) ease, border-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
     }
     .adopt:disabled {
       cursor: not-allowed;
@@ -105,11 +110,13 @@ export class MetreVersionSwitcher extends LitElement {
       opacity: 0.6;
     }
     .adopt:not(:disabled):hover {
+      background: var(--metre-sidebar-hover);
       border-color: var(--metre-accent);
     }
     .adopt[data-adopted="true"] {
       color: var(--metre-accent);
       border-color: var(--metre-accent);
+      background: var(--metre-accent-soft);
     }
     .announce {
       position: absolute;

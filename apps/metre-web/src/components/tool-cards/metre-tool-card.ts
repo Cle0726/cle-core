@@ -10,7 +10,7 @@
 // `../panes/`, `../thread/`, `../../state/`, `../approval/`, `metre-app.ts`,
 // or legacy Control UI, per this PR's directory-isolation rule.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   buildToolCardView,
@@ -26,45 +26,67 @@ const STATUS_DOT_COLOR: Readonly<Record<ToolCardStatus, string>> = Object.freeze
   rejected: "var(--metre-muted)",
 });
 
-/** Dispatched when the card's copy-output action is used; carries the already-redacted text. */
+/** Carries only redacted output. Hosts taking over the copy should prevent the default write. */
 export class MetreToolCardCopyEvent extends Event {
   static readonly type = "metre-tool-card-copy";
   constructor(readonly text: string) {
-    super(MetreToolCardCopyEvent.type, { bubbles: true, composed: true });
+    super(MetreToolCardCopyEvent.type, { bubbles: true, composed: true, cancelable: true });
   }
 }
 
 @customElement("metre-tool-card")
 export class MetreToolCard extends LitElement {
   /** Opaque event id, used to build the header's stable DOM id for aria-controls. */
-  @property({ attribute: false }) id = "";
+  @property({ attribute: false }) override id = "";
   /** Raw envelope payload; the view model is derived from this, never stored pre-built. */
   @property({ attribute: false }) payload: unknown;
 
   @state() private expanded = false;
+  @state() private copyResult = "";
+  private copyAttempt = 0;
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("id") || changed.has("payload")) {
+      this.clearCopyResult();
+    }
+  }
+
+  private clearCopyResult(): void {
+    ++this.copyAttempt;
+    this.copyResult = "";
+  }
 
   static override styles = css`
     :host {
       display: block;
     }
     .card {
-      border: 1px solid var(--metre-border);
-      border-radius: 8px;
-      background: var(--metre-surface);
+      border: 1px solid var(--metre-line, var(--metre-border));
+      border-radius: 12px;
+      background: var(--metre-card, var(--metre-surface));
       overflow: hidden;
+      box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
+      transition: border-color var(--motion-fast, 120ms) ease;
+    }
+    .card:hover {
+      border-color: var(--metre-line-strong, var(--metre-border));
     }
     .header {
       display: flex;
       align-items: center;
       gap: 8px;
       width: 100%;
-      padding: 8px 12px;
+      padding: 10px 14px;
       background: none;
       border: none;
       cursor: pointer;
       color: var(--metre-text);
       font: inherit;
       text-align: left;
+      transition: background var(--motion-fast, 120ms) ease;
+    }
+    .header:hover {
+      background: var(--metre-sidebar-hover);
     }
     .header:focus-visible {
       outline: 2px solid var(--metre-accent);
@@ -77,8 +99,12 @@ export class MetreToolCard extends LitElement {
       flex: 0 0 auto;
     }
     .kind {
-      font-size: 12px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--metre-sidebar);
       color: var(--metre-muted);
+      font-size: 11px;
+      font-weight: 500;
       flex: 0 0 auto;
     }
     .title {
@@ -86,6 +112,8 @@ export class MetreToolCard extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      font-size: 13px;
+      font-weight: 500;
     }
     .status {
       font-size: 12px;
@@ -94,21 +122,27 @@ export class MetreToolCard extends LitElement {
     }
     .chevron {
       flex: 0 0 auto;
+      color: var(--metre-muted);
       transition: transform var(--motion-fast, 120ms) ease;
     }
     .chevron.open {
       transform: rotate(90deg);
     }
     .body {
-      padding: 0 12px 12px;
+      padding: 12px 14px;
+      border-top: 1px solid var(--metre-line);
     }
     .body pre {
       margin: 0;
+      padding: 10px 12px;
       font-family: var(--metre-mono);
       font-size: 12px;
+      line-height: 1.55;
       white-space: pre-wrap;
       word-break: break-word;
       color: var(--metre-text);
+      background: var(--metre-bg);
+      border-radius: 8px;
       max-height: 320px;
       overflow: auto;
     }
@@ -118,15 +152,24 @@ export class MetreToolCard extends LitElement {
       color: var(--metre-muted);
     }
     .copy {
-      margin-top: 6px;
-      padding: 2px 8px;
-      border: 1px solid var(--metre-border);
-      border-radius: 4px;
-      background: none;
+      margin-top: 8px;
+      padding: 3px 10px;
+      border: 1px solid var(--metre-line);
+      border-radius: 999px;
+      background: var(--metre-card, var(--metre-surface));
       color: var(--metre-text);
       font: inherit;
       font-size: 12px;
       cursor: pointer;
+      transition: border-color var(--motion-fast, 120ms) ease;
+    }
+    .copy-result {
+      margin-inline-start: 6px;
+      font-size: 12px;
+      color: var(--metre-muted);
+    }
+    .copy:hover {
+      border-color: var(--metre-accent);
     }
     .copy:focus-visible {
       outline: 2px solid var(--metre-accent);
@@ -149,7 +192,7 @@ export class MetreToolCard extends LitElement {
           class="header"
           type="button"
           aria-expanded=${this.expanded ? "true" : "false"}
-          aria-controls=${bodyId}
+          aria-controls=${this.expanded ? bodyId : nothing}
           @click=${this.toggle}
         >
           <span class="dot" style=${`background:${STATUS_DOT_COLOR[view.status]}`} aria-hidden="true"></span>
@@ -175,19 +218,37 @@ export class MetreToolCard extends LitElement {
             </div>`
           : nothing}
         ${view.output.text.length > 0
-          ? html`<button class="copy" type="button" @click=${() => this.copyOutput(view)}>复制输出</button>`
+          ? html`
+              <button class="copy" type="button" @click=${() => this.copyOutput(view)}>复制输出</button>
+              <span class="copy-result" role="status">${this.copyResult}</span>
+            `
           : nothing}
       </div>
     `;
   }
 
   private toggle = (): void => {
+    this.clearCopyResult();
     this.expanded = !this.expanded;
   };
 
-  private copyOutput(view: ToolCardView): void {
+  private async copyOutput(view: ToolCardView): Promise<void> {
+    this.clearCopyResult();
+    const attempt = this.copyAttempt;
     const redacted = redactCardOutputForCopy(view.output.text);
-    this.dispatchEvent(new MetreToolCardCopyEvent(redacted));
+    if (!this.dispatchEvent(new MetreToolCardCopyEvent(redacted))) {
+      return;
+    }
+    let result: string;
+    try {
+      await navigator.clipboard.writeText(redacted);
+      result = "已复制";
+    } catch {
+      result = "复制失败";
+    }
+    if (attempt === this.copyAttempt) {
+      this.copyResult = result;
+    }
   }
 }
 

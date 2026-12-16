@@ -83,6 +83,8 @@ export const ChatSendParamsSchema = Type.Object(
     sessionId: Type.Optional(NonEmptyString),
     message: Type.String(),
     thinking: Type.Optional(Type.String()),
+    // One-turn override for the provider/model this turn should run on.
+    model: Type.Optional(Type.String()),
     fastMode: Type.Optional(Type.Union([Type.Boolean(), Type.Literal("auto")])),
     // One-turn override for auto fast-mode cutoff seconds.
     fastAutoOnSeconds: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -109,6 +111,19 @@ export const ChatAbortParamsSchema = Type.Object(
     agentId: Type.Optional(NonEmptyString),
     runId: Type.Optional(NonEmptyString),
     preserveSideRuns: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+/** Promotes one queued followup message into a steer for the active run of its session. */
+export const QueuedMessagePromoteToSteerParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    agentId: Type.Optional(NonEmptyString),
+    /** Provider/client message id of the queued followup (preferred identity). */
+    messageId: Type.Optional(NonEmptyString),
+    /** Exact queued prompt text; used when messageId is unavailable. */
+    text: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

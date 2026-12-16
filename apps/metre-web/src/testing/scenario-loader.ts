@@ -125,7 +125,11 @@ function resolveViewport(fixture: ScenarioFixture, hint: string | null): Scenari
       return matched;
     }
   }
-  return fixture.viewports[0];
+  const first = fixture.viewports[0];
+  if (first === undefined) {
+    throw new Error(`scenario fixture ${fixture.id} has no viewports`);
+  }
+  return first;
 }
 
 /**

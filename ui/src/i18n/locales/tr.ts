@@ -438,6 +438,8 @@ export const tr: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "İzin ön ayarları",
+      permissionPresetSaveFailed: "Ön ayar kaydedilemedi: {error}",
     },
   },
   execApproval: {

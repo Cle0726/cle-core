@@ -110,6 +110,23 @@ describe("metre-thinking-block", () => {
     expect(indicator?.classList.contains("static")).toBe(false);
   });
 
+  it("applies the static indicator class once settled (done), even with reducedMotion false", async () => {
+    const { el } = await mountBlock({ status: "done", text: "x" }, true, false);
+    const indicator = el.shadowRoot!.querySelector(".indicator");
+    expect(indicator?.classList.contains("static")).toBe(true);
+  });
+
+  it("applies the static indicator class once settled (aborted), even with reducedMotion false", async () => {
+    const { el } = await mountBlock({ status: "aborted", text: "x" }, true, false);
+    const indicator = el.shadowRoot!.querySelector(".indicator");
+    expect(indicator?.classList.contains("static")).toBe(true);
+  });
+
+  it("keeps the indicator animated while still thinking, even if it later settles", async () => {
+    const { el } = await mountBlock({ status: "thinking", text: "x" }, false, false);
+    expect(el.shadowRoot!.querySelector(".indicator")?.classList.contains("static")).toBe(false);
+  });
+
   it("ties aria-controls on the header to the body's id", async () => {
     const { el } = await mountBlock({ status: "thinking", text: "x" });
     const header = el.shadowRoot!.querySelector(".header") as HTMLButtonElement;

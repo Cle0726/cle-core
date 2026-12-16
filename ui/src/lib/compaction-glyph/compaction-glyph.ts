@@ -1,14 +1,24 @@
 /**
- * K6 compaction-knot glyph — pure, explicit-DI port of the original
- * Canvas 2D "compaction-knot" animation.
+ * K6 compaction-knot glyph ("收束"): a line-for-line port of super-pinkie
+ * `ui/injections/laolao-compaction-glyph.js` (compaction-knot:v2), the Canvas 2D
+ * animation shown in the context-compaction notice.
  *
- * Zero module-load side effects: nothing below runs until
- * `createCompactionGlyph()` is called by a consumer. All browser/DOM/
- * timing dependencies (document, window, requestAnimationFrame,
- * reduced-motion detection, path construction) are passed in through an
- * options object so the module has no global footprint and is fully
- * unit-testable under jsdom, where some of these globals are either
- * unavailable or need to be swapped for deterministic fakes.
+ * Borrows C.le.'s animation language (pointed-pen pressure, particles flowing
+ * along the stroke, light sweeping the stroke, a period with an ink bloom)
+ * without copying the signature: rows of conversation threads on both sides
+ * pour particles toward the centre, a pen ties them into a knot and drops a
+ * period; when done the threads close into a single hairline.
+ *
+ *   active / retrying  loop: threads flow in -> knot written -> period bloom ->
+ *                      light sweep -> fade (retrying runs the cycle at 0.7x)
+ *   complete / skipped close once, then hold still and stop rendering
+ *   failed             static: the stroke stops short, no period
+ *
+ * One renderer per document; paused while hidden. Nothing runs until
+ * `createCompactionGlyph()` is called. Every browser dependency (document,
+ * window, animation frames, reduced motion, Path2D, the theme observer,
+ * ResizeObserver, the pixel ratio) can be injected; the theme observer comes
+ * from the shared `Pinkie.domWatch` (no private MutationObserver).
  */
 
 export interface CompactionGlyphPath {
@@ -43,25 +53,26 @@ export interface CompactionKnotPoint {
 
 export interface CompactionKnotStroke {
   path: CompactionGlyphPath;
-  tip: { x: number; y: number };
+  /** Last point written, relative to the knot centre. */
+  tip: CompactionKnotPoint;
 }
 
 export interface CompactionGlyphThread {
   side: -1 | 1;
-  row: number;
   y: number;
   length: number;
-  dash: number[];
+  /** Word-length dashes as [from, to] along the thread. */
+  words: Array<[number, number]>;
+  speed: number;
 }
 
 export interface CompactionGlyphParticle {
-  side: -1 | 1;
-  row: number;
+  thread: CompactionGlyphThread;
   phase: number;
   lane: number;
   size: number;
   to: number;
-  glint: number;
+  glint: boolean;
 }
 
 export interface CompactionGlyphLayout {
@@ -71,27 +82,42 @@ export interface CompactionGlyphLayout {
 
 export interface CompactionGlyphStatus {
   renderers: number;
-  mode: "animated" | "static";
-  phase: CompactionGlyphPhase;
+  mode: "particles" | "static" | "loading";
+  phase: string;
+  /** True while an animation frame is pending. */
   visible: boolean;
   settled: boolean;
   frames: number;
 }
+
+/** The shared `Pinkie.domWatch.createObserver` result, as used here. */
+export interface CompactionGlyphObserver {
+  watch: (target: Node, options?: MutationObserverInit) => void;
+  disconnect: () => void;
+}
+
+type ResizeObserverLike = {
+  observe: (target: Element) => void;
+  disconnect: () => void;
+};
 
 export interface CompactionGlyphOptions {
   document?: Document;
   window?: Window;
   requestAnimationFrame?: (callback: (time: number) => void) => number;
   cancelAnimationFrame?: (handle: number) => void;
+  /** Overrides `matchMedia("(prefers-reduced-motion: reduce)")` (then no change listener). */
   isReducedMotion?: () => boolean;
   createPath?: () => CompactionGlyphPath;
-  now?: () => number;
   random?: (seed: number) => () => number;
   getPixelRatio?: (cap: number) => number;
+  /** Theme watcher (night attributes on <html>); null/undefined = none. */
+  createObserver?: (callback: MutationCallback) => CompactionGlyphObserver | null | undefined;
+  ResizeObserver?: new (callback: () => void) => ResizeObserverLike;
 }
 
 export interface CompactionGlyphHandle {
-  mount: (target: HTMLElement, phase: CompactionGlyphPhase) => void;
+  mount: (target: HTMLElement, phase?: CompactionGlyphPhase | string) => void;
   setVisible: (target: HTMLElement, visible: boolean) => void;
   park: (target: HTMLElement) => void;
   dispose: () => void;
@@ -101,300 +127,240 @@ export interface CompactionGlyphHandle {
 export const COMPACTION_GLYPH_HEIGHT = 34;
 export const COMPACTION_GLYPH_PARTICLE_COUNT = 96;
 export const COMPACTION_GLYPH_NIGHT_QUERY = '[data-pinkie-night],[data-theme-mode="dark"]';
+export const COMPACTION_GLYPH_CYCLE = 2800;
+export const COMPACTION_GLYPH_SETTLE = 2200;
+/** Distance from the centre to where the threads end and the knot begins. */
+export const COMPACTION_GLYPH_GATE = 52;
+export const COMPACTION_GLYPH_KNOT_SAMPLES = 180;
+/** The period, relative to the knot centre. */
+export const COMPACTION_GLYPH_DOT = Object.freeze({ x: 37, y: 2, r: 2 });
 
-const COMPACTION_GLYPH_CYCLE = 2800;
-const COMPACTION_GLYPH_SETTLE = 2200;
-const COMPACTION_GLYPH_KNOT_SAMPLES = 180;
-const COMPACTION_GLYPH_KNOT_MARGIN = 6;
-const COMPACTION_GLYPH_THREAD_ROWS = 4;
-const COMPACTION_GLYPH_GATE_MARGIN = 40;
+const THEME_ATTRIBUTES = ["data-pinkie-night", "data-theme-mode"];
+const TAU = Math.PI * 2;
+
+const PALETTE: Readonly<Record<"day" | "night", CompactionGlyphPalette>> = Object.freeze({
+  day: Object.freeze({
+    ink: "#2c2945",
+    thread: "#5d5872",
+    glow: "#2f7bff",
+    fail: "#a8743a",
+    blend: "source-over" as GlobalCompositeOperation,
+  }),
+  night: Object.freeze({
+    ink: "#e9eeff",
+    thread: "#a9b4d8",
+    glow: "#62b4ff",
+    fail: "#e2b27a",
+    blend: "lighter" as GlobalCompositeOperation,
+  }),
+});
+
+// The knot, in px around the centre (y down): an entry stroke rising into a
+// loop, crossing itself and leaving as a tapering swash; the period follows.
+const KNOT: ReadonlyArray<readonly [number, number]> = [
+  [-34, 4],
+  [-22, 6],
+  [-12, 6],
+  [-4, 2],
+  [4, -3],
+  [8, -11],
+  [3, -13],
+  [-2, -15],
+  [-8, -9],
+  [-5, -3],
+  [-2, 3],
+  [8, 6],
+  [16, 5],
+  [22, 4],
+  [27, 2],
+  [31, 0],
+];
 
 // ---------------------------------------------------------------------------
-// Math helpers
+// Math helpers (same formulas as the injection)
 // ---------------------------------------------------------------------------
-
-export function clamp(value: number, min = 0, max = 1): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-export function span(value: number, min: number, max: number): number {
-  if (max === min) {
-    return 0;
-  }
-  return clamp((value - min) / (max - min));
-}
 
 export function ease(t: number): number {
-  const clamped = clamp(t);
-  return clamped * clamped * (3 - 2 * clamped);
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+export function clamp(v: number, a = 0, b = 1): number {
+  return Math.min(b, Math.max(a, v));
+}
+
+export function span(t: number, a: number, b: number): number {
+  return clamp((t - a) / (b - a));
+}
+
+/** Rows narrow toward the knot, so the threads read as being gathered. */
+export function funnel(thread: CompactionGlyphThread, along: number): number {
+  return thread.y * (0.28 + 0.72 * clamp(along / thread.length));
 }
 
 export function createSeededRandom(seed: number): () => number {
-  let state = seed % 2147483647;
-  if (state <= 0) {
-    state += 2147483646;
-  }
-  return (): number => {
+  let state = seed;
+  return () => {
     state = (state * 16807) % 2147483647;
-    return (state - 1) / 2147483646;
+    return state / 2147483647;
   };
 }
 
-// ---------------------------------------------------------------------------
-// Palette
-// ---------------------------------------------------------------------------
-
-const DAY_PALETTE: CompactionGlyphPalette = {
-  ink: "#2a2a2a",
-  thread: "rgba(40, 40, 40, 0.35)",
-  glow: "rgba(255, 200, 120, 0.55)",
-  fail: "#b23b3b",
-  blend: "source-over",
-};
-
-const NIGHT_PALETTE: CompactionGlyphPalette = {
-  ink: "#f5e6c8",
-  thread: "rgba(245, 230, 200, 0.35)",
-  glow: "rgba(255, 220, 160, 0.65)",
-  fail: "#ff6b6b",
-  blend: "lighter",
-};
-
 export function resolveCompactionGlyphPalette(isNight: boolean): CompactionGlyphPalette {
-  return isNight ? NIGHT_PALETTE : DAY_PALETTE;
+  return isNight ? PALETTE.night : PALETTE.day;
 }
 
 // ---------------------------------------------------------------------------
-// Knot path geometry
+// Knot geometry
 // ---------------------------------------------------------------------------
 
-interface RawKnotPoint {
-  x: number;
-  y: number;
-}
-
-// Chained cubic-bezier control points for the knot stroke, ending at the
-// period dot position (37, 2). Every third point after the first starts a
-// new segment that shares its anchor with the previous one.
-const KNOT: readonly RawKnotPoint[] = [
-  { x: 1, y: 17 },
-  { x: 1, y: 6 },
-  { x: 10, y: 1 },
-  { x: 16, y: 9 },
-  { x: 21, y: 17 },
-  { x: 26, y: 25 },
-  { x: 31, y: 17 },
-  { x: 31, y: 9 },
-  { x: 31, y: 2 },
-  { x: 37, y: 2 },
-];
-
-const KNOT_SAMPLES_PER_SEGMENT = 24;
-
-function cubicPoint(
-  p0: RawKnotPoint,
-  p1: RawKnotPoint,
-  p2: RawKnotPoint,
-  p3: RawKnotPoint,
-  t: number,
-): RawKnotPoint {
-  const mt = 1 - t;
-  const x = mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x;
-  const y = mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y;
-  return { x, y };
-}
-
-function buildRawKnotPoints(): RawKnotPoint[] {
-  const raw: RawKnotPoint[] = [];
-  const segments = (KNOT.length - 1) / 3;
-  for (let segment = 0; segment < segments; segment += 1) {
-    const p0 = KNOT[segment * 3];
-    const p1 = KNOT[segment * 3 + 1];
-    const p2 = KNOT[segment * 3 + 2];
-    const p3 = KNOT[segment * 3 + 3];
-    const startIndex = segment === 0 ? 0 : 1;
-    for (let i = startIndex; i <= KNOT_SAMPLES_PER_SEGMENT; i += 1) {
-      const t = i / KNOT_SAMPLES_PER_SEGMENT;
-      raw.push(cubicPoint(p0, p1, p2, p3, t));
+/** Samples the knot into `n` arc-length-even points with pointed-pen widths. */
+export function buildCompactionKnotPath(n: number): CompactionKnotPoint[] {
+  const raw: Array<[number, number]> = [];
+  for (let i = 0; i + 3 < KNOT.length; i += 3) {
+    const [p0, p1, p2, p3] = KNOT.slice(i, i + 4);
+    for (let k = i ? 1 : 0; k <= 40; k++) {
+      const t = k / 40;
+      const u = 1 - t;
+      raw.push([
+        u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+        u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1],
+      ]);
     }
   }
-  return raw;
-}
-
-function resampleByArcLength(raw: RawKnotPoint[], n: number): RawKnotPoint[] {
-  const lengths: number[] = [0];
-  for (let i = 1; i < raw.length; i += 1) {
-    const previous = raw[i - 1];
-    const current = raw[i];
-    const segmentLength = Math.hypot(current.x - previous.x, current.y - previous.y);
-    lengths.push(lengths[i - 1] + segmentLength);
+  const lengths = [0];
+  for (let i = 1; i < raw.length; i++) {
+    lengths.push(lengths[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]));
   }
   const total = lengths[lengths.length - 1];
-  const result: RawKnotPoint[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const target = n === 1 ? 0 : (total * i) / (n - 1);
-    let lo = 0;
-    let hi = lengths.length - 1;
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (lengths[mid] < target) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
+  const points: CompactionKnotPoint[] = [];
+  for (let i = 0, j = 1; i < n; i++) {
+    const s = (total * i) / (n - 1);
+    while (j < raw.length - 1 && lengths[j] < s) {
+      j++;
     }
-    const upperIndex = Math.max(1, lo);
-    const lowerIndex = upperIndex - 1;
-    const lowerLength = lengths[lowerIndex];
-    const upperLength = lengths[upperIndex];
-    const segmentSpan = upperLength - lowerLength;
-    const localT = segmentSpan > 0 ? (target - lowerLength) / segmentSpan : 0;
-    const lowerPoint = raw[lowerIndex];
-    const upperPoint = raw[upperIndex];
-    result.push({
-      x: lowerPoint.x + (upperPoint.x - lowerPoint.x) * localT,
-      y: lowerPoint.y + (upperPoint.y - lowerPoint.y) * localT,
+    const f = (s - lengths[j - 1]) / (lengths[j] - lengths[j - 1] || 1);
+    points.push({
+      x: raw[j - 1][0] + (raw[j][0] - raw[j - 1][0]) * f,
+      y: raw[j - 1][1] + (raw[j][1] - raw[j - 1][1]) * f,
+      nx: 0,
+      ny: 0,
+      w: 0,
     });
   }
-  return result;
-}
-
-export function buildCompactionKnotPath(n: number): CompactionKnotPoint[] {
-  const raw = buildRawKnotPoints();
-  const sampled = resampleByArcLength(raw, n);
-  const points: CompactionKnotPoint[] = sampled.map((point) => ({
-    x: point.x,
-    y: point.y,
-    nx: 0,
-    ny: 0,
-    w: 0,
-  }));
-  for (let i = 0; i < n; i += 1) {
+  // Pointed-pen pressure, as in C.le.: heavy on down strokes, a hairline up,
+  // a short entry and a long exit taper.
+  for (let i = 0; i < n; i++) {
     const a = points[Math.max(0, i - 1)];
     const b = points[Math.min(n - 1, i + 1)];
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const tx = (b.x - a.x) / len;
     const ty = (b.y - a.y) / len;
-    const t = n === 1 ? 0 : i / (n - 1);
+    const t = i / (n - 1);
     let w = 2.5 * (0.2 + 1.05 * Math.max(0, ty) ** 1.4 + 0.16 * (1 - Math.abs(ty)));
     w *= 0.35 + 0.65 * Math.min(1, t / 0.07);
     if (t > 0.7) {
       w *= 1 - 0.88 * ((t - 0.7) / 0.3) ** 1.2;
     }
-    const point = points[i];
-    point.nx = -ty;
-    point.ny = tx;
-    point.w = Math.max(0.4, w);
+    Object.assign(points[i], { nx: -ty, ny: tx, w: Math.max(0.4, w) });
   }
   return points;
 }
 
-function interpolateKnotPoint(
-  a: CompactionKnotPoint,
-  b: CompactionKnotPoint,
-  t: number,
-): CompactionKnotPoint {
-  return {
-    x: a.x + (b.x - a.x) * t,
-    y: a.y + (b.y - a.y) * t,
-    nx: b.nx,
-    ny: b.ny,
-    w: a.w + (b.w - a.w) * t,
-  };
+let knotCache: CompactionKnotPoint[] | null = null;
+function knotPath(): CompactionKnotPoint[] {
+  knotCache ??= buildCompactionKnotPath(COMPACTION_GLYPH_KNOT_SAMPLES);
+  return knotCache;
 }
 
+/** The written part of the knot (0..1) as a filled outline around (cx, cy). */
 export function buildCompactionKnotStroke(
   progress: number,
   cx: number,
   cy: number,
-  points: CompactionKnotPoint[],
+  path: readonly CompactionKnotPoint[],
   createPath: () => CompactionGlyphPath,
 ): CompactionKnotStroke | null {
-  const clamped = clamp(progress);
-  if (clamped <= 0 || points.length === 0) {
+  const end = progress * (path.length - 1);
+  const last = Math.floor(end);
+  if (end <= 0) {
     return null;
   }
-  const lastIndex = points.length - 1;
-  const exactIndex = clamped * lastIndex;
-  const endIndex = Math.min(lastIndex, Math.ceil(exactIndex));
-  const slice = points.slice(0, endIndex + 1);
-  const last = slice[slice.length - 1];
-  const previous = slice.length > 1 ? slice[slice.length - 2] : last;
-  const localT = endIndex > 0 ? clamp(exactIndex - (endIndex - 1)) : 0;
-  const tipPoint = endIndex === 0 ? last : interpolateKnotPoint(previous, last, localT);
-  const outline = [...slice.slice(0, -1), tipPoint];
-  const path = createPath();
-  const firstPoint = outline[0];
-  path.moveTo(
-    cx + firstPoint.x + (firstPoint.nx * firstPoint.w) / 2,
-    cy + firstPoint.y + (firstPoint.ny * firstPoint.w) / 2,
-  );
-  for (const point of outline.slice(1)) {
-    path.lineTo(cx + point.x + (point.nx * point.w) / 2, cy + point.y + (point.ny * point.w) / 2);
+  const pts = path.slice(0, last + 1);
+  if (last < path.length - 1) {
+    const a = path[last];
+    const b = path[last + 1];
+    const f = end - last;
+    pts.push({
+      x: a.x + (b.x - a.x) * f,
+      y: a.y + (b.y - a.y) * f,
+      nx: a.nx,
+      ny: a.ny,
+      w: a.w + (b.w - a.w) * f,
+    });
   }
-  for (let i = outline.length - 1; i >= 0; i -= 1) {
-    const point = outline[i];
-    path.lineTo(cx + point.x - (point.nx * point.w) / 2, cy + point.y - (point.ny * point.w) / 2);
+  const outline = createPath();
+  pts.forEach((p, i) => {
+    const x = cx + p.x + (p.nx * p.w) / 2;
+    const y = cy + p.y + (p.ny * p.w) / 2;
+    if (i) {
+      outline.lineTo(x, y);
+    } else {
+      outline.moveTo(x, y);
+    }
+  });
+  for (let i = pts.length - 1; i >= 0; i--) {
+    outline.lineTo(
+      cx + pts[i].x - (pts[i].nx * pts[i].w) / 2,
+      cy + pts[i].y - (pts[i].ny * pts[i].w) / 2,
+    );
   }
-  path.closePath();
-  return { path, tip: { x: cx + tipPoint.x, y: cy + tipPoint.y } };
+  outline.closePath();
+  return { path: outline, tip: pts[pts.length - 1] };
 }
 
 // ---------------------------------------------------------------------------
-// Thread / particle layout
+// Threads and particles
 // ---------------------------------------------------------------------------
 
-const COMPACTION_GLYPH_SIDES: readonly (-1 | 1)[] = [-1, 1];
-
+/**
+ * Threads are "lines of conversation": word-length dashes on four rows each
+ * side, longer toward the middle rows, ending at the knot's gate.
+ */
 export function buildCompactionGlyphLayout(
   width: number,
   random: () => number,
 ): CompactionGlyphLayout {
+  const gate = COMPACTION_GLYPH_GATE;
+  const reach = Math.max(30, width / 2 - gate - 6);
   const threads: CompactionGlyphThread[] = [];
-  for (const side of COMPACTION_GLYPH_SIDES) {
-    for (let row = 0; row < COMPACTION_GLYPH_THREAD_ROWS; row += 1) {
-      const y = side * (4 + row * 6);
-      const length = Math.max(20, width - COMPACTION_GLYPH_GATE_MARGIN - row * 8);
-      const dashCount = 3 + Math.floor(random() * 3);
-      const dash: number[] = [];
-      for (let i = 0; i < dashCount; i += 1) {
-        dash.push(6 + random() * 18);
+  for (const side of [-1, 1] as const) {
+    for (const [row, y] of [-9, -3, 3, 9].entries()) {
+      const words: Array<[number, number]> = [];
+      let x = 0;
+      const length = reach * (row === 1 || row === 2 ? 1 : 0.55 + random() * 0.3);
+      while (x < length) {
+        const word = 6 + random() * 22;
+        words.push([x, Math.min(length, x + word)]);
+        x += word + 3 + random() * 4;
       }
-      threads.push({ side, row, y, length, dash });
+      threads.push({ side, y, length, words, speed: 10 + random() * 8 });
     }
   }
-  const particles: CompactionGlyphParticle[] = [];
-  for (let i = 0; i < COMPACTION_GLYPH_PARTICLE_COUNT; i += 1) {
+  const particles = Array.from({ length: COMPACTION_GLYPH_PARTICLE_COUNT }, (_, i) => {
     const thread = threads[i % threads.length];
-    particles.push({
-      side: thread.side,
-      row: thread.row,
-      phase: random(),
-      lane: random() * 2 - 1,
-      size: 0.6 + random() * 1.2,
-      to: thread.length,
-      glint: random(),
-    });
-  }
+    const phase = random();
+    const lane = (random() - 0.5) * 1.2;
+    const size = 0.45 + random() * 0.6;
+    const to = random();
+    const glint = random() < 0.22;
+    return { thread, phase, lane, size, to, glint };
+  });
   return { threads, particles };
 }
 
-export function funnelDepth(thread: CompactionGlyphThread, distanceFromGate: number): number {
-  const t = span(distanceFromGate, 0, thread.length);
-  return thread.y * ease(t);
-}
-
 // ---------------------------------------------------------------------------
-// Renderer lifecycle (explicit-DI, zero global footprint)
+// Renderer
 // ---------------------------------------------------------------------------
-
-function isLooping(phase: CompactionGlyphPhase): boolean {
-  return phase === "active" || phase === "retrying";
-}
-
-function isSettling(phase: CompactionGlyphPhase): boolean {
-  return phase === "complete" || phase === "skipped";
-}
 
 export function createCompactionGlyph(options: CompactionGlyphOptions = {}): CompactionGlyphHandle {
   const doc = options.document ?? document;
@@ -404,275 +370,379 @@ export function createCompactionGlyph(options: CompactionGlyphOptions = {}): Com
     ((callback: (time: number) => void) => win.requestAnimationFrame(callback));
   const cancelRaf =
     options.cancelAnimationFrame ?? ((handle: number) => win.cancelAnimationFrame(handle));
-  const reducedMotion =
-    options.isReducedMotion ??
-    (() => Boolean(win.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
+  const media = options.isReducedMotion
+    ? null
+    : (win.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null);
+  const reduced = options.isReducedMotion ?? ((): boolean => Boolean(media?.matches));
   const createPath = options.createPath ?? ((): CompactionGlyphPath => new Path2D());
-  const now = options.now ?? (() => Date.now());
-  const randomFactory = options.random ?? createSeededRandom;
+  const seeded = options.random ?? createSeededRandom;
+  const pixelRatio =
+    options.getPixelRatio ?? ((cap: number) => Math.min(cap, win.devicePixelRatio || 1));
+  const ResizeObserverCtor =
+    options.ResizeObserver ??
+    (typeof (win as { ResizeObserver?: unknown }).ResizeObserver === "function"
+      ? (win as unknown as { ResizeObserver: new (callback: () => void) => ResizeObserverLike })
+          .ResizeObserver
+      : undefined);
+  const height = COMPACTION_GLYPH_HEIGHT;
+  const dot = COMPACTION_GLYPH_DOT;
 
   let host: HTMLElement | null = null;
+  let owner: HTMLElement | null = null;
+  let phase = "idle";
+  let visible = true;
+  let frame = 0;
+  let frames = 0;
+  let started = 0;
+  let settleAt = 0;
+  let settled = false;
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
-  let phase: CompactionGlyphPhase = "idle";
-  let visible = true;
-  let settled = false;
-  let frames = 0;
-  let frameHandle: number | null = null;
-  let startedAt = 0;
-  let settleAt: number | null = null;
-  let rendererWidth = 0;
-  let knotPath: CompactionKnotPoint[] = [];
-  let glyphLayout: CompactionGlyphLayout = { threads: [], particles: [] };
+  let width = 0;
+  let dpr = 1;
+  let palette = PALETTE.day;
+  let threads: CompactionGlyphThread[] = [];
+  let particles: CompactionGlyphParticle[] = [];
+  let themeObserver: CompactionGlyphObserver | null = null;
+  let resizeObserver: ResizeObserverLike | null = null;
 
-  function cancelScheduled(): void {
-    if (frameHandle !== null) {
-      cancelRaf(frameHandle);
-      frameHandle = null;
-    }
-  }
+  const night = (): boolean => doc.documentElement.matches(COMPACTION_GLYPH_NIGHT_QUERY);
+  const stop = (): void => {
+    cancelRaf(frame);
+    frame = 0;
+  };
 
-  function schedule(): void {
-    if (frameHandle !== null) {
-      return;
-    }
-    if (!visible || doc.hidden) {
-      return;
-    }
-    if (reducedMotion()) {
-      return;
-    }
-    if (!isLooping(phase) && !(isSettling(phase) && !settled)) {
-      return;
-    }
-    frameHandle = raf(tick);
-  }
-
-  function drawThreads(
-    context: CanvasRenderingContext2D,
-    palette: CompactionGlyphPalette,
-    progress: number,
-  ): void {
-    context.save();
-    context.strokeStyle = palette.thread;
-    context.lineWidth = 1;
-    context.globalAlpha = clamp(1 - progress);
-    for (const thread of glyphLayout.threads) {
-      const depth = funnelDepth(thread, thread.length * (1 - progress));
-      context.beginPath();
-      context.moveTo(rendererWidth, COMPACTION_GLYPH_HEIGHT / 2 + thread.y);
-      context.lineTo(rendererWidth - thread.length, COMPACTION_GLYPH_HEIGHT / 2 + depth);
-      context.stroke();
-    }
-    context.restore();
-  }
-
-  function drawParticles(
-    context: CanvasRenderingContext2D,
-    palette: CompactionGlyphPalette,
-    progress: number,
-  ): void {
-    context.save();
-    context.fillStyle = palette.thread;
-    for (const particle of glyphLayout.particles) {
-      const travel = clamp(progress + particle.phase * 0.2);
-      const x = rendererWidth - particle.to * (1 - travel);
-      const y = COMPACTION_GLYPH_HEIGHT / 2 + particle.lane * 4;
-      context.globalAlpha = clamp(particle.glint * (1 - travel) + 0.2);
-      context.beginPath();
-      context.arc(x, y, particle.size, 0, Math.PI * 2);
-      context.fill();
-    }
-    context.restore();
-  }
-
-  function drawKnot(
-    context: CanvasRenderingContext2D,
-    palette: CompactionGlyphPalette,
-    progress: number,
-  ): void {
-    const stroke = buildCompactionKnotStroke(
-      progress,
-      rendererWidth - COMPACTION_GLYPH_KNOT_MARGIN,
-      COMPACTION_GLYPH_HEIGHT / 2,
-      knotPath,
-      createPath,
-    );
-    if (!stroke) {
-      return;
-    }
-    context.save();
-    context.globalAlpha = 1;
-    context.fillStyle = phase === "failed" ? palette.fail : palette.ink;
-    context.fill(stroke.path as unknown as Path2D);
-    const gradient = context.createRadialGradient(
-      stroke.tip.x,
-      stroke.tip.y,
-      0,
-      stroke.tip.x,
-      stroke.tip.y,
-      6,
-    );
-    gradient.addColorStop(0, palette.glow);
-    gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
-    context.fillStyle = gradient;
-    context.beginPath();
-    context.arc(stroke.tip.x, stroke.tip.y, 6, 0, Math.PI * 2);
-    context.fill();
-    context.restore();
-  }
-
-  function paint(timestamp: number, settleProgress: number): void {
-    if (!ctx || !canvas) {
-      return;
-    }
-    const pixelRatio = options.getPixelRatio
-      ? options.getPixelRatio(2)
-      : Math.min(2, win.devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round(rendererWidth * pixelRatio));
-    canvas.height = Math.max(1, Math.round(COMPACTION_GLYPH_HEIGHT * pixelRatio));
-    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    ctx.clearRect(0, 0, rendererWidth, COMPACTION_GLYPH_HEIGHT);
-    const palette = resolveCompactionGlyphPalette(
-      doc.documentElement.matches(COMPACTION_GLYPH_NIGHT_QUERY),
-    );
-    ctx.globalCompositeOperation = palette.blend;
-    const cycleProgress = isLooping(phase)
-      ? ease(((timestamp - startedAt) % COMPACTION_GLYPH_CYCLE) / COMPACTION_GLYPH_CYCLE)
-      : ease(settleProgress);
-    const knotProgress = phase === "failed" ? 1 : cycleProgress;
-    drawThreads(ctx, palette, cycleProgress);
-    drawParticles(ctx, palette, cycleProgress);
-    drawKnot(ctx, palette, knotProgress);
-  }
-
-  function paintOnce(): void {
-    paint(now(), isSettling(phase) ? 1 : 0);
-  }
-
-  function tick(timestamp: number): void {
-    frameHandle = null;
-    frames += 1;
-    if (startedAt === 0) {
-      startedAt = timestamp;
-    }
-    if (isSettling(phase)) {
-      if (settleAt === null) {
-        settleAt = timestamp;
-      }
-      const elapsed = timestamp - settleAt;
-      paint(timestamp, clamp(elapsed / COMPACTION_GLYPH_SETTLE));
-      if (elapsed >= COMPACTION_GLYPH_SETTLE) {
-        settled = true;
-      }
-    } else {
-      paint(timestamp, 0);
-    }
-    schedule();
-  }
-
-  function computeInitialVisible(target: HTMLElement, nextPhase: CompactionGlyphPhase): boolean {
-    if (nextPhase === "failed") {
+  function layout(): boolean {
+    if (!canvas || !host) {
       return false;
     }
-    const notice = target.closest(".laolao-compaction-notice");
-    if (notice && notice.getAttribute("data-motion") === "paused") {
+    const w = Math.round(host.clientWidth);
+    if (!w) {
       return false;
     }
+    if (w === width && canvas.width) {
+      return true;
+    }
+    width = w;
+    dpr = pixelRatio(2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${height}px`;
+    ({ threads, particles } = buildCompactionGlyphLayout(w, seeded(width * 7 + 13)));
     return true;
   }
 
-  function attachRenderer(target: HTMLElement): void {
-    host = target;
-    canvas = doc.createElement("canvas");
-    canvas.style.height = `${COMPACTION_GLYPH_HEIGHT}px`;
-    canvas.style.width = "100%";
-    host.append(canvas);
-    ctx = canvas.getContext("2d");
-    rendererWidth = host.clientWidth;
-    const seed = rendererWidth > 0 ? rendererWidth : 1;
-    glyphLayout = buildCompactionGlyphLayout(rendererWidth, randomFactory(seed));
-    knotPath = buildCompactionKnotPath(COMPACTION_GLYPH_KNOT_SAMPLES);
-    frames = 0;
-    startedAt = 0;
+  // One picture for a moment of the animation. `cycle` runs 0->1 while
+  // working; `end` runs 0->1 through the closing sequence.
+  function paint(cycle: number, end: number, now: number): void {
+    const c = ctx;
+    if (!c) {
+      return;
+    }
+    const path = knotPath();
+    const cx = width / 2;
+    const cy = height / 2 + 1;
+    const gate = COMPACTION_GLYPH_GATE;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, width, height);
+    c.globalCompositeOperation = palette.blend;
+    const failed = phase === "failed";
+    const closing = end > 0;
+    const threadAlpha = failed ? 0.22 : closing ? 0.4 * (1 - span(end, 0.15, 0.55)) : 0.4;
+
+    // Threads drift inward and dissolve at the gate.
+    if (threadAlpha > 0.01) {
+      c.fillStyle = palette.thread;
+      for (const t of threads) {
+        const shift = failed ? 0 : ((now / 1000) * t.speed) % 40;
+        for (const [a, b] of t.words) {
+          for (const offset of [shift, shift - 40]) {
+            const from = a + offset;
+            const to = b + offset;
+            if (to < 0 || from > t.length) {
+              continue;
+            }
+            const lo = Math.max(0, from);
+            const hi = Math.min(t.length, to);
+            const mid = (lo + hi) / 2;
+            const fade = Math.min(1, (t.length - mid) / 56) * Math.min(1, mid / 22);
+            c.globalAlpha =
+              threadAlpha * fade * (closing ? 1 - span(end, 0, 0.5) * (mid / t.length) : 1);
+            const x0 = cx + t.side * (gate + lo);
+            const x1 = cx + t.side * (gate + hi);
+            c.fillRect(Math.min(x0, x1), cy + funnel(t, mid) - 0.35, Math.abs(x1 - x0), 0.7);
+          }
+        }
+      }
+    }
+
+    // Particles leave the threads and pour into the knot.
+    if (!failed && (!closing || end < 0.45)) {
+      for (const p of particles) {
+        c.fillStyle = p.glint ? palette.glow : palette.ink;
+        const life = (cycle + p.phase) % 1;
+        const travel = ease(life);
+        const t = p.thread;
+        const from = gate + t.length * (1 - p.to * 0.9);
+        const x = cx + t.side * (from - (from - gate + 10) * travel);
+        const y =
+          cy + funnel(t, Math.abs(x - cx) - gate) * (1 - travel * travel) + p.lane * (1 - travel);
+        c.globalAlpha =
+          Math.sin(Math.PI * life) * (p.glint ? 0.8 : 0.55) * (closing ? 1 - end / 0.45 : 1);
+        c.beginPath();
+        c.arc(x, y, p.size * (1 - travel * 0.4), 0, TAU);
+        c.fill();
+      }
+    }
+
+    // The knot: written, swept by light, then faded for the next round.
+    const write = closing ? 1 : failed ? 0.56 : ease(span(cycle, 0.14, 0.68));
+    const knotAlpha = closing || failed ? 1 : 1 - span(cycle, 0.88, 1);
+    const knot = buildCompactionKnotStroke(write, cx, cy, path, createPath);
+    if (knot) {
+      const outline = knot.path as unknown as Path2D;
+      c.globalAlpha = knotAlpha;
+      c.fillStyle = failed ? palette.fail : palette.ink;
+      c.fill(outline);
+      if (!failed && !closing && write < 1) {
+        const tx = cx + knot.tip.x;
+        const ty = cy + knot.tip.y;
+        const g = c.createRadialGradient(tx, ty, 0, tx, ty, 9);
+        g.addColorStop(0, palette.glow);
+        g.addColorStop(1, "transparent");
+        c.globalAlpha = 0.55;
+        c.fillStyle = g;
+        c.fillRect(tx - 9, ty - 9, 18, 18);
+      }
+      const sweep = closing ? span(end, 0.05, 0.45) : span(cycle, 0.7, 0.88);
+      if (!failed && sweep > 0 && sweep < 1) {
+        const at = path[Math.round(sweep * (path.length - 1))];
+        const g = c.createRadialGradient(cx + at.x, cy + at.y, 0, cx + at.x, cy + at.y, 7);
+        g.addColorStop(0, palette.glow);
+        g.addColorStop(1, "transparent");
+        c.save();
+        c.clip(outline);
+        c.globalAlpha = 0.9 * knotAlpha;
+        c.fillStyle = g;
+        c.fillRect(cx + at.x - 7, cy + at.y - 7, 14, 14);
+        c.restore();
+      }
+    }
+
+    // The period and its ink bloom.
+    const drop = closing ? span(end, 0.3, 0.42) : span(cycle, 0.7, 0.74);
+    if (!failed && drop > 0) {
+      c.globalAlpha = knotAlpha;
+      c.fillStyle = palette.ink;
+      c.beginPath();
+      c.arc(cx + dot.x, cy + dot.y, dot.r * ease(drop), 0, TAU);
+      c.fill();
+      const bloom = closing ? span(end, 0.34, 0.75) : span(cycle, 0.72, 0.96);
+      if (bloom > 0 && bloom < 1) {
+        c.globalAlpha = 0.45 * (1 - bloom) * knotAlpha;
+        c.strokeStyle = palette.glow;
+        c.lineWidth = 0.8;
+        c.beginPath();
+        c.arc(cx + dot.x, cy + dot.y, 2 + 8 * ease(bloom), 0, TAU);
+        c.stroke();
+      }
+    }
+
+    // Closing: the threads have become one hairline drawn out from the knot.
+    if (closing) {
+      const reach = ease(span(end, 0.45, 1)) * (width / 2 - gate - 6);
+      for (const side of [-1, 1]) {
+        // Left meets the knot's entry stroke, right leaves from the period.
+        const x0 = side < 0 ? cx - 35 : cx + dot.x + 4;
+        const x1 = x0 + side * reach;
+        const y = cy + (side < 0 ? 3.6 : dot.y - 0.4);
+        const g = c.createLinearGradient(x0, 0, x1, 0);
+        g.addColorStop(0, palette.thread);
+        g.addColorStop(1, "transparent");
+        c.globalAlpha = 0.55;
+        c.fillStyle = g;
+        c.fillRect(Math.min(x0, x1), y, Math.abs(x1 - x0), 0.8);
+      }
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = "source-over";
+    frames++;
   }
 
-  function parkInternal(): void {
-    cancelScheduled();
-    if (host && canvas && canvas.parentNode === host) {
-      host.removeChild(canvas);
+  function running(): boolean {
+    return Boolean(owner) && visible && !doc.hidden && !reduced() && !settled && phase !== "failed";
+  }
+
+  function tick(now: number): void {
+    frame = 0;
+    if (!running()) {
+      return;
     }
+    // Not laid out yet (just mounted, or in a collapsed pane): try next frame.
+    if (!layout()) {
+      frame = raf(tick);
+      return;
+    }
+    if (!started) {
+      started = now;
+    }
+    const active = phase === "active" || phase === "retrying";
+    if (active) {
+      paint(
+        ((now - started) /
+          (phase === "retrying" ? COMPACTION_GLYPH_CYCLE * 0.7 : COMPACTION_GLYPH_CYCLE)) %
+          1,
+        0,
+        now,
+      );
+    } else {
+      settleAt ||= now;
+      const end = Math.min(1, (now - settleAt) / COMPACTION_GLYPH_SETTLE);
+      paint(1, Math.max(0.001, end), now);
+      if (end >= 1) {
+        settled = true;
+        return;
+      }
+    }
+    frame = raf(tick);
+  }
+
+  function still(): void {
+    if (!owner || !layout()) {
+      return;
+    }
+    if (phase === "failed") {
+      paint(0, 0, 0);
+    } else {
+      paint(1, 1, 0);
+    }
+  }
+
+  function refresh(): void {
+    palette = night() ? PALETTE.night : PALETTE.day;
+    if (!owner) {
+      return;
+    }
+    if (reduced() || phase === "failed" || settled) {
+      stop();
+      still();
+      return;
+    }
+    if (running() && !frame) {
+      frame = raf(tick);
+    }
+  }
+
+  const modeName = (): "static" | "particles" => (reduced() ? "static" : "particles");
+
+  function mount(target: HTMLElement, nextPhase?: CompactionGlyphPhase | string): void {
+    if (owner !== target) {
+      owner = target;
+      settled = false;
+      started = 0;
+      settleAt = 0;
+      if (!host) {
+        host = doc.createElement("span");
+        host.className = "pinkie-compaction-knot";
+      }
+      if (!canvas) {
+        canvas = doc.createElement("canvas");
+        ctx = canvas.getContext("2d");
+        host.append(canvas);
+      }
+      target.replaceChildren(host);
+      width = 0;
+      resizeObserver ??= ResizeObserverCtor
+        ? new ResizeObserverCtor(() => {
+            width = 0;
+            if (settled || reduced() || phase === "failed") {
+              still();
+            }
+          })
+        : null;
+      resizeObserver?.disconnect();
+      resizeObserver?.observe(target);
+      themeObserver ??= options.createObserver?.(() => refresh()) ?? null;
+      themeObserver?.disconnect();
+      themeObserver?.watch(doc.documentElement, {
+        attributes: true,
+        attributeFilter: THEME_ATTRIBUTES,
+      });
+    }
+    const was = phase;
+    phase = String(nextPhase || "active");
+    const working = phase === "active" || phase === "retrying";
+    if (was !== phase) {
+      if (working) {
+        settled = false;
+        settleAt = 0;
+      } else if (phase === "complete" || phase === "skipped") {
+        settled = phase === "skipped";
+        settleAt = 0;
+      }
+    }
+    if (host) {
+      host.dataset.mode = modeName();
+    }
+    visible = target.closest<HTMLElement>(".laolao-compaction-notice")?.dataset.motion !== "paused";
+    refresh();
+  }
+
+  function setVisible(target: HTMLElement, on: boolean): void {
+    if (owner !== target) {
+      return;
+    }
+    visible = on;
+    if (on) {
+      refresh();
+    } else {
+      stop();
+    }
+  }
+
+  function park(target: HTMLElement): void {
+    if (owner !== target) {
+      return;
+    }
+    stop();
+    resizeObserver?.disconnect();
+    owner = null;
+    host?.remove();
+  }
+
+  function dispose(): void {
+    doc.removeEventListener("visibilitychange", refresh);
+    media?.removeEventListener?.("change", onMotionChange);
+    stop();
+    resizeObserver?.disconnect();
+    themeObserver?.disconnect();
+    owner = null;
+    host?.remove();
     host = null;
     canvas = null;
     ctx = null;
   }
 
-  function mount(target: HTMLElement, nextPhase: CompactionGlyphPhase): void {
-    if (host !== target) {
-      if (host) {
-        parkInternal();
-      }
-      attachRenderer(target);
-    }
-    phase = nextPhase;
-    settled = false;
-    settleAt = null;
-    visible = computeInitialVisible(target, nextPhase);
-    cancelScheduled();
-    if (reducedMotion() || (!isLooping(nextPhase) && !isSettling(nextPhase))) {
-      paintOnce();
-      settled = true;
-      return;
-    }
-    schedule();
-  }
-
-  function setVisible(target: HTMLElement, nextVisible: boolean): void {
-    if (host !== target) {
-      return;
-    }
-    visible = nextVisible;
-    if (visible) {
-      schedule();
-    } else {
-      cancelScheduled();
-    }
-  }
-
-  function park(target: HTMLElement): void {
-    if (host !== target) {
-      return;
-    }
-    parkInternal();
-    phase = "idle";
-    settled = false;
-  }
-
-  function onVisibilityChange(): void {
-    if (!doc.hidden) {
-      schedule();
-    }
-  }
-
-  doc.addEventListener("visibilitychange", onVisibilityChange);
-
-  function dispose(): void {
-    parkInternal();
-    phase = "idle";
-    settled = false;
-    doc.removeEventListener("visibilitychange", onVisibilityChange);
-  }
-
   function status(): CompactionGlyphStatus {
     return {
-      renderers: host ? 1 : 0,
-      mode: reducedMotion() ? "static" : "animated",
+      renderers: canvas ? 1 : 0,
+      mode: (host?.dataset.mode as CompactionGlyphStatus["mode"] | undefined) || "loading",
       phase,
-      visible,
+      visible: Boolean(frame),
       settled,
       frames,
     };
   }
+
+  function onMotionChange(): void {
+    if (host) {
+      host.dataset.mode = modeName();
+    }
+    refresh();
+  }
+  media?.addEventListener?.("change", onMotionChange);
+  doc.addEventListener("visibilitychange", refresh);
 
   return { mount, setVisible, park, dispose, status };
 }

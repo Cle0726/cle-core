@@ -177,8 +177,12 @@ describe("metre board gateway handlers", () => {
   it("exports a ready-made handler set with all three methods", () => {
     expect(Object.keys(metreBoardHandlers).toSorted()).toEqual([
       "metre.board.externalVoices",
+      "metre.board.pause",
       "metre.board.pendingCount",
+      "metre.board.resume",
       "metre.board.snapshot",
+      "metre.board.stopAll",
+      "metre.subagent.stop",
     ]);
   });
 
@@ -192,8 +196,14 @@ describe("metre board gateway handlers", () => {
       changes: [],
       measures: [],
       errors: [],
+      infraErrors: [],
+      startedAt: null,
+      counts: { total: 0, running: 0, done: 0, failed: 0, waiting: 0, returned: 0 },
+      phase: "before",
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
       rawCount: 0,
+      stale: false,
+      staleVoiceCount: 0,
       lastSequence: 0,
     });
   });

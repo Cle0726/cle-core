@@ -15,6 +15,8 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { DialogFocusReturn } from "../../a11y/dialog-focus-return.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   rankCommandPaletteCandidates,
   stepPaletteSelection,
@@ -49,11 +51,13 @@ export class MetreCommandPalette extends LitElement {
   /** Controls dialog visibility; renders nothing when false. */
   @property({ type: Boolean }) open = false;
 
+  private readonly dialogFocus = new DialogFocusReturn(this);
+
   /** Full candidate list to search over; re-ranked locally against the query. */
   @property({ attribute: false }) candidates: readonly MetreCommandPaletteCandidate[] = [];
 
   @state() private query = "";
-  @state() private selectedIndex: number | null = null;
+  @state() private selectedId: string | null = null;
 
   static override styles = css`
     :host {
@@ -62,7 +66,8 @@ export class MetreCommandPalette extends LitElement {
     .backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.45);
+      background: rgba(27, 26, 24, 0.36);
+      backdrop-filter: blur(6px);
       display: flex;
       align-items: flex-start;
       justify-content: center;
@@ -74,34 +79,39 @@ export class MetreCommandPalette extends LitElement {
       flex-direction: column;
       width: min(560px, 90vw);
       max-height: 70vh;
-      background: var(--metre-surface, #1e1e1e);
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 8px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.18);
       padding: 10px;
-      font-family: var(--metre-sans, sans-serif);
-      color: var(--metre-text, #eee);
+      font-family: var(--metre-sans);
+      color: var(--metre-text);
       overflow: hidden;
     }
     .palette-input {
       box-sizing: border-box;
       width: 100%;
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 6px;
-      background: var(--metre-sidebar, #141414);
-      color: inherit;
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      background: var(--metre-sidebar);
+      color: var(--metre-text);
       font: inherit;
       font-size: 1em;
       padding: 10px 12px;
       flex-shrink: 0;
     }
+    .palette-input::placeholder {
+      color: var(--metre-muted);
+    }
     .palette-input:focus-visible {
-      outline: 2px solid var(--metre-accent, #5b9dd9);
+      outline: 2px solid var(--metre-accent);
       outline-offset: 1px;
     }
     .result-list {
       list-style: none;
       margin: 8px 0 0;
-      padding: 0;
+      padding: 8px 0 0;
+      border-top: 1px solid var(--metre-line);
       overflow-y: auto;
       min-height: 0;
     }
@@ -110,12 +120,16 @@ export class MetreCommandPalette extends LitElement {
       align-items: center;
       gap: 8px;
       padding: 8px 10px;
-      border-radius: 6px;
+      border-radius: 8px;
       cursor: pointer;
     }
-    .result-item.selected,
-    .result-item:hover {
-      background: var(--metre-line, #2a2a2a);
+    .result-item.selected {
+      background: var(--metre-accent-soft);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .result-item:hover:not(.selected) {
+      background: var(--metre-sidebar-hover);
     }
     .label {
       flex: 1 1 auto;
@@ -126,10 +140,11 @@ export class MetreCommandPalette extends LitElement {
     .category-badge {
       flex-shrink: 0;
       font-size: 0.75em;
-      color: var(--metre-muted, #999);
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 4px;
-      padding: 1px 6px;
+      color: var(--metre-muted);
+      border: 1px solid var(--metre-line);
+      border-radius: 999px;
+      padding: 1px 8px;
+      background: var(--metre-sidebar);
     }
     .shortcut-badge {
       display: flex;
@@ -137,29 +152,37 @@ export class MetreCommandPalette extends LitElement {
       flex-shrink: 0;
     }
     .shortcut-badge kbd {
-      font-family: var(--metre-mono, monospace);
+      font-family: var(--metre-mono);
       font-size: 0.75em;
-      border: 1px solid var(--metre-line-strong, #3a3a3a);
-      border-radius: 4px;
+      border: 1px solid var(--metre-line);
+      border-radius: 6px;
       padding: 1px 6px;
-      background: var(--metre-sidebar, #141414);
-      color: inherit;
+      background: var(--metre-sidebar);
+      color: var(--metre-text);
     }
     .empty-state {
       padding: 16px 10px;
       text-align: center;
-      color: var(--metre-muted, #999);
+      color: var(--metre-muted);
       font-size: 0.9em;
     }
     @media (prefers-reduced-motion: no-preference) {
       .result-item {
-        transition: background-color 120ms ease;
+        transition: background-color var(--motion-fast, 120ms) ease;
       }
     }
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    if (!changed.has("open") || !this.open) {
+    if (!this.open) {
+      return;
+    }
+    if (!changed.has("open")) {
+      // A refreshed session list can insert, remove or rename the selected result.
+      // A vanished choice must not silently turn into its neighbor.
+      if (changed.has("candidates") && this.selectedId !== null && this.selectedIndex(this.results()) === null) {
+        this.selectedId = null;
+      }
       return;
     }
     // Reset synchronously in willUpdate (before render), not updated(): a
@@ -168,20 +191,23 @@ export class MetreCommandPalette extends LitElement {
     // for, so the dialog would render one frame behind (stale selection,
     // leftover query) on every open.
     this.query = "";
-    this.selectedIndex = this.candidates.length > 0 ? 0 : null;
+    this.selectedId = this.candidates[0]?.id ?? null;
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     if (!changed.has("open") || !this.open) {
       return;
     }
-    queueMicrotask(() => {
-      this.renderRoot.querySelector<HTMLInputElement>(".palette-input")?.focus();
-    });
+    this.dialogFocus.opened(this.renderRoot.querySelector<HTMLInputElement>(".palette-input"));
   }
 
   private results(): readonly CommandPaletteResult[] {
     return rankCommandPaletteCandidates(this.candidates, this.query);
+  }
+
+  private selectedIndex(results: readonly CommandPaletteResult[]): number | null {
+    const index = results.findIndex(({ candidate }) => candidate.id === this.selectedId);
+    return index < 0 ? null : index;
   }
 
   private dispatchRun(commandId: string): void {
@@ -196,16 +222,23 @@ export class MetreCommandPalette extends LitElement {
 
   private dispatchClose(): void {
     this.dispatchEvent(new CustomEvent<void>("metre-command-close", { bubbles: true, composed: true }));
+    this.dialogFocus.restoreAfterDismiss();
   }
 
   private handleInput(event: InputEvent): void {
     this.query = (event.target as HTMLInputElement).value;
-    const count = this.results().length;
-    this.selectedIndex = count > 0 ? 0 : null;
+    this.selectedId = this.results()[0]?.candidate.id ?? null;
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    if (isImeEvent(event)) {
+      return;
+    }
     if (event.key === "Escape") {
+      if (event.defaultPrevented) {
+        this.dialogFocus.restoreAfterDismiss();
+        return;
+      }
       event.preventDefault();
       this.dispatchClose();
       return;
@@ -213,21 +246,20 @@ export class MetreCommandPalette extends LitElement {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const results = this.results();
-      this.selectedIndex = stepPaletteSelection(
+      const index = stepPaletteSelection(
         results.length,
-        this.selectedIndex,
+        this.selectedIndex(results),
         event.key === "ArrowDown" ? "next" : "previous",
       );
+      this.selectedId = index === null ? null : results[index]!.candidate.id;
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      if (this.selectedIndex === null) {
-        return;
-      }
-      const result = this.results()[this.selectedIndex];
-      if (result) {
-        this.dispatchRun(result.candidate.id);
+      const results = this.results();
+      const index = this.selectedIndex(results);
+      if (index !== null) {
+        this.dispatchRun(results[index]!.candidate.id);
       }
     }
   }
@@ -242,15 +274,15 @@ export class MetreCommandPalette extends LitElement {
     return `metre-command-option-${index}`;
   }
 
-  private renderResults(results: readonly CommandPaletteResult[]): TemplateResult {
+  private renderResults(results: readonly CommandPaletteResult[], selectedIndex: number | null): TemplateResult {
     if (results.length === 0) {
       return html`<div class="empty-state" role="status" aria-live="polite">没有匹配的命令</div>`;
     }
     return html`
       <ul class="result-list" role="listbox" id="metre-command-listbox" aria-label="命令结果">
         ${results.map((result, index) => {
-          const selected = index === this.selectedIndex;
-          const candidate = result.candidate;
+          const selected = index === selectedIndex;
+          const candidate = result.candidate as MetreCommandPaletteCandidate;
           return html`
             <li
               id=${this.optionId(index)}
@@ -259,7 +291,7 @@ export class MetreCommandPalette extends LitElement {
               class="result-item ${selected ? "selected" : ""}"
               @click=${() => this.dispatchRun(candidate.id)}
               @mouseenter=${() => {
-                this.selectedIndex = index;
+                this.selectedId = candidate.id;
               }}
             >
               <span class="label">${candidate.label}</span>
@@ -281,7 +313,8 @@ export class MetreCommandPalette extends LitElement {
       return nothing;
     }
     const results = this.results();
-    const activeId = this.selectedIndex !== null ? this.optionId(this.selectedIndex) : undefined;
+    const index = this.selectedIndex(results);
+    const activeId = index !== null ? this.optionId(index) : undefined;
     return html`
       <div class="backdrop" @click=${(event: MouseEvent) => this.handleBackdropClick(event)}>
         <div class="dialog" role="dialog" aria-modal="true" aria-label="命令面板">
@@ -298,7 +331,7 @@ export class MetreCommandPalette extends LitElement {
             @input=${(event: InputEvent) => this.handleInput(event)}
             @keydown=${(event: KeyboardEvent) => this.handleKeydown(event)}
           />
-          ${this.renderResults(results)}
+          ${this.renderResults(results, index)}
         </div>
       </div>
     `;

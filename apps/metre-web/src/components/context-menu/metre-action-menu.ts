@@ -47,27 +47,31 @@ export class MetreActionMenu extends LitElement {
     ul {
       list-style: none;
       margin: 0;
-      padding: 4px;
+      padding: 6px;
       display: flex;
       flex-direction: column;
       gap: 2px;
-      background: var(--metre-surface);
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
+      background: var(--metre-card);
+      border: 1px solid var(--metre-line);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
     }
     li[role="menuitem"] {
       padding: 6px 10px;
-      border-radius: 4px;
+      border-radius: 8px;
       cursor: pointer;
       color: var(--metre-text);
       outline: none;
+      transition: background var(--motion-fast, 120ms) ease;
     }
     li[aria-disabled="true"] {
       color: var(--metre-muted);
       cursor: default;
     }
     li[data-active="true"] {
-      background: var(--metre-accent-subtle);
+      background: var(--metre-accent-soft);
+      box-shadow: inset 2px 0 0 var(--metre-accent);
+      color: var(--metre-accent);
     }
     li[data-pending-confirm="true"] {
       color: var(--metre-danger);

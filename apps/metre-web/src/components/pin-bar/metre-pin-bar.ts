@@ -14,6 +14,10 @@ export class MetrePinBar extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      background: var(--metre-sidebar);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 4px;
     }
     ul {
       list-style: none;
@@ -42,24 +46,26 @@ export class MetrePinBar extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      border-radius: 4px;
+      border-radius: 999px;
     }
     .jump:hover {
       background: var(--metre-sidebar-hover);
     }
     .unpin {
       flex: 0 0 auto;
-      border: 0;
-      background: transparent;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
       cursor: pointer;
       color: var(--metre-muted);
       font-size: 12px;
-      padding: 4px 8px;
-      border-radius: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
     }
-    .unpin:hover {
-      background: var(--metre-sidebar-hover);
-      color: var(--metre-text);
+    .unpin:hover,
+    .unpin:focus-visible {
+      background: var(--metre-accent-soft);
+      border-color: var(--metre-accent);
+      color: var(--metre-accent);
     }
     .empty {
       color: var(--metre-muted);

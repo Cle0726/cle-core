@@ -41,6 +41,7 @@ import {
   shouldKeepSideBySideView,
   sideBySideAdoptNotice,
   sideBySideErrorMessage,
+  sideBySideModelValueKey,
   sideBySidePairStorageKey,
   sideBySidePanelPhase,
   sideBySideQuestionFor,
@@ -55,6 +56,7 @@ import {
   type SideBySideToggleState,
   type SideBySideView,
 } from "./side-by-side-helpers.ts";
+import { onSideBySideReady } from "./side-by-side-ready.ts";
 
 export type SideBySideStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -174,6 +176,7 @@ export interface SideBySideBridge {
     (side: SideBySideSide): Promise<SideBySideAdoptResult>;
   };
   discard: (key?: string) => Promise<boolean>;
+  dismissLost: (key?: string) => boolean;
   handleGatewayEvent: (
     event: string,
     payload?: unknown,
@@ -191,6 +194,8 @@ export interface SideBySideBridge {
 export interface SideBySideController extends SideBySideBridge {
   start: () => void;
   dispose: () => void;
+  /** True when a foreign legacy bridge (e.g. `laolao-side-by-side.js`) currently owns rendering. */
+  isLegacyActive: () => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +203,8 @@ export interface SideBySideController extends SideBySideBridge {
 //
 // Follows the exact pattern established in `chat-resume.ts`:
 //   - Always installs `window.Pinkie.sideBySideNative` non-destructively.
-//   - Installs `window.Pinkie.sideBySide` ONLY when absent, tagging our value
+//   - Installs `window.Pinkie.sideBySide` ONLY when absent and no legacy
+//     `laolao-side-by-side.js` tag is in the page, tagging our value
 //     in `ownedBridgeValues` so legacy-presence detection never triggers on
 //     our own compat shim.
 //   - Tears down ONLY the keys this module actually installed once the last
@@ -256,6 +262,20 @@ function defaultLegacySideBySideActive(): boolean {
     return !ownedBridgeValues.has(value);
   }
   return true;
+}
+
+/**
+ * The legacy `laolao-side-by-side.js` is a deferred classic script, so it runs after this
+ * module and its first-owner rule (`if (ns.sideBySide) return;`) would see the compat shim
+ * and bail, leaving native to draw in a page that still ships the injection (C7). While its
+ * tag is in the page, leave `Pinkie.sideBySide` for it to claim; `isLegacyActive()` then
+ * makes native yield. Once super-pinkie drops the tag, the shim installs as before.
+ */
+const LEGACY_SIDE_BY_SIDE_SCRIPT = 'script[src*="/laolao-side-by-side.js"]';
+
+function legacySideBySideScriptPresent(): boolean {
+  const doc = (globalThis as { document?: Document }).document;
+  return Boolean(doc?.querySelector(LEGACY_SIDE_BY_SIDE_SCRIPT));
 }
 
 function defaultVisibilityState(): DocumentVisibilityState {
@@ -420,6 +440,10 @@ function createSideBySideBridge(): SideBySideBridge {
       const entry = resolveBridgeEntry(key);
       return entry ? entry.controller.discard(key) : Promise.resolve(false);
     },
+    dismissLost(key?: string): boolean {
+      const entry = resolveBridgeEntry(key);
+      return entry ? entry.controller.dismissLost(key) : false;
+    },
     handleGatewayEvent(
       event: string,
       payload?: unknown,
@@ -482,7 +506,7 @@ function acquireSideBySideBridge(entry: SideBySideBridgeEntry): void {
   }
 
   let compatValue: SideBySideBridge | null = null;
-  const ownsCompat = !("sideBySide" in pinkie);
+  const ownsCompat = !("sideBySide" in pinkie) && !legacySideBySideScriptPresent();
   if (ownsCompat) {
     compatValue = bridge;
     pinkie["sideBySide"] = compatValue;
@@ -571,19 +595,40 @@ function extractHistoryMessages(response: unknown): readonly unknown[] {
   return [];
 }
 
+function createAvailableModelIndex(
+  availableModels: readonly string[] | undefined,
+): Map<string, string> | null {
+  if (!availableModels || availableModels.length === 0) {
+    return null;
+  }
+  const index = new Map<string, string>();
+  for (const model of availableModels) {
+    const key = sideBySideModelValueKey(model);
+    if (key && !index.has(key)) {
+      index.set(key, model);
+    }
+  }
+  return index;
+}
+
 function resolveArmInitialPick(
   currentModel: string,
   remembered: readonly string[] | null,
   availableModels: readonly string[] | undefined,
 ): [string, string] {
-  const hasAvailable = Boolean(availableModels && availableModels.length > 0);
-  const availableSet = hasAvailable ? new Set(availableModels) : null;
-  const validRemembered =
-    remembered && availableSet
-      ? remembered.map((model) => (availableSet.has(model) ? model : ""))
-      : remembered;
-  const validCurrent =
-    currentModel && (!availableSet || availableSet.has(currentModel)) ? currentModel : "";
+  const availableIndex = createAvailableModelIndex(availableModels);
+  const validRemembered = remembered
+    ? remembered.map((model) =>
+        availableIndex ? (availableIndex.get(sideBySideModelValueKey(model)) ?? "") : model,
+      )
+    : remembered;
+  // The live session model stays the left pick even when the catalog cannot
+  // resolve it: the model picker keeps such a value too, and silently swapping
+  // it for the first available model would compare against a model the user
+  // never picked. Only a missing current model falls back to the catalog.
+  const validCurrent = currentModel
+    ? (availableIndex?.get(sideBySideModelValueKey(currentModel)) ?? currentModel)
+    : "";
   const pair = resolveInitialModelPair(validCurrent, validRemembered);
   if (!pair[0] && availableModels && availableModels.length > 0) {
     pair[0] = availableModels[0] ?? "";
@@ -1027,6 +1072,25 @@ export function createSideBySideController(
     }
   };
 
+  /**
+   * Dismisses a "lost" comparison view locally (mirrors the legacy
+   * injection's inline dismiss button): no RPC, just clears the session's
+   * view so the panel stops rendering it.
+   */
+  const dismissLost = (key?: string): boolean => {
+    const sessionKey = resolveKey(key);
+    if (!sessionKey) {
+      return false;
+    }
+    const s = sessions.get(sessionKey);
+    if (!s || s.view?.phase !== "lost") {
+      return false;
+    }
+    s.view = null;
+    notify();
+    return true;
+  };
+
   const handleGatewayEvent = (
     event: string,
     payload?: unknown,
@@ -1117,7 +1181,6 @@ export function createSideBySideController(
     const isArmed = s?.armed === true;
     const running = options.isRunActive?.() === true;
     const pick: [string, string] = s ? [s.pick[0], s.pick[1]] : ["", ""];
-    const mode = options.getMode?.();
     return {
       sessionKey,
       supported,
@@ -1140,7 +1203,6 @@ export function createSideBySideController(
         armed: isArmed,
         comparing,
         running,
-        mode,
       }),
       sendLabel: computeSideBySideSendLabel({
         armed: isArmed,
@@ -1195,6 +1257,21 @@ export function createSideBySideController(
     refreshActiveComparisonOnWake();
   };
 
+  // The legacy injection is a `<script defer>` that may run after this module
+  // rendered once; it claims `window.Pinkie.sideBySide` synchronously, and every
+  // deferred script has run by DOMContentLoaded. Re-notify then so the pane
+  // re-renders and yields (see resolveNativeSideBySideSnapshot).
+  let legacyAtStart = false;
+  let stopReady: (() => void) | undefined;
+  const handleDocumentReady = (): void => {
+    if (disposed) {
+      return;
+    }
+    if (isLegacyActive() !== legacyAtStart) {
+      notify();
+    }
+  };
+
   const controller: SideBySideController = {
     start: () => {
       if (started || disposed) {
@@ -1202,6 +1279,10 @@ export function createSideBySideController(
       }
       started = true;
       doc?.addEventListener("visibilitychange", handleVisibilityChange);
+      if (doc && doc.readyState !== "complete") {
+        legacyAtStart = isLegacyActive();
+        stopReady = onSideBySideReady(doc, win, handleDocumentReady);
+      }
       win?.addEventListener("pinkie:app-foreground", handleAppForeground);
       acquireSideBySideBridge(bridgeEntry);
     },
@@ -1211,6 +1292,8 @@ export function createSideBySideController(
       }
       disposed = true;
       doc?.removeEventListener("visibilitychange", handleVisibilityChange);
+      stopReady?.();
+      stopReady = undefined;
       win?.removeEventListener("pinkie:app-foreground", handleAppForeground);
       listeners.clear();
       releaseSideBySideBridge(bridgeEntry);
@@ -1222,6 +1305,7 @@ export function createSideBySideController(
     abort,
     adopt,
     discard,
+    dismissLost,
     handleGatewayEvent,
     active,
     armed,
@@ -1230,6 +1314,7 @@ export function createSideBySideController(
     getSnapshot,
     decideSend,
     subscribe,
+    isLegacyActive,
   };
 
   const bridgeEntry: SideBySideBridgeEntry = {
@@ -1248,4 +1333,21 @@ export function startSideBySideController(
   const controller = createSideBySideController(options);
   controller.start();
   return controller;
+}
+
+/**
+ * Snapshot the chat pane may render natively, or null while a foreign legacy
+ * `laolao-side-by-side.js` bridge owns `window.Pinkie.sideBySide`. Mirrors the
+ * legacy injection's own first-owner rule (`if (ns.sideBySide) return;`) so
+ * the native composer row / comparison panel yield instead of rendering a
+ * second `.pinkie-sbs-*` tree the legacy poll loop would tear down.
+ */
+export function resolveNativeSideBySideSnapshot(
+  controller: Pick<SideBySideController, "isLegacyActive" | "getSnapshot"> | null | undefined,
+  key: string,
+): SideBySideSnapshot | null {
+  if (!controller || controller.isLegacyActive()) {
+    return null;
+  }
+  return controller.getSnapshot(key);
 }

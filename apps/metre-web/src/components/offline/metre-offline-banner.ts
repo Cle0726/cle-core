@@ -47,20 +47,23 @@ export class MetreOfflineBanner extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      font-family: var(--metre-sans);
+      color: var(--metre-text);
     }
     .banner {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 12px;
+      box-sizing: border-box;
       padding: 8px 12px;
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
+      border-bottom: 1px solid var(--metre-line);
       background: var(--metre-sidebar);
-      font-family: var(--metre-sans);
+      color: var(--metre-text);
       transition: opacity var(--motion-fast, 160ms) ease;
     }
     .banner[data-status="offline"] {
-      border-color: var(--metre-danger);
+      box-shadow: inset 0 -2px 0 var(--metre-danger);
     }
     .dot {
       width: 8px;
@@ -76,7 +79,7 @@ export class MetreOfflineBanner extends LitElement {
       background: var(--metre-accent);
     }
     .message {
-      flex: 1;
+      flex: 1 0 auto;
       color: var(--metre-text);
     }
     .countdown {
@@ -84,12 +87,19 @@ export class MetreOfflineBanner extends LitElement {
       font-size: 0.9em;
     }
     .retry-button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
+      font: inherit;
+      white-space: nowrap;
+      margin-inline-start: auto;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
+      border-radius: 999px;
       padding: 4px 12px;
       cursor: pointer;
-      transition: border-color var(--motion-fast, 160ms) ease;
+      transition:
+        border-color var(--motion-fast, 160ms) ease,
+        background-color var(--motion-fast, 160ms) ease,
+        color var(--motion-fast, 160ms) ease;
     }
     .retry-button:disabled {
       cursor: not-allowed;
@@ -97,7 +107,13 @@ export class MetreOfflineBanner extends LitElement {
       opacity: 0.6;
     }
     .retry-button:not(:disabled):hover {
+      background: var(--metre-accent-soft);
       border-color: var(--metre-accent);
+      color: var(--metre-accent);
+    }
+    .retry-button:focus-visible {
+      outline: 2px solid var(--metre-accent);
+      outline-offset: 2px;
     }
     .voice-parts {
       list-style: none;
@@ -109,13 +125,16 @@ export class MetreOfflineBanner extends LitElement {
     }
     .voice-part {
       font-size: 0.85em;
+      overflow-wrap: anywhere;
       color: var(--metre-muted);
+      background: var(--metre-card);
       border: 1px solid var(--metre-line);
-      border-radius: 4px;
+      border-radius: 1em;
       padding: 2px 8px;
     }
     .voice-part[data-was-playing="true"] {
       color: var(--metre-accent);
+      background: var(--metre-accent-soft);
       border-color: var(--metre-accent);
     }
   `;

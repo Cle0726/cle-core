@@ -60,6 +60,9 @@ export class MetreCodeBlock extends LitElement {
 
   @state() private expanded = false;
 
+  // Clipboard writes can settle out of order or after this element is reused.
+  private copyGeneration = 0;
+
   private readonly copyController = new CopyButtonController({
     onStateChange: (next) => {
       this.copyState = next;
@@ -68,9 +71,9 @@ export class MetreCodeBlock extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Cancels any pending revert-to-idle timer so an unmounted block never
-    // fires a state update into a detached component.
+    ++this.copyGeneration;
     this.copyController.dispose();
+    this.copyState = "idle";
   }
 
   static override styles = css`
@@ -78,25 +81,28 @@ export class MetreCodeBlock extends LitElement {
       display: block;
     }
     .block {
-      border: 1px solid var(--metre-line-strong);
-      border-radius: 6px;
+      border: 1px solid var(--metre-line, var(--metre-border));
+      border-radius: 12px;
       overflow: hidden;
       font-family: var(--metre-sans);
       color: var(--metre-text);
-      background: var(--metre-surface);
+      background: var(--metre-card, var(--metre-surface));
+      box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
     }
     .toolbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 6px 10px;
+      padding: 7px 12px;
       border-bottom: 1px solid var(--metre-line);
       background: var(--metre-sidebar);
-      font-size: 0.85em;
+      font-size: 12px;
     }
     .language-label {
       color: var(--metre-muted);
+      font-family: var(--metre-mono);
+      font-size: 12px;
     }
     .toolbar-actions {
       display: flex;
@@ -104,19 +110,21 @@ export class MetreCodeBlock extends LitElement {
       gap: 6px;
     }
     .toolbar-button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      color: inherit;
-      border-radius: 4px;
-      padding: 2px 8px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      color: var(--metre-text);
+      border-radius: 999px;
+      padding: 2px 9px;
       cursor: pointer;
-      font-size: 0.85em;
-      transition: border-color 160ms ease;
+      font: inherit;
+      font-size: 12px;
+      transition: border-color var(--motion-fast, 120ms) ease;
     }
     .toolbar-button:hover {
       border-color: var(--metre-accent);
     }
     .toolbar-button[aria-pressed="true"] {
+      background: var(--metre-accent-soft);
       border-color: var(--metre-accent);
       color: var(--metre-accent);
     }
@@ -134,8 +142,10 @@ export class MetreCodeBlock extends LitElement {
       margin: 0;
       padding: 10px 0;
       font-family: var(--metre-mono);
-      font-size: 0.9em;
-      line-height: 1.5;
+      font-size: 12px;
+      line-height: 1.55;
+      direction: ltr;
+      unicode-bidi: isolate;
     }
     .code-area.wrap {
       overflow-x: hidden;
@@ -169,27 +179,35 @@ export class MetreCodeBlock extends LitElement {
       justify-content: center;
       padding: 6px 0;
       border-top: 1px solid var(--metre-line);
+      background: var(--metre-card, var(--metre-surface));
     }
     .fold-button {
-      border: none;
-      background: none;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
       color: var(--metre-accent);
+      border-radius: 999px;
       cursor: pointer;
-      font-size: 0.85em;
-      padding: 2px 8px;
+      font-size: 12px;
+      padding: 2px 9px;
     }
     .fold-button:hover {
-      text-decoration: underline;
+      border-color: var(--metre-accent);
     }
   `;
 
   private async handleCopyClick(): Promise<void> {
+    const generation = ++this.copyGeneration;
     const languageLabel = normalizeLanguageLabel(this.language);
     try {
       await this.writeToClipboard(languageLabel);
-      this.copyController.markCopied();
     } catch {
-      this.copyController.markError();
+      if (this.isConnected && generation === this.copyGeneration) {
+        this.copyController.markError();
+      }
+      return;
+    }
+    if (this.isConnected && generation === this.copyGeneration) {
+      this.copyController.markCopied();
     }
   }
 

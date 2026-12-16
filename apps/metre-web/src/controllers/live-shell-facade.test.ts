@@ -179,10 +179,46 @@ describe("provider availability port adapter", () => {
     expect(mapTransportStatusToBackend("unknown")).toBe("unavailable");
   });
 
+  it("carries a transport snapshot's models and capabilities through unchanged", () => {
+    const withCapabilities: TransportProviderSnapshot = {
+      provider: "claude",
+      status: "ready",
+      displayName: "Claude", available: true, version: null, subscriptionBadgeZh: "", statusLabelZh: "", guidanceZh: null,
+      checkedAt: 1,
+      models: ["claude-opus-5-5"],
+      capabilities: {
+        supportsEffort: false,
+        supportsInterject: true,
+        supportsModelSelection: true,
+        supportsApproval: true,
+      },
+    };
+    const projected = toControllerProviderSnapshot(withCapabilities);
+    expect(projected.models).toEqual(["claude-opus-5-5"]);
+    expect(projected.capabilities).toEqual({
+      supportsEffort: false,
+      supportsInterject: true,
+      supportsModelSelection: true,
+      supportsApproval: true,
+    });
+
+    const withoutCapabilities: TransportProviderSnapshot = {
+      provider: "codex",
+      status: "not_logged_in",
+      displayName: "Codex", available: false, version: null, subscriptionBadgeZh: "", statusLabelZh: "", guidanceZh: null,
+      checkedAt: 1,
+      models: [],
+      capabilities: null,
+    };
+    const degraded = toControllerProviderSnapshot(withoutCapabilities);
+    expect(degraded.models).toEqual([]);
+    expect(degraded.capabilities).toBeNull();
+  });
+
   it("adapts catalog and single-provider lookups through ProviderAvailabilitySource", async () => {
     const items: TransportProviderSnapshot[] = [
-      { provider: "claude", status: "ready", checkedAt: 1, reason: null },
-      { provider: "codex", status: "not_logged_in", checkedAt: 1, reason: null },
+      { provider: "claude", status: "ready", checkedAt: 1, displayName: "x", available: true, version: null, subscriptionBadgeZh: "", statusLabelZh: "", guidanceZh: null, models: [], capabilities: null },
+      { provider: "codex", status: "not_logged_in", checkedAt: 1, displayName: "x", available: true, version: null, subscriptionBadgeZh: "", statusLabelZh: "", guidanceZh: null, models: [], capabilities: null },
     ];
     const source: ProviderAvailabilitySource = {
       getCatalog: async () => items,
@@ -196,6 +232,8 @@ describe("provider availability port adapter", () => {
     expect(await port.getProviderStatus("codex")).toEqual({
       provider: "codex",
       status: "needs-login",
+      models: [],
+      capabilities: null,
     });
   });
 });

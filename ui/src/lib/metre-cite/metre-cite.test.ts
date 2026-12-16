@@ -199,9 +199,36 @@ describe("sourcesFor", () => {
     expect(sourcesFor(history, 2)).toHaveLength(12);
   });
 
-  it("returns an empty array when index is at the very start of history", () => {
+  // Legacy laolao-metre-cite.js: with no user message before `index` the
+  // backwards walk stops at 0 and the forward walk starts from the top.
+  it("walks from the top of history when no user message precedes the index", () => {
     const history: HistoryItem[] = [webResult("https://example.com/a")];
-    expect(sourcesFor(history, 0)).toEqual([]);
+    expect(sourcesFor(history, 0).map((s) => s.url)).toEqual(["https://example.com/a"]);
+  });
+
+  it("collects a paged window that starts mid-turn", () => {
+    const history: HistoryItem[] = [
+      webResult("https://example.com/a"),
+      { role: "user", content: "【就在这里继续】" },
+      webResult("https://example.com/b"),
+      { role: "assistant", content: "answer" },
+    ];
+    expect(sourcesFor(history, 3).map((s) => s.url)).toEqual([
+      "https://example.com/a",
+      "https://example.com/b",
+    ]);
+  });
+
+  it("uses the given parse function for each web-tool result", () => {
+    const result = webResult("https://example.com/a");
+    const history: HistoryItem[] = [{ role: "user", content: "q" }, result];
+    const seen: HistoryItem[] = [];
+    const parse = (item: HistoryItem) => {
+      seen.push(item);
+      return [{ url: "https://cached.example/", host: "cached.example", title: "", snippet: "" }];
+    };
+    expect(sourcesFor(history, 1, parse).map((s) => s.url)).toEqual(["https://cached.example/"]);
+    expect(seen).toEqual([result]);
   });
 });
 

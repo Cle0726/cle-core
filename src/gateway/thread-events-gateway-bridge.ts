@@ -35,6 +35,12 @@ export const AGENT_BRIDGE_EVENT_KINDS = Object.freeze({
   lifecycle: "agent_lifecycle",
 } as const);
 
+/**
+ * K8-3 K1: event kind for the user's own `chat.send` turn landing in the
+ * thread-event log (fired by the `"chat.user_message"` broadcast below).
+ */
+export const CHAT_USER_MESSAGE_EVENT_KIND = "user_message";
+
 const AGENT_STREAM_TO_KIND: Readonly<Record<string, string>> = Object.freeze({
   assistant: AGENT_BRIDGE_EVENT_KINDS.assistant,
   tool: AGENT_BRIDGE_EVENT_KINDS.tool,
@@ -285,6 +291,44 @@ function processApprovalEvent(
 
 const MAX_SESSION_DEDUPE = 2048;
 
+/**
+ * K8-3 K1: project the user's own `chat.send` turn into a `user_message`
+ * thread-event so the live timeline (and a reconnecting client replaying
+ * history) can render it. Fired from `"chat.user_message"`, a dedicated
+ * broadcast emitted once per accepted send (never on cached/in-flight/stop
+ * replies) -- so no delta/final state machine or dedupe tracking is needed
+ * here, unlike the `chat` bridge.
+ */
+function processChatUserMessageEvent(subsystem: ThreadEventsSubsystem, payload: unknown): void {
+  const record = readRecord(payload);
+  if (!record) {
+    return;
+  }
+  const threadId = readString(record.sessionKey);
+  const text = readString(record.text);
+  const messageId = readString(record.messageId);
+  if (!threadId || !text || !messageId) {
+    return;
+  }
+  const runId = readString(record.runId);
+  const agentId = readString(record.agentId);
+
+  if (!subsystem.listThreads().some((row) => row.threadId === threadId)) {
+    subsystem.registerThread({ threadId });
+  }
+  subsystem.events.append(
+    threadId,
+    CHAT_USER_MESSAGE_EVENT_KIND,
+    {
+      text,
+      role: "user" as const,
+      messageId,
+      ...(agentId !== undefined ? { agentId } : {}),
+    },
+    { ...(runId !== undefined ? { commandId: runId } : {}) },
+  );
+}
+
 function processSessionEvent(
   subsystem: ThreadEventsSubsystem,
   lastSessionEventByThread: Map<string, string>,
@@ -375,6 +419,8 @@ export function createGatewayThreadEventsBridge(
       try {
         if (event === "agent") {
           processAgentEvent(subsystem, payload);
+        } else if (event === "chat.user_message") {
+          processChatUserMessageEvent(subsystem, payload);
         } else if (REQUESTED_APPROVAL_EVENTS.has(event) || RESOLVED_APPROVAL_EVENTS.has(event)) {
           processApprovalEvent(subsystem, event, payload);
         } else if (event === "session.operation" || event === "sessions.changed") {

@@ -657,7 +657,7 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
           idempotencyKey: h.uid(),
           message: `请解释我现在这一步，沿用这张实验图，不要新建相同的组件。\nactivity_id: ${record.id}\n${JSON.stringify(deviceContext(record))}\n说明当前输入、结果和适用条件，操作过不代表已经掌握。`,
         });
-        view.say("已把当前实验状态交给碧珑");
+        view.say("已把当前实验状态交给碧琪");
       } catch (error) {
         view.say(
           error instanceof Error ? error.message || "暂时无法发送问题" : "暂时无法发送问题",

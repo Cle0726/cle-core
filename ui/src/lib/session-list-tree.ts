@@ -363,3 +363,64 @@ export function recentPage(
   }
   return visible;
 }
+
+/**
+ * Overlapping or out-of-range search-hit spans, clamped to the text length
+ * and merged into sorted, non-overlapping ranges.
+ *
+ * Ported from laolao-session-list.js searchRanges() (lines 301-314).
+ */
+export function searchRanges(text: unknown, ranges: unknown): [number, number][] {
+  const length = String(text || "").length;
+  const valid: [number, number][] = (Array.isArray(ranges) ? ranges : [])
+    .filter(
+      (range): range is [number, number] =>
+        Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1]),
+    )
+    .map(([start, end]): [number, number] => [Math.max(0, start), Math.min(length, end)])
+    .filter(([start, end]) => end > start)
+    .toSorted((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const [start, end] of valid) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1]) {
+      last[1] = Math.max(last[1], end);
+    } else {
+      merged.push([start, end]);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Next multi-select set after clicking `key` in a list ordered by `order`:
+ * toggles `key` alone, or (when `range` is set) selects the contiguous span
+ * between `anchor` and `key`, replacing the selection unless `additive`.
+ *
+ * Ported from laolao-session-list.js nextSelection() (lines 470-479).
+ */
+export function nextSelection(
+  order: readonly string[],
+  previous: readonly string[],
+  anchor: string,
+  key: string,
+  range: boolean,
+  additive: boolean,
+): string[] {
+  const picked = new Set(previous);
+  const start = order.indexOf(anchor);
+  const end = order.indexOf(key);
+  if (range && start >= 0 && end >= 0) {
+    if (!additive) {
+      picked.clear();
+    }
+    for (const item of order.slice(Math.min(start, end), Math.max(start, end) + 1)) {
+      picked.add(item);
+    }
+  } else if (picked.has(key)) {
+    picked.delete(key);
+  } else {
+    picked.add(key);
+  }
+  return [...picked];
+}

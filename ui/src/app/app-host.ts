@@ -902,6 +902,10 @@ class OpenClawShell extends LitElement {
             error: this.overlaySnapshot.approvalError,
             onDecision: (decision: Parameters<typeof context.overlays.decideApproval>[0]) =>
               context.overlays.decideApproval(decision),
+            onDecideFor: (
+              id: string,
+              decision: Parameters<typeof context.overlays.decideApproval>[0],
+            ) => context.overlays.decideApprovalFor(id, decision),
           }}
         ></openclaw-exec-approval>
         ${renderDevicePairSetup({

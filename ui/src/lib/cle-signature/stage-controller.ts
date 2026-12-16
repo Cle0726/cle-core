@@ -11,6 +11,7 @@
 import { CLE_SIGNATURE, type CleSignatureGeometry } from "./signature-geometry.ts";
 import type { CleSpaceFactoryOptions, CleSpaceInstance } from "./space.ts";
 import { createSteps, liveKind, type StepsQueue } from "./steps.ts";
+import { localizeToolDetailZh } from "./tool-detail-zh.ts";
 
 export const CLE_STAGE_DONE_HOLD = 6900; // 落款全长（含回到签名）
 export const CLE_STAGE_ARGS_KEY = "laolao:cle-tool-args:v1";
@@ -475,7 +476,7 @@ export function formatToolArgText(
   } else if (a.url) {
     t = String(a.url);
   } else if (meta) {
-    t = firstLine(meta);
+    t = localizeToolDetailZh(firstLine(meta));
     mono = false;
   } else {
     // 先找像标题、题干的字段；action / kind 这类开关值（present、list…）不当说明
@@ -504,7 +505,7 @@ export function formatToolArgText(
     mono = false;
   }
   if (!t && meta) {
-    t = firstLine(meta);
+    t = localizeToolDetailZh(firstLine(meta));
     mono = false;
   }
   return { text: t.length > 160 ? `${t.slice(0, 159)}…` : t, mono };
@@ -1218,7 +1219,7 @@ export function createCleStageController(
     const names = last.querySelector(".chat-tool-msg-summary__names");
     return {
       kind: kindOfRow(last),
-      text: names ? (names.textContent ?? "").replace(/\s+/g, " ").trim() : "",
+      text: names ? localizeToolDetailZh((names.textContent ?? "").replace(/\s+/g, " ")) : "",
     };
   }
 
@@ -1454,7 +1455,7 @@ export function createCleStageController(
         !storedArgs[d.toolCallId].t &&
         d.meta
       ) {
-        storedArgs[d.toolCallId].t = firstLine(d.meta);
+        storedArgs[d.toolCallId].t = localizeToolDetailZh(firstLine(d.meta));
         saveArgs();
       }
       return;
@@ -1544,7 +1545,9 @@ export function createCleStageController(
       return rec;
     }
     const names = row.querySelector(".chat-tool-msg-summary__names");
-    return names ? { t: (names.textContent ?? "").replace(/\s+/g, " ").trim(), m: false } : null;
+    return names
+      ? { t: localizeToolDetailZh((names.textContent ?? "").replace(/\s+/g, " ")), m: false }
+      : null;
   }
 
   function runLabel(rows: Element[]): string {
@@ -1666,7 +1669,10 @@ export function createCleStageController(
         if (btn.dataset.kind !== kind) {
           btn.dataset.kind = kind;
         }
-        const label = runLabel(rows);
+        const a = lastRow ? argsOf(lastRow) : null;
+        const text = a ? a.t : "";
+        // 有说明时用全角冒号接上：「搜了 1 次网页：天气」
+        const label = text ? `${runLabel(rows)}：` : runLabel(rows);
         const b = btn.querySelector("b");
         if (b && b.textContent !== label) {
           if (b.textContent && liveCard) {
@@ -1676,9 +1682,7 @@ export function createCleStageController(
           }
           b.textContent = label;
         }
-        const a = lastRow ? argsOf(lastRow) : null;
         const span = btn.querySelector<HTMLElement>("span");
-        const text = a ? a.t : "";
         if (span) {
           if (span.textContent !== text) {
             span.textContent = text;

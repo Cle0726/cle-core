@@ -1,0 +1,255 @@
+/**
+ * K6-17 quiet boot: native replacement for the scheduler core of super-pinkie
+ * `ui/injections/laolao-quiet.js`.
+ *
+ * Heavy modules register a `{ suspend, resume }` pair; when the app enters
+ * Metre mode (`html[data-laolao-mode="metre"]`) every registered module is
+ * suspended, and resumed on leaving it, without a reload. A module that
+ * registers while already quiet is suspended on the spot.
+ *
+ * Publishes `window.__pinkieQuiet` with the same shape as the injection:
+ * `{ quiet, register, unregister, interval, loadSignature, signatureMotion,
+ * list }`, sets `data-pinkie-quiet` on the root and fires
+ * `pinkie:quiet-change {quiet}`. `rest-boot` and `cle-signature` read it.
+ * Alias: `window.Pinkie.quiet`.
+ *
+ * Backend half (same as the injection): every quiet change is reported to the
+ * gateway with `pinkie.quiet.set {quiet}` through
+ * `window.__laolaoSidebar.gwRequest`, renewed every 10 minutes while in Metre
+ * (the gateway forgets after 30), and once more on
+ * `pinkie:sidebar-gateway-ready`. `src/gateway/pinkie-metre-lock.ts` relies on it.
+ *
+ * Not migrated here (stays with the injection / quiet-pacing.ts): the global
+ * setInterval pacing wrapper, the WebSocket proxy and the bulk legacy script
+ * loader (`loadLegacy` / `stopLegacyMotion`).
+ *
+ * Inert when a legacy injection already owns `__pinkieQuiet`, so the two never
+ * run side by side. Must be installed before `installRest`.
+ */
+
+export const QUIET_CHANGE_EVENT = "pinkie:quiet-change";
+export const QUIET_ATTR = "data-pinkie-quiet";
+export const QUIET_SET_METHOD = "pinkie.quiet.set";
+export const GATEWAY_READY_EVENT = "pinkie:sidebar-gateway-ready";
+/** The gateway drops the Metre flag after 30 minutes without a renewal. */
+export const QUIET_RENEW_MS = 10 * 60_000;
+const QUIET_REQUEST_TIMEOUT_MS = 8000;
+const QUIET_KEY = "__pinkieQuiet";
+const SIDEBAR_KEY = "__laolaoSidebar";
+const MODE_ATTR = "data-laolao-mode";
+const SIGNATURE_SELECTOR = 'script[type="application/x-pinkie-legacy"][data-pinkie-signature][src]';
+
+export type QuietHooks = { suspend?: () => void; resume?: () => void };
+
+export type QuietEntry = { name: string; suspended: boolean };
+
+export type QuietBridge = {
+  readonly quiet: boolean;
+  register: (name: string, hooks?: QuietHooks) => unknown;
+  unregister: (name: string) => boolean;
+  interval: (name: string, fn: () => void, ms: number) => boolean;
+  /** Activates the deferred signature script once; undefined when there is none. */
+  loadSignature: () => Promise<void> | undefined;
+  /** `window.gsap` as it was right after the signature script loaded. */
+  readonly signatureMotion: unknown;
+  list: () => QuietEntry[];
+};
+
+type QuietTarget = Record<string, unknown> & {
+  document?: Document;
+  addEventListener?: (type: string, listener: () => void) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
+  dispatchEvent?: (event: Event) => boolean;
+};
+
+type Rec = {
+  suspend?: () => void;
+  resume?: () => void;
+  suspended: boolean;
+};
+
+type GwRequest = (method: string, params: unknown, timeout?: number) => unknown;
+
+let teardown: (() => void) | null = null;
+
+/** Installs the quiet scheduler. Returns it, or null when legacy owns it / no DOM. */
+export function installQuiet(
+  target: QuietTarget = globalThis as unknown as QuietTarget,
+): QuietBridge | null {
+  const doc = target.document;
+  if (!doc?.documentElement || Object.hasOwn(target, QUIET_KEY)) {
+    return null;
+  }
+  const root = doc.documentElement;
+  const modules = new Map<string, Rec>();
+  let quiet = false;
+  let renew: ReturnType<typeof setInterval> | 0 = 0;
+  let signatureLoaded: Promise<void> | undefined;
+  let signatureMotion: unknown;
+
+  const call = (name: string, fn?: () => void): void => {
+    try {
+      fn?.();
+    } catch (error) {
+      console.warn("[pinkie-quiet]", name, error);
+    }
+  };
+
+  // Tell the gateway whether the page is in Metre. Read lazily: the sidebar
+  // bridge arrives after this boot.
+  const tell = (): void => {
+    const sidebar = target[SIDEBAR_KEY] as Record<string, unknown> | null | undefined;
+    const request = sidebar?.gwRequest;
+    if (typeof request !== "function") {
+      return;
+    }
+    try {
+      const pending = (request as GwRequest).call(
+        sidebar,
+        QUIET_SET_METHOD,
+        { quiet },
+        QUIET_REQUEST_TIMEOUT_MS,
+      );
+      if (pending && typeof (pending as Promise<unknown>).catch === "function") {
+        (pending as Promise<unknown>).catch(() => undefined);
+      }
+    } catch {
+      // A gateway hiccup must not break the scheduler.
+    }
+  };
+
+  const stopRenew = (): void => {
+    if (renew) {
+      clearInterval(renew);
+    }
+    renew = 0;
+  };
+
+  const apply = (): void => {
+    const next = root.getAttribute(MODE_ATTR) === "metre";
+    if (next === quiet) {
+      return;
+    }
+    quiet = next;
+    root.toggleAttribute(QUIET_ATTR, quiet);
+    for (const [name, rec] of modules) {
+      if (quiet && !rec.suspended) {
+        rec.suspended = true;
+        call(name, rec.suspend);
+      } else if (!quiet && rec.suspended) {
+        rec.suspended = false;
+        call(name, rec.resume);
+      }
+    }
+    try {
+      target.dispatchEvent?.(new CustomEvent(QUIET_CHANGE_EVENT, { detail: { quiet } }));
+    } catch {
+      // Listener failures must not break the scheduler.
+    }
+    tell();
+    stopRenew();
+    if (quiet) {
+      renew = setInterval(tell, QUIET_RENEW_MS);
+    }
+  };
+
+  const activateScript = (entry: HTMLScriptElement): Promise<void> =>
+    new Promise((resolve) => {
+      const script = doc.createElement("script");
+      script.async = false;
+      script.src = entry.src;
+      script.addEventListener("load", () => resolve(), { once: true });
+      script.addEventListener("error", () => resolve(), { once: true });
+      entry.replaceWith(script);
+    });
+
+  const loadSignature = (): Promise<void> | undefined => {
+    const entry = doc.querySelector<HTMLScriptElement>(SIGNATURE_SELECTOR);
+    if (entry) {
+      signatureLoaded = activateScript(entry).then(() => {
+        signatureMotion = target.gsap;
+      });
+    }
+    return signatureLoaded;
+  };
+
+  const bridge: QuietBridge = {
+    get quiet() {
+      return quiet;
+    },
+    register(name, hooks = {}) {
+      const key = String(name);
+      const rec: Rec = { suspend: hooks.suspend, resume: hooks.resume, suspended: false };
+      modules.set(key, rec);
+      if (quiet) {
+        rec.suspended = true;
+        call(key, rec.suspend);
+      }
+      return rec;
+    },
+    unregister(name) {
+      return modules.delete(String(name));
+    },
+    interval(name, fn, ms) {
+      let id: ReturnType<typeof setInterval> | 0 = 0;
+      const rec: Rec = {
+        suspend: () => {
+          if (id) {
+            clearInterval(id);
+          }
+          id = 0;
+        },
+        resume: () => {
+          if (!id) {
+            id = setInterval(fn, ms);
+          }
+        },
+        suspended: false,
+      };
+      modules.set(String(name), rec);
+      if (quiet) {
+        rec.suspended = true;
+      } else {
+        id = setInterval(fn, ms);
+      }
+      return true;
+    },
+    loadSignature,
+    get signatureMotion() {
+      return signatureMotion;
+    },
+    list: () => [...modules].map(([name, rec]) => ({ name, suspended: rec.suspended })),
+  };
+  const frozen = Object.freeze(bridge);
+
+  // Same as the other native boots: readable accessor, assignments ignored
+  // (a late strict-mode `window.__pinkieQuiet = …` must not throw).
+  Object.defineProperty(target, QUIET_KEY, {
+    get: () => frozen,
+    set: () => undefined,
+    enumerable: true,
+    configurable: false,
+  });
+  const pinkie = (target.Pinkie ?? (target.Pinkie = {})) as Record<string, unknown>;
+  pinkie.quiet ??= frozen;
+
+  target.addEventListener?.(GATEWAY_READY_EVENT, tell);
+  let observer: MutationObserver | null = null;
+  if (typeof MutationObserver === "function") {
+    observer = new MutationObserver(apply);
+    observer.observe(root, { attributes: true, attributeFilter: [MODE_ATTR] });
+  }
+  teardown = () => {
+    observer?.disconnect();
+    stopRenew();
+    target.removeEventListener?.(GATEWAY_READY_EVENT, tell);
+  };
+  apply();
+  return frozen;
+}
+
+/** Stops the observer, renewal timer and gateway listener of the last install. */
+export function resetQuietForTests(): void {
+  teardown?.();
+  teardown = null;
+}

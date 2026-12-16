@@ -10,6 +10,8 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import type { MetreNotification, NotificationKind } from "./notification-store.js";
 
 const KIND_LABELS: Readonly<Record<NotificationKind, string>> = Object.freeze({
@@ -31,9 +33,16 @@ export interface NotificationActionDetail {
 export class MetreNotificationCenter extends LitElement {
   @property({ attribute: false }) items: readonly MetreNotification[] = [];
 
+  @property({ attribute: false }) returnFocusTo: HTMLButtonElement | null = null;
+
   static override styles = css`
     :host {
       display: block;
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      background: var(--metre-card);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+      overflow: hidden;
     }
     .empty {
       padding: 16px;
@@ -44,31 +53,43 @@ export class MetreNotificationCenter extends LitElement {
       display: flex;
       justify-content: flex-end;
       gap: 8px;
-      padding: 6px 8px;
+      padding: 8px 10px;
       border-bottom: 1px solid var(--metre-line);
     }
     .toolbar button {
-      border: 1px solid var(--metre-line-strong);
-      background: var(--metre-surface);
-      border-radius: 4px;
-      padding: 2px 8px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-card);
+      border-radius: 999px;
+      padding: 4px 12px;
       cursor: pointer;
       color: var(--metre-text);
+      transition: background var(--motion-fast, 160ms) ease, border-color var(--motion-fast, 160ms) ease;
+    }
+    .toolbar button:hover {
+      background: var(--metre-sidebar-hover);
+      border-color: var(--metre-accent);
     }
     ul {
       list-style: none;
       margin: 0;
-      padding: 0;
+      padding: 6px;
     }
     li {
       display: flex;
       align-items: flex-start;
       gap: 8px;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--metre-line);
+      padding: 8px 10px;
+      margin-bottom: 2px;
+      border-radius: 8px;
+      border-left: 2px solid transparent;
+      transition: background var(--motion-fast, 160ms) ease;
+    }
+    li:hover {
+      background: var(--metre-sidebar-hover);
     }
     li[data-read="false"] {
       background: var(--metre-accent-soft);
+      border-left-color: var(--metre-accent);
     }
     .body {
       flex: 1;
@@ -84,10 +105,6 @@ export class MetreNotificationCenter extends LitElement {
     .title {
       font-weight: 600;
       color: var(--metre-text);
-    }
-    .summary {
-      font-size: 13px;
-      color: var(--metre-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -105,10 +122,64 @@ export class MetreNotificationCenter extends LitElement {
       background: transparent;
       cursor: pointer;
       color: var(--metre-muted);
+      border-radius: 999px;
+      padding: 2px 6px;
+      transition: background var(--motion-fast, 160ms) ease, color var(--motion-fast, 160ms) ease;
+    }
+    .actions button:hover {
+      background: var(--metre-sidebar-hover);
+      color: var(--metre-text);
     }
   `;
 
+  protected override firstUpdated(): void {
+    // The standalone list is not a popup and must not take focus.
+    if (!this.classList.contains("notification-dropdown")) {
+      return;
+    }
+    this.renderRoot
+      .querySelector<HTMLElement>(".notification-region")
+      ?.focus({ preventScroll: true });
+  }
+
+  private handleDropdownKeydown(event: KeyboardEvent): void {
+    if (
+      event.key !== "Escape" ||
+      !event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
+      return;
+    }
+    // The live shell already owns Escape and dismissal. Only return to the
+    // opener if that same event actually detached this tray.
+    const opener = this.returnFocusTo;
+    queueMicrotask(() => {
+      if (this.isConnected || !opener?.isConnected) {
+        return;
+      }
+      const doc = opener.ownerDocument;
+      const focused = deepActiveElement(doc);
+      if (!focused || focused === doc.body || focused === doc.documentElement) {
+        opener.focus({ preventScroll: true });
+      }
+    });
+  }
+
   override render(): TemplateResult {
+    return html`
+      <section
+        class="notification-region"
+        aria-label="通知中心"
+        tabindex="-1"
+        @keydown=${this.handleDropdownKeydown}
+      >
+        ${this.renderNotifications()}
+      </section>
+    `;
+  }
+
+  private renderNotifications(): TemplateResult {
     if (this.items.length === 0) {
       return html`<div class="empty" role="status">暂无通知</div>`;
     }
@@ -118,7 +189,7 @@ export class MetreNotificationCenter extends LitElement {
         <button type="button" @click=${this.handleClearAll}>清空</button>
       </div>
       <ul aria-label="通知列表">
-        ${this.items.map((item) => this.renderItem(item))}
+        ${repeat(this.items, (item) => item.id, (item) => this.renderItem(item))}
       </ul>
     `;
   }
@@ -132,7 +203,6 @@ export class MetreNotificationCenter extends LitElement {
             ${item.title}
             ${item.count > 1 ? html`<span class="count">· ${item.count}</span>` : nothing}
           </span>
-          <span class="summary">${item.summary}</span>
         </div>
         <div class="actions">
           ${!item.read

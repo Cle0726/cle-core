@@ -72,7 +72,7 @@ describe("keys (keyframe interpolation)", () => {
   });
 
   it("uses a per-segment easing override when provided", () => {
-    const linearFrames: [number, number, typeof easeInQuad][] = [
+    const linearFrames: Parameters<typeof keys>[0] = [
       [0, 0],
       [100, 1, (x) => x],
     ];

@@ -2,8 +2,9 @@
 // real createThreadEventsSubsystem instance through the exported handlers, covering the six
 // K8-1 acceptance scenarios: reconnect/replay, pre-existing pending approvals, child/grandchild
 // escalation, idle-parent continuation wake, unified record-replacement + lifecycle sequencing,
-// and the method catalog/scope boundary.
-import { describe, expect, it } from "vitest";
+// the method catalog/scope boundary, and (cxw6b) routing thread.pending.resolve/cancel to the
+// real exec/plugin approval managers and the agents-bridge external-engine path.
+import { describe, expect, it, vi } from "vitest";
 import {
   CORE_GATEWAY_METHOD_SPECS,
   resolveCoreOperatorGatewayMethodScope,
@@ -13,16 +14,49 @@ import {
   createThreadEventsSubsystem,
   type ThreadEventsSubsystem,
 } from "../thread-events-subsystem.js";
-import { createThreadEventsHandlers } from "./thread-events.js";
+import {
+  createThreadEventsHandlers,
+  type ThreadEventsBackendBridgeOptions,
+} from "./thread-events.js";
+import type { GatewayRequestContext } from "./types.js";
 
 type Call = { ok: boolean; payload?: unknown; error?: { code?: string; message?: string } };
 
-function invoke(
+/** Minimal fake mirroring the subset of ExecApprovalManager used by thread-events.ts. */
+function createFakeApprovalManager(initialSnapshots: Record<string, { request: unknown }> = {}) {
+  const snapshots = new Map(Object.entries(initialSnapshots));
+  const resolve = vi.fn((id: string, _decision: string, _resolvedBy: string | null) => {
+    if (!snapshots.has(id)) {
+      return false;
+    }
+    return true;
+  });
+  const getSnapshot = vi.fn((id: string) => snapshots.get(id) ?? null);
+  return { resolve, getSnapshot };
+}
+
+function createTestContext(
+  overrides: Partial<GatewayRequestContext> = {},
+): GatewayRequestContext & { broadcast: ReturnType<typeof vi.fn> } {
+  const broadcast = vi.fn();
+  return {
+    broadcast,
+    broadcastToConnIds: vi.fn(),
+    logGateway: { error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
+    ...overrides,
+  } as unknown as GatewayRequestContext & { broadcast: ReturnType<typeof vi.fn> };
+}
+
+async function invoke(
   subsystem: ThreadEventsSubsystem,
   method: string,
   params: Record<string, unknown>,
-): Call[] {
-  const handlers = createThreadEventsHandlers(subsystem);
+  options: {
+    context?: GatewayRequestContext;
+    bridgeOptions?: ThreadEventsBackendBridgeOptions;
+  } = {},
+): Promise<Call[]> {
+  const handlers = createThreadEventsHandlers(subsystem, options.bridgeOptions);
   const handler = handlers[method];
   if (!handler) {
     throw new Error(`missing handler ${method}`);
@@ -31,13 +65,13 @@ function invoke(
   const respond = (ok: boolean, payload?: unknown, error?: Call["error"]) => {
     calls.push({ ok, payload, error });
   };
-  handler({
+  await handler({
     req: { type: "req", id: method, method, params: {} },
     params,
     client: null,
     isWebchatConnect: () => false,
     respond,
-    context: {} as never,
+    context: options.context ?? (createTestContext() as unknown as GatewayRequestContext),
   });
   return calls;
 }
@@ -63,7 +97,7 @@ type ReplayPayload = {
 };
 
 describe("thread.events.replay — reconnect and replay window", () => {
-  it("returns an in-window delta and an out-of-window/no-cursor snapshot, both synchronized", () => {
+  it("returns an in-window delta and an out-of-window/no-cursor snapshot, both synchronized", async () => {
     const subsystem = createThreadEventsSubsystem({ maxItems: 4 });
     for (let i = 0; i < 6; i += 1) {
       subsystem.events.append("thread-a", "note", { i });
@@ -71,7 +105,7 @@ describe("thread.events.replay — reconnect and replay window", () => {
 
     // Cursor still inside the retained window (prunedUpTo === 2): delta of the rest.
     const delta = okPayload(
-      invoke(subsystem, "thread.events.replay", {
+      await invoke(subsystem, "thread.events.replay", {
         threadId: "thread-a",
         afterSequence: 2,
       }),
@@ -83,7 +117,7 @@ describe("thread.events.replay — reconnect and replay window", () => {
 
     // Cursor older than the window (already pruned): snapshot of the retained tail.
     const stale = okPayload(
-      invoke(subsystem, "thread.events.replay", {
+      await invoke(subsystem, "thread.events.replay", {
         threadId: "thread-a",
         afterSequence: 1,
       }),
@@ -93,7 +127,7 @@ describe("thread.events.replay — reconnect and replay window", () => {
 
     // No cursor at all: snapshot.
     const fresh = okPayload(
-      invoke(subsystem, "thread.events.replay", {
+      await invoke(subsystem, "thread.events.replay", {
         threadId: "thread-a",
       }),
     ) as ReplayPayload;
@@ -102,16 +136,16 @@ describe("thread.events.replay — reconnect and replay window", () => {
     expect(fresh.lastSequence).toBe(6);
   });
 
-  it("rejects a missing threadId with INVALID_REQUEST", () => {
+  it("rejects a missing threadId with INVALID_REQUEST", async () => {
     const subsystem = createThreadEventsSubsystem();
-    expect(errorPayload(invoke(subsystem, "thread.events.replay", {}))?.code).toBe(
+    expect(errorPayload(await invoke(subsystem, "thread.events.replay", {}))?.code).toBe(
       "INVALID_REQUEST",
     );
   });
 });
 
 describe("pre-existing pending approvals — late joiner", () => {
-  it("surfaces a request registered before any client attached via replay and pending.list", () => {
+  it("surfaces a request registered before any client attached via replay and pending.list", async () => {
     const subsystem = createThreadEventsSubsystem();
     subsystem.pending.registerPending({
       id: "req-1",
@@ -122,7 +156,7 @@ describe("pre-existing pending approvals — late joiner", () => {
     });
 
     const replay = okPayload(
-      invoke(subsystem, "thread.events.replay", {
+      await invoke(subsystem, "thread.events.replay", {
         threadId: "thread-a",
       }),
     ) as ReplayPayload;
@@ -130,7 +164,9 @@ describe("pre-existing pending approvals — late joiner", () => {
     expect(pendingEvents).toHaveLength(1);
     expect((pendingEvents[0]?.payload as { id?: string }).id).toBe("req-1");
 
-    const list = okPayload(invoke(subsystem, "thread.pending.list", { threadId: "thread-a" })) as {
+    const list = okPayload(
+      await invoke(subsystem, "thread.pending.list", { threadId: "thread-a" }),
+    ) as {
       pending: Array<{ id: string; source: string }>;
     };
     expect(list.pending.map((request) => request.id)).toEqual(["req-1"]);
@@ -154,10 +190,10 @@ describe("child/grandchild escalation", () => {
     return subsystem;
   }
 
-  it("lists descendant pending requests for the parent with includeDescendants", () => {
+  it("lists descendant pending requests for the parent with includeDescendants", async () => {
     const subsystem = withFamily();
     const list = okPayload(
-      invoke(subsystem, "thread.pending.list", {
+      await invoke(subsystem, "thread.pending.list", {
         threadId: "parent",
         includeDescendants: true,
       }),
@@ -171,11 +207,11 @@ describe("child/grandchild escalation", () => {
     expect(list.descendants[0]?.childTitle).toBe("孙会话");
   });
 
-  it("resolves a descendant request, is idempotent, and rejects conflict/overreach", () => {
+  it("resolves a descendant request, is idempotent, and rejects conflict/overreach", async () => {
     const subsystem = withFamily();
 
     const resolved = okPayload(
-      invoke(subsystem, "thread.pending.resolve", {
+      await invoke(subsystem, "thread.pending.resolve", {
         threadId: "parent",
         requestId: "req-grand",
         resolution: { decision: "allow" },
@@ -189,7 +225,7 @@ describe("child/grandchild escalation", () => {
 
     // Same action delivered twice: idempotent, still ok.
     const replayResolve = okPayload(
-      invoke(subsystem, "thread.pending.resolve", {
+      await invoke(subsystem, "thread.pending.resolve", {
         threadId: "parent",
         requestId: "req-grand",
         resolution: { decision: "allow" },
@@ -201,7 +237,7 @@ describe("child/grandchild escalation", () => {
     // Conflicting resolution on an already-resolved request: INVALID_REQUEST.
     expect(
       errorPayload(
-        invoke(subsystem, "thread.pending.resolve", {
+        await invoke(subsystem, "thread.pending.resolve", {
           threadId: "parent",
           requestId: "req-grand",
           resolution: { decision: "deny" },
@@ -211,7 +247,7 @@ describe("child/grandchild escalation", () => {
     ).toBe("INVALID_REQUEST");
   });
 
-  it("rejects resolving a request that is not a descendant", () => {
+  it("rejects resolving a request that is not a descendant", async () => {
     const subsystem = withFamily();
     subsystem.registerThread({ threadId: "stranger" });
     subsystem.pending.registerPending({
@@ -222,7 +258,7 @@ describe("child/grandchild escalation", () => {
     });
     expect(
       errorPayload(
-        invoke(subsystem, "thread.pending.resolve", {
+        await invoke(subsystem, "thread.pending.resolve", {
           threadId: "parent",
           requestId: "req-stranger",
           descendant: true,
@@ -231,10 +267,10 @@ describe("child/grandchild escalation", () => {
     ).toBe("INVALID_REQUEST");
   });
 
-  it("cancels a descendant request via the same escalation path and persists reason", () => {
+  it("cancels a descendant request via the same escalation path and persists reason", async () => {
     const subsystem = withFamily();
     const cancelled = okPayload(
-      invoke(subsystem, "thread.pending.cancel", {
+      await invoke(subsystem, "thread.pending.cancel", {
         threadId: "parent",
         requestId: "req-grand",
         descendant: true,
@@ -245,7 +281,7 @@ describe("child/grandchild escalation", () => {
     expect(cancelled.request.resolution).toEqual({ reason: "user-cancelled" });
   });
 
-  it("cancels a direct pending request and persists reason in the replayed event", () => {
+  it("cancels a direct pending request and persists reason in the replayed event", async () => {
     const subsystem = createThreadEventsSubsystem();
     subsystem.pending.registerPending({
       id: "req-direct",
@@ -254,7 +290,7 @@ describe("child/grandchild escalation", () => {
       at: 100,
     });
     const cancelled = okPayload(
-      invoke(subsystem, "thread.pending.cancel", {
+      await invoke(subsystem, "thread.pending.cancel", {
         threadId: "thread-a",
         requestId: "req-direct",
         reason: "user-aborted",
@@ -263,7 +299,7 @@ describe("child/grandchild escalation", () => {
     expect(cancelled.request.state).toBe("cancelled");
     expect(cancelled.request.resolution).toEqual({ reason: "user-aborted" });
     const replay = okPayload(
-      invoke(subsystem, "thread.events.replay", {
+      await invoke(subsystem, "thread.events.replay", {
         threadId: "thread-a",
       }),
     ) as ReplayPayload;
@@ -272,11 +308,11 @@ describe("child/grandchild escalation", () => {
     expect(latest.resolution).toEqual({ reason: "user-aborted" });
   });
 
-  it("rejects direct resolve/cancel when requestId belongs to a different thread", () => {
+  it("rejects direct resolve/cancel when requestId belongs to a different thread", async () => {
     const subsystem = withFamily();
     expect(
       errorPayload(
-        invoke(subsystem, "thread.pending.resolve", {
+        await invoke(subsystem, "thread.pending.resolve", {
           threadId: "parent",
           requestId: "req-grand",
           resolution: { decision: "allow" },
@@ -285,7 +321,7 @@ describe("child/grandchild escalation", () => {
     ).toBe("INVALID_REQUEST");
     expect(
       errorPayload(
-        invoke(subsystem, "thread.pending.cancel", {
+        await invoke(subsystem, "thread.pending.cancel", {
           threadId: "parent",
           requestId: "req-grand",
         }),
@@ -296,13 +332,13 @@ describe("child/grandchild escalation", () => {
 });
 
 describe("background completion wakes an idle parent", () => {
-  it("emits a replayable continuation_wake event and exposes the pending job", () => {
+  it("emits a replayable continuation_wake event and exposes the pending job", async () => {
     const subsystem = createThreadEventsSubsystem();
     subsystem.continuation.registerBackgroundWork("parent", "job-1", { command: "pnpm build" });
     subsystem.continuation.markThreadIdle("parent");
 
     const before = okPayload(
-      invoke(subsystem, "thread.background.list", {
+      await invoke(subsystem, "thread.background.list", {
         threadId: "parent",
       }),
     ) as { jobs: Array<{ jobId: string }> };
@@ -312,7 +348,7 @@ describe("background completion wakes an idle parent", () => {
     expect(result.woke).toBe(true);
 
     const replay = okPayload(
-      invoke(subsystem, "thread.events.replay", {
+      await invoke(subsystem, "thread.events.replay", {
         threadId: "parent",
       }),
     ) as ReplayPayload;
@@ -321,7 +357,7 @@ describe("background completion wakes an idle parent", () => {
     expect((wake[0]?.payload as { jobId?: string }).jobId).toBe("job-1");
 
     const after = okPayload(
-      invoke(subsystem, "thread.background.list", {
+      await invoke(subsystem, "thread.background.list", {
         threadId: "parent",
       }),
     ) as { jobs: unknown[] };
@@ -330,7 +366,7 @@ describe("background completion wakes an idle parent", () => {
 });
 
 describe("unified event stream — record replacement and lifecycle", () => {
-  it("keeps record-replacement and lifecycle events on one monotonically increasing sequence", () => {
+  it("keeps record-replacement and lifecycle events on one monotonically increasing sequence", async () => {
     const subsystem = createThreadEventsSubsystem();
     const threadId = "thread-a";
     subsystem.events.appendSessionReplaced(threadId, {
@@ -354,7 +390,7 @@ describe("unified event stream — record replacement and lifecycle", () => {
     subsystem.lifecycle.markInterrupted(threadId);
 
     const replay = okPayload(
-      invoke(subsystem, "thread.events.replay", {
+      await invoke(subsystem, "thread.events.replay", {
         threadId,
       }),
     ) as ReplayPayload;
@@ -375,6 +411,177 @@ describe("unified event stream — record replacement and lifecycle", () => {
       .filter((event) => event.kind === "lifecycle")
       .map((event) => (event.payload as { state?: string }).state);
     expect(lifecycleStates).toEqual(["queued", "waiting", "interrupted"]);
+  });
+});
+
+// cxw6b: thread.pending.resolve/cancel must route through the real backend each pending
+// record actually belongs to (ExecApprovalManager, the plugin ExecApprovalManager instance,
+// or AgentsBridge.respondApproval) before the unified state machine is allowed to settle —
+// otherwise a card disappearing from the UI does not correspond to a real release or denial.
+describe("thread.pending.resolve/cancel — real backend approval routing", () => {
+  it("routes a native exec_approval resolve to execApprovalManager and re-broadcasts exec.approval.resolved", async () => {
+    const subsystem = createThreadEventsSubsystem();
+    subsystem.pending.registerPending({
+      id: "req-exec",
+      threadId: "thread-a",
+      source: "exec_approval",
+      at: 1,
+      payload: { command: "pnpm build", allowedDecisions: ["allow-once", "deny"] },
+    });
+    const execApprovalManager = createFakeApprovalManager({
+      "req-exec": { request: { command: "pnpm build" } },
+    });
+    const context = createTestContext({ execApprovalManager } as never);
+
+    const resolved = okPayload(
+      await invoke(
+        subsystem,
+        "thread.pending.resolve",
+        { threadId: "thread-a", requestId: "req-exec", resolution: { decision: "allow" } },
+        { context },
+      ),
+    ) as { request: { state: string } };
+    expect(resolved.request.state).toBe("resolved");
+
+    expect(execApprovalManager.resolve).toHaveBeenCalledWith(
+      "req-exec",
+      "allow-once",
+      "thread.pending",
+    );
+    expect(context.broadcast).toHaveBeenCalledWith(
+      "exec.approval.resolved",
+      expect.objectContaining({ id: "req-exec", decision: "allow-once" }),
+      expect.anything(),
+    );
+  });
+
+  it("routes a native session_action_approval resolve to pluginApprovalManager and re-broadcasts plugin.approval.resolved", async () => {
+    const subsystem = createThreadEventsSubsystem();
+    subsystem.pending.registerPending({
+      id: "req-plugin",
+      threadId: "thread-a",
+      source: "session_action_approval",
+      at: 1,
+      payload: { title: "do thing" },
+    });
+    const pluginApprovalManager = createFakeApprovalManager({
+      "req-plugin": { request: { title: "do thing" } },
+    });
+    const context = createTestContext({ pluginApprovalManager } as never);
+
+    const cancelled = okPayload(
+      await invoke(
+        subsystem,
+        "thread.pending.cancel",
+        { threadId: "thread-a", requestId: "req-plugin" },
+        { context },
+      ),
+    ) as { request: { state: string } };
+    expect(cancelled.request.state).toBe("cancelled");
+
+    expect(pluginApprovalManager.resolve).toHaveBeenCalledWith(
+      "req-plugin",
+      "deny",
+      "thread.pending",
+    );
+    expect(context.broadcast).toHaveBeenCalledWith(
+      "plugin.approval.resolved",
+      expect.objectContaining({ id: "req-plugin", decision: "deny" }),
+      expect.anything(),
+    );
+  });
+
+  it("routes an external-engine (agents-bridge) resolve by provider+requestId and calls no local manager", async () => {
+    const subsystem = createThreadEventsSubsystem();
+    subsystem.pending.registerPending({
+      id: "req-bridge",
+      threadId: "thread-a",
+      source: "session_action_approval",
+      at: 1,
+      payload: { provider: "codex", requestId: "raw-42" },
+    });
+    const execApprovalManager = createFakeApprovalManager();
+    const pluginApprovalManager = createFakeApprovalManager();
+    const context = createTestContext({ execApprovalManager, pluginApprovalManager } as never);
+    const respondApproval = vi.fn().mockResolvedValue({
+      threadId: "thread-a",
+      requestId: "req-bridge",
+      decision: "allow",
+    });
+
+    const resolved = okPayload(
+      await invoke(
+        subsystem,
+        "thread.pending.resolve",
+        { threadId: "thread-a", requestId: "req-bridge", resolution: { decision: "allow" } },
+        { context, bridgeOptions: { resolveAgentsBridge: () => ({ respondApproval }) } },
+      ),
+    ) as { request: { state: string } };
+    expect(resolved.request.state).toBe("resolved");
+
+    expect(respondApproval).toHaveBeenCalledWith({
+      threadId: "thread-a",
+      requestId: "raw-42",
+      decision: "allow",
+    });
+    expect(execApprovalManager.resolve).not.toHaveBeenCalled();
+    expect(pluginApprovalManager.resolve).not.toHaveBeenCalled();
+  });
+
+  it("refuses allow-once and leaves the record pending when the request's own policy forbids it", async () => {
+    const subsystem = createThreadEventsSubsystem();
+    subsystem.pending.registerPending({
+      id: "req-locked",
+      threadId: "thread-a",
+      source: "exec_approval",
+      at: 1,
+      payload: { command: "rm -rf /", allowedDecisions: ["deny"] },
+    });
+    const execApprovalManager = createFakeApprovalManager({
+      "req-locked": { request: { command: "rm -rf /" } },
+    });
+    const context = createTestContext({ execApprovalManager } as never);
+
+    const error = errorPayload(
+      await invoke(
+        subsystem,
+        "thread.pending.resolve",
+        { threadId: "thread-a", requestId: "req-locked", resolution: { decision: "allow" } },
+        { context },
+      ),
+    );
+    expect(error?.code).toBe("INVALID_REQUEST");
+    expect(execApprovalManager.resolve).not.toHaveBeenCalled();
+    // The unified state machine must not have settled either: the backend refusal has to
+    // block the whole action, not just skip its own call.
+    expect(subsystem.pending.get("req-locked")?.state).toBe("pending");
+  });
+
+  it("never calls a backend for a user_question record", async () => {
+    const subsystem = createThreadEventsSubsystem();
+    subsystem.pending.registerPending({
+      id: "req-question",
+      threadId: "thread-a",
+      source: "user_question",
+      at: 1,
+      payload: { question: "continue?", options: ["yes", "no"] },
+    });
+    const execApprovalManager = createFakeApprovalManager();
+    const pluginApprovalManager = createFakeApprovalManager();
+    const context = createTestContext({ execApprovalManager, pluginApprovalManager } as never);
+
+    const resolved = okPayload(
+      await invoke(
+        subsystem,
+        "thread.pending.resolve",
+        { threadId: "thread-a", requestId: "req-question", resolution: { answer: "yes" } },
+        { context },
+      ),
+    ) as { request: { state: string } };
+    expect(resolved.request.state).toBe("resolved");
+    expect(execApprovalManager.resolve).not.toHaveBeenCalled();
+    expect(pluginApprovalManager.resolve).not.toHaveBeenCalled();
+    expect(context.broadcast).not.toHaveBeenCalled();
   });
 });
 

@@ -8,6 +8,10 @@ test("selects only screenshot scenarios under the permitted directory", () => {
     "tools/pr-shots/lib.mjs",
     "tools/pr-shots/select-scripts.mjs",
     "tools/pr-shots/select-scripts.test.mjs",
+    // apps/metre-web's own §5.3 scenario/gallery capture tool: it follows a
+    // different --dist contract than captureShots/lib.mjs and must never be
+    // picked up as a PR-shots scenario (see select-scripts.mjs's comment).
+    "tools/pr-shots/metre-web-suite.mjs",
     "tools/pr-shots/../../x.mjs",
     "other/x.mjs",
     "tools/pr-shots/a.js",

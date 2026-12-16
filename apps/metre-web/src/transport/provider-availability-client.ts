@@ -21,6 +21,19 @@ import type { ExternalProviderName } from "./bridge-client.js";
 /** Mirrors the backend's actual `ProviderAvailabilityStatus` enum (K8-2 §4). */
 export type ProviderAvailabilityStatus = "ready" | "not_installed" | "not_logged_in" | "unknown";
 
+/**
+ * Per-provider capability flags mirroring the backend's
+ * `ExternalProviderCapabilities` (K8-3 W4). `null` when the source (a
+ * single-provider `agents.bridge.availability` probe) does not carry them --
+ * only `agents.bridge.catalog` items do today.
+ */
+export interface ProviderCapabilitiesSnapshot {
+  readonly supportsEffort: boolean;
+  readonly supportsInterject: boolean;
+  readonly supportsModelSelection: boolean;
+  readonly supportsApproval: boolean;
+}
+
 /** Already-sanitized, display-ready snapshot for one external provider. */
 export interface ProviderAvailabilitySnapshot {
   readonly provider: ExternalProviderName;
@@ -32,6 +45,9 @@ export interface ProviderAvailabilitySnapshot {
   readonly statusLabelZh: string;
   readonly guidanceZh: string | null;
   readonly checkedAt: number;
+  /** Real, backend-validated model ids for this provider; empty when it has none selectable. */
+  readonly models: readonly string[];
+  readonly capabilities: ProviderCapabilitiesSnapshot | null;
 }
 
 export interface ProviderAvailabilityRpc {
@@ -123,6 +139,38 @@ function sanitizeOptionalString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+/** Matched only to re-validate a model id already filtered by the backend; never echoes an unexpected value. */
+const SAFE_MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+function sanitizeModels(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const models: string[] = [];
+  for (const entry of value) {
+    if (typeof entry === "string" && SAFE_MODEL_ID_PATTERN.test(entry)) {
+      models.push(entry);
+    }
+  }
+  return models;
+}
+
+function sanitizeCapabilities(value: unknown): ProviderCapabilitiesSnapshot | null {
+  if (!isPlainRecord(value)) {
+    return null;
+  }
+  const { supportsEffort, supportsInterject, supportsModelSelection, supportsApproval } = value;
+  if (
+    typeof supportsEffort !== "boolean" ||
+    typeof supportsInterject !== "boolean" ||
+    typeof supportsModelSelection !== "boolean" ||
+    typeof supportsApproval !== "boolean"
+  ) {
+    return null;
+  }
+  return { supportsEffort, supportsInterject, supportsModelSelection, supportsApproval };
+}
+
 /** Chinese status label for the four backend-aligned availability states. */
 export function getProviderStatusLabelZh(status: ProviderAvailabilityStatus): string {
   return STATUS_LABELS_ZH[status];
@@ -164,6 +212,8 @@ function makeDegradedSnapshot(provider: ExternalProviderName, checkedAt: number)
     statusLabelZh: getProviderStatusLabelZh("unknown"),
     guidanceZh: formatProviderGuidanceZh(provider, "unknown", null),
     checkedAt,
+    models: [],
+    capabilities: null,
   };
 }
 
@@ -194,6 +244,8 @@ export function parseProviderAvailabilityReport(
     statusLabelZh: getProviderStatusLabelZh(status),
     guidanceZh: formatProviderGuidanceZh(provider, status, backendGuidanceZh),
     checkedAt: typeof raw.checkedAt === "number" && Number.isFinite(raw.checkedAt) ? raw.checkedAt : now,
+    models: [],
+    capabilities: null,
   };
 }
 
@@ -218,6 +270,8 @@ export function parseProviderCatalogItem(raw: unknown, now: number): ProviderAva
     statusLabelZh: getProviderStatusLabelZh(status),
     guidanceZh: formatProviderGuidanceZh(provider, status, backendGuidanceZh),
     checkedAt: now,
+    models: sanitizeModels(raw.models),
+    capabilities: sanitizeCapabilities(raw.capabilities),
   };
 }
 

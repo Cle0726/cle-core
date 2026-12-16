@@ -2931,10 +2931,17 @@ describe("gateway server chat", () => {
           event === "chat.send_timing" &&
           (payload as { phase?: unknown }).phase === "first-assistant-event",
       );
+      const finalChatCallIndex = broadcast.mock.calls.findIndex(
+        ([event, payload]) =>
+          event === "chat" &&
+          (payload as { runId?: unknown; state?: unknown }).runId === "idem-direct-server-timing" &&
+          (payload as { state?: unknown }).state === "final",
+      );
+      expect(finalChatCallIndex).toBeGreaterThanOrEqual(0);
       expect(firstAssistantTimingCallIndex).toBeGreaterThanOrEqual(0);
       expect(
         broadcastToConnIds.mock.invocationCallOrder[firstAssistantTimingCallIndex],
-      ).toBeLessThan(broadcast.mock.invocationCallOrder[0]);
+      ).toBeLessThan(broadcast.mock.invocationCallOrder[finalChatCallIndex]);
     } finally {
       dispatchInboundMessageMock.mockReset();
       testState.sessionStorePath = undefined;

@@ -23,3 +23,27 @@
 - **注入版 ask-user 提问卡**：卡片由碧琪注入按「未回答的 ask_user 工具结果」还原，需要真实工具闭环；截图环境给不出该状态，故 `ask-user.mjs` 只断言原生工具步骤渲染。
 
 这两类界面改动目前需要**人工验图**，而不是等自动化场景。
+
+## `metre-web-suite.mjs`：独立应用，不走上面这套机制
+
+`apps/metre-web`（Metre 独立前端）的 §5.3 场景夹具（`?scenario=<id>`）和组件画廊
+（`?gallery=1`）由 `metre-web-suite.mjs` 单独截图，**不经过 `captureShots`/`lib.mjs`
+的 mock 网关，也不会被上面「新增 `.mjs` 场景脚本自动触发 PR 截图」那条机制接管**——
+它需要先有一份已构建的 `dist/metre-web`，针对的是一个纯静态、不连网关的场景渲染路径
+（见 `apps/metre-web/src/main.ts` 的 `bootstrapScenario`/`bootstrapGallery`），跟
+Control UI 的对话场景是两套不同的渲染体系。
+
+用法：
+
+```bash
+cd apps/metre-web && node ../../node_modules/vite/bin/vite.js build   # 先构建 dist/metre-web
+node tools/pr-shots/metre-web-suite.mjs --out <输出目录> --dist dist/metre-web \
+  [--scenarios mw-home-recap,mw-split-board] [--gallery] \
+  [--viewports wide,compact,narrow] [--themes day,night]
+```
+
+省略 `--scenarios` 默认截全部 12 个 §5.3 场景；加 `--gallery`（可与 `--scenarios` 同时
+给）额外截组件画廊。省略 `--viewports`/`--themes` 默认只截 `wide` 宽屏、`day`+`night`
+两种主题。每张图命名为 `<场景id>-<主题>-<视口label>.png`（画廊为 `gallery-<主题>.png`），
+`--out` 目录下的 `report.json` 记录所有页面/控制台错误，有错误时进程以非零码退出。
+只支持 `--browser chromium`（仓库截图红线）。

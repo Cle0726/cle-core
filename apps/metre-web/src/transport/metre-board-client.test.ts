@@ -30,6 +30,9 @@ function makeVoicePayload(
     startedAt: 10,
     endedAt: null,
     requestAt: 5,
+    lastActiveAt: 6,
+    doingText: null,
+    failReason: null,
     usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3, points: 4 },
     ...overrides,
   };
@@ -388,5 +391,38 @@ describe("metre board view state machine", () => {
     const stale = metreBoardViewDisconnected(ready);
     const freshAgain = metreBoardViewReady(stale, snapshotB);
     expect(freshAgain).toEqual({ status: "ready", snapshot: snapshotB, error: null });
+  });
+});
+
+describe("parseMetreBoardSnapshot B1 字段", () => {
+  const base = { generatedAt: 1, rawCount: 0, lastSequence: 0 };
+
+  it("缺少新字段时给出安全默认值，不抛错", () => {
+    const parsed = parseMetreBoardSnapshot(base);
+    expect(parsed).toMatchObject({
+      infraErrors: [],
+      startedAt: null,
+      phase: "before",
+      counts: { total: 0, running: 0, done: 0, failed: 0, waiting: 0, returned: 0 },
+    });
+  });
+
+  it("解析 infraErrors / counts / phase / 声部新字段，并拒绝非法 phase", () => {
+    const parsed = parseMetreBoardSnapshot({
+      ...base,
+      startedAt: 9,
+      phase: "wait",
+      counts: { total: 2, running: 1, done: 0, failed: 1, waiting: 0, returned: 0 },
+      infraErrors: [{ threadId: "t", reason: "断线", at: 3, kind: "gateway.disconnect" }],
+      voices: [
+        { threadId: "t", mark: "fail", lastActiveAt: 7, doingText: "w", failReason: "boom" },
+      ],
+    });
+    expect(parsed?.phase).toBe("wait");
+    expect(parsed?.startedAt).toBe(9);
+    expect(parsed?.counts.failed).toBe(1);
+    expect(parsed?.infraErrors).toHaveLength(1);
+    expect(parsed?.voices[0]).toMatchObject({ lastActiveAt: 7, doingText: "w", failReason: "boom" });
+    expect(parseMetreBoardSnapshot({ ...base, phase: "bogus" })?.phase).toBe("before");
   });
 });

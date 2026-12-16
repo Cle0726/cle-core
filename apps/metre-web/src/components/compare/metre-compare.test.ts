@@ -152,6 +152,77 @@ describe("metre-compare", () => {
     expect(discard?.tabIndex).toBe(0);
   });
 
+  it.each([
+    ["error", "complete", [1, 2]],
+    ["complete", "error", [0, 2]],
+    ["error", "error", [2]],
+  ] as const)("keeps exactly one enabled keyboard entry for %s/%s without resolving", async (a, b, order) => {
+    const { el } = await mountCompare(buildModel({ status: a }, { status: b }));
+    const buttons = actionBarButtons(el);
+    const resolved = vi.fn();
+    el.addEventListener("compare-resolved", resolved);
+    const check = (index: number) => {
+      expect(buttons.filter((button) => button.tabIndex === 0)).toEqual([buttons[index]]);
+      expect(buttons[index]?.disabled).toBe(false);
+    };
+    const step = async (key: string, index: number) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      el.shadowRoot!.activeElement!.dispatchEvent(event);
+      await el.updateComplete;
+      expect(event.defaultPrevented).toBe(true);
+      check(index);
+      expect(el.shadowRoot!.activeElement).toBe(buttons[index]);
+    };
+    const first = order[0];
+    const last = order[order.length - 1]!;
+    check(first);
+    buttons[first]!.focus();
+    await step("ArrowLeft", last);
+    await step("ArrowRight", first);
+    await step("End", last);
+    await step("Home", first);
+    await step("ArrowRight", last);
+    await step("ArrowLeft", first);
+    expect(resolved).not.toHaveBeenCalled();
+    expect(el.model.resolution).toBeNull();
+  });
+
+  it("navigates from the button actually focused and leaves Tab and modified arrows native", async () => {
+    const { el } = await mountCompare(buildModel({ status: "complete" }, { status: "complete" }));
+    const [a, b, discard] = actionBarButtons(el);
+    b!.focus();
+    await el.updateComplete;
+    expect(b?.tabIndex).toBe(0);
+    expect(a?.tabIndex).toBe(-1);
+    for (const init of [{ key: "Tab" }, { key: "ArrowLeft", altKey: true }, { key: "Home", ctrlKey: true }]) {
+      const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      b!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(el.shadowRoot!.activeElement).toBe(b);
+    }
+    b!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(discard);
+    expect(el.model.resolution).toBeNull();
+  });
+
+  it("leaves no tab stop while a result is pending or resolved, and enables the survivor without stealing focus", async () => {
+    const { el } = await mountCompare(buildModel({ status: "error" }, { status: "streaming" }));
+    const buttons = actionBarButtons(el);
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    expect(buttons.every((button) => button.disabled && button.tabIndex === -1)).toBe(true);
+    el.model = buildModel({ status: "error" }, { status: "complete" });
+    await el.updateComplete;
+    expect(buttons.filter((button) => !button.disabled && button.tabIndex === 0)).toEqual([buttons[1]]);
+    expect(document.activeElement).toBe(outside);
+    buttons[1]!.click();
+    await el.updateComplete;
+    expect(el.model.resolution).toEqual({ kind: "keep", sideId: "b" });
+    expect(buttons.every((button) => button.disabled && button.tabIndex === -1)).toBe(true);
+  });
+
   it("ignores unrelated keys on the action bar (no tabindex change, no preventDefault-driven side effects)", async () => {
     const { el } = await mountCompare(buildModel({ status: "complete" }, { status: "complete" }));
     const bar = el.shadowRoot!.querySelector(".action-bar") as HTMLElement;
@@ -160,5 +231,17 @@ describe("metre-compare", () => {
     bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await el.updateComplete;
     expect(keepA?.tabIndex).toBe(0);
+  });
+
+  it("spaces Latin model labels apart from the Chinese in the keep buttons, but keeps pure-Chinese labels tight", async () => {
+    const latin = await mountCompare(buildModel({ label: "model-alpha" }, { label: "model-beta" }));
+    const [latinKeepA, latinKeepB] = actionBarButtons(latin.el);
+    expect(latinKeepA?.textContent?.trim()).toBe("留下 model-alpha 这一边");
+    expect(latinKeepB?.textContent?.trim()).toBe("留下 model-beta 这一边");
+
+    const chinese = await mountCompare(buildModel({ label: "甲方" }, { label: "乙方" }));
+    const [chineseKeepA, chineseKeepB] = actionBarButtons(chinese.el);
+    expect(chineseKeepA?.textContent?.trim()).toBe("留下甲方这一边");
+    expect(chineseKeepB?.textContent?.trim()).toBe("留下乙方这一边");
   });
 });

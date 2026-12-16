@@ -1,0 +1,14 @@
+/* Composer toolbar, thinking-effort chip in Metre: the tempo dot is drawn as
+   .pinkie-effort-trigger::before at left 2px, 4px wide, while the chip's label
+   started 7px in (padding 4px 7px), leaving the dot and 「关闭」 1px apart.
+   Start the label 12px in so the dot and the label are 6px apart, the same
+   spacing as the other dotted labels (sidebar status, header link status).
+   Six id :not()s outrank the five on the rule that draws the dot, so this
+   wins in either cascade order without !important. */
+html[data-laolao-mode="metre"]:not(#_pk-dot-gap-1):not(#_pk-dot-gap-2):not(#_pk-dot-gap-3):not(
+    #_pk-dot-gap-4
+  ):not(#_pk-dot-gap-5):not(#_pk-dot-gap-6)
+  .agent-chat__input
+  .pinkie-effort-trigger {
+  padding-left: 12px;
+}

@@ -8,6 +8,13 @@
  * event (`kind` + `threadId` + arbitrary fields) or a metadata line with a
  * `type` of `"meta"`. The validator only inspects field names and string
  * values; it never calls a gateway or an external provider.
+ *
+ * In addition to credential-shaped keys/values, every string value —
+ * including values embedded in log messages, commands, or URIs, and values
+ * nested inside arrays and objects — is scanned for personal filesystem
+ * paths (macOS/Linux home directories, Windows user-profile paths, and
+ * tilde-relative home paths) so a recording cannot leak the machine's real
+ * directory layout (K8-6).
  */
 
 export const CREDENTIAL_TOKEN_KEY =
@@ -31,7 +38,7 @@ export const NON_CREDENTIAL_TOKEN_KEYS = new Set([
 export type RedactionFinding = Readonly<{
   line: number;
   path: string;
-  reason: "sensitive-key" | "credential-like-value";
+  reason: "sensitive-key" | "credential-like-value" | "personal-path";
 }>;
 
 export type RedactionReport = Readonly<{
@@ -55,6 +62,31 @@ const CREDENTIAL_VALUE_PATTERNS = [
   /eyJ[a-z0-9_-]{10,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{10,}/i,
 ];
 
+/**
+ * Personal filesystem path shapes. Each pattern requires a "boundary"
+ * character (start-of-string, whitespace, quote/backtick, an opening
+ * bracket, or a handful of common punctuation) immediately before the path
+ * so redacted placeholders such as `<HOME>/foo` or `<WORKDIR>/bar`, and
+ * ordinary identifiers, never match.
+ */
+const PERSONAL_PATH_PATTERNS = [
+  // macOS /Users/<name>... and Linux /home/<name>..., optionally file:// or file:///
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?\/+(?:Users|home)\/+[A-Za-z0-9._-]+(?:\/|$|[\s"'`),;\]}])/i,
+  // Windows drive paths with optional intermediate subpaths and single or JSON-escaped separators
+  // e.g. C:\Users\alice, C:/Users/alice, F:\profiles\Users\alice\work, C:\\Users\\alice\\file
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?[A-Za-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?Users[\\/]+[^\\/\s"'`),;\]}]+/i,
+  // bare \Users\name or \\Users\\name without a drive letter
+  /(?:^|[\s"'`(=:,;[\]{}])\\+Users\\+[^\\/\s"'`),;\]}]+/i,
+  // tilde home paths like ~/.ssh/id_rsa (not CSS "a ~ b" or "~10ms")
+  /(?:^|[\s"'`(=:,;[\]{}])~\/[A-Za-z0-9._-]+/,
+  // /root/... home directory
+  /(?:^|[\s"'`(=:,;[\]{}])\/root(?:\/|$|[\s"'`),;\]}])/i,
+];
+
+function isPersonalPathLike(value: string): boolean {
+  return PERSONAL_PATH_PATTERNS.some((pattern) => pattern.test(value));
+}
+
 /** Recursively walk JSON-shaped values and report credential-like fields/values. */
 export function inspectRecord(
   value: unknown,
@@ -62,6 +94,12 @@ export function inspectRecord(
   findings: RedactionFinding[] = [],
   line = 0,
 ): RedactionFinding[] {
+  if (typeof value === "string") {
+    if (isPersonalPathLike(value)) {
+      findings.push({ line, path, reason: "personal-path" });
+    }
+    return findings;
+  }
   if (Array.isArray(value)) {
     value.forEach((item, index) => inspectRecord(item, `${path}[${index}]`, findings, line));
     return findings;

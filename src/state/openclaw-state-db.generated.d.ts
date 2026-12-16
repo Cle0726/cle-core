@@ -646,6 +646,12 @@ export interface MediaBlobs {
   updated_at: number;
 }
 
+export interface MetreWebConfig {
+  config_key: string;
+  enabled: number;
+  updated_at_ms: number;
+}
+
 export interface MigrationRuns {
   finished_at: number | null;
   id: string;
@@ -1097,6 +1103,7 @@ export interface DB {
   macos_port_guardian_records: MacosPortGuardianRecords;
   managed_outgoing_image_records: ManagedOutgoingImageRecords;
   media_blobs: MediaBlobs;
+  metre_web_config: MetreWebConfig;
   migration_runs: MigrationRuns;
   migration_sources: MigrationSources;
   model_capability_cache: ModelCapabilityCache;

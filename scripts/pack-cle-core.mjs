@@ -16,12 +16,16 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--tag" || arg === "--version") {
       const val = argv[i + 1]?.trim();
-      if (!val) throw new Error(`Missing value after ${arg}`);
+      if (!val) {
+        throw new Error(`Missing value after ${arg}`);
+      }
       releaseTag = val.startsWith("cle-core-") ? val : `cle-core-${val}`;
       i += 1;
     } else if (arg === "--out-dir") {
       const val = argv[i + 1]?.trim();
-      if (!val) throw new Error("Missing value after --out-dir");
+      if (!val) {
+        throw new Error("Missing value after --out-dir");
+      }
       outDir = path.resolve(val);
       i += 1;
     }

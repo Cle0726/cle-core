@@ -21,7 +21,7 @@ import {
   type RunNotifyMark,
   type RunNotifySnapshot,
 } from "./run-notify-controller.ts";
-import type { RunNotifyPrefs } from "./run-notify-helpers.ts";
+import type { RunNotifyOutcome, RunNotifyPrefs } from "./run-notify-helpers.ts";
 
 export type RunNotifyMarks = Readonly<Record<string, RunNotifyMark>>;
 
@@ -38,6 +38,14 @@ export type RunNotifyStore = {
   publish: (next: RunNotifySnapshot) => void;
   /** Returns true the first time a one-shot effect token is claimed. */
   claimEffect: (token: string) => boolean;
+  /** Sessions whose sidebar mark is pulsing right now (`data-pinkie-beat`). */
+  beats: () => ReadonlySet<string>;
+  /**
+   * Pulse a running session's mark once (injection `beat()`): at most once per
+   * 2 s per session, cleared after 300 ms. Shared by split panes, so one
+   * gateway event seen by two panes pulses once. Returns true when it pulsed.
+   */
+  beat: (sessionKey: string, at: number) => boolean;
 };
 
 export type RunNotifyNotification = {
@@ -49,6 +57,8 @@ export type RunNotifyNotification = {
 export type RunNotifyHost = {
   controller: RunNotifyControllerApi;
   store: RunNotifyStore;
+  /** Feed one gateway event: the controller, then the running-mark beat. */
+  handleGatewayEvent: RunNotifyControllerApi["handleGatewayEvent"];
   dispose: () => void;
 };
 
@@ -62,13 +72,31 @@ export type RunNotifyHostOptions = {
   /** System-notification sink; defaults to native bridge / granted Web Notification. */
   deliver?: (notification: RunNotifyNotification) => void;
   /** Native window attention sink; defaults to the existing shell bridges. */
-  nudge?: () => void;
+  nudge?: (kind: RunNotifyOutcome) => void;
+  /** Clicking a web notification opens its session (injection `openSession`). */
+  openSession?: (sessionKey: string) => void;
   onPrefsChange?: (prefs: RunNotifyPrefs) => void;
 };
 
 const EMPTY_STATE: RunNotifyHostState = { marks: {}, titlePrefix: "" };
+const EMPTY_BEATS: ReadonlySet<string> = new Set();
+const RUN_NOTIFY_BEAT_EVERY_MS = 2000;
+const RUN_NOTIFY_BEAT_FOR_MS = 300;
 
-function defaultDeliver(notification: RunNotifyNotification): boolean {
+/** True when the desktop shell delivers notifications itself (WKWebView / pywebview). */
+export function hasNativeRunNotifier(): boolean {
+  const globalScope = globalThis as unknown as Record<string, unknown>;
+  const webkit = globalScope.webkit as { messageHandlers?: Record<string, unknown> } | undefined;
+  const pywebview = globalScope.pywebview as { api?: { notify?: unknown } } | undefined;
+  return (
+    Boolean(webkit?.messageHandlers?.pinkieNotify) || typeof pywebview?.api?.notify === "function"
+  );
+}
+
+function defaultDeliver(
+  notification: RunNotifyNotification,
+  openSession?: (sessionKey: string) => void,
+): boolean {
   const globalScope = globalThis as unknown as Record<string, unknown>;
   const webkit = globalScope.webkit as
     | { messageHandlers?: Record<string, { postMessage?: (value: unknown) => void }> }
@@ -124,14 +152,23 @@ function defaultDeliver(notification: RunNotifyNotification): boolean {
       tag: `pinkie-run-${notification.sessionKey}`,
       icon: "laolao-pinkie-status-done.png",
     });
-    // Keep the system notification visible until the user dismisses it.
-    // Clicking it focuses the window; session navigation is handled by the
-    // native bridges (or by the user selecting the session in the sidebar).
+    // Clicking it focuses the window and opens that session, then closes the
+    // notification (injection `note.onclick`).
     note.addEventListener?.("click", () => {
       try {
         (globalScope.focus as (() => void) | undefined)?.();
       } catch {
         // Ignore focus failures.
+      }
+      try {
+        openSession?.(notification.sessionKey);
+      } catch {
+        // A failed navigation must not break the click.
+      }
+      try {
+        note.close?.();
+      } catch {
+        // Already closed.
       }
     });
     return true;
@@ -140,7 +177,7 @@ function defaultDeliver(notification: RunNotifyNotification): boolean {
   }
 }
 
-function defaultNudge(): void {
+function defaultNudge(kind: RunNotifyOutcome = "done"): void {
   const globalScope = globalThis as unknown as Record<string, unknown>;
   const webkit = globalScope.webkit as
     | { messageHandlers?: Record<string, { postMessage?: (value: unknown) => void }> }
@@ -149,7 +186,7 @@ function defaultNudge(): void {
   try {
     postNudge?.({
       action: "attention",
-      kind: "done",
+      kind,
     });
   } catch {
     // No shell bridge: silently skip the nudge.
@@ -158,18 +195,60 @@ function defaultNudge(): void {
     | { api?: { request_attention?: (kind: string) => void } }
     | undefined;
   try {
-    pywebview?.api?.request_attention?.("done");
+    pywebview?.api?.request_attention?.(kind);
   } catch {
     // No shell bridge: silently skip the nudge.
   }
 }
 
 /** Creates one shared host store. Calls from multiple panes converge on it. */
-export function createRunNotifyStore(): RunNotifyStore {
+export function createRunNotifyStore(
+  timers: {
+    setTimeout?: (fn: () => void, ms: number) => unknown;
+  } = {},
+): RunNotifyStore {
+  const setTimeoutFn =
+    timers.setTimeout ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms));
   let state: RunNotifyHostState = EMPTY_STATE;
+  let beating: ReadonlySet<string> = EMPTY_BEATS;
+  const lastBeat = new Map<string, number>();
   const listeners = new Set<RunNotifyHostSubscription>();
   const deliveredTokens = new Set<string>();
+  const notify = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
   return {
+    beats: () => beating,
+    beat: (sessionKey: string, at: number) => {
+      if (state.marks[sessionKey] !== "running") {
+        return false;
+      }
+      const previous = lastBeat.get(sessionKey);
+      if (previous !== undefined && at - previous < RUN_NOTIFY_BEAT_EVERY_MS) {
+        return false;
+      }
+      lastBeat.set(sessionKey, at);
+      if (lastBeat.size > 200) {
+        const oldest: string | undefined = lastBeat.keys().next().value;
+        if (oldest !== undefined) {
+          lastBeat.delete(oldest);
+        }
+      }
+      beating = new Set([...beating, sessionKey]);
+      notify();
+      setTimeoutFn(() => {
+        if (!beating.has(sessionKey)) {
+          return;
+        }
+        const next = new Set(beating);
+        next.delete(sessionKey);
+        beating = next.size ? next : EMPTY_BEATS;
+        notify();
+      }, RUN_NOTIFY_BEAT_FOR_MS);
+      return true;
+    },
     claimEffect: (token: string) => {
       if (deliveredTokens.has(token)) {
         return false;
@@ -212,7 +291,9 @@ export function startRunNotifyHost(
   store: RunNotifyStore,
   options: RunNotifyHostOptions = {},
 ): RunNotifyHost {
-  const deliver = options.deliver ?? ((notification) => void defaultDeliver(notification));
+  const now = options.now ?? (() => Date.now());
+  const deliver =
+    options.deliver ?? ((notification) => void defaultDeliver(notification, options.openSession));
   const nudge = options.nudge ?? defaultNudge;
   const controller = createRunNotifyController({
     now: options.now,
@@ -233,13 +314,25 @@ export function startRunNotifyHost(
     onAttention: (attention) => {
       const token = `attention:${attention.sessionKey}|${attention.outcome}`;
       if (store.claimEffect(token)) {
-        nudge();
+        nudge(attention.outcome);
       }
     },
   });
   return {
     controller,
     store,
+    handleGatewayEvent: (eventName, payload) => {
+      controller.handleGatewayEvent(eventName, payload);
+      // Injection: every non-lifecycle agent / tool event of a running session
+      // pulses its mark (`beat(key)`); the store throttles and ignores others.
+      if (!payload || (eventName !== "agent" && eventName !== "session.tool")) {
+        return;
+      }
+      if (payload.stream === "lifecycle" || typeof payload.sessionKey !== "string") {
+        return;
+      }
+      store.beat(payload.sessionKey, now());
+    },
     dispose: () => controller.dispose(),
   };
 }

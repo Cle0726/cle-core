@@ -19,7 +19,7 @@ describe("buildAllSessionsView", () => {
 
   it("keeps a real label", () => {
     const view = buildAllSessionsView([session({ key: "a", label: "Review PR" })]);
-    expect(view.rows[0].title).toBe("Review PR");
+    expect(view.rows[0]!.title).toBe("Review PR");
   });
 
   it("marks a session with an active run as run, otherwise done; never wait", () => {
@@ -50,8 +50,8 @@ describe("buildAllSessionsView", () => {
       { key: "parent", depth: 0 },
       { key: "child", depth: 1 },
     ]);
-    expect(view.rows[0].childCount).toBe(1);
-    expect(view.rows[1].childCount).toBe(0);
+    expect(view.rows[0]!.childCount).toBe(1);
+    expect(view.rows[1]!.childCount).toBe(0);
   });
 
   it("applies the running filter, keeping ancestors of a matching descendant", () => {

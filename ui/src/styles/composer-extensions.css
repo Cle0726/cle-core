@@ -1,72 +1,4 @@
-/* K6-24 Composer Extensions native stylesheet (not yet imported into styles.css to preserve C7 baseline). */
-
-/* ===== Source: laolao-composer-bang.css ===== */
-/* I6 聊天里用 ! 直接跑命令（laolao-composer-bang.js）：输入框「命令」标签、不能跑时的提示、确认框里的命令与文件夹。 */
-
-.agent-chat__composer-combobox .laolao-composer-bang__tag {
-  position: absolute;
-  top: -22px;
-  left: 10px;
-  z-index: 1;
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: #1f6f43;
-  color: #fff;
-  font-size: 11.5px;
-  line-height: 18px;
-  pointer-events: none;
-}
-.agent-chat__composer-combobox.laolao-composer-bang--on {
-  position: relative;
-}
-.agent-chat__composer-combobox.laolao-composer-bang--on textarea {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-.agent-chat__composer-combobox .laolao-composer-bang__hint {
-  margin: 0 10px 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: #fdecea;
-  color: #8a1c12;
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.laolao-composer-bang__dialog .laolao-composer-bang__command {
-  max-height: 30vh;
-  margin: 10px 0 6px;
-  padding: 8px 10px;
-  overflow: auto;
-  border-radius: 8px;
-  background: #f3f1ee;
-  color: #1d1b19;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.laolao-composer-bang__dialog .laolao-composer-bang__cwd {
-  word-break: break-all;
-}
-
-html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
-  .agent-chat__composer-combobox
-  .laolao-composer-bang__tag {
-  background: #3f9b68;
-  color: #0d1a12;
-}
-html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
-  .agent-chat__composer-combobox
-  .laolao-composer-bang__hint {
-  background: #3a1f1c;
-  color: #ffb4a9;
-}
-html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
-  .laolao-composer-bang__dialog
-  .laolao-composer-bang__command {
-  background: #24221f;
-  color: #ece8e3;
-}
+/* K6-24 Composer Extensions native stylesheet (imported once from styles.css by the K6 composer-tray migration). */
 
 /* ===== Source: laolao-composer-tray.css ===== */
 /* 输入框下面的「工具箱」（laolao-composer-tray.js）。
@@ -191,6 +123,26 @@ html[data-pinkie-night] .pinkie-tray {
   background: #2a2027;
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.5);
+  /* Pinkie defines the night --pt-text (#f3e9ef, laolao-session-tools.css);
+     a bare cle-core falls back to the same value instead of the day ink. */
+  color: var(--pt-text, #f3e9ef);
+}
+/* Line-icon look the tray's svgs expect (laolao-icons.css .pinkie-ic),
+   scoped to the tray so nothing else picks it up. */
+:is(.pinkie-tray-btn, .pinkie-tray) .pinkie-ic {
+  --pk-mark: var(--accent, #d9508d);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+:is(.pinkie-tray-btn, .pinkie-tray) .pinkie-ic .pk-a {
+  stroke: var(--pk-mark);
+}
+html[data-pinkie-night] :is(.pinkie-tray-btn, .pinkie-tray) .pinkie-ic {
+  --pk-mark: #f28ab8;
 }
 /* 添加：三样并排成一行小格子，比竖着排三行省一半高度 */
 .pinkie-tray__tiles {

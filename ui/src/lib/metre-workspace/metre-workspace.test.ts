@@ -807,7 +807,7 @@ describe("attach / detach / destroy", () => {
 describe("样式文件", () => {
   const cssPath = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    "../../styles/metre-workspace.css",
+    "../../styles/boot/726-metre-workspace.css",
   );
   const css = readFileSync(cssPath, "utf8");
 

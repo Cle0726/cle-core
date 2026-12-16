@@ -436,6 +436,8 @@ export const fa: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "پیش‌تنظیم‌های مجوز",
+      permissionPresetSaveFailed: "پیش‌تنظیم ذخیره نشد: {error}",
     },
   },
   execApproval: {

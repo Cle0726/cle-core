@@ -80,16 +80,18 @@ export class MetreExportDialog extends LitElement {
       inset: 0;
       margin: auto;
       transform: none;
-      border: 1px solid var(--metre-line-strong, #8f8d88);
-      border-radius: 10px;
-      background: var(--metre-surface, #ffffff);
-      color: var(--metre-text, #1b1a18);
+      border: 1px solid var(--metre-line);
+      border-radius: 16px;
+      background: var(--metre-card);
+      color: var(--metre-text);
       padding: 0;
       width: min(440px, calc(100vw - 32px));
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 22px 56px rgba(27, 26, 24, 0.18);
+      font-family: var(--metre-sans);
     }
     dialog.export-dialog::backdrop {
-      background: rgba(0, 0, 0, 0.32);
+      background: rgba(27, 26, 24, 0.36);
+      backdrop-filter: blur(6px);
     }
     @media (prefers-reduced-motion: no-preference) {
       dialog.export-dialog[open] {
@@ -105,15 +107,18 @@ export class MetreExportDialog extends LitElement {
       }
     }
     .export-body {
-      padding: 16px;
+      padding: 20px 24px;
       display: flex;
       flex-direction: column;
       gap: 12px;
     }
     h2 {
       margin: 0;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--metre-line);
       font-size: 1.05em;
-      font-family: var(--metre-sans, sans-serif);
+      font-weight: 600;
+      font-family: var(--metre-sans);
     }
     .field {
       display: flex;
@@ -122,50 +127,61 @@ export class MetreExportDialog extends LitElement {
       font-size: 13px;
     }
     .field-label {
-      color: var(--metre-muted, #6c6860);
+      color: var(--metre-muted);
     }
     select.format-select {
       font: inherit;
-      color: var(--metre-text, #1b1a18);
-      background: var(--metre-surface, #ffffff);
-      border: 1px solid var(--metre-line-strong, #8f8d88);
-      border-radius: 6px;
-      padding: 4px 8px;
+      color: var(--metre-text);
+      background: var(--metre-sidebar);
+      border: 1px solid var(--metre-line);
+      border-radius: 10px;
+      padding: 8px 10px;
     }
     .redact-row {
       display: flex;
       align-items: center;
       gap: 6px;
       font-size: 13px;
-      color: var(--metre-muted, #6c6860);
+      color: var(--metre-muted);
     }
     .filename-preview {
-      font-family: var(--metre-mono, monospace);
+      font-family: var(--metre-mono);
       font-size: 12px;
-      color: var(--metre-text, #1b1a18);
+      color: var(--metre-text);
+      background: var(--metre-sidebar);
+      border-radius: 8px;
+      padding: 8px 10px;
       word-break: break-all;
     }
     .redaction-hint {
       font-size: 12px;
-      color: var(--metre-muted, #6c6860);
+      color: var(--metre-muted);
     }
     .export-actions {
       display: flex;
       gap: 8px;
       justify-content: flex-end;
+      margin-top: 4px;
+      padding-top: 12px;
+      border-top: 1px solid var(--metre-line);
     }
     button.export-btn {
-      border: 1px solid var(--metre-line-strong, #8f8d88);
-      background: var(--metre-surface, #ffffff);
-      color: var(--metre-text, #1b1a18);
-      border-radius: 6px;
-      padding: 6px 14px;
+      border: 1px solid var(--metre-line);
+      background: var(--metre-sidebar);
+      color: var(--metre-text);
+      border-radius: 999px;
+      padding: 6px 16px;
       font: inherit;
       cursor: pointer;
+      transition: background var(--motion-fast, 120ms) ease;
+    }
+    button.export-btn:hover {
+      background: var(--metre-sidebar-hover);
     }
     button.export-btn--primary {
-      border-color: var(--metre-accent, #2f4bb0);
-      color: var(--metre-accent, #2f4bb0);
+      border-color: var(--metre-accent);
+      background: var(--metre-accent);
+      color: var(--metre-card);
     }
   `;
 

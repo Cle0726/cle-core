@@ -126,3 +126,119 @@ describe("applyRunNotifyTitle", () => {
     expect(applyRunNotifyTitle("? 碧琪", "")).toBe("碧琪");
   });
 });
+
+describe("run-notify host: K6-15b injection parity", () => {
+  const startEvent = {
+    sessionKey: KEY,
+    runId: "run-1",
+    stream: "lifecycle",
+    data: { phase: "start" },
+  };
+
+  it("pulses a running session's mark on progress, throttled and short-lived", () => {
+    let clock = 1_000_000;
+    const timers: Array<() => void> = [];
+    const store = createRunNotifyStore({
+      setTimeout: (fn) => {
+        timers.push(fn);
+        return timers.length;
+      },
+    });
+    const listener = vi.fn();
+    store.subscribe(listener);
+    const host = startRunNotifyHost(store, {
+      isVisible: () => true,
+      getCurrentSession: () => "",
+      now: () => clock,
+      nudge: vi.fn(),
+    });
+    host.handleGatewayEvent("agent", startEvent);
+    expect(store.beats().size).toBe(0); // lifecycle events never pulse
+    host.handleGatewayEvent("agent", { sessionKey: KEY, runId: "run-1", stream: "assistant" });
+    expect(store.beats().has(KEY)).toBe(true);
+    clock += 500;
+    host.handleGatewayEvent("agent", { sessionKey: KEY, runId: "run-1", stream: "tool" });
+    expect(timers).toHaveLength(1); // throttled: within 2 s
+    timers.shift()?.();
+    expect(store.beats().size).toBe(0);
+    clock += 2_000;
+    host.handleGatewayEvent("session.tool", { sessionKey: KEY, runId: "run-1", stream: "tool" });
+    expect(store.beats().has(KEY)).toBe(true);
+    expect(listener).toHaveBeenCalled();
+    host.dispose();
+  });
+
+  it("never pulses a session that is not running", () => {
+    const store = createRunNotifyStore({ setTimeout: () => 0 });
+    expect(store.beat(KEY, 1)).toBe(false);
+    expect(store.beats().size).toBe(0);
+  });
+
+  it("nudges the window with the run's outcome", () => {
+    const nudged = vi.fn();
+    const host = startRunNotifyHost(createRunNotifyStore(), {
+      isVisible: () => false,
+      getCurrentSession: () => "",
+      deliver: vi.fn(),
+      nudge: nudged,
+    });
+    host.handleGatewayEvent("agent", startEvent);
+    host.handleGatewayEvent("agent", {
+      sessionKey: KEY,
+      runId: "run-1",
+      stream: "lifecycle",
+      data: { phase: "error" },
+    });
+    expect(nudged).toHaveBeenCalledWith("error");
+    host.dispose();
+  });
+
+  it("opens the session when its web notification is clicked", () => {
+    const created: Array<{
+      title: string;
+      click?: () => void;
+      close: ReturnType<typeof vi.fn>;
+    }> = [];
+    class FakeNotification {
+      static permission = "granted";
+      close = vi.fn();
+      constructor(title: string) {
+        created.push({ title, close: this.close });
+      }
+      addEventListener(type: string, listener: () => void) {
+        if (type === "click") {
+          created[created.length - 1].click = listener;
+        }
+      }
+    }
+    vi.stubGlobal("Notification", FakeNotification);
+    try {
+      let clock = 1_000_000;
+      const openSession = vi.fn();
+      const host = startRunNotifyHost(createRunNotifyStore(), {
+        isVisible: () => false,
+        getCurrentSession: () => "",
+        getSessionName: () => "整理销售数据",
+        now: () => clock,
+        nudge: vi.fn(),
+        openSession,
+      });
+      host.handleGatewayEvent("agent", startEvent);
+      clock += 61_000;
+      host.handleGatewayEvent("chat", {
+        sessionKey: KEY,
+        runId: "run-1",
+        state: "final",
+        message: { content: "做好了。" },
+      });
+      expect(created).toHaveLength(1);
+      expect(created[0].title).toBe("整理销售数据");
+      created[0].click?.();
+      expect(openSession).toHaveBeenCalledWith(KEY);
+      expect(created[0].close).toHaveBeenCalledTimes(1);
+      host.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

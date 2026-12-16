@@ -8,7 +8,13 @@ import { fileURLToPath } from "node:url";
 export function isScenario(file) {
   return (
     /^tools\/pr-shots\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.mjs$/.test(file) &&
-    !["lib.mjs", "select-scripts.mjs"].includes(path.posix.basename(file)) &&
+    // metre-web-suite.mjs captures apps/metre-web's own §5.3 scenario/gallery
+    // fixtures against a pre-built dist/metre-web -- it does not follow the
+    // captureShots/lib.mjs mock-gateway contract this matrix assumes (no
+    // `--dist` is ever passed by the workflow), so it must stay excluded
+    // like lib.mjs/select-scripts.mjs or pr-shots.yml's Capture step breaks
+    // on it for any PR that only touches tools/pr-shots/.
+    !["lib.mjs", "select-scripts.mjs", "metre-web-suite.mjs"].includes(path.posix.basename(file)) &&
     !file.endsWith(".test.mjs")
   );
 }

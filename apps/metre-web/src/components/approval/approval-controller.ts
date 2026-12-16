@@ -13,6 +13,8 @@
 //  - Never throws from resolve/cancel: failures are returned as a result object so a
 //    single failed queue item cannot crash the approval modal.
 
+import { addAllowlistEntry, entriesOf } from "../permissions/allowlist-store.js";
+import type { ExecApprovalsGateway } from "../permissions/perm-policy.js";
 import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
 import { buildApprovalQueue, type ApprovalQueue } from "./approval-queue-store.ts";
 
@@ -33,7 +35,13 @@ export class ApprovalController {
   constructor(
     private readonly port: ApprovalRequestPort,
     private readonly threadId: string,
+    private readonly allowlistGateway?: ExecApprovalsGateway,
   ) {}
+
+  /** Whether this controller was wired with an allowlist gateway, i.e. can honor "始终允许". */
+  get canAllowAlways(): boolean {
+    return Boolean(this.allowlistGateway);
+  }
 
   /** Fetches own + descendant pending requests and returns the merged, ordered queue. */
   async refresh(): Promise<ApprovalQueue> {
@@ -67,6 +75,41 @@ export class ApprovalController {
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  /**
+   * "始终允许": writes `pattern` into the exec-approvals allowlist (baseHash-guarded,
+   * reusing `addAllowlistEntry`) and, ONLY once that write has succeeded (or the pattern
+   * was already present), resolves the pending request exactly like a normal `resolve()`.
+   * A failed allowlist write returns a failure result and never calls `resolve()` -- the
+   * command is never released on a write we cannot confirm.
+   */
+  async resolveAlways(
+    requestId: string,
+    pattern: string,
+    resolution: unknown,
+    options: { readonly descendant?: boolean } = {},
+  ): Promise<ApprovalActionResult> {
+    if (!this.allowlistGateway) {
+      return { ok: false, error: "当前环境不支持始终允许" };
+    }
+    const trimmed = pattern.trim();
+    if (!trimmed) {
+      return { ok: false, error: "无法识别要放行的命令" };
+    }
+    try {
+      const snapshot = await this.allowlistGateway.get();
+      const alreadyListed = entriesOf(snapshot.file).some((entry) => entry.pattern.trim() === trimmed);
+      if (!alreadyListed) {
+        const outcome = await addAllowlistEntry(this.allowlistGateway, trimmed);
+        if (!outcome.added) {
+          return { ok: false, error: outcome.note || "写入允许清单失败" };
+        }
+      }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    return this.resolve(requestId, resolution, options);
   }
 
   /** Cancels one pending request, persisting `reason` into `record.resolution.reason`. */
