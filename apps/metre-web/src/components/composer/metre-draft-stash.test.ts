@@ -350,3 +350,21 @@ describe("<metre-draft-stash>", () => {
     expect(q<HTMLButtonElement>(el, ".count")?.hidden).toBe(true);
   });
 });
+
+it.each(["Escape", "outside click"])("dismisses a reattached open stash on %s", async (action) => {
+  const storage = memoryStorage({ [KEY]: JSON.stringify([{ id: "a", text: "草稿", at: NOW }]) });
+  const { el } = await mount(storage, "");
+  await click(el, ".count");
+  el.remove();
+  document.body.append(el);
+  await el.updateComplete;
+  const take = q<HTMLButtonElement>(el, ".take")!;
+  take.focus();
+  if (action === "Escape") {
+    take.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+  } else {
+    document.body.click();
+  }
+  await el.updateComplete;
+  expect(q(el, ".menu")).toBeNull();
+});
