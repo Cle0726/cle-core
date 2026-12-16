@@ -21,6 +21,7 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 
 /** One checkpoint row in the measures timeline, mirroring B1's `MetreBoardMeasureView`. */
 export interface EnsembleMeasureItem {
@@ -313,12 +314,19 @@ export class MetreMeasuresPatchesCard extends LitElement {
     const groups = groupChangesByVoice(this.changes, this.voiceTitles);
     return html`
       <div class="patch-groups">
-        ${groups.map((group) => this.renderPatchGroup(group))}
+        ${repeat(groups, (group) => group.threadId, (group) => this.renderPatchGroup(group))}
       </div>
     `;
   }
 
   private renderPatchGroup(group: VoicePatchGroup): TemplateResult {
+    // A voice can report multiple changes for one path; keep those buttons distinct.
+    const occurrences = new Map<string, number>();
+    const fileKey = ({ path }: EnsembleFileChangeItem) => {
+      const occurrence = occurrences.get(path) ?? 0;
+      occurrences.set(path, occurrence + 1);
+      return `${occurrence}:${path}`;
+    };
     return html`
       <div class="patch-group">
         <div class="patch-group-header">
@@ -329,7 +337,7 @@ export class MetreMeasuresPatchesCard extends LitElement {
           </span>
         </div>
         <ul class="patch-file-list">
-          ${group.changes.map((change) => this.renderPatchFile(change))}
+          ${repeat(group.changes, fileKey, (change) => this.renderPatchFile(change))}
         </ul>
       </div>
     `;
