@@ -181,7 +181,9 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
     const win = deps.win;
     const canTime =
       typeof win?.setTimeout === "function" && typeof win?.clearTimeout === "function";
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
+    // Consume only changes known when this read started. Later invalidations must survive.
+    stale = false;
     const request = Promise.resolve().then(() => gw("worktrees.list", {}));
     // 没有计时能力的 win（测试桩）就不设超时，行为退回原样，不去读全局。
     const raced = canTime
@@ -200,7 +202,6 @@ export function createMetreWorktree(deps: MetreWorktreeDeps): MetreWorktreeApi {
       .then((map) => {
         byOwner = map;
         fetchedAt = Date.now();
-        stale = false;
         pending = null;
         paint(deps.doc, sidebarRoot(), byOwner, deps.isMetre);
       });
