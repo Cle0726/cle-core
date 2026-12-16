@@ -34,6 +34,39 @@ describe("metre-shortcuts-help", () => {
     expect(dialog?.getAttribute("aria-modal")).toBe("true");
   });
 
+  it.each([false, true])("contains Tab on the open sheet's only control (shift=%s)", async (shiftKey) => {
+    el.open = true;
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    const close = root.querySelector<HTMLButtonElement>(".close-button")!;
+    expect(root.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")).toHaveLength(1);
+    expect(root.activeElement).toBe(close);
+    let closeRequests = 0;
+    el.addEventListener("close-requested", () => closeRequests++);
+
+    const key = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    close.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(true);
+    expect(root.activeElement).toBe(close);
+    expect(closeRequests).toBe(0);
+  });
+
+  it("does not consume modified tabs, composition, or sheet scrolling keys", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const close = el.shadowRoot!.querySelector<HTMLButtonElement>(".close-button")!;
+    const controls: KeyboardEventInit[] = [
+      { key: "Tab", ctrlKey: true }, { key: "Tab", altKey: true }, { key: "Tab", metaKey: true },
+      { key: "Tab", isComposing: true }, { key: "Tab", keyCode: 229 },
+      { key: "PageDown" }, { key: "ArrowDown" },
+    ];
+    for (const init of controls) {
+      const key = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      close.dispatchEvent(key);
+      expect(key.defaultPrevented).toBe(false);
+    }
+  });
+
   it("renders every group from the default cheat-sheet data", async () => {
     el.open = true;
     await el.updateComplete;
