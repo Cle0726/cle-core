@@ -57,6 +57,39 @@ describe("static process status phrases", () => {
     expect((bg + 0.05) / (fg + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("scopes pill ink to direct, settled night phrases without shimmer", () => {
+    // Match selectors on a detached document. Never apply styles to the marked sample.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    const selector = Array.from(sheet.cssRules)
+      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+      .filter((rule) => rule.style.color && rule.selectorText.includes(".pinkie-status-pill"))
+      .map((rule) => rule.selectorText)
+      .join(", ");
+    const doc = new DOMParser().parseFromString(
+      `<div class="pinkie-status-pill">
+        <span class="pinkie-status__phrase"></span>
+        <span class="pinkie-status__phrase is-shimmer"></span>
+        <span class="pinkie-status__time"></span>
+        <div><span class="pinkie-status__phrase"></span></div>
+      </div>`,
+      "text/html",
+    );
+    const pill = doc.body.firstElementChild!;
+    for (const state of ["done", "oops", "thinking", "working", "writing", "asking"]) {
+      pill.setAttribute("data-state", state);
+      for (const night of [false, true]) {
+        doc.documentElement.toggleAttribute("data-pinkie-night", night);
+        const active = night && (state === "done" || state === "oops");
+        const matches = Array.from(pill.querySelectorAll("*")).filter((node) =>
+          node.matches(selector),
+        );
+        expect(matches).toHaveLength(Number(active));
+        expect(matches[0]).toBe(active ? pill.firstElementChild : undefined);
+      }
+    }
+  });
+
   it("leaves day and nonterminal text on the original pill color", () => {
     for (const state of ["done", "oops", "thinking", "working", "writing", "asking"]) {
       const { ink, inherited } = sample(state, state !== "done" && state !== "oops");
