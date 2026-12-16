@@ -38,7 +38,11 @@ export interface MetrePreviewDeps {
   windowsApi?: WindowsBrowserApi;
   /** 可选：宿主的 DOM 变化监听桥（未注入时只靠 modechange/session-selected 两个事件重画）。 */
   domWatch?: {
-    watch: (selector: string, callback: () => void, options?: { immediate?: boolean }) => void;
+    watch: (
+      selector: string,
+      callback: () => void,
+      options?: { immediate?: boolean },
+    ) => { disconnect: () => void } | void;
   };
 }
 
@@ -320,6 +324,8 @@ export function createMetrePreview(deps: MetrePreviewDeps): MetrePreview {
   };
 
   let started = false;
+  let watchHandle: { disconnect: () => void } | void;
+  let generation = 0;
 
   function start(): void {
     if (started) {
@@ -327,7 +333,18 @@ export function createMetrePreview(deps: MetrePreviewDeps): MetrePreview {
     }
     started = true;
     deps.doc.addEventListener("click", onDocumentClick, true);
-    deps.domWatch?.watch(".chat-group.assistant", schedule, { immediate: true });
+    // Older watchers may not provide a disconnect handle. A callback from
+    // a previous start must stay inactive even if this instance restarts.
+    const current = ++generation;
+    watchHandle = deps.domWatch?.watch(
+      ".chat-group.assistant",
+      () => {
+        if (started && current === generation) {
+          schedule();
+        }
+      },
+      { immediate: true },
+    );
     deps.win.addEventListener("laolao:modechange", schedule);
     deps.win.addEventListener("pinkie:session-selected", schedule);
   }
@@ -337,6 +354,8 @@ export function createMetrePreview(deps: MetrePreviewDeps): MetrePreview {
       return;
     }
     started = false;
+    watchHandle?.disconnect();
+    watchHandle = undefined;
     deps.doc.removeEventListener("click", onDocumentClick, true);
     deps.win.removeEventListener("laolao:modechange", schedule);
     deps.win.removeEventListener("pinkie:session-selected", schedule);

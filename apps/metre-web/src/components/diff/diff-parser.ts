@@ -165,7 +165,10 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
     if (rawLine.startsWith("similarity index") || rawLine.startsWith("index ")) {
       continue;
     }
-    if (rawLine.startsWith("Binary files ") && rawLine.endsWith("differ")) {
+    if (
+      rawLine === "GIT binary patch" ||
+      (rawLine.startsWith("Binary files ") && rawLine.endsWith("differ"))
+    ) {
       current.isBinary = true;
       continue;
     }

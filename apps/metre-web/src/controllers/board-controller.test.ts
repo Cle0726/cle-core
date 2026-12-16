@@ -164,6 +164,27 @@ describe("BoardController lifecycle", () => {
     expect(controller.getState().status).toBe("ready");
   });
 
+  it("resumes polling on reconnect and ignores a reply from the prior mount", async () => {
+    const board = makeFakeBoard();
+    const scheduler = makeFakeScheduler();
+    const old = defer<MetreBoardResult<MetreBoardSnapshotView>>();
+    const current = makeSnapshot();
+    board.fetchSnapshotMock.mockReturnValueOnce(old.promise).mockResolvedValue(okResult(current));
+    const controller = new BoardController(makeFakeHost(), { board, scheduler });
+
+    controller.hostConnected();
+    controller.hostDisconnected();
+    controller.hostConnected();
+    await Promise.resolve();
+    expect(controller.getState().snapshot).toBe(current);
+    old.resolve(failResult("locked"));
+    await old.promise;
+    expect(controller.getState().status).toBe("ready");
+    scheduler.fire();
+    expect(board.fetchSnapshotMock).toHaveBeenCalledTimes(3);
+    controller.hostDisconnected();
+  });
+
   it("hostDisconnected clears the refresh timer", () => {
     const host = makeFakeHost();
     const board = makeFakeBoard();

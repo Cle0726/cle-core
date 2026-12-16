@@ -127,6 +127,7 @@ function createBroadcastingEventStore(
   notify: ThreadEventListener,
 ): ThreadEventStore {
   return Object.freeze({
+    streamId: store.streamId,
     append: (threadId, kind, payload, opts) => {
       const envelope = store.append(threadId, kind, payload, opts);
       notify(envelope);

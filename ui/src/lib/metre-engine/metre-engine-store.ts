@@ -210,6 +210,15 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
     }
   };
 
+  let sessionGeneration = 0;
+  function sessionGuard(key: string) {
+    const generation = sessionGeneration;
+    return () =>
+      generation === sessionGeneration &&
+      deps.sessionKey() === key &&
+      (!store.key || store.key === key);
+  }
+
   const store: EngineStore = {
     key: "",
     view: null,
@@ -290,6 +299,7 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
     async loadView() {
       const key = deps.sessionKey();
       if (key !== store.key) {
+        sessionGeneration += 1;
         store.key = key;
         store.view = null;
       }
@@ -297,21 +307,22 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
         emit("view");
         return;
       }
+      const current = sessionGuard(key);
       try {
         const view = (await deps.rpc(
           "pinkie.engines.session",
           { sessionKey: key },
           15000,
         )) as EngineView;
-        if (store.key === key) {
+        if (current()) {
           store.view = view;
         }
       } catch (error) {
-        if (store.view) {
+        if (current() && store.view) {
           store.view.error = errorText(error);
         }
       }
-      if (store.key === key) {
+      if (current()) {
         emit("view");
       }
     },
@@ -321,12 +332,17 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
       if (!key) {
         return;
       }
+      const current = sessionGuard(key);
       try {
-        store.view = (await deps.rpc(
+        const view = (await deps.rpc(
           "pinkie.engines.choose",
           { sessionKey: key, ...patch },
           30000,
         )) as EngineView;
+        if (!current()) {
+          return;
+        }
+        store.view = view;
         if (patch.engine && patch.engine !== "metre") {
           deps.toast(`这个会话交给 ${store.nameOf(patch.engine)}`);
         }
@@ -337,6 +353,9 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
           deps.toast("放手程度：" + (LEVEL_SHORT[patch.level] || patch.level));
         }
       } catch (error) {
+        if (!current()) {
+          return;
+        }
         deps.toast(errorText(error));
       }
       emit("view");
