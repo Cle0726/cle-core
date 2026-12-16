@@ -190,6 +190,71 @@ describe("tableOf", () => {
     expect(cells[0]?.textContent).toBe("1");
     expect(cells[1]?.textContent).toBe("—");
   });
+
+  it("disambiguates only repeated, missing and whitespace-equivalent headers on each axis", () => {
+    const spec = normalize({
+      labels: ["春  季", "春 季", "  ", "秋"],
+      unit: "份",
+      series: [
+        { data: [1, 2, null, 4] },
+        { name: "数值", data: [5, 6, 0, -7] },
+        { name: "秋", data: [8, 9, 10, 11] },
+      ],
+    });
+    const grid = tableOf(spec, makeEl());
+    const headers = (scope: string) => [...grid.querySelectorAll(`th[scope="${scope}"]`)];
+    const labels = (scope: string) => headers(scope).map((th) => th.getAttribute("aria-label"));
+    expect(labels("col")).toEqual([null, "数值（份）（第 1 组）", "数值（份）（第 2 组）", null]);
+    expect(labels("row")).toEqual(["春 季（第 1 行）", "春 季（第 2 行）", "第 3 行", null]);
+    expect(headers("row").map((th) => th.textContent)).toEqual(spec.labels);
+    expect(headers("col").map((th) => th.textContent)).toEqual([
+      "名称",
+      "数值（份）",
+      "数值（份）",
+      "秋（份）",
+    ]);
+    expect(
+      [...grid.querySelectorAll("tbody tr:nth-child(3) td")].map((td) => td.textContent),
+    ).toEqual(["—", "0", "10"]);
+  });
+
+  it("keeps a unique header even when its text coincides with a fallback or the corner", () => {
+    const spec = normalize({
+      labels: ["", "第 1 行", "甲", "甲", "甲（第 3 行）"],
+      name: "名称",
+      data: [1, 2, 3, 4, 5],
+    });
+    const grid = tableOf(spec, makeEl());
+    const rows = [...grid.querySelectorAll("tbody th")];
+    const names = rows.map((th) => th.getAttribute("aria-label") ?? th.textContent);
+    expect(names.every((name) => name?.trim())).toBe(true);
+    expect(new Set(names).size).toBe(rows.length);
+    expect(rows[1]?.hasAttribute("aria-label")).toBe(false);
+    expect(rows[4]?.hasAttribute("aria-label")).toBe(false);
+    expect(grid.querySelector("thead th:first-child")?.hasAttribute("aria-label")).toBe(false);
+    expect(grid.querySelector("thead th:last-child")?.getAttribute("aria-label")).toBe(
+      "名称（第 1 组）",
+    );
+  });
+
+  it("names a whitespace-only series without losing its unit or changing the table and cells", () => {
+    const grid = tableOf(normalize({ labels: ["甲"], name: "  ", unit: "%", data: [0] }), makeEl());
+    const header = grid.querySelector("thead th:last-child");
+    expect(header?.getAttribute("aria-label")).toContain("（%）");
+    expect(header?.getAttribute("aria-label")).toContain("第 1 组");
+    expect(header?.textContent).toBe("  （%）");
+    expect(grid.querySelector("table")?.hasAttribute("data-pk-nosort")).toBe(true);
+    expect(grid.querySelector("table")?.hasAttribute("aria-label")).toBe(false);
+    expect(grid.querySelector("td")?.textContent).toBe("0");
+    expect(grid.querySelector("td")?.hasAttribute("aria-label")).toBe(false);
+  });
+
+  it("leaves unique labels, the single-series fallback and literal text alone", () => {
+    const grid = tableOf(normalize({ labels: ["<b>甲</b>", "0"], data: [0, null] }), makeEl());
+    expect(grid.querySelector("thead th:last-child")?.textContent).toBe("数值");
+    expect(grid.querySelector("tbody th")?.textContent).toBe("<b>甲</b>");
+    expect(grid.querySelector("th[aria-label], th b, button, [tabindex]")).toBeNull();
+  });
 });
 
 describe("fileName", () => {
