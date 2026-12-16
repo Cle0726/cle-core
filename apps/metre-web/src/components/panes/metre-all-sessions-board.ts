@@ -12,6 +12,7 @@
 
 import { LitElement, css, html, type CSSResultGroup, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { AllSessionsMark, AllSessionsRow, AllSessionsView } from "./all-sessions-store.js";
 import type { SessionFilter } from "../../state/session-tree-store.js";
 import { formatCostUsd, formatTokenCount } from "../telemetry/usage.js";
@@ -407,7 +408,9 @@ export class MetreAllSessionsBoard extends LitElement {
       return html`<p class="placeholder">${this.loading ? "正在读取全部会话…" : "暂无会话数据"}</p>`;
     }
     return html`
-      <div class="rows">${view.rows.map((row) => this.renderRow(row))}</div>
+      <div class="rows">
+        ${repeat(view.rows, (row) => row.key, (row) => this.renderRow(row))}
+      </div>
       ${view.hiddenCount > 0 ? html`<p class="hidden-label">+${view.hiddenCount} 条未展开</p>` : ""}
     `;
   }

@@ -693,7 +693,9 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
         dialog.remove();
         // Native focus restoration cannot return to a thumbnail that failed while open.
         if (restoreFocus && opener.isConnected && opener.hidden && doc.activeElement === doc.body) {
-          opener.parentElement?.querySelector<HTMLButtonElement>(".pld-image-error button")?.focus();
+          opener.parentElement
+            ?.querySelector<HTMLButtonElement>(".pld-image-error button")
+            ?.focus();
         }
       },
       { once: true },
