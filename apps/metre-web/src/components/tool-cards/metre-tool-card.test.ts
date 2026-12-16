@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MetreToolCard, MetreToolCardCopyEvent } from "./metre-tool-card.ts";
 
 async function mountCard(payload: unknown): Promise<{ container: HTMLDivElement; el: MetreToolCard }> {
@@ -12,7 +12,21 @@ async function mountCard(payload: unknown): Promise<{ container: HTMLDivElement;
   return { container, el };
 }
 
+// Always use a synthetic clipboard; these tests never touch a host clipboard.
+const writeText = vi.fn<(text: string) => Promise<void>>();
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+
+beforeEach(() => {
+  writeText.mockReset().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+});
+
 afterEach(() => {
+  if (originalClipboard) {
+    Object.defineProperty(navigator, "clipboard", originalClipboard);
+  } else {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
   document.body.innerHTML = "";
 });
 
@@ -165,6 +179,77 @@ describe("metre-tool-card", () => {
     const copyButton = el.shadowRoot!.querySelector(".copy") as HTMLButtonElement;
     copyButton.click();
     expect(captured).toBe("[已脱敏]");
+  });
+
+  async function openOutput(payload: unknown) {
+    const { el } = await mountCard(payload);
+    const root = el.shadowRoot!;
+    const header = root.querySelector<HTMLButtonElement>(".header")!;
+    header.click();
+    await el.updateComplete;
+    return { el, root, header, copy: root.querySelector<HTMLButtonElement>(".copy")! };
+  }
+
+  it("copies only redacted, visible output once, and only on explicit copy", async () => {
+    const lines = ["api_key=FAKESAMPLE", ...Array.from({ length: 499 }, () => "ok"), "hidden tail"];
+    const { el, root, header, copy } = await openOutput({ stdout: lines.join("\n"), stderr: "unselected" });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(root.querySelector("pre")!.textContent).toContain("api_key=FAKESAMPLE");
+    const eventTexts: string[] = [];
+    el.addEventListener(MetreToolCardCopyEvent.type, (event) => eventTexts.push((event as MetreToolCardCopyEvent).text));
+    copy.click();
+    const expected = ["[已脱敏]", ...Array.from({ length: 499 }, () => "ok")].join("\n");
+    expect(eventTexts).toEqual([expected]);
+    expect(writeText.mock.calls).toEqual([[expected]]);
+    await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe("已复制"));
+    header.click();
+    await el.updateComplete;
+    header.click();
+    await el.updateComplete;
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("");
+    expect(writeText).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows an embedding host to handle a copy without a second write", async () => {
+    const { el, root, copy } = await openOutput({ stdout: "synthetic" });
+    let observed = false;
+    el.addEventListener(MetreToolCardCopyEvent.type, (event) => {
+      event.preventDefault();
+      observed = event.defaultPrevented;
+    });
+    copy.click();
+    await el.updateComplete;
+    expect(observed).toBe(true);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("");
+  });
+
+  it.each(["unavailable", "denied"])("reports %s clipboard without fallback", async (mode) => {
+    if (mode === "unavailable") {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    } else {
+      writeText.mockRejectedValueOnce(new Error("synthetic denial"));
+    }
+    const { root, copy } = await openOutput({ stdout: "synthetic" });
+    copy.click();
+    await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe("复制失败"));
+    expect(writeText).toHaveBeenCalledTimes(mode === "denied" ? 1 : 0);
+  });
+
+  it("ignores late completion after output replacement", async () => {
+    let finish!: () => void;
+    writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const { el, root, copy } = await openOutput({ stdout: "first" });
+    copy.click();
+    expect(writeText.mock.calls).toEqual([["first"]]);
+    el.payload = { stdout: "second" };
+    await el.updateComplete;
+    finish();
+    await Promise.resolve();
+    await el.updateComplete;
+    expect(root.querySelector("pre")?.textContent).toBe("second");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("");
+    expect(writeText.mock.calls).toEqual([["first"]]);
   });
 
   it("omits the copy button when there is no output", async () => {

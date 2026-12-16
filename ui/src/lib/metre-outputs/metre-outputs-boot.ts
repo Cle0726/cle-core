@@ -422,7 +422,7 @@ export function installMetreOutputs(
     doc.addEventListener("DOMContentLoaded", onReady, { once: true });
   }
 
-  function dispose(): void {
+  const dispose = (): void => {
     if (disposed) {
       return;
     }
@@ -441,7 +441,7 @@ export function installMetreOutputs(
     if (current && current.metreOutputs === api) {
       delete current.metreOutputs;
     }
-  }
+  };
 
   return { api, attach, load, dispose };
 }
