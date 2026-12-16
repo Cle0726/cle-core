@@ -12,7 +12,7 @@ import {
 
 type Shell = Omit<
   SearchContext,
-  "doc" | "tabs" | "search" | "runState" | "searchSoon" | "isCurrent"
+  "doc" | "tabs" | "search" | "runState" | "searchSoon" | "isCurrent" | "workbenchRoot"
 > & {
   state: { tabs: TabState[]; search: SearchState; root: string; key: string };
   generation: () => number;
@@ -28,6 +28,7 @@ export function renderProjectSearch(shell: Shell) {
   if (!owner || owner.key !== key || owner.root !== root || owner.generation !== revision) {
     if (owner) {
       clearTimeout(owner.run.timer);
+      owner.run.disposeUndoSaveWatch?.();
       search.results = null;
       search.busy = false;
     }
@@ -52,6 +53,7 @@ export function renderProjectSearch(shell: Shell) {
     search,
     runState,
     isCurrent,
+    workbenchRoot: root,
     get tabs() {
       return state.tabs;
     },
