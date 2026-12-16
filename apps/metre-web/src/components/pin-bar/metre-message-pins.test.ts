@@ -1,6 +1,9 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deepActiveElement } from "../../a11y/keyboard-guard.ts";
+import "../metre-app.ts";
+import type { MetreApp } from "../metre-app.ts";
 import "../thread/metre-timeline.ts";
 import type { MetreTimeline } from "../thread/metre-timeline.ts";
 import type { MetreTurnItem } from "../thread/metre-turn-item.ts";
@@ -153,6 +156,171 @@ describe("message pins in the timeline", () => {
     expect(turns(el)[0]!.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "instant" });
     expect(turns(el)[0]!.shadowRoot!.querySelector(".event")?.classList.contains("pin-flash")).toBe(true);
     expect(barPart(el, ".status")[0]?.textContent).toBe("");
+  });
+
+
+  describe("keyboard Escape in the expanded pin list", () => {
+    function sendKey(target: HTMLElement, key: string, init: KeyboardEventInit = {}, legacyCode?: number) {
+      const action = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        ...init,
+      });
+      if (legacyCode !== undefined) {
+        Object.defineProperty(action, "keyCode", { value: legacyCode });
+      }
+      target.dispatchEvent(action);
+      return action;
+    }
+
+    function twoPins() {
+      return memoryStorage({
+        [STORAGE_KEY]: JSON.stringify([
+          { id: "m-user", role: "user", text: "a", at: 1 },
+          { id: "m-reply", role: "assistant", text: "b", at: 2 },
+        ]),
+      });
+    }
+
+    async function openAtRow(el: MetreTimeline) {
+      const list = bar(el)!;
+      const opener = barPart(el, ".toggle")[0]!;
+      // jsdom has no default/native Tab or Enter activation. Activate the actual
+      // disclosure button, then set focus on a real element in its Tab order.
+      opener.focus();
+      opener.click();
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(opener);
+      const go = barPart(el, ".go")[0]!;
+      go.focus();
+      expect(deepActiveElement()).toBe(go);
+      return { list, opener, go };
+    }
+
+    it("closes and returns to the same toggle after a same-session row update", async () => {
+      const storage = twoPins();
+      const el = await mount(storage);
+      const { list, opener, go } = await openAtRow(el);
+      const unrelatedPin = pinButton(turns(el).find((turn) => turn.pinId === "m-reply")!)!;
+      // This programmatic activation changes another pin without simulating a focus move.
+      unrelatedPin.click();
+      await settle(el);
+      expect(bar(el)).toBe(list);
+      expect(barPart(el, ".go")).toEqual([go]);
+      expect(deepActiveElement()).toBe(go);
+      const previous = storage.data.get(STORAGE_KEY);
+      const restore = vi.spyOn(opener, "focus");
+      const ancestorDefaults: boolean[] = [];
+      el.shadowRoot!.querySelector(".scroll")!.addEventListener("keydown", (ancestorEvent) => {
+        ancestorDefaults.push(ancestorEvent.defaultPrevented);
+      }, { once: true });
+      const handled = sendKey(go, "Escape");
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("false");
+      expect(handled.defaultPrevented).toBe(true);
+      expect(ancestorDefaults).toEqual([true]);
+      expect(barPart(el, ".toggle")[0]).toBe(opener);
+      expect(restore).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+      restore.mockRestore();
+      expect(deepActiveElement()).toBe(opener);
+      expect(storage.data.get(STORAGE_KEY)).toBe(previous);
+      expect(sendKey(opener, "Escape").defaultPrevented).toBe(false);
+    });
+
+    it("does not close or steal focus when Escape comes from another timeline control", async () => {
+      const el = await mount(twoPins());
+      const { opener, go } = await openAtRow(el);
+      const outside = pinButton(turns(el).find((turn) => turn.pinId === "m-user")!)!;
+      outside.focus();
+      expect(deepActiveElement()).toBe(outside);
+      expect(sendKey(outside, "Escape").defaultPrevented).toBe(false);
+      // A synthetic stale row event must not look like real list focus.
+      expect(sendKey(go, "Escape").defaultPrevented).toBe(false);
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(outside);
+    });
+
+    const passThrough: [string, KeyboardEventInit, number?][] = [
+      ["IME", { isComposing: true }],
+      ["legacy IME", {}, 229],
+      ["Ctrl", { ctrlKey: true }],
+      ["Meta", { metaKey: true }],
+      ["Alt", { altKey: true }],
+      ["Shift", { shiftKey: true }],
+    ];
+
+    it.each(passThrough)("leaves %s Escape untouched inside the list", async (_label, init, legacyCode) => {
+      const el = await mount(twoPins());
+      const { opener, go } = await openAtRow(el);
+      expect(sendKey(go, "Escape", init, legacyCode).defaultPrevented).toBe(false);
+      await settle(el);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(go);
+    });
+
+    it("leaves the capture-phase Find and dialog Escape paths in their existing order", async () => {
+      const app = document.createElement("metre-app") as MetreApp;
+      const rpc = {
+        request: vi.fn(async (method: string) => {
+          if (method === "chat.history") {
+            return {
+              sessionKey: SESSION,
+              messages: [
+                { id: "m-user", role: "user", content: "a" },
+                { id: "m-reply", role: "assistant", content: "b" },
+              ],
+            };
+          }
+          return { threadId: SESSION, mode: "snapshot", events: [], lastSequence: 0, synchronized: true };
+        }),
+      };
+      app.model = { sessions: [{ key: SESSION, label: "合成会话" }], selectedKey: SESSION, connection: "connected", rpc };
+      document.body.append(app);
+      await app.updateComplete;
+      const timeline = app.shadowRoot!.querySelector<MetreTimeline>("metre-timeline")!;
+      timeline.pinStorage = twoPins();
+      await vi.waitFor(() => expect(timeline.items).toHaveLength(2));
+      await settle(timeline);
+      const { opener, go } = await openAtRow(timeline);
+      expect(sendKey(go, "f", { ctrlKey: true }).defaultPrevented).toBe(true);
+      await app.updateComplete;
+      const find = app.shadowRoot!.querySelector("metre-find-bar")!;
+      expect(find).not.toBeNull();
+      await find.updateComplete;
+      const input = find.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+      input.focus();
+      expect(deepActiveElement()).toBe(input);
+
+      app.dispatchEvent(new CustomEvent("metre-open-export", { bubbles: true, composed: true }));
+      await app.updateComplete;
+      const exportPanel = app.shadowRoot!.querySelector("metre-export-dialog")!;
+      expect(exportPanel).not.toBeNull();
+      await exportPanel.updateComplete;
+      const dialog = exportPanel.shadowRoot!.querySelector<HTMLDialogElement>("dialog[open]")!;
+      expect(dialog).not.toBeNull();
+      const cancel = dialog.querySelector<HTMLButtonElement>(".export-btn")!;
+      cancel.focus();
+      expect(deepActiveElement()).toBe(cancel);
+      expect(sendKey(cancel, "Escape").defaultPrevented).toBe(true);
+      await app.updateComplete;
+      expect(app.shadowRoot!.querySelector("metre-export-dialog")).toBeNull();
+      expect(app.shadowRoot!.querySelector("metre-find-bar")).toBe(find);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+
+      // Tab endpoint while Find remains open: its registered assist layer
+      // consumes the key at window capture, so the list must not close as well.
+      go.focus();
+      expect(deepActiveElement()).toBe(go);
+      expect(sendKey(go, "Escape").defaultPrevented).toBe(true);
+      await app.updateComplete;
+      expect(app.shadowRoot!.querySelector("metre-find-bar")).toBeNull();
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+      expect(deepActiveElement()).toBe(go);
+    });
   });
 
   it("says so when the pinned message is not in the loaded history", async () => {
