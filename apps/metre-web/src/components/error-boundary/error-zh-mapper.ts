@@ -82,7 +82,11 @@ export function classifyError(input: RawErrorInput): ErrorCategory {
   if (/timeout|timed out|etimedout|deadline exceeded|超时/.test(haystack)) {
     return "network-timeout";
   }
+  // Keep specific text classifications above; only exact structured disconnect
+  // codes get the same fallback as their existing free-text equivalents.
   if (
+    code === "econnreset" ||
+    code === "econnrefused" ||
     /econnrefused|econnreset|disconnected|connection closed|socket hang up|network error|offline|网络错误|断线|连接已断开|已断开连接/.test(
       haystack,
     )
