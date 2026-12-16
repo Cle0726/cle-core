@@ -398,3 +398,34 @@ describe("createMetreSkin（控制器，共用 Pinkie.domWatch）", () => {
     skin.dispose();
   });
 });
+
+describe("tempo observer lifetime", () => {
+  it.each([false, true])("tracks the active skin only (restart: %s)", async (restart) => {
+    setMetre(true);
+    const label = document.body.appendChild(document.createElement("span"));
+    label.className = "pinkie-reasoning-current";
+    label.textContent = "High";
+    const watch = vi.fn();
+    const skin = createMetreSkin(
+      createDeps({ createObserver: () => ({ watch, disconnect: vi.fn() }) }),
+    );
+    const count = () => watch.mock.calls.filter(([node]) => node === label).length;
+    skin.start();
+    if (restart) {
+      document.dispatchEvent(new Event("toggle"));
+      expect(count()).toBe(1);
+    }
+    skin.dispose();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(count()).toBe(restart ? 1 : 0);
+    if (restart) {
+      skin.start();
+      document.dispatchEvent(new Event("toggle"));
+      document.dispatchEvent(new Event("toggle"));
+      skin.dispose();
+      expect(count()).toBe(2);
+    }
+  });
+});
