@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { createAgentsBridgeHandlers } from "../../../../src/gateway/server-methods/agents-bridge.js";
+vi.mock("../../../../src/gateway/agents-bridge-runtime.js", () => ({ getDefaultAgentsBridge: vi.fn() }));
+vi.mock("../../../../src/gateway/thread-events-subsystem.js", () => ({ getDefaultThreadEventsSubsystem: vi.fn() }));
+vi.mock("../../../../src/gateway/server-methods/metre-board.js", () => ({ isBoardDispatchPaused: vi.fn() }));
 import {
   BOARD_BLANK_SEND_ERROR,
   BOARD_LOCKED_ERROR,
@@ -134,15 +138,30 @@ describe("BoardActionsController voice routing", () => {
     expect(params.idempotencyKey.length).toBeGreaterThan(0);
   });
 
-  it("sendToVoice routes external voices to agents.bridge.sendTurn with threadId/text", async () => {
-    const { rpc, calls } = makeRpc(async () => undefined);
+  it("sends external voice messages through the real bridge RPC contract", async () => {
+    const sendTurn = vi.fn(async (_params: { threadId: string; turnId: string; input: unknown }) => ({ accepted: true }));
+    const handler = createAgentsBridgeHandlers({ sendTurn } as never)["agents.bridge.sendTurn"]!;
+    const { rpc } = makeRpc(async (method, params) => {
+      expect(method).toBe("agents.bridge.sendTurn");
+      let failure: unknown;
+      await handler({ params, respond: (ok: boolean, _payload: unknown, error: unknown) => {
+        if (!ok) { failure = error; }
+      } } as never);
+      if (failure) { throw failure; }
+    });
     const controller = new BoardActionsController(rpc, "thread-1");
 
     await controller.sendToVoice({ threadId: "voice-b", external: true }, "hi there");
+    await controller.sendToVoice({ threadId: "voice-b", external: true }, "second");
 
-    expect(calls).toEqual([
-      { method: "agents.bridge.sendTurn", params: { threadId: "voice-b", text: "hi there" } },
-    ]);
+    expect(controller.getSnapshot().inlineError).toBeNull();
+    expect(sendTurn).toHaveBeenCalledTimes(2);
+    expect(sendTurn).toHaveBeenNthCalledWith(1, { threadId: "voice-b", input: "hi there", turnId: expect.any(String) });
+    expect(sendTurn).toHaveBeenNthCalledWith(2, { threadId: "voice-b", input: "second", turnId: expect.any(String) });
+    const firstId = sendTurn.mock.calls[0]![0].turnId;
+    const secondId = sendTurn.mock.calls[1]![0].turnId;
+    expect(firstId).toBeTruthy();
+    expect(firstId).not.toBe(secondId);
   });
 
   it("sendToVoice rejects empty text with 0 RPC calls", async () => {

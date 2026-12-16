@@ -99,7 +99,11 @@ export class ApprovalController {
     }
     try {
       const snapshot = await this.allowlistGateway.get();
-      const alreadyListed = entriesOf(snapshot.file).some((entry) => entry.pattern.trim() === trimmed);
+      const matchingEntries = entriesOf(snapshot.file).filter((entry) => entry.pattern.trim() === trimmed);
+      const alreadyListed = matchingEntries.some((entry) => !entry.argPattern);
+      if (!alreadyListed && matchingEntries.length > 0) {
+        return { ok: false, error: "已有的允许规则限制了参数，无法直接设为始终允许。请使用允许一次。" };
+      }
       if (!alreadyListed) {
         const outcome = await addAllowlistEntry(this.allowlistGateway, trimmed);
         if (!outcome.added) {

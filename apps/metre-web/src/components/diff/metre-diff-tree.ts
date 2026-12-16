@@ -163,8 +163,9 @@ export class MetreDiffTree extends LitElement {
   `;
 
   private onRowArrow(event: KeyboardEvent): void {
+    const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
     if (
-      (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+      (!horizontal && event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
@@ -189,7 +190,30 @@ export class MetreDiffTree extends LitElement {
     }
     event.preventDefault();
     event.stopPropagation();
-    rows[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+    if (!horizontal) {
+      rows[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+      return;
+    }
+
+    const directory = current.dataset.directoryKey;
+    if (event.key === "ArrowRight") {
+      if (directory === undefined) {
+        return;
+      }
+      if (this.collapsed.has(directory)) {
+        this.toggleDirectory(directory);
+      } else {
+        current.nextElementSibling?.querySelector<HTMLButtonElement>('button[role="treeitem"]')?.focus();
+      }
+    } else if (directory !== undefined && !this.collapsed.has(directory)) {
+      this.toggleDirectory(directory);
+    } else {
+      // A nested group immediately follows its directory button. Root rows have no parent.
+      const parent = current.closest('ul[role="group"]')?.previousElementSibling;
+      if (parent instanceof HTMLButtonElement) {
+        parent.focus();
+      }
+    }
   }
 
   override render(): TemplateResult {
@@ -217,6 +241,7 @@ export class MetreDiffTree extends LitElement {
           class="row"
           role="treeitem"
           aria-expanded=${open ? "true" : "false"}
+          data-directory-key=${node.key}
           data-contains-current=${containsCurrent ? "true" : "false"}
           style=${`padding-left:${indent}px`}
           @click=${() => this.toggleDirectory(node.key)}
