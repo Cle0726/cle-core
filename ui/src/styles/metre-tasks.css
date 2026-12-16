@@ -47,6 +47,7 @@ html[data-laolao-mode="metre"] .pk-mtask__msg {
 }
 html[data-laolao-mode="metre"] .pk-mtask__msg--error {
   color: var(--metre-danger);
+  overflow-wrap: anywhere;
 }
 html[data-laolao-mode="metre"] .pk-mtask__empty {
   padding: 12px 14px;
