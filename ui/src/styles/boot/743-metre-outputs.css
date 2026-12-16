@@ -49,6 +49,7 @@ html[data-laolao-mode="metre"] .pk-mout__msg--error {
   color: var(--metre-danger);
 }
 html[data-laolao-mode="metre"] .pk-mout__list {
+  container: pk-mout / inline-size;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -56,10 +57,10 @@ html[data-laolao-mode="metre"] .pk-mout__list {
   border-radius: 8px;
   background: var(--metre-surface);
 }
-/* 一行三列：文件名 / 目录（省略号）/ 第几轮；窄时目录掉到第二行，字不断 */
-html[data-laolao-mode="metre"] .pk-mout__row {
+/* 宽栏保留三列；即使文件名很长，也给目录留一段，避免同名文件失去区分。 */
+html[data-laolao-mode="metre"] .pk-mout__list > .pk-mout__row {
   display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, max-content) minmax(8ch, 1fr) auto;
   align-items: baseline;
   gap: 2px 12px;
   padding: 7px 12px;
@@ -106,11 +107,31 @@ html[data-laolao-mode="metre"]
   display: none;
 }
 @media (max-width: 900px) {
-  html[data-laolao-mode="metre"] .pk-mout__row {
+  html[data-laolao-mode="metre"] .pk-mout__list > .pk-mout__row {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   html[data-laolao-mode="metre"] .pk-mout__dir {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+}
+/* 工作台与聊天分栏时，宽窗口里的列表也会很窄。旧包的同名样式可能后加载，
+ * 用列表自己的父子关系限定覆盖，不改工作台或状态栏。 */
+@container pk-mout (max-width: 520px) {
+  html[data-laolao-mode="metre"] .pk-mout__list > .pk-mout__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  html[data-laolao-mode="metre"] .pk-mout__row > .pk-mout__dir {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+@container pk-mout (max-width: 352px) {
+  html[data-laolao-mode="metre"] .pk-mout__list > .pk-mout__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-laolao-mode="metre"] .pk-mout__row > .pk-mout__when {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
