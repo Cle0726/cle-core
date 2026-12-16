@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 // Private proposal for post-#794 + #796; not yet repository CI or browser evidence.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { deepActiveElement } from "../a11y/keyboard-guard.js";
 import "./metre-app.js";
 import {
@@ -133,7 +133,7 @@ describe("open native notification tray responds to live viewport resizing", () 
     const onOpen = measure.mock.calls.length;
     resize(820);
     const [queued] = [...frames.pending];
-    expect(queued).toBeDefined();
+    assert.isDefined(queued, "resize must queue a frame before detach");
     host.remove();
     expect(frames.cancel).toHaveBeenCalledWith(queued[0]);
     expect(frames.pending.size).toBe(0);
