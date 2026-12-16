@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { sessionTotalLine, sessionTotals, usageLine } from "./chat-usage.ts";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { paint, sessionTotalLine, sessionTotals, usageLine } from "./chat-usage.ts";
 import type { ChatUsageMessage } from "./chat-usage.ts";
 
 const cssPath = path.resolve(
@@ -106,6 +106,95 @@ describe("sessionTotalLine", () => {
       { role: "assistant", usage: { input: 8000, output: 500, cacheRead: 2000, cacheWrite: 0 } },
     ];
     expect(sessionTotalLine(messages)).toBe("本会话 输入 8k · 输出 500 · 缓存命中 20%");
+  });
+});
+
+describe("paint session total button", () => {
+  beforeEach(() => {
+    // Keep the synthetic pane separate from any custom elements registered by other UI tests.
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    vi.stubGlobal("document", frame.contentDocument);
+    return () => {
+      vi.unstubAllGlobals();
+      frame.remove();
+    };
+  });
+
+  function mount() {
+    const pane = document.createElement("openclaw-chat-pane");
+    const meta = document.createElement("div");
+    meta.className = "agent-chat__composer-meta";
+    pane.append(meta);
+    document.body.append(pane);
+    return (chatMessages: ChatUsageMessage[]) => {
+      Object.assign(pane, { active: true, state: { chatMessages } });
+      paint();
+      return meta.querySelector<HTMLButtonElement>(".pk-chat-usage-total");
+    };
+  }
+
+  it.each([
+    [{ input: 0, output: 0 }, "本会话 输入 0 · 输出 0"],
+    [{ input: 1678, output: 321, cacheRead: 0 }, "本会话 输入 1.7k · 输出 321 · 缓存命中 0%"],
+    [{ input: 200, output: 56, cacheRead: 800 }, "本会话 输入 200 · 输出 56 · 缓存命中 80%"],
+  ] as const)(
+    "names the button with only the displayed totals and the details hint: %j",
+    (usage, line) => {
+      const render = mount();
+      const button = render([
+        { role: "user", usage: { input: 99 } },
+        { role: "assistant", id: "synthetic-id", usage },
+      ]);
+      expect(button?.textContent).toBe(line);
+      expect(button?.getAttribute("aria-label")).toBe(`${line}，点开用量页看明细`);
+      expect(button?.hasAttribute("aria-live")).toBe(false);
+    },
+  );
+
+  it("updates the focused button in place for a same-length change", () => {
+    const render = mount();
+    const button = render([{ role: "assistant", usage: { input: 123, output: 45 } }]);
+    expect(button?.textContent).toBe("本会话 输入 123 · 输出 45");
+    button?.focus();
+    expect(render([{ role: "assistant", usage: { input: 456, output: 78 } }])).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(button?.textContent).toBe("本会话 输入 456 · 输出 78");
+    expect(button?.getAttribute("aria-label")).toBe("本会话 输入 456 · 输出 78，点开用量页看明细");
+  });
+
+  it("does not rewrite the button when the formatted totals stay the same", () => {
+    const render = mount();
+    const button = render([{ role: "assistant", usage: { input: 1678 } }]);
+    assert.isNotNull(button);
+    const observer = new MutationObserver(() => {});
+    observer.observe(button, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    expect(render([{ role: "assistant", usage: { input: 1679 } }])).toBe(button);
+    expect(observer.takeRecords()).toHaveLength(0);
+    observer.disconnect();
+  });
+
+  it("leaves composer selection intact and removes stale totals for empty or non-assistant history", () => {
+    const render = mount();
+    const input = document.body.appendChild(document.createElement("textarea"));
+    input.value = "draft";
+    input.focus();
+    input.setSelectionRange(1, 3);
+    expect(render([])).toBeNull();
+    expect(render([{ role: "assistant", usage: { input: 123 } }])).not.toBeNull();
+    expect(render([{ role: "user", usage: { input: 456 } }])).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3]);
+  });
+
+  it("does not add the button in Metre", () => {
+    document.documentElement.dataset.laolaoMode = "metre";
+    const render = mount();
+    expect(render([{ role: "assistant", usage: { input: 123 } }])).toBeNull();
   });
 });
 

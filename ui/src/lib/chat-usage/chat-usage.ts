@@ -368,7 +368,6 @@ function paintTotal(history: unknown): void {
   if (!chip) {
     chip = el("button", "pk-chat-usage-total");
     chip.type = "button";
-    chip.setAttribute("aria-label", "本会话用量，点开用量页看明细");
     chip.addEventListener("click", openUsagePage);
     meta.prepend(chip);
   }
@@ -377,6 +376,10 @@ function paintTotal(history: unknown): void {
   }
   if (chip.textContent !== line) {
     chip.textContent = line;
+  }
+  const label = `${line}，点开用量页看明细`;
+  if (chip.getAttribute("aria-label") !== label) {
+    chip.setAttribute("aria-label", label);
   }
 }
 
