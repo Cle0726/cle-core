@@ -45,12 +45,24 @@ interface InternalThreadState {
   resolveReplayIdle: (() => void) | null;
   readonly liveBuffer: ThreadEventEnvelope[];
   readonly knownKinds: Set<string>;
+  streamId: string | null;
+  needsSnapshot: boolean;
 }
 
 const DEFAULT_MAX_RETAINED_EVENTS = 256;
 const DEFAULT_REPLAY_METHOD = "thread.events.replay";
 
-export function parseReplayResult(raw: unknown, threadId: string): ThreadEventsReplayResult | null {
+type ReplayWithStream = ThreadEventsReplayResult & { readonly streamId?: string };
+
+function streamIdOf(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const streamId = (value as { streamId?: unknown }).streamId;
+  return typeof streamId === "string" && streamId ? streamId : null;
+}
+
+export function parseReplayResult(raw: unknown, threadId: string): ReplayWithStream | null {
   if (typeof raw !== "object" || raw === null) {
     return null;
   }
@@ -64,7 +76,8 @@ export function parseReplayResult(raw: unknown, threadId: string): ThreadEventsR
     typeof record.lastSequence === "number" && Number.isInteger(record.lastSequence)
       ? record.lastSequence
       : events.reduce((max, event) => Math.max(max, event.sequence), 0);
-  return { threadId, mode, events, lastSequence, synchronized: true };
+  const streamId = streamIdOf(record);
+  return { threadId, mode, events, lastSequence, synchronized: true, ...(streamId ? { streamId } : {}) };
 }
 
 export class ThreadStreamClient {
@@ -98,6 +111,26 @@ export class ThreadStreamClient {
       return "duplicate";
     }
     const state = this.stateOf(envelope.threadId);
+    const incomingStream = streamIdOf(envelope);
+    if (incomingStream && state.streamId && incomingStream !== state.streamId) {
+      this.resetStream(state, incomingStream);
+      state.liveBuffer.push(envelope);
+      void this.sync(envelope.threadId);
+      return "gap";
+    }
+    if (incomingStream && !state.streamId) {
+      state.streamId = incomingStream;
+    }
+    if (state.replaying || state.needsSnapshot) {
+      state.liveBuffer.push(envelope);
+      if (state.replaying && envelope.sequence > state.lastSequence + 1) {
+        state.pendingReplay = true;
+      }
+      if (!state.replaying) {
+        void this.sync(envelope.threadId);
+      }
+      return "gap";
+    }
     if (envelope.sequence <= state.lastSequence) {
       return "duplicate";
     }
@@ -122,10 +155,11 @@ export class ThreadStreamClient {
       return null;
     }
     state.replaying = true;
+    const requestedStreamId = state.streamId;
     try {
       const params: Record<string, unknown> =
-        state.lastSequence > 0
-          ? { threadId: key, afterSequence: state.lastSequence }
+        state.lastSequence > 0 && !state.needsSnapshot
+          ? { threadId: key, afterSequence: state.lastSequence, ...(requestedStreamId ? { streamId: requestedStreamId } : {}) }
           : { threadId: key };
       const raw = await this.ports.rpc.request(this.ports.replayMethod ?? DEFAULT_REPLAY_METHOD, params);
       const result = parseReplayResult(raw, key);
@@ -133,7 +167,18 @@ export class ThreadStreamClient {
         state.synchronized = false;
         return this.getState(key);
       }
+      const responseStream = result.streamId ?? null;
+      if (state.streamId !== requestedStreamId && responseStream !== state.streamId) {
+        state.pendingReplay = true;
+        return null;
+      }
+      if (responseStream && state.streamId && responseStream !== state.streamId) {
+        this.resetStream(state, responseStream);
+      } else if (responseStream && !state.streamId) {
+        state.streamId = responseStream;
+      }
       if (result.mode === "snapshot") {
+        state.needsSnapshot = false;
         state.events = [];
         state.bySequence.clear();
         state.lastSequence = 0;
@@ -188,6 +233,9 @@ export class ThreadStreamClient {
   }
 
   private flushBuffered(state: InternalThreadState): void {
+    if (state.needsSnapshot) {
+      return;
+    }
     const buffered = state.liveBuffer.toSorted((a, b) => a.sequence - b.sequence);
     state.liveBuffer.length = 0;
     for (const envelope of buffered) {
@@ -201,6 +249,17 @@ export class ThreadStreamClient {
       }
       this.insert(state, envelope);
     }
+  }
+
+  private resetStream(state: InternalThreadState, streamId: string): void {
+    state.events = [];
+    state.bySequence.clear();
+    state.liveBuffer.length = 0;
+    state.knownKinds.clear();
+    state.lastSequence = 0;
+    state.synchronized = false;
+    state.streamId = streamId;
+    state.needsSnapshot = true;
   }
 
   private insert(state: InternalThreadState, envelope: ThreadEventEnvelope): void {
@@ -238,6 +297,8 @@ export class ThreadStreamClient {
         replayIdle: null,
         resolveReplayIdle: null,
         liveBuffer: [],
+        streamId: null,
+        needsSnapshot: false,
         knownKinds: new Set(),
       };
       this.threads.set(threadId, state);

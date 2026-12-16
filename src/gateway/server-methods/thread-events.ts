@@ -265,10 +265,17 @@ export function createThreadEventsHandlers(
         return;
       }
       const afterSequence = readNumber(input, "afterSequence");
+      const requestedStreamId = readString(input, "streamId");
       try {
-        const result = current.events.replayAfter(threadId, afterSequence);
+        const result = current.events.replayAfter(
+          threadId,
+          requestedStreamId && requestedStreamId !== current.events.streamId
+            ? undefined
+            : afterSequence,
+        );
         respond(true, {
           threadId,
+          streamId: current.events.streamId,
           mode: result.mode,
           events: result.events,
           lastSequence: current.events.stats(threadId).lastSequence,

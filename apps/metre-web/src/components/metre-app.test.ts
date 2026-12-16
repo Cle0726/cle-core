@@ -207,6 +207,38 @@ class FakeGatewayServer {
 }
 
 describe("MetreThreadBridge reconnect consistency", () => {
+  it("waits for the new gateway stream before returning its restarted timeline", async () => {
+    const old = { ...envelope(1), streamId: "old" };
+    const first = { ...envelope(1), streamId: "new" };
+    const live = { ...envelope(2), streamId: "new" };
+    let finish: (value: unknown) => void = () => {};
+    let count = 0;
+    const bridge = new MetreThreadBridge({
+      rpc: {
+        async request(method) {
+          if (method !== "thread.events.replay") {
+            return { messages: [] };
+          }
+          count += 1;
+          if (count === 1) {
+            return { threadId: THREAD_ID, mode: "snapshot", events: [old], lastSequence: 1, synchronized: true, streamId: "old" };
+          }
+          if (count === 2) {
+            return await new Promise((resolve) => { finish = resolve; });
+          }
+          return { threadId: THREAD_ID, mode: "delta", events: [], lastSequence: 2, synchronized: true, streamId: "new" };
+        },
+      },
+    });
+    await bridge.sync(THREAD_ID);
+    let settled = false;
+    const pending = bridge.ingest(live).then((items) => { settled = true; return items; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finish({ threadId: THREAD_ID, mode: "snapshot", events: [first], lastSequence: 1, synchronized: true, streamId: "new" });
+    expect((await pending).map((item) => item.sequence)).toEqual([1, 2]);
+  });
+
   it("converges to the same projection after a disconnect as a client that stayed connected", async () => {
     const server = new FakeGatewayServer();
     server.publish(envelope(1));
