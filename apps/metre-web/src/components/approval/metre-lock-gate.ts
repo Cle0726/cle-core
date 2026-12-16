@@ -15,6 +15,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import type { MetreLockController, MetreLockStatus, MetreUnlockCode } from "./metre-lock-controller.ts";
 
 function formatWaitLabel(ms: number): string {
@@ -215,7 +216,7 @@ export class MetreLockGate extends LitElement {
           }
         }}
         @keydown=${(event: KeyboardEvent) => {
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && !event.defaultPrevented && !isImeEvent(event)) {
             event.preventDefault();
             event.stopPropagation();
             this.requestCancel();

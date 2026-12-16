@@ -116,7 +116,7 @@ afterEach(() => {
   }
   handles = [];
   for (const el of document.querySelectorAll(
-    ".pk-whiteboard, .pk-whiteboard-entry, openclaw-chat-pane",
+    ".pk-whiteboard, .pk-whiteboard__scrim, .pk-whiteboard-entry, openclaw-chat-pane",
   )) {
     el.remove();
   }
@@ -289,6 +289,79 @@ describe("installWhiteboard", () => {
 
     expect(install({ request })).not.toBeNull();
     expect(typeof api().open).toBe("function");
+  });
+
+  it.each(["backdrop", "Escape", "dispose"])(
+    "isolates the page and restores only its own inert state on %s",
+    async (dismiss) => {
+      history.replaceState(null, "", `?session=${THINKING_KEY}`);
+      const page = document.createElement("main");
+      const alreadyInert = document.createElement("aside");
+      alreadyInert.setAttribute("inert", "");
+      const shell = document.createElement("button");
+      shell.id = "pinkie-native-window-controls";
+      document.body.append(page, alreadyInert, shell);
+      try {
+        const handle = install({ request: async () => ({ ok: true, items: [] }) });
+        const board = api();
+        await board.open();
+        await board.open();
+        const scrim = document.querySelector<HTMLElement>(".pk-whiteboard__scrim");
+        expect(scrim).not.toBeNull();
+        expect(isShown(scrim)).toBe(true);
+        expect(scrim?.getAttribute("aria-hidden")).toBe("true");
+        expect(page.hasAttribute("inert")).toBe(true);
+        expect(alreadyInert.hasAttribute("inert")).toBe(true);
+        expect(shell.hasAttribute("inert")).toBe(false);
+        if (dismiss === "backdrop") {
+          scrim?.click();
+        } else if (dismiss === "Escape") {
+          document
+            .querySelector(".pk-whiteboard")
+            ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        } else {
+          handle?.dispose();
+          expect(scrim?.isConnected).toBe(false);
+        }
+        expect(board.isOpen()).toBe(false);
+        expect(isShown(scrim)).toBe(false);
+        expect(page.hasAttribute("inert")).toBe(false);
+        expect(alreadyInert.hasAttribute("inert")).toBe(true);
+        expect(shell.hasAttribute("inert")).toBe(false);
+      } finally {
+        page.remove();
+        alreadyInert.remove();
+        shell.remove();
+      }
+    },
+  );
+
+  it("cannot reopen from a saved API after disposal", async () => {
+    const page = mountPane(THINKING_KEY);
+    const handle = install({ request: async () => ({ ok: true, items: [] }) });
+    const saved = api();
+    await saved.open();
+    handle?.dispose();
+    await saved.open();
+    expect(saved.isOpen()).toBe(false);
+    expect(document.querySelector(".pk-whiteboard__scrim")).toBeNull();
+    expect(page.hasAttribute("inert")).toBe(false);
+  });
+
+  it("releases the background and polling when routing detached the open dialog", async () => {
+    const page = mountPane(THINKING_KEY);
+    const handle = install({ request: async () => ({ ok: true, items: [] }) });
+    await api().open();
+    const scrim = document.querySelector<HTMLElement>(".pk-whiteboard__scrim");
+    expect(isShown(scrim)).toBe(true);
+    expect(page.hasAttribute("inert")).toBe(true);
+    document.querySelector(".pk-whiteboard")?.remove();
+    Object.assign(page, { state: { sessionKey: "agent:main:other" } });
+    handle?.controller.syncEntry();
+    expect(isShown(scrim)).toBe(false);
+    expect(page.hasAttribute("inert")).toBe(false);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(isShown(document.querySelector(".pk-whiteboard-entry"))).toBe(false);
   });
 
   it("ships an imported whiteboard stylesheet without !important or :host-context", () => {

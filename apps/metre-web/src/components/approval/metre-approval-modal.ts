@@ -372,10 +372,7 @@ export class MetreApprovalModal extends LitElement {
                   type="button"
                   class="approval-btn"
                   ?disabled=${busy}
-                  @click=${() => {
-                    this.reasonOpen = false;
-                    this.reasonDraft = "";
-                  }}
+                  @click=${() => this.setReasonEditorOpen(item, false)}
                 >
                   取消
                 </button>
@@ -385,9 +382,7 @@ export class MetreApprovalModal extends LitElement {
                   type="button"
                   class="approval-btn approval-btn--danger"
                   ?disabled=${busy}
-                  @click=${() => {
-                    this.reasonOpen = true;
-                  }}
+                  @click=${() => this.setReasonEditorOpen(item, true)}
                 >
                   拒绝
                 </button>
@@ -415,6 +410,29 @@ export class MetreApprovalModal extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  private async setReasonEditorOpen(item: ApprovalQueueItem, open: boolean): Promise<void> {
+    this.reasonOpen = open;
+    if (!open) {
+      this.reasonDraft = "";
+    }
+    // The clicked button leaves the DOM. Transfer focus only for this interaction,
+    // not on every render or after another request has taken the primary slot.
+    await this.updateComplete;
+    const primary = this.queue.primary;
+    if (
+      !this.isConnected ||
+      this.reasonOpen !== open ||
+      primary?.id !== item.id ||
+      primary.threadId !== item.threadId
+    ) {
+      return;
+    }
+    const selector = open
+      ? ".approval-card__reason"
+      : ".approval-card__actions .approval-btn--danger";
+    this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
   }
 
   private renderAskCard(

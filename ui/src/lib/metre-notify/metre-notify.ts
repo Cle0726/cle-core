@@ -135,6 +135,16 @@ export interface MetreNotifyMessageLike {
   content?: string | Array<{ text?: unknown } | null | undefined> | null;
 }
 
+function truncateNotificationText(text: string, limit: number): string {
+  if (text.length <= limit) {
+    return text;
+  }
+  // Reserve the ellipsis without leaving half a UTF-16 pair at the cut.
+  const end = limit - 1;
+  const splitsPair = (text.codePointAt(end - 1) ?? 0) > 0xffff;
+  return text.slice(0, splitsPair ? end - 1 : end) + "…";
+}
+
 /** 纯函数：剥 markdown 字符、折叠空白、取第一句，超长截断。不依赖 DOM / 全局，可直接单测。 */
 export function firstSentence(text: string | null | undefined): string {
   const clean = String(text || "")
@@ -143,7 +153,7 @@ export function firstSentence(text: string | null | undefined): string {
     .trim();
   const match = /^(.+?[。！？!?](?=\s|[^。！？!?]|$))/.exec(clean);
   const sentence = (match ? match[1] : clean).trim();
-  return sentence.length > 60 ? sentence.slice(0, 59) + "…" : sentence;
+  return truncateNotificationText(sentence, 60);
 }
 
 /** 纯函数：从消息对象取出纯文本；content 是字符串直返，是数组则拼接各分片的 text。 */
@@ -182,7 +192,7 @@ export function sessionNameOf(deps: MetreNotifyDeps, key: string): string {
   const text = String(
     row?.querySelector(".sidebar-recent-session__name")?.textContent || "",
   ).trim();
-  const truncated = text.length > 30 ? text.slice(0, 29) + "…" : text;
+  const truncated = truncateNotificationText(text, 30);
   return truncated || "Metre";
 }
 

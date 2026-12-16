@@ -284,6 +284,29 @@ describe("metre-workbench-pane", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the focused close button on its file when an earlier tab disappears", async () => {
+    const tabs = ["a", "b", "c"].map((id) => makeTab({ id, label: `${id}.ts`, path: `${id}.ts` }));
+    const { el } = await mountPane(tabs, "c");
+    const root = el.shadowRoot!;
+    const close = root.querySelector<HTMLButtonElement>('button[aria-label="关闭b.ts"]')!;
+    const closed = vi.fn();
+    const selected = vi.fn();
+    el.addEventListener("workbench-tab-close", closed);
+    el.addEventListener("workbench-tab-select", selected);
+    close.focus();
+
+    el.tabs = tabs.slice(1);
+    await el.updateComplete;
+
+    expect(root.activeElement?.getAttribute("aria-label")).toBe("关闭b.ts");
+    expect(root.activeElement).toBe(close);
+    close.click();
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect((closed.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tabId: "b" });
+    expect(selected).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="tab"][aria-selected="true"] .tab-label')?.textContent).toBe("c.ts");
+  });
+
   it.each(["Enter", " ", "ArrowLeft", "ArrowRight"])(
     "leaves %j on an inactive tab's native close button to that button",
     async (key) => {

@@ -1,0 +1,70 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { installArtifacts } from "./artifacts-boot.ts";
+
+let handle: ReturnType<typeof installArtifacts>;
+
+afterEach(() => {
+  handle?.dispose();
+});
+
+function openLibrary() {
+  handle = installArtifacts({
+    request: async (method) =>
+      method === "pinkie.artifacts.get"
+        ? { ok: true, item: { id: "demo", kind: "doc", title: "Demo" } }
+        : { ok: true, items: [] },
+  });
+  if (!handle) {
+    throw new Error("Artifacts already installed");
+  }
+  const api = handle.publicApi;
+  const page = api.open();
+  const search = page.querySelector<HTMLInputElement>('input[type="search"]')!;
+  search.focus();
+  return { api, page, search };
+}
+
+function pressEscape(target: HTMLElement, isComposing = false) {
+  const event = new KeyboardEvent("keydown", {
+    key: "Escape",
+    isComposing,
+    bubbles: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+describe("artifact library Escape handling", () => {
+  it("lets the search input handle Escape during IME composition", () => {
+    const { api, page, search } = openLibrary();
+    search.value = "zhong";
+    const onKey = vi.fn();
+    search.addEventListener("keydown", onKey);
+
+    expect(pressEscape(search, true).defaultPrevented).toBe(false);
+    expect(onKey).toHaveBeenCalledOnce();
+    expect(api.library?.page).toBe(page);
+    expect(document.activeElement).toBe(search);
+
+    expect(pressEscape(search).defaultPrevented).toBe(true);
+    expect(api.library).toBeNull();
+  });
+
+  it.each(["", "demo"])("closes on ordinary Escape with query %j", (query) => {
+    const { api, search } = openLibrary();
+    search.value = query;
+    expect(pressEscape(search).defaultPrevented).toBe(true);
+    expect(api.library).toBeNull();
+  });
+
+  it("closes the viewer before the library", async () => {
+    const { api, page, search } = openLibrary();
+    await api.openViewer("demo");
+    expect(document.querySelector(".pinkie-art-viewer")).not.toBeNull();
+
+    pressEscape(search);
+    expect(document.querySelector(".pinkie-art-viewer")).toBeNull();
+    expect(api.library?.page).toBe(page);
+  });
+});

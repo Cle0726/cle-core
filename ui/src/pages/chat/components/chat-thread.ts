@@ -38,7 +38,7 @@ import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import { getOrCreateSessionCacheValue } from "../session-cache.ts";
-import { redrawThreadNoticesOnHostMount } from "../thread-notices-host.ts";
+import { renderThreadNoticesHost } from "../thread-notices-host.ts";
 import {
   editingMessageSignature,
   getAssistantAttachmentAvailabilityRenderVersion,
@@ -896,12 +896,7 @@ export function renderChatThread(input: ChatThreadProps) {
               },
             ),
         )}
-        <div
-          class="pinkie-chat-compaction"
-          data-pinkie-compaction=${props.sessionKey}
-          ${ref(redrawThreadNoticesOnHostMount)}
-        ></div>
-        ${renderRealtimeTalkConversation(props)}
+        ${renderThreadNoticesHost(props.sessionKey)} ${renderRealtimeTalkConversation(props)}
         ${props.sideBySidePanel
           ? html`<laolao-side-by-side-panel
               .view=${props.sideBySidePanel}

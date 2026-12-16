@@ -908,13 +908,45 @@ export function createPracticeView(deps: PracticeViewDeps): PracticeViewApi {
           `${index + 1}${state.answers[q.id] ? " ✓" : ""}${state.flags[q.id] ? " ⚑" : ""}`,
           () => {
             if (state.phase === "submitted") {
+              const focused = doc.activeElement === tab;
+              const mode = doc.documentElement.dataset.laolaoMode;
               view.data.visual.state.selected = q.id;
               redraw();
+              // Only repair focus lost to this card's synchronous replaceChildren.
+              if (
+                focused &&
+                !tab.isConnected &&
+                doc.activeElement === doc.body &&
+                doc.documentElement.dataset.laolaoMode === mode &&
+                !view.disposed &&
+                view.visible &&
+                view.expanded &&
+                view.data.visual === record &&
+                record.state.selected === q.id &&
+                view.element.contains(body)
+              ) {
+                const current = body.querySelector<HTMLButtonElement>(
+                  ':scope > nav.pinkie-il-items > button[aria-current="true"]:enabled',
+                );
+                if (
+                  current?.isConnected &&
+                  !current.closest(
+                    '[hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]',
+                  )
+                ) {
+                  current.focus();
+                }
+              }
             } else {
               update({ selected: q.id }, true);
             }
           },
         );
+        if (state.phase === "submitted") {
+          const answer = state.answers[q.id] ? "已作答" : "未作答";
+          const flag = state.flags[q.id] ? "，已标记待检查" : "";
+          tab.setAttribute("aria-label", `第 ${index + 1} 题，${answer}${flag}`);
+        }
         tab.setAttribute("aria-current", String(q.id === selected.id));
         nav.append(tab);
       }

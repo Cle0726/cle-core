@@ -1,4 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { MetreProgramCard } from "./metre-program-card.js";
 import {
   buildVoiceTitleMap,
   projectBoardControlVoices,
@@ -69,11 +71,21 @@ describe("buildVoiceTitleMap", () => {
 });
 
 describe("projectProgramSteps", () => {
-  it("copies plan steps verbatim", () => {
+  it("shows the real plan states on the program card", async () => {
     const snapshot = makeSnapshot({
-      plan: [{ id: "s1", text: "写代码", state: "in_progress" }],
+      plan: [
+        { id: "s1", text: "准备", state: "completed" },
+        { id: "s2", text: "写代码", state: "in_progress" },
+        { id: "s3", text: "检查", state: "pending" },
+      ],
     });
-    expect(projectProgramSteps(snapshot)).toEqual([{ id: "s1", text: "写代码", state: "in_progress" }]);
+    const card = document.createElement("metre-program-card") as MetreProgramCard;
+    card.steps = projectProgramSteps(snapshot);
+    document.body.append(card);
+    await card.updateComplete;
+    expect([...card.shadowRoot!.querySelectorAll(".step-tag")].map((tag) => tag.textContent?.trim()))
+      .toEqual(["已完成", "进行中", "待办"]);
+    card.remove();
   });
 
   it("returns an empty array for a null snapshot", () => {

@@ -12,6 +12,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.ts";
 
 export interface AskAnswerDetail {
   readonly answer: string;
@@ -179,7 +180,7 @@ export class MetreAskCard extends LitElement {
             this.freeTextDraft = (event.target as HTMLInputElement).value;
           }}
           @keydown=${(event: KeyboardEvent) => {
-            if (event.key === "Enter" && this.freeTextDraft.trim()) {
+            if (event.key === "Enter" && !isImeEvent(event) && this.freeTextDraft.trim()) {
               this.emitAnswer(this.freeTextDraft.trim());
             }
           }}

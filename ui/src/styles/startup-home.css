@@ -87,6 +87,12 @@ html[data-laolao-startup-reveal="1"] .laolao-startup-home__recent {
   outline: none;
 }
 
+/* Keep the ring inside the row when it meets the scrolling list edge. */
+.laolao-startup-home__recent > .laolao-startup-home__item:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
 .laolao-startup-home__item:disabled {
   opacity: 0.55;
   cursor: default;
