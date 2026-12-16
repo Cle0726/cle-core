@@ -126,6 +126,7 @@ export class MetreDiffPanel extends LitElement {
       flat.find((n) => n.kind === "file" && n.key === this.selectedKey)?.file ??
       flat.find((n) => n.kind === "file")?.file ??
       null;
+    const visibleKey = selected?.newPath ?? selected?.oldPath ?? null;
 
     return html`
       <div class="board-head">
@@ -160,8 +161,14 @@ export class MetreDiffPanel extends LitElement {
           : ""}
         <metre-diff-tree
           .nodes=${tree}
-          .selectedKey=${selected ? (selected.newPath ?? selected.oldPath) : null}
+          .selectedKey=${visibleKey}
           .onSelect=${(key: string) => {
+            if (key !== visibleKey) {
+              const pane = this.renderRoot.querySelector<HTMLElement>(".view-pane");
+              if (pane) {
+                pane.scrollTop = 0;
+              }
+            }
             this.selectedKey = key;
           }}
         ></metre-diff-tree>

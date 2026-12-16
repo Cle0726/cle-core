@@ -12,6 +12,17 @@ export interface BoardControlVoice {
   readonly running: boolean;
 }
 
+/** Use the displayed title, not the thread ID used as an upstream fallback. */
+function voiceDraftLabel(voice: BoardControlVoice): string {
+  const title = voice.title.trim();
+  if (!title || title === voice.threadId) {
+    return "给声部发消息";
+  }
+  const characters = Array.from(title);
+  const name = characters.length > 80 ? `${characters.slice(0, 79).join("")}…` : title;
+  return `给 ${name} 发消息`;
+}
+
 @customElement("metre-board-controls")
 export class MetreBoardControls extends LitElement {
   static override styles = css`
@@ -243,6 +254,7 @@ export class MetreBoardControls extends LitElement {
         </button>
         <input
           class="voice-input"
+          aria-label=${voiceDraftLabel(voice)}
           type="text"
           .value=${draft}
           ?disabled=${writeDisabled}

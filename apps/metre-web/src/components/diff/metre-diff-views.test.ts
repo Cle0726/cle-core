@@ -47,6 +47,37 @@ index 1111111..2222222 100644
 
 const MULTI_FILE_DIFF = `${MODIFIED_DIFF}${ADDED_DIFF}`;
 
+const FILE_TO_DIRECTORY_DIFF = `diff --git a/src/doc b/src/doc
+deleted file mode 100644
+index 1a07af1..0000000
+--- a/src/doc
++++ /dev/null
+@@ -1 +0,0 @@
+-synthetic old file
+diff --git a/src/doc/draft.md b/src/doc/draft.md
+new file mode 100644
+index 0000000..28bfd1f
+--- /dev/null
++++ b/src/doc/draft.md
+@@ -0,0 +1 @@
++synthetic new child
+`;
+const DIRECTORY_TO_FILE_DIFF = `diff --git a/src/doc b/src/doc
+new file mode 100644
+index 0000000..1a07af1
+--- /dev/null
++++ b/src/doc
+@@ -0,0 +1 @@
++synthetic old file
+diff --git a/src/doc/draft.md b/src/doc/draft.md
+deleted file mode 100644
+index 28bfd1f..0000000
+--- a/src/doc/draft.md
++++ /dev/null
+@@ -1 +0,0 @@
+-synthetic new child
+`;
+
 function fakeFile(overrides: Partial<DiffFile> = {}): DiffFile {
   return {
     oldPath: "src/a.ts",
@@ -417,6 +448,48 @@ describe("metre-diff-view", () => {
 });
 
 describe("metre-diff-panel", () => {
+  it("keeps Git's quoted Unicode path and hunk separate from the preceding ASCII file", async () => {
+    // Unmodified Git diff output from two synthetic files, using default core.quotePath.
+    const diff = [
+      "diff --git a/alpha.txt b/alpha.txt",
+      "index 1c476c6..54a5182 100644",
+      "--- a/alpha.txt",
+      "+++ b/alpha.txt",
+      "@@ -1 +1 @@",
+      "-ascii before",
+      "+ascii after",
+      "diff --git \"a/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\" \"b/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\"",
+      "index 0357ade..b382059 100644",
+      "--- \"a/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\"\t",
+      "+++ \"b/docs/\\350\\257\\264\\346\\230\\216 \\346\\226\\207\\346\\241\\243.md\"\t",
+      "@@ -1 +1 @@",
+      "-old demo",
+      "+new demo",
+      "",
+    ].join("\n");
+    const { el } = await mountPanel(diff);
+    const summary = el.shadowRoot!.querySelector(".summary")!;
+    expect(summary.textContent).toContain("共 2 个文件");
+    expect(summary.querySelector(".add")?.textContent).toBe("+2");
+    expect(summary.querySelector(".del")?.textContent).toBe("-2");
+    const tree = el.shadowRoot!.querySelector<MetreDiffTree>("metre-diff-tree")!;
+    const view = el.shadowRoot!.querySelector<MetreDiffView>("metre-diff-view")!;
+    await Promise.all([tree.updateComplete, view.updateComplete]);
+    const rows = [...tree.shadowRoot!.querySelectorAll<HTMLButtonElement>("button[aria-current]")];
+    expect(rows.map((r) => r.title)).toEqual(expect.arrayContaining(["alpha.txt", "docs/说明 文档.md"]));
+    for (const [name, own, other] of [
+      ["docs/说明 文档.md", "new demo", "ascii after"],
+      ["alpha.txt", "ascii after", "new demo"],
+    ]) {
+      rows.find((r) => r.title === name)!.click();
+      await el.updateComplete;
+      await view.updateComplete;
+      expect(view.shadowRoot!.querySelector(".path-header span")?.textContent).toBe(name);
+      expect(view.shadowRoot!.textContent).toContain(own);
+      expect(view.shadowRoot!.textContent).not.toContain(other);
+    }
+  });
+
   it("auto-selects the first file and renders its diff when nothing has been clicked yet", async () => {
     // Tree ordering puts directories before files at each level, so under
     // "src" the "dir" subdirectory (holding new-file.ts) sorts ahead of the
@@ -439,6 +512,42 @@ describe("metre-diff-panel", () => {
     const view = el.shadowRoot!.querySelector("metre-diff-view") as MetreDiffView;
     expect(view.file?.newPath).toBe("src/dir/new-file.ts");
   });
+
+  it.each([
+    ["file to directory", FILE_TO_DIRECTORY_DIFF, "added", "deleted"],
+    ["directory to file", DIRECTORY_TO_FILE_DIFF, "deleted", "added"],
+  ] as const)(
+    "keeps both changes when a path goes from %s",
+    async (_kind, diff, childStatus, parentStatus) => {
+      const { el } = await mountPanel(diff);
+      const root = el.shadowRoot!;
+      const tree = root.querySelector("metre-diff-tree") as MetreDiffTree;
+      const view = root.querySelector("metre-diff-view") as MetreDiffView;
+      await tree.updateComplete;
+      const rows = () =>
+        [...tree.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.file-row")];
+      const titles = () => rows().map((row) => row.title);
+      expect(root.querySelector(".summary")?.textContent).toContain("共 2 个文件");
+      expect(titles()).toEqual(["src/doc/draft.md", "src/doc"]);
+      expect(view.file?.status).toBe(childStatus);
+      expect(view.shadowRoot!.querySelector(".path-header span")?.textContent).toBe("src/doc/draft.md");
+
+      const dir = [...tree.shadowRoot!.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")]
+        .find((row) => row.querySelector(".name")?.textContent === "doc")!;
+      dir.click();
+      await tree.updateComplete;
+      expect(titles()).toEqual(["src/doc"]);
+      expect(dir.getAttribute("data-contains-current")).toBe("true");
+
+      rows()[0]!.click();
+      await el.updateComplete;
+      await tree.updateComplete;
+      expect(view.file?.status).toBe(parentStatus);
+      expect(view.shadowRoot!.querySelector(".path-header span")?.textContent).toBe("src/doc");
+      expect(rows()[0]!.getAttribute("aria-current")).toBe("true");
+      expect(dir.getAttribute("data-contains-current")).toBe("false");
+    },
+  );
 
   it("renders an aggregate file count and addition/deletion summary", async () => {
     const { el } = await mountPanel(MULTI_FILE_DIFF);
