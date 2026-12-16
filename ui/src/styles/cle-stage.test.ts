@@ -17,9 +17,18 @@ function block(source: string, selector: string): string {
 }
 
 function token(body: string, name: string): string {
-  const match = body.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`));
-  expect(match, name).not.toBeNull();
-  return match![1];
+  // block() includes the opening brace. These flat theme declarations have equal priority.
+  let value = "";
+  for (const declaration of body.slice(body.indexOf("{") + 1).split(";")) {
+    const colon = declaration.indexOf(":");
+    if (colon > 0 && declaration.slice(0, colon).trim() === name) {
+      value = declaration.slice(colon + 1).trim();
+    }
+  }
+  if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
+    throw new Error(`Expected a six-digit hex colour for ${name}`);
+  }
+  return value;
 }
 
 function luminance(hex: string): number {
@@ -56,6 +65,23 @@ const themes = [
     surfaces: [...SURFACES.map((name) => token(block(base, ":root"), name)), ...SKIN_NIGHT],
   },
 ];
+
+describe("cle-stage colour samples", () => {
+  it("matches the complete, case-sensitive property name", () => {
+    const body = block(":root { --other--bg: #111111; --bg: #AbCdEf; --BG: #222222; }", ":root");
+    expect(token(body, "--bg")).toBe("#AbCdEf");
+  });
+
+  it("uses the final declaration for contrast, even without a trailing semicolon", () => {
+    const body = block(":root { --cle-dim-fg: #a7a0ab; --cle-dim-fg : #161920 }", ":root");
+    expect(token(body, "--cle-dim-fg")).toBe("#161920");
+  });
+
+  it("rejects an unsupported final value instead of sampling stale hex", () => {
+    const body = block(":root { --bg: #111111; --bg: var(--panel); }", ":root");
+    expect(() => token(body, "--bg")).toThrow(/--bg/);
+  });
+});
 
 describe("cle-stage focus dim", () => {
   const dimStart = css.indexOf(".chat-thread-inner:has(> [data-cle-focus])");
