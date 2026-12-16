@@ -130,6 +130,34 @@ afterEach(() => {
 });
 
 describe("metre-sidebar-panel grouping and badges", () => {
+  it("keeps row focus in the rendered day-group order when a parent and child were updated on different days", async () => {
+    const noon = new Date().setHours(12, 0, 0, 0);
+    const earlier = { key: "sample:parent", updatedAt: noon - 3 * 86_400_000 };
+    const today = { key: "sample:child", parentSessionKey: earlier.key, updatedAt: noon };
+    const pinned = { key: "sample:pinned", updatedAt: noon };
+    const archived = { key: "sample:archived", updatedAt: noon };
+    const { el } = await mountSidebarPanel({
+      roots: buildSessionTree([today, earlier, pinned, archived]),
+      metaByKey: new Map([[pinned.key, { pinned: true }], [archived.key, { archived: true }]]),
+    });
+    expect(rowKeys(el)).toEqual([pinned.key, today.key, earlier.key]);
+    const selected = vi.fn();
+    el.addEventListener(SIDEBAR_SELECT_EVENT, selected);
+    const first = rowButton(el, pinned.key)!;
+    first.focus();
+    await el.updateComplete;
+    for (const [key, expected] of [
+      ["ArrowDown", today.key], ["ArrowDown", earlier.key], ["ArrowDown", pinned.key],
+      ["End", earlier.key], ["ArrowUp", today.key], ["Home", pinned.key],
+    ] as const) {
+      dispatchKeydown(el.shadowRoot!.activeElement as HTMLElement, key);
+      await el.updateComplete;
+      expect((el.shadowRoot!.activeElement as HTMLElement).dataset.key).toBe(expected);
+      expect(el.shadowRoot!.querySelector('[role="option"][tabindex="0"]')).toBe(el.shadowRoot!.activeElement);
+    }
+    expect(selected).not.toHaveBeenCalled();
+  });
+
   it("orders rows as pinned, then active, with archived collapsed by default", async () => {
     const { el } = await mountSidebarPanel();
 
@@ -643,6 +671,70 @@ describe("metre-sidebar-panel … button", () => {
     expect(el.shadowRoot!.querySelector(".action-btn")).toBeNull();
   });
 
+  it.each([false, true])("navigates the open menu with arrows, without activating actions (archived=%s)", async (archived) => {
+    const { el, container } = await mountSidebarPanel();
+    if (archived) {
+      await expandArchived(el);
+    }
+    const key = archived ? ROW_C.key : ROW_B.key;
+    const root = el.shadowRoot!;
+    const more = moreButton(el, key)!;
+    const actions = vi.fn();
+    for (const name of [SIDEBAR_SELECT_EVENT, SIDEBAR_TOGGLE_PIN_EVENT, SIDEBAR_TOGGLE_ARCHIVE_EVENT, SIDEBAR_RENAME_EVENT, SIDEBAR_DELETE_EVENT]) {
+      el.addEventListener(name, actions);
+    }
+    more.focus();
+    more.click();
+    await el.updateComplete;
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('.context-menu [role="menuitem"]'));
+    expect(buttons.length).toBe(archived ? 4 : 3);
+    expect(root.activeElement).toBe(buttons[0]);
+    const outerKey = vi.fn();
+    container.addEventListener("keydown", outerKey);
+    const press = (target: Element, navKey: string, extra: KeyboardEventInit = {}) => {
+      const ev = new KeyboardEvent("keydown", { key: navKey, bubbles: true, composed: true, cancelable: true, ...extra });
+      target.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    for (const [nav, i] of [["ArrowDown", 1], ["ArrowUp", 0], ["ArrowUp", buttons.length - 1], ["ArrowDown", 0]] as const) {
+      const handled = press(root.activeElement!, nav);
+      expect(root.activeElement).toBe(buttons[i]);
+      expect(handled).toBe(true);
+    }
+    expect(outerKey).not.toHaveBeenCalled();
+    for (const [nav, extra] of [
+      ["Tab", {}], ["ArrowDown", { isComposing: true }], ["ArrowUp", { keyCode: 229 }],
+      ["ArrowDown", { ctrlKey: true }], ["ArrowUp", { altKey: true }],
+    ] as const) {
+      expect(press(root.activeElement!, nav, extra)).toBe(false);
+      expect(root.activeElement).toBe(buttons[0]);
+    }
+    expect(outerKey).toHaveBeenCalledTimes(5);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelector(".context-menu-item.armed")).toBeNull();
+    expect(root.querySelector(".rename-input")).toBeNull();
+    expect(actions).not.toHaveBeenCalled();
+    press(root.activeElement!, "Escape");
+    await el.updateComplete;
+    expect(root.activeElement).toBe(more);
+    expect(root.querySelector(".context-menu")).toBeNull();
+  });
+
+  it("does not claim navigation from a pending menu with no enabled actions", async () => {
+    const { el } = await mountSidebarPanel({ pendingSessionKeys: new Set([ROW_B.key]) });
+    const root = el.shadowRoot!;
+    const more = moreButton(el, ROW_B.key)!;
+    more.focus();
+    more.click();
+    await el.updateComplete;
+    const menu = root.querySelector<HTMLElement>(".context-menu")!;
+    expect(menu.querySelectorAll("button:enabled")).toHaveLength(0);
+    const key = new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true, bubbles: true });
+    menu.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(false);
+    expect(root.activeElement).toBe(more);
+  });
+
   it("opens the same four-item menu as right-click, and a second click closes it", async () => {
     const { el } = await mountSidebarPanel();
     const more = moreButton(el, ROW_B.key)!;
@@ -718,6 +810,59 @@ describe("metre-sidebar-panel keyboard navigation", () => {
 
     expect(rowButton(el, ROW_A.key)!.tabIndex).toBe(0);
     expect(rowButton(el, ROW_B.key)!.tabIndex).toBe(-1);
+  });
+
+  it.each([
+    ["archive-disclosure", "Enter"],
+    ["archive-disclosure", " "],
+    ["row-actions", "Enter"],
+    ["row-actions", " "],
+  ] as const)("leaves %j %j to the focused native button", async (control, key) => {
+    const { el } = await mountSidebarPanel({ selectedKey: ROW_A.key });
+    const selected = vi.fn();
+    el.addEventListener(SIDEBAR_SELECT_EVENT, selected);
+    // A row's actions are exposed when that row has focus, even without hover.
+    rowButton(el, control === "row-actions" ? ROW_B.key : ROW_A.key)!.focus();
+    await el.updateComplete;
+    const button = control === "archive-disclosure"
+      ? el.shadowRoot!.querySelector<HTMLButtonElement>("button.group-header")!
+      : moreButton(el, ROW_B.key)!;
+    button.focus();
+    expect(el.shadowRoot!.activeElement).toBe(button);
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true });
+    button.dispatchEvent(event);
+    expect({
+      prevented: event.defaultPrevented,
+      selectedKeys: selected.mock.calls.map(([e]) => (e as CustomEvent<SidebarSessionEventDetail>).detail.key),
+    }).toEqual({ prevented: false, selectedKeys: [] });
+    // jsdom does not synthesize keyboard activation of a native button. Check
+    // its click separately; the test never invokes an action inside the menu.
+    button.click();
+    await el.updateComplete;
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    if (control === "archive-disclosure") {
+      expect(rowButton(el, ROW_C.key)).not.toBeNull();
+    } else {
+      expect(el.shadowRoot!.querySelector('[role="menu"]')).not.toBeNull();
+    }
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("keeps actual row ArrowDown navigation and Enter activation", async () => {
+    const { el } = await mountSidebarPanel({ selectedKey: ROW_A.key });
+    const selected = vi.fn();
+    el.addEventListener(SIDEBAR_SELECT_EVENT, selected);
+    const first = rowButton(el, ROW_A.key)!;
+    first.focus();
+    await el.updateComplete;
+    dispatchKeydown(first, "ArrowDown");
+    await el.updateComplete;
+    const second = rowButton(el, ROW_B.key)!;
+    expect(el.shadowRoot!.activeElement).toBe(second);
+    expect(selected).not.toHaveBeenCalled();
+    dispatchKeydown(second, "Enter");
+    expect(selected).toHaveBeenCalledTimes(1);
+    expect((selected.mock.calls[0]![0] as CustomEvent<SidebarSessionEventDetail>).detail.key).toBe(ROW_B.key);
   });
 
   it("ArrowDown moves the roving tabindex to the next visible row", async () => {

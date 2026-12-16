@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import type { MetreTurnItem } from "../thread/metre-turn-item.js";
 import { stepMatchIndex, type StepDirection } from "./in-page-search.js";
 import {
   MAX_FIND_MATCHES,
@@ -29,6 +30,41 @@ export interface MetreFindBarState {
   readonly total: number;
   readonly current: number;
   readonly label: string;
+}
+
+// The timeline reuses turn elements by position. Snapshot the logical owner while collecting
+// ranges; reading the owner of an old Range after a refresh may already identify another turn.
+type MatchLocation = { readonly turn: string; readonly occurrence: number };
+
+function locateMatches(ranges: readonly Range[]): (MatchLocation | null)[] {
+  const roots = new Map<Node, string | null>();
+  const occurrences = new Map<string, number>();
+  return ranges.map((range) => {
+    const root = range.startContainer.getRootNode();
+    let turn = roots.get(root);
+    if (turn === undefined) {
+      turn = null;
+      let node = root;
+      while (node instanceof ShadowRoot) {
+        const host = node.host;
+        if (host.localName === "metre-turn-item") {
+          const item = (host as MetreTurnItem).item;
+          if (item) {
+            turn = JSON.stringify([item.threadId, item.id]);
+          }
+          break;
+        }
+        node = host.getRootNode();
+      }
+      roots.set(root, turn);
+    }
+    if (turn === null) {
+      return null;
+    }
+    const occurrence = occurrences.get(turn) ?? 0;
+    occurrences.set(turn, occurrence + 1);
+    return { turn, occurrence };
+  });
 }
 
 const ICON_PREV = svg`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>`;
@@ -54,6 +90,7 @@ export class MetreFindBar extends LitElement {
   @state() private currentIndex = -1;
 
   private matchRanges: readonly Range[] = [];
+  private matchLocations: readonly (MatchLocation | null)[] = [];
   private shadowRoots: readonly ShadowRoot[] = [];
   static override styles = css`
     :host {
@@ -280,7 +317,7 @@ export class MetreFindBar extends LitElement {
           title="上一条（Shift+Enter）"
           aria-label="上一条（Shift+Enter）"
           ?disabled=${!hasMatches}
-          @click=${() => this.handleStepButton("previous")}
+          @click=${(event: MouseEvent) => this.handleStepButton("previous", event)}
         >
           ${ICON_PREV}
         </button>
@@ -291,7 +328,7 @@ export class MetreFindBar extends LitElement {
           title="下一条（Enter）"
           aria-label="下一条（Enter）"
           ?disabled=${!hasMatches}
-          @click=${() => this.handleStepButton("next")}
+          @click=${(event: MouseEvent) => this.handleStepButton("next", event)}
         >
           ${ICON_NEXT}
         </button>
@@ -331,9 +368,13 @@ export class MetreFindBar extends LitElement {
     }
   };
 
-  private handleStepButton(direction: StepDirection): void {
+  private handleStepButton(direction: StepDirection, event: MouseEvent): void {
     this.step(direction);
-    this.focusInput(false);
+    // A focused native button activated by keyboard or AT owns subsequent presses.
+    // Pointer navigation still returns to the field to continue typing.
+    if (event.detail !== 0 || this.shadowRoot?.activeElement !== event.currentTarget) {
+      this.focusInput(false);
+    }
   }
 
   private requestClose(): void {
@@ -352,8 +393,11 @@ export class MetreFindBar extends LitElement {
       this.resetMatches();
       return;
     }
+    const previous = fresh ? undefined : this.matchRanges[this.currentIndex];
+    const location = fresh ? null : this.matchLocations[this.currentIndex];
     const collected = collectThreadRanges(scope, this.query, MAX_FIND_MATCHES);
     this.matchRanges = collected.ranges;
+    this.matchLocations = locateMatches(this.matchRanges);
     this.shadowRoots = collected.shadowRoots;
     this.totalMatches = this.matchRanges.length;
 
@@ -362,7 +406,17 @@ export class MetreFindBar extends LitElement {
     } else if (fresh) {
       this.currentIndex = findFirstVisibleMatchIndex(this.matchRanges, scope);
     } else {
-      this.currentIndex = Math.min(Math.max(this.currentIndex, 0), this.totalMatches - 1);
+      // Prefer an unchanged occurrence; if a row moved or rerendered, use its thread-scoped
+      // identity and within-turn occurrence. A disappeared/untracked hit keeps the old clamp.
+      const exact = previous ? this.matchRanges.findIndex((range, i) =>
+        this.matchLocations[i]?.turn === location?.turn &&
+        range.startContainer === previous.startContainer && range.startOffset === previous.startOffset &&
+        range.endContainer === previous.endContainer && range.endOffset === previous.endOffset,
+      ) : -1;
+      const retained = exact >= 0 || !location ? exact : this.matchLocations.findIndex(
+        (next) => next?.turn === location.turn && next.occurrence === location.occurrence,
+      );
+      this.currentIndex = retained >= 0 ? retained : Math.min(Math.max(this.currentIndex, 0), this.totalMatches - 1);
     }
 
     applyThreadHighlights(this.matchRanges, this.currentIndex, this.shadowRoots, this.theme);
@@ -388,6 +442,7 @@ export class MetreFindBar extends LitElement {
 
   private resetMatches(): void {
     this.matchRanges = [];
+    this.matchLocations = [];
     this.shadowRoots = [];
     this.totalMatches = 0;
     this.currentIndex = -1;

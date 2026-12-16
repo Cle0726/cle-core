@@ -100,6 +100,53 @@ rename to renamed.txt
     expect(file.hunks[0]?.lines.map(({ content }) => content)).toEqual(["-- a/old", "++ b/new"]);
   });
 
+  it("applies the cap to UTF-8 bytes without counting clipped hunk rows", () => {
+    const header = "diff --git a/a b/a\n@@ -0,0 +1,3 @@\n";
+    const first = header + "+中文";
+    const second = first + "\n+🙂";
+    const raw = second + "\n+end\n";
+    const byteLength = (value: string) => new TextEncoder().encode(value).length;
+    const parsed = (maxBytes: number) => parseUnifiedDiff(raw, { maxBytes });
+    // The budget fits the entire textual row exactly, even if its LF is next.
+    expect(parsed(byteLength(first))).toMatchObject({ truncated: true, files: [{ additions: 1 }] });
+    expect(parsed(byteLength(second))).toMatchObject({ truncated: true, files: [{ additions: 2 }] });
+    // A partial UTF-8 record, including a cut inside a surrogate pair, is not a changed row.
+    const inside = parsed(byteLength(second) - 1);
+    expect(inside.files[0]?.hunks[0]?.lines.map(({ content }) => content)).toEqual(["中文"]);
+    expect(parsed(byteLength(raw) - 1)).toMatchObject({ truncated: true, files: [{ additions: 3 }] });
+    expect(parsed(byteLength(raw))).toMatchObject({ truncated: false, files: [{ additions: 3 }] });
+    const noLF = raw.slice(0, -1);
+    expect(parseUnifiedDiff(noLF, { maxBytes: byteLength(noLF) })).toMatchObject({
+      truncated: false, files: [{ additions: 3 }],
+    });
+  });
+
+  it("marks a multibyte patch exceeding the default cap even if its JS length fits", () => {
+    const raw = "diff --git a/a b/a\n@@ -0,0 +1 @@\n+" + "猫".repeat(700_000);
+    expect(raw.length).toBeLessThan(DEFAULT_MAX_DIFF_BYTES);
+    expect(parseUnifiedDiff(raw)).toMatchObject({ truncated: true, files: [{ additions: 0 }] });
+  });
+
+  it("charges an unpaired surrogate its UTF-8 replacement width without changing intact content", () => {
+    const row = "diff --git a/a b/a\n@@ -0,0 +1,2 @@\n+\ud800";
+    const raw = row + "\n+tail";
+    const bytes = new TextEncoder().encode(row).length;
+    expect(parseUnifiedDiff(raw, { maxBytes: bytes - 1 }).files[0]?.additions).toBe(0);
+    expect(parseUnifiedDiff(raw, { maxBytes: bytes }).files[0]?.hunks[0]?.lines[0]?.content).toBe("\ud800");
+  });
+
+  it("never counts a partial Git filename as a second file at the cap", () => {
+    const complete = "diff --git a/one.txt b/one.txt\nnew file mode 100644\n";
+    const next = "diff --git a/two.txt b/two.txt";
+    const raw = complete + next + "\nnew file mode 100644\n";
+    const clipped = parseUnifiedDiff(raw, { maxBytes: complete.length + next.length - 4 });
+    expect(clipped.truncated).toBe(true);
+    expect(clipped.files.map(({ newPath }) => newPath)).toEqual(["one.txt"]);
+    const onBoundary = parseUnifiedDiff(raw, { maxBytes: complete.length + next.length });
+    expect(onBoundary.files.map(({ newPath }) => newPath)).toEqual(["one.txt", "two.txt"]);
+    expect(parseUnifiedDiff(raw, { maxBytes: 0 })).toEqual({ files: [], truncated: true });
+  });
+
   it("parses a single modified file with additions and deletions", () => {
     const result = parseUnifiedDiff(MODIFIED_SAMPLE);
     expect(result.truncated).toBe(false);

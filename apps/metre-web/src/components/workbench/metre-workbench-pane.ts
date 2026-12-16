@@ -174,6 +174,10 @@ export class MetreWorkbenchPane extends LitElement {
   }
 
   private handleTabKeydown(event: KeyboardEvent, index: number): void {
+    // The nested close button owns its native keyboard activation.
+    if (event.target !== event.currentTarget) {
+      return;
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       const tab = this.tabs[index];
@@ -208,12 +212,13 @@ export class MetreWorkbenchPane extends LitElement {
               class="tab"
               role="tab"
               aria-selected=${selected}
+              aria-controls=${selected ? "workbench-active-panel" : nothing}
               tabindex=${selected ? 0 : -1}
               title=${tab.label}
               @click=${() => this.dispatchTabSelect(tab.id)}
               @keydown=${(event: KeyboardEvent) => this.handleTabKeydown(event, index)}
             >
-              <span class="tab-label">${tab.label}</span>
+              <span class="tab-label" id=${selected ? "workbench-active-label" : nothing}>${tab.label}</span>
               ${tab.dirty ? html`<span class="dirty-dot" aria-label="未保存"></span>` : nothing}
               <button
                 type="button"
@@ -253,7 +258,15 @@ export class MetreWorkbenchPane extends LitElement {
         </div>
       `;
     }
-    return html`<div class="content"><slot></slot></div>`;
+    const hasActive = this.tabs.some((tab) => tab.id === this.activeTabId);
+    return html`
+      <div
+        class="content"
+        id=${hasActive ? "workbench-active-panel" : nothing}
+        role=${hasActive ? "tabpanel" : nothing}
+        aria-labelledby=${hasActive ? "workbench-active-label" : nothing}
+      ><slot></slot></div>
+    `;
   }
 
   override render(): TemplateResult {

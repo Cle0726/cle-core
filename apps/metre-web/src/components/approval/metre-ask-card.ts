@@ -152,13 +152,12 @@ export class MetreAskCard extends LitElement {
       <div class="ask-card__question">${this.question}</div>
       ${this.options.length > 0
         ? html`
-            <div class="ask-card__options" role="list" aria-label="可选答案">
+            <div class="ask-card__options" role="group" aria-label="可选答案">
               ${this.options.map(
                 (option) => html`
                   <button
                     type="button"
                     class="ask-card__option"
-                    role="listitem"
                     ?disabled=${this.busy}
                     @click=${() => this.emitAnswer(option)}
                   >
