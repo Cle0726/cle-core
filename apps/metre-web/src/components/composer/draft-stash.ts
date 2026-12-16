@@ -42,7 +42,11 @@ export function loadDraftStash(
   }
   try {
     const parsed: unknown = JSON.parse(storage.getItem(DRAFT_STASH_STORAGE_PREFIX + sessionKey) ?? "[]");
-    return Array.isArray(parsed) && parsed.every(isItem) ? parsed : null;
+    if (!Array.isArray(parsed) || !parsed.every(isItem)) {
+      return null;
+    }
+    // Restore and delete address one draft by ID. Never write back an ambiguous list.
+    return new Set(parsed.map((entry) => entry.id)).size === parsed.length ? parsed : null;
   } catch {
     return null;
   }
@@ -70,12 +74,15 @@ export function saveDraftStash(
   }
 }
 
-/** Newest first. Returns `null` when the list is full (the caller keeps the draft). */
+/** Newest first. Returns `null` when full or the ID already exists (the caller keeps the draft). */
 export function pushDraftStash(
   items: readonly DraftStashItem[],
   item: DraftStashItem,
 ): readonly DraftStashItem[] | null {
-  return items.length >= MAX_DRAFT_STASH ? null : [item, ...items];
+  if (items.length >= MAX_DRAFT_STASH || items.some((existing) => existing.id === item.id)) {
+    return null;
+  }
+  return [item, ...items];
 }
 
 export function removeDraftStash(items: readonly DraftStashItem[], id: string): readonly DraftStashItem[] {
