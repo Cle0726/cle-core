@@ -11,13 +11,12 @@
  * Pure: no DOM, storage or globals.
  */
 import type { ModelCatalogEntry } from "../../api/types.ts";
-import { buildQualifiedChatModelValue } from "../../lib/chat/model-ref.ts";
+import { findCatalogEntryByRef, qualified, toModelLikes } from "./model-catalog-presentation.ts";
 import {
   EFFORT_LEVEL_LABELS,
   EFFORT_MATERIAL_RANK,
   modelFamily,
   type ModelFamily,
-  type ModelLike,
 } from "./model-family-folding.ts";
 
 export type FamilyFoldableOption = { value: string; label: string; provider: string };
@@ -30,35 +29,6 @@ export type FoldedModelOption<T extends FamilyFoldableOption> = T & {
 };
 
 export type FamilySliderStop = { value: string; label: string };
-
-/** Catalog entries as the pure engine's `ModelLike`. */
-export function toModelLikes(catalog: readonly ModelCatalogEntry[]): ModelLike[] {
-  return catalog.map((entry) => ({
-    id: entry.id,
-    provider: entry.provider,
-    name: entry.name,
-    available: entry.available,
-    contextWindow: entry.contextWindow,
-    reasoning: entry.reasoning,
-    input: entry.input,
-  }));
-}
-
-function qualified(entry: { id: string; provider: string }): string {
-  return buildQualifiedChatModelValue(entry.id, entry.provider);
-}
-
-/** The catalog entry a qualified ref (`provider/id`) points at, case-insensitively. */
-export function findCatalogEntryByRef(
-  catalog: readonly ModelCatalogEntry[],
-  ref: string,
-): ModelCatalogEntry | undefined {
-  const wanted = ref.trim().toLowerCase();
-  if (!wanted) {
-    return undefined;
-  }
-  return catalog.find((entry) => qualified(entry).toLowerCase() === wanted);
-}
 
 /** Family of the model a qualified ref points at, or null. */
 export function familyForModelRef(

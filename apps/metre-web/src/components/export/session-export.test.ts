@@ -211,3 +211,24 @@ describe("exportSession", () => {
     expect(() => JSON.parse(result.content)).not.toThrow();
   });
 });
+
+it("exports the same conversational text shown in the timeline without expanding unknown events", () => {
+  function event(kind: string, payload: unknown, sequence: number): EventTurnItem {
+    const base = assistantEvent(sequence, "");
+    return { ...base, kind, envelope: { ...base.envelope, kind, payload } };
+  }
+  const items = [
+    event("user_message", "问题", 1),
+    event("assistant_message", { data: { delta: "回答" } }, 2),
+    event("agent_item", { data: { role: "assistant", text: "补充 " + fakeSecret() } }, 3),
+    event("other", { data: { text: "不可见" } }, 4),
+    event("assistant_message", { text: "优先", data: { role: "internal", delta: "不可见" } }, 5),
+  ];
+  const md = exportSessionAsMarkdown({ sessionTitle: "T", threadId: "thread-1", items });
+  expect(md).toContain("**user**：问题");
+  expect(md).toContain("**assistant**：回答");
+  expect(md).toContain("**assistant**：补充");
+  expect(md).not.toContain(fakeSecret());
+  expect(md).toContain("**assistant**：优先");
+  expect(md).not.toContain("不可见");
+});

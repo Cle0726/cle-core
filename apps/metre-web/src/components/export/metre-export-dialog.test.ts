@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metre-export-dialog.ts";
 import { countRedactionHits, type ExportConfirmDetail } from "./metre-export-dialog.ts";
 import type { MetreExportDialog } from "./metre-export-dialog.ts";
+import { historyMessageToTurnItem } from "../../state/thread-history.js";
 import type { ThreadTurnItem } from "../../state/thread-store.js";
 
 function makeItems(overrides: Partial<Record<string, unknown>> = {}): readonly ThreadTurnItem[] {
@@ -131,6 +132,36 @@ describe("MetreExportDialog", () => {
     expect(hint).toBe("未发现需脱敏内容");
   });
 
+  it.each(["\n", "\r\n"])("preserves %j inside fenced code and separates the exported messages", async (eol) => {
+    const fence = "```";
+    const body = ["", "", fence + "python", 's = """LEFT', "", "", 'RIGHT"""', fence].join(eol);
+    const next = ["", "keep two spaces  ", "next line"].join(eol);
+    const items = [body, next].map((text, i) => historyMessageToTurnItem("fixture", {
+      messageId: "m" + i, idempotencyKey: null, runId: null, role: i === 0 ? "assistant" : "user",
+      text: text + eol + eol, timestamp: null, raw: {},
+    }, i));
+    const { el } = await mountDialog({ sessionTitle: "Spacing", threadId: "fixture", items });
+    const exports: ExportConfirmDetail[] = [];
+    el.addEventListener("metre-export-confirm", (event) => {
+      event.stopImmediatePropagation(); // capture the handoff; never download a file
+      exports.push((event as CustomEvent<ExportConfirmDetail>).detail);
+    }, true);
+    const confirm = [...el.renderRoot.querySelectorAll("button")].find(b => b.textContent?.trim() === "导出")!;
+    confirm.click();
+    const select = el.renderRoot.querySelector("select")!;
+    select.value = "json";
+    select.dispatchEvent(new Event("change"));
+    await el.updateComplete;
+    confirm.click();
+    expect(exports[1]?.filename).toBe("Spacing.json");
+    expect(JSON.parse(exports[1]!.content).items).toEqual(items);
+    expect(exports[0]).toEqual({
+      format: "markdown", redacted: true, filename: "Spacing.md",
+      content: "# Spacing\n\n**assistant**：" + body + "\n\n**user**：" + next + "\n",
+    });
+  });
+
+
   it("dispatches metre-export-confirm with format, filename and redacted content", async () => {
     const items = makeItems({ text: "api_key=AIzaSyA1234567890ABCDEFGHIJKLMNOPQRSTU" });
     const { el } = await mountDialog({ sessionTitle: "My Session", items });
@@ -174,4 +205,27 @@ describe("MetreExportDialog", () => {
     cancelButton!.click();
     expect(closeHandler).toHaveBeenCalledTimes(1);
   });
+});
+
+it("consumes Escape once without closing an outer overlay", async () => {
+  const { container, el } = await mountDialog();
+  const close = vi.fn();
+  const outer = vi.fn();
+  el.addEventListener("metre-export-close", close);
+  container.addEventListener("keydown", outer);
+  const key = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true, composed: true });
+  el.renderRoot.querySelector("select")!.dispatchEvent(key);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(key.defaultPrevented).toBe(true);
+  expect(outer).not.toHaveBeenCalled();
+});
+
+it("leaves an already handled Escape to the inner control", async () => {
+  const { el } = await mountDialog();
+  const close = vi.fn();
+  el.addEventListener("metre-export-close", close);
+  const key = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });
+  key.preventDefault();
+  el.renderRoot.querySelector("select")!.dispatchEvent(key);
+  expect(close).not.toHaveBeenCalled();
 });

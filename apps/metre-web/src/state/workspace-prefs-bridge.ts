@@ -18,6 +18,7 @@
 // value, or a storage access failure (including `QuotaExceededError` on
 // write) all fall back to the documented default and never throw.
 
+import { PANEL_WIDTH_STORAGE_KEY, readSavedPanelWidth } from "../components/panes/pane-split-store.ts";
 import {
   DEFAULT_METRE_SETTINGS,
   type MetreSettingsState,
@@ -31,7 +32,7 @@ export interface StorageLike {
 }
 
 export const SETTINGS_STORAGE_KEY = "pk.metre.settings";
-export const BOARD_WIDTH_STORAGE_KEY = "pk.metre.board.width";
+export const BOARD_WIDTH_STORAGE_KEY = PANEL_WIDTH_STORAGE_KEY;
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "pk.metre.sidebar.collapsed";
 export const PINNED_SESSIONS_STORAGE_KEY = "pk.metre.sidebar.pinned";
 
@@ -102,19 +103,11 @@ export function writeMetreSettings(storage: StorageLike, state: MetreSettingsSta
 
 /**
  * Reads the persisted board width, clamped into range. Returns `null` when
- * nothing was saved yet (first open) or the persisted value is not a
- * finite number, so the caller can supply its own first-run default.
+ * nothing was saved yet or the saved width is not a positive integer.
  */
 export function readBoardWidth(storage: StorageLike): number | null {
-  const raw = readRaw(storage, BOARD_WIDTH_STORAGE_KEY);
-  if (raw === null) {
-    return null;
-  }
-  const value = Number.parseInt(raw, 10);
-  if (!Number.isFinite(value)) {
-    return null;
-  }
-  return clampBoardWidth(value);
+  const value = readSavedPanelWidth(storage);
+  return value === null ? null : clampBoardWidth(value);
 }
 
 /** Persists the board width, clamped to range. Silently no-ops on a storage write failure. */

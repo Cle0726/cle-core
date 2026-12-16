@@ -1,18 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  createPickerCatalogLoader,
   formatModelContext,
   groupedPresentationModels,
-  hiddenPickerModel,
-  idBrand,
-  installPickerCatalogGlobal,
-  modelBrand,
-  modelGroup,
-  PICKER_CATALOG_GLOBAL_KEY,
   recentModels,
   rememberModel,
-  unnamedModel,
+} from "../../lib/model-picker/catalog-order.ts";
+import {
+  createPickerCatalogLoader,
+  installPickerCatalogGlobal,
+  PICKER_CATALOG_GLOBAL_KEY,
 } from "./model-catalog-presentation.ts";
+import { hiddenPickerModel, idBrand, modelBrand, modelGroup, unnamedModel } from "./model-display.ts";
 
 function memory() {
   const data = new Map<string, string>();
@@ -119,10 +117,16 @@ describe("catalog api", () => {
     expect(await load("main")).toEqual([{ id: "gpt-5", provider: "a" }]);
     await load("main");
     expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls[0]).toEqual(["chat.metadata", { agentId: "main", timeoutMs: 15000 }]);
+    expect(request.mock.calls[0]).toEqual(["chat.metadata", { agentId: "main" }, 15_000]);
     clock = 300_001;
     await expect(load("main")).rejects.toThrow("down");
     await expect(load("main")).resolves.toEqual([]);
+  });
+
+  it("keeps timeout out of the payload even without an agent id", async () => {
+    const request = vi.fn().mockResolvedValue({ models: [] });
+    await createPickerCatalogLoader(() => request)("");
+    expect(request).toHaveBeenCalledWith("chat.metadata", {}, 15_000);
   });
 
   it("rejects while the gateway is not ready", async () => {

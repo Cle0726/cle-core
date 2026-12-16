@@ -15,7 +15,7 @@ export interface Palette {
 }
 
 export interface MetreDeps {
-  win: Window;
+  win: Window & typeof globalThis;
   doc: Document;
 }
 
@@ -181,10 +181,11 @@ export function createMetreTransition(deps: MetreDeps): MetreTransition {
     overlay.setAttribute("aria-live", "polite");
     overlay.setAttribute("aria-label", label);
     const cv = doc.createElement("canvas") as HTMLCanvasElement;
-    const g = cv.getContext?.("2d");
-    if (!g) {
+    const g2d = cv.getContext?.("2d");
+    if (!g2d) {
       return null;
     }
+    const g = g2d;
     overlay.append(cv);
     Object.assign(overlay.style, {
       position: "fixed",
@@ -574,7 +575,7 @@ export function createMetreTransition(deps: MetreDeps): MetreTransition {
     }
     const { overlay, st, paint, mid, H } = s;
     let alive = true;
-    let cued: () => void;
+    let cued!: () => void;
     st.ex = 0;
     const release = (): void => {
       alive = false;

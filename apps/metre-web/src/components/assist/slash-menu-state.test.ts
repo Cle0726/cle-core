@@ -72,6 +72,15 @@ describe("moveSlashMenuHighlight", () => {
     expect(moveSlashMenuHighlight(open, "next", 0)).toBe(open);
   });
 
+  it.each(["next", "previous"] as const)("moves %s from the displayed row after a list shrinks", (direction) => {
+    const state = moveSlashMenuHighlight(openSlashMenu(), "previous", COMMANDS.length);
+    const visible = COMMANDS.slice(0, 3);
+    expect(resolveHighlightedSlashCommand(state, visible)).toBe(visible[2]);
+
+    const moved = moveSlashMenuHighlight(state, direction, visible.length);
+    expect(resolveHighlightedSlashCommand(moved, visible)).toBe(visible[direction === "next" ? 0 : 1]);
+  });
+
   it("wraps forward past the last row to the first", () => {
     let state = openSlashMenu();
     state = moveSlashMenuHighlight(state, "next", 3); // 0 -> 1

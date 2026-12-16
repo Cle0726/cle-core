@@ -176,6 +176,28 @@ export function createMetreLibrary(deps: MetreLibraryDeps): MetreLibrary {
     note.setAttribute("role", "status");
     box.append(head, note, body);
     panel.append(box);
+    // Tab 只在预览边界回绕；载入中和错误态只有关闭键可聚焦。
+    panel.addEventListener("keydown", (event) => {
+      if (
+        event.key !== "Tab" ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.isComposing ||
+        // oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+        event.keyCode === 229
+      ) {
+        return;
+      }
+      const last =
+        body.querySelector<HTMLElement>(".pk-mlib-preview__text") ??
+        (body.tabIndex === 0 ? body : close);
+      if (event.target === (event.shiftKey ? close : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : close).focus();
+      }
+    });
     panel.addEventListener("click", (event) => {
       if (event.target === panel) {
         closePanel();
@@ -215,6 +237,7 @@ export function createMetreLibrary(deps: MetreLibraryDeps): MetreLibrary {
       const img = el("img", "pk-mlib-preview__image") as HTMLImageElement;
       img.src = result.dataUrl;
       img.alt = name;
+      body.tabIndex = 0;
       body.append(img);
       note.hidden = true;
       return "image";

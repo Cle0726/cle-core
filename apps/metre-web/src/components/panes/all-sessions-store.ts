@@ -83,7 +83,13 @@ export function buildAllSessionsView(
   sessions: readonly SessionRow[],
   filter: SessionFilter = "all",
 ): AllSessionsView {
-  const tree = filterSessionTree(buildSessionTree(sessions), filter);
+  // Normalize before filtering so the filter and the row mark see the same run state.
+  const rowsWithRunState = sessions.map((row) =>
+    !row?.hasActiveRun && Array.isArray(row?.activeRunIds) && row.activeRunIds.length > 0
+      ? { ...row, hasActiveRun: true }
+      : row,
+  );
+  const tree = filterSessionTree(buildSessionTree(rowsWithRunState), filter);
   const flat = flattenSessionTree(tree);
   const rows = flat.map(toRow);
   const visible = rows.slice(0, MAX_VISIBLE_ROWS);

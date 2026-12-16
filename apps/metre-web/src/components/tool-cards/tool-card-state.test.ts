@@ -121,6 +121,25 @@ describe("truncateCardOutput", () => {
     expect(result.originalChars).toBe(OUTPUT_MAX_CHARS + 500);
   });
 
+  it("does not split a Unicode code point across the character limit", () => {
+    const head = "x".repeat(OUTPUT_MAX_CHARS - 1);
+    const raw = head + "\u{1F642}z";
+    const result = buildToolCardView("ev-1", { name: "read", stdout: raw }).output;
+    expect(result.text.length).toBe(head.length);
+    expect(result).toEqual({ text: head, truncated: true, originalLines: 1, originalChars: raw.length });
+  });
+
+  it("keeps a complete pair which fits exactly, even with a following character", () => {
+    const fits = "x".repeat(OUTPUT_MAX_CHARS - 2) + "\u{1F642}";
+    expect(truncateCardOutput(fits).truncated).toBe(false);
+    expect(truncateCardOutput(fits + "z").text).toBe(fits);
+  });
+
+  it("does not rewrite an existing unpaired code unit at the cutoff", () => {
+    const head = "x".repeat(OUTPUT_MAX_CHARS - 1) + "\ud83d";
+    expect(truncateCardOutput(head + "z").text).toBe(head);
+  });
+
   it("does not mark truncated when exactly at both limits", () => {
     const lines = Array.from({ length: OUTPUT_MAX_LINES }, () => "a");
     const raw = lines.join("\n");
@@ -173,6 +192,36 @@ describe("buildToolCardView", () => {
     expect(view.title).toBe("bash");
     expect(view.expanded).toBe(false);
     expect(view.output).toEqual({ text: "", truncated: false, originalLines: 0, originalChars: 0 });
+  });
+
+  it.each([
+    ["read", "read", "读取"],
+    ["write_file", "write", "写入"],
+    ["web_fetch", "network", "联网"],
+    ["web_search", "network", "联网"],
+    ["mcp__tools__WEB_FETCH", "network", "联网"],
+    ["git fetch", "git", "提交"],
+    ["search", "search", "查找"],
+    ["mcp__web__search", "search", "查找"],
+    ["bash", "command", "命令"],
+    ["custom-task", "other", "工具"],
+  ])("classifies the tool field used for the %s card title", (tool, kind, kindLabel) => {
+    const view = buildToolCardView("event-tool-name", { tool, status: "completed" });
+    expect(view).toMatchObject({ title: tool, kind, kindLabel, status: "done" });
+  });
+
+  it("uses the same tool-name precedence for the badge and title", () => {
+    const card = (names: Record<string, string>) => buildToolCardView("event-tool-precedence", names);
+    expect(card({ toolName: "read", name: "write", command: "bash", tool: "git" }))
+      .toMatchObject({ title: "read", kind: "read" });
+    expect(card({ toolName: "", name: "write", command: "bash", tool: "git" }))
+      .toMatchObject({ title: "write", kind: "write" });
+    expect(card({ name: "", command: "bash", tool: "git" }))
+      .toMatchObject({ title: "bash", kind: "command" });
+    expect(card({ name: "custom-task", tool: "read" }))
+      .toMatchObject({ title: "custom-task", kind: "other" });
+    expect(card({ toolName: "", name: "", command: "", tool: "" }))
+      .toMatchObject({ title: "工具调用", kind: "other" });
   });
 
   it("builds a done card carrying truncated stdout", () => {

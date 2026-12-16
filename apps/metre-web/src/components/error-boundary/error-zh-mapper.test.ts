@@ -33,6 +33,31 @@ describe("classifyError", () => {
     expect(classifyError({ code: "401" })).toBe("auth-expired");
   });
 
+  it.each(["ECONNRESET", "ECONNREFUSED"])("shows the same disconnect feedback for %s in code or message", (code) => {
+    const { title, suggestion } = mapError({ message: code });
+    for (const value of [code, "  " + code.toLowerCase() + "\t"]) {
+      const mapped = mapError({ code: value });
+      expect(mapped).toMatchObject({ category: "disconnected", title, suggestion });
+      expect(mapped.sanitizedDetail).toBe(mapError({}).sanitizedDetail);
+    }
+  });
+
+  it("keeps more specific feedback ahead of a disconnect code", () => {
+    for (const code of ["ECONNRESET", "ECONNREFUSED"]) {
+      expect(classifyError({ code, message: "请求过于频繁" })).toBe("rate-limited");
+      expect(classifyError({ code, message: "协议不匹配" })).toBe("protocol-mismatch");
+      expect(classifyError({ code, message: "请求已超时" })).toBe("network-timeout");
+    }
+  });
+
+  it("does not search arbitrary structured codes or infer a disconnect from a generic failure", () => {
+    for (const code of ["OTHER_ECONNRESET", "ECONNREFUSED_LATER", "ECONNRESET: 1", "ENOTFOUND"]) {
+      expect(classifyError({ code })).toBe("unknown");
+    }
+    expect(classifyError({ name: "NetworkError" })).toBe("unknown");
+    expect(classifyError({ message: "Failed to fetch" })).toBe("unknown");
+  });
+
   it("falls back to keyword matching when no code is present", () => {
     expect(classifyError({ message: "Unauthorized: token expired" })).toBe("auth-expired");
     expect(classifyError({ message: "登录状态已失效" })).toBe("auth-expired");

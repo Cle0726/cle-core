@@ -657,7 +657,7 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
           idempotencyKey: h.uid(),
           message: `请解释我现在这一步，沿用这张实验图，不要新建相同的组件。\nactivity_id: ${record.id}\n${JSON.stringify(deviceContext(record))}\n说明当前输入、结果和适用条件，操作过不代表已经掌握。`,
         });
-        view.say("已把当前实验状态交给碧珑");
+        view.say("已把当前实验状态交给碧琪");
       } catch (error) {
         view.say(
           error instanceof Error ? error.message || "暂时无法发送问题" : "暂时无法发送问题",
@@ -671,7 +671,12 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
     view.draw();
   }
 
-  function showImage(image: { url: string; alt: string; caption: string }, h: DeviceHost): void {
+  function showImage(
+    image: { url: string; alt: string; caption: string },
+    h: DeviceHost,
+    opener: HTMLButtonElement,
+  ): void {
+    const restoreFocus = opener.matches(":focus");
     const dialog = E("dialog", "pld-lightbox");
     const close = h.button("关闭", () => {
       dialog.close();
@@ -682,7 +687,19 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
     img.alt = image.alt;
     img.referrerPolicy = "no-referrer";
     dialog.append(close, img, hint(image.caption || image.alt));
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.addEventListener(
+      "close",
+      () => {
+        dialog.remove();
+        // Native focus restoration cannot return to a thumbnail that failed while open.
+        if (restoreFocus && opener.isConnected && opener.hidden && doc.activeElement === doc.body) {
+          opener.parentElement
+            ?.querySelector<HTMLButtonElement>(".pld-image-error button")
+            ?.focus();
+        }
+      },
+      { once: true },
+    );
     dialog.addEventListener("click", (e) => {
       if (e.target === dialog) {
         dialog.close();
@@ -732,7 +749,7 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
         .forEach((p) => copy.append(E("p", "", p)));
       if (card.image) {
         const cardImage = card.image;
-        const zoom = h.button("", () => showImage(cardImage, h), "pld-image-button");
+        const zoom = h.button("", () => showImage(cardImage, h, zoom), "pld-image-button");
         const load = (): void => {
           const img = E("img");
           img.alt = cardImage.alt;
@@ -744,17 +761,23 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
           img.addEventListener(
             "error",
             () => {
+              const zoomFocused = zoom.matches(":focus");
               zoom.hidden = true;
               const errorBox = E("div", "pld-image-error");
-              errorBox.append(
-                hint("图片暂时未载入"),
-                h.button("重试图片", () => {
-                  errorBox.remove();
-                  zoom.hidden = false;
-                  load();
-                }),
-              );
+              const retry = h.button("重试图片", () => {
+                const retryFocused = retry.matches(":focus");
+                errorBox.remove();
+                zoom.hidden = false;
+                load();
+                if (retryFocused) {
+                  zoom.focus();
+                }
+              });
+              errorBox.append(hint("图片暂时未载入"), retry);
               media.append(errorBox);
+              if (zoomFocused) {
+                retry.focus();
+              }
             },
             { once: true },
           );

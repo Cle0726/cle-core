@@ -411,3 +411,29 @@ describe("ThreadRpcClient write operations reject while disconnected", () => {
     await expect(client.metreLock()).rejects.toBeInstanceOf(ThreadRpcRequestError);
   });
 });
+
+describe("replay synchronization boundary", () => {
+  const replay = { threadId: "a", mode: "delta", events: [], lastSequence: 1, synchronized: true };
+
+  it("does not acknowledge an incomplete replay", () => {
+    expect(parseReplayResult({ ...replay, synchronized: false })).toBeNull();
+    expect(parseReplayResult({ ...replay, events: null })).toBeNull();
+  });
+
+  it("rejects cursors which cannot identify an event position", () => {
+    for (const lastSequence of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parseReplayResult({ ...replay, lastSequence })).toBeNull();
+    }
+  });
+
+  it("does not accept a different thread's response", async () => {
+    const { client } = makeClient({ request: async () => replay });
+    await expect(client.replayEvents("b")).rejects.toBeInstanceOf(ThreadRpcRequestError);
+  });
+
+  it("rejects a batch containing an event from another thread or past the cursor", () => {
+    const event = { threadId: "b", sequence: 1, kind: "agent" };
+    expect(parseReplayResult({ ...replay, events: [event] })).toBeNull();
+    expect(parseReplayResult({ ...replay, events: [{ ...event, threadId: "a", sequence: 2 }] })).toBeNull();
+  });
+});

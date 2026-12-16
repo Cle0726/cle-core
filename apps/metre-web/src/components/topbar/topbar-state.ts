@@ -85,9 +85,11 @@ export interface TopbarViewModelInput {
 
 export function buildTopbarViewModel(input: TopbarViewModelInput): TopbarViewModel {
   const titleHidden = input.locked;
+  // Test for content without stripping intentional spaces or joiners from real titles.
+  const label = input.sessionLabel;
   const rawTitle =
-    input.sessionLabel !== undefined && input.sessionLabel.length > 0
-      ? input.sessionLabel
+    label && /[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(label)
+      ? label
       : DEFAULT_SESSION_TITLE;
   const runningCount = Math.max(0, input.runningCount);
   return {
