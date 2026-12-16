@@ -701,6 +701,10 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     started = true;
     if (visibilityState() === "hidden") {
       hiddenSince = now();
+    } else if (bridgeRefCount === 0) {
+      // A return to visible may have gone unobserved while no pane was mounted.
+      // Only a delivered visibilitychange marks a hide; it may still be queued.
+      nativeDocumentWasHidden = false;
     }
     doc?.addEventListener("visibilitychange", handleVisibilityChange);
     win?.addEventListener("pageshow", handlePageShow);
