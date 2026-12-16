@@ -38,7 +38,7 @@ export { SIDEBAR_TOGGLE_ARCHIVE_EVENT, SIDEBAR_TOGGLE_PIN_EVENT };
 
 /** Minimal injected RPC interface -- structurally compatible with the real gateway client. */
 export interface SidebarRpcClient {
-  request<T = unknown>(method: string, params?: unknown): Promise<T>;
+  request(method: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
 }
 
 /** A session row plus the pin/archive/unread flags the gateway reports. */
@@ -167,6 +167,18 @@ export class SidebarManagementBridge {
       pendingKeys: Array.from(this.pendingKeys),
       lastError: this.lastError,
     };
+  }
+
+  /**
+   * Raw pinned/archived flags for every known session, unfiltered by the
+   * bridge's own `filter`/`keyword` -- unlike `getSnapshot().groups`, a host
+   * that does its own status-filtered rendering (e.g. `<metre-sidebar-panel>`
+   * via `roots` + `metaByKey`) needs this un-narrowed view so a session
+   * excluded by the bridge's current filter still reports its true
+   * pinned/archived state once that filter changes.
+   */
+  getMetaByKey(): ReadonlyMap<string, SidebarSessionMeta> {
+    return this.metaByKey;
   }
 
   private isPinned(key: string): boolean {

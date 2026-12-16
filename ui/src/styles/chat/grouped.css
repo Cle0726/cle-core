@@ -519,6 +519,13 @@ img.chat-avatar {
   }
 }
 
+/* K6 stream-fx: the host renders the streaming cursor itself. While the legacy
+   laolao-stream-fx.js is still loaded it appends a second cursor after ours;
+   show only the native one. */
+.chat-bubble > .pinkie-stream-cursor[data-cle-cursor] ~ .pinkie-stream-cursor {
+  display: none;
+}
+
 /* ── Message metadata (tokens, cost, model, context %) ── */
 .msg-meta {
   display: inline-flex;
@@ -616,7 +623,9 @@ details.msg-meta:not([open]) .msg-meta__details {
   font-family: var(--font-mono, monospace);
 }
 
+/* 模型标签排在时间前面：碧琪皮肤里时间平时透明（悬停才显示）却仍占宽度，排在前面会把标签推离正文左缘。 */
 .msg-meta__summary .msg-meta__model {
+  order: -1;
   padding: 0 5px;
   border-radius: var(--radius-sm, 4px);
   opacity: 0.7;

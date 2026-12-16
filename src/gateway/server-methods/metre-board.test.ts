@@ -182,6 +182,7 @@ describe("metre board gateway handlers", () => {
       "metre.board.resume",
       "metre.board.snapshot",
       "metre.board.stopAll",
+      "metre.subagent.stop",
     ]);
   });
 
@@ -201,6 +202,8 @@ describe("metre board gateway handlers", () => {
       phase: "before",
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
       rawCount: 0,
+      stale: false,
+      staleVoiceCount: 0,
       lastSequence: 0,
     });
   });

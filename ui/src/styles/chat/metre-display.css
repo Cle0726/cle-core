@@ -1,30 +1,38 @@
 /* K6-26: Metre-mode chat display patches, ported from laolao-metre-display.css
  * (build/quick-run/对比-主流-Metre-1124.md 第十四节). Only applies under
- * data-laolao-mode="metre"; the other five modes are untouched.
+ * data-laolao-mode="metre"; the other five modes are untouched. No override
+ * flags, no scripts: every rule wins on its own specificity.
  *
- * Of the source file's 7 blocks, only two are ported here:
- * - B-I3 / B-I4 (thumbnail minimum box + crop): the target selector
- *   (.chat-thread .chat-message-image) matches real cle-core markup.
- * - B-I6 (broken-image placeholder): same selector, same reasoning.
+ * Ported 1:1 (same selectors, same values; metre variables get the same
+ * fallbacks as the rest of this file):
+ * - B-M1 wide tables. In the legacy head, entering Metre disabled
+ *   laolao-redesign.css; the native skin-redesign table rules cannot be
+ *   switched off, so the Metre numbers (>= 4 columns: 84px / 196px) must win
+ *   here, which they do on specificity.
+ * - B-I3 / B-I4 thumbnail minimum box + crop, B-I6 broken-image placeholder.
+ * - B-A1 one delivery card per row under the shared 920px breakpoint.
+ * - pk-mq-born: the 1ms queue-appear animation laolao-metre-queue.js listens
+ *   for (animationstart) to paint a queued item in the same frame; cle-core
+ *   renders .chat-queue / .chat-queue__item itself (chat-composer.ts).
+ * - T3#5 copy-key dedupe and T3#6 user footer / key row / edit box. The key row
+ *   (.pinkie-msg-row) is native markup (chat-message.ts); the edit box
+ *   (.pinkie-msg-edit, [data-pinkie-editing]) is drawn by
+ *   laolao-message-actions.js, which still ships, so the rules stay with it.
  *
- * The rest are intentionally NOT ported (see metre-display.test.ts):
- * - B-M1 (wide table min-width) is already covered by the equivalent
- *   global rule in skin-redesign.css.
- * - B-I2 (image viewer colors) is already migrated verbatim into
- *   chat/image-viewer.css.
- * - B-A1 (attachment card breakpoint) assumed a grid container and an
- *   .is-media class; cle-core's .chat-assistant-attachments is a flex
- *   column (grid-template-columns would be a no-op) and distinguishes
- *   image/video cards with the data-laolao-material-kind attribute, not
- *   a class — porting the source rule verbatim would be dead code that
- *   also inverts the intended image/video exemption.
- * - The queue-appear animation (pk-mq-born) exists only to give an
- *   external injection script an animationstart hook; cle-core has no
- *   such script and no listener, so the animation would be inert.
- * - T3#5 / T3#6 (copy-button dedupe, user message footer/edit box)
- *   target .pinkie-msg-row / .pinkie-msg-edit / [data-pinkie-editing],
- *   which do not exist anywhere in cle-core's own message action row or
- *   edit flow (.chat-message-actions-row is the real implementation). */
+ * Not ported: B-I2 image-viewer colours (already in chat/image-viewer.css). */
+
+/* B-M1 wide tables (>= 4 columns, same numbers as the legacy redesign rule) */
+html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table {
+  box-sizing: border-box;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td) {
+  min-width: 84px;
+}
+html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td):nth-child(n+3) {
+  min-width: 196px;
+}
 
 /* B-I3 / B-I4: give the native 300×200 contain thumbnail a minimum box so
    extreme aspect ratios don't collapse to a sliver; crop from the top
@@ -55,4 +63,58 @@ html[data-laolao-mode="metre"] .chat-thread .chat-message-image::after {
   background: var(--metre-surface, var(--bg-elevated));
   color: var(--metre-muted, var(--muted));
   font: 400 12px/1.2 var(--metre-sans, system-ui, sans-serif);
+}
+
+/* B-A1: narrow windows (the Metre skin's 920px breakpoint) put one delivery
+   card per row; media cards and single cards keep their layout. */
+@media (max-width: 920px) {
+  html[data-laolao-mode="metre"] .chat-bubble .chat-assistant-attachments:has(> .laolao-delivery-card):not(:has(> .laolao-delivery-card.is-media)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Queue appear hook for laolao-metre-queue.js (animationstart, name pk-mq-born). */
+html[data-laolao-mode="metre"] :is(.chat-queue, .chat-queue__item) {
+  animation: pk-mq-born 1ms;
+}
+@keyframes pk-mq-born {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* T3#5: hide the native "copy as Markdown" key when the message key row has
+   its own copy key (the tooltip wrapper is display: contents). */
+html[data-laolao-mode="metre"] .chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > openclaw-tooltip > .chat-copy-btn {
+  display: none;
+}
+
+/* T3#6: the key row sits over the footer timestamp; give the footer room
+   (2 × 26 + 2 gap + 8 = 62px) and lift the row. */
+html[data-laolao-mode="metre"] .chat-group.user:has(.pinkie-msg-row) .chat-group-footer {
+  padding-right: 62px;
+  box-sizing: border-box;
+}
+html[data-laolao-mode="metre"] .chat-group.user .chat-bubble > .pinkie-msg-row {
+  z-index: 1;
+}
+
+/* T3#6: at 820px the edit box (min-width min(520px, 70vw)) overflowed the
+   752px Metre column; while editing, the group spans the column and the
+   bubble is at most 520px. */
+html[data-laolao-mode="metre"] .chat-group.user:has(.chat-bubble[data-pinkie-editing]) .chat-group-messages {
+  width: 100%;
+  max-width: 100%;
+}
+html[data-laolao-mode="metre"] .chat-group.user .chat-bubble[data-pinkie-editing] {
+  box-sizing: border-box;
+  width: min(520px, 100%);
+  max-width: 100%;
+}
+html[data-laolao-mode="metre"] .chat-group.user .chat-bubble[data-pinkie-editing] .pinkie-msg-edit {
+  min-width: 0;
+  width: 100%;
 }

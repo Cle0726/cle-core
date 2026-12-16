@@ -94,6 +94,8 @@ export type RunNotifyControllerApi = {
   setNotifyPrefs: (value: unknown) => void;
   /** Current marks, title prefix and last one-shot effects. */
   getSnapshot: () => RunNotifySnapshot;
+  /** Start time of the session's current run, or 0 when it is not running. */
+  getRunStartedAt: (sessionKey: string) => number;
   /** Re-run the "already told" pruning; returns how many entries were dropped. */
   pruneTold: () => number;
   dispose: () => void;
@@ -412,6 +414,7 @@ export function createRunNotifyController(
     setPrefs,
     setNotifyPrefs,
     getSnapshot: snapshot,
+    getRunStartedAt: (sessionKey: string) => runs.get(sessionKey)?.startedAt ?? 0,
     pruneTold,
     dispose,
   };

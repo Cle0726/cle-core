@@ -22,7 +22,9 @@ import {
   formatThinkingOverrideLabel,
   resolveChatThinkingSelectState,
 } from "../../../lib/chat/thinking.ts";
+import { saveTierChoice, setEnhancement } from "../../../lib/model-picker/reasoning-tiers.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
+import { toModelLikes } from "../model-catalog-presentation.ts";
 import { modelSelectionPatch } from "../model-family-folding.ts";
 import {
   familyForModelRef,
@@ -30,16 +32,10 @@ import {
   familyTierFor,
   findFoldedOptionIndex,
   foldChatModelOptions,
-  toModelLikes,
   type FamilySliderStop,
   type FoldedModelOption,
 } from "../model-picker-family.ts";
-import {
-  resolveNineTier,
-  selectNineTier,
-  writeEnhancement,
-  writeTierChoice,
-} from "../reasoning-tiers.ts";
+import { resolveNineTier, selectNineTier } from "../reasoning-tiers.ts";
 
 // Ported from the injection's model-option click handler (laolao-model-picker.js):
 // selecting a model re-runs `modelSelectionPatch`. A plain model keeps the workbuddy
@@ -1344,8 +1340,9 @@ function renderChatModelReasoningSelect(params: {
                 if (nine && draft.tier !== undefined) {
                   // The tier is the user's choice; the wire level is what was just sent.
                   const storage = getSafeLocalStorage();
-                  writeEnhancement(storage, sessionKey, draft.tier);
-                  writeTierChoice(
+                  const enhanced = draft.tier === "max" || draft.tier === "ultra";
+                  setEnhancement(storage, sessionKey, enhanced ? draft.tier : "");
+                  saveTierChoice(
                     storage,
                     sessionKey,
                     draft.tier

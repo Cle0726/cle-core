@@ -47,6 +47,15 @@ import {
 import { renderWelcomeState } from "./components/chat-welcome.ts";
 import { describeRunStatus } from "./run-status-describe.ts";
 
+// unit tests run with isolate: false, so an earlier file in this worker (for
+// example chat-timeline-render.test.ts) may have already evaluated
+// ./components/chat-message.ts for real, which defeats the vi.mock calls in
+// this file. Drop the module cache before this file's imports are evaluated so
+// the graph below is re-imported with this file's mocks applied.
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
 const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
   vi.fn(async (state: ChatHeaderTestState) => {
     const agentId = state.agentsSelectedId ?? "main";
@@ -57,6 +66,12 @@ const refreshVisibleToolsEffectiveForCurrentSessionMock = vi.hoisted(() =>
     state.toolsEffectiveResult = { agentId, profile: "coding", groups: [] };
   }),
 );
+// None of the composer, routing or timeline-view behaviors under test require
+// the optional math renderer's stylesheet or browser-side math typesetting.
+vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
+  renderMarkdownMath: () => {},
+  hasPendingMath: () => false,
+}));
 const buildChatItemsMock = vi.hoisted(() =>
   vi.fn((props: { messages: unknown[]; stream: string | null; streamStartedAt: number | null }) => {
     if (
@@ -208,7 +223,12 @@ vi.mock("./chat-thread.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("./components/chat-message.ts", () => ({
+vi.mock("./components/chat-message.ts", async (importOriginal) => ({
+  // Keep the real exports this file does not override: with isolate: false an
+  // earlier or later file in the same worker can evaluate chat-message.ts
+  // through this mock, and a closed factory hides renderGroupedMessage from
+  // chat-timeline-render.ts.
+  ...(await importOriginal<typeof import("./components/chat-message.ts")>()),
   editingMessageSignature: () => "[]",
   getAssistantAttachmentAvailabilityRenderVersion: () => assistantAttachmentRenderVersionMock.value,
   renderMessageGroup: renderMessageGroupMock,
@@ -638,6 +658,25 @@ function renderChatView(overrides: Partial<Parameters<typeof renderChat>[0]> = {
 }
 
 describe("run status composer integration", () => {
+  it("does not render the fallback status alongside the native status bar", () => {
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, startedAt: 1000 },
+      plan: {
+        items: [
+          { text: "一", status: "completed" },
+          { text: "二", status: "in_progress" },
+        ],
+      },
+    });
+    const container = renderChatView({
+      pinkieRunStatus: view,
+      runStatus: { phase: "in-progress", runId: "r", sessionKey: "main", occurredAt: 1000 },
+    });
+    expect(container.querySelectorAll(".pk-run")).toHaveLength(1);
+    expect(container.querySelector(".agent-chat__run-status")).toBeNull();
+  });
+
   it("renders a plan status and invokes stop only after a click", () => {
     const action = vi.fn();
     const view = describeRunStatus({
@@ -4345,6 +4384,57 @@ describe("right-click Reply", () => {
   });
 });
 
+it("updates live process slots when only the pane snapshot version changes", async () => {
+  const key = "pinkie:process:main:run:fresh";
+  const item = {
+    kind: "group",
+    role: "assistant",
+    key,
+    messages: [],
+    timestamp: 1,
+    isProcessCard: true,
+    processRows: [],
+    processRowCount: 1,
+    processLive: true,
+  };
+  const items = [item] as unknown as ReturnType<typeof buildChatItemsMock>;
+  const { createProcessCardController } = await import("./process-card-controller.ts");
+  const controller = createProcessCardController({
+    getSessionKey: () => "main",
+    resolveCardKey: () => key,
+    reducedMotion: () => true,
+    storage: { getItem: () => null, setItem: () => {} },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    controller.start();
+    const emit = (stream: string, data: Record<string, unknown>) =>
+      controller.handleGatewayEvent("agent", { stream, data, runId: "fresh", sessionKey: "main" });
+    const props = createChatProps({ getProcessSnapshot: (id) => controller.getSnapshot(id) });
+    const paint = async (version: number) => {
+      buildChatItemsMock.mockReturnValueOnce(items);
+      render(renderChat({ ...props, processCardRenderVersion: version }), host);
+      await Promise.all(
+        [...host.querySelectorAll("laolao-process-status,laolao-process-thinking")].map(
+          (node) => (node as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete,
+        ),
+      );
+    };
+    emit("lifecycle", { phase: "start" });
+    await paint(1);
+    expect(host.querySelector(".pinkie-thinking__text")).toBeNull();
+    emit("thinking", { delta: "real update" });
+    emit("tool", { phase: "start", name: "read" });
+    await paint(2);
+    expect(host.querySelector(".pinkie-thinking__text")?.textContent).toBe("real update");
+    expect(host.querySelector(".pinkie-status-pill")?.getAttribute("data-state")).toBe("working");
+  } finally {
+    controller.dispose();
+    host.remove();
+  }
+});
+
 describe("chat model controls: effort families (K6-11)", () => {
   const familyModels: ModelCatalogEntry[] = [
     { id: "foo-low", name: "Foo Low", provider: "acme", reasoning: true },
@@ -4373,6 +4463,22 @@ describe("chat model controls: effort families (K6-11)", () => {
     );
     expect(options[0]?.getAttribute("aria-selected")).toBe("true");
     expect(options[1]?.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("keeps just one folded option selected for an endpoint with mixed casing", () => {
+    const { state } = createChatHeaderState({
+      model: "Foo-High",
+      modelProvider: "acme",
+      models: familyModels,
+    });
+    const container = document.createElement("div");
+    render(renderChatModelControls(createChatModelControlsProps(state)), container);
+    const selected = container.querySelectorAll<HTMLElement>(
+      '[data-chat-model-option][aria-selected="true"]',
+    );
+    expect(Array.from(selected, (button) => button.dataset.chatModelOption)).toEqual([
+      "acme/foo-low",
+    ]);
   });
 
   it("names the family and its tier on the trigger", () => {

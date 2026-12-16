@@ -10,8 +10,9 @@
 // informational only (see METRE-BOARD-SPEC.md 三 3.3 / 六(2)'s "dead button"
 // finding) -- it renders as a label, never a `<button>`.
 
-import { LitElement, css, html, type CSSResultGroup, type TemplateResult } from "lit";
+import { LitElement, css, html, type CSSResultGroup, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { AllSessionsMark, AllSessionsRow, AllSessionsView } from "./all-sessions-store.js";
 import type { SessionFilter } from "../../state/session-tree-store.js";
 import { formatCostUsd, formatTokenCount } from "../telemetry/usage.js";
@@ -71,6 +72,48 @@ export class MetreAllSessionsBoard extends LitElement {
       border: 1px solid var(--metre-line);
       background: var(--metre-card);
       padding: 16px;
+    }
+
+    /* Panel title row, same geometry as <metre-ensemble-board>'s .board-head. */
+    .board-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .board-title {
+      margin: 0;
+      min-width: 0;
+      font: 400 22px/1.2 var(--metre-serif, Georgia, serif);
+      color: var(--metre-text, #1b1a18);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .close-btn {
+      appearance: none;
+      width: 30px;
+      height: 30px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--metre-muted, #77736b);
+      cursor: pointer;
+    }
+    .close-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+    .close-btn:hover {
+      background: var(--metre-hover, #f0eee6);
+      color: var(--metre-text, #1b1a18);
+    }
+    .close-btn:focus-visible {
+      outline: 2px solid var(--metre-accent, #2f4bb0);
+      outline-offset: 2px;
     }
 
     .header {
@@ -252,6 +295,23 @@ export class MetreAllSessionsBoard extends LitElement {
 
   @state() private expandedKeys: ReadonlySet<string> = new Set();
 
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("view") ? this.shadowRoot?.activeElement : null;
+    super.update(changed);
+
+    // Moving a keyed row can blur its button even though repeat kept the node.
+    // Never redirect focus from a new owner or to a replacement row.
+    if (
+      focused instanceof HTMLButtonElement &&
+      focused.isConnected &&
+      focused.matches(".row-title, .usage-toggle") &&
+      this.shadowRoot?.contains(focused) &&
+      this.ownerDocument.activeElement === this.ownerDocument.body
+    ) {
+      focused.focus({ preventScroll: true });
+    }
+  }
+
   private emitFilter(value: SessionFilter): void {
     this.dispatchEvent(
       new CustomEvent("metre-all-sessions-filter", {
@@ -293,11 +353,41 @@ export class MetreAllSessionsBoard extends LitElement {
   protected override render(): TemplateResult {
     return html`
       <div class="board">
-        ${this.renderHeader()}
-        ${this.renderBody()}
+        ${this.renderHead()} ${this.renderHeader()} ${this.renderBody()}
       </div>
     `;
   }
+
+  /** Title row + close, matching the 总谱 dock; closing goes through the host's `workbench-close`. */
+  private renderHead(): TemplateResult {
+    return html`
+      <div class="board-head">
+        <h2 class="board-title">全部会话</h2>
+        <button
+          type="button"
+          class="close-btn"
+          aria-label="收起全部会话"
+          title="收起"
+          @click=${this.handleClose}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M5 5l10 10M15 5L5 15" />
+          </svg>
+        </button>
+      </div>
+    `;
+  }
+
+  private readonly handleClose = (): void => {
+    this.dispatchEvent(new CustomEvent("workbench-close", { bubbles: true, composed: true }));
+  };
 
   private renderHeader(): TemplateResult {
     const view = this.view;
@@ -309,6 +399,7 @@ export class MetreAllSessionsBoard extends LitElement {
               <button
                 type="button"
                 class="filter-pill ${this.filter === pill.value ? "active" : ""}"
+                aria-pressed=${this.filter === pill.value}
                 @click=${() => this.emitFilter(pill.value)}
               >
                 ${pill.label}
@@ -334,7 +425,9 @@ export class MetreAllSessionsBoard extends LitElement {
       return html`<p class="placeholder">${this.loading ? "正在读取全部会话…" : "暂无会话数据"}</p>`;
     }
     return html`
-      <div class="rows">${view.rows.map((row) => this.renderRow(row))}</div>
+      <div class="rows">
+        ${repeat(view.rows, (row) => row.key, (row) => this.renderRow(row))}
+      </div>
       ${view.hiddenCount > 0 ? html`<p class="hidden-label">+${view.hiddenCount} 条未展开</p>` : ""}
     `;
   }

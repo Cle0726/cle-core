@@ -50,6 +50,9 @@ export interface BackgroundWorkRecord {
 }
 
 export interface SessionRow {
+  readonly thinkingLevel?: string;
+  readonly thinkingDefault?: string;
+  readonly thinkingLevels?: readonly { readonly id: string; readonly label: string }[];
   readonly key: string;
   readonly label?: string;
   readonly updatedAt?: number | null;

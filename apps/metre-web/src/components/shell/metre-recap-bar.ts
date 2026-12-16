@@ -194,14 +194,18 @@ export class MetreRecapBar extends LitElement {
                 </button>
               `
             : nothing}
-          <button
-            type="button"
-            class="close"
-            aria-label=${`收起${label}回顾，这个月不再出现`}
-            @click=${this.close}
-          >
-            收起
-          </button>
+          ${multi && !this.expanded
+            ? nothing
+            : html`
+                <button
+                  type="button"
+                  class="close"
+                  aria-label=${`关闭${label}回顾，这个月不再出现`}
+                  @click=${this.close}
+                >
+                  关闭
+                </button>
+              `}
         </div>
       </div>
     `;
@@ -209,6 +213,10 @@ export class MetreRecapBar extends LitElement {
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && this.expanded) {
+      // Move focus before the expanded-only close button leaves the DOM.
+      if (this.shadowRoot?.activeElement?.matches("button.close")) {
+        this.shadowRoot.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+      }
       this.toggle();
     }
   };

@@ -255,6 +255,23 @@ describe("storage loading, persistence, pruning and trimming", () => {
 });
 
 describe("gateway event state machine", () => {
+  it("binds the gateway turn before pane reconciliation and retains it through done", () => {
+    const h = makeHarness({
+      resolveCardKey: (id) => (id ? `pinkie:process:agent:main:test:run:${id}` : ""),
+    });
+    const payload = { sessionKey: "agent:main:test", runId: "fast-turn" };
+    const key = "pinkie:process:agent:main:test:run:fast-turn";
+    const emit = (stream: string, data: Record<string, unknown>) =>
+      h.controller.handleGatewayEvent("agent", { ...payload, stream, data });
+    emit("lifecycle", { phase: "start" });
+    emit("thinking", { delta: "check the session" });
+    expect(h.controller.getSnapshot(key).episodes).toHaveLength(1);
+    emit("tool", { phase: "start", name: "read" });
+    expect(h.controller.getSnapshot(key).statusState).toBe("working");
+    emit("lifecycle", { phase: "end", stopReason: "stop" });
+    expect(h.controller.getSnapshot(key).statusState).toBe("done");
+  });
+
   it("drives lifecycle start -> thinking -> tool -> thinking -> assistant -> lifecycle end", () => {
     const h = makeHarness();
     const key = h.controller.buildCardKey("run-1");

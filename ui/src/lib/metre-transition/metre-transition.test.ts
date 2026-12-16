@@ -23,7 +23,7 @@ import {
   backOut,
   createMetreTransition,
   type MetreDeps,
-} from "./metre-transition";
+} from "./metre-transition.ts";
 
 // ---- 假 deps 构造：最小可用的 window / document，供 createMetreTransition 注入 ----
 

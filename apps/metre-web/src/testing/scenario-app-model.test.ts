@@ -68,6 +68,7 @@ describe("buildScenarioAppSnapshot: mw-ensemble-all session list", () => {
       key: "session-1",
       labelZh: "会话 1",
       statusZh: "运行中",
+      usageLabelZh: "120 词元",
     });
     expect(snapshot.selectedKey).toBe("session-1");
   });
@@ -286,10 +287,10 @@ describe("buildScenarioAppSnapshot: determinism", () => {
     const first = buildFor("mw-ensemble-all") as unknown as {
       sessions: Array<{ labelZh: string }>;
     };
-    const originalLabel = first.sessions[0].labelZh;
-    first.sessions[0].labelZh = "打乱了";
+    const originalLabel = first.sessions[0]!.labelZh;
+    first.sessions[0]!.labelZh = "打乱了";
     const second = buildFor("mw-ensemble-all");
-    expect(second.sessions[0].labelZh).toBe(originalLabel);
+    expect(second.sessions[0]!.labelZh).toBe(originalLabel);
   });
 });
 

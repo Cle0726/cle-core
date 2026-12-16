@@ -25,6 +25,7 @@ export const SHORTCUT_CHEAT_SHEET_GROUPS: readonly ShortcutGroup[] = [
     entries: [
       { keys: ["Ctrl/Cmd", "K"], description: "打开命令面板" },
       { keys: ["Ctrl/Cmd", "N"], description: "新建会话" },
+      { keys: ["Ctrl/Cmd", "F"], description: "在会话中查找" },
       { keys: ["Ctrl/Cmd", "1..9"], description: "跳过隐藏行，切到第 N 个可见会话" },
       { keys: ["Ctrl", "Tab"], description: "切到下一个会话" },
       { keys: ["Ctrl", "Shift", "Tab"], description: "切到上一个会话" },
@@ -35,16 +36,18 @@ export const SHORTCUT_CHEAT_SHEET_GROUPS: readonly ShortcutGroup[] = [
     id: "composing",
     title: "输入与发送",
     entries: [
-      { keys: ["Enter"], description: "按发送偏好发送或换行（运行中入队）" },
-      { keys: ["Esc"], description: "在跑时停本轮；空闲且有字时连按两次清空输入框" },
+      { keys: ["Enter"], description: "按「发送键偏好」发送或换行（运行中入队）" },
+      { keys: ["Ctrl/Cmd", "Enter"], description: "发送消息（运行中入队）" },
+      { keys: ["Shift", "Enter"], description: "换行，不发送" },
+      { keys: ["Esc"], description: "运行中停止本轮；空闲且有字时，500 毫秒内连按两次清空输入框" },
     ],
   },
   {
     id: "help",
     title: "帮助",
     entries: [
-      { keys: ["?"], description: "非输入态下打开/关闭本快捷键一览" },
-      { keys: ["Ctrl/Cmd", "/"], description: "任意态打开/关闭本快捷键一览" },
+      { keys: ["?"], description: "非输入态下打开快捷键一览" },
+      { keys: ["Ctrl/Cmd", "/"], description: "打开快捷键一览（输入时也可用）" },
     ],
   },
   {

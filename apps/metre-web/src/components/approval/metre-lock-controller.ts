@@ -57,6 +57,16 @@ function asFiniteNumber(value: unknown): number {
 
 function asStatus(value: unknown): MetreLockStatus {
   const record = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  // Only an explicit, successful status may clear the gate. Unknown data must
+  // not be projected as an unlocked session by the live shell.
+  if (
+    typeof record.locked !== "boolean" ||
+    (record.ok !== undefined && record.ok !== true) ||
+    (record.unlocked !== undefined &&
+      (typeof record.unlocked !== "boolean" || record.unlocked === record.locked))
+  ) {
+    return { locked: true, required: true, unlocked: false, lockedUntil: 0, configured: true };
+  }
   return {
     locked: record.locked === true,
     required: record.required !== false,
@@ -100,12 +110,22 @@ export class MetreLockController {
       const payload = await this.port.request("pinkie.guard.metreUnlock", params);
       const record = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
       const remainingAttempts = Number(record.remainingAttempts);
+      // The gate invokes onUnlocked on `ok`; require an explicit unlocked
+      // state too, even if the RPC returned a nominal success.
+      const unlocked =
+        record.ok === true && record.locked === false &&
+        (record.unlocked === undefined || record.unlocked === true);
       return {
-        ok: record.ok === true,
-        locked: record.locked === true,
+        ok: unlocked,
+        locked: !unlocked,
         lockedUntil: asFiniteNumber(record.lockedUntil),
         code: asUnlockCode(record.code),
-        error: typeof record.error === "string" ? record.error : undefined,
+        error:
+          record.ok === true && !unlocked
+            ? "解锁状态未确认，请重试"
+            : typeof record.error === "string"
+              ? record.error
+              : undefined,
         remainingAttempts: Number.isFinite(remainingAttempts) ? remainingAttempts : undefined,
       };
     } catch (error) {

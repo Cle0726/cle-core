@@ -11,7 +11,8 @@
 // Usage:
 //   node tools/pr-shots/metre-web-suite.mjs --out <dir> --dist <built dist/metre-web> \
 //     [--scenarios mw-home-recap,mw-split-board] [--gallery] \
-//     [--viewports wide,compact,narrow] [--themes day,night] [--browser chromium]
+//     [--viewports wide,compact,narrow] [--themes day,night] [--browser chromium] \
+//     [--block-injections metre-stash,metre-pins]
 //
 // `--dist` must be the folder vite wrote via apps/metre-web/vite.config.ts's
 // `outDir` (that config's `base: "/metre/"` is mirrored by this script's own
@@ -32,13 +33,20 @@
 // gallery mounts together, so only an isolated capture can show any one of
 // them on its own. `--sections <name,name>` (with `--gallery`) isolates more
 // sections the same way, written to `<out>/gallery-section-<slug>-<theme>.png`.
-// A `report.json` alongside them lists every page/console
+// `--block-injections <name,name>` answers every request for a legacy
+// Super Pinkie injection `laolao-<name>.js` / `laolao-<name>.css` with an
+// empty 200, so a K6 migration's shots can only show the migrated cle-core
+// code, never the old injection it replaces (the blocked file names are
+// printed and recorded in report.json's `blockedInjections`).
+// `shots.jsonl` indexes the PNGs from this run by file, actual dimensions,
+// byte count and SHA-256. A `report.json` alongside them lists every page/console
 // error observed, and this script exits non-zero if any were.
 
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { chromium } from "playwright";
+import { startShotManifest } from "./metre-web/lib.mjs";
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, word, i, all) => {
@@ -129,6 +137,29 @@ for (const theme of themes) {
   }
 }
 
+// Legacy injection basenames (no `laolao-` prefix, no extension), e.g.
+// `metre-stash` -> laolao-metre-stash.js + laolao-metre-stash.css.
+const blockedInjections = args["block-injections"]
+  ? String(args["block-injections"])
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  : [];
+for (const name of blockedInjections) {
+  if (!/^[a-z0-9-]+$/.test(name)) {
+    throw new Error(`invalid --block-injections name: ${name} (use e.g. metre-stash)`);
+  }
+}
+const blockedInjectionFiles = blockedInjections.flatMap((name) => [
+  `laolao-${name}.js`,
+  `laolao-${name}.css`,
+]);
+if (blockedInjectionFiles.length > 0) {
+  console.log(`metre-web-suite: blocking legacy injections: ${blockedInjectionFiles.join(", ")}`);
+}
+
+const shots = startShotManifest(out);
+
 const MIME = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -185,6 +216,19 @@ async function captureUrl(query, theme, filename, viewport) {
     reducedMotion: "reduce",
   });
   try {
+    if (blockedInjectionFiles.length > 0) {
+      await context.route(
+        (url) => blockedInjectionFiles.includes(path.posix.basename(url.pathname)),
+        (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: new URL(route.request().url()).pathname.endsWith(".css")
+              ? "text/css"
+              : "text/javascript",
+            body: "",
+          }),
+      );
+    }
     const page = await context.newPage();
     page.on("pageerror", (error) =>
       errors.push({ filename, kind: "page", message: String(error) }),
@@ -201,6 +245,46 @@ async function captureUrl(query, theme, filename, viewport) {
     await page.waitForFunction(() => Boolean(window.Pinkie?.metreWeb?.ready), null, {
       timeout: 15000,
     });
+    if (
+      args["assert-split-board-header"] &&
+      new URLSearchParams(query).get("scenario") === "mw-split-board" &&
+      viewport === VIEWPORTS.narrow
+    ) {
+      const header = page.locator("metre-ensemble-board .board-head");
+      await header.waitFor({ state: "visible" });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await header.evaluate((head) => {
+        const title = head.querySelector(".board-title");
+        const actions = head.querySelectorAll(".board-head__actions button");
+        if (
+          title?.textContent.trim() !== "总谱" ||
+          !head.querySelector(".action-btn--pause") ||
+          !head.querySelector(".action-btn--stop")
+        ) {
+          throw new Error("Missing split-board title or transport controls");
+        }
+        // A text range measures both glyphs even if overflow clips the second one.
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const text = range.getBoundingClientRect();
+        const box = title.getBoundingClientRect();
+        const frame = head.getBoundingClientRect();
+        if (
+          text.width <= 0 ||
+          text.height <= 0 ||
+          text.left < Math.max(box.left, frame.left, 0) - 0.5 ||
+          text.right > Math.min(box.right, frame.right, innerWidth) + 0.5
+        ) {
+          throw new Error("Narrow split-board clips its title");
+        }
+        for (const action of actions) {
+          const button = action.getBoundingClientRect();
+          if (button.width <= 0 || button.height <= 0 || button.top < text.bottom - 0.5) {
+            throw new Error("Narrow split-board actions must be visible below the full title");
+          }
+        }
+      });
+    }
     // fullPage: true -- the gallery page (`?gallery=1`) stacks all eleven
     // labeled component sections vertically in one tall <main>, far taller
     // than any single viewport. Without this, the capture silently clips to
@@ -210,7 +294,12 @@ async function captureUrl(query, theme, filename, viewport) {
     // metre-approval-modal's queue cards) can still punch through into the
     // visible viewport despite its own <section> wrapper being off-screen --
     // producing a misleading screenshot with zero page/console errors.
-    await page.screenshot({ path: path.join(out, filename), timeout: 30000, fullPage: true });
+    const png = await page.screenshot({
+      path: path.join(out, filename),
+      timeout: 30000,
+      fullPage: true,
+    });
+    shots.record(filename, png);
     console.log("captured", filename);
   } finally {
     await context.close();
@@ -280,11 +369,19 @@ try {
   server.close();
 }
 
+shots.finish();
 const reportPath = path.join(out, "report.json");
 fs.writeFileSync(
   reportPath,
   JSON.stringify(
-    { scenarios, viewportLabels, themes, gallery: Boolean(args.gallery), errors },
+    {
+      scenarios,
+      viewportLabels,
+      themes,
+      gallery: Boolean(args.gallery),
+      blockedInjections: blockedInjectionFiles,
+      errors,
+    },
     null,
     2,
   ),

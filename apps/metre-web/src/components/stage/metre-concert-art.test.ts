@@ -1,4 +1,7 @@
 /* @vitest-environment jsdom */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import "./metre-concert-art.ts";
@@ -61,10 +64,22 @@ describe("metre-concert-cat", () => {
   });
 
   it("declares different light/dark body-color custom properties for the day/night baseline", () => {
-    const styles = String((customElements.get("metre-concert-cat") as unknown as { styles: unknown }).styles);
-    expect(styles).toContain("--metre-concert-cat-body: #1b1a18");
-    expect(styles).toContain(':host-context([data-theme="dark"])');
-    expect(styles).toContain("--metre-concert-cat-body: #0e0e10");
+    const catStyles = String((customElements.get("metre-concert-cat") as unknown as { styles: unknown }).styles);
+    expect(catStyles).toContain("var(--metre-concert-cat-body");
+    expect(catStyles).not.toContain(":host-context(");
+
+    const hallStyles = String((customElements.get("metre-concert-skyline") as unknown as { styles: unknown }).styles);
+    expect(hallStyles).toContain("var(--metre-concert-hall-core");
+    expect(hallStyles).not.toContain(":host-context(");
+
+    const tokens = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../styles/tokens.css"), "utf8");
+    expect(tokens).toContain("--topbar-h: 48px;");
+    expect(tokens).toContain("--metre-composer-card-bg: #ffffff;");
+    expect(tokens).toContain("--metre-composer-card-bg: #1f1f1d;");
+    expect(tokens).toContain("--metre-concert-cat-body: #1b1a18;");
+    expect(tokens).toContain("--metre-concert-cat-body: #0e0e10;");
+    expect(tokens).toContain("--metre-concert-hall-core: #eeebe4;");
+    expect(tokens).toContain("--metre-concert-hall-core: #1c1d25;");
   });
 
   it("never emits !important in its stylesheet", () => {

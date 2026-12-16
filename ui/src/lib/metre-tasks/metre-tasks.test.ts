@@ -505,3 +505,55 @@ describe("createMetreTasks: session-selected reset", () => {
     expect(api.state.data).toEqual({ sessionKey: "s1" });
   });
 });
+
+describe("createMetreTasks: page refresh", () => {
+  it("re-renders the open tasks page when loading starts and when it ends", async () => {
+    const refreshPage = vi.fn();
+    const wb = makeWorkbench({ refreshPage, rpc: vi.fn(async () => ({ sessionKey: "s1" })) });
+    const api = createMetreTasks(makeDeps(wb));
+    const pending = api.load();
+    expect(refreshPage).toHaveBeenCalledTimes(1);
+    expect(api.state.busy).toBe(true);
+    await pending;
+    expect(refreshPage).toHaveBeenCalledTimes(2);
+    expect(refreshPage).toHaveBeenLastCalledWith("tasks");
+  });
+
+  it("re-renders when a result opens, when it arrives, and when it collapses", async () => {
+    const refreshPage = vi.fn();
+    const wb = makeWorkbench({
+      refreshPage,
+      rpc: vi.fn(async () => ({ found: true, output: "x" }) as WorkDetailResult),
+    });
+    const api = createMetreTasks(makeDeps(wb));
+    const row = makeRow({ key: "job:1" });
+    const pending = api.showDetail(row);
+    expect(refreshPage).toHaveBeenCalledTimes(1);
+    expect(api.state.detailBusy).toBe(true);
+    await pending;
+    expect(refreshPage).toHaveBeenCalledTimes(2);
+    await api.showDetail(row);
+    expect(refreshPage).toHaveBeenCalledTimes(3);
+    expect(refreshPage.mock.calls.every(([id]) => id === "tasks")).toBe(true);
+  });
+
+  it("does not re-render after the user opened another row meanwhile", async () => {
+    const refreshPage = vi.fn();
+    let resolve: (value: WorkDetailResult) => void = () => {};
+    const wb = makeWorkbench({
+      refreshPage,
+      rpc: vi.fn(
+        () =>
+          new Promise<WorkDetailResult>((r) => {
+            resolve = r;
+          }),
+      ),
+    });
+    const api = createMetreTasks(makeDeps(wb));
+    const pending = api.showDetail(makeRow({ key: "job:1" }));
+    api.state.open = "job:2";
+    resolve({ found: true, output: "x" });
+    await pending;
+    expect(refreshPage).toHaveBeenCalledTimes(1);
+  });
+});

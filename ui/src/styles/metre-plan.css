@@ -1,0 +1,38 @@
+/* K6: Metre-mode styling for the chat work-plan card (ported 1:1 from laolao-metre-plan.css).
+ * Scoped strictly to html[data-laolao-mode="metre"]; overrides --pk-* tokens directly on .pk-plan
+ * and uses 4-id specificity (:not(#_m1)...:not(#_m4)) for border-radius / font-family to outrank
+ * legacy laolao-rich.css rules without using exclamation-priority overrides.
+ * Note: --pk-shadow uses `0 0 0 0 transparent` (not `none`) because laolao-rich.css combines
+ * `box-shadow: inset 0 0 0 1px var(--pk-faint), var(--pk-shadow)`. */
+html[data-laolao-mode="metre"] .pk-plan {
+  --pk-fg: var(--metre-text, #1b1a18);
+  --pk-mute: color-mix(in srgb, var(--metre-muted, #77736b) 88%, #000);
+  --pk-faint: var(--metre-line-strong, #d3d0c8);
+  --pk-panel: var(--metre-card, #ffffff);
+  --pk-chip: var(--metre-hover, #efede8);
+  --pk-hover: var(--metre-hover, #efede8);
+  --pk-accent: var(--metre-cobalt, #2f4bb0);
+  --pk-accent-ink: var(--metre-cobalt, #2f4bb0);
+  --pk-on: var(--metre-cobalt-soft, rgba(47, 75, 176, 0.1));
+  --pk-on-line: color-mix(in srgb, var(--metre-cobalt, #2f4bb0) 45%, transparent);
+  --pk-good: var(--metre-cobalt, #2f4bb0);
+  --pk-solid: var(--metre-card, #ffffff);
+  --pk-shadow: 0 0 0 0 transparent;
+}
+
+html[data-laolao-mode="metre"]:is([data-pinkie-night], [data-theme="dark"]) .pk-plan {
+  --pk-mute: color-mix(in srgb, var(--metre-muted, #918d84) 86%, #fff);
+}
+
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pk-plan {
+  border-radius: 10px;
+  font-family: var(--metre-sans, sans-serif);
+}
+
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pk-plan__head {
+  border-radius: 10px;
+}
+
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pk-plan__label {
+  border-radius: 4px;
+}

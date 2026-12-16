@@ -166,18 +166,22 @@ export function createMetreFind(deps: MetreFindDeps): MetreFind {
   let nextBtn: HTMLButtonElement | null = null;
   let matches: Range[] = [];
   let current = -1;
+  let fallback: ((selection: Selection) => Range | null) | undefined;
   let query = "";
   let returnTo: Element | null = null;
   let frame: ReturnType<typeof setTimeout> | 0 = 0;
 
   const registry = (): HighlightRegistryLike | null => highlights();
   function clearMarks(): void {
+    fallback = undefined;
     const reg = registry();
     reg?.delete(HL);
     reg?.delete(HL_CUR);
   }
 
-  function paint(): void {
+  function paint(passive = false): void {
+    const previous = fallback;
+    fallback = undefined;
     const reg = registry();
     const hit = matches[current] || null;
     if (reg) {
@@ -192,12 +196,28 @@ export function createMetreFind(deps: MetreFindDeps): MetreFind {
       } else {
         reg.delete(HL_CUR);
       }
-    } else if (hit) {
-      // 没有 Highlight API 的老内核：至少把当前那条选中，看得见在哪。
+    } else if (hit || previous) {
+      // 旧内核用选区代替高亮。后台刷新不抢走重选的文字或光标；无命中只撤回自己留下的范围。
       try {
         const sel = getSelection();
-        sel?.removeAllRanges?.();
-        sel?.addRange?.(hit);
+        const owned = sel && previous?.(sel);
+        if (sel && hit && (!passive || owned || !sel.rangeCount || sel.anchorNode === input)) {
+          sel.removeAllRanges?.();
+          sel.addRange?.(hit);
+          const mirror = hit.cloneRange?.(); // 跟随正文重绘，不跟随用户改动原 Range。
+          fallback = (selection) =>
+            selection === sel &&
+            selection.rangeCount === 1 &&
+            selection.getRangeAt(0) === hit &&
+            hit.startContainer === mirror?.startContainer &&
+            hit.startOffset === mirror?.startOffset &&
+            hit.endContainer === mirror?.endContainer &&
+            hit.endOffset === mirror?.endOffset
+              ? hit
+              : null;
+        } else if (!hit && owned && !owned.collapsed) {
+          sel?.removeRange(owned);
+        }
       } catch {
         // 选区不可用时忽略。
       }
@@ -240,7 +260,7 @@ export function createMetreFind(deps: MetreFindDeps): MetreFind {
     } else {
       current = Math.min(Math.max(current, 0), matches.length - 1);
     }
-    paint();
+    paint(!fresh);
     if (fresh && current >= 0) {
       reveal();
     }

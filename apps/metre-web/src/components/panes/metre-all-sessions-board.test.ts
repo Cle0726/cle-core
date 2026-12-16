@@ -3,10 +3,10 @@
 // module header for the component's contract (pure prop-in/event-out, no
 // fabricated data, no dead "show more" button).
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "./metre-all-sessions-board.js";
 import type { MetreAllSessionsBoard, AllSessionsUsageStat } from "./metre-all-sessions-board.js";
-import type { AllSessionsRow, AllSessionsView } from "./all-sessions-store.js";
+import { buildAllSessionsView, type AllSessionsRow, type AllSessionsView } from "./all-sessions-store.js";
 
 async function mount(): Promise<MetreAllSessionsBoard> {
   const el = document.createElement("metre-all-sessions-board") as MetreAllSessionsBoard;
@@ -142,14 +142,27 @@ describe("metre-all-sessions-board filter pills", () => {
     expect(detail).toEqual({ filter: "waiting" });
   });
 
-  it("marks the active filter pill", async () => {
+  const choices = [
+    ["all", "全部"],
+    ["running", "在跑"],
+    ["waiting", "等你"],
+    ["unread", "未读"],
+    ["error", "出错"],
+  ] as const;
+
+  it.each(choices)("exposes the controlled %s choice as the sole pressed filter", async (filter, label) => {
     el.view = view();
-    el.filter = "error";
+    el.filter = filter;
     await el.updateComplete;
 
-    const pills = shadow(el).querySelectorAll<HTMLButtonElement>(".filter-pill");
-    const errorPill = Array.from(pills).find((pill) => pill.textContent?.includes("出错"));
-    expect(errorPill?.classList.contains("active")).toBe(true);
+    const pills = Array.from(shadow(el).querySelectorAll<HTMLButtonElement>("button.filter-pill"));
+    expect(pills.map((pill) => pill.textContent?.trim())).toEqual(choices.map(([, name]) => name));
+    expect(pills.every((pill) => pill.type === "button" && !pill.disabled)).toBe(true);
+    expect(pills.filter((pill) => pill.classList.contains("active")).map((pill) => pill.textContent?.trim()))
+      .toEqual([label]);
+    expect(pills.map((pill) => pill.getAttribute("aria-pressed"))).toEqual(
+      choices.map(([choice]) => String(choice === filter)),
+    );
   });
 });
 
@@ -166,6 +179,112 @@ describe("metre-all-sessions-board row selection", () => {
     shadow(el).querySelector<HTMLButtonElement>(".row-title")?.click();
 
     expect(detail).toEqual({ sessionKey: "session-xyz" });
+  });
+});
+
+describe("live All Sessions row focus during catalog refresh", () => {
+  beforeAll(async () => { await import("../metre-app.js"); });
+
+  it.each([".row-title", ".usage-toggle"])("keeps %s on the same visible session", async (selector) => {
+    const a = { key: "a", label: "会话 A", updatedAt: 2 };
+    const b = { key: "b", label: "会话 B", updatedAt: 1 };
+    const c = { key: "c", label: "会话 C", updatedAt: 3 };
+    const app = document.createElement("metre-app");
+    app.model = { connection: "disconnected", selectedKey: null, sessions: [a, b] };
+    document.body.append(app);
+    try {
+      await app.updateComplete;
+      app.shadowRoot!.querySelector<HTMLButtonElement>(".sidebar-footer-all-sessions")!.click();
+      await app.updateComplete;
+      const board = app.shadowRoot!.querySelector("metre-all-sessions-board")!;
+      await board.updateComplete;
+      const root = shadow(board);
+      const titles = () => Array.from(root.querySelectorAll(".row-title"), (node) => node.textContent?.trim());
+      const focusedTitle = () => root.activeElement?.closest(".row")?.querySelector(".row-title")?.textContent?.trim();
+      expect(titles()).toEqual(["会话 A", "会话 B"]);
+      const target = root.querySelectorAll<HTMLButtonElement>(selector)[1]!;
+      target.focus();
+      expect(focusedTitle()).toBe("会话 B");
+
+      // The real projection sorts the incoming catalog by update time.
+      for (const [sessions, expected] of [
+        [[a, b, c], ["会话 C", "会话 A", "会话 B"]],
+        [[b, c], ["会话 C", "会话 B"]],
+      ] as const) {
+        app.model = { ...app.model, sessions };
+        await app.updateComplete;
+        await board.updateComplete;
+        expect(titles()).toEqual(expected);
+        expect(focusedTitle()).toBe("会话 B");
+        expect(root.activeElement).toBe(target);
+      }
+    } finally {
+      app.remove();
+    }
+  });
+});
+
+describe("All Sessions focus when a retained row moves", () => {
+  async function refresh(updatedAt: number) {
+    el.view = buildAllSessionsView([
+      { key: "a", label: "A", updatedAt: 2 },
+      { key: "b", label: "B", updatedAt },
+      { key: "c", label: "C", updatedAt: 1 },
+    ]);
+    await el.updateComplete;
+  }
+
+  async function focusB(selector: string) {
+    await refresh(3);
+    const root = shadow(el);
+    const list = root.querySelector(".rows")!;
+    const target = list.querySelector<HTMLButtonElement>(selector)!;
+    target.focus();
+    const insert = list.insertBefore.bind(list);
+    // jsdom retains focus where Chromium blurs a descendant of a moved row.
+    list.insertBefore = (node, before) => {
+      if (node.parentNode === list && node.contains(target)) {
+        target.blur();
+      }
+      return insert(node, before);
+    };
+    return target;
+  }
+
+  it.each([".row-title", ".usage-toggle"])("keeps B's %s across both moves", async (selector) => {
+    const target = await focusB(selector);
+    const root = shadow(el);
+    const titles = () =>
+      Array.from(root.querySelectorAll(".row-title"), (node) => node.textContent?.trim());
+    expect(titles()).toEqual(["B", "A", "C"]);
+    await refresh(0);
+    expect(titles()).toEqual(["A", "C", "B"]);
+    expect(root.querySelectorAll(selector)[2]).toBe(target);
+    expect(root.activeElement).toBe(target);
+    await refresh(3);
+    expect(titles()).toEqual(["B", "A", "C"]);
+    expect(root.querySelectorAll(selector)[0]).toBe(target);
+    expect(root.activeElement).toBe(target);
+  });
+
+  it("does not take focus back if a blur handler moved it elsewhere", async () => {
+    const target = await focusB(".row-title");
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      target.addEventListener("blur", () => outside.focus(), { once: true });
+      await refresh(0);
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it("does not focus a replacement row when the focused session disappears", async () => {
+    const target = await focusB(".usage-toggle");
+    el.view = view({ rows: [row({ key: "a" }), row({ key: "c" })] });
+    await el.updateComplete;
+    expect(target.isConnected).toBe(false);
+    expect(shadow(el).activeElement).toBeNull();
   });
 });
 
@@ -284,5 +403,33 @@ describe("metre-all-sessions-board style and brand hygiene", () => {
     for (const forbidden of ["T3", "OpenClaw", "OpenMaus", "Artifacts"]) {
       expect(html).not.toContain(forbidden);
     }
+  });
+});
+
+describe("metre-all-sessions-board panel title (VP-EMPTY)", () => {
+  it("starts with a 全部会话 title row before the filter pills", async () => {
+    el.view = view();
+    await el.updateComplete;
+    const board = shadow(el).querySelector(".board");
+    const first = board?.firstElementChild;
+    expect(first?.classList.contains("board-head")).toBe(true);
+    expect(first?.querySelector("h2.board-title")?.textContent?.trim()).toBe("全部会话");
+    expect(first?.nextElementSibling?.classList.contains("header")).toBe(true);
+  });
+
+  it("close button fires a composed workbench-close for the host slot", async () => {
+    const seen: Event[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    host.append(el);
+    host.addEventListener("workbench-close", (event) => seen.push(event));
+    await el.updateComplete;
+    const close = shadow(el).querySelector<HTMLButtonElement>(".board-head .close-btn");
+    expect(close?.getAttribute("aria-label")).toBe("收起全部会话");
+    close?.click();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.bubbles).toBe(true);
+    expect(seen[0]?.composed).toBe(true);
+    host.remove();
   });
 });

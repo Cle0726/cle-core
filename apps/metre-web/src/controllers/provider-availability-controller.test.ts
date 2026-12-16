@@ -372,6 +372,23 @@ describe("ProviderAvailabilityController force-refresh debounce", () => {
     expect(controller.getState().catalog).toEqual(catalog);
   });
 
+  it("does not reuse a catalog request superseded by a provider check", async () => {
+    const old = deferred<ProviderCatalogSnapshot>();
+    const latest = [snapshot("claude", "available"), snapshot("codex", "available")];
+    const listProviders = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(latest);
+    const controller = new ProviderAvailabilityController({
+      port: fakePort({ listProviders }),
+      now: () => 0,
+    });
+    const first = controller.refresh();
+    await controller.refreshProvider("codex");
+    const last = controller.refresh();
+    old.resolve([snapshot("codex", "unavailable")]);
+    await Promise.all([first, last]);
+    expect(listProviders).toHaveBeenCalledTimes(2);
+    expect(controller.getState().catalog).toEqual(latest);
+  });
+
   it("issues a second port request once debounceMs has elapsed", async () => {
     const listProviders = vi
       .fn()

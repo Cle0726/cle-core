@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createMetreBoard } from "../metre-board/metre-board.ts";
 import {
   FILTERS,
   MARK,
@@ -620,6 +621,55 @@ describe("命令面板动作", () => {
     expect(clicked[0].className).toContain("pk-metre-nav--board");
   });
 
+  it.each([
+    [820, "overlay"],
+    [1440, "dock"],
+  ] as const)("命令面板重复打开总谱不反向关闭，侧栏仍可切换（%i）", (width, mode) => {
+    const palette = { onNavigate: vi.fn() };
+    const clickAction = vi.fn((node: HTMLElement) => node.click());
+    const { ws } = setup({ getPalette: () => palette, clickAction });
+    document.querySelector(".pk-metre-nav--board")!.remove();
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("localStorage", makeStorage());
+    vi.useFakeTimers();
+    const board = createMetreBoard({ doc: document, win: window });
+    const root = document.documentElement;
+    try {
+      board.start();
+      ws.ensurePalette();
+      const entry = document.querySelector<HTMLButtonElement>(".pk-metre-nav--board")!;
+      const open = () => palette.onNavigate("pinkie-mw:board");
+      open();
+      expect(root.getAttribute("data-metre-board")).toBe(mode);
+      open();
+      expect(board.api.isOpen).toBe(true);
+      expect(ws.runAction("board")).toBe(true);
+      expect(clickAction).toHaveBeenCalledTimes(1);
+
+      entry.click();
+      expect(board.api.isOpen).toBe(false);
+      open();
+      vi.advanceTimersByTime(350);
+      expect(board.api.isOpen).toBe(true);
+      entry.click();
+      vi.advanceTimersByTime(350);
+      expect(root.hasAttribute("data-metre-board")).toBe(false);
+      open();
+      expect(board.api.isOpen).toBe(true);
+      entry.disabled = true;
+      expect(ws.runAction("board")).toBe(false);
+      entry.remove();
+      expect(ws.runAction("board")).toBe(false);
+    } finally {
+      board.dispose();
+      ws.destroy();
+      root.removeAttribute("data-metre-board");
+      root.style.removeProperty("--metre-board-w");
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("runAction 对不可用或不存在的动作返回 false", () => {
     const { ws } = setup();
     expect(ws.runAction("export")).toBe(false);
@@ -807,7 +857,7 @@ describe("attach / detach / destroy", () => {
 describe("样式文件", () => {
   const cssPath = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    "../../styles/metre-workspace.css",
+    "../../styles/boot/726-metre-workspace.css",
   );
   const css = readFileSync(cssPath, "utf8");
 

@@ -1,0 +1,71 @@
+/* Metre settings: labels, controls and status only.
+ * The Pinkie settings injection paints a gray explanation under nearly every
+ * card and row. Professional Metre users don't need that copy; the five Pinkie
+ * modes keep it unchanged. The selector carries html[data-laolao-mode="metre"]
+ * plus the settings id, so it outranks the injected `#laolao-user-settings ...`
+ * rules without !important (and without touching Shadow DOM / :host-context).
+ *
+ * The five copy classes also carry live text (allow-list status and errors,
+ * empty states, the kernel version line, the effective proxy, the connected
+ * project, the external-engine note, the reduced-motion note, QR pairing
+ * steps, per-app notes, the feedback card). So this is an allow-list of the
+ * static explanation nodes, matched by where the builders put them; any other
+ * node with those classes, now or added later, stays visible:
+ *   - page intro copy and permission preset details;
+ *   - card() hint: the paragraph right after the card header;
+ *   - row() hint: the hint inside a row's copy column;
+ *   - the five fixed soft notes: permission (after the preset grid),
+ *     appearance (after the game-fx host), the QQ "pick a project" note (right
+ *     before the connected-project line), the manual-bot note and the game-fx
+ *     custom-details note;
+ *   - the connector panel (connector-panel.ts, `pk-settings__` prefix): its
+ *     card() hint, the static RECIPES subtitles under the four tiles, and the
+ *     lone plug icon above its title;
+ *   - the Feishu / QQ "use an existing bot" disclosure while it is closed and
+ *     its channel is not ready (inputs disabled because the channel reports
+ *     unavailable, or the channel's status line is an error because its state
+ *     could not be read): otherwise its summary is a label with no control.
+ *     Once ready, or while open (a manual-connect error), it shows.
+ * Excluded even when matched: live regions, the character counter, and the
+ * three cards whose hint/row text is written at runtime (metre-allow,
+ * installed apps rows, feedback). */
+html[data-laolao-mode="metre"]
+  #laolao-user-settings
+  :is(
+    .pinkie-user-settings__intro-copy,
+    .pinkie-user-settings__preset-detail,
+    .pinkie-user-settings__card-header + .pinkie-user-settings__card-hint,
+    .pinkie-user-settings__row-copy > .pinkie-user-settings__hint,
+    .pinkie-user-settings__preset-grid ~ .pinkie-user-settings__soft-note,
+    .pinkie-user-settings__gamefx ~ .pinkie-user-settings__soft-note,
+    .pinkie-user-settings__soft-note:has(+ .pinkie-user-settings__messaging-bound),
+    .pinkie-user-settings__messaging-manual > .pinkie-user-settings__soft-note,
+    .pk-gamefx-custom > .pinkie-user-settings__soft-note,
+    #pinkie-connectors > .pk-settings__card-header + .pk-settings__card-hint,
+    #pinkie-connectors .pk-cap__recipe-copy > small,
+    #pinkie-connectors > .pk-settings__card-header > .pk-settings__icon,
+    .pinkie-user-settings__messaging-manual:not([open]):has(
+      .pinkie-user-settings__messaging-input:disabled
+    ),
+    .pinkie-user-settings__messaging-manual:not([open]):has(
+      ~ .pinkie-user-settings__status[data-state="error"]
+    )
+  ):not(
+    [role="status"],
+    [role="alert"],
+    [aria-live],
+    .pinkie-user-settings__counter,
+    .pk-metre-allow *,
+    .pk-apps-row *,
+    #pinkie-feedback-card *
+  ) {
+  display: none;
+}
+
+/* The allow-list status line is a live region shared with errors, "正在读…"
+ * and the permission-level states, so the rule above never hides it. Only
+ * when it merely restates the list rule ("清单里的命令直接跑…") does
+ * metre-allow.ts mark it data-kind="explain"; that text alone goes. */
+html[data-laolao-mode="metre"] #laolao-user-settings .pk-metre-allow__status[data-kind="explain"] {
+  display: none;
+}

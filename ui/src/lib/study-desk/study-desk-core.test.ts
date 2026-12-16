@@ -34,6 +34,10 @@ import {
   tileWorkspacePanes,
 } from "./index.ts";
 
+type DeskRequest = NonNullable<
+  NonNullable<Parameters<typeof createStudyDeskController>[0]>["gwRequest"]
+>;
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cssPath = path.resolve(here, "../../styles/study-desk-core.css");
 
@@ -167,7 +171,7 @@ describe("K6-23a study-desk core", () => {
 
     const kit = createDeskKit();
     const desk = createStudyDeskController({
-      gwRequest,
+      gwRequest: gwRequest as unknown as DeskRequest,
       getSessionKey: () => "agent:learning:main",
       deskKit: () => kit,
       randomId: () => "11111111-1111-4111-8111-111111111111",
@@ -177,7 +181,20 @@ describe("K6-23a study-desk core", () => {
     desk.reconcile();
     expect(desk.isMounted()).toBe(true);
     expect(document.getElementById("pinkie-study-desk")).not.toBeNull();
-    expect(document.querySelector("[data-desk-split]")).not.toBeNull();
+    const splitIcon = document.querySelector("[data-desk-split] svg path");
+    expect
+      .soft(splitIcon?.getAttribute("d"))
+      .toBe("M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z");
+    desk.go("today");
+    await vi.waitFor(() => expect(document.querySelector(".home .task")).not.toBeNull());
+    const home = document.querySelector(".home");
+    const heading = home?.querySelector(".greet");
+    const subtitle = home?.querySelector(".home-subtitle");
+    const task = home?.querySelector(".task");
+    expect.soft(heading?.parentElement).toBe(subtitle?.parentElement);
+    expect.soft(subtitle?.previousElementSibling).toBe(heading);
+    expect(task?.parentElement).toBe(heading?.parentElement);
+    expect(task?.textContent).toBe("开始练习");
 
     // Register deskchat view and toggle chat split via controller
     desk.registerView("deskchat", {
@@ -261,7 +278,7 @@ describe("K6-23a study-desk core", () => {
 
     const boardSpec = createStudyDeskBoardViewSpec();
     const handle = boardSpec.mount(host, {
-      request: req,
+      request: req as unknown as DeskRequest,
       sessionKey: "agent:learning:desk-chat:abc",
       go: vi.fn(),
       deskKit: createDeskKit(),
@@ -316,7 +333,7 @@ describe("K6-23a study-desk core", () => {
       return {};
     });
     const desk = createStudyDeskController({
-      gwRequest: req,
+      gwRequest: req as unknown as DeskRequest,
       getSessionKey: () => "agent:learning:main",
       deskKit: () => kit,
       randomId: () => "22222222-2222-4222-8222-222222222222",
@@ -343,8 +360,20 @@ describe("K6-23a study-desk core", () => {
     desk.destroy();
   });
 
+  it("pops the ink rail tooltips out to the right, never off the window's left edge", () => {
+    const css = readFileSync(cssPath, "utf8");
+    const sel = "#pinkie-study-desk.pk-ink .rail-nav button .nav-tip {";
+    const start = css.indexOf(sel);
+    expect(start).toBeGreaterThan(-1);
+    const rule = css.slice(start, css.indexOf("}", start));
+    expect(rule).toMatch(/left:\s*calc\(100%\s*\+\s*\d+px\)/u);
+    expect(rule).not.toMatch(/(^|[\s;{])right:\s*\d/u);
+  });
+
   it("enforces K6 CSS invariants on study-desk-core.css", () => {
     const css = readFileSync(cssPath, "utf8");
+    expect(css).toMatch(/#pinkie-study-desk \.home \.h-left\s*\{[^}]*align-self:\s*start/);
+    expect(css).toMatch(/#pinkie-study-desk \.home-subtitle\s*\{[^}]*margin:\s*8px 0 0/);
     expect(css.length).toBeGreaterThan(5000);
     expect(css).not.toContain("light-dark(");
     expect(css).not.toContain("!important");
@@ -354,4 +383,38 @@ describe("K6-23a study-desk core", () => {
     const closes = (css.match(/\}/g) ?? []).length;
     expect(opens).toBe(closes);
   });
+
+  it("keeps the pressed split button tint ahead of the ink rail-foot colour", () => {
+    // The ink layer (study-desk-core.css below, plus the still-shipped
+    // laolao-study-desk-ink.css) paints every rail-foot button with --pk-ink-3.
+    // The pressed rule must outrank that, or .on never changes the colour.
+    const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = /([^{}]+)\{\s*color:\s*var\(--pink-ink, #b42f6e\);\s*\}/.exec(css);
+    expect(rule, "pressed split rule must exist").not.toBeNull();
+    const pressed = specificity(rule![1].trim());
+    const ink = specificity("#pinkie-study-desk.pk-ink .rail-foot button");
+    expect(compareSpecificity(pressed, ink)).toBeGreaterThan(0);
+    expect(rule![1]).toContain("[data-desk-split].on");
+  });
 });
+
+/** [ids, classes/attributes/pseudo-classes, elements] for a simple selector list. */
+function specificity(selector: string): [number, number, number] {
+  const ids = (selector.match(/#[\w-]+/g) ?? []).length;
+  const classes = (selector.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) ?? []).length;
+  const elements = (
+    selector
+      .replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|:[\w-]+/g, " ")
+      .match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) ?? []
+  ).length;
+  return [ids, classes, elements];
+}
+
+function compareSpecificity(a: [number, number, number], b: [number, number, number]): number {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) {
+      return a[i] - b[i];
+    }
+  }
+  return 0;
+}

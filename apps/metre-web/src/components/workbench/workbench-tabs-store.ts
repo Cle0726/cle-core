@@ -98,10 +98,9 @@ export function openWorkbenchTab(
     const evictable = tabs
       .filter((tab) => tab.id !== newTab.id && !tab.dirty)
       .toSorted((a, b) => a.lastActivatedAt - b.lastActivatedAt);
-    const toEvict = evictable[0];
-    if (toEvict) {
-      tabs = tabs.filter((tab) => tab.id !== toEvict.id);
-    }
+    // Dirty tabs can leave us more than one tab over budget after a save.
+    const toEvict = new Set(evictable.slice(0, tabs.length - maxTabs));
+    tabs = tabs.filter((tab) => !toEvict.has(tab));
   }
   return { tabs, activeTabId: newTab.id };
 }

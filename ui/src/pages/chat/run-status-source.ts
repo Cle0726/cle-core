@@ -1,7 +1,7 @@
 import type { RunStatusGatewayStatus, RunStatusPlan } from "./run-status-describe.ts";
 
 type Request = (method: string, params: { sessionKey: string }) => Promise<unknown>;
-type Snapshot = { status: RunStatusGatewayStatus | null; plan: RunStatusPlan };
+type Snapshot = { status: RunStatusGatewayStatus | null; plan: RunStatusPlan | undefined };
 
 /** Read-only source for the selected pane; stale requests cannot cross session changes. */
 export function createRunStatusSource(request: Request) {
@@ -22,7 +22,7 @@ export function createRunStatusSource(request: Request) {
       if (current !== generation) {
         return null;
       }
-      let plan: RunStatusPlan = null;
+      let plan: RunStatusPlan | undefined;
       try {
         const response = (await request("pinkie.plan.get", params)) as {
           plan?: RunStatusPlan;

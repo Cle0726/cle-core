@@ -1,4 +1,5 @@
 // Control UI rich-chart helpers: spec validation, Chart.js config, data table, and PNG export.
+import { chartTableHeaders, type ChartTableHeader } from "./chart-table-headers.ts";
 
 const CHART_TYPES = new Set(["bar", "line", "area", "pie", "doughnut", "radar", "polarArea"]);
 const ROUND_TYPES = new Set(["pie", "doughnut", "polarArea"]);
@@ -354,26 +355,24 @@ export function tableOf(spec: ChartSpec, el: ElFactory): HTMLElement {
   const box = el("div", "pk-chart__grid");
   const table = el("table", "pk-chart__table");
   table.setAttribute("data-pk-nosort", "");
-  const unitSuffix = spec.unit ? `（${spec.unit}）` : "";
-
+  const { columns, rows } = chartTableHeaders(spec);
+  const header = ({ text, scope, name }: ChartTableHeader) => {
+    const th = el("th", undefined, text);
+    th.setAttribute("scope", scope);
+    if (name) {
+      th.setAttribute("aria-label", name);
+    }
+    return th;
+  };
   const head = el("tr");
-  const corner = el("th", undefined, "名称");
-  corner.setAttribute("scope", "col");
-  head.append(corner);
-  for (const series of spec.series) {
-    const th = el("th", undefined, `${series.name || "数值"}${unitSuffix}`);
-    th.setAttribute("scope", "col");
-    head.append(th);
-  }
+  head.append(...columns.map(header));
   const thead = el("thead");
   thead.append(head);
 
   const tbody = el("tbody");
-  spec.labels.forEach((label, row) => {
+  rows.forEach((label, row) => {
     const tr = el("tr");
-    const th = el("th", undefined, label);
-    th.setAttribute("scope", "row");
-    tr.append(th);
+    tr.append(header(label));
     for (const series of spec.series) {
       const value = series.data[row];
       const cell = el(

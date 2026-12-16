@@ -1,0 +1,283 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  installMetreWorkspace,
+  startMetreWorkspace,
+  type MetreWorkspaceBoot,
+  type MetreWorkspaceTarget,
+} from "./metre-workspace-boot.ts";
+import * as metre from "./metre-workspace.ts";
+
+vi.mock("./metre-workspace.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof metre>();
+  return { ...actual, createMetreWorkspace: vi.fn(actual.createMetreWorkspace) };
+});
+
+const createSpy = vi.mocked(metre.createMetreWorkspace);
+
+type Store = Record<PropertyKey, unknown>;
+
+const LEGACY_SESSION_TOOLS = "__pinkieSessionTools";
+
+/** Own props live on `store`; everything else falls through to the jsdom window. */
+function makeTarget(store: Store = {}): MetreWorkspaceTarget {
+  return new Proxy<Store>(store, {
+    get(own, key) {
+      if (Reflect.has(own, key)) {
+        return Reflect.get(own, key);
+      }
+      const value: unknown = Reflect.get(window, key);
+      return typeof value === "function" ? value.bind(window) : value;
+    },
+    has(own, key) {
+      return Reflect.has(own, key) || Reflect.has(window, key);
+    },
+  }) as unknown as MetreWorkspaceTarget;
+}
+
+function pinkieOf(store: Store): Record<string, unknown> {
+  return store.Pinkie as Record<string, unknown>;
+}
+
+function lastOptions() {
+  const options = createSpy.mock.calls.at(-1)?.[0];
+  if (!options) {
+    throw new Error("createMetreWorkspace was not called");
+  }
+  return options;
+}
+
+function dunderKeys(obj: object): string[] {
+  return Object.keys(obj).filter((key) => key.startsWith("__"));
+}
+
+function setReadyState(state: DocumentReadyState): void {
+  Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
+}
+
+function fireDomContentLoaded(): void {
+  window.dispatchEvent(new Event("DOMContentLoaded"));
+}
+
+function requireBoot(boot: MetreWorkspaceBoot | null): MetreWorkspaceBoot {
+  if (!boot) {
+    throw new Error("expected a boot");
+  }
+  return boot;
+}
+
+const boots: MetreWorkspaceBoot[] = [];
+const cleanups: Array<() => void> = [];
+
+function track(boot: MetreWorkspaceBoot | null): MetreWorkspaceBoot {
+  const started = requireBoot(boot);
+  boots.push(started);
+  return started;
+}
+
+beforeEach(() => {
+  createSpy.mockClear();
+});
+
+afterEach(() => {
+  for (const boot of boots.splice(0)) {
+    boot.dispose();
+  }
+  for (const cleanup of cleanups.splice(0)) {
+    cleanup();
+  }
+  Reflect.deleteProperty(document, "readyState");
+  document.body.replaceChildren();
+});
+
+describe("startMetreWorkspace", () => {
+  it.each([{ metreWorkspace: {} }, { metreWorkspace: undefined }])(
+    "stays inert when Pinkie.metreWorkspace is already owned (%o)",
+    (pinkie) => {
+      const legacy = pinkie.metreWorkspace;
+
+      expect(startMetreWorkspace(makeTarget({ Pinkie: pinkie }))).toBeNull();
+      expect(pinkie.metreWorkspace).toBe(legacy);
+      expect(createSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["pinkie", 42, true])("returns null when Pinkie is a non-object (%o)", (value) => {
+    const store: Store = { Pinkie: value };
+
+    expect(startMetreWorkspace(makeTarget(store))).toBeNull();
+    expect(store.Pinkie).toBe(value);
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it("creates Pinkie when missing", () => {
+    const store: Store = {};
+    const boot = track(startMetreWorkspace(makeTarget(store)));
+
+    expect(pinkieOf(store).metreWorkspace).toBe(boot.workspace);
+  });
+
+  it("publishes the workspace API and hooks Pinkie.domWatch.poll", () => {
+    const poll = vi.fn(() => vi.fn());
+    const pinkie: Record<string, unknown> = { domWatch: { poll } };
+    const boot = track(startMetreWorkspace(makeTarget({ Pinkie: pinkie })));
+    const workspace = pinkie.metreWorkspace as Record<string, unknown>;
+
+    expect(workspace).toBe(boot.workspace);
+    for (const key of ["FILTERS", "ACTIONS", "filter", "counts"]) {
+      expect(workspace).toHaveProperty(key);
+    }
+    for (const key of [
+      "setFilter",
+      "handleKey",
+      "menuEscape",
+      "ensure",
+      "ensurePalette",
+      "paletteItems",
+      "runAction",
+      "refresh",
+      "attach",
+      "detach",
+      "destroy",
+    ]) {
+      expect(typeof workspace[key]).toBe("function");
+    }
+    expect(poll).toHaveBeenCalledWith(expect.any(Function), 1500);
+  });
+
+  it("survives a throwing localStorage getter", () => {
+    const getter = vi.fn(() => {
+      throw new Error("SecurityError");
+    });
+    const store: Store = {};
+    Object.defineProperty(store, "localStorage", { configurable: true, get: getter });
+
+    const boot = track(startMetreWorkspace(makeTarget(store)));
+
+    expect(getter).toHaveBeenCalled();
+    expect(lastOptions().storage).toBeNull();
+    expect(pinkieOf(store).metreWorkspace).toBe(boot.workspace);
+  });
+
+  it("reads Pinkie.keymap and __pinkieSessionTools live without adding window.__* globals", () => {
+    const keymap = { palette: "mod+k" };
+    const tools = { list: () => [] };
+    const pinkie: Record<string, unknown> = { keymap };
+    const store: Store = { Pinkie: pinkie, [LEGACY_SESSION_TOOLS]: tools };
+    const windowBefore = dunderKeys(window);
+
+    track(startMetreWorkspace(makeTarget(store)));
+    const options = lastOptions();
+
+    expect(options.getKeymap()).toBe(keymap);
+    expect(options.getSessionTools()).toBe(tools);
+
+    const nextKeymap = { palette: "mod+p" };
+    pinkie.keymap = nextKeymap;
+    delete store[LEGACY_SESSION_TOOLS];
+
+    expect(options.getKeymap()).toBe(nextKeymap);
+    expect(options.getSessionTools()).toBeNull();
+    expect(dunderKeys(window)).toEqual(windowBefore);
+    expect(dunderKeys(store)).toEqual([]);
+  });
+
+  it("dispose() destroys and clears Pinkie.metreWorkspace while still owned", () => {
+    const pollCancel = vi.fn();
+    const pinkie: Record<string, unknown> = { domWatch: { poll: vi.fn(() => pollCancel) } };
+    const boot = requireBoot(startMetreWorkspace(makeTarget({ Pinkie: pinkie })));
+
+    boot.dispose();
+
+    expect(pollCancel).toHaveBeenCalledTimes(1);
+    expect(Object.hasOwn(pinkie, "metreWorkspace")).toBe(false);
+  });
+
+  it("dispose() leaves a replaced Pinkie.metreWorkspace alone", () => {
+    const pollCancel = vi.fn();
+    const pinkie: Record<string, unknown> = { domWatch: { poll: vi.fn(() => pollCancel) } };
+    const boot = requireBoot(startMetreWorkspace(makeTarget({ Pinkie: pinkie })));
+    const replacement = {};
+    pinkie.metreWorkspace = replacement;
+
+    boot.dispose();
+
+    expect(pollCancel).toHaveBeenCalledTimes(1);
+    expect(pinkie.metreWorkspace).toBe(replacement);
+  });
+});
+
+describe("installMetreWorkspace", () => {
+  it("defers to DOMContentLoaded so a legacy claim made before it wins", () => {
+    setReadyState("loading");
+    const store: Store = {};
+    cleanups.push(installMetreWorkspace(makeTarget(store)));
+
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(store.Pinkie).toBeUndefined();
+
+    const legacy = {};
+    store.Pinkie = { metreWorkspace: legacy };
+    setReadyState("interactive");
+    fireDomContentLoaded();
+
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(pinkieOf(store).metreWorkspace).toBe(legacy);
+  });
+
+  it("starts once on DOMContentLoaded when nothing claimed the slot", () => {
+    setReadyState("loading");
+    const store: Store = {};
+    const cleanup = installMetreWorkspace(makeTarget(store));
+    cleanups.push(cleanup);
+
+    fireDomContentLoaded();
+    fireDomContentLoaded();
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(pinkieOf(store).metreWorkspace).toBe(createSpy.mock.results[0]?.value);
+
+    cleanup();
+    expect(Object.hasOwn(pinkieOf(store), "metreWorkspace")).toBe(false);
+  });
+
+  it.each(["interactive", "complete"] as const)(
+    "starts immediately when readyState is %s",
+    (state) => {
+      setReadyState(state);
+      const store: Store = {};
+      cleanups.push(installMetreWorkspace(makeTarget(store)));
+
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(pinkieOf(store).metreWorkspace).toBeDefined();
+    },
+  );
+
+  it("cleanup cancels a pending DOMContentLoaded start", () => {
+    setReadyState("loading");
+    const store: Store = {};
+    const cleanup = installMetreWorkspace(makeTarget(store));
+    cleanups.push(cleanup);
+
+    cleanup();
+    fireDomContentLoaded();
+
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(store.Pinkie).toBeUndefined();
+  });
+
+  it("cleanup disposes the active boot", () => {
+    setReadyState("complete");
+    const pollCancel = vi.fn();
+    const store: Store = { Pinkie: { domWatch: { poll: vi.fn(() => pollCancel) } } };
+    const cleanup = installMetreWorkspace(makeTarget(store));
+    cleanups.push(cleanup);
+    expect(pinkieOf(store).metreWorkspace).toBeDefined();
+
+    cleanup();
+    cleanup();
+
+    expect(pollCancel).toHaveBeenCalledTimes(1);
+    expect(Object.hasOwn(pinkieOf(store), "metreWorkspace")).toBe(false);
+  });
+});

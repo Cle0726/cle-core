@@ -202,7 +202,17 @@ export function createMetrePr(deps: MetrePrDeps): MetrePrApi {
   function attach(): void {
     const w = wb();
     if (w?.extraStatus && !w.extraStatus.has("pr")) {
+      // The injection ran right after laolao-workbench.js, so「PR」was the first
+      // extra status item, and later items rely on that DOM order
+      // (laolao-metre-outputs.css hides「文件」with
+      // `[data-opt="pr"][style*="display: none"] ~ .pk-mout__status`). The boot
+      // attaches at DOMContentLoaded, after them, so put「PR」back in front.
+      const later = [...w.extraStatus];
+      w.extraStatus.clear();
       w.extraStatus.set("pr", statusItem);
+      for (const [key, item] of later) {
+        w.extraStatus.set(key, item);
+      }
       statusAttached = true;
       w.renderStatus?.();
     }
@@ -453,7 +463,7 @@ export function createMetrePr(deps: MetrePrDeps): MetrePrApi {
         const box2 = el("input");
         box2.type = "checkbox";
         box2.checked = s.picked.has(i);
-        box2.setAttribute("aria-label", "改这一条");
+        box2.setAttribute("aria-label", `改这一条（第 ${i + 1} 项）${f.title?.trim() ?? ""}`);
         box2.addEventListener("change", () => {
           if (box2.checked) {
             s.picked.add(i);

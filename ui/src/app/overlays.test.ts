@@ -144,6 +144,93 @@ describe("application approval overlays", () => {
   });
 });
 
+describe("application approval overlays: resolve one queued item by id", () => {
+  it("resolves the named item only and leaves the active prompt alone", async () => {
+    const request = vi.fn<RequestFn>((method) =>
+      method.endsWith(".list")
+        ? Promise.resolve([])
+        : method === "exec.approval.resolve"
+          ? Promise.reject(new Error("gateway unavailable"))
+          : Promise.resolve({ ok: true }),
+    );
+    const harness = createGatewayHarness(client(request));
+    const overlays = createApplicationOverlays(harness.gateway);
+    harness.emitApproval("approval-a", 1_000);
+    harness.emitApproval("approval-b", 2_000);
+    const activeId = overlays.snapshot.approvalQueue[0]?.id;
+    const otherId = overlays.snapshot.approvalQueue[1]?.id ?? "";
+
+    // The active prompt's own decision fails and keeps its error.
+    await overlays.decideApproval("allow-once");
+    expect(overlays.snapshot.approvalError).toContain("gateway unavailable");
+
+    request.mockImplementation((method) =>
+      method.endsWith(".list") ? Promise.resolve([]) : Promise.resolve({ ok: true }),
+    );
+    await overlays.decideApprovalFor(otherId, "deny");
+
+    expect(request).toHaveBeenLastCalledWith("exec.approval.resolve", {
+      id: otherId,
+      decision: "deny",
+    });
+    expect(overlays.snapshot.approvalQueue.map((entry) => entry.id)).toEqual([activeId]);
+    expect(overlays.snapshot.approvalError).toContain("gateway unavailable");
+    expect(overlays.snapshot.approvalBusy).toBe(false);
+    overlays.dispose();
+  });
+
+  it("rejects with the gateway error and keeps the item queued", async () => {
+    const request = vi.fn<RequestFn>((method) =>
+      method.endsWith(".list")
+        ? Promise.resolve([])
+        : Promise.reject(new Error("gateway unavailable")),
+    );
+    const harness = createGatewayHarness(client(request));
+    const overlays = createApplicationOverlays(harness.gateway);
+    harness.emitApproval("approval-a", 1_000);
+    harness.emitApproval("approval-b", 2_000);
+
+    await expect(overlays.decideApprovalFor("approval-a", "allow-once")).rejects.toThrow(
+      "gateway unavailable",
+    );
+    expect(overlays.snapshot.approvalQueue.map((entry) => entry.id).toSorted()).toEqual([
+      "approval-a",
+      "approval-b",
+    ]);
+    expect(overlays.snapshot.approvalError).toBeNull();
+    overlays.dispose();
+  });
+
+  it("drops an item resolved elsewhere and re-syncs the list", async () => {
+    const request = vi.fn<RequestFn>((method) =>
+      method.endsWith(".list")
+        ? Promise.resolve([])
+        : Promise.reject(new Error("unknown or expired approval id")),
+    );
+    const harness = createGatewayHarness(client(request));
+    const overlays = createApplicationOverlays(harness.gateway);
+    harness.emitApproval("approval-a", 1_000);
+    harness.emitApproval("approval-b", 2_000);
+    request.mockClear();
+
+    await overlays.decideApprovalFor("approval-a", "deny");
+
+    expect(overlays.snapshot.approvalQueue.map((entry) => entry.id)).not.toContain("approval-a");
+    expect(request.mock.calls.some(([method]) => method.endsWith(".list"))).toBe(true);
+    overlays.dispose();
+  });
+
+  it("ignores an id that is not queued", async () => {
+    const request = vi.fn<RequestFn>(() => Promise.resolve([]));
+    const harness = createGatewayHarness(client(request));
+    const overlays = createApplicationOverlays(harness.gateway);
+    request.mockClear();
+    await overlays.decideApprovalFor("missing", "deny");
+    expect(request).not.toHaveBeenCalled();
+    overlays.dispose();
+  });
+});
+
 describe("application update overlays", () => {
   it("surfaces a coalesced restart while reconnect verification remains active", async () => {
     const request = vi.fn<RequestFn>().mockResolvedValue({

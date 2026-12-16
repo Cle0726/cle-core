@@ -19,7 +19,7 @@ describe("buildAllSessionsView", () => {
 
   it("keeps a real label", () => {
     const view = buildAllSessionsView([session({ key: "a", label: "Review PR" })]);
-    expect(view.rows[0].title).toBe("Review PR");
+    expect(view.rows[0]!.title).toBe("Review PR");
   });
 
   it("marks a session with an active run as run, otherwise done; never wait", () => {
@@ -50,8 +50,8 @@ describe("buildAllSessionsView", () => {
       { key: "parent", depth: 0 },
       { key: "child", depth: 1 },
     ]);
-    expect(view.rows[0].childCount).toBe(1);
-    expect(view.rows[1].childCount).toBe(0);
+    expect(view.rows[0]!.childCount).toBe(1);
+    expect(view.rows[1]!.childCount).toBe(0);
   });
 
   it("applies the running filter, keeping ancestors of a matching descendant", () => {
@@ -82,4 +82,16 @@ describe("buildAllSessionsView", () => {
     const view = buildAllSessionsView([session({ key: "a" }), { nope: true } as unknown as SessionRow, null as unknown as SessionRow]);
     expect(view.rows.map((r) => r.key)).toEqual(["a"]);
   });
+});
+
+it("uses run IDs for the running filter, mark and session count", () => {
+  const rows = [
+    session({ key: "a", activeRunIds: ["r1", "r2"], label: "等待" }),
+    session({ key: "b", activeRunIds: [] }),
+  ];
+  const view = buildAllSessionsView(rows, "running");
+  expect(view.runningCount).toBe(1);
+  expect(view.rows.map((item) => item.mark)).toEqual(["run"]);
+  expect(buildAllSessionsView(rows, "waiting").rows).toEqual([]);
+  expect(rows[0]?.hasActiveRun).toBeUndefined();
 });

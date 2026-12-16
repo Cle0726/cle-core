@@ -2,17 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { ModelCatalogEntry } from "../../api/types.ts";
 import {
   chosenTier,
-  nineTierStops,
-  readEnhancement,
-  readTierChoice,
-  resolveNineTier,
   routeDescription,
   routeKind,
-  selectNineTier,
-  tierTooltip,
-  writeEnhancement,
-  writeTierChoice,
-} from "./reasoning-tiers.ts";
+  saveTierChoice,
+  selectedEnhancement,
+  setEnhancement,
+  tierChoice,
+} from "../../lib/model-picker/reasoning-tiers.ts";
+import { nineTierStops, resolveNineTier, selectNineTier, tierTooltip } from "./reasoning-tiers.ts";
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -71,18 +68,18 @@ describe("route kinds", () => {
 describe("tier storage", () => {
   it("round-trips the enhanced tier and the choice under the legacy keys", () => {
     const storage = memoryStorage();
-    writeEnhancement(storage, "s1", "max");
-    writeTierChoice(storage, "s1", { tier: "max", model: "a/b", backend: "high" });
+    setEnhancement(storage, "s1", "max");
+    saveTierChoice(storage, "s1", { tier: "max", model: "a/b", backend: "high" });
     expect(storage.data.get("laolao:reasoning-enhance:v1:s1")).toBe("max");
     expect(JSON.parse(storage.data.get("pinkie:effort-choice:v1:s1")!)).toEqual({
       tier: "max",
       model: "a/b",
       backend: "high",
     });
-    expect(readEnhancement(storage, "s1")).toBe("max");
-    expect(readTierChoice(storage, "s1")?.tier).toBe("max");
-    writeEnhancement(storage, "s1", "high");
-    writeTierChoice(storage, "s1", null);
+    expect(selectedEnhancement(storage, "s1")).toBe("max");
+    expect(tierChoice(storage, "s1")?.tier).toBe("max");
+    expect(setEnhancement(storage, "s1", "")).toBe(true);
+    expect(tierChoice(storage, "s1")).toBeNull();
     expect(storage.data.size).toBe(0);
   });
 
@@ -90,8 +87,8 @@ describe("tier storage", () => {
     const storage = memoryStorage();
     storage.setItem("pinkie:effort-choice:v1:s", "{not json");
     storage.setItem("laolao:reasoning-enhance:v1:s", "weird");
-    expect(readTierChoice(storage, "s")).toBeNull();
-    expect(readEnhancement(storage, "s")).toBe("");
+    expect(tierChoice(storage, "s")).toBeNull();
+    expect(selectedEnhancement(storage, "s")).toBe("");
     const broken = {
       getItem: () => {
         throw new Error("blocked");
@@ -103,20 +100,22 @@ describe("tier storage", () => {
         throw new Error("blocked");
       },
     };
-    expect(readEnhancement(broken, "s")).toBe("");
-    expect(() => writeEnhancement(broken, "s", "max")).not.toThrow();
-    expect(readTierChoice(null, "s")).toBeNull();
+    expect(selectedEnhancement(broken, "s")).toBe("");
+    expect(setEnhancement(broken, "s", "max")).toBe(false);
+    expect(tierChoice(null, "s")).toBeNull();
   });
 
   it("drops a stored choice once the model or the wire level changed", () => {
     const storage = memoryStorage();
-    writeTierChoice(storage, "s", { tier: "xhigh", model: "a/b", backend: "high" });
-    const base = { storage, sessionKey: "s", selectedModel: "a/b", thinkingLevel: "high" };
-    expect(chosenTier(base)).toBe("xhigh");
-    expect(chosenTier({ ...base, selectedModel: "a/c" })).toBe("");
-    expect(chosenTier({ ...base, thinkingLevel: "low" })).toBe("");
-    writeEnhancement(storage, "s", "ultra");
-    expect(chosenTier({ ...base, selectedModel: "a/c" })).toBe("ultra");
+    saveTierChoice(storage, "s", { tier: "xhigh", model: "a/b", backend: "high" });
+    const state = { selectedModel: "a/b", session: { thinkingLevel: "high" } };
+    expect(chosenTier(storage, "s", state)).toBe("xhigh");
+    expect(chosenTier(storage, "s", { ...state, selectedModel: "a/c" })).toBe("");
+    expect(chosenTier(storage, "s", { ...state, session: { thinkingLevel: "low" } })).toBe("");
+    setEnhancement(storage, "s", "ultra");
+    expect(selectedEnhancement(storage, "s")).toBe("ultra");
+    expect(chosenTier(storage, "s", state)).toBe("xhigh");
+    expect(chosenTier(storage, "s", { ...state, selectedModel: "a/c" })).toBe("");
   });
 });
 
@@ -181,12 +180,14 @@ describe("nine tier view", () => {
       storage,
       sessionKey: "s",
     };
+    setEnhancement(storage, "s", "ultra");
+    saveTierChoice(storage, "s", { tier: "max", model: "acme/old", backend: "high" });
     const fresh = resolveNineTier(base);
     expect(fresh.tier).toBe("medium");
     expect(fresh.explicit).toBe(false);
     expect(fresh.stops).toHaveLength(9);
     expect(fresh.routes).toMatchObject({ low: "native", xhigh: "fill", off: "down", max: "fill" });
-    writeTierChoice(storage, "s", { tier: "xhigh", model: "acme/plain", backend: "" });
+    saveTierChoice(storage, "s", { tier: "xhigh", model: "acme/plain", backend: "" });
     const stored = resolveNineTier(base);
     expect(stored.tier).toBe("xhigh");
     expect(stored.explicit).toBe(true);

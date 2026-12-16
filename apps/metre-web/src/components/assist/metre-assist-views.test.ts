@@ -304,3 +304,30 @@ describe("metre-slash-menu-view", () => {
     expect(event.composed).toBe(true);
   });
 });
+
+it.each(["quote-dismiss", "side-ask-dismiss"])("owns Escape on the %s control", async (name) => {
+  const { container, el } = name === "quote-dismiss"
+    ? await mountPill({ messageId: "m", excerpt: "hello" })
+    : await mountSideAsk({ status: "answered", question: "q", answer: "a" });
+  const button = el.shadowRoot!.querySelector<HTMLButtonElement>(".dismiss")!;
+  const dismiss = vi.fn();
+  container.addEventListener(name, dismiss);
+  button.focus();
+  const press = (init: KeyboardEventInit = {}, handled = false) => {
+    const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true, ...init });
+    if (handled) {
+      key.preventDefault();
+    }
+    button.dispatchEvent(key);
+    return key;
+  };
+  expect(press({ isComposing: true }).defaultPrevented).toBe(false);
+  expect(press({ keyCode: 229 }).defaultPrevented).toBe(false);
+  press({}, true);
+  expect(dismiss).not.toHaveBeenCalled();
+  const outer = vi.fn();
+  container.addEventListener("keydown", outer);
+  expect(press().defaultPrevented).toBe(true);
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(outer).not.toHaveBeenCalled();
+});

@@ -1,0 +1,463 @@
+/* @vitest-environment jsdom */
+
+// K6 deep-think boot: native composer picker for laolao-deep-think.js.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  installDeepThink,
+  startDeepThink,
+  type DeepThinkBoot,
+  type DeepThinkTarget,
+} from "./deep-think-boot.ts";
+
+type Call = { method: string; params: Record<string, unknown> };
+
+const SESSION = "agent:main:one";
+let boot: DeepThinkBoot | null = null;
+let calls: Call[] = [];
+let toasts: string[] = [];
+let polls: Array<() => void> = [];
+let stops = 0;
+let sends = 0;
+
+function gwRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
+  calls.push({ method, params });
+  if (method === "pinkie.deepThink.arm") {
+    return Promise.resolve({ armed: true });
+  }
+  return Promise.resolve({});
+}
+
+function makeTarget(extra: Record<string, unknown> = {}): DeepThinkTarget {
+  const events = new EventTarget();
+  return {
+    document,
+    location: { search: `?session=${SESSION}` },
+    localStorage: window.localStorage,
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    Pinkie: {
+      domWatch: {
+        poll: (fn: () => void) => {
+          polls.push(fn);
+          return { stop: () => (stops += 1) };
+        },
+      },
+    },
+    __laolaoSidebar: { gwRequest },
+    __laolaoToast: (text: string) => toasts.push(text),
+    ...extra,
+  };
+}
+
+const flush = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+const nativeBtn = () => document.querySelector<HTMLButtonElement>(".pinkie-deep-think__btn");
+const menuItem = (tier: string) =>
+  document.querySelector<HTMLButtonElement>(`.pinkie-deep-think__item[data-tier="${tier}"]`)!;
+const sendBtn = () => document.querySelector<HTMLButtonElement>(".chat-send-btn")!;
+
+beforeEach(() => {
+  document.body.innerHTML =
+    '<div class="agent-chat__composer-combobox"><textarea></textarea></div>' +
+    '<div class="agent-chat__composer-actions">' +
+    '<button class="chat-send-btn" type="button" aria-label="Send message"></button></div>';
+  sendBtn().addEventListener("click", () => (sends += 1));
+  window.localStorage.clear();
+  calls = [];
+  toasts = [];
+  polls = [];
+  stops = 0;
+  sends = 0;
+});
+
+afterEach(() => {
+  boot?.dispose();
+  boot = null;
+  document.body.innerHTML = "";
+  window.localStorage.clear();
+});
+
+describe("four tiers", () => {
+  it("publishes the four tiers and stores the choice per session", () => {
+    const target = makeTarget();
+    boot = startDeepThink(target);
+    const api = (target.Pinkie as { deepThink: DeepThinkBoot["api"] }).deepThink;
+    expect(api).toBe(boot!.api);
+    expect(api.tiers.map((tier) => tier.label)).toEqual(["基础档", "加强档", "全开档", "长跑档"]);
+    expect(api.getTier()).toBe("");
+    expect(api.setTier("full")).toBe("full");
+    expect(window.localStorage.getItem(`laolao:deep-think-tier:${SESSION}`)).toBe("full");
+    expect(nativeBtn()!.dataset.tier).toBe("full");
+    expect(nativeBtn()!.getAttribute("aria-pressed")).toBe("true");
+    expect(api.setTier("nope")).toBe("");
+    expect(window.localStorage.getItem(`laolao:deep-think-tier:${SESSION}`)).toBeNull();
+  });
+
+  it("opens the menu and fixes a tier on click", () => {
+    boot = startDeepThink(makeTarget());
+    nativeBtn()!.click();
+    expect(nativeBtn()!.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelectorAll(".pinkie-deep-think__item")).toHaveLength(4);
+    menuItem("boost").click();
+    expect(boot!.api.getTier()).toBe("boost");
+    expect(document.querySelector("#pinkie-deep-think-menu")).toBeNull();
+    expect(toasts).toEqual(["加强档已固定，之后发送都会使用"]);
+  });
+
+  it("clicking the selected tier disarms and clears it", async () => {
+    boot = startDeepThink(makeTarget());
+    boot!.api.setTier("marathon");
+    nativeBtn()!.click();
+    expect(menuItem("marathon").getAttribute("aria-checked")).toBe("true");
+    menuItem("marathon").click();
+    await flush();
+    expect(calls.map((call) => call.method)).toEqual(["pinkie.deepThink.disarm", "chat.abort"]);
+    expect(boot!.api.getTier()).toBe("");
+    expect(toasts).toEqual(["当前档位已停止，恢复普通发送"]);
+  });
+});
+
+describe("arm / disarm", () => {
+  it("routes arm and disarm through the deep-think-arm controller", async () => {
+    boot = startDeepThink(makeTarget());
+    boot!.api.setTier("boost");
+    expect(await boot!.api.arm()).toEqual({ status: "armed" });
+    expect(await boot!.api.disarm()).toEqual({ status: "disarmed" });
+    expect(calls).toEqual([
+      { method: "pinkie.deepThink.arm", params: { sessionKey: SESSION, tier: "boost" } },
+      { method: "pinkie.deepThink.disarm", params: { sessionKey: SESSION } },
+      { method: "chat.abort", params: { sessionKey: SESSION, preserveSideRuns: false } },
+    ]);
+  });
+
+  it("arms the fixed tier before letting the send click through", async () => {
+    boot = startDeepThink(makeTarget());
+    sendBtn().click();
+    expect(sends).toBe(1);
+    expect(calls).toEqual([]);
+    boot!.api.setTier("base");
+    sendBtn().click();
+    expect(sends).toBe(1);
+    await flush();
+    expect(calls[0]).toEqual({
+      method: "pinkie.deepThink.arm",
+      params: { sessionKey: SESSION, tier: "base" },
+    });
+    expect(sends).toBe(2);
+  });
+
+  it("keeps the message unsent when arming fails", async () => {
+    const target = makeTarget({
+      __laolaoSidebar: { gwRequest: vi.fn(async () => ({ armed: false })) },
+    });
+    boot = startDeepThink(target);
+    boot!.api.setTier("full");
+    sendBtn().click();
+    await flush();
+    expect(sends).toBe(0);
+    expect(toasts).toEqual(["极致思考没有挂上：思考档位没有挂载成功"]);
+  });
+});
+
+describe("legacy yield", () => {
+  it("stays inert when something already owns Pinkie.deepThink", () => {
+    const legacy = { getTier: vi.fn() };
+    const target = makeTarget({ Pinkie: { deepThink: legacy } });
+    expect(startDeepThink(target)).toBeNull();
+    expect((target.Pinkie as { deepThink: unknown }).deepThink).toBe(legacy);
+    expect(nativeBtn()).toBeNull();
+  });
+
+  it("does not mount or hook sends while the legacy button is in the page", () => {
+    const legacy = document.createElement("button");
+    legacy.className = "laolao-deep-think-btn";
+    document.querySelector(".agent-chat__composer-actions")!.append(legacy);
+    boot = startDeepThink(makeTarget());
+    expect(boot!.mount()).toBe(false);
+    expect(nativeBtn()).toBeNull();
+    boot!.api.setTier("boost");
+    sendBtn().click();
+    expect(sends).toBe(1);
+    expect(calls).toEqual([]);
+  });
+
+  it("steps down once the legacy menu appears and stops polling", () => {
+    boot = startDeepThink(makeTarget());
+    expect(nativeBtn()).not.toBeNull();
+    const menu = document.createElement("div");
+    menu.id = "laolao-deep-think-menu";
+    document.body.append(menu);
+    polls[0]!();
+    expect(nativeBtn()).toBeNull();
+    expect(stops).toBe(1);
+  });
+
+  it("remounts after the composer is re-rendered", () => {
+    boot = startDeepThink(makeTarget());
+    const old = document.querySelector(".agent-chat__composer-actions")!;
+    const fresh = document.createElement("div");
+    fresh.className = "agent-chat__composer-actions";
+    old.replaceWith(fresh);
+    polls[0]!();
+    expect(fresh.querySelector(".pinkie-deep-think__btn")).not.toBeNull();
+  });
+});
+
+describe("cleanup (isolate: false)", () => {
+  it("dispose retracts the global, button and listeners so a new boot can start", () => {
+    const target = makeTarget();
+    boot = startDeepThink(target);
+    boot!.api.setTier("boost");
+    boot!.dispose();
+    boot = null;
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(nativeBtn()).toBeNull();
+    expect(stops).toBe(1);
+    sendBtn().click();
+    expect(sends).toBe(1);
+    expect(calls).toEqual([]);
+    boot = installDeepThink(target);
+    expect(boot).not.toBeNull();
+    expect(nativeBtn()).not.toBeNull();
+  });
+});
+
+describe("busy follow-up (laolao-deep-think.js isBusyFollowUp)", () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-laolao-mode");
+  });
+
+  const wrapInPane = (state: Record<string, unknown>) => {
+    const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+      state?: Record<string, unknown>;
+    };
+    pane.state = state;
+    pane.append(...document.body.childNodes);
+    document.body.append(pane);
+  };
+
+  it.each(["chatRunId", "chatSending", "chatStream"])(
+    "lets a send click and Enter steer the running task while %s is set",
+    async (field) => {
+      wrapInPane({ [field]: field === "chatSending" ? true : "run-1" });
+      boot = startDeepThink(makeTarget());
+      boot!.api.setTier("boost");
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+      sendBtn().dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(false);
+      expect(sends).toBe(1);
+      const input = document.querySelector("textarea")!;
+      input.value = "再补一句";
+      const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      const seen = vi.fn();
+      document.body.addEventListener("keydown", seen);
+      input.dispatchEvent(enter);
+      document.body.removeEventListener("keydown", seen);
+      expect(enter.defaultPrevented).toBe(false);
+      expect(seen).toHaveBeenCalledTimes(1);
+      await flush();
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("still arms in metre mode even while the pane is running", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    wrapInPane({ chatRunId: "run-1" });
+    boot = startDeepThink(makeTarget());
+    boot!.api.setTier("base");
+    sendBtn().click();
+    expect(sends).toBe(0);
+    await flush();
+    expect(calls[0]?.method).toBe("pinkie.deepThink.arm");
+    expect(sends).toBe(1);
+  });
+});
+
+describe("startup home delegation (__laolaoStartupHome.delegateNativeSend)", () => {
+  type Prepare = (replay: () => unknown, isCurrent?: () => boolean) => Promise<unknown>;
+  let prepare: Prepare | null = null;
+
+  afterEach(() => {
+    prepare = null;
+    // isolate: false — never leave a startup-home stub on the shared window.
+    Reflect.deleteProperty(window, "__laolaoStartupHome");
+  });
+
+  const homeTarget = (accept: boolean) => {
+    const delegateNativeSend = vi.fn((_button: HTMLButtonElement, fn: Prepare) => {
+      prepare = fn;
+      return accept;
+    });
+    return {
+      target: makeTarget({ __laolaoStartupHome: { delegateNativeSend } }),
+      delegateNativeSend,
+    };
+  };
+
+  it("hands the send to the startup home and arms inside its replay lease", async () => {
+    const { target, delegateNativeSend } = homeTarget(true);
+    boot = startDeepThink(target);
+    boot!.api.setTier("full");
+    sendBtn().click();
+    expect(delegateNativeSend).toHaveBeenCalledWith(sendBtn(), expect.any(Function));
+    await flush();
+    expect(sends).toBe(0);
+    expect(calls).toEqual([]);
+    const result = await prepare!(() => {
+      sendBtn().click();
+      return true;
+    });
+    expect(result).toEqual({ status: "native" });
+    expect(calls[0]).toEqual({
+      method: "pinkie.deepThink.arm",
+      params: { sessionKey: SESSION, tier: "full" },
+    });
+    expect(sends).toBe(1);
+    expect("__laolaoStartupHome" in window).toBe(false);
+  });
+
+  it("disarms and reports cancelled when the lease is gone before the replay", async () => {
+    const { target } = homeTarget(true);
+    boot = startDeepThink(target);
+    boot!.api.setTier("boost");
+    sendBtn().click();
+    const replay = vi.fn(() => true);
+    expect(await prepare!(replay, () => false)).toEqual({ status: "cancelled" });
+    expect(replay).not.toHaveBeenCalled();
+    expect(calls.map((call) => call.method)).toEqual([
+      "pinkie.deepThink.arm",
+      "pinkie.deepThink.disarm",
+      "chat.abort",
+    ]);
+    expect(sends).toBe(0);
+  });
+
+  it("falls back to arming locally when the startup home declines", async () => {
+    const { target, delegateNativeSend } = homeTarget(false);
+    boot = startDeepThink(target);
+    boot!.api.setTier("base");
+    sendBtn().click();
+    expect(delegateNativeSend).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(calls[0]?.method).toBe("pinkie.deepThink.arm");
+    expect(sends).toBe(1);
+  });
+});
+
+describe("laolao-web-gpt-collab.js yield (win-coord #805, until #631)", () => {
+  const GLOBALS = ["__laolaoWebGptPrepareNextTurn", "__laolaoWebGptAllowNextSend"];
+
+  afterEach(() => {
+    // isolate: false — never leave a web-gpt script tag or global on the shared window.
+    for (const node of document.querySelectorAll('script[src*="laolao-web-gpt-collab"]')) {
+      node.remove();
+    }
+    for (const name of GLOBALS) {
+      Reflect.deleteProperty(window, name);
+    }
+  });
+
+  const pressEnter = () => {
+    const input = document.querySelector("textarea")!;
+    input.value = "深入想想";
+    const enter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    const seen = vi.fn();
+    document.body.addEventListener("keydown", seen);
+    input.dispatchEvent(enter);
+    document.body.removeEventListener("keydown", seen);
+    return { enter, seen };
+  };
+
+  const expectUntouchedSends = async () => {
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+    sendBtn().dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(sends).toBe(1);
+    const { enter, seen } = pressEnter();
+    expect(enter.defaultPrevented).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(calls).toEqual([]);
+  };
+
+  it.each(GLOBALS)("yields completely when %s is present at install", async (name) => {
+    window.localStorage.setItem(`laolao:deep-think-tier:${SESSION}`, "boost");
+    const target = makeTarget({ [name]: () => true });
+    boot = installDeepThink(target);
+    expect(boot).toBeNull();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(polls).toEqual([]);
+    await expectUntouchedSends();
+  });
+
+  it("yields completely when the web-gpt-collab script tag is present at install", async () => {
+    window.localStorage.setItem(`laolao:deep-think-tier:${SESSION}`, "full");
+    const script = document.createElement("script");
+    script.src = "/laolao-web-gpt-collab.js?v=1";
+    document.head.append(script);
+    const target = makeTarget();
+    boot = installDeepThink(target);
+    expect(boot).toBeNull();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(polls).toEqual([]);
+    await expectUntouchedSends();
+  });
+
+  it("yields when the web-gpt-collab composer button is in the page at install", () => {
+    const collab = document.createElement("button");
+    collab.className = "laolao-web-gpt-collab";
+    document.querySelector(".agent-chat__composer-actions")!.append(collab);
+    const target = makeTarget();
+    expect(installDeepThink(target)).toBeNull();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+  });
+
+  it("steps down on the next send once __laolaoWebGptPrepareNextTurn appears after install", async () => {
+    const target = makeTarget();
+    boot = installDeepThink(target);
+    expect(boot).not.toBeNull();
+    boot!.api.setTier("boost");
+    expect(nativeBtn()).not.toBeNull();
+    nativeBtn()!.click();
+    expect(document.querySelector("#pinkie-deep-think-menu")).not.toBeNull();
+    Object.assign(target, { __laolaoWebGptPrepareNextTurn: () => true });
+    await expectUntouchedSends();
+    expect(nativeBtn()).toBeNull();
+    expect(document.querySelector("#pinkie-deep-think-menu")).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(stops).toBe(1);
+    // Stays down: neither a poll tick nor mount() brings it back.
+    polls[0]!();
+    expect(boot!.mount()).toBe(false);
+    expect(nativeBtn()).toBeNull();
+  });
+
+  it("steps down on the next poll once the web-gpt-collab script tag appears after install", async () => {
+    const target = makeTarget();
+    boot = installDeepThink(target);
+    boot!.api.setTier("marathon");
+    const script = document.createElement("script");
+    script.src = "/laolao-web-gpt-collab.js?v=2";
+    document.head.append(script);
+    polls[0]!();
+    expect(nativeBtn()).toBeNull();
+    expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
+    expect(stops).toBe(1);
+    await expectUntouchedSends();
+  });
+});

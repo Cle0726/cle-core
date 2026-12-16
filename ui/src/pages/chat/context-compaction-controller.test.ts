@@ -5,6 +5,7 @@ import {
   USAGE_CACHE_TTL_MS,
   USAGE_REFRESH_FOLLOWUP_MS,
   type PinkieContextCompactBridge,
+  type ContextCompactionRequestFn,
 } from "./context-compaction-controller.ts";
 import { compactionStorageKey, type CompactionStorage } from "./context-compaction.ts";
 
@@ -77,7 +78,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       now: () => now,
       isLegacyActive: () => false,
@@ -115,7 +116,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       now: () => now,
       setTimeoutFn: timers.setTimeoutFn,
@@ -244,7 +245,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       windowTarget: target,
       now: () => 4_000_000,
@@ -288,7 +289,7 @@ describe("context-compaction-controller", () => {
     const storage = createMemoryStorage();
     let sessionKey = "agent:main:main";
     let runActive = true;
-    let resolveRpc: ((v: unknown) => void) | null = null;
+    let resolveRpc = null as ((v: unknown) => void) | null;
     const request = vi.fn(
       () =>
         new Promise((resolve) => {
@@ -299,7 +300,7 @@ describe("context-compaction-controller", () => {
     const controller = createContextCompactionController({
       getSessionKey: () => sessionKey,
       isRunActive: () => runActive,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       isLegacyActive: () => false,
     });
@@ -348,7 +349,7 @@ describe("context-compaction-controller", () => {
     const storage = createMemoryStorage();
     const key = "agent:learning:lesson-1";
     let now = 5_000_000;
-    let resolveFetch: ((v: unknown) => void) | null = null;
+    let resolveFetch = null as ((v: unknown) => void) | null;
     let listCalls = 0;
 
     const request = vi.fn(() => {
@@ -360,7 +361,7 @@ describe("context-compaction-controller", () => {
 
     const controller = createContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       now: () => now,
       isLegacyActive: () => false,
@@ -410,6 +411,48 @@ describe("context-compaction-controller", () => {
     });
     expect((await p3)?.used).toBe(55_000);
     controller.dispose();
+  });
+
+  it("refreshes the selected session during a pending fetch and ignores superseded responses", async () => {
+    const a = "agent:main:first";
+    const b = "agent:main:second";
+    let key = a;
+    const replies: Array<(value: unknown) => void> = [];
+    const request = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          replies.push(resolve);
+        }),
+    );
+    const controller = createContextCompactionController({
+      getSessionKey: () => key,
+      request: request as unknown as ContextCompactionRequestFn,
+      storage: createMemoryStorage(),
+      isLegacyActive: () => false,
+    });
+    cleanups.push(controller.dispose);
+    const reply = (i: number, sessionKey: string, tokens: number) =>
+      replies[i]({ sessions: [{ key: sessionKey, totalTokens: tokens, contextTokens: 100 }] });
+
+    const firstA = controller.fetchContextCapacity();
+    key = b;
+    const firstB = controller.fetchContextCapacity();
+    expect(controller.fetchContextCapacity({ force: true })).toBe(firstB);
+    expect(request).toHaveBeenCalledTimes(2);
+    reply(1, b, 27);
+    expect((await firstB)?.used).toBe(27);
+    expect(controller.getSnapshot().usage?.used).toBe(27);
+
+    key = a;
+    const latestA = controller.fetchContextCapacity();
+    expect(request).toHaveBeenCalledTimes(3);
+    reply(0, a, 11);
+    expect(await firstA).toBeNull();
+    expect(controller.getSnapshot().usage).toBeNull();
+    expect(controller.fetchContextCapacity({ force: true })).toBe(latestA);
+    reply(2, a, 42);
+    expect((await latestA)?.used).toBe(42);
+    expect(controller.getSnapshot().usage?.used).toBe(42);
   });
 
   it("renders standard and Metre getSnapshot() view-models and isolates usage across session switches", () => {
@@ -485,7 +528,7 @@ describe("context-compaction-controller", () => {
 
     const handle = startContextCompactionController({
       getSessionKey: () => key,
-      request,
+      request: request as unknown as ContextCompactionRequestFn,
       storage,
       windowTarget: target,
       now: () => 7_000_000,
