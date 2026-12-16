@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canManualRetry,
+  deriveConnectionModel,
   goOffline,
   goOnline,
   INITIAL_CONNECTION_MODEL,
@@ -12,6 +13,31 @@ import {
   type ConnectionModel,
   type VoicePart,
 } from "./connection-state.js";
+
+describe("connection recovery projection", () => {
+  it.each(["connecting", "reconnecting"] as const)(
+    "shows recovery when an offline gateway enters %s",
+    (gatewayState) => {
+      let step = deriveConnectionModel(INITIAL_CONNECTION_MODEL, "connected", false);
+      step = deriveConnectionModel(step.model, "disconnected", step.hasEverConnected);
+      expect(step.model.status).toBe("offline");
+      step = deriveConnectionModel(step.model, gatewayState, step.hasEverConnected);
+      expect(step.model).toEqual({ status: "reconnecting", attempt: 1, nextRetryAt: null });
+      expect(writeGuard(step.model.status).reason).toBe("网关重连中，暂不可写");
+      step = deriveConnectionModel(step.model, "connected", step.hasEverConnected);
+      expect(step.model.status).toBe("online");
+    },
+  );
+
+  it("keeps initial connect quiet and preserves an existing retry countdown", () => {
+    expect(deriveConnectionModel(INITIAL_CONNECTION_MODEL, "connecting", false)).toEqual({
+      model: INITIAL_CONNECTION_MODEL,
+      hasEverConnected: false,
+    });
+    const pending = startReconnecting(3, 12345);
+    expect(deriveConnectionModel(pending, "reconnecting", true).model).toBe(pending);
+  });
+});
 
 describe("isBannerVisible", () => {
   it("is hidden while online", () => {
