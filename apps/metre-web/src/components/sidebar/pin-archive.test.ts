@@ -73,3 +73,25 @@ describe("groupSidebarSessions", () => {
     ]);
   });
 });
+
+it.each(["pinned", "archived"] as const)("keeps descendants in the %s root's group", (id) => {
+  const child = { key: "child", parentSessionKey: a.key };
+  const leaf = { key: "leaf", parentSessionKey: child.key };
+  const groups = groupSidebarSessions(
+    flatNodes([leaf, child, b, a]),
+    new Map([[a.key, { [id]: true }]]),
+  );
+  expect(groups.find((group) => group.id === id)?.nodes.map((node) => node.session.key))
+    .toEqual([a.key, child.key, leaf.key]);
+  expect(groups.find((group) => group.id === "active")?.nodes.map((node) => node.session.key))
+    .toEqual([b.key]);
+});
+
+it("respects a child's own archive action within a pinned branch", () => {
+  const child = { key: "child", parentSessionKey: a.key };
+  const groups = groupSidebarSessions(flatNodes([a, child]), new Map([
+    [a.key, { pinned: true }],
+    [child.key, { archived: true }],
+  ]));
+  expect(groups.find((group) => group.id === "archived")?.nodes[0]?.session.key).toBe(child.key);
+});
