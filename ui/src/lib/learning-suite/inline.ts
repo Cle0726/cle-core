@@ -122,7 +122,7 @@ export function formatInlineOptionTag(
   options: ReadonlyArray<{ id: string; label: string }>,
   option: { id: string; label: string },
 ): string {
-  if (/^\s*[A-H][.、:：)）]/i.test(option.label)) {
+  if (/^\s*[A-HＡ-Ｈ][.．、:：)）]/i.test(option.label)) {
     return "";
   }
   if (/^\d+$/.test(option.id)) {
