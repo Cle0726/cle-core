@@ -379,7 +379,8 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
 
   function cancelPendingForSession(session: ManagedSession, at: number): string[] {
     const cancelled: string[] = [];
-    for (const pendingId of [...session.pendingRequestIds]) {
+    const pendingIdsAtCancellation = Array.from(session.pendingRequestIds);
+    for (const pendingId of pendingIdsAtCancellation) {
       session.pendingRequestIds.delete(pendingId);
       const tracked = approvals.get(pendingId);
       if (tracked) {
@@ -788,7 +789,8 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
     const cancelledPendingIds = cancelPendingForSession(session, ts);
     if (session.backgroundJobIds.size > 0) {
       const wakeId = session.parentThreadId ?? id;
-      for (const jobId of [...session.backgroundJobIds]) {
+      const jobIdsAtStop = Array.from(session.backgroundJobIds);
+      for (const jobId of jobIdsAtStop) {
         session.backgroundJobIds.delete(jobId);
         continuationTracker?.cancelBackgroundWork(wakeId, jobId, {
           provider: session.provider,
@@ -820,7 +822,8 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
 
   async function closeAll(): Promise<void> {
     closed = true;
-    for (const session of [...sessions.values()]) {
+    const sessionsAtClose = Array.from(sessions.values());
+    for (const session of sessionsAtClose) {
       if (session.status === "open") {
         await stopSession(session.threadId, { reason: "bridge_closed" });
       }
@@ -832,7 +835,8 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
         // ignore close failures
       }
     }
-    await Promise.allSettled([...pumps.values()]);
+    const pumpsAtDrain = Array.from(pumps.values());
+    await Promise.allSettled(pumpsAtDrain);
     pumps.clear();
   }
 

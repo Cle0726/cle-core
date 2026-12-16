@@ -3,6 +3,11 @@ html[data-laolao-mode="metre"] .pk-mpr {
   font: 400 13px/1.55 var(--metre-sans);
   color: var(--metre-text);
 }
+html[data-laolao-mode="metre"]
+  .pk-mpr
+  :is(.pk-mpr__msg, .pk-mpr__meta, .pk-mpr__ftext, .pk-mpr__phase) {
+  overflow-wrap: anywhere;
+}
 html[data-laolao-mode="metre"] .pk-mpr__bar,
 html[data-laolao-mode="metre"] .pk-mpr__head {
   display: flex;

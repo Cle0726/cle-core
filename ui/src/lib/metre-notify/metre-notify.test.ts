@@ -301,6 +301,31 @@ describe("createMetreNotify: settle", () => {
     expect(p).toEqual({ list: "unread", title: PREFIX.done, attention: true, system: true });
   });
 
+  it.each([
+    ["𠮷更多", "…"],
+    ["😀", "😀"],
+    ["甲乙丙", "甲…"],
+  ])("keeps notification title and body intact at the cutoff with %s", (suffix, expected) => {
+    const key = "agent:metre:a";
+    const title = "名".repeat(28);
+    const body = "文".repeat(58);
+    addSessionRow(key, title + suffix);
+    const postMessage = vi.fn();
+    const desktop = { webkit: { messageHandlers: { pinkieNotify: { postMessage } } } };
+    let t = 1000;
+    const { api } = setup({ now: () => t, desktop });
+    setMetreMode(true);
+    setHidden(true);
+    api.start(key, "r1");
+    t += LONG_RUN_MS;
+    api.settle(key, "r1", "done", body + suffix);
+    expect(postMessage).toHaveBeenCalledWith({
+      title: title + expected,
+      body: body + expected,
+      sessionKey: key,
+    });
+  });
+
   it("uses BODY.error for the system notification body on an error outcome", () => {
     const postMessage = vi.fn();
     const desktop = { webkit: { messageHandlers: { pinkieNotify: { postMessage } } } };
