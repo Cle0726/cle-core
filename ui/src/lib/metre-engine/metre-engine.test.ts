@@ -95,6 +95,38 @@ afterEach(() => {
 });
 
 describe("metre-engine store", () => {
+  it.each(["load", "choose", "choose-error"])(
+    "drops a late %s after switching sessions",
+    async (operation) => {
+      let key = SESSION;
+      const toast = vi.fn();
+      let finish!: () => void;
+      const rpc = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              finish = () =>
+                operation === "choose" ? resolve({}) : reject(new Error("old error"));
+            }),
+        )
+        .mockResolvedValue({});
+      const store = createEngineStore({ rpc, toast, sessionKey: () => key });
+      store.key = key;
+      const old = operation === "load" ? store.loadView() : store.choose({ engine: "metre" });
+      key = SESSION + "-next";
+      await store.loadView();
+      const current = store.view;
+      const listener = vi.fn();
+      store.onChange(listener);
+      finish();
+      await old;
+      expect(store.view).toBe(current);
+      expect(store.view).toEqual({});
+      expect(toast).not.toHaveBeenCalled();
+      expect(listener).not.toHaveBeenCalled();
+    },
+  );
   it("engine notes keep the injection's wording", async () => {
     const { rpc } = makeRpc();
     const store = createEngineStore({ rpc, toast: vi.fn(), sessionKey: () => SESSION });
