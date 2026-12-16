@@ -39,7 +39,20 @@ describe("SHORTCUT_CHEAT_SHEET_GROUPS", () => {
     }
   });
 
-  it("covers the open-command-palette, in-thread find, and toggle-cheat-sheet shortcuts from the design spec", () => {
+  it("describes how to open the sheet and keeps Escape as the close shortcut", () => {
+    const help = SHORTCUT_CHEAT_SHEET_GROUPS.find((group) => group.id === "help");
+    expect(help?.entries).toEqual([
+      { keys: ["?"], description: "非输入态下打开快捷键一览" },
+      { keys: ["Ctrl/Cmd", "/"], description: "打开快捷键一览（输入时也可用）" },
+    ]);
+    const dismiss = SHORTCUT_CHEAT_SHEET_GROUPS.find((group) => group.id === "dismiss");
+    expect(dismiss?.entries).toContainEqual({
+      keys: ["Esc"],
+      description: "关闭当前最顶层浮层/弹窗，焦点归还触发锚点",
+    });
+  });
+
+  it("covers the open-command-palette, in-thread find, and open-cheat-sheet shortcuts from the design spec", () => {
     const allEntries = flattenShortcutEntries();
     const hasCommandPalette = allEntries.some(
       (entry) => entry.keys.includes("K") && entry.description.includes("命令面板"),
@@ -47,10 +60,10 @@ describe("SHORTCUT_CHEAT_SHEET_GROUPS", () => {
     const hasFindInThread = allEntries.some(
       (entry) => entry.keys.includes("F") && entry.description.includes("查找"),
     );
-    const hasHelpToggle = allEntries.some((entry) => entry.keys.includes("?"));
+    const hasHelpOpen = allEntries.some((entry) => entry.keys.includes("?"));
     expect(hasCommandPalette).toBe(true);
     expect(hasFindInThread).toBe(true);
-    expect(hasHelpToggle).toBe(true);
+    expect(hasHelpOpen).toBe(true);
   });
 });
 
