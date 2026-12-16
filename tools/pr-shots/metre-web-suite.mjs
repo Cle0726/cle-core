@@ -294,7 +294,11 @@ async function captureUrl(query, theme, filename, viewport) {
     // metre-approval-modal's queue cards) can still punch through into the
     // visible viewport despite its own <section> wrapper being off-screen --
     // producing a misleading screenshot with zero page/console errors.
-    const png = await page.screenshot({ path: path.join(out, filename), timeout: 30000, fullPage: true });
+    const png = await page.screenshot({
+      path: path.join(out, filename),
+      timeout: 30000,
+      fullPage: true,
+    });
     shots.record(filename, png);
     console.log("captured", filename);
   } finally {
