@@ -146,6 +146,40 @@ describe("metre-recap-bar keyboard operability", () => {
     expect(expandButton(el).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("returns focus to the toggle when Escape removes the focused close button", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+    const dismissed = vi.fn();
+    el.addEventListener(RECAP_BAR_CLOSE_EVENT, dismissed);
+    expandButton(el).click();
+    await el.updateComplete;
+    const close = closeButton(el);
+    close.focus();
+    expect(el.shadowRoot!.activeElement).toBe(close);
+
+    close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    await el.updateComplete;
+
+    expect(closeButton(el)).toBeNull();
+    expect(expandButton(el).getAttribute("aria-expanded")).toBe("false");
+    expect(el.shadowRoot!.activeElement).toBe(expandButton(el));
+    expect(dismissed).not.toHaveBeenCalled();
+  });
+
+  it("does not steal outside focus when Escape is forwarded to the expanded bar", async () => {
+    const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    expandButton(el).click();
+    await el.updateComplete;
+    outside.focus();
+
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    await el.updateComplete;
+
+    expect(expandButton(el).getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(outside);
+  });
+
   it("Escape while already collapsed is a no-op (does not throw or re-expand)", async () => {
     const { el } = await mountRecapBar(model({ lines: ["第一行", "第二行"] }));
 

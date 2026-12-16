@@ -16,8 +16,14 @@ function makeItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
   };
 }
 
-function makeRpc(): MemoryEditorRpc & { request: ReturnType<typeof vi.fn> } {
-  return { request: vi.fn() };
+function makeRpc() {
+  const rpc: MemoryEditorRpc = {
+    async request() {
+      throw new Error("Unexpected memory editor request");
+    },
+  };
+  const requestSpy = vi.spyOn(rpc, "request");
+  return Object.assign(rpc, { requestSpy });
 }
 
 const SESSION_KEY = "session-abc";
@@ -62,7 +68,7 @@ describe("bindMemoryEditorLive", () => {
   it("metre-memory-open loads only when connected and populates items", async () => {
     const rpc = makeRpc();
     const item = makeItem();
-    rpc.request.mockResolvedValueOnce({ ok: true, items: [item] });
+    rpc.requestSpy.mockResolvedValueOnce({ ok: true, items: [item] });
     const { target, setConnectionState, handle } = makeBound({ rpc, connectionState: "disconnected" });
 
     target.dispatchEvent(new Event("metre-memory-open"));
@@ -85,14 +91,14 @@ describe("bindMemoryEditorLive", () => {
     const rpc = makeRpc();
     const original = makeItem();
     const edited = makeItem({ text: "更新后的内容" });
-    rpc.request.mockResolvedValueOnce({ ok: true, items: [original] });
+    rpc.requestSpy.mockResolvedValueOnce({ ok: true, items: [original] });
     const { target, handle } = makeBound({ rpc });
 
     target.dispatchEvent(new Event("metre-memory-open"));
     await Promise.resolve();
     await Promise.resolve();
 
-    rpc.request.mockResolvedValueOnce({ ok: true, item: edited });
+    rpc.requestSpy.mockResolvedValueOnce({ ok: true, item: edited });
     target.dispatchEvent(
       new CustomEvent("memory-edit-committed", { detail: { id: "mem-1", text: "更新后的内容" } }),
     );
@@ -107,7 +113,7 @@ describe("bindMemoryEditorLive", () => {
     });
     expect(handle.getModelFields().memoryEditor.items).toEqual([edited]);
 
-    rpc.request.mockRejectedValueOnce(new Error("boom"));
+    rpc.requestSpy.mockRejectedValueOnce(new Error("boom"));
     target.dispatchEvent(
       new CustomEvent("memory-edit-committed", { detail: { id: "mem-1", text: "再次更新" } }),
     );
@@ -122,12 +128,12 @@ describe("bindMemoryEditorLive", () => {
   it("metre-memory-pin / metre-memory-delete call pin/delete; metre-memory-clear-error clears error", async () => {
     const rpc = makeRpc();
     const pinned = makeItem({ pinned: true });
-    rpc.request.mockResolvedValueOnce({ ok: true, items: [makeItem()] });
+    rpc.requestSpy.mockResolvedValueOnce({ ok: true, items: [makeItem()] });
     const { target, handle } = makeBound({ rpc });
 
     await handle.loadIfConnected();
 
-    rpc.request.mockResolvedValueOnce({ ok: true, item: pinned });
+    rpc.requestSpy.mockResolvedValueOnce({ ok: true, item: pinned });
     target.dispatchEvent(
       new CustomEvent("metre-memory-pin", { detail: { id: "mem-1", pinned: true } }),
     );
@@ -142,7 +148,7 @@ describe("bindMemoryEditorLive", () => {
     });
     expect(handle.getModelFields().memoryEditor.items).toEqual([pinned]);
 
-    rpc.request.mockResolvedValueOnce({ ok: true });
+    rpc.requestSpy.mockResolvedValueOnce({ ok: true });
     target.dispatchEvent(new CustomEvent("metre-memory-delete", { detail: { id: "mem-1" } }));
     await Promise.resolve();
     await Promise.resolve();
@@ -154,7 +160,7 @@ describe("bindMemoryEditorLive", () => {
     });
     expect(handle.getModelFields().memoryEditor.items).toEqual([]);
 
-    rpc.request.mockRejectedValueOnce(new Error("boom"));
+    rpc.requestSpy.mockRejectedValueOnce(new Error("boom"));
     target.dispatchEvent(new CustomEvent("metre-memory-delete", { detail: { id: "mem-1" } }));
     await Promise.resolve();
     await Promise.resolve();
@@ -166,7 +172,7 @@ describe("bindMemoryEditorLive", () => {
 
   it("unknown-method error flips supported to false and subsequent events make 0 RPC calls", async () => {
     const rpc = makeRpc();
-    rpc.request.mockRejectedValueOnce({ code: -32601, message: "method not found" });
+    rpc.requestSpy.mockRejectedValueOnce({ code: -32601, message: "method not found" });
     const { target, handle } = makeBound({ rpc });
 
     target.dispatchEvent(new Event("metre-memory-open"));
@@ -178,7 +184,7 @@ describe("bindMemoryEditorLive", () => {
     expect(snapshot.error).toBeTruthy();
     expect(snapshot.error).toMatch(/[一-龥]/);
 
-    rpc.request.mockClear();
+    rpc.requestSpy.mockClear();
     target.dispatchEvent(
       new CustomEvent("memory-edit-committed", { detail: { id: "mem-1", text: "x" } }),
     );
@@ -194,12 +200,12 @@ describe("bindMemoryEditorLive", () => {
 
   it("dispose removes all listeners and stops notifying onChange", async () => {
     const rpc = makeRpc();
-    rpc.request.mockResolvedValue({ ok: true, items: [] });
+    rpc.requestSpy.mockResolvedValue({ ok: true, items: [] });
     const { target, handle, onChange } = makeBound({ rpc });
 
     handle.dispose();
     onChange.mockClear();
-    rpc.request.mockClear();
+    rpc.requestSpy.mockClear();
 
     target.dispatchEvent(new Event("metre-memory-open"));
     target.dispatchEvent(

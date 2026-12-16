@@ -159,3 +159,15 @@ describe("opening a row from the project-memory dialog", () => {
     expect(committed).not.toHaveBeenCalled();
   });
 });
+
+it("does not reclaim focus moved after Escape cancels the edit", async () => {
+  const editor = mount();
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  const input = await beginEdit(editor);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  outside.focus();
+  await editor.updateComplete;
+  expect(editor.shadowRoot!.querySelector("input")).toBeNull();
+  expect(document.activeElement).toBe(outside);
+});

@@ -11,6 +11,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { ToastItem } from "./toast-queue-store.ts";
 
 @customElement("metre-toast")
@@ -89,8 +90,39 @@ export class MetreToast extends LitElement {
     }
   `;
 
+  // 按提示条节点区分两种暂停原因。队列移除条目后，不把暂停态带给下一条。
+  private readonly pauses = new WeakMap<HTMLElement, { hover: boolean; focus: boolean }>();
+
+  private updatePause(
+    id: string,
+    event: MouseEvent | FocusEvent,
+    source: "hover" | "focus",
+    active: boolean,
+  ): void {
+    const row = event.currentTarget;
+    if (!(row instanceof HTMLElement)) {
+      return;
+    }
+    if (source === "focus" && event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) {
+      return;
+    }
+
+    const state = this.pauses.get(row) ?? { hover: false, focus: false };
+    const wasPaused = state.hover || state.focus;
+    state[source] = active;
+    this.pauses.set(row, state);
+    const paused = state.hover || state.focus;
+    if (paused !== wasPaused) {
+      if (paused) {
+        this.onPauseRequested(id);
+      } else {
+        this.onResumeRequested(id);
+      }
+    }
+  }
+
   override render(): TemplateResult {
-    return html`${this.items.map((item) => this.renderItem(item))}`;
+    return html`${repeat(this.items, (item) => item.id, (item) => this.renderItem(item))}`;
   }
 
   private renderItem(item: ToastItem): TemplateResult {
@@ -101,10 +133,10 @@ export class MetreToast extends LitElement {
         role="status"
         aria-live="polite"
         tabindex="0"
-        @mouseenter=${() => this.onPauseRequested(item.id)}
-        @mouseleave=${() => this.onResumeRequested(item.id)}
-        @focusin=${() => this.onPauseRequested(item.id)}
-        @focusout=${() => this.onResumeRequested(item.id)}
+        @mouseenter=${(event: MouseEvent) => this.updatePause(item.id, event, "hover", true)}
+        @mouseleave=${(event: MouseEvent) => this.updatePause(item.id, event, "hover", false)}
+        @focusin=${(event: FocusEvent) => this.updatePause(item.id, event, "focus", true)}
+        @focusout=${(event: FocusEvent) => this.updatePause(item.id, event, "focus", false)}
       >
         <span class="message">${item.message}</span>
         ${item.action

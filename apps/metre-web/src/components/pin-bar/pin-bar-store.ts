@@ -47,12 +47,11 @@ export function pinItem(
   if (isPinned(state, target)) {
     return state;
   }
-  const next = [...state.items, { ...target, preview, pinnedAt }];
-  if (next.length <= MAX_PINNED_ITEMS) {
-    return { items: next };
-  }
-  const trimmed = next.toSorted((a, b) => a.pinnedAt - b.pinnedAt).slice(next.length - MAX_PINNED_ITEMS);
-  return { items: trimmed };
+  // Only existing pins are eviction candidates, even if the clock went backwards.
+  const retained = state.items.length < MAX_PINNED_ITEMS
+    ? state.items
+    : state.items.toSorted((a, b) => a.pinnedAt - b.pinnedAt).slice(state.items.length - MAX_PINNED_ITEMS + 1);
+  return { items: [...retained, { ...target, preview, pinnedAt }] };
 }
 
 /** Unpins a turn. A no-op (same reference) if it was not pinned. */

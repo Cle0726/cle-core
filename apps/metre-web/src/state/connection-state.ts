@@ -154,7 +154,7 @@ export function deriveConnectionModel(
   }
   // "connecting" or "reconnecting": a retry attempt is underway.
   return {
-    model: current.status === "online" ? startReconnecting(1, null) : current,
+    model: current.status === "reconnecting" ? current : startReconnecting(1, null),
     hasEverConnected: true,
   };
 }

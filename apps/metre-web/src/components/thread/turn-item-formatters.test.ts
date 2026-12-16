@@ -126,6 +126,14 @@ describe("parsePlanPayload", () => {
     });
   });
 
+  it.each(["inProgress", "in_progress"])("normalizes %s in replayed plan steps", (status) => {
+    const parsed = parsePlanPayload({
+      plan: [{ step: "核对清单", status }],
+    });
+    expect(parsed?.steps).toEqual([{ text: "核对清单", status: "in_progress" }]);
+    expect(parsed?.completedCount).toBe(0);
+  });
+
   it("parses markdown checklist strings", () => {
     const parsed = parsePlanPayload("- [x] 步骤一\n- [ ] 步骤二");
     expect(parsed?.completedCount).toBe(1);

@@ -85,11 +85,20 @@ export function isInsideModalElement(element: Element | null): boolean {
   if (!element || typeof element.closest !== "function") {
     return false;
   }
-  return element.closest(MODAL_SELECTOR) !== null;
+  return element.closest(MODAL_SELECTOR) !== null && !isHiddenElement(element);
 }
 
 function isHiddenElement(element: Element): boolean {
-  return typeof element.closest === "function" && element.closest("[hidden]") !== null;
+  // A native dialog can keep aria-modal and its children mounted after close().
+  let current: Element | null = element;
+  while (current) {
+    if (current.closest("[hidden], dialog:not([open])")) {
+      return true;
+    }
+    const root: Node = current.getRootNode();
+    current = isShadowRootNode(root) ? root.host : null;
+  }
+  return false;
 }
 
 function hasOpenModalInSubtree(root: ParentNode, visited: Set<ParentNode>): boolean {

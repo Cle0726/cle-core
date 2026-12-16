@@ -50,6 +50,19 @@ async function mountFindFixture(items: readonly ThreadTurnItem[]): Promise<{
 }
 
 describe("<metre-find-bar>", () => {
+  it("drops collapsed hits before stepping when a matching row was removed", async () => {
+    const { bar, timeline } = await mountFindFixture([makeMessage(1, "节拍")]);
+    const input = bar.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+    input.value = "节拍";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await bar.updateComplete;
+    expect(bar.getState().total).toBe(1);
+    const turn = timeline.shadowRoot!.querySelector("metre-turn-item")!;
+    turn.shadowRoot!.querySelector(".message-body")!.replaceChildren("新内容");
+    expect(bar.step("next")).toBe(false);
+    expect(bar.getState().total).toBe(0);
+  });
+
   afterEach(() => {
     clearThreadHighlights();
     delete (globalThis as Record<string, unknown>).CSS;
