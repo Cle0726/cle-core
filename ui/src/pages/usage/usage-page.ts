@@ -1,5 +1,5 @@
 import { consume } from "@lit/context";
-import { html, LitElement } from "lit";
+import { html, LitElement, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type {
@@ -17,6 +17,7 @@ import {
   formatMissingOperatorReadScopeMessage,
   isMissingOperatorReadScopeError,
 } from "../../lib/gateway-errors.ts";
+import { normalizeUsageResult } from "../../lib/metre-usage/metre-usage.ts";
 import {
   buildSessionUsageDateParams,
   requestSessionUsage,
@@ -24,6 +25,12 @@ import {
   requestSessionUsageTimeSeries,
 } from "../../lib/sessions/index.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { onUsageCacheOwnerDecided, usageCacheOwner } from "./cache-owner.ts";
+import {
+  createCacheRefreshScheduler,
+  isUsageCachePending,
+  renderCachePanel,
+} from "./cache-panel.ts";
 import { mergeUsageCacheStatus } from "./cache-status.ts";
 import type { ProviderUsageSummary } from "./data-types.ts";
 import { selectUsageSessionKeys, toggleUsageRangeSelection } from "./helpers.ts";
@@ -60,6 +67,13 @@ const DEFAULT_VISIBLE_COLUMNS: UsageColumnId[] = [
 function currentLocalDate(): string {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+// K6 (laolao-metre-usage.js guardUsagePage): an older / isolated / fake gateway can answer
+// sessions.usage without `sessions`; render reads usageResult?.sessions.length, so a missing
+// array threw and left the page on loading. Fill it with [] so the page shows its own empty state.
+function guardUsageResult<T extends SessionsUsageResult | null | undefined>(result: T): T {
+  return result ? (normalizeUsageResult(result) as T) : result;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -138,12 +152,25 @@ class UsagePage extends LitElement {
   private subscriptions: Array<() => void> = [];
   private routeDataInitialized = false;
   private routeDataEnabled = true;
+  private readonly cacheRefresh = createCacheRefreshScheduler({
+    isPending: () =>
+      isUsageCachePending([this.usageResult?.cacheStatus, this.usageCostSummary?.cacheStatus]),
+    isActive: () => this.isConnected,
+    isLoading: () => this.usageLoading,
+    reload: () => this.reloadUsage(),
+  });
+  private readonly onModeChange = () => this.requestUpdate();
 
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener("laolao:modechange", this.onModeChange);
     this.subscriptions = [
       this.context.gateway.subscribe((snapshot) => this.applyGatewaySnapshot(snapshot)),
       this.context.agents.subscribe(() => this.requestUpdate()),
+      () => window.removeEventListener("laolao:modechange", this.onModeChange),
+      () => this.cacheRefresh.stop(),
+      // Owner is decided at DOMContentLoaded; re-render once it is (cache-owner.ts).
+      onUsageCacheOwnerDecided(() => this.requestUpdate()),
     ];
     this.applyGatewaySnapshot(this.context.gateway.snapshot, true);
   }
@@ -157,6 +184,11 @@ class UsagePage extends LitElement {
   override updated(changed: Map<PropertyKey, unknown>) {
     if (changed.has("routeData")) {
       this.ensureInitialData();
+    }
+    // K6 laolao-usage-cache: keep reloading while the usage cache rebuilds, unless the
+    // legacy injection owns the panel (it schedules its own reloads).
+    if (usageCacheOwner() === "native") {
+      this.cacheRefresh.check();
     }
   }
 
@@ -214,7 +246,7 @@ class UsagePage extends LitElement {
     this.usageScope = data.query.scope;
     this.usageTimeZone = data.query.timeZone;
     this.usageAgentId = data.query.agentId;
-    this.usageResult = data.result;
+    this.usageResult = guardUsageResult(data.result);
     this.usageCostSummary = data.costSummary;
     this.providerUsageSummary = data.providerUsageSummary;
     this.usageError = data.error;
@@ -319,7 +351,7 @@ class UsagePage extends LitElement {
       if (!this.isCurrentRequest(requestId, client)) {
         return;
       }
-      this.usageResult = sessionsResult;
+      this.usageResult = guardUsageResult(sessionsResult);
       this.usageCostSummary = costSummary;
       this.providerUsageSummary = providerUsageSummary;
     } catch (error) {
@@ -662,6 +694,9 @@ class UsagePage extends LitElement {
         </div>
       </section>
       ${renderUsage(props)}
+      ${usageCacheOwner() === "native"
+        ? renderCachePanel(this.usageResult?.aggregates?.byModel)
+        : nothing}
     `;
   }
 }

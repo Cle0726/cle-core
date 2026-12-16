@@ -18,6 +18,10 @@ function positiveFiniteOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+function validFirstToken(value: number | null, totalMs: number): number | null {
+  return value !== null && value >= 0 && value <= totalMs ? value : null;
+}
+
 /**
  * Builds a {@link LatencySample} from a raw turn-completion event, reading
  * only `startedAt`/`firstTokenAt`/`completedAt` millisecond timestamps (or a
@@ -40,7 +44,7 @@ export function latencySampleFromEvent(event: Record<string, unknown>): LatencyS
   const firstTokenMs = explicitFirstToken ?? (startedAt != null && firstTokenAt != null && firstTokenAt >= startedAt
     ? firstTokenAt - startedAt
     : null);
-  return { firstTokenMs, totalMs };
+  return { firstTokenMs: validFirstToken(firstTokenMs, totalMs), totalMs };
 }
 
 /**
@@ -84,7 +88,7 @@ function percentile(values: readonly number[], p: number): number | null {
 /** Summarizes a rolling window of latency samples for display. */
 export function summarizeLatency(window: readonly LatencySample[]): LatencySummary {
   const firstTokenValues = window
-    .map((s) => s.firstTokenMs)
+    .map((s) => validFirstToken(s.firstTokenMs, s.totalMs))
     .filter((v): v is number => v != null);
   const totalValues = window.map((s) => s.totalMs);
   return {

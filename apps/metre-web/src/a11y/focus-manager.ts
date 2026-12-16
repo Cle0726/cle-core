@@ -16,17 +16,23 @@ export interface FocusLayerHandle {
 }
 
 export class FocusManager {
-  private readonly stack: FocusLayer[] = [];
+  private readonly stack: { layer: FocusLayer }[] = [];
 
   /** Opens a new top-most focus layer and returns a handle to dismiss it. */
   pushLayer(layer: FocusLayer): FocusLayerHandle {
-    if (this.stack.some((existing) => existing.id === layer.id)) {
+    if (this.stack.some((existing) => existing.layer.id === layer.id)) {
       throw new Error(`focus layer already open: ${layer.id}`);
     }
-    this.stack.push(layer);
+    // Reopening may reuse both the ID and the descriptor object.
+    const entry = { layer };
+    this.stack.push(entry);
     return {
       id: layer.id,
-      dismiss: () => this.dismissLayer(layer.id),
+      dismiss: () => {
+        if (this.stack.includes(entry)) {
+          this.dismissLayer(layer.id);
+        }
+      },
     };
   }
 
@@ -36,12 +42,12 @@ export class FocusManager {
     if (!top) {
       return false;
     }
-    return this.dismissLayer(top.id);
+    return this.dismissLayer(top.layer.id);
   }
 
   /** Dismisses a specific layer by id, wherever it sits in the stack. */
   dismissLayer(id: string): boolean {
-    const index = this.stack.findIndex((layer) => layer.id === id);
+    const index = this.stack.findIndex(({ layer }) => layer.id === id);
     if (index === -1) {
       return false;
     }
@@ -49,8 +55,8 @@ export class FocusManager {
     if (!removed) {
       return false;
     }
-    removed.onDismiss();
-    this.restoreFocus(removed.anchorEl);
+    removed.layer.onDismiss();
+    this.restoreFocus(removed.layer.anchorEl);
     return true;
   }
 
@@ -62,7 +68,7 @@ export class FocusManager {
   }
 
   hasLayer(id: string): boolean {
-    return this.stack.some((layer) => layer.id === id);
+    return this.stack.some(({ layer }) => layer.id === id);
   }
 
   get depth(): number {
@@ -71,7 +77,7 @@ export class FocusManager {
 
   get topLayerId(): string | null {
     const top = this.stack[this.stack.length - 1];
-    return top ? top.id : null;
+    return top ? top.layer.id : null;
   }
 
   private restoreFocus(anchorEl: HTMLElement | null): void {

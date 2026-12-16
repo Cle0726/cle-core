@@ -38,13 +38,15 @@
 // empty 200, so a K6 migration's shots can only show the migrated cle-core
 // code, never the old injection it replaces (the blocked file names are
 // printed and recorded in report.json's `blockedInjections`).
-// A `report.json` alongside them lists every page/console
+// `shots.jsonl` indexes the PNGs from this run by file, actual dimensions,
+// byte count and SHA-256. A `report.json` alongside them lists every page/console
 // error observed, and this script exits non-zero if any were.
 
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { chromium } from "playwright";
+import { startShotManifest } from "./metre-web/lib.mjs";
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, word, i, all) => {
@@ -156,6 +158,8 @@ if (blockedInjectionFiles.length > 0) {
   console.log(`metre-web-suite: blocking legacy injections: ${blockedInjectionFiles.join(", ")}`);
 }
 
+const shots = startShotManifest(out);
+
 const MIME = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -241,6 +245,46 @@ async function captureUrl(query, theme, filename, viewport) {
     await page.waitForFunction(() => Boolean(window.Pinkie?.metreWeb?.ready), null, {
       timeout: 15000,
     });
+    if (
+      args["assert-split-board-header"] &&
+      new URLSearchParams(query).get("scenario") === "mw-split-board" &&
+      viewport === VIEWPORTS.narrow
+    ) {
+      const header = page.locator("metre-ensemble-board .board-head");
+      await header.waitFor({ state: "visible" });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await header.evaluate((head) => {
+        const title = head.querySelector(".board-title");
+        const actions = head.querySelectorAll(".board-head__actions button");
+        if (
+          title?.textContent.trim() !== "总谱" ||
+          !head.querySelector(".action-btn--pause") ||
+          !head.querySelector(".action-btn--stop")
+        ) {
+          throw new Error("Missing split-board title or transport controls");
+        }
+        // A text range measures both glyphs even if overflow clips the second one.
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const text = range.getBoundingClientRect();
+        const box = title.getBoundingClientRect();
+        const frame = head.getBoundingClientRect();
+        if (
+          text.width <= 0 ||
+          text.height <= 0 ||
+          text.left < Math.max(box.left, frame.left, 0) - 0.5 ||
+          text.right > Math.min(box.right, frame.right, innerWidth) + 0.5
+        ) {
+          throw new Error("Narrow split-board clips its title");
+        }
+        for (const action of actions) {
+          const button = action.getBoundingClientRect();
+          if (button.width <= 0 || button.height <= 0 || button.top < text.bottom - 0.5) {
+            throw new Error("Narrow split-board actions must be visible below the full title");
+          }
+        }
+      });
+    }
     // fullPage: true -- the gallery page (`?gallery=1`) stacks all eleven
     // labeled component sections vertically in one tall <main>, far taller
     // than any single viewport. Without this, the capture silently clips to
@@ -250,7 +294,12 @@ async function captureUrl(query, theme, filename, viewport) {
     // metre-approval-modal's queue cards) can still punch through into the
     // visible viewport despite its own <section> wrapper being off-screen --
     // producing a misleading screenshot with zero page/console errors.
-    await page.screenshot({ path: path.join(out, filename), timeout: 30000, fullPage: true });
+    const png = await page.screenshot({
+      path: path.join(out, filename),
+      timeout: 30000,
+      fullPage: true,
+    });
+    shots.record(filename, png);
     console.log("captured", filename);
   } finally {
     await context.close();
@@ -320,6 +369,7 @@ try {
   server.close();
 }
 
+shots.finish();
 const reportPath = path.join(out, "report.json");
 fs.writeFileSync(
   reportPath,

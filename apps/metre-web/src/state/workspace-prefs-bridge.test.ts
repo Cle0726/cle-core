@@ -111,6 +111,12 @@ describe("board width persistence", () => {
     expect(readBoardWidth(storage)).toBe(MIN_BOARD_WIDTH);
   });
 
+  it.each(["900px!", "5e2", "610.5", "0", "9007199254740992"])("ignores invalid width %s", (raw) => {
+    const storage = createMemoryStorage();
+    storage.setItem(BOARD_WIDTH_STORAGE_KEY, raw);
+    expect(readBoardWidth(storage)).toBeNull();
+  });
+
   it("returns null for a non-numeric persisted value", () => {
     const storage = createMemoryStorage();
     storage.setItem(BOARD_WIDTH_STORAGE_KEY, "not-a-number");

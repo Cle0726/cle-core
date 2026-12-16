@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FROZEN_TIME_MS } from "./frozen-clock.js";
 import {
   SCENARIO_IDS,
   VIEWPORT_COMPACT,
@@ -8,6 +9,11 @@ import {
   getScenario,
   type ScenarioId,
 } from "./scenarios.js";
+
+// Check the fixture schedule independently of its offset helper and the host clock.
+function atMinute(offset: number): number {
+  return FROZEN_TIME_MS + offset * 60_000;
+}
 
 // §5.3's "pure brand zero-leak" acceptance line: none of these third-party
 // brand words may appear anywhere in a scenario's rendered text.
@@ -98,11 +104,14 @@ describe("getAllScenarios", () => {
     }
   });
 
-  it("mw-ensemble-all renders more than 12 rows of real expanded data", () => {
+  it("mw-ensemble-all renders more than 12 rows at one-minute intervals", () => {
     const scenario = all.find((s) => s.id === "mw-ensemble-all")!;
     const rows = (scenario.content as { rows: unknown[] }).rows;
     expect(Array.isArray(rows)).toBe(true);
     expect(rows.length).toBeGreaterThan(12);
+    for (const [index, row] of rows.entries()) {
+      expect(row).toMatchObject({ atMs: atMinute(index) });
+    }
   });
 });
 
@@ -126,16 +135,17 @@ describe("getScenario", () => {
     expect(second.content.emptyStateHint).not.toBe("打乱了");
   });
 
-  it("derives mw-timeline-stream message timestamps from the frozen clock, never wall time", () => {
-    const scenario = getScenario("mw-timeline-stream") as unknown as {
-      content: { messages: Array<{ atMs: number }> };
-    };
-    for (const message of scenario.content.messages) {
-      expect(Number.isFinite(message.atMs)).toBe(true);
-      // A frozen fixture's timestamp must not be anywhere near real wall-clock
-      // time (the frozen instant is pinned to 2026-01-02, far from "now" in
-      // any CI run), which rules out an accidental Date.now() call.
-      expect(Math.abs(message.atMs - Date.now())).toBeGreaterThan(1_000);
-    }
+  it("pins all timeline events to their declared minute offsets", () => {
+    expect(getScenario("mw-timeline-stream").content).toMatchObject({
+      messages: [{ atMs: atMinute(0) }, { atMs: atMinute(1) }],
+      thinkingBlock: { atMs: atMinute(1) },
+      toolCall: { atMs: atMinute(2) },
+      commandOutput: { atMs: atMinute(3) },
+      sessionReplacedDivider: { atMs: atMinute(4) },
+    });
+  });
+
+  it("places the last online timestamp five minutes before the frozen instant", () => {
+    expect(getScenario("mw-offline-recover").content.lastOnlineAtMs).toBe(atMinute(-5));
   });
 });

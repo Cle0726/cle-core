@@ -1,5 +1,5 @@
 // Routes live-shell writes through the gateway bridge without storing credentials.
-import { AgentsBridgeClient, type BridgeConnectionState, type ExternalProviderName } from "../transport/bridge-client.js";
+import { AgentsBridgeClient, type BridgeConnectionState, type ExternalProviderName, type RuntimePolicyLike } from "../transport/bridge-client.js";
 import type { EngineMenuState } from "../components/engine-menu/engine-menu-state.js";
 
 interface Rpc {
@@ -10,16 +10,26 @@ function provider(id: string | null | undefined): ExternalProviderName | null {
   return id === "claude" || id === "codex" || id === "antigravity" ? id : null;
 }
 
+class ExternalTurnCancelledError extends Error {
+  constructor() {
+    super("已停止，消息未发送");
+    this.name = "ExternalTurnCancelledError";
+  }
+}
+
 /** Never expose raw provider output: it may contain sensitive details. */
 export function describeDispatchError(error: unknown): { message: string; code?: number } {
+  if (error instanceof ExternalTurnCancelledError) {
+    return { message: error.message };
+  }
   const detail = error instanceof Error ? error.message.toLowerCase() : "";
   if (/quota|rate.limit|429/.test(detail)) {
-    return { code: 429, message: "\u5916\u90e8\u5f15\u64ce\u989d\u5ea6\u4e0d\u8db3\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5" };
+    return { code: 429, message: "外部引擎额度不足，请稍后重试" };
   }
   if (/auth|login|unauthorized|401|403/.test(detail)) {
-    return { code: 401, message: "\u8bf7\u5148\u767b\u5f55\u5916\u90e8\u5f15\u64ce" };
+    return { code: 401, message: "请先登录外部引擎" };
   }
-  return { message: "\u5916\u90e8\u5f15\u64ce\u64cd\u4f5c\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u672c\u673a\u7f51\u5173" };
+  return { message: "外部引擎操作失败，请检查本机网关" };
 }
 
 /** Intercepts only shell actions; other requests retain their original gateway contract. */
@@ -28,24 +38,59 @@ export function createExternalEngineDispatch(options: {
   getConnectionState(): BridgeConnectionState;
   getMenu(): EngineMenuState | null;
   onError(error: unknown): void;
+  getPolicy?(): RuntimePolicyLike | undefined;
 }): Rpc {
   const bridge = new AgentsBridgeClient({ rpc: options.rpc, getConnectionState: options.getConnectionState });
   const queues = new Map<string, Promise<unknown>>();
-  async function dispatch(method: string, params: Readonly<Record<string, unknown>>, menu: EngineMenuState | null): Promise<unknown> {
+  const cancelVersions = new Map<string, number>();
+  const stopping = new Map<string, Promise<boolean>>();
+  const aborts = new Map<string, Promise<unknown>>();
+  const starting = new Set<string>();
+  function stopExternal(threadId: string): Promise<boolean> {
+    const existing = stopping.get(threadId);
+    if (existing) { return existing; }
+    const operation = (async () => {
+      const session = await bridge.getSession(threadId);
+      if (session?.status !== "open") { return false; }
+      await bridge.stop(threadId, { reason: "user-requested" });
+      return true;
+    })();
+    stopping.set(threadId, operation);
+    void operation.then(
+      () => { if (stopping.get(threadId) === operation) { stopping.delete(threadId); } },
+      () => { if (stopping.get(threadId) === operation) { stopping.delete(threadId); } },
+    );
+    return operation;
+  }
+  async function dispatch(method: string, params: Readonly<Record<string, unknown>>, menu: EngineMenuState | null, version?: number): Promise<unknown> {
     if (method === "chat.send" && typeof params.sessionKey === "string") {
       const selected = provider(menu?.selectedEngineId);
       if (selected) {
         const threadId = params.sessionKey;
+        const cancelled = () => version !== undefined && (cancelVersions.get(threadId) ?? 0) !== version;
+        if (cancelled()) { throw new ExternalTurnCancelledError(); }
         let session = await bridge.getSession(threadId);
+        if (cancelled()) { throw new ExternalTurnCancelledError(); }
         if (session?.status === "open" && session.provider !== selected) {
           await bridge.stop(threadId, { reason: "engine-switch" });
           session = null;
         }
+        if (cancelled()) { throw new ExternalTurnCancelledError(); }
         const model = menu?.selectedModelId ?? null;
+        const policy = options.getPolicy?.();
         if (!session || session.status !== "open") {
-          await bridge.start({ threadId, provider: selected, model });
+          starting.add(threadId);
+          try {
+            await bridge.start({ threadId, provider: selected, model, ...(policy ? { policy } : {}) });
+          } finally {
+            starting.delete(threadId);
+          }
         }
-        return bridge.sendTurn({ threadId, turnId: String(params.idempotencyKey), input: params.message, model });
+        if (cancelled()) {
+          await stopExternal(threadId);
+          throw new ExternalTurnCancelledError();
+        }
+        return bridge.sendTurn({ threadId, turnId: String(params.idempotencyKey), input: params.message, model, ...(policy ? { policy } : {}) });
       }
     }
     if (method === "chat.abort" && typeof params.sessionKey === "string") {
@@ -63,7 +108,7 @@ export function createExternalEngineDispatch(options: {
         if (method === "thread.pending.cancel" || approved) {
           return bridge.respondApproval({ threadId: session.threadId, requestId: params.requestId, decision: approved ? "allow" : "deny" });
         }
-        throw new Error("\u5f53\u524d\u5916\u90e8\u5f15\u64ce\u7684\u6b64\u7c7b\u8bf7\u6c42\u6682\u4e0d\u652f\u6301\u56de\u590d");
+        throw new Error("当前外部引擎的此类请求暂不支持回复");
       }
     }
     return options.rpc.request(method, params);
@@ -72,13 +117,35 @@ export function createExternalEngineDispatch(options: {
     async request(method, params = {}) {
       const menu = options.getMenu();
       try {
+        if (method === "chat.abort" && typeof params.sessionKey === "string") {
+          const key = params.sessionKey;
+          const pending = queues.get(key);
+          if (pending) {
+            cancelVersions.set(key, (cancelVersions.get(key) ?? 0) + 1);
+            const existingAbort = aborts.get(key);
+            if (existingAbort) { return await existingAbort; }
+            const abort = (async () => {
+              // The gateway exposes a session as open before its adapter has
+              // finished starting. Unloading it then can precede startup and
+              // leave the newly opened adapter behind.
+              if (!starting.has(key) && await stopExternal(key)) { return { aborted: true }; }
+              await pending.catch(() => {});
+              await stopExternal(key);
+              return { aborted: true };
+            })();
+            aborts.set(key, abort);
+            try { return await abort; } finally { if (aborts.get(key) === abort) { aborts.delete(key); } }
+          }
+        }
         // Serialize sends for the same thread so two rapid first turns cannot race start.
         if (method === "chat.send" && typeof params.sessionKey === "string" && provider(menu?.selectedEngineId)) {
           const key = params.sessionKey;
+          const version = cancelVersions.get(key) ?? 0;
           const previous = queues.get(key) ?? Promise.resolve();
-          const next = previous.catch(() => {}).then(() => dispatch(method, params, menu));
+          const abort = aborts.get(key);
+          const next = previous.catch(() => {}).then(() => abort).then(() => dispatch(method, params, menu, version));
           queues.set(key, next);
-          try { return await next; } finally { if (queues.get(key) === next) { queues.delete(key); } }
+          try { return await next; } finally { if (queues.get(key) === next) { queues.delete(key); cancelVersions.delete(key); } }
         }
         return await dispatch(method, params, menu);
       } catch (error) {

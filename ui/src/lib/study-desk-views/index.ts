@@ -9,4 +9,6 @@ export * from "./handbook.js";
 export * from "./notes.js";
 export * from "./reward.js";
 export * from "./drill.js";
+
 export * from "./lesson-wire.js";
+export * from "./vocab-wire.js";

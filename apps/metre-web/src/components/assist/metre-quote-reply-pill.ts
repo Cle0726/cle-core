@@ -72,6 +72,15 @@ export class MetreQuoteReplyPill extends LitElement {
     }
   `;
 
+  private handleEscape(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.handleDismiss();
+  }
+
   override render(): TemplateResult {
     const message = this.state;
     if (!message) {
@@ -81,7 +90,10 @@ export class MetreQuoteReplyPill extends LitElement {
       <div class="pill" role="note">
         ${message.authorLabel ? html`<span class="author">${message.authorLabel}</span>` : nothing}
         <span class="excerpt">${message.excerpt}</span>
-        <button type="button" class="dismiss" aria-label="取消引用" @click=${() => this.handleDismiss()}>
+        <button type="button" class="dismiss" aria-label="取消引用"
+          @keydown=${this.handleEscape}
+          @click=${() => this.handleDismiss()}
+        >
           ✕
         </button>
       </div>

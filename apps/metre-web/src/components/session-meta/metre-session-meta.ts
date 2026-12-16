@@ -186,6 +186,10 @@ export class MetreSessionMeta extends LitElement {
   private readonly onTitleTextKeydown = (event: KeyboardEvent): void => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
+      // A held Enter may have just returned focus here from the editor.
+      if (event.key === "Enter" && event.repeat) {
+        return;
+      }
       this.startEdit();
     }
   };
@@ -203,7 +207,12 @@ export class MetreSessionMeta extends LitElement {
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      // Do not immediately close the editor on repeats from the opening key.
+      if (event.repeat) {
+        return;
+      }
       this.commitEdit();
+      this.returnFocusToTitle();
       return;
     }
     if (event.key === "Escape") {
@@ -230,7 +239,6 @@ export class MetreSessionMeta extends LitElement {
     const { state: nextTitleEdit, committed } = commitTitleEdit(this.titleEdit);
     this.titleEdit = nextTitleEdit;
     this.lastModelTitle = nextTitleEdit.original;
-    this.returnFocusToTitle();
     if (committed !== null) {
       this.dispatchEvent(
         new CustomEvent<SessionMetaRenameDetail>(SESSION_META_RENAME_EVENT, {
@@ -244,7 +252,12 @@ export class MetreSessionMeta extends LitElement {
 
   private returnFocusToTitle(): void {
     void this.updateComplete.then(() => {
-      this.shadowRoot?.querySelector<HTMLElement>(".title-text")?.focus();
+      // Removing the editor normally leaves focus on the document body.
+      // A rename listener may already have moved it to another control.
+      const doc = this.ownerDocument;
+      if (this.isConnected && (!doc.activeElement || doc.activeElement === doc.body)) {
+        this.shadowRoot?.querySelector<HTMLElement>(".title-text")?.focus();
+      }
     });
   }
 }

@@ -125,6 +125,8 @@ export function describe(input: DescribeInput): DescribeResult {
     now - since >= UNSYNC_MS,
   );
 
+  // The brief confirmation can outlive the matching snapshot.
+  const showAligned = aligned && conn?.online === true && status?.active === page.busy;
   const run: Omit<Cell, "id" | "title"> = unsynced
     ? {
         tone: "fail",
@@ -132,7 +134,7 @@ export function describe(input: DescribeInput): DescribeResult {
         short: "不同步 · " + backText,
         sync: true,
       }
-    : aligned
+    : showAligned
       ? { tone: "ok", full: "本轮 已和后台对齐", short: "本轮 已对齐" }
       : {
           tone: back || page.busy ? "run" : back == null ? "off" : "ok",

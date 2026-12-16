@@ -5,6 +5,8 @@ import "./metre-attachment-tray.ts";
 import type { AttachmentRemovedEventDetail, MetreAttachmentTray } from "./metre-attachment-tray.ts";
 import {
   ATTACHMENT_KIND_LABEL,
+  addAttachments,
+  INITIAL_ATTACHMENT_MODEL,
   type AttachmentEntry,
   type AttachmentFile,
   type AttachmentModel,
@@ -68,6 +70,43 @@ describe("metre-attachment-tray", () => {
     expect(names).toEqual(["a.png", "b.ts", "c.pdf", "d.bin"]);
   });
 
+  it("distinguishes accepted same-name files on the chip, in its title and on its removal control", async () => {
+    // Metadata only: no file picker, FileReader, providers, or submission.
+    const { model, rejected } = addAttachments(INITIAL_ATTACHMENT_MODEL, [
+      file({ id: "first", name: "report.pdf", size: 1024 }),
+      file({ id: "second", name: "report.pdf", size: 1025 }),
+      file({ id: "other", name: "notes.pdf", size: 1024 }),
+    ]);
+    expect(rejected).toHaveLength(0);
+    const { el } = await mountTray(model);
+    const chips = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>(".chip")];
+    const names = () => chips().map((chip) => chip.querySelector("button")!.getAttribute("aria-label"));
+    expect(names()).toEqual(["移除附件 report.pdf（1024 B）", "移除附件 report.pdf（1025 B）", "移除附件 notes.pdf"]);
+    expect(chips().map((chip) => chip.querySelector(".name")!.getAttribute("title"))).toEqual([
+      "report.pdf（1024 B）", "report.pdf（1025 B）", "notes.pdf",
+    ]);
+    expect(chips().map((chip) => chip.querySelector(".detail")?.textContent)).toEqual(["1024 B", "1025 B", undefined]);
+    const removed = vi.fn();
+    el.addEventListener("attachment-removed", (event) => removed((event as CustomEvent<AttachmentRemovedEventDetail>).detail.id));
+    chips()[1]!.querySelector("button")!.click();
+    expect(removed.mock.calls).toEqual([["second"]]);
+    el.model = { entries: model.entries.filter((item) => item.file.id !== "first") };
+    await el.updateComplete;
+    expect(names()).toEqual(["移除附件 report.pdf", "移除附件 notes.pdf"]);
+    expect(chips()[0]!.querySelector(".detail")).toBeNull();
+  });
+
+  it("disambiguates equal-size metadata whose sanitized display names coincide, without revealing raw names", async () => {
+    const { model, rejected } = addAttachments(INITIAL_ATTACHMENT_MODEL, [
+      file({ id: "a", name: " notes.txt", size: 16 }),
+      file({ id: "b", name: "notes.txt", size: 16 }),
+    ]);
+    expect(rejected).toHaveLength(0);
+    const { el } = await mountTray(model);
+    expect([...el.shadowRoot!.querySelectorAll(".remove")].map((button) => button.getAttribute("aria-label")))
+      .toEqual(["移除附件 notes.txt（16 B · 1/2）", "移除附件 notes.txt（16 B · 2/2）"]);
+  });
+
   it("exposes list/listitem roles and a Chinese aria-label on the tray for screen readers", async () => {
     const { el } = await mountTray({ entries: [entry()] });
     const list = el.shadowRoot!.querySelector(".tray")!;
@@ -82,6 +121,46 @@ describe("metre-attachment-tray", () => {
     expect(nameSpan.getAttribute("title")).toBe("我的文件.docx");
     const removeButton = el.shadowRoot!.querySelector(".remove")!;
     expect(removeButton.getAttribute("aria-label")).toBe("移除附件 我的文件.docx");
+  });
+
+  it("keeps an already focused remove action bound to its file when an earlier chip disappears", async () => {
+    const entries = ["a", "b", "c"].map((id) => entry({ file: file({ id, name: id + ".png" }) }));
+    const { el } = await mountTray({ entries });
+    const root = el.shadowRoot!;
+    const focused = root.querySelectorAll<HTMLButtonElement>(".remove")[1]!;
+    focused.focus();
+    expect(root.activeElement).toBe(focused);
+    const removed = vi.fn();
+    el.addEventListener("attachment-removed", (event) => {
+      removed((event as CustomEvent<AttachmentRemovedEventDetail>).detail.id);
+    });
+    // The owner publishes a new snapshot; the keyboard user hasn't moved from b.
+    el.model = { entries: ["b", "c"].map((id) => entry({ file: file({ id, name: id + ".png" }) })) };
+    await el.updateComplete;
+    expect(removed).not.toHaveBeenCalled();
+    expect(root.activeElement).toBe(focused);
+    (root.activeElement as HTMLButtonElement).click();
+    expect(removed.mock.calls).toEqual([["b"]]);
+    expect(focused.getAttribute("aria-label")).toBe("移除附件 b.png");
+  });
+
+  it("moves to a surviving neighbor only when the removed chip owned focus", async () => {
+    const entries = ["a", "b", "c"].map((id) => entry({ file: file({ id, name: id + ".png" }) }));
+    const { container, el } = await mountTray({ entries });
+    const root = el.shadowRoot!;
+    root.querySelectorAll<HTMLButtonElement>(".remove")[1]!.focus();
+    el.model = { entries: [entries[0]!, entries[2]!] };
+    await el.updateComplete;
+    expect(root.activeElement?.getAttribute("aria-label")).toBe("移除附件 c.png");
+    el.model = { entries: [entries[0]!] };
+    await el.updateComplete;
+    expect(root.activeElement?.getAttribute("aria-label")).toBe("移除附件 a.png");
+    const outside = document.createElement("button");
+    container.append(outside);
+    outside.focus();
+    el.model = { entries: [entries[2]!] };
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
   });
 
   it("dispatches attachment-removed with exactly the clicked entry's file id, not any other entry's", async () => {

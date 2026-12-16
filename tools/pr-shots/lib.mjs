@@ -53,7 +53,9 @@ async function startPinkieServer(root) {
 export async function stripLegacyStudyDeskScripts(page) {
   await page.route("**/*", async (route) => {
     const request = route.request();
-    if (request.resourceType() !== "document") return route.fallback();
+    if (request.resourceType() !== "document") {
+      return route.fallback();
+    }
     const response = await route.fetch();
     const body = await response.text();
     const stripped = body.replace(
@@ -72,8 +74,8 @@ export async function captureShots({
   scenario = {},
   prepare,
   setup,
-  // Learning mode hides the default sidebar session list; learning-mode scripts pass
-  // their own visible landmark (e.g. #pinkie-study-desk).
+  // Pinkie-mode readiness: the default sidebar list is hidden in learning mode,
+  // so learning-mode scripts pass their own visible landmark.
   ready = "#laolao-session-manager",
   widths = [1440, 820],
   themes = ["light", "dark"],
@@ -134,16 +136,16 @@ export async function captureShots({
           await page.goto(new URL(route.replace(/^\//, ""), server.baseUrl).href);
           try {
             await setup?.({ page, gateway, width, theme });
+            await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
+            if (pinkie) {
+              await page.locator(ready).waitFor({ timeout: 30000 });
+              await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
+            }
           } catch (error) {
             await page.screenshot({
               path: path.join(output, `debug-${name}-${width}-${theme}.png`),
             });
             throw error;
-          }
-          await page.locator(`html[data-theme-mode="${theme}"]`).waitFor();
-          if (pinkie) {
-            await page.locator(ready).waitFor({ timeout: 30000 });
-            await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30000 });
           }
           await page.screenshot({
             path: path.join(output, `${name}${pinkie ? "-pinkie" : ""}-${width}-${theme}.png`),
@@ -156,5 +158,47 @@ export async function captureShots({
   } finally {
     await browser?.close();
     await server.close();
+  }
+}
+
+// Metre is entered through its session (scenario.sessionKey "agent:metre:main"), the way the
+// product does it. In pinkie mode the legacy mode switcher re-derives data-laolao-mode from the
+// session / stored mode on every repaint, so hand-setting the attribute is reverted and the page
+// ends up half Metre, half the stored project mode (Pinkie avatar + 项目模式 in the sidebar).
+// Bare mode has no switcher, so the attribute is set by hand there.
+export async function enterMetreMode(page) {
+  const isMetre = () => document.documentElement.getAttribute("data-laolao-mode") === "metre";
+  try {
+    await page.waitForFunction(isMetre, null, { timeout: 15_000 });
+  } catch (error) {
+    if (await page.locator(".laolao-mode-switcher").count()) {
+      throw new Error(
+        "the mode switcher did not enter Metre (scenario.sessionKey must be agent:metre:*)",
+        { cause: error },
+      );
+    }
+    await page.evaluate(() => {
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      window.dispatchEvent(new Event("laolao:modechange"));
+    });
+  }
+}
+
+// Fails when a Pinkie mode label is still on screen once Metre is up.
+export async function assertNoPinkieModeLabel(page) {
+  await page.waitForTimeout(500);
+  const isMetre = await page.evaluate(
+    () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+  );
+  if (!isMetre) {
+    throw new Error("data-laolao-mode left Metre before the screenshot");
+  }
+  for (const label of ["唠嗑模式", "项目模式", "想法模式", "学习模式", "无限制模式"]) {
+    const found = page.getByText(label, { exact: true });
+    for (let i = 0; i < (await found.count()); i += 1) {
+      if (await found.nth(i).isVisible()) {
+        throw new Error(`Pinkie mode label "${label}" is visible in Metre mode`);
+      }
+    }
   }
 }

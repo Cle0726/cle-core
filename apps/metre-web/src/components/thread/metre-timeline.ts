@@ -64,6 +64,11 @@ function defaultPinStorage(): MessagePinStorage | null {
 /** Pixel tolerance for treating the viewport as "at the bottom". */
 const BOTTOM_TOLERANCE_PX = 24;
 
+interface InitialHistoryPlacement {
+  readonly session: string;
+  readonly scroll: HTMLDivElement;
+}
+
 /** Geometry snapshot of the scroll container, read directly off the DOM element. */
 export interface ScrollMetrics {
   readonly scrollTop: number;
@@ -83,6 +88,17 @@ export function isScrolledAwayFromBottom(
 ): boolean {
   const distance = metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight;
   return distance > thresholdPx;
+}
+
+// History and optimistic rows can use sequence zero. Only a strictly ordered,
+// single-thread window has a reliable cutoff for counting newly arrived rows.
+function isSequencedWindow(items: readonly ThreadTurnItem[], sessionKey: string): boolean {
+  return items.every(
+    (item, index) =>
+      item.threadId === sessionKey &&
+      Number.isSafeInteger(item.sequence) &&
+      item.sequence > (items[index - 1]?.sequence ?? 0),
+  );
 }
 
 @customElement("metre-timeline")
@@ -108,6 +124,10 @@ export class MetreTimeline extends LitElement {
   private wasAtBottom = true;
   private isUserScrolledUp = false;
   private previousItemCount = 0;
+  private awaitingUnreadBaseline = false;
+  private awaitingInitialSession: string | null = null;
+  private initialHistoryPlacement: InitialHistoryPlacement | null = null;
+  private initialAnchorInteracted = false;
 
   static override styles = css`
     :host {
@@ -130,11 +150,18 @@ export class MetreTimeline extends LitElement {
       flex-direction: column;
       gap: 18px;
     }
+    /* Empty thread: same reading measure + padding as .column, filling the
+       stage so the copy sits centred like a normal empty conversation. */
     .empty {
+      box-sizing: border-box;
+      max-width: 760px;
+      min-height: 100%;
+      margin: 0 auto;
+      padding: 20px 28px 36px;
       display: grid;
       place-items: center;
-      height: 100%;
       color: var(--metre-muted);
+      font-size: 13px;
     }
     .back-to-bottom {
       position: absolute;
@@ -154,7 +181,10 @@ export class MetreTimeline extends LitElement {
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     }
     .back-to-bottom::before {
-      content: "\2193";
+      /* Keep the backslash doubled: a single one before a digit is an invalid
+         template-literal escape, the cooked string becomes undefined and Lit's
+         css tag then drops this whole stylesheet (no .column padding). */
+      content: "\\2193";
       font-size: 12px;
       line-height: 1;
     }
@@ -208,7 +238,13 @@ export class MetreTimeline extends LitElement {
             </div>
           `
         : nothing}
-      <div class="scroll" @scroll=${() => this.handleScroll()}>
+      <div
+        class="scroll"
+        @scroll=${() => this.handleScroll()}
+        @pointerdown=${() => this.cancelInitialAnchor()}
+        @wheel=${() => this.cancelInitialAnchor()}
+        @keydown=${() => this.cancelInitialAnchor()}
+      >
         ${this.items.length === 0
           ? html`<div class="empty">暂无内容</div>`
           : html`
@@ -219,6 +255,7 @@ export class MetreTimeline extends LitElement {
               >
                 ${this.messagePins.length > 0
                   ? html`<metre-message-pins
+                      .sessionKey=${this.sessionKey}
                       .pins=${this.messagePins}
                       .onJump=${(id: string) => this.jumpToPin(id)}
                       .onUnpin=${(id: string) => this.unpinFromBar(id)}
@@ -286,6 +323,9 @@ export class MetreTimeline extends LitElement {
   }
 
   override firstUpdated(): void {
+    if (this.sessionKey && this.items.length === 0 && this.scrollEl?.scrollTop === 0) {
+      this.awaitingInitialSession = this.sessionKey;
+    }
     this.scrollToBottom();
   }
 
@@ -296,6 +336,22 @@ export class MetreTimeline extends LitElement {
     if (!this.hasUpdated || changed.has("sessionKey") || changed.has("pinStorage")) {
       this.messagePins = loadMessagePins(this.pinStorage, this.sessionKey);
     }
+    const switched = this.hasUpdated && changed.has("sessionKey");
+    if (switched) {
+      this.unreadCount = 0;
+      this.awaitingUnreadBaseline = Boolean(this.sessionKey);
+    }
+    // The shell can paint the new key with old rows, then an empty projection,
+    // then the selected history. That history establishes a baseline; it did
+    // not arrive while the reader was looking at the new conversation.
+    const baseline = this.awaitingUnreadBaseline;
+    if (
+      baseline &&
+      this.items.length > 0 &&
+      this.items.every((row) => row.threadId === this.sessionKey)
+    ) {
+      this.awaitingUnreadBaseline = false;
+    }
     if (changed.has("items")) {
       const nextItemCount = this.items.length;
       // A shrinking item list means the thread was replaced (e.g. a session
@@ -303,21 +359,108 @@ export class MetreTimeline extends LitElement {
       // over from the previous thread is stale and must not survive onto
       // the new one, even while still scrolled away from the bottom.
       const shrunk = nextItemCount < this.previousItemCount;
-      const arrived = Math.max(0, nextItemCount - this.previousItemCount);
+      let arrived = Math.max(0, nextItemCount - this.previousItemCount);
+      // Even a growing replay window can evict old rows or backfill earlier ones.
+      const previousItems = changed.get("items") as readonly ThreadTurnItem[] | undefined;
+      if (
+        this.sessionKey &&
+        !changed.has("sessionKey") &&
+        previousItems?.length &&
+        (nextItemCount === this.previousItemCount ||
+          (!shrunk &&
+            this.isUserScrolledUp &&
+            isSequencedWindow(previousItems, this.sessionKey) &&
+            isSequencedWindow(this.items, this.sessionKey)))
+      ) {
+        const previousLastSequence = previousItems.reduce((max, item) => Math.max(max, item.sequence), 0);
+        if (previousLastSequence > 0) {
+          arrived = this.items.filter((item) => item.sequence > previousLastSequence).length;
+        }
+      }
       this.pinnedToBottom = shouldStickToBottom({
         wasAtBottom: this.wasAtBottom,
         isUserScrolledUp: this.isUserScrolledUp,
         previousItemCount: this.previousItemCount,
         nextItemCount,
       });
-      this.unreadCount = this.pinnedToBottom || shrunk ? 0 : this.unreadCount + arrived;
+      this.unreadCount =
+        this.pinnedToBottom || shrunk || switched || baseline ? 0 : this.unreadCount + arrived;
       this.previousItemCount = nextItemCount;
     }
   }
 
   override updated(): void {
-    if (this.pinnedToBottom) {
+    const session = this.awaitingInitialSession;
+    const initialRowsArrived =
+      session !== null && session === this.sessionKey && this.items.length > 0;
+    const scroll = initialRowsArrived ? this.scrollEl : undefined;
+    const prePlacement = scroll?.scrollTop;
+    const placement =
+      scroll && prePlacement === 0 && this.pinnedToBottom && !this.initialAnchorInteracted
+        ? { session: this.sessionKey, scroll }
+        : null;
+    if (this.initialHistoryPlacement && this.initialHistoryPlacement.session !== this.sessionKey) {
+      this.initialHistoryPlacement = null;
+    }
+    // A provisional first scroll can cause the browser to shift its anchor
+    // as child rows grow, looking like a reader's takeover. Defer only the
+    // untouched first placement, including incidental renders while it waits.
+    if (this.pinnedToBottom && !placement && !this.initialHistoryPlacement) {
       this.scrollToBottom();
+    }
+    if (session !== null && (session !== this.sessionKey || initialRowsArrived)) {
+      this.awaitingInitialSession = null;
+    }
+    if (placement) {
+      this.initialHistoryPlacement = placement;
+      void this.settleFirstHistoryAnchor(placement, this.items).finally(() => {
+        if (this.initialHistoryPlacement === placement) {
+          this.initialHistoryPlacement = null;
+        }
+      });
+    }
+  }
+
+  private cancelInitialAnchor(): void {
+    this.initialAnchorInteracted = true;
+  }
+
+  private async settleFirstHistoryAnchor(
+    placement: InitialHistoryPlacement,
+    items: readonly ThreadTurnItem[],
+  ): Promise<void> {
+    const { session, scroll } = placement;
+    const placedTop = scroll.scrollTop;
+    const rows = [...this.renderRoot.querySelectorAll<MetreTurnItem>("metre-turn-item")];
+    if (rows.length !== items.length) {
+      return;
+    }
+    const committed = await Promise.allSettled(rows.map((row) => row.updateComplete));
+    if (
+      this.initialHistoryPlacement !== placement ||
+      committed.some((row) => row.status === "rejected") ||
+      this.initialAnchorInteracted ||
+      !this.isConnected ||
+      this.sessionKey !== session ||
+      this.scrollEl !== scroll ||
+      scroll.scrollTop !== placedTop ||
+      this.items.length !== items.length ||
+      this.items.some((item, index) => {
+        const original = items[index];
+        return (
+          item !== original &&
+          !(item.type === "event" && original?.type === "event" && item.envelope === original.envelope)
+        );
+      })
+    ) {
+      return;
+    }
+    const height = scroll.scrollHeight;
+    const distance = height - scroll.clientHeight - scroll.scrollTop;
+    if (distance > BOTTOM_TOLERANCE_PX) {
+      // Startup has no prior reading position to animate from. An instant
+      // placement cannot continue moving after new user input takes over.
+      this.handleBackToBottom({ scroll, top: height });
     }
   }
 
@@ -338,12 +481,16 @@ export class MetreTimeline extends LitElement {
     }
   }
 
-  private handleBackToBottom(): void {
+  private handleBackToBottom(initial?: { scroll: HTMLDivElement; top: number }): void {
     this.wasAtBottom = true;
     this.isUserScrolledUp = false;
     this.pinnedToBottom = true;
     this.unreadCount = 0;
-    this.scrollToBottom();
+    if (initial) {
+      initial.scroll.scrollTo({ top: initial.top, behavior: "instant" });
+    } else {
+      this.scrollToBottom();
+    }
   }
 
   private scrollToBottom(): void {

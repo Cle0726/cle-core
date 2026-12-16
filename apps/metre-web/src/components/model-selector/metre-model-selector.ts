@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   buildModelSelectorGroups,
   describeModelCapability,
@@ -195,6 +196,9 @@ export class MetreModelSelector extends LitElement {
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || isImeEvent(event)) {
+      return;
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
       return;
     }

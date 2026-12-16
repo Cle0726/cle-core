@@ -486,7 +486,7 @@ export function createMetreBoardRpcClient(
 ): MetreBoardRpcClient {
   const timeoutMs = finiteNumber(options.timeoutMs) ?? DEFAULT_TIMEOUT_MS;
   const readNow = options.now ?? (() => Date.now());
-  const inFlight = new Map<string, Promise<unknown>>();
+  let inFlight = new Map<string, Promise<unknown>>();
   let viewState: MetreBoardStateView = INITIAL_VIEW_STATE;
 
   function currentTime(): number {
@@ -521,7 +521,9 @@ export function createMetreBoardRpcClient(
     onSuccess: (data: T, fetchedAt: number) => void,
   ): Promise<MetreBoardResult<T>> {
     const key = `${method}\n${scopeKey(scope)}`;
-    const existing = inFlight.get(key);
+    const requests = inFlight;
+    const ownsView = () => requests === inFlight && method === METRE_BOARD_METHODS.snapshot;
+    const existing = requests.get(key);
     if (existing) {
       try {
         const raw = await existing;
@@ -536,24 +538,30 @@ export function createMetreBoardRpcClient(
     }
 
     const pending = options.rpc.request(method, normalizeScope(scope), timeoutMs);
-    inFlight.set(key, pending);
+    requests.set(key, pending);
     try {
       const raw = await pending;
       const data = parse(raw);
       if (data === null) {
         const failure = invalidPayload();
-        setFailedState(failure);
+        if (ownsView()) {
+          setFailedState(failure);
+        }
         return failure;
       }
       const fetchedAt = currentTime();
-      onSuccess(data, fetchedAt);
+      if (requests === inFlight) {
+        onSuccess(data, fetchedAt);
+      }
       return { ok: true, data, fetchedAt };
     } catch (error) {
       const failure = toFailure(error);
-      setFailedState(failure);
+      if (ownsView()) {
+        setFailedState(failure);
+      }
       return failure;
     } finally {
-      inFlight.delete(key);
+      requests.delete(key);
     }
   }
 
@@ -597,6 +605,8 @@ export function createMetreBoardRpcClient(
     },
 
     markDisconnected() {
+      // Old requests may still settle, but cannot update or evict work on the new connection.
+      inFlight = new Map();
       if (viewState.snapshot !== null) {
         viewState = {
           status: "stale",

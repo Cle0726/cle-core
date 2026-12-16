@@ -55,7 +55,14 @@ function collapseWhitespace(text: string): string {
 
 /** The preview stored with a pin: whitespace collapsed, first 140 characters. */
 export function pinPreview(text: string): string {
-  return collapseWhitespace(String(text)).slice(0, MESSAGE_PIN_PREVIEW_LENGTH);
+  const preview: string[] = [];
+  for (const point of collapseWhitespace(String(text))) {
+    preview.push(point);
+    if (preview.length === MESSAGE_PIN_PREVIEW_LENGTH) {
+      break;
+    }
+  }
+  return preview.join("");
 }
 
 export interface PinIdSource {
