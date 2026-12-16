@@ -115,13 +115,13 @@ function parseCatalog(value: unknown): CatalogItem[] {
       continue;
     }
     const id = asString(entry.id);
-    if (!id) {
+    if (!id || !isRecord(entry.config)) {
       continue;
     }
     items.push({
       id,
       source: asString(entry.source),
-      config: isRecord(entry.config) ? entry.config : {},
+      config: entry.config,
     });
   }
   return items;
@@ -449,7 +449,7 @@ function createKit(doc: Document, prefix: string, signal: AbortSignal) {
 
 interface SheetForm {
   focusTarget(): HTMLElement | null;
-  readConfig(): JsonRecord;
+  readConfig(item: CatalogItem | undefined): JsonRecord;
   typedName(): string;
   clearSecrets(): void;
 }
@@ -478,6 +478,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
     sheet.hidden = true;
 
     let catalog: CatalogItem[] = [];
+    let loadId = 0;
     let servers: ServerEntry[] = [];
     const probed = new Map<string, ProbeState>();
     const recipeButtons = new Map<string, HTMLButtonElement>();
@@ -529,20 +530,20 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
       return structuredClone(item.config);
     }
 
-    function tokenForm(item: CatalogItem | undefined): SheetForm {
+    function tokenForm(source: string | undefined): SheetForm {
       const body = line(sheet, "访问令牌", "在 GitHub 设置里生成");
       const token = textInput(body, "password", "ghp_… 或 github_pat_…");
       token.autocomplete = "new-password";
-      if (item?.source) {
+      if (source) {
         const a = node("a", "pk-cap__source", "怎么生成令牌 ↗");
-        a.href = item.source;
+        a.href = source;
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         body.append(a);
       }
       return {
         focusTarget: () => token,
-        readConfig: () => {
+        readConfig: (item) => {
           const config = catalogConfig(item);
           const value = token.value.trim();
           if (!value) {
@@ -558,7 +559,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
       };
     }
 
-    function oauthForm(item: CatalogItem | undefined): SheetForm {
+    function oauthForm(): SheetForm {
       sheet.append(
         node(
           "p",
@@ -568,13 +569,13 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
       );
       return {
         focusTarget: () => null,
-        readConfig: () => catalogConfig(item),
+        readConfig: (item) => catalogConfig(item),
         typedName: () => "",
         clearSecrets: () => {},
       };
     }
 
-    function folderForm(item: CatalogItem | undefined): SheetForm {
+    function folderForm(): SheetForm {
       const body = line(sheet, "哪个文件夹", "碧琪只能读，不会改");
       const row = node("div", "pk-cap__inline");
       body.append(row);
@@ -583,7 +584,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
       row.append(button("选择…", () => chooseFolder(folder), "small"));
       return {
         focusTarget: () => folder,
-        readConfig: () => {
+        readConfig: (item) => {
           const config = catalogConfig(item);
           const path = folder.value.trim();
           if (!path.startsWith("/")) {
@@ -721,14 +722,14 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
       sheet.append(head);
       const s = status(sheet);
       const actions = node("div", "pk-cap__actions");
-      const item = catalog.find((c) => c.id === recipe.id);
+      const currentItem = () => catalog.find((c) => c.id === recipe.id);
       const form =
         recipe.kind === "token"
-          ? tokenForm(item)
+          ? tokenForm(currentItem()?.source)
           : recipe.kind === "oauth"
-            ? oauthForm(item)
+            ? oauthForm()
             : recipe.kind === "folder"
-              ? folderForm(item)
+              ? folderForm()
               : customForm();
 
       const connect = button(
@@ -736,7 +737,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
         attempt(
           s,
           async () => {
-            const config = form.readConfig();
+            const config = form.readConfig(currentItem());
             const name = uniqueName(connectorName(recipe, config, form.typedName()));
             await request("pinkie.connectors.add", { name, config });
             form.clearSecrets();
@@ -917,8 +918,12 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
     }
 
     async function load(): Promise<void> {
+      // Do not submit an old recipe during/after a failed refresh, or revive it
+      // if an earlier list request completes after the latest one.
+      const id = ++loadId;
+      catalog = [];
       const result = await request("pinkie.connectors.list");
-      if (signal.aborted) {
+      if (signal.aborted || id !== loadId) {
         return;
       }
       const data = isRecord(result) ? result : {};
