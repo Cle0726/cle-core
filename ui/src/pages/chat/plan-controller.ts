@@ -75,30 +75,39 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
   let disposed = false;
   let currentKey = options.getSessionKey();
   let plan: PlanData | null = null;
-  let busy = false;
+  let pending: symbol | null = null;
 
   const refresh = async (): Promise<void> => {
-    if (disposed || legacyActive() || busy || !options.isConnected() || !isHostConnected()) {
+    if (disposed || legacyActive() || pending || !options.isConnected() || !isHostConnected()) {
       return;
     }
     const key = options.getSessionKey();
     if (!key) {
       return;
     }
-    busy = true;
+    const request = Symbol();
+    pending = request;
     try {
       const result = await options.request<{ plan?: PlanData } | null>("pinkie.plan.get", {
         sessionKey: key,
       });
       // Ignore stale responses after a session switch or teardown.
-      if (!disposed && key === currentKey && key === options.getSessionKey() && isHostConnected()) {
+      if (
+        pending === request &&
+        !disposed &&
+        key === currentKey &&
+        key === options.getSessionKey() &&
+        isHostConnected()
+      ) {
         plan = result?.plan ?? null;
         options.onChange?.(plan);
       }
     } catch {
       // Older gateways have no plan support; chat continues normally.
     } finally {
-      busy = false;
+      if (pending === request) {
+        pending = null;
+      }
     }
   };
 
@@ -122,7 +131,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     }
     currentKey = sessionKey;
     plan = null;
-    busy = false;
+    pending = null;
     if (!disposed) {
       options.onChange?.(null);
     }

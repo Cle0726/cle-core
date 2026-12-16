@@ -112,6 +112,7 @@ describe("boot registry", () => {
       "540-metre-pr.ts",
       "550-whiteboard.ts",
       "560-workbench-term.ts",
+      "561-workbench-code.ts",
       "570-metre-notify.ts",
       "580-capabilities.ts",
       "590-rich.ts",

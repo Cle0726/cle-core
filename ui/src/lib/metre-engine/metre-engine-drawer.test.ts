@@ -181,6 +181,37 @@ describe("metre-engine changes drawer", () => {
     expect(diffCalls()).toHaveLength(2);
   });
 
+  it("keeps the latest diff when an earlier drawer read finishes last", async () => {
+    const old = deferred<unknown>();
+    let calls = 0;
+    const { stage } = setup(() => (++calls === 1 ? old.promise : { diff: "+current" }));
+    chip().click();
+    stage.afterRefresh();
+    chip().click();
+    chip().click();
+    await flush();
+    old.resolve({ diff: "+old" });
+    await flush();
+    expect(diffBox().textContent).toBe("+current");
+    expect(calls).toBe(2);
+  });
+
+  it("drops the previous thread's cached diff even inside the freshness window", async () => {
+    const { stage, store, diffCalls } = setup((params) => ({
+      diff: "+" + (params as { threadId: string }).threadId,
+    }));
+    chip().click();
+    await flush();
+    expect(diffBox().textContent).toBe("+t1");
+    store.view = { ...viewOf(), pref: { ...store.pref(), threadId: "t2" } };
+    stage.paint();
+    expect(diffBox().textContent).toBe("正在读改动…");
+    stage.afterRefresh();
+    await flush();
+    expect(diffCalls()).toHaveLength(2);
+    expect(diffBox().textContent).toBe("+t2");
+  });
+
   it("a new session closes the drawer and drops a read that lands after it", async () => {
     const reads = [deferred<unknown>(), deferred<unknown>()];
     let n = 0;

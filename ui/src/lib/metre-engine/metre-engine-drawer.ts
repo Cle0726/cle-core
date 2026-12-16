@@ -48,7 +48,23 @@ export function createEngineDrawer(deps: { store: EngineStore }): EngineDrawer {
   let generation = 0;
   let last: DrawerPaint | null = null;
 
+  let thread: string | undefined;
+  let loading = false;
+
+  function syncThread() {
+    const id = store.pref().threadId ?? undefined;
+    if (id !== thread) {
+      thread = id;
+      generation++;
+      data = null;
+      at = 0;
+      loading = false;
+    }
+    return id;
+  }
+
   function paint(ctx: DrawerPaint) {
+    syncThread();
     last = ctx;
     const box = ctx.stage.querySelector<HTMLElement>(".pk-eng-drawer");
     if (!box) {
@@ -80,23 +96,23 @@ export function createEngineDrawer(deps: { store: EngineStore }): EngineDrawer {
   }
 
   async function load(force: boolean) {
-    const threadId = store.pref().threadId;
-    if (!threadId || (!force && data && Date.now() - at < DIFF_FRESH_MS)) {
+    const threadId = syncThread();
+    if (!threadId || (!force && (loading || (data && Date.now() - at < DIFF_FRESH_MS)))) {
       return;
     }
-    const mine = generation;
+    loading = true;
+    const mine = ++generation;
     let next: DiffData;
     try {
       next = ((await store.rpc("pinkie.engines.diff", { threadId }, 30000)) || {}) as DiffData;
-      if (mine === generation) {
-        at = Date.now();
-      }
     } catch (error) {
       next = { diff: "", changes: [], error: errorText(error) };
     }
-    if (mine !== generation) {
+    if (syncThread() !== threadId || mine !== generation) {
       return;
     }
+    loading = false;
+    at = next.error ? 0 : Date.now();
     data = next;
     if (last?.stage.isConnected) {
       paint(last);
@@ -108,6 +124,8 @@ export function createEngineDrawer(deps: { store: EngineStore }): EngineDrawer {
     load,
     reset() {
       generation += 1;
+      loading = false;
+      thread = undefined;
       data = null;
       at = 0;
       last = null;

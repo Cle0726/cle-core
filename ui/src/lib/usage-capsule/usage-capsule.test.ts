@@ -229,6 +229,39 @@ describe("createUsageCapsule", () => {
     expect(fetchCalls).toEqual([]);
   });
 
+  it.each([{ scope: "lifetime", input: 10 }, null])(
+    "stops after disposal during the initial read (%j)",
+    async (stats) => {
+      const { deps, header, fetchCalls } = makeDeps({ "/laolao-stats.json": stats });
+      handle = createUsageCapsule(deps);
+      handle.mount(header);
+      const read = handle.refresh();
+      handle.dispose();
+      await read;
+      expect(fetchCalls).toEqual(["/laolao-stats.json"]);
+      expect(handle.view).toBeNull();
+      expect(handle.link.online).toBe(false);
+    },
+  );
+
+  it("ignores the fallback result when disposed during the session read", async () => {
+    const { deps, header } = makeDeps({});
+    deps.sidebar = {
+      gwRequest: vi.fn(async (method: string) => {
+        if (method === "sessions.list") {
+          handle!.dispose();
+        }
+        return { items: [] };
+      }),
+    };
+    handle = createUsageCapsule(deps);
+    handle.mount(header);
+    await handle.refresh();
+    expect(handle.chips).toBeNull();
+    expect(handle.view).toBeNull();
+    expect(handle.link.online).toBe(false);
+  });
+
   it("requests /laolao-stats.json on a non-party page", async () => {
     const { deps, header, fetchCalls } = makeDeps({
       "/laolao-stats.json": { scope: "lifetime", input: 10, output: 20, cacheRead: 5, cost: 0.5 },
