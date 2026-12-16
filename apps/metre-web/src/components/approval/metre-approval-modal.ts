@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import type { ApprovalActionResult, ApprovalController } from "./approval-controller.ts";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval-queue-store.ts";
 import type { AskAnswerDetail } from "./metre-ask-card.ts";
@@ -327,7 +328,11 @@ export class MetreApprovalModal extends LitElement {
     const error = this.errorByRequestId[item.id];
     const askPayload = item.source === "user_question" ? asAskUserPayload(item.payload) : null;
     if (askPayload) {
-      return this.renderAskCard(item, askPayload, busy, error);
+      // Free text belongs to this request, not to the primary slot in the queue.
+      return html`${keyed(
+        JSON.stringify([item.threadId, item.id]),
+        this.renderAskCard(item, askPayload, busy, error),
+      )}`;
     }
     const body = formatApprovalPayload(item.payload);
     return html`

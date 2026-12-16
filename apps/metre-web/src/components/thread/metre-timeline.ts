@@ -113,6 +113,7 @@ export class MetreTimeline extends LitElement {
   private wasAtBottom = true;
   private isUserScrolledUp = false;
   private previousItemCount = 0;
+  private awaitingUnreadBaseline = false;
   private awaitingInitialSession: string | null = null;
   private initialHistoryPlacement: InitialHistoryPlacement | null = null;
   private initialAnchorInteracted = false;
@@ -243,6 +244,7 @@ export class MetreTimeline extends LitElement {
               >
                 ${this.messagePins.length > 0
                   ? html`<metre-message-pins
+                      .sessionKey=${this.sessionKey}
                       .pins=${this.messagePins}
                       .onJump=${(id: string) => this.jumpToPin(id)}
                       .onUnpin=${(id: string) => this.unpinFromBar(id)}
@@ -323,6 +325,22 @@ export class MetreTimeline extends LitElement {
     if (!this.hasUpdated || changed.has("sessionKey") || changed.has("pinStorage")) {
       this.messagePins = loadMessagePins(this.pinStorage, this.sessionKey);
     }
+    const switched = this.hasUpdated && changed.has("sessionKey");
+    if (switched) {
+      this.unreadCount = 0;
+      this.awaitingUnreadBaseline = Boolean(this.sessionKey);
+    }
+    // The shell can paint the new key with old rows, then an empty projection,
+    // then the selected history. That history establishes a baseline; it did
+    // not arrive while the reader was looking at the new conversation.
+    const baseline = this.awaitingUnreadBaseline;
+    if (
+      baseline &&
+      this.items.length > 0 &&
+      this.items.every((row) => row.threadId === this.sessionKey)
+    ) {
+      this.awaitingUnreadBaseline = false;
+    }
     if (changed.has("items")) {
       const nextItemCount = this.items.length;
       // A shrinking item list means the thread was replaced (e.g. a session
@@ -350,7 +368,8 @@ export class MetreTimeline extends LitElement {
         previousItemCount: this.previousItemCount,
         nextItemCount,
       });
-      this.unreadCount = this.pinnedToBottom || shrunk ? 0 : this.unreadCount + arrived;
+      this.unreadCount =
+        this.pinnedToBottom || shrunk || switched || baseline ? 0 : this.unreadCount + arrived;
       this.previousItemCount = nextItemCount;
     }
   }

@@ -8,7 +8,11 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import "./metre-notification-center.ts";
 import { MetreNotificationCenter, describeNotificationKind } from "./metre-notification-center.ts";
-import type { MetreNotification } from "./notification-store.ts";
+import {
+  clearNotification,
+  enqueueNotification,
+  type MetreNotification,
+} from "./notification-store.ts";
 
 async function mountCenter(items: readonly MetreNotification[] = []): Promise<{
   container: HTMLDivElement;
@@ -98,5 +102,53 @@ describe("metre-notification-center", () => {
       button.click();
     }
     expect(seen).toStrictEqual(["mark-all", "clear-all"]);
+  });
+});
+
+describe("notification action ownership as the queue changes", () => {
+  const a = { ...SAMPLE, id: "a", threadId: "fixture:a", title: "甲" };
+  const b = { ...SAMPLE, id: "b", threadId: "fixture:b", title: "乙" };
+  const c = { ...SAMPLE, id: "c", threadId: "fixture:c", title: "丙" };
+
+  it.each([
+    ["清除", "notification-clear"],
+    ["标为已读", "notification-mark-read"],
+  ])("keeps the focused %s action attached to its notification after a prepend", async (label, type) => {
+    const { el } = await mountCenter([a, b]);
+    const root = el.shadowRoot!;
+    const button = root.querySelector<HTMLButtonElement>(
+      `li[aria-label="乙"] button[aria-label="${label}"]`,
+    )!;
+    const ids: string[] = [];
+    el.addEventListener(type, (event) => {
+      ids.push((event as CustomEvent<{ id: string }>).detail.id);
+    });
+    button.focus();
+    expect(root.activeElement).toBe(button);
+
+    el.items = enqueueNotification({ items: el.items }, c).items;
+    await el.updateComplete;
+    expect(ids).toEqual([]);
+    // Activate the still-focused control, as a keyboard user would.
+    (root.activeElement as HTMLButtonElement | null)?.click();
+    expect(ids).toEqual(["b"]);
+    expect(root.activeElement).toBe(button);
+  });
+
+  it("does not silently transfer a removed row's focused action to the next notification", async () => {
+    const { el } = await mountCenter([a, b, c]);
+    const root = el.shadowRoot!;
+    const button = root.querySelector<HTMLButtonElement>('li[aria-label="乙"] button[aria-label="清除"]')!;
+    const ids: string[] = [];
+    el.addEventListener("notification-clear", (event) => {
+      ids.push((event as CustomEvent<{ id: string }>).detail.id);
+    });
+    button.focus();
+    expect(root.activeElement).toBe(button);
+    el.items = clearNotification({ items: el.items }, b.id).items;
+    await el.updateComplete;
+    (root.activeElement as HTMLButtonElement | null)?.click();
+    expect(ids).toEqual([]);
+    expect(button.isConnected).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkbenchTab } from "./workbench-tabs-store.ts";
 import { MetreWorkbenchPane } from "./metre-workbench-pane.ts";
@@ -35,6 +36,7 @@ async function mountPane(
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.unstubAllGlobals();
 });
 
 describe("metre-workbench-pane", () => {
@@ -68,6 +70,37 @@ describe("metre-workbench-pane", () => {
     const tabEls = el.shadowRoot!.querySelectorAll(".tab");
     expect(tabEls[0]!.getAttribute("aria-selected")).toBe("false");
     expect(tabEls[1]!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("associates only the selected tab with the visible, named content panel", async () => {
+    const tabs = [makeTab(), makeTab({ id: "t2", label: "other.ts", path: "src/other.ts" })];
+    const { el } = await mountPane(tabs, "t1");
+    const root = el.shadowRoot!;
+    const content = root.querySelector(".content")!;
+    const slot = content.querySelector("slot")!;
+    const visible = el.querySelector(".pane-content")!;
+    for (const tab of tabs) {
+      el.activeTabId = tab.id;
+      visible.textContent = `Contents of ${tab.label}`;
+      await el.updateComplete;
+      const selected = root.querySelector('[role="tab"][aria-selected="true"]')!;
+      const panel = root.querySelector('[role="tabpanel"]');
+      expect(panel).toBe(content);
+      expect(root.getElementById(selected.getAttribute("aria-controls") ?? "")).toBe(content);
+      expect(root.querySelectorAll('[role="tab"][aria-controls]')).toHaveLength(1);
+      const label = root.getElementById(content.getAttribute("aria-labelledby") ?? "");
+      expect(label).toBe(selected.querySelector(".tab-label"));
+      expect(label?.textContent).toBe(tab.label);
+      expect(slot.assignedElements()).toContain(visible);
+    }
+    el.activeTabId = "unknown";
+    await el.updateComplete;
+    expect(root.querySelector('[role="tabpanel"], [aria-controls], [aria-labelledby]')).toBeNull();
+    expect(root.querySelector(".content")).toBe(content);
+    el.tabs = [];
+    await el.updateComplete;
+    expect(root.querySelector('[role="tabpanel"], [aria-controls], .content')).toBeNull();
+    expect(root.querySelector(".empty-state")).not.toBeNull();
   });
 
   it("shows a dirty dot only for dirty tabs", async () => {
@@ -117,6 +150,126 @@ describe("metre-workbench-pane", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["restore", "move-then-blur", "sibling-move-then-blur", "pointer-keeps-focus"] as const)(
+    "closes the real narrow Workbench drawer from its empty state: %s",
+    async (focusCase) => {
+      await import("../metre-app.js");
+      vi.stubGlobal("innerWidth", 390);
+      const matchMedia = vi.fn((query: string) =>
+        Object.assign(new EventTarget(), { matches: query === "(max-width: 919px)" }),
+      );
+      vi.stubGlobal("matchMedia", matchMedia);
+      const app = document.createElement("metre-app");
+      app.model = { connection: "connected", selectedKey: null, sessions: [] };
+      document.body.append(app);
+      const draft = "keep draft";
+      app.setComposerDraft(draft);
+      await app.updateComplete;
+
+      const layout = app.shadowRoot!.querySelector("metre-live-layout")!;
+      const topbar = app.shadowRoot!.querySelector("metre-topbar")!;
+      const composer = app.shadowRoot!.querySelector("metre-composer-bar")!;
+      await Promise.all([layout.updateComplete, topbar.updateComplete, composer.updateComplete]);
+      const input = composer.shadowRoot!.querySelector("textarea")!;
+      const openButton = [...topbar.shadowRoot!.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "工作台",
+      )!;
+      openButton.focus();
+      openButton.click();
+      await app.updateComplete;
+      await layout.updateComplete;
+
+      const pane = app.shadowRoot!.querySelector("metre-workbench-pane")!;
+      await pane.updateComplete;
+      expect(matchMedia).toHaveBeenCalledWith("(max-width: 919px)");
+      expect(layout.splitMode).toBe("overlay");
+      expect(layout.workbenchOpen).toBe(true);
+      expect(deepActiveElement(document) === openButton).toBe(true);
+      expect(layout.shadowRoot!.querySelector(".workbench-grip")).toBeNull();
+      expect(pane.shadowRoot!.querySelector(".empty-state")).not.toBeNull();
+      const back = pane.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="返回对话"]')!;
+      expect(back).not.toBeNull();
+      const other = document.createElement("button");
+      document.body.append(other);
+      if (focusCase === "pointer-keeps-focus") {
+        // Model a pointer activation that does not move button focus.
+        other.focus();
+      } else {
+        back.focus();
+        expect(deepActiveElement(document) === back).toBe(true);
+      }
+      const siblingPulses: string[] = [];
+      const captureSibling = new AbortController();
+      if (focusCase === "sibling-move-then-blur") {
+        const captureOptions = { capture: true, signal: captureSibling.signal };
+        for (const [boundary, label] of [[app.shadowRoot!, "app-root"], [document, "document"]] as const) {
+          boundary.addEventListener(
+            "focusin",
+            (event) => {
+              if (event.composedPath()[0] === input) {
+                siblingPulses.push(label);
+              }
+            },
+            captureOptions,
+          );
+        }
+        app.addEventListener(
+          "workbench-close",
+          () => {
+            input.focus();
+            expect(deepActiveElement(document) === input).toBe(true);
+            input.blur();
+            expect(deepActiveElement(document) === document.body).toBe(true);
+          },
+          { once: true },
+        );
+      }
+      if (focusCase === "move-then-blur") {
+        app.addEventListener(
+          "workbench-close",
+          () => {
+            other.focus();
+            other.blur();
+          },
+          { once: true },
+        );
+      }
+      try {
+        back.click();
+      } finally {
+        captureSibling.abort();
+      }
+      if (focusCase === "sibling-move-then-blur") {
+        expect(siblingPulses).toEqual(["app-root"]);
+      }
+      await app.updateComplete;
+      await layout.updateComplete;
+
+      expect(layout.workbenchOpen).toBe(false);
+      expect(app.shadowRoot!.querySelector("metre-workbench-pane")).toBeNull();
+      expect(openButton.getAttribute("aria-pressed")).toBe("false");
+      expect(composer.shadowRoot!.querySelector("textarea") === input).toBe(true);
+      expect(input.value).toBe(draft);
+      const focused = deepActiveElement(document);
+      if (focusCase === "restore") {
+        expect(focused === openButton).toBe(true);
+        openButton.click();
+        await app.updateComplete;
+        await layout.updateComplete;
+        expect(layout.workbenchOpen).toBe(true);
+        openButton.click();
+        await app.updateComplete;
+        await layout.updateComplete;
+        expect(layout.workbenchOpen).toBe(false);
+        expect(deepActiveElement(document) === openButton).toBe(true);
+      } else if (focusCase === "move-then-blur" || focusCase === "sibling-move-then-blur") {
+        expect([null, document.body, document.documentElement].includes(focused)).toBe(true);
+      } else {
+        expect(focused === other).toBe(true);
+      }
+    },
+  );
+
   it("never writes host state itself -- changing tabs/activeTabId only happens via property updates", async () => {
     const tabs = [makeTab({ id: "t1" })];
     const { el } = await mountPane(tabs, "t1");
@@ -129,6 +282,48 @@ describe("metre-workbench-pane", () => {
     expect(el.activeTabId).toBe("t1");
     expect(el.tabs).toBe(tabs);
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Enter", " ", "ArrowLeft", "ArrowRight"])(
+    "leaves %j on an inactive tab's native close button to that button",
+    async (key) => {
+      const tabs = [makeTab(), makeTab({ id: "other", label: "other.ts", path: "other.ts" })];
+      const { el } = await mountPane(tabs, "t1");
+      const close = el.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="关闭other.ts"]')!;
+      const selected = vi.fn();
+      const closed = vi.fn();
+      el.addEventListener("workbench-tab-select", selected);
+      el.addEventListener("workbench-tab-close", closed);
+      close.focus();
+      const keydown = new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true });
+      close.dispatchEvent(keydown);
+      expect(selected).not.toHaveBeenCalled();
+      expect(keydown.defaultPrevented).toBe(false);
+      expect(el.shadowRoot!.activeElement).toBe(close);
+      expect(closed).not.toHaveBeenCalled();
+      // jsdom does not synthesize a trusted button click from dispatched key events.
+      // Verify separately that the native button's activation path closes only its tab.
+      close.click();
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect((closed.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tabId: "other" });
+      expect(selected).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["Enter", " "])("still selects an inactive tab when the tab itself handles %j", async (key) => {
+    const { el } = await mountPane(
+      [makeTab(), makeTab({ id: "other", label: "other.ts", path: "other.ts" })],
+      "t1",
+    );
+    const tab = el.shadowRoot!.querySelector<HTMLElement>('[role="tab"][aria-selected="false"]')!;
+    const selected = vi.fn();
+    el.addEventListener("workbench-tab-select", selected);
+    tab.focus();
+    const keydown = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    tab.dispatchEvent(keydown);
+    expect(keydown.defaultPrevented).toBe(true);
+    expect(selected).toHaveBeenCalledTimes(1);
+    expect((selected.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tabId: "other" });
   });
 
   it("moves focus with ArrowRight/ArrowLeft across tabs, wrapping at the ends", async () => {

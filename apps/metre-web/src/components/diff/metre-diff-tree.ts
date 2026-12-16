@@ -3,6 +3,7 @@
 
 import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { DiffTreeNode } from "./diff-tree-store.ts";
 import type { DiffFileStatus } from "./diff-parser.ts";
 
@@ -161,10 +162,46 @@ export class MetreDiffTree extends LitElement {
     }
   `;
 
+  private onRowArrow(event: KeyboardEvent): void {
+    if (
+      (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    const current = event.target;
+    if (!(current instanceof HTMLButtonElement) || current !== this.shadowRoot?.activeElement) {
+      return;
+    }
+    // Only rendered rows participate: descendants of a collapsed directory are absent.
+    const rows = Array.from(
+      this.renderRoot.querySelectorAll<HTMLButtonElement>('button[role="treeitem"]'),
+    );
+    const at = rows.indexOf(current);
+    if (at < 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    rows[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+  }
+
   override render(): TemplateResult {
-    return html`<ul role="tree" aria-label="改动文件">
-      ${this.nodes.map((node) => this.renderNode(node, 0))}
+    return html`<ul role="tree" aria-label="改动文件" @keydown=${this.onRowArrow}>
+      ${this.renderNodes(this.nodes, 0)}
     </ul>`;
+  }
+
+  private renderNodes(nodes: readonly DiffTreeNode[], depth: number) {
+    // A refreshed patch may insert a sibling before the focused row. Preserve the
+    // actual button by path and kind (a file and directory may share one path).
+    return repeat(nodes, (node) => `${node.kind}:${node.key}`, (node) => this.renderNode(node, depth));
   }
 
   private renderNode(node: DiffTreeNode, depth: number): TemplateResult {
@@ -189,7 +226,7 @@ export class MetreDiffTree extends LitElement {
         </button>
         ${open
           ? html`<ul role="group">
-              ${node.children.map((child) => this.renderNode(child, depth + 1))}
+              ${this.renderNodes(node.children, depth + 1)}
             </ul>`
           : nothing}
       </li>`;
