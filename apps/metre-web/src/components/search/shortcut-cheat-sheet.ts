@@ -44,8 +44,8 @@ export const SHORTCUT_CHEAT_SHEET_GROUPS: readonly ShortcutGroup[] = [
     id: "help",
     title: "帮助",
     entries: [
-      { keys: ["?"], description: "非输入态下打开/关闭本快捷键一览" },
-      { keys: ["Ctrl/Cmd", "/"], description: "任意态打开/关闭本快捷键一览" },
+      { keys: ["?"], description: "非输入态下打开快捷键一览" },
+      { keys: ["Ctrl/Cmd", "/"], description: "打开快捷键一览（输入时也可用）" },
     ],
   },
   {
