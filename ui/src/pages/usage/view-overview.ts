@@ -287,18 +287,17 @@ function renderDailyChartCompact(
     <div class="daily-chart-compact">
       <div class="daily-chart-header">
         <div class="chart-toggle small sessions-toggle">
-          <button
-            class="btn btn--sm toggle-btn ${dailyChartMode === "total" ? "active" : ""}"
-            @click=${() => onDailyChartModeChange("total")}
-          >
-            ${t("usage.daily.total")}
-          </button>
-          <button
-            class="btn btn--sm toggle-btn ${dailyChartMode === "by-type" ? "active" : ""}"
-            @click=${() => onDailyChartModeChange("by-type")}
-          >
-            ${t("usage.daily.byType")}
-          </button>
+          ${(["total", "by-type"] as const).map(
+            (mode) => html`
+              <button
+                class="btn btn--sm toggle-btn ${dailyChartMode === mode ? "active" : ""}"
+                aria-pressed=${String(dailyChartMode === mode)}
+                @click=${() => onDailyChartModeChange(mode)}
+              >
+                ${mode === "total" ? t("usage.daily.total") : t("usage.daily.byType")}
+              </button>
+            `,
+          )}
         </div>
         <div class="card-title">
           ${isTokenMode ? t("usage.daily.tokensTitle") : t("usage.daily.costTitle")}
