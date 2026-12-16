@@ -153,3 +153,10 @@ describe("nextEscArmedAt", () => {
     expect(nextEscArmedAt({ kind: "clear" })).toBeNull();
   });
 });
+
+it("re-arms instead of clearing a draft when the clock moves backwards", () => {
+  expect(composerEscAction({ runState: "idle", armedAt: 2000 }, 1000)).toEqual({
+    kind: "arm",
+    armedAt: 1000,
+  });
+});
