@@ -547,6 +547,28 @@ describe("createMetreBackdrop", () => {
     expect(deps.observeDom).toHaveBeenCalled();
   });
 
+  it("does not remount after a queued resize and can schedule again on reattach", () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const api = createMetreBackdrop(makeDeps(timers));
+    try {
+      api.attach();
+      window.dispatchEvent(new Event("resize"));
+      api.detach();
+      timers.runAll();
+      expect(api.mounted).toBe(false);
+      expect(document.querySelector(".pk-metre-backdrop")).toBeNull();
+
+      api.attach();
+      expect(api.mounted).toBe(true);
+      document.documentElement.removeAttribute("data-laolao-mode");
+      window.dispatchEvent(new Event("resize"));
+      timers.runAll();
+      expect(api.mounted).toBe(false);
+    } finally {
+      api.destroy();
+    }
+  });
+
   it("destroy clears pending timers", () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     const api = createMetreBackdrop(makeDeps(timers));

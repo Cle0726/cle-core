@@ -19,7 +19,7 @@ type Context = Pick<
 export function mountWorkbenchStatus(root: HTMLElement, context: Context) {
   const view = root.ownerDocument.defaultView;
   if (!view) {
-    return;
+    return undefined;
   }
   const html = root.ownerDocument.documentElement;
   const bar = createStatusBar({

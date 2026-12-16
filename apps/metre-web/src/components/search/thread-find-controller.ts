@@ -92,7 +92,8 @@ export class ThreadFindController {
     const back = this.returnFocusEl;
     this.returnFocusEl = null;
     if (restoreFocus && back && back.isConnected && typeof (back as HTMLElement).focus === "function") {
-      (back as HTMLElement).focus();
+      // The find bar may have scrolled the timeline to a match far from its opener.
+      (back as HTMLElement).focus({ preventScroll: true });
     }
     return true;
   }
