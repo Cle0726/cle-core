@@ -147,7 +147,7 @@ export function buildScenarioDiffText(model: DiffModel): string {
         const start = h * 10 + 1;
         hunkBlocks.push(
           [
-            `@@ -${start},3 +${start},3 @@`,
+            `@@ -${start},2 +${start},2 @@`,
             " 未改动行",
             "-旧内容",
             "+新内容",
